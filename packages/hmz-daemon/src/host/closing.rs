@@ -16,7 +16,7 @@ const fn secs(many: u64) -> Duration {
     Duration::from_secs(many)
 }
 
-/// REQ-DAEMON-028: a run that ends only a while after its worker, as one that closes what it made
+/// A run that ends only a while after its worker, as one that closes what it made
 /// first, is waited for, though every driver is gone before.
 #[tokio::test(start_paused = true)]
 async fn a_run_that_ends_after_its_worker_and_every_driver_is_waited_for() {
@@ -55,7 +55,7 @@ async fn a_chat_that_waits_for_a_driver_that_hangs_holds_nothing_up() {
     assert_eq!(began.elapsed().as_secs(), 35);
 }
 
-/// REQ-DAEMON-026, REQ-DAEMON-028: a run that never ends is given up in time for the runner to go
+/// REQ-DAEMON-026: a run that never ends is given up in time for the runner to go
 /// by itself, however often it was told to close; and it has a while to say how it ended, however
 /// late its worker went.
 #[tokio::test(start_paused = true)]
@@ -77,10 +77,10 @@ async fn a_run_that_never_ends_is_given_up_in_time() {
     }
 }
 
-/// REQ-DAEMON-019: whoever has a host closed is answered that it has, though its runner knows that
+/// Whoever has a host closed is answered that it has, though its runner knows that
 /// first and closes the link: what is still being answered then is answered, for a moment.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_019_who_closes_a_host_is_answered_before_its_runner_goes() {
+async fn who_closes_a_host_is_answered_before_its_runner_goes() {
     struct Nothing;
     impl Serve for Nothing {
         fn serve(&self, _: Call) {}

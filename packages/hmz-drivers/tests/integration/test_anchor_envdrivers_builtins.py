@@ -340,7 +340,6 @@ def _work(tmp_path: Path) -> str:
 def test_each_is_served(
     starts: Starts, id_: str, fields: set[str], can: list[str]
 ) -> None:
-    """REQ-ENVDRV-005, REQ-ENVDRV-008, REQ-ENVDRV-019."""
     with starts(id_) as owner:
         said = owner.call("driver.info")
         assert owner.call("driver.prepare") == {}
@@ -414,7 +413,6 @@ def test_an_ssh_host_is_reached_found_and_addressed(
 def test_a_container_is_its_owners(
     tmp_path: Path, daemon: Daemon, starts: Starts, living: int, dead: int
 ) -> None:
-    """REQ-ENVDRV-014, REQ-ENVDRV-015, REQ-ENVDRV-021."""
     machine = {"name": "m"}
     asked = request(workdir=_work(tmp_path), cpu_count=2)
     first = starts("docker", pid=living)
@@ -447,7 +445,7 @@ def test_a_container_is_its_owners(
 def test_a_sweep_takes_down_what_a_dead_run_left_and_nothing_else(
     daemon: Daemon, starts: Starts, dead: int, living: int
 ) -> None:
-    """INV-ENVDRV-004, REQ-ENVDRV-015: 160 containers of random labels."""
+    """INV-ENVDRV-004: 160 containers of random labels."""
     seed = random.randrange(1 << 32)  # noqa: S311
     rng = random.Random(seed)  # noqa: S311
     me, here = str(os.getuid()), socket.gethostname()
@@ -484,7 +482,7 @@ def test_a_sweep_takes_down_what_a_dead_run_left_and_nothing_else(
 def test_the_last_gpu_goes_to_one_of_two_runs(
     tmp_path: Path, daemon: Daemon, starts: Starts, living: int
 ) -> None:
-    """REQ-ENVDRV-016, REQ-ENVDRV-010."""
+    """REQ-ENVDRV-016."""
     machine = {"name": "m", "gpus": ["0"]}
     pids = (os.getpid(), living)
     owners = [starts("docker", pid=pid) for pid in pids]
@@ -571,7 +569,6 @@ def test_a_gpu_nobody_holds_is_given_though_none_answers(
 def test_a_container_given_up_as_it_starts_is_taken_down(
     tmp_path: Path, daemon: Daemon, starts: Starts, ends: str
 ) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
     machine = {"name": "m"}
     asked = request(workdir=_work(tmp_path))
     with starts("docker") as owner:
@@ -598,7 +595,6 @@ def test_a_container_given_up_as_it_starts_is_taken_down(
 def test_one_name_is_one_container_however_many_ask(
     tmp_path: Path, daemon: Daemon, starts: Starts
 ) -> None:
-    """REQ-ENVDRV-020."""
     with starts("docker") as owner:
         asked = [
             owner.asks(
@@ -651,7 +647,6 @@ driver.wait()
 def test_the_container_of_an_owner_that_is_killed_goes_with_it(
     tmp_path: Path, daemon: Daemon, sent: str
 ) -> None:
-    """REQ-ENVDRV-020, REQ-ENVDRV-007."""
     says = tmp_path / "driver-pid"
     words = [str(_root("docker")), _object("docker"), _work(tmp_path), str(says)]
     owner = subprocess.Popen(
@@ -675,7 +670,6 @@ def test_the_container_of_an_owner_that_is_killed_goes_with_it(
 def test_a_docker_machine_is_checked_and_its_settings_held_to(
     daemon: Daemon, starts: Starts
 ) -> None:
-    """REQ-ENVDRV-019."""
     with starts("docker") as owner:
         said = owner.call("env.check", config={"name": "m", "cpus": 99})
         assert said["details"]["version"] == "27.0"
@@ -692,7 +686,6 @@ def test_a_docker_machine_is_checked_and_its_settings_held_to(
 def test_a_check_given_up_leaves_no_container_on_a_gpu(
     daemon: Daemon, starts: Starts, ends: str
 ) -> None:
-    """REQ-ENVDRV-012."""
     daemon.lists_gpus("0", "1")
     with starts("docker") as owner:
         checking = owner.asks("env.check", config={"name": "m"})
@@ -712,7 +705,7 @@ def test_a_check_given_up_leaves_no_container_on_a_gpu(
 def test_a_sweep_given_up_is_over_before_it_is_answered(
     tmp_path: Path, daemon: Daemon, starts: Starts, dead: int, ends: str
 ) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-016."""
+    """REQ-ENVDRV-016."""
     marks = {
         "humanize": str(os.getuid()),
         "humanize.host": socket.gethostname(),
@@ -748,7 +741,6 @@ def test_a_sweep_given_up_is_over_before_it_is_answered(
 def test_an_open_given_up_as_it_asks_after_gpus_leaves_no_container(
     tmp_path: Path, daemon: Daemon, starts: Starts, ends: str
 ) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
     daemon.lists_gpus("0", "1")
     asked = request(workdir=_work(tmp_path), gpu_count=1)
     with starts("docker") as owner:
@@ -769,7 +761,6 @@ def test_an_open_given_up_as_it_asks_after_gpus_leaves_no_container(
 def test_what_asks_after_gpus_is_swept_once_its_owner_is_gone(
     tmp_path: Path, daemon: Daemon, starts: Starts, dead: int, method: str
 ) -> None:
-    """REQ-ENVDRV-014, REQ-ENVDRV-015."""
     daemon.lists_gpus("0", "1")
     machine = {"name": "m"}
     asked = {"request": request(workdir=_work(tmp_path), gpu_count=1)}
@@ -898,7 +889,7 @@ def platform(
 def test_a_sandbox_that_is_not_removed_is_told_of_and_closed_again(
     tmp_path: Path, platform: Platform, starts: Starts
 ) -> None:
-    """REQ-ENVDRV-020: `env.close` says that the machine may still be up."""
+    """`env.close` says that the machine may still be up."""
     machine = {"name": "m"}
     with starts(platform.id) as owner:
         asked = request(workdir=_work(tmp_path))
@@ -923,7 +914,6 @@ def test_a_sandbox_that_is_not_removed_is_told_of_and_closed_again(
 def test_a_sandbox_a_cancelled_open_could_not_remove_is_removed_later(
     tmp_path: Path, platform: Platform, starts: Starts, ends: str
 ) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
     platform.holds()
     platform.between.refuses(platform.removing)
     with starts(platform.id) as owner:
@@ -960,7 +950,6 @@ def _fails(platform: Platform) -> None:
 def test_a_cancel_read_as_a_failed_open_removes_its_sandbox_loses_none(
     tmp_path: Path, platform: Platform, starts: Starts
 ) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
     machine: dict[str, Any] = {"name": "m"}
     if platform.id == "slurm":
         machine["max_wait"] = 1
@@ -988,7 +977,6 @@ def test_a_cancel_read_as_a_failed_open_removes_its_sandbox_loses_none(
 def test_what_is_tried_again_is_not_the_next_sandbox_of_its_name(
     tmp_path: Path, platform: Platform, starts: Starts
 ) -> None:
-    """REQ-ENVDRV-020."""
     asked = request(workdir=_work(tmp_path))
     _fails(platform)
     with starts(platform.id) as owner:
@@ -1018,7 +1006,6 @@ def test_what_is_tried_again_is_not_the_next_sandbox_of_its_name(
 def test_what_an_open_behind_a_close_leaves_up_is_taken_down(
     tmp_path: Path, platform: Platform, starts: Starts
 ) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
     asked = request(workdir=_work(tmp_path))
     with starts(platform.id) as owner:
         box = owner.call("env.open", config={"name": "m"}, request=asked)
@@ -1044,7 +1031,6 @@ def test_what_an_open_behind_a_close_leaves_up_is_taken_down(
 def test_a_container_is_not_taken_for_the_one_before_it_that_did_not_go(
     tmp_path: Path, daemon: Daemon, stands: Stands, starts: Starts
 ) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
     between = stands("docker")
     asked = request(workdir=_work(tmp_path))
     with starts("docker") as owner:
@@ -1090,7 +1076,6 @@ QUESTIONS = [
 def test_a_question_that_is_not_answered_is_given_up_with_its_call(
     platform: Platform, starts: Starts, method: str, question: str, ends: str
 ) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
     platform.between.sticks(question)
     with starts(platform.id) as owner:
         asking = owner.asks(method, config={"name": "m"})
@@ -1111,7 +1096,6 @@ def test_a_question_that_is_not_answered_is_given_up_with_its_call(
 def test_an_open_given_up_at_a_question_is_over_with_it(
     tmp_path: Path, platform: Platform, starts: Starts, ends: str
 ) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
     questions = {
         "docker": "docker ps",
         "swarm": "docker service ls",
@@ -1146,7 +1130,6 @@ def test_a_service_given_up_while_its_task_prepares_is_removed(
     living: int,
     ends: str,
 ) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-014, REQ-ENVDRV-020."""
     swarm = doubles.swarm(tmp_path, monkeypatch)
     assert swarm.swarm is not None
     machine = {"name": "m"}
@@ -1182,7 +1165,6 @@ def test_a_job_given_up_in_its_queue_is_cancelled(
     living: int,
     ends: str,
 ) -> None:
-    """REQ-ENVDRV-005, REQ-ENVDRV-012, REQ-ENVDRV-014, REQ-ENVDRV-020."""
     fakes = doubles.slurm(tmp_path, monkeypatch)
     pending = tmp_path / "fake-slurm" / "pending"
     pending.touch()
@@ -1279,7 +1261,6 @@ def mac(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mac:
 def test_an_apple_container_is_its_owners_and_goes_with_it(
     tmp_path: Path, mac: Mac, starts: Starts, living: int
 ) -> None:
-    """REQ-ENVDRV-010, REQ-ENVDRV-014, REQ-ENVDRV-020."""
     machine = {"name": "m"}
     with starts("apple-container", pid=living) as owner:
         assert owner.call("env.check", config=machine)["message"] == "1.0"
@@ -1306,7 +1287,7 @@ def test_an_apple_container_is_its_owners_and_goes_with_it(
 def test_runs_on_one_mac_wait_for_each_other_and_count_what_is_held(
     tmp_path: Path, mac: Mac, starts: Starts, living: int
 ) -> None:
-    """REQ-ENVDRV-016, REQ-ENVDRV-010."""
+    """REQ-ENVDRV-016."""
     machine = {"name": "m", "max_containers": 1}
     first, second = (starts("apple-container", pid=pid) for pid in (living, None))
     second.call("driver.info")

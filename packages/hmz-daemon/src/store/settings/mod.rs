@@ -220,7 +220,7 @@ impl Alone {
 }
 
 /// The machines a reading saves under `machines`, by driver and name. Each has its `name`, and an
-/// `auto` that is true only where the file says `true` (`INV-DAEMON-004`).
+/// `auto` that is true only where the file says `true`.
 pub fn effective_machines(held: &Value) -> BTreeMap<String, BTreeMap<String, Value>> {
     let mut found: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
     for (driver, table) in held["machines"].as_object().into_iter().flatten() {

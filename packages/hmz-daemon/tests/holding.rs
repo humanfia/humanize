@@ -338,11 +338,11 @@ fn quoted(at: impl AsRef<Path>) -> String {
     format!("'{}'", at.as_ref().display())
 }
 
-/// REQ-DAEMON-098, REQ-DAEMON-099, REQ-HRNDRV-050: a CLI held to `workspace-write` works in its
+/// REQ-HRNDRV-050: a CLI held to `workspace-write` works in its
 /// workspace and changes nothing else of the user's, but for what `needs` names; under `read-only`
 /// it changes nothing, and under `danger-full-access` it is held to nothing.
 #[test]
-fn req_daemon_099_req_hrndrv_050_a_cli_changes_what_its_permission_lets_it() {
+fn req_hrndrv_050_a_cli_changes_what_its_permission_lets_it() {
     for backend in each_backend() {
         changes_what_it_may(Lab::of(backend));
     }
@@ -390,10 +390,10 @@ fn changes_what_it_may(mut lab: Lab) {
     assert!(ran.is_done() && outside.join("free").is_file(), "{ran:?}");
 }
 
-/// REQ-DAEMON-099: a CLI that the settings leave to its own sandbox is held by that alone, and the
+/// A CLI that the settings leave to its own sandbox is held by that alone, and the
 /// epic's record names it.
 #[test]
-fn req_daemon_099_a_cli_held_by_its_own_sandbox_is_recorded_so() {
+fn a_cli_held_by_its_own_sandbox_is_recorded_so() {
     let mut lab = Lab::of("[sandbox]\nnative = [\"double\"]");
     let mut chat = lab.chat("workspace-write", "double/m", None);
     let params = json!({"argv": ["double", "true"], "native": true});
@@ -407,7 +407,7 @@ fn req_daemon_099_a_cli_held_by_its_own_sandbox_is_recorded_so() {
     assert!(holders.clone().any(|one| one == "native"), "{recorded:?}");
 }
 
-/// REQ-HRNDRV-052, REQ-DAEMON-099: no CLI that is held to anything reads what Humanize keeps, and
+/// REQ-HRNDRV-052: no CLI that is held to anything reads what Humanize keeps, and
 /// no call has one do it.
 #[test]
 fn req_hrndrv_052_what_humanize_keeps_is_not_reached() {
@@ -463,10 +463,10 @@ fn reaches_nothing_kept(mut lab: Lab) {
     assert_eq!(ran.refused.as_deref(), Some("HarnessSandboxed"));
 }
 
-/// REQ-DAEMON-099, REQ-HRNDRV-052: nor is it reached by a CLI whose environment names other places
+/// REQ-HRNDRV-052: nor is it reached by a CLI whose environment names other places
 /// of Humanize's than the daemon's, by what its call says or by what a home of its own does.
 #[test]
-fn req_daemon_099_req_hrndrv_052_what_humanize_keeps_is_not_reached_by_another_environment() {
+fn req_hrndrv_052_what_humanize_keeps_is_not_reached_by_another_environment() {
     for backend in each_backend() {
         reaches_nothing_kept_by_another_environment(Lab::of(backend));
     }
@@ -515,10 +515,10 @@ fn reaches_nothing_kept_by_another_environment(mut lab: Lab) {
     assert_eq!(ran.out.lines().skip(1).collect::<Vec<_>>(), ["done"]);
 }
 
-/// REQ-DAEMON-098: a CLI that is started for a driver is of its epic, whose profile names what it
+/// A CLI that is started for a driver is of its epic, whose profile names what it
 /// runs.
 #[test]
-fn req_daemon_098_the_profile_of_an_epic_names_what_its_cli_runs() {
+fn the_profile_of_an_epic_names_what_its_cli_runs() {
     let mut lab = Lab::new();
     let does = json!([{"owner": "process.run", "params": {
         "argv": ["double", "pwd > at; sleep 1.75; true"],
@@ -544,9 +544,9 @@ fn req_daemon_098_the_profile_of_an_epic_names_what_its_cli_runs() {
     assert_eq!(at.trim(), work.to_str().unwrap());
 }
 
-/// REQ-DAEMON-098: what a driver runs to say its models is under the account it was asked for.
+/// What a driver runs to say its models is under the account it was asked for.
 #[test]
-fn req_daemon_098_a_cli_says_its_models_as_the_account_of_the_call() {
+fn a_cli_says_its_models_as_the_account_of_the_call() {
     let mut lab = Lab::new();
     let does = "echo \"as-$DOUBLE_TOKEN-${DOUBLE_KEY:-none}\"; cat \"$HOME/.double/auth.json\"";
     fs::write(lab.driver().join("lists"), does).unwrap();
@@ -565,11 +565,11 @@ fn req_daemon_098_a_cli_says_its_models_as_the_account_of_the_call() {
     assert_eq!(ours["models"], json!(["as-ours-none", "signed"]), "{ours}");
 }
 
-/// REQ-HRNDRV-065: where nothing here can put a fence up, an epic whose agent is held to
+/// Where nothing here can put a fence up, an epic whose agent is held to
 /// anything is refused, and no harness hears of a turn.
 #[cfg(target_os = "linux")]
 #[test]
-fn req_hrndrv_065_an_epic_nothing_can_hold_is_refused_before_any_prompt() {
+fn an_epic_nothing_can_hold_is_refused_before_any_prompt() {
     let mut lab = Lab::over("[sandbox]\nbackend = \"landlock\"", without_landlock);
     let start = lab.tasked("a");
     let said = lab.client.call("epic.start", start);
@@ -584,10 +584,10 @@ fn req_hrndrv_065_an_epic_nothing_can_hold_is_refused_before_any_prompt() {
     }
 }
 
-/// REQ-HRNDRV-056: a home has no copy of what the permission keeps from its CLI, whose own of
+/// A home has no copy of what the permission keeps from its CLI, whose own of
 /// that it does not show either.
 #[test]
-fn req_hrndrv_056_a_home_has_no_copy_of_what_is_kept_from_its_cli() {
+fn a_home_has_no_copy_of_what_is_kept_from_its_cli() {
     for backend in each_backend() {
         copies_nothing_kept_from_it(Lab::of(backend));
     }
@@ -671,11 +671,11 @@ fn is_signed_in_as_its_account(mut lab: Lab) {
     assert!(!lab.at(".double/auth.json").exists());
 }
 
-/// REQ-DAEMON-103, REQ-HRNDRV-053: a home is laid over the CLI's own for one session, which reads
+/// A home is laid over the CLI's own for one session, which reads
 /// what was written into it; the user's stays as it is.
-/// REQ-HRNDRV-062: with the driver's process it is gone, and so is every program of it.
+/// With the driver's process it is gone, and so is every program of it.
 #[test]
-fn req_daemon_103_req_hrndrv_062_a_home_is_the_sessions_and_goes_with_it() {
+fn a_home_is_the_sessions_and_goes_with_it() {
     for (nth, backend) in each_backend().into_iter().enumerate() {
         // By which its programs are known from outside: the numbers they see of themselves are, under
         // bubblewrap, those of a namespace of their own.
@@ -749,11 +749,11 @@ fn until(what: &str, is: impl Fn() -> bool) {
     }
 }
 
-/// REQ-DAEMON-100, REQ-DAEMON-098, REQ-HRNDRV-063: a session whose work is on another machine has
+/// A session whose work is on another machine has
 /// its CLI there where that machine has it, and here, over that work, where it has not: held to its
 /// permission in both, and recorded as where it was.
 #[test]
-fn req_daemon_100_a_cli_runs_where_the_machine_of_the_work_has_it() {
+fn a_cli_runs_where_the_machine_of_the_work_has_it() {
     for is_there in [true, false] {
         let mut lab = Lab::new();
         let (command, far) = lab.far.far("box");

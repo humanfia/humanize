@@ -112,7 +112,7 @@ mod tests {
     use super::*;
     use crate::seam::reach::Envs as _;
 
-    /// REQ-DAEMON-016: a daemon that stops waits for the env drivers it checked with, one another
+    /// A daemon that stops waits for the env drivers it checked with, one another
     /// took the place of among them.
     #[tokio::test]
     async fn the_env_drivers_it_checked_with_are_waited_for() {

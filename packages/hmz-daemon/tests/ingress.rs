@@ -128,9 +128,9 @@ fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
 }
 
 /// openrpc.json `secrets.*`: what each answers and how each refuses, and the file each leaves,
-/// as secrets.schema.json has it (INV-DAEMON-002).
+/// as secrets.schema.json has it.
 #[test]
-fn inv_daemon_002_secrets_are_made_replaced_and_removed() {
+fn secrets_are_made_replaced_and_removed() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
@@ -214,10 +214,10 @@ fn inv_daemon_002_secrets_are_made_replaced_and_removed() {
     assert_eq!(std::fs::read_to_string(file(&env)).unwrap(), "{}\n");
 }
 
-/// REQ-DAEMON-024, REQ-DAEMON-076: a secrets file that cannot be parsed is left byte for byte as it
+/// A secrets file that cannot be parsed is left byte for byte as it
 /// is by every call that would write it, admits no device, and is said to be so where it is listed.
 #[test]
-fn req_daemon_024_a_broken_secrets_file_is_kept_and_admits_nobody() {
+fn a_broken_secrets_file_is_kept_and_admits_nobody() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
@@ -279,7 +279,7 @@ fn req_daemon_024_a_broken_secrets_file_is_kept_and_admits_nobody() {
     assert_eq!(std::fs::read_to_string(file(&env)).unwrap(), good);
 }
 
-/// INV-DAEMON-002, REQ-DAEMON-023: an entry that is no secret admits nobody and is listed
+/// REQ-DAEMON-023: an entry that is no secret admits nobody and is listed
 /// nowhere, and a write of another keeps it as it was and where it was.
 #[test]
 fn req_daemon_023_an_odd_entry_is_kept_and_admits_nobody() {
@@ -360,7 +360,7 @@ fn req_daemon_023_a_secrets_file_deleted_admits_nobody() {
     assert_eq!(client.does("secrets.list", json!({})), json!([]));
 }
 
-/// REQ-DAEMON-023, REQ-DAEMON-004: a held secret's device is served as that device and as no
+/// REQ-DAEMON-023: a held secret's device is served as that device and as no
 /// trusted one, and when it was let in is written down.
 #[test]
 fn req_daemon_023_a_held_secret_is_served_as_its_device() {
@@ -484,7 +484,7 @@ fn req_daemon_023_a_client_that_reads_nothing_is_closed_too() {
     assert!(quick, "it waited for the connection to end");
 }
 
-/// REQ-DAEMON-023, INV-DAEMON-002: of many who make, replace and remove secrets at once, while
+/// REQ-DAEMON-023: of many who make, replace and remove secrets at once, while
 /// devices come in under them, none undoes what another did, and nothing removed comes back.
 #[test]
 fn req_daemon_023_many_changes_at_once_are_all_kept() {
@@ -538,10 +538,10 @@ fn req_daemon_023_many_changes_at_once_are_all_kept() {
     assert_eq!(held, wanted);
 }
 
-/// REQ-DAEMON-004: a first line that is not the preamble as a line is closed with nothing
+/// A first line that is not the preamble as a line is closed with nothing
 /// written, whatever it is; and why is logged.
 #[test]
-fn req_daemon_004_only_the_preamble_as_a_line_admits() {
+fn only_the_preamble_as_a_line_admits() {
     let env = IsolatedEnv::new();
     let (_daemon, log) = logging(&env);
     local(&env).does("secrets.generate", json!({"name": "phone"}));
@@ -584,7 +584,7 @@ fn req_daemon_004_only_the_preamble_as_a_line_admits() {
 /// asyncapi.yaml, server `ingress`: with 64 awaiting admission another is closed at once, and
 /// the refusals are logged at most one line a second, saying how many.
 #[test]
-fn req_daemon_004_a_crowd_awaiting_admission_is_turned_away() {
+fn a_crowd_awaiting_admission_is_turned_away() {
     let env = IsolatedEnv::new();
     let (_daemon, log) = logging(&env);
     local(&env).does("secrets.generate", json!({"name": "phone"}));
@@ -631,7 +631,7 @@ fn req_daemon_004_a_crowd_awaiting_admission_is_turned_away() {
 /// writes there, a device is let in, its own socket answers, and who says nothing is still closed
 /// in time.
 #[test]
-fn req_daemon_004_a_log_that_is_stuck_holds_nobody_up() {
+fn a_log_that_is_stuck_holds_nobody_up() {
     let env = IsolatedEnv::new();
     let _held = stuck(&env);
     local(&env).does("secrets.generate", json!({"name": "phone"}));
@@ -654,7 +654,7 @@ fn req_daemon_004_a_log_that_is_stuck_holds_nobody_up() {
 /// asyncapi.yaml, server `ingress`: an admission is logged. One yet to be written as the daemon is
 /// told to stop is written before it goes, and where nobody takes it the daemon goes all the same.
 #[test]
-fn req_daemon_004_an_admission_yet_to_be_logged_is_as_the_daemon_stops() {
+fn an_admission_yet_to_be_logged_is_as_the_daemon_stops() {
     for is_taken in [true, false] {
         let env = IsolatedEnv::new();
         let (mut daemon, filled, mut takes) = stuck(&env);
@@ -729,9 +729,9 @@ fn req_daemon_023_a_daemon_stops_while_it_lets_a_client_in() {
     }
 }
 
-/// REQ-DAEMON-004: no first line but the preamble of a held secret is ever answered.
+/// No first line but the preamble of a held secret is ever answered.
 #[test]
-fn req_daemon_004_no_other_line_admits() {
+fn no_other_line_admits() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     local(&env).does("secrets.generate", json!({"name": "a-long-name"}));

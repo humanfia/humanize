@@ -133,7 +133,7 @@ async fn a_called_flow_that_ran_out_is_recorded_as_stopped() {
     assert_eq!(called[1].calls()[0].ended(), Some(Ending::Stopped));
 }
 
-/// REQ-FLOW-030: what a worker says a called flow ended by is what its record does, whatever was
+/// What a worker says a called flow ended by is what its record does, whatever was
 /// spent under it, and says nothing of the flow around it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_called_flow_is_recorded_by_what_its_worker_says_it_ended_by() {

@@ -317,7 +317,7 @@ mod tests {
         Scrubber::striking(values, &read_by.iter().copied().collect())
     }
 
-    /// REQ-DAEMON-037: what is signed into a URL is not said, however it is.
+    /// What is signed into a URL is not said, however it is.
     #[test]
     fn what_is_signed_into_a_url_is_not_said() {
         for (said, struck) in [

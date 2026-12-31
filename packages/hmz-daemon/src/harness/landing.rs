@@ -188,7 +188,7 @@ mod tests {
 
     use super::*;
 
-    /// REQ-HRNDRV-051: a machine is asked whether it can hold a CLI just where its programs would
+    /// A machine is asked whether it can hold a CLI just where its programs would
     /// be refused if it cannot.
     #[test]
     fn a_permission_holds_a_cli_where_it_holds_its_programs() {

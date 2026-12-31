@@ -84,7 +84,6 @@ def said_by(tmp_path: Path, body: str, rest: str = "", **entries: Any) -> Any:
 def test_what_an_environments_role_did_not_declare_is_not_granted(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-019."""
     doing = [
         ("files", "exec", 'exec(["make"])'),
         ("files", "getenv", 'getenv("A")'),
@@ -115,7 +114,6 @@ def test_what_an_environments_role_did_not_declare_is_not_granted(
 
 
 def test_what_is_not_a_variable_is_refused(tmp_path: Path) -> None:
-    """REQ-FLOW-019."""
     at = flow(
         tmp_path,
         """
@@ -133,7 +131,6 @@ return [*[(await refused(shell.setenv(one, "1")))[0] for one in names],
 def test_a_machine_that_cannot_say_its_variables_is_an_env_error(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-019."""
     at = flow(tmp_path, "return await refused(shell.environ())")
     failed = {"returncode": 127, "stdout": "", "stderr": "env: not found"}
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
@@ -146,7 +143,6 @@ def test_a_machine_that_cannot_say_its_variables_is_an_env_error(
 def test_what_is_on_its_way_is_a_coroutine_that_starts_only_when_driven(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-009, REQ-FLOW-017."""
     at = flow(
         tmp_path,
         """
@@ -173,7 +169,6 @@ return said
 
 
 def test_a_command_answers_a_result_that_reads_as_a_tuple(tmp_path: Path) -> None:
-    """REQ-FLOW-019."""
     said = said_by(
         tmp_path,
         """
@@ -187,7 +182,6 @@ return [type(ran) is type(shelled) is ExecResult, [code, out, err] == [ran.retur
 
 
 def test_a_scratch_directory_is_typed_as_asked(tmp_path: Path) -> None:
-    """REQ-FLOW-009."""
     said = said_by(
         tmp_path,
         """
@@ -211,7 +205,7 @@ return [deeper.role, await refused(notes.exec(["true"])),
 
 
 def test_each_block_is_the_default_until_it_is_left(tmp_path: Path) -> None:
-    """REQ-FLOW-009: for the turns taken in it, and in no other task."""
+    """For the turns taken in it, and in no other task."""
     at = flow(
         tmp_path,
         """
@@ -254,7 +248,6 @@ return [*said, current_env().role]
 
 
 def test_a_callee_is_held_to_the_caps_of_its_own_pool(tmp_path: Path) -> None:
-    """REQ-FLOW-011."""
     at = flow(
         tmp_path,
         """
@@ -295,7 +288,6 @@ async def inner(task, *, agents: AgentCollection, envs: EnvCollection, params: F
 def test_a_flow_whose_pools_cannot_be_is_refused(
     tmp_path: Path, declares: str, says: str
 ) -> None:
-    """REQ-FLOW-013."""
     rest = f"""
 class Here(LocalEnv): ...
 class Clash(EnvCollection):
@@ -325,7 +317,6 @@ async def inner(task, *, agents: AgentCollection, params: FlowParams, {declares}
 
 
 def test_a_prompt_is_a_command_only_where_it_is_the_whole_word(tmp_path: Path) -> None:
-    """REQ-FLOW-019."""
     at = flow(
         tmp_path,
         """
@@ -346,7 +337,6 @@ return said
 
 
 def test_an_effort_goes_on_in_the_flows_own_words(tmp_path: Path) -> None:
-    """REQ-FLOW-001."""
     at = flow(
         tmp_path,
         """
@@ -366,7 +356,6 @@ return [(await refused(plain.run("x", session=session, effort=one)))[0] for one 
 def test_a_session_says_what_it_is_and_has_nothing_to_fork_at_first(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-001."""
     said = said_by(
         tmp_path,
         """
@@ -385,7 +374,6 @@ return said
 
 
 def test_a_hook_taken_down_is_heard_no_more(tmp_path: Path) -> None:
-    """REQ-FLOW-025."""
     at = flow(
         tmp_path,
         """
@@ -427,7 +415,6 @@ async def inner(task, *, agents: Offered, envs: EnvCollection, params: FlowParam
 
 
 def test_a_callee_offers_its_own_roles_functions_at_every_call(tmp_path: Path) -> None:
-    """REQ-FLOW-026."""
     at = flow(
         tmp_path,
         """
@@ -472,7 +459,7 @@ return [await inner("x", agents={"worker": plain}, envs={}, params={}) for _ in 
 def test_a_program_that_answers_with_what_cannot_be_printed_fails(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-026: with its name, and what it is of, as where its function raises."""
+    """With its name, and what it is of, as where its function raises."""
     at = flow(tmp_path, "return await coder.run('x', session=await coder.spawn())")
     said: list[Any] = []
 
@@ -494,7 +481,6 @@ def test_a_program_that_answers_with_what_cannot_be_printed_fails(
 
 
 def test_an_outworlder_says_what_it_is_and_is_not_narrowed(tmp_path: Path) -> None:
-    """REQ-FLOW-028."""
     said = said_by(
         tmp_path,
         """
@@ -519,7 +505,6 @@ return [
 
 
 def test_a_session_is_with_the_outworlder_that_opened_it(tmp_path: Path) -> None:
-    """REQ-FLOW-028."""
     at = flow(
         tmp_path,
         """
@@ -539,7 +524,6 @@ return [(await refused(one))[0] for one in (
 
 
 def test_a_face_is_given_by_either_way_and_is_one(tmp_path: Path) -> None:
-    """REQ-FLOW-028."""
     at = flow(
         tmp_path,
         """
@@ -560,7 +544,6 @@ return [await refused(person.spawn("<p>")), await refused(person.show("x", sessi
 
 
 def test_a_context_past_its_limit_is_refused_whoever_is_there(tmp_path: Path) -> None:
-    """REQ-FLOW-028."""
     at = flow(
         tmp_path,
         """
@@ -584,7 +567,7 @@ return said
 
 
 def test_a_hook_may_answer_what_its_model_reads(tmp_path: Path) -> None:
-    """REQ-FLOW-028: and nobody there answers what a model has by default, or nothing."""
+    """And nobody there answers what a model has by default, or nothing."""
     said = said_by(
         tmp_path,
         """
@@ -618,7 +601,6 @@ return [*said, *told]
 def test_a_session_that_cannot_be_kept_is_refused_as_it_is_written(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-023."""
     at = flow(
         tmp_path,
         """
@@ -656,7 +638,6 @@ async def inner(task, *, agents: AgentCollection, envs: EnvCollection, params: F
 def test_a_session_read_back_is_one_of_its_own_from_where_it_was_kept(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-023."""
     at = flow(
         tmp_path,
         """
@@ -684,7 +665,6 @@ return said
 
 
 def test_a_state_reads_as_the_json_it_is_kept_as(tmp_path: Path) -> None:
-    """REQ-FLOW-023."""
     said = said_by(
         tmp_path,
         """
@@ -727,7 +707,6 @@ return [*said, missing[0]]
 def test_a_role_of_several_comes_in_the_container_it_was_declared_as(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-013."""
     at = flow(
         tmp_path,
         """
@@ -767,7 +746,6 @@ async def inner(task, *, agents: Team, envs: EnvCollection, params: FlowParams):
 
 
 def test_a_callee_hears_its_params_as_its_model_reads_them(tmp_path: Path) -> None:
-    """REQ-FLOW-021, REQ-FLOW-027."""
     said = said_by(
         tmp_path,
         """
@@ -790,7 +768,6 @@ async def inner(task, *, agents: AgentCollection, envs: EnvCollection, params: R
 
 
 def test_a_flow_that_fails_partway_has_kept_what_it_wrote(tmp_path: Path) -> None:
-    """REQ-FLOW-023."""
     at = flow(
         tmp_path,
         """

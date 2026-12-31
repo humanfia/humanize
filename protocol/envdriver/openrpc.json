@@ -137,7 +137,7 @@
     {
       "name": "env.validate",
       "summary": "Read a machine's settings as the driver's Config does, reaching nothing.",
-      "description": "Called before a machine is saved, for the checks a JSON Schema cannot state. Settings the Config refuses are EnvUnavailable `the runtime <name> cannot be read: <why>`, here and from every other method taking a config but env.unfenced, which answers null. The caller keeps the settings as it gave them.",
+      "description": "Called before a machine is saved, for the checks a JSON Schema cannot state. Settings the Config refuses are EnvUnavailable `the runtime <name> cannot be read: <why>`, before the machine is reached, here and from every other method taking a config but env.unfenced, which answers null. The caller keeps the settings as it gave them.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -326,7 +326,7 @@
     {
       "name": "env.sweep",
       "summary": "Take down what dead runs of this user on this host left on a machine.",
-      "description": "Capability `sweep`; a driver without it answers {} and does nothing. An error refuses the environment being brought up, as one of env.open does.",
+      "description": "Capability `sweep`; a driver without it answers {} and does nothing. Called with the same config before each env.open. An error refuses the environment being brought up, as one of env.open does.",
       "paramStructure": "by-name",
       "params": [
         {

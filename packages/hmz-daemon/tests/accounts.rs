@@ -322,7 +322,7 @@ fn an_account_of_any_variables_keeps_those_it_had() {
     }
 }
 
-/// REQ-DAEMON-024: accounts are not kept in the settings, and need none that can be read.
+/// Accounts are not kept in the settings, and need none that can be read.
 #[test]
 fn accounts_are_there_whatever_the_settings_are() {
     let home = Home::new();

@@ -208,10 +208,10 @@ pub(super) fn denied(said: &Value) -> Option<&str> {
     (said["permissionDecision"] == "deny").then(|| said["permissionDecisionReason"].as_str())?
 }
 
-/// REQ-DAEMON-104, REQ-HRNDRV-059: a tool of one of two sessions of a driver is called once, for
+/// REQ-HRNDRV-059: a tool of one of two sessions of a driver is called once, for
 /// the session whose CLI called it, and its answer reaches that one.
 #[tokio::test]
-async fn req_daemon_104_a_tool_is_called_for_the_session_of_its_cli_alone() {
+async fn a_tool_is_called_for_the_session_of_its_cli_alone() {
     let (one, two) = (Arc::new(Side::in_turn()), Arc::new(Side::in_turn()));
     two.turns("t-2");
     let pair = pair(json!({}), &[("one", &one), ("two", &two)], echoes);
@@ -399,10 +399,10 @@ async fn refused(pair: &Pair, to: &str) {
     assert!(denied(&said.3.unwrap()).is_some());
 }
 
-/// REQ-HRNDRV-060: each callback of a turn that is given up is answered with a refusal, and until
+/// Each callback of a turn that is given up is answered with a refusal, and until
 /// then `process.look` says how many wait.
 #[tokio::test]
-async fn req_hrndrv_060_a_turn_given_up_refuses_what_still_waits() {
+async fn a_turn_given_up_refuses_what_still_waits() {
     let side = Arc::new(Side {
         silent: true,
         ..Side::in_turn()
@@ -428,10 +428,10 @@ async fn req_hrndrv_060_a_turn_given_up_refuses_what_still_waits() {
     assert_eq!(side.asked().len(), 3);
 }
 
-/// REQ-DAEMON-104: what a CLI left behind is answered by nobody once its session is closed, or the
+/// What a CLI left behind is answered by nobody once its session is closed, or the
 /// CLI itself has ended, and the flow hears nothing of it.
 #[tokio::test]
-async fn req_daemon_104_what_a_cli_left_behind_is_not_answered() {
+async fn what_a_cli_left_behind_is_not_answered() {
     let side = Arc::new(Side::in_turn());
     let pair = pair(json!({}), &[("one", &side)], echoes);
     let (_, closed) = started(&pair, "one").await;

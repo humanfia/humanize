@@ -98,7 +98,7 @@ async fn passes(a_while: Duration) {
     tokio::time::resume();
 }
 
-/// REQ-DAEMON-016: one process serves whoever asks, until nobody has for a while.
+/// One process serves whoever asks, until nobody has for a while.
 #[tokio::test]
 async fn a_process_is_shared_and_ends_once_it_is_idle() {
     let root = tempfile::tempdir().unwrap();
@@ -119,7 +119,7 @@ async fn a_process_is_shared_and_ends_once_it_is_idle() {
     assert_eq!(hellos(root.path()), 2);
 }
 
-/// REQ-DAEMON-016 (Listing harness drivers): one that was only asked what it is ends sooner than one
+/// One that was only asked what it is ends sooner than one
 /// that was used, and what it said is known without another; one used meanwhile, or since, stays.
 #[tokio::test]
 async fn one_only_asked_what_it_is_is_let_go_sooner() {
@@ -155,7 +155,7 @@ async fn one_only_asked_what_it_is_is_let_go_sooner() {
     until("one used no more is kept", async || !is_kept().await).await;
 }
 
-/// REQ-DAEMON-016: what a driver said it is is of the program its process runs: of one edited where it
+/// What a driver said it is is of the program its process runs: of one edited where it
 /// is that is so until the process ends, and the next is asked anew.
 #[tokio::test]
 async fn one_edited_says_what_it_is_once_its_process_has_ended() {
@@ -181,7 +181,7 @@ async fn one_edited_says_what_it_is_once_its_process_has_ended() {
     assert_eq!(hellos(root.path()), 2);
 }
 
-/// REQ-DAEMON-016: a driver that writes in its own package as it ends is not asked at every look.
+/// A driver that writes in its own package as it ends is not asked at every look.
 #[tokio::test]
 async fn one_that_writes_as_it_ends_is_not_asked_at_every_look() {
     let root = tempfile::tempdir().unwrap();
@@ -204,7 +204,7 @@ async fn one_that_writes_as_it_ends_is_not_asked_at_every_look() {
     assert_eq!(hellos(root.path()), 1);
 }
 
-/// REQ-DAEMON-016: the process of a driver is not started beside one of it that nobody used and
+/// The process of a driver is not started beside one of it that nobody used and
 /// that is still ending, as a session of that may go on in the new one.
 #[tokio::test]
 async fn none_is_started_beside_one_that_is_ending() {
@@ -241,7 +241,7 @@ async fn another_package_in_its_place_has_a_process_of_its_own() {
     assert!(!now.is(&was) && !was.is_closed());
 }
 
-/// REQ-HRNDRV-027: a process that ends with a call unanswered fails it by its kind and its name,
+/// A process that ends with a call unanswered fails it by its kind and its name,
 /// and the next call starts another. What failed twice is not asked again at once, but where
 /// somebody looks whether it was mended.
 #[tokio::test]
@@ -279,7 +279,7 @@ async fn a_process_that_dies_fails_its_call_and_is_started_again() {
     );
 }
 
-/// REQ-DAEMON-022: an install given up takes with it what installs the dependencies. A harness
+/// An install given up takes with it what installs the dependencies. A harness
 /// driver that does not go once its input ended is ended.
 #[tokio::test]
 async fn one_no_longer_prepared_is_ended() {
@@ -303,7 +303,7 @@ async fn one_no_longer_prepared_is_ended() {
     until("it was left running", async || is_gone(&pid)).await;
 }
 
-/// REQ-DAEMON-016: every process of a harness driver has ended once they are closed, one that hangs
+/// Every process of a harness driver has ended once they are closed, one that hangs
 /// as it ends among them: at rest, renewed, or used on by somebody where its package is another.
 #[tokio::test]
 async fn none_that_hangs_as_it_ends_is_left_by_closing() {
@@ -349,7 +349,7 @@ async fn none_that_hangs_as_it_ends_is_left_by_closing() {
     assert_eq!(left, [""; 0], "left running");
 }
 
-/// REQ-DAEMON-056: one that was asked to prepare its package, which no slot holds, is ended with the
+/// One that was asked to prepare its package, which no slot holds, is ended with the
 /// others where it hangs, whether or not it was given up before.
 #[tokio::test]
 async fn one_that_prepares_is_not_left_by_closing() {
@@ -373,7 +373,7 @@ async fn one_that_prepares_is_not_left_by_closing() {
     }
 }
 
-/// REQ-ENVDRV-020: an env driver whose input ended takes as long as it needs to go, whether what
+/// An env driver whose input ended takes as long as it needs to go, whether what
 /// it was preparing is done or given up.
 #[tokio::test]
 async fn an_env_driver_that_prepared_is_let_finish() {
@@ -417,7 +417,7 @@ async fn an_env_driver_that_prepared_is_let_finish() {
     }
 }
 
-/// REQ-DAEMON-016 (A driver that does not answer): the call is given up, and says so.
+/// The call is given up, and says so.
 #[tokio::test]
 async fn a_driver_that_does_not_answer_is_given_up() {
     let root = tempfile::tempdir().unwrap();
@@ -436,7 +436,7 @@ async fn a_driver_that_does_not_answer_is_given_up() {
     assert!(heard.contains("rpc.cancel"), "{heard}");
 }
 
-/// REQ-HRNDRV-027: one that takes long to get ready is let go on, is not asked twice, and is known
+/// One that takes long to get ready is let go on, is not asked twice, and is known
 /// once it answers.
 #[tokio::test]
 async fn one_that_is_long_in_getting_ready_is_not_asked_again() {
@@ -455,7 +455,7 @@ async fn one_that_is_long_in_getting_ready_is_not_asked_again() {
     assert_eq!(heard.matches("driver.info").count(), 1, "{heard}");
 }
 
-/// REQ-DAEMON-016: a driver that has not said hello by the time nobody waits for it is ended.
+/// A driver that has not said hello by the time nobody waits for it is ended.
 #[tokio::test]
 async fn one_that_says_no_hello_is_ended_with_who_waited() {
     let root = tempfile::tempdir().unwrap();
@@ -474,7 +474,7 @@ async fn one_that_says_no_hello_is_ended_with_who_waited() {
     until("it was left running", async || is_gone(&pid)).await;
 }
 
-/// REQ-DAEMON-016 (Listing harness drivers): as many that hang as are loaded at once keep no other
+/// As many that hang as are loaded at once keep no other
 /// from being loaded: each is waited for from when its turn came.
 #[tokio::test]
 async fn those_that_hang_keep_no_other_from_being_loaded() {
@@ -496,7 +496,7 @@ async fn those_that_hang_keep_no_other_from_being_loaded() {
     assert!(good.unwrap().is_some());
 }
 
-/// REQ-HRNDRV-027: a process ended with all the others is not started again for what it was asked.
+/// A process ended with all the others is not started again for what it was asked.
 #[tokio::test]
 async fn one_still_asked_as_they_are_closed_is_not_started_again() {
     let root = tempfile::tempdir().unwrap();
@@ -518,7 +518,7 @@ async fn one_still_asked_as_they_are_closed_is_not_started_again() {
     assert!(pool.using(&one).await.is_err());
 }
 
-/// REQ-DAEMON-016 (Listing harness drivers): no more are loaded at once than the machine takes, and
+/// No more are loaded at once than the machine takes, and
 /// one that takes long to say what it is, installing say, leaves its place to the next.
 #[tokio::test]
 async fn so_many_are_loaded_at_once() {
@@ -547,7 +547,7 @@ async fn so_many_are_loaded_at_once() {
     assert!(asked[2].as_ref().unwrap().is_some());
 }
 
-/// REQ-DAEMON-016: a pool that is closed waits for no driver that is slow to say hello, and starts
+/// A pool that is closed waits for no driver that is slow to say hello, and starts
 /// none after.
 #[tokio::test]
 async fn a_pool_that_closes_gives_up_one_that_starts() {
@@ -570,7 +570,7 @@ async fn a_pool_that_closes_gives_up_one_that_starts() {
     assert!(!pid.exists());
 }
 
-/// REQ-DAEMON-016: a pool that rests ends what nobody uses, and the rest once nobody does; one
+/// A pool that rests ends what nobody uses, and the rest once nobody does; one
 /// used anew is kept again.
 #[tokio::test]
 async fn a_pool_that_rests_keeps_what_is_used() {

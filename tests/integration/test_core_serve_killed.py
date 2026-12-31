@@ -50,7 +50,6 @@ def machine(tmp_path: Path) -> Iterator[Machine]:
 def test_the_next_one_starts_a_daemon_where_the_one_left_behind_ends(
     machine: Machine,
 ) -> None:
-    """REQ-DAEMON-080."""
     first = machine.serves()
     left = machine.daemon()
     first.kill()
@@ -93,7 +92,6 @@ def test_two_that_see_one_daemon_end_go_on_beside_one_other(machine: Machine) ->
 def test_the_connectors_of_one_killed_leave_their_ports_to_the_next(
     machine: Machine,
 ) -> None:
-    """REQ-DAEMON-082."""
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]

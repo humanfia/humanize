@@ -39,10 +39,10 @@ async fn is_up(bench: &Bench) {
     until("one is started", || at.exists()).await;
 }
 
-/// REQ-DAEMON-073 (Nobody asks): it is told to stop once it was there for 60 seconds, and not
+/// It is told to stop once it was there for 60 seconds, and not
 /// before; and it is none that this process stays for.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_daemon_073_one_nobody_asks_is_told_to_stop() {
+async fn one_nobody_asks_is_told_to_stop() {
     let bench = Bench::new(json!({}));
     let wire = Wire::default();
     let ours = launch(&bench);
@@ -64,10 +64,10 @@ async fn req_daemon_073_one_nobody_asks_is_told_to_stop() {
     assert!(bench.workers.takes_ahead(&ours).await.is_none());
 }
 
-/// REQ-DAEMON-073: the workers of a process are over once this one is gone too, which is ended at
+/// The workers of a process are over once this one is gone too, which is ended at
 /// once where it asked for no call yet; and none is started after.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_daemon_073_none_is_left_as_its_process_goes() {
+async fn none_is_left_as_its_process_goes() {
     let bench = Bench::new(json!({}));
     starts(&bench, launch(&bench));
     is_up(&bench).await;
@@ -83,9 +83,9 @@ async fn req_daemon_073_none_is_left_as_its_process_goes() {
     assert!(!pid.exists());
 }
 
-/// REQ-DAEMON-072: it is taken once, and by nobody who would start another one.
+/// It is taken once, and by nobody who would start another one.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_daemon_072_one_is_taken_for_just_what_it_was_started_with() {
+async fn one_is_taken_for_just_what_it_was_started_with() {
     let bench = Bench::new(json!({}));
     let workers: &Arc<Workers> = &bench.workers;
     let ours = launch(&bench);

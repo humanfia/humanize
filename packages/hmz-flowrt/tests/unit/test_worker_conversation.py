@@ -62,7 +62,7 @@ def flow(at: Path, body: str, *rest: str, **entries: Any) -> Path:
 
 
 def test_a_flow_has_the_environment_the_daemon_handed_it(tmp_path: Path) -> None:
-    """REQ-FLOW-013: `PWD` as well, which says where the daemon was started and not the flow."""
+    """`PWD` as well, which says where the daemon was started and not the flow."""
     at = flow(tmp_path, "import os; return [os.environ['PWD'], os.getcwd()]")
     home = tmp_path / "home"
     handed = ["/", str(home.resolve())]
@@ -70,7 +70,7 @@ def test_a_flow_has_the_environment_the_daemon_handed_it(tmp_path: Path) -> None
 
 
 def test_what_the_daemon_calls_a_session_is_no_id_of_it(tmp_path: Path) -> None:
-    """REQ-FLOW-013: a flow that asks for the one its harness gave it is not told another."""
+    """A flow that asks for the one its harness gave it is not told another."""
     at = flow(tmp_path, "return hasattr(await coder.spawn(), 'id')")
     assert value(at, tmp_path / "home", agents={"coder": "a0"}) is False
 
@@ -78,7 +78,7 @@ def test_what_the_daemon_calls_a_session_is_no_id_of_it(tmp_path: Path) -> None:
 def test_a_run_is_answered_once_and_the_worker_ends_as_it_is_told(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-012, REQ-FLOW-013, REQ-FLOW-015, REQ-FLOW-016."""
+    """REQ-FLOW-012."""
     at = flow(tmp_path, "return task")
     with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
         run = started(daemon, at, agents={"coder": "a0"})
@@ -95,7 +95,7 @@ def test_a_run_is_answered_once_and_the_worker_ends_as_it_is_told(
 
 
 def test_a_worker_takes_the_command_line_of_a_flow_of_format_1(tmp_path: Path) -> None:
-    """REQ-FLOW-013: `hmz-flowrt-worker --package .`, whose entries name no function."""
+    """`hmz-flowrt-worker --package .`, whose entries name no function."""
     at = package(
         tmp_path / "bare",
         "@flow\nasync def main(task, *, agents: AgentCollection, envs: EnvCollection, "
@@ -109,7 +109,6 @@ def test_a_worker_takes_the_command_line_of_a_flow_of_format_1(tmp_path: Path) -
 
 
 def test_a_worker_nobody_started_says_so(tmp_path: Path) -> None:
-    """REQ-FLOW-013."""
     with Daemon() as daemon:
         daemon.token = ""
         with Worker(daemon, tmp_path) as worker:
@@ -120,7 +119,6 @@ def test_a_worker_nobody_started_says_so(tmp_path: Path) -> None:
 def test_a_worker_whose_daemon_is_gone_cancels_its_flow_and_fails(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-016."""
     at = flow(
         tmp_path,
         """
@@ -143,7 +141,7 @@ finally:
 def test_a_worker_stuck_in_an_import_ends_once_its_daemon_is_gone(
     tmp_path: Path, hangs: str
 ) -> None:
-    """REQ-FLOW-016: though nothing else in it runs."""
+    """Though nothing else in it runs."""
     at = package(
         tmp_path / "demo", f"import time\nprint('importing', flush=True)\n{hangs}\n"
     )
@@ -155,7 +153,6 @@ def test_a_worker_stuck_in_an_import_ends_once_its_daemon_is_gone(
 
 
 def test_a_flow_that_blocks_as_its_daemon_goes_still_tidies_up(tmp_path: Path) -> None:
-    """REQ-FLOW-016."""
     at = flow(
         tmp_path,
         """
@@ -177,7 +174,7 @@ finally:
 
 
 def test_a_flow_that_hears_late_of_its_daemon_has_all_its_time(tmp_path: Path) -> None:
-    """REQ-FLOW-016: counted from when it is cancelled, and not from when the daemon went."""
+    """Counted from when it is cancelled, and not from when the daemon went."""
     at = flow(
         tmp_path,
         """
@@ -201,7 +198,6 @@ finally:
 
 
 def test_a_worker_refused_its_protocol_ends(tmp_path: Path) -> None:
-    """REQ-FLOW-015."""
 
     def refuses(connection: socket.socket) -> None:
         lines = connection.makefile("rb")
@@ -220,7 +216,7 @@ def test_a_worker_refused_its_protocol_ends(tmp_path: Path) -> None:
 def test_what_a_flow_prints_is_its_log_and_a_line_left_open_is_printed_too(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-013: the conversation has a socket of its own."""
+    """The conversation has a socket of its own."""
     at = flow(
         tmp_path,
         """
@@ -241,7 +237,7 @@ import os; os.write(1, b'{"jsonrpc":"2.0"}\\n')
 def test_what_is_written_straight_to_a_descriptor_is_not_printed(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-013: what Python prints is the standard output, and the rest the error."""
+    """What Python prints is the standard output, and the rest the error."""
     at = flow(
         tmp_path,
         """
@@ -268,7 +264,6 @@ subprocess.run(["/bin/sh", "-c", "echo another to 1; echo another to 2 >&2"], ch
 
 
 def test_a_thread_a_flow_leaves_does_not_keep_the_worker(tmp_path: Path) -> None:
-    """REQ-FLOW-016."""
     at = flow(
         tmp_path,
         "import threading\nthreading.Thread(target=threading.Event().wait).start()",
@@ -289,7 +284,7 @@ def test_a_thread_a_flow_leaves_does_not_keep_the_worker(tmp_path: Path) -> None
 def test_what_a_flow_never_ends_keeps_neither_its_answer_nor_the_worker(
     tmp_path: Path, leaves: str
 ) -> None:
-    """REQ-FLOW-032, REQ-FLOW-016: with the 30 s it is waited for cut to a third of one."""
+    """With the 30 s it is waited for cut to a third of one."""
     at = flow(
         tmp_path,
         f"""
@@ -321,7 +316,7 @@ return "done"
 def test_a_task_that_caught_a_cancel_and_went_on_is_waited_for_and_left(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-032: with the 30 s it is waited for cut to one."""
+    """With the 30 s it is waited for cut to one."""
     at = flow(
         tmp_path,
         """
@@ -353,7 +348,6 @@ await asyncio.sleep(0)
 
 
 def test_a_flow_that_gives_up_a_turn_cancels_it(tmp_path: Path) -> None:
-    """REQ-FLOW-017."""
     at = flow(
         tmp_path,
         """
@@ -377,7 +371,6 @@ except asyncio.CancelledError:
 def test_an_epic_stopped_ends_its_calls_and_is_answered_cancelled(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-017."""
     at = flow(
         tmp_path,
         """
@@ -409,7 +402,6 @@ finally:
 def test_a_cancel_of_what_is_answered_or_was_never_asked_changes_nothing(
     tmp_path: Path, count: int
 ) -> None:
-    """REQ-FLOW-017."""
     at = flow(tmp_path, "return task")
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         for _ in range(count):
@@ -424,7 +416,7 @@ def test_a_cancel_of_what_is_answered_or_was_never_asked_changes_nothing(
 def test_a_call_given_up_before_it_begins_is_answered_and_does_nothing(
     tmp_path: Path, first: str
 ) -> None:
-    """REQ-FLOW-017: both handed out by one `worker.take`, in either order."""
+    """Both handed out by one `worker.take`, in either order."""
     at = flow(tmp_path, "print('ran')")
     with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
         started(daemon, at, agents={"coder": "a0"}).result()
@@ -448,7 +440,6 @@ def test_a_call_given_up_before_it_begins_is_answered_and_does_nothing(
 def test_an_answer_the_daemon_will_not_keep_is_answered_as_an_error(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-015, REQ-FLOW-018."""
     at = flow(tmp_path, "return 'x' * 100_000")
 
     def full(ask: Ask) -> Any:
@@ -463,7 +454,7 @@ def test_an_answer_the_daemon_will_not_keep_is_answered_as_an_error(
 
 
 def test_what_arrives_though_it_was_given_up_is_given_back(tmp_path: Path) -> None:
-    """REQ-FLOW-017: a result that crosses the cancel."""
+    """A result that crosses the cancel."""
     at = package(
         tmp_path / "demo",
         """
@@ -525,7 +516,7 @@ async def inner(task, *, agents: AgentCollection, envs: EnvCollection, params: F
 
 
 def test_cancels_in_any_order_leave_each_call_answered_once(tmp_path: Path) -> None:
-    """REQ-FLOW-017, REQ-FLOW-014: 120 random runs of turns taken, given up and answered."""
+    """REQ-FLOW-014: 120 random runs of turns taken, given up and answered."""
     seed, dice = seeded()
     at = flow(
         tmp_path,
@@ -601,7 +592,7 @@ return first, (await work.exec(["ls"])).returncode
 
 
 def test_what_a_line_cannot_carry_goes_whole_both_ways(tmp_path: Path) -> None:
-    """REQ-FLOW-018, INV-FLOW-006, INV-FLOW-009: 100 payloads of random sizes and texts."""
+    """100 payloads of random sizes and texts."""
     seed, _ = seeded()
     at = flow(
         tmp_path,
@@ -637,7 +628,7 @@ for start in range(0, 100, 5):
 
 
 def test_a_call_given_up_leaves_no_blob_behind(tmp_path: Path) -> None:
-    """REQ-FLOW-017, REQ-FLOW-018: read in part, answered as it is given up, or written in part."""
+    """Read in part, answered as it is given up, or written in part."""
     at = flow(
         tmp_path,
         """
@@ -677,7 +668,7 @@ return [
 def test_a_call_given_up_between_its_lines_leaves_no_blob_behind(
     tmp_path: Path, held: str
 ) -> None:
-    """REQ-FLOW-017, REQ-FLOW-018: as its first blob is made, or let go of with its answer here."""
+    """As its first blob is made, or let go of with its answer here."""
     at = flow(
         tmp_path,
         """
@@ -715,7 +706,6 @@ except asyncio.CancelledError:
 def test_a_long_call_given_up_before_it_begins_leaves_no_blob_behind(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-017, REQ-FLOW-018."""
     at = flow(tmp_path, "print('ran')")
     with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
         with daemon.lock:
@@ -731,7 +721,7 @@ def test_a_long_call_given_up_before_it_begins_leaves_no_blob_behind(
 
 
 def test_a_blob_that_is_not_what_it_is_called_is_refused(tmp_path: Path) -> None:
-    """INV-FLOW-009: 150 blobs, most of them not the bytes their names state."""
+    """150 blobs, most of them not the bytes their names state."""
     seed, dice = seeded()
     at = flow(
         tmp_path,
@@ -775,7 +765,7 @@ return said
 
 
 def test_a_task_too_long_for_a_line_and_a_value_likewise(tmp_path: Path) -> None:
-    """REQ-FLOW-018, REQ-FLOW-015: each item of `worker.take` by its own method's shape."""
+    """Each item of `worker.take` by its own method's shape."""
     at = flow(tmp_path, "return {'task': task, 'n': [1.5, None, {'$blob': task[:3]}]}")
     task = "語" * 100_000
     said = value(at, tmp_path / "home", task=task, agents={"coder": "a0"})
@@ -783,7 +773,6 @@ def test_a_task_too_long_for_a_line_and_a_value_likewise(tmp_path: Path) -> None
 
 
 def test_text_with_no_utf8_and_numbers_json_has_not(tmp_path: Path) -> None:
-    """REQ-FLOW-018."""
     at = flow(
         tmp_path,
         "said = await coder.run('\\udc80a', session=await coder.spawn())\n"
@@ -799,7 +788,6 @@ def test_text_with_no_utf8_and_numbers_json_has_not(tmp_path: Path) -> None:
 
 
 def test_errors_are_raised_again_as_their_class(tmp_path: Path) -> None:
-    """REQ-FLOW-019."""
     at = flow(
         tmp_path,
         """
@@ -875,7 +863,6 @@ return [await tried(one) for one in json.loads(task)]
 def test_what_a_flow_raises_is_said_as_the_class_it_is(
     tmp_path: Path, body: str, kind: str, says: dict[str, Any]
 ) -> None:
-    """REQ-FLOW-019."""
     classes = (
         "class Stuck(HarnessError): ...",
         "class Spent(SessionError, CostExceeded): ...",
@@ -913,7 +900,6 @@ def test_what_a_flow_raises_is_said_as_the_class_it_is(
 def test_a_refusal_of_a_flows_own_names_what_it_was_raised_from(
     tmp_path: Path, body: str, kind: str, says: dict[str, Any] | None
 ) -> None:
-    """REQ-FLOW-034."""
     classes = (
         "from hmz.sdk import Refused",
         "class Stop(Refused, CostExceeded): ...",
@@ -955,7 +941,6 @@ def test_a_refusal_of_a_flows_own_names_what_it_was_raised_from(
 def test_a_called_flow_that_did_not_return_says_why(
     tmp_path: Path, body: str, cause: str | None
 ) -> None:
-    """REQ-FLOW-030."""
     at = flow(
         tmp_path,
         """
@@ -981,7 +966,6 @@ await asyncio.wait([called])
 
 
 def test_a_called_flow_closed_where_it_stood_was_cancelled(tmp_path: Path) -> None:
-    """REQ-FLOW-030."""
     at = flow(
         tmp_path,
         """
@@ -1013,7 +997,6 @@ called.close()
 
 
 def test_a_subflow_over_its_time_raises_in_its_caller(tmp_path: Path) -> None:
-    """REQ-FLOW-029."""
     at = flow(
         tmp_path,
         """
@@ -1052,7 +1035,6 @@ return said
 
 
 def test_a_deadline_that_arrives_before_its_call_is_kept_for_it(tmp_path: Path) -> None:
-    """REQ-FLOW-029."""
     at = flow(
         tmp_path,
         """
@@ -1088,7 +1070,7 @@ except DurationExceeded as error:
 def test_a_call_that_begins_under_one_out_of_time_never_runs(
     tmp_path: Path, *, waits: bool
 ) -> None:
-    """REQ-FLOW-029: one its caller left in a task, begun as the caller's time was up."""
+    """One its caller left in a task, begun as the caller's time was up."""
     at = flow(
         tmp_path,
         """
@@ -1142,7 +1124,6 @@ except DurationExceeded as error:
 
 
 def test_the_epics_own_deadline_names_the_call_of_flow_run(tmp_path: Path) -> None:
-    """REQ-FLOW-029."""
     at = flow(tmp_path, "await asyncio.sleep(3600)")
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         run = started(daemon, at, agents={"coder": "a0"})
@@ -1154,7 +1135,7 @@ def test_the_epics_own_deadline_names_the_call_of_flow_run(tmp_path: Path) -> No
 
 
 def test_deadlines_in_any_order_end_the_calls_they_name_alone(tmp_path: Path) -> None:
-    """REQ-FLOW-029: 120 calls, each with a deadline before, under or after it, or none."""
+    """120 calls, each with a deadline before, under or after it, or none."""
     seed, dice = seeded()
     at = flow(
         tmp_path,
@@ -1222,7 +1203,6 @@ return await asyncio.gather(*(one(at) for at in range(120)))
 def test_what_a_flow_leaves_running_is_ended_and_may_still_write_its_state(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-032, REQ-FLOW-030."""
     at = flow(
         tmp_path,
         """
@@ -1262,7 +1242,6 @@ await asyncio.sleep(0)
 def test_a_profile_asked_for_is_handed_over_before_the_answer(
     tmp_path: Path, *, raises: bool
 ) -> None:
-    """REQ-FLOW-031."""
     at = flow(
         tmp_path,
         f"""
@@ -1300,7 +1279,7 @@ if {raises}: raise ValueError
 def test_a_profile_not_asked_for_or_not_kept_changes_nothing(
     tmp_path: Path, *, asked: bool
 ) -> None:
-    """REQ-FLOW-031: nor is a run sampled that nobody asked a profile of."""
+    """Nor is a run sampled that nobody asked a profile of."""
     at = flow(
         tmp_path,
         """
@@ -1322,7 +1301,7 @@ return sorted(one.name for one in threading.enumerate())
 
 
 def test_no_line_is_over_its_length_whatever_a_flow_says(tmp_path: Path) -> None:
-    """INV-FLOW-006: 120 random messages about as long as a line may be."""
+    """120 random messages about as long as a line may be."""
     seed, _ = seeded()
     at = flow(
         tmp_path,

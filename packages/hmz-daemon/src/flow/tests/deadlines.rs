@@ -18,7 +18,7 @@ use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::money::Budget;
 use crate::session::lock;
 
-/// REQ-FLOW-029: the answer of the turn a graceful deadline waited for is on its way to the
+/// The answer of the turn a graceful deadline waited for is on its way to the
 /// worker before the deadline is told.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_graceful_deadline_is_told_after_the_answer_it_waited_for() {
@@ -110,7 +110,7 @@ async fn fetches(wire: &Wire, answer: &Value) -> (String, Value) {
     (String::from_utf8(whole).unwrap(), blob.clone())
 }
 
-/// REQ-FLOW-029, REQ-FLOW-018: a worker that cancels a call as its deadline is told has by then
+/// A worker that cancels a call as its deadline is told has by then
 /// read all of an answer too long for a line.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_long_answer_is_read_before_its_deadline_cancels_the_call() {
@@ -172,7 +172,7 @@ async fn a_long_answer_is_read_before_its_deadline_cancels_the_call() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-029: a duration is of the time that has passed, whatever the time of day is set to:
+/// A duration is of the time that has passed, whatever the time of day is set to:
 /// over a machine that slept, a clock put right, and the end of summer time.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_duration_passes_by_no_time_of_day() {
@@ -201,7 +201,7 @@ async fn a_duration_passes_by_no_time_of_day() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-029: a turn that finds the duration of a budget over it spent says that it is, in the
+/// A turn that finds the duration of a budget over it spent says that it is, in the
 /// words of the flow whose it is, whoever finds it first: the daemon as the turn is asked for, or
 /// the agent, as it takes the turn or while it works.
 #[tokio::test(flavor = "multi_thread")]
@@ -256,7 +256,7 @@ async fn a_spent_duration_is_said_the_same_whoever_finds_it() {
     }
 }
 
-/// REQ-FLOW-029: a turn that ran out of the time it was itself given says so of itself.
+/// A turn that ran out of the time it was itself given says so of itself.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_out_of_its_own_time_says_it_is_its_own() {
     let mut bench = Bench::new(json!({"agents": [agent("worker", json!(null))]}));

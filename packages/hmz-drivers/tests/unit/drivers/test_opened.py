@@ -126,7 +126,6 @@ def config(session: Session) -> Any:
 def test_the_web_goes_with_the_network_where_the_cli_can_be_told(
     opens: Callable[..., Session], grant: dict[str, Any]
 ) -> None:
-    """REQ-HRNDRV-008."""
     session = opens("claude", permission=grant)
     assert config(session).web_search is grant["network"]
     assert config(session).fence.online is grant["network"]
@@ -144,7 +143,6 @@ ONLINE = {"cursor-agent", "mcode"}
 def test_each_harness_is_told_of_the_web_or_left_alone_where_it_cannot_be(
     kept: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008."""
     work = homed(tmp_path, monkeypatch, IDS[kept])
     over: dict[str, Any] = {"workdir": str(work)}
     model = {"model": "m/m", "effort": ""}
@@ -172,8 +170,8 @@ def test_the_network_cut_leaves_the_road_to_where_the_account_s_model_is(
         "env": {"ANTHROPIC_BASE_URL": "https://gate.example:8443"},
     }
     session = opens("claude", agent={"account": account}, permission=CLOSED)
-    assert "gate.example:8443" in config(session).fence.hosts
-    assert "api.anthropic.com" in config(session).fence.hosts
+    hosts = set(config(session).fence.hosts)
+    assert {"gate.example:8443", "api.anthropic.com"} <= hosts
 
     told = {"kind": "env", "env_vars": {"ANTHROPIC_BASE_URL": None}}
     session = opens(
@@ -186,7 +184,6 @@ def test_the_network_cut_leaves_the_road_to_where_the_account_s_model_is(
 
 
 def test_a_rule_no_fence_can_be_drawn_by_is_refused(host: Host, tmp_path: Path) -> None:
-    """REQ-HRNDRV-008."""
     grant = {**OPEN, "granular": [{"path": "", "access": "read"}]}
     said = refusal(
         lambda: host.opens(None, workdir=str(tmp_path), permission=grant),
@@ -199,7 +196,6 @@ def test_a_rule_no_fence_can_be_drawn_by_is_refused(host: Host, tmp_path: Path) 
 
 
 def test_an_agent_is_what_its_owner_said_it_is(host: Host, tmp_path: Path) -> None:
-    """REQ-HRNDRV-008."""
     said = agent(
         name="roofer",
         goals=False,
@@ -231,7 +227,6 @@ def test_an_agent_is_what_its_owner_said_it_is(host: Host, tmp_path: Path) -> No
 
 
 def test_a_tier_a_harness_has_not_is_refused(host: Host, tmp_path: Path) -> None:
-    """REQ-HRNDRV-008."""
     said = agent(service_tier="fast")
     refused = refusal(
         lambda: host.opens(None, workdir=str(tmp_path), agent=said),
@@ -246,7 +241,7 @@ def test_a_tier_a_harness_has_is_asked_for(opens: Callable[..., Session]) -> Non
 
 
 def test_an_agent_has_the_prices_its_run_goes_by(host: Host, tmp_path: Path) -> None:
-    """REQ-HRNDRV-008: a driver of somebody's own may mark what it spends by them."""
+    """A driver of somebody's own may mark what it spends by them."""
     each = [{"category": "input_tokens", "price": 2}]
     model = {"id": "counted-one", "name": "Counted One", "pricingItems": each}
     listed = {
@@ -268,7 +263,7 @@ def test_an_agent_with_goals_off_is_given_none(host: Host, tmp_path: Path) -> No
 
 
 def test_an_effort_the_account_s_list_has_not_is_refused(host: Host) -> None:
-    """REQ-HRNDRV-020, of what was last known to run under the account."""
+    """Of what was last known to run under the account."""
     listed = [{"name": "counted-one", "efforts": ["high"]}]
     for effort, refused in (("low", True), ("high", False), ("auto", False)):
         said = params.Agent.model_validate(agent(effort=effort, offered=listed))
@@ -285,7 +280,7 @@ def test_an_effort_the_account_s_list_has_not_is_refused(host: Host) -> None:
 def test_a_memory_is_kept_in_the_directory_named_for_it(
     opens: Callable[..., Session], tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-008: a memory of its own, which naming its directory switches on."""
+    """A memory of its own, which naming its directory switches on."""
     at = tmp_path / "memory"
     session = opens("claude", agent={"memory_dir": str(at)})
     assert (config(session).memory, config(session).memory_dir) == (True, at)
@@ -306,7 +301,7 @@ def test_a_harness_that_keeps_no_memory_of_its_own_is_given_no_directory_for_one
 def test_no_harness_keeps_a_memory_unless_it_is_asked_to(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    """REQ-HRNDRV-008, and only those whose memory can be kept apart are given a place for it."""
+    """And only those whose memory can be kept apart are given a place for it."""
     homed(tmp_path, monkeypatch)
     with serving(BUILTIN / name, IDS[name]) as host:
 
@@ -327,7 +322,6 @@ def test_no_harness_keeps_a_memory_unless_it_is_asked_to(
 def test_an_added_cli_is_run_as_the_command_it_was_added_with(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008."""
     homed(tmp_path, monkeypatch)
     program = tmp_path / "bin" / "roofer-acp"
     program.write_text("#!/bin/sh\nexit 1\n")
@@ -449,7 +443,6 @@ def test_codex_starts_again_for_a_hook_its_server_was_started_without(
 def test_a_copy_is_of_the_account_and_the_run_of_its_original(
     host: Host, tmp_path: Path, over: dict[str, Any], why: str
 ) -> None:
-    """REQ-HRNDRV-017."""
     first = host.opens(None, workdir=str(tmp_path))
     host.turn(first)
     said = refusal(
@@ -464,7 +457,6 @@ def test_a_copy_is_of_the_account_and_the_run_of_its_original(
 def test_a_harness_that_copies_only_in_place_copies_into_no_other_directory(
     package: Path, host: Host, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-017."""
     here, other = tmp_path / "here", tmp_path / "other"
     here.mkdir()
     other.mkdir()
@@ -489,7 +481,6 @@ def test_a_harness_that_copies_only_in_place_copies_into_no_other_directory(
 def test_a_harness_that_makes_no_copies_neither_forks_nor_moves(
     package: Path, host: Host, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-017, REQ-HRNDRV-025."""
     lacking(package, "fork")
     first = host.opens(None, workdir=str(tmp_path))
     host.turn(first)
@@ -509,7 +500,6 @@ def test_a_harness_that_makes_no_copies_neither_forks_nor_moves(
 def test_an_agent_whose_conversation_cannot_be_made_is_stopped(
     host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008."""
     stopped: list[AgentBase] = []
 
     def new(self: AgentBase, cwd: object = None) -> SessionBase:
@@ -532,7 +522,6 @@ def test_an_agent_whose_conversation_cannot_be_made_is_stopped(
 def test_what_an_agent_left_behind_still_says_is_no_part_of_a_turn(
     host: Host, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-025."""
     other = tmp_path / "other"
     other.mkdir()
     session = host.opens(None, workdir=str(tmp_path))
@@ -576,7 +565,6 @@ def test_a_harness_is_offered_a_flow_s_tools_only_as_it_takes_them(
     over: dict[str, Any],
     refused: str,
 ) -> None:
-    """REQ-HRNDRV-008."""
     manifest = package / "hmz.toml"
     said = manifest.read_text(encoding="utf-8")
     manifest.write_text(
@@ -641,7 +629,6 @@ def _on(machine_id: str | None, uid: int | None, target: str) -> placing.Placeme
 
 
 def test_one_machine_is_known_by_its_id_whatever_the_way_there() -> None:
-    """REQ-FLOW-008."""
     one = _on("m-1", 7, "ssh://box")
     assert one.same(_on("m-1", 7, "ssh://alias"))
     assert not one.same(_on("m-1", 0, "ssh://box"))

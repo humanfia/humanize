@@ -475,7 +475,7 @@ fn checks(lab: &Lab) {
     assert!(said.contains("Could not resolve hostname"), "{there}");
 }
 
-/// REQ-ENVDRV-008, REQ-ENVDRV-011 and REQ-COGANCHOR-001: an environment on a host reached over ssh
+/// An environment on a host reached over ssh
 /// is worked in through the driver and the controller, and `machines.check` asks the same host.
 #[test]
 fn a_host_reached_over_ssh_is_worked_in() {

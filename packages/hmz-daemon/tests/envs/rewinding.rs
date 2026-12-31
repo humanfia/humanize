@@ -1,4 +1,4 @@
-//! REQ-DAEMON-034, REQ-DAEMON-065: what git ignores as a rewind is asked for, and every `.hmz/`, are
+//! REQ-DAEMON-034: what git ignores as a rewind is asked for, and every `.hmz/`, are
 //! there after it as they were, whatever the rules, the files and the names of the commit rewound to.
 
 use std::collections::BTreeMap;
@@ -321,7 +321,6 @@ async fn an_empty_ignored_directory_gives_way_to_a_file() {
 /// A workspace may be any directory of its repository, and has its `.hmz/` in it. That one, the one at
 /// the top and any other are left alone, and what is named like it is files as others are.
 ///
-/// REQ-DAEMON-065, REQ-DAEMON-066.
 #[tokio::test]
 async fn req_daemon_034_the_hmz_of_a_workspace_is_left() {
     for sub in ["sub", "a [1]*?", "-dash", "a\nb", "\u{e9} \"q\"\\", " "] {

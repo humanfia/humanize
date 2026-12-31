@@ -333,10 +333,10 @@ fn the_daemon_carries_each_to_the_host_it_names() {
     assert_eq!(no["error"]["code"], 410);
 }
 
-/// REQ-DAEMON-033: a session admitted by a secret opens no terminal, nor types into one, but where
+/// A session admitted by a secret opens no terminal, nor types into one, but where
 /// `envs.paired_terminals` is on.
 #[test]
-fn req_daemon_033_a_paired_device_opens_no_terminal() {
+fn a_paired_device_opens_no_terminal() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut local = RpcClient::connect(&env.sock());
@@ -450,10 +450,10 @@ fn req_daemon_075_a_secret_gives_the_users_rights() {
     local.does("hosts.stop", at);
 }
 
-/// REQ-DAEMON-033, REQ-DAEMON-075: a terminal is all that is kept from a session admitted by a secret: every other
+/// REQ-DAEMON-075: a terminal is all that is kept from a session admitted by a secret: every other
 /// `env.*` is answered it as it is the user on this machine.
 #[test]
-fn req_daemon_033_a_paired_device_reaches_all_but_terminals() {
+fn a_paired_device_reaches_all_but_terminals() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut local = RpcClient::connect(&env.sock());

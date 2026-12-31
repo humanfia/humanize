@@ -27,7 +27,9 @@ info:
 
     Lifetime: the worker's first worker.take tells the daemon it is up. It exits 0 once
     worker.take answers stop, and with another status where the connection of worker.take closes
-    before that. Its standard input is empty, and its standard output and
+    before that. Where it ends before it has answered flow.run, the epic ends as failed, its
+    harnesses are stopped, and what its calls derived and acquired is released as call.end does.
+    Its standard input is empty, and its standard output and
     standard error are a log: none of the three carries the protocol, on any machine.
   license:
     name: Apache-2.0

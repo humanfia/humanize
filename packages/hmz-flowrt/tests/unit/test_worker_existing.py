@@ -137,7 +137,6 @@ def ran(daemon: Daemon, at: Path, entry: str, **said: Any) -> Any:
 def test_a_loop_goes_round_until_the_budget_is_spent(
     tmp_path: Path, name: str, roles: list[str], prompts: list[str], sessions: int
 ) -> None:
-    """REQ-FLOW-013."""
     script = Script(turns=["one", "two"])
     # As their hmz.toml has the daemon start them, for one of format 1.
     with (
@@ -157,7 +156,6 @@ def test_a_loop_goes_round_until_the_budget_is_spent(
 
 
 def test_the_goal_is_set_once(tmp_path: Path) -> None:
-    """REQ-FLOW-013."""
     script = Script()
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         script.serves(daemon)
@@ -166,7 +164,6 @@ def test_the_goal_is_set_once(tmp_path: Path) -> None:
 
 
 def test_a_chaser_over_its_own_quota_hands_over_to_the_other(tmp_path: Path) -> None:
-    """REQ-FLOW-013."""
     script = Script(turns=[spent(own=True), "two"])
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         script.serves(daemon)
@@ -191,7 +188,6 @@ def test_a_chaser_over_its_own_quota_hands_over_to_the_other(tmp_path: Path) -> 
 
 
 def test_an_actor_works_until_its_reviewer_is_done(tmp_path: Path) -> None:
-    """REQ-FLOW-013."""
     script = Script(
         turns=[
             "I did it",
@@ -512,7 +508,6 @@ def test_every_flow_the_docs_show_whole_is_run_here() -> None:
 
 @pytest.mark.parametrize("key", sorted(EXPECTED))
 def test_a_flow_the_docs_show_runs_as_it_is(tmp_path: Path, key: str) -> None:
-    """REQ-FLOW-013."""
     comes = EXPECTED[key]
     at = laid(tmp_path, key)
     script = Script(

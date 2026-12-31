@@ -254,7 +254,9 @@ def flow(fn: Callable[..., Coroutine[Any, Any, Any]], /) -> Flow:
     `FlowContext`; or an `Agent`, `Env` or `EnvPool[E]` subclass (one required role
     named as the parameter, optional where annotated `T | None = None`). An unannotated
     parameter named `agents`, `envs`, `pools`, `params` or `ctx` is read by its name.
-    Undeclared kinds default to no roles and `FlowParams`.
+    Undeclared kinds default to no roles and `FlowParams`. `env`, a `LocalEnv` subclass,
+    declares what the flow's own environment (`flow_env`) must serve; the type of each
+    `LocalEnv` role is that one or a base of it.
 
     The flow's name is `name`, else the function's `__name__`, and matches
     `[A-Za-z0-9_][A-Za-z0-9_.-]*`; its description is `description`, else the first
@@ -362,8 +364,12 @@ class Flow(Protocol):
         exactly what its own roles declare, and its hooks and sessions are its own. An
         exception the callee raises reaches the caller unwrapped.
 
+        `flow_env`, held to what the callee's `env` declares, fills the callee's `LocalEnv`
+        roles and is its default environment; `None` keeps the caller's of each.
+
         Raises:
-            TypeError: `budget` is neither `None` nor a `Budget`.
+            TypeError: `budget` is neither `None` nor a `Budget`, or `flow_env` neither
+                `None` nor an `Env` handed out in this epic.
             FlowRuntimeError: Awaited outside every epic.
             FlowCancelled: The caller, a call above it, or the epic has ended.
             FlowDepthExceeded: Flow calls would nest more than 64 deep.
@@ -1628,7 +1634,8 @@ bridge `window.hmz`, and the theme's CSS variables."""
 class EnvCollection(Mapping[str, Env]):
     """The environment roles of a flow, as `AgentCollection` is for agent roles.
 
-    `LocalEnv` roles are filled by hmz with the epic's workspace environment.
+    `LocalEnv` roles are filled by hmz with the flow's own environment (`flow_env`), which
+    is the epic's workspace environment where none was given.
     """
 
     def __init__(
@@ -1643,7 +1650,7 @@ class Machine(Protocol):
 
     Distinct routes to the same host or container under the same `uid` compare equal
     and yield equal hashes. An environment derived from another has its machine; each
-    container is a machine of its own; the epic's workspace environment's is this machine.
+    container is a machine of its own; a `LocalEnv`'s is the machine of the `flow_env`.
     """
 
     def __eq__(self, other: object, /) -> bool: ...
@@ -1775,9 +1782,9 @@ class EnvPoolCollection(Mapping[str, EnvPool[Any]]):
 def current_env() -> Env:
     """The default environment: that of the innermost open `with env:` block of this call.
 
-    Otherwise the call's inherited environment: the epic's workspace environment for
-    the top call, and the caller's default at the moment of the call for a callee,
-    granted no environment mixin.
+    Otherwise the `flow_env` the call was given, or the environment it inherits: the
+    epic's workspace environment for the top call, and the caller's default at the moment
+    of the call for a callee. It is granted no environment mixin.
 
     Raises:
         FlowRuntimeError: Outside every flow call.
@@ -2303,7 +2310,7 @@ def load(ref: str) -> Flow:
       archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) there, unpacked.
     - `git+URL[@rev][#subdir][:KEY]` -- the flow directory `subdir` (the root where
       absent), or the archive `subdir` names, of the repository at `rev` (default branch
-      where absent); URL scheme `https`, `http`, `ssh`, `file` or `git`.
+      where absent); URL scheme `https`, `ssh` or `file`.
 
     A flow is a directory holding an `hmz.toml` (`format = "0"` or `"1"`, `type = "flow"`, an
     `id` matching `[a-z][a-z0-9_-]*`, and one `[entries.KEY]` table per entry point, each

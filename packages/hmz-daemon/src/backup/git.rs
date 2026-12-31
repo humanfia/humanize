@@ -294,7 +294,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-037: what another machine pushed meanwhile is kept, and what a link stands
+    /// What another machine pushed meanwhile is kept, and what a link stands
     /// for is not written over.
     #[test]
     fn two_clones_of_one_repository_keep_what_each_sent() {
@@ -335,7 +335,7 @@ mod tests {
         assert!(!other.holds("b/x/e") && !other.holds("b/x"));
     }
 
-    /// REQ-DAEMON-037: neither what a repository ignores, nor what a process that died left
+    /// Neither what a repository ignores, nor what a process that died left
     /// locked, keeps an epic from being backed up whole.
     #[test]
     fn a_backup_is_whole_whatever_the_repository_says() {
@@ -378,7 +378,7 @@ mod tests {
         assert_eq!(says(&kept, &["show", "kept:m/w/e/1.log"]), "a\r\n");
     }
 
-    /// REQ-DAEMON-037: a clone that was not written whole is neither read nor added to.
+    /// A clone that was not written whole is neither read nor added to.
     #[test]
     fn a_clone_a_file_could_not_be_written_in_is_not_gone_on_with() {
         use crate::catalog::git::tests::{Repository, cramped, cramped_at, large};
@@ -417,7 +417,7 @@ mod tests {
         std::fs::set_permissions(at, runs).unwrap();
     }
 
-    /// REQ-DAEMON-037, REQ-DAEMON-048: what a filter of the user's keeps elsewhere, as Git LFS does, is sent by
+    /// What a filter of the user's keeps elsewhere, as Git LFS does, is sent by
     /// the hook that filter puts in the clone.
     #[test]
     fn what_a_filter_keeps_elsewhere_is_sent() {
@@ -460,7 +460,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(sent).unwrap(), "all of it");
     }
 
-    /// REQ-DAEMON-037, REQ-DAEMON-048: nothing a backup repository holds is run here, though the user's git
+    /// Nothing a backup repository holds is run here, though the user's git
     /// looks for hooks in the repository it is in.
     #[test]
     fn nothing_a_repository_holds_is_run() {

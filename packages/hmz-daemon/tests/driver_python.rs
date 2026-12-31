@@ -146,10 +146,10 @@ print(json.dumps(json.loads(sys.argv[1]) | {"path": path}))"#;
 /// The part of what was asked that names the packages, and is the same whoever installs them.
 const LOCKED: &str = "--require-hashes --only-binary :all: -r";
 
-/// REQ-DAEMON-018 (A machine with uv alone, Made already), REQ-DAEMON-106: `uv` answers the Python,
+/// REQ-DAEMON-106: `uv` answers the Python,
 /// and installs what the lock file has with nothing but what it has the hash of. It is made once.
 #[test]
-fn req_daemon_018_a_machine_with_uv_alone() {
+fn a_machine_with_uv_alone() {
     let home = Home::new();
     home.uv();
     let said = home.drives(home.command());
@@ -180,10 +180,10 @@ fn req_daemon_018_a_machine_with_uv_alone() {
     assert_eq!((home.log().len(), home.kept().len()), (4, 2));
 }
 
-/// REQ-DAEMON-018 (Made already): one that is made is what drivers are hosted on, whatever a daemon
+/// One that is made is what drivers are hosted on, whatever a daemon
 /// started since finds on its `PATH` to make another with: none, or a Python that is too old.
 #[test]
-fn req_daemon_018_one_made_already_needs_no_other_python() {
+fn one_made_already_needs_no_other_python() {
     let home = Home::new();
     home.uv();
     assert_eq!(home.drives(home.command())["loads"], true);
@@ -196,10 +196,10 @@ fn req_daemon_018_one_made_already_needs_no_other_python() {
     assert_eq!(home.kept(), kept);
 }
 
-/// REQ-DAEMON-018: an environment that has not all its lock file names is none, though whoever was to
+/// An environment that has not all its lock file names is none, though whoever was to
 /// install it says that it did.
 #[test]
-fn req_daemon_018_one_that_lacks_a_package_is_none() {
+fn one_that_lacks_a_package_is_none() {
     let home = Home::new();
     home.uv();
     let command = home.command();
@@ -213,10 +213,10 @@ fn req_daemon_018_one_that_lacks_a_package_is_none() {
     assert!(home.kept().is_empty());
 }
 
-/// REQ-DAEMON-018 (Made already): one that is found to lack a package later is made again, and is not
+/// One that is found to lack a package later is made again, and is not
 /// taken for whole by what it says that it is of.
 #[test]
-fn req_daemon_018_one_that_lacks_a_package_by_now_is_made_again() {
+fn one_that_lacks_a_package_by_now_is_made_again() {
     let home = Home::new();
     home.uv();
     assert_eq!(home.drives(home.command())["loads"], true);
@@ -229,10 +229,10 @@ fn req_daemon_018_one_that_lacks_a_package_by_now_is_made_again() {
     assert_eq!(home.log().len(), 4, "{:?}", home.log());
 }
 
-/// REQ-DAEMON-018: no variable by which the user has Python look for modules elsewhere is told
+/// No variable by which the user has Python look for modules elsewhere is told
 /// what makes an environment, or what a daemon asks of one. What a driver starts has it as it is.
 #[test]
-fn req_daemon_018_the_users_modules_are_none_of_the_drivers() {
+fn the_users_modules_are_none_of_the_drivers() {
     for of in ["bin/uv", "bin/python3"] {
         let home = Home::new();
         match of {
@@ -265,10 +265,10 @@ fn req_daemon_018_the_users_modules_are_none_of_the_drivers() {
     }
 }
 
-/// REQ-DAEMON-018: where the Python that an environment is made on becomes one of another minor
+/// Where the Python that an environment is made on becomes one of another minor
 /// version under a daemon that hosted drivers on it, that daemon makes it again.
 #[test]
-fn req_daemon_018_one_whose_python_is_another_by_now_is_made_again() {
+fn one_whose_python_is_another_by_now_is_made_again() {
     let home = Home::new();
     home.uv();
     let _daemon = home.env.spawns(home.command());
@@ -287,10 +287,10 @@ fn req_daemon_018_one_whose_python_is_another_by_now_is_made_again() {
     assert_eq!(home.log().len(), 4, "{:?}", home.log());
 }
 
-/// REQ-DAEMON-088 (A format 1 driver): a program is driven without waiting for any Python, though it
+/// A program is driven without waiting for any Python, though it
 /// hides a driver of Humanize's own that needs one; and so is what only looks for drivers.
 #[test]
-fn req_daemon_088_a_program_waits_for_no_python() {
+fn a_program_waits_for_no_python() {
     let home = Home::new();
     std::fs::remove_dir_all(home.env.data.join("hmz/harnessdrivers/one")).unwrap();
     let own = home.at("checkout/packages/hmz-drivers/mine");
@@ -320,11 +320,11 @@ fn req_daemon_088_a_program_waits_for_no_python() {
     assert!(began.elapsed() < std::time::Duration::from_secs(60));
 }
 
-/// REQ-DAEMON-088, REQ-DAEMON-018: what the manifests of env drivers say, and those of a program, is
+/// What the manifests of env drivers say, and those of a program, is
 /// answered while the Python of drivers is made. Only where a manifest is held to that Python is it
 /// waited for.
 #[test]
-fn req_daemon_088_what_manifests_say_waits_for_no_python() {
+fn what_manifests_say_waits_for_no_python() {
     let home = Home::new();
     let puts = |kind: &str, id: &str, more: &str| {
         let at = home
@@ -374,9 +374,9 @@ fn req_daemon_088_what_manifests_say_waits_for_no_python() {
     assert!(why.contains("runs on Python >=4"), "{why}");
 }
 
-/// REQ-DAEMON-088: however many wait for the Python of drivers, what needs none is answered.
+/// However many wait for the Python of drivers, what needs none is answered.
 #[test]
-fn req_daemon_088_many_who_wait_hold_up_nobody_else() {
+fn many_who_wait_hold_up_nobody_else() {
     let home = Home::new();
     home.hangs();
     let _daemon = home.env.spawns(home.command());
@@ -402,10 +402,10 @@ fn req_daemon_088_many_who_wait_hold_up_nobody_else() {
     assert_eq!(answered, Ok(true));
 }
 
-/// REQ-DAEMON-018 (A machine without uv), REQ-DAEMON-106: the first `python3` on `PATH` makes it
+/// REQ-DAEMON-106: the first `python3` on `PATH` makes it
 /// itself, and its `pip` installs the same, from archives alone and by their hashes.
 #[test]
-fn req_daemon_018_a_machine_without_uv() {
+fn a_machine_without_uv() {
     let home = Home::new();
     home.python("bin/python3", "3.14.1");
     assert_eq!(home.drives(home.command())["loads"], true);
@@ -420,10 +420,10 @@ fn req_daemon_018_a_machine_without_uv() {
     );
 }
 
-/// REQ-DAEMON-018 (Named by the user): it is made on the one the user names and by nobody else, and
+/// It is made on the one the user names and by nobody else, and
 /// nothing is installed into that one.
 #[test]
-fn req_daemon_018_the_one_named_by_the_user() {
+fn the_one_named_by_the_user() {
     let home = Home::new();
     home.uv();
     home.python("bin/python3", "3.14.1");
@@ -447,10 +447,10 @@ fn req_daemon_018_the_one_named_by_the_user() {
     assert_eq!(beside, 1);
 }
 
-/// REQ-DAEMON-018 (No usable Python): with none on `PATH`, or one that is too old, it says so and
+/// With none on `PATH`, or one that is too old, it says so and
 /// serves.
 #[test]
-fn req_daemon_018_none_that_is_new_enough() {
+fn none_that_is_new_enough() {
     let home = Home::new();
     // By a `fetch`: a daemon looks in the directories of the system as well.
     let ran = home.fetches(home.command());
@@ -464,10 +464,10 @@ fn req_daemon_018_none_that_is_new_enough() {
     assert!(home.kept().is_empty());
 }
 
-/// REQ-DAEMON-018 (Two at once): a daemon and another process that make it at the same time have one
+/// A daemon and another process that make it at the same time have one
 /// whole environment, and leave nothing beside it.
 #[test]
-fn req_daemon_018_two_at_once_have_one() {
+fn two_at_once_have_one() {
     let home = Home::new();
     home.uv();
     // One of them, whichever is first, is long about it.
@@ -489,10 +489,10 @@ fn req_daemon_018_two_at_once_have_one() {
     assert!(kept[0].join(".hmz-lock").is_file(), "{kept:?}");
 }
 
-/// REQ-DAEMON-091 (In a checkout), REQ-DAEMON-089: with a Python that has all of it, a build of a
+/// With a Python that has all of it, a build of a
 /// checkout brings nothing, asks nobody for anything, and says where the drivers of the checkout are.
 #[test]
-fn req_daemon_091_a_fetch_in_a_checkout() {
+fn a_fetch_in_a_checkout() {
     let home = Home::new();
     let has = home.at("venv/bin/python3");
     script(
@@ -517,10 +517,10 @@ fn req_daemon_091_a_fetch_in_a_checkout() {
     assert!(!home.env.data.join("hmz/drivers").exists());
 }
 
-/// REQ-DAEMON-089 (A driver edited in the checkout): what a build of a checkout says of a driver is
+/// What a build of a checkout says of a driver is
 /// what its manifest there says now, and nobody is asked for one.
 #[test]
-fn req_daemon_089_a_driver_edited_in_the_checkout() {
+fn a_driver_edited_in_the_checkout() {
     let home = Home::new();
     let git = format!("echo \"$*\" >> '{}'\nexit 1", home.at("git").display());
     script(&home.at("bin/git"), &git);
@@ -554,11 +554,10 @@ fn req_daemon_089_a_driver_edited_in_the_checkout() {
     assert!(!home.env.data.join("hmz/drivers").exists());
 }
 
-/// REQ-DAEMON-089 (A program in the `target` of another checkout, A program in the `target` of
-/// none, A checkout another user may write in): a build of a checkout is of the one it lies in the
+/// A build of a checkout is of the one it lies in the
 /// `target` of, or else of the one it was built in, whichever it lies in otherwise.
 #[test]
-fn req_daemon_089_the_checkout_a_program_is_of() {
+fn the_checkout_a_program_is_of() {
     let home = Home::new();
     let has = home.at("venv/bin/python3");
     let said = answer(&json!({ "hmz.flows": "/x" }));
@@ -585,10 +584,10 @@ fn req_daemon_089_the_checkout_a_program_is_of() {
     }
 }
 
-/// REQ-DAEMON-089 (A checkout another user may write in): the daemon says in its log which
+/// The daemon says in its log which
 /// directory has it pass that checkout over, and why, and says nothing of one that it uses.
 #[test]
-fn req_daemon_089_a_checkout_that_is_passed_over_is_told_of() {
+fn a_checkout_that_is_passed_over_is_told_of() {
     for mode in [0o755, 0o775] {
         let home = Home::new();
         let own = home.at("checkout/packages/hmz-drivers");

@@ -20,7 +20,6 @@ impl Drop for Instance {
     }
 }
 
-/// REQ-DESKTOP-001.
 #[test]
 fn a_second_launch_hands_its_arguments_over_and_ends_with_0() {
     // Refused where an app of this machine's user runs: that one is not this test's to take.

@@ -121,7 +121,7 @@ mod tests {
     use crate::places::Places;
     use crate::session::{Carried, Sessions};
 
-    /// REQ-DAEMON-039: what a session may not reach it is not told of.
+    /// What a session may not reach it is not told of.
     #[tokio::test]
     async fn a_reach_is_told_of_its_own_hosts_alone() {
         let root = tempfile::tempdir().unwrap();

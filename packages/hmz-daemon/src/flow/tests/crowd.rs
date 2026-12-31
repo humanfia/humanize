@@ -142,7 +142,7 @@ fn subs(epic: &Path) -> Value {
     json!([count, ways])
 }
 
-/// REQ-DAEMON-044, REQ-FLOW-015: every turn is counted once, in each call around it, whichever
+/// Every turn is counted once, in each call around it, whichever
 /// runs the budget out, and each call is told the same as by Python.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_budget_that_runs_out_among_many_calls_is_counted_as_python_does() {
@@ -200,7 +200,7 @@ fn stopped(gone: &[String], why: &Value) -> (Value, Value) {
     (json!([all, [cost, tokens]]), usage)
 }
 
-/// REQ-DAEMON-044: the turn that brings what all of them spent to a hard limit of a call around
+/// The turn that brings what all of them spent to a hard limit of a call around
 /// them is the last one: each other under way is stopped there. Python let each go on to what was
 /// left as it began, and spent two and a half times as much.
 #[tokio::test(flavor = "multi_thread")]
@@ -246,7 +246,7 @@ async fn a_hard_limit_reached_by_many_turns_together_stops_them_all() {
     }
 }
 
-/// REQ-DAEMON-044: turns that a limit stopped together each say what they spent only as they stop,
+/// Turns that a limit stopped together each say what they spent only as they stop,
 /// one after another. All of it is counted, in the call of each and those around it, and the epic
 /// says what it spent once the last of them has.
 #[tokio::test(flavor = "multi_thread")]
@@ -298,7 +298,7 @@ async fn what_turns_say_they_spent_as_they_are_stopped_together_is_counted() {
     .await;
 }
 
-/// REQ-DAEMON-044: what was spent by the time a crowd of turns is cut off is in its record, and
+/// What was spent by the time a crowd of turns is cut off is in its record, and
 /// all it opened is closed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_crowd_cut_off_halfway_says_all_it_spent() {

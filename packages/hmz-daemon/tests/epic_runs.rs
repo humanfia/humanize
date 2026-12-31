@@ -32,10 +32,10 @@ fn record(env: &IsolatedEnv, name: &str) -> Vec<Value> {
         .collect()
 }
 
-/// REQ-DAEMON-028: an epic ends as its flow does, or as it is stopped, which each client is told
+/// An epic ends as its flow does, or as it is stopped, which each client is told
 /// and its record says.
 #[test]
-fn req_daemon_028_an_epic_ends_as_its_flow_does() {
+fn an_epic_ends_as_its_flow_does() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -178,10 +178,10 @@ fn why_an_epic_failed_is_in_its_log() {
     leaves(&env, &mut client);
 }
 
-/// REQ-DAEMON-028: each client is told once how an epic ended: as one whose budget is used up, or
+/// Each client is told once how an epic ended: as one whose budget is used up, or
 /// as one that is done where its flow returns as it is stopped.
 #[test]
-fn req_daemon_028_each_client_is_told_once_how_an_epic_ended() {
+fn each_client_is_told_once_how_an_epic_ended() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let workspace = env.workspace.to_string_lossy().into_owned();
@@ -229,11 +229,11 @@ fn req_daemon_028_each_client_is_told_once_how_an_epic_ended() {
     leaves(&env, client);
 }
 
-/// REQ-DAEMON-028: what a flow prints is told as it is, a line at a time, and what it or a program
+/// What a flow prints is told as it is, a line at a time, and what it or a program
 /// it starts writes straight to its standard error is only kept, in the log beside the record of
 /// its epic.
 #[test]
-fn req_daemon_028_what_is_written_past_a_flows_printing_is_kept_beside_its_record() {
+fn what_is_written_past_a_flows_printing_is_kept_beside_its_record() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -267,7 +267,7 @@ fn req_daemon_028_what_is_written_past_a_flows_printing_is_kept_beside_its_recor
     leaves(&env, &mut client);
 }
 
-/// REQ-DAEMON-013, REQ-HRNDRV-017: an epic runs on a CLI somebody added, given to its role by name.
+/// REQ-DAEMON-013: an epic runs on a CLI somebody added, given to its role by name.
 /// Its records have that name, and its flow the harness of the protocol it speaks; and what it kept
 /// is gone on with by the epic that picks it up.
 #[test]
@@ -348,10 +348,10 @@ fn an_epic_runs_on_a_cli_somebody_added() {
     leaves(&env, &mut client);
 }
 
-/// REQ-DAEMON-014: a flow is loaded once, by the runner, which runs it in the worker that said what
+/// A flow is loaded once, by the runner, which runs it in the worker that said what
 /// it declares; and once more by the daemon where its start is to be remembered.
 #[test]
-fn req_daemon_014_an_epic_runs_where_its_flow_was_asked() {
+fn an_epic_runs_where_its_flow_was_asked() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -395,11 +395,11 @@ fn patches(env: &IsolatedEnv, before: &str, text: &str) {
     std::fs::write(program, said).unwrap();
 }
 
-/// REQ-DAEMON-014, `host.log` of hmz-daemon(1): what a harness driver prints while an epic runs is
+/// `host.log` of hmz-daemon(1): what a harness driver prints while an epic runs is
 /// in the log of that epic alone, though one process serves every epic of the runner, and was
 /// started before the first had a record.
 #[test]
-fn req_daemon_014_what_a_driver_prints_is_in_the_log_of_its_epic() {
+fn what_a_driver_prints_is_in_the_log_of_its_epic() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -523,17 +523,17 @@ fn goes_as_it_loads(marks: &[&str]) {
     goes_after(runner, worker);
 }
 
-/// REQ-DAEMON-014: a runner that closes ends the worker of a flow that goes no further as it is
+/// A runner that closes ends the worker of a flow that goes no further as it is
 /// loaded, and goes after it.
 #[test]
-fn req_daemon_014_a_runner_that_closes_leaves_no_worker_that_hangs() {
+fn a_runner_that_closes_leaves_no_worker_that_hangs() {
     goes_as_it_loads(&["hangs"]);
 }
 
-/// REQ-DAEMON-014: so it does where that takes long, as each is stopped before any is killed and
+/// So it does where that takes long, as each is stopped before any is killed and
 /// there is always another. One that is only stopped would stand there for good.
 #[test]
-fn req_daemon_014_a_runner_that_closes_leaves_no_worker_only_stopped() {
+fn a_runner_that_closes_leaves_no_worker_only_stopped() {
     goes_as_it_loads(&["crowds", "hangs"]);
 }
 
@@ -562,10 +562,10 @@ impl Drop for Hanging {
     }
 }
 
-/// REQ-DAEMON-016: a runner whose host stays open lets go of the process of a harness driver that no
+/// A runner whose host stays open lets go of the process of a harness driver that no
 /// session has used for a minute, and the next epic starts another.
 #[test]
-fn req_daemon_016_a_runner_lets_go_of_a_driver_nobody_uses() {
+fn a_runner_lets_go_of_a_driver_nobody_uses() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -647,10 +647,10 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
     assert!(left.is_empty(), "left behind: {left:?}");
 }
 
-/// REQ-DAEMON-014: a runner whose start was refused goes by itself once nobody is there, after
+/// A runner whose start was refused goes by itself once nobody is there, after
 /// the worker that was kept for it and does not go.
 #[test]
-fn req_daemon_014_a_runner_that_refused_a_start_leaves_no_worker() {
+fn a_runner_that_refused_a_start_leaves_no_worker() {
     let env = IsolatedEnv::new();
     let flow = fetched(&env, &["lingers"]);
     let _daemon = env.spawn_foreground();
@@ -702,10 +702,10 @@ fn inv_daemon_007_no_flow_runs_in_the_daemon() {
     hears(&mut client, "ended");
 }
 
-/// REQ-DAEMON-014, REQ-DAEMON-028: a runner told to go waits for the worker of a running epic,
+/// A runner told to go waits for the worker of a running epic,
 /// and then for the epic to say in its record how it ended.
 #[test]
-fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
+fn a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -804,7 +804,7 @@ fn halts(pid: i32) {
 /// A start is nowhere only where every host of the workspace has said so. While
 /// one does not answer it is not known where the start is, or a client would make it again.
 #[test]
-fn inv_daemon_002_a_start_is_not_absent_while_a_host_is_silent() {
+fn a_start_is_not_absent_while_a_host_is_silent() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -878,12 +878,11 @@ fn homes() -> (IsolatedEnv, PathBuf, PathBuf, Command) {
     (env, named, on_path, command)
 }
 
-/// REQ-DAEMON-014 (Running a format 1 flow on this machine, What a worker on this machine may
-/// reach), REQ-FLOW-013 (Worker on this machine): its command is started by the coganchor
+/// Its command is started by the coganchor
 /// controller, in its directory, and calls back on a socket of coganchor's. It has the daemon's
 /// environment, and reads and writes the files of its user.
 #[test]
-fn req_daemon_014_a_flow_here_is_run_by_the_coganchor_controller() {
+fn a_flow_here_is_run_by_the_coganchor_controller() {
     let env = IsolatedEnv::new();
     let mut command = env.cmd();
     command.env("MINE", "of the daemon");
@@ -916,10 +915,10 @@ fn req_daemon_014_a_flow_here_is_run_by_the_coganchor_controller() {
     assert!(!runs(worker));
 }
 
-/// REQ-DAEMON-018: the worker Humanize brings, which a flow of format 1 names, is the interpreter
+/// The worker Humanize brings, which a flow of format 1 names, is the interpreter
 /// `HMZ_PYTHON` names, and no script of its name: which Python one would run on is not known.
 #[test]
-fn req_daemon_018_the_worker_of_humanize_is_the_python_named() {
+fn the_worker_of_humanize_is_the_python_named() {
     let (env, named, on_path, command) = homes();
     let bin = env.tmp.path().join("bin");
     python(&named);
@@ -942,10 +941,10 @@ fn req_daemon_018_the_worker_of_humanize_is_the_python_named() {
     }
 }
 
-/// REQ-DAEMON-018 (Filled in by a client, Both set): it is the one a client filled in where the
+/// It is the one a client filled in where the
 /// user names none, and theirs where they do.
 #[test]
-fn req_daemon_018_the_python_filled_in_is_gone_by_where_none_is_named() {
+fn the_python_filled_in_is_gone_by_where_none_is_named() {
     for is_named in [false, true] {
         let (env, named, on_path, mut command) = homes();
         let found = env.tmp.path().join("found");
@@ -963,9 +962,9 @@ fn req_daemon_018_the_python_filled_in_is_gone_by_where_none_is_named() {
     }
 }
 
-/// REQ-DAEMON-018: a file of that name in the flow's own directory is the flow's own worker.
+/// A file of that name in the flow's own directory is the flow's own worker.
 #[test]
-fn req_daemon_018_a_worker_of_the_flow_itself_is_its_own() {
+fn a_worker_of_the_flow_itself_is_its_own() {
     let (env, named, on_path, command) = homes();
     python(&named);
     let own = env.workspace.join("tasked");
@@ -976,10 +975,10 @@ fn req_daemon_018_a_worker_of_the_flow_itself_is_its_own() {
     assert_eq!(ran(&named), None);
 }
 
-/// REQ-DAEMON-018: with no usable interpreter such a flow is refused, saying which were tried, and
+/// With no usable interpreter such a flow is refused, saying which were tried, and
 /// is run by no worker beside the daemon or on `PATH`.
 #[test]
-fn req_daemon_018_no_worker_with_no_python_found() {
+fn no_worker_with_no_python_found() {
     let (env, named, on_path, command) = homes();
     let bin = env.tmp.path().join("bin");
     worker(&bin);
@@ -1158,11 +1157,11 @@ async def main(task, *, agents, envs, params, ctx):
     return task
 ";
 
-/// REQ-DAEMON-072: how many interpreters it takes to check a flow and to start it, again and again:
+/// How many interpreters it takes to check a flow and to start it, again and again:
 /// one to say what it is, once in the daemon and once in the runner, one that waits in each, and one
 /// for each check or start. Those of the drivers, which last, are not counted.
 #[test]
-fn req_daemon_072_each_check_and_each_start_costs_one_interpreter() {
+fn each_check_and_each_start_costs_one_interpreter() {
     let env = IsolatedEnv::new();
     let (python, log) = (env.tmp.path().join("python3"), env.tmp.path().join("log"));
     let own = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
@@ -1366,10 +1365,10 @@ fn a_start_its_flow_refuses_leaves_no_process() {
     assert_eq!(recorded(&env), 0);
 }
 
-/// REQ-DAEMON-014: a start its runner refuses leaves it with neither a worker nor a driver, though
+/// A start its runner refuses leaves it with neither a worker nor a driver, though
 /// it goes on, somebody being attached to it.
 #[test]
-fn req_daemon_014_a_runner_that_refuses_a_start_keeps_no_driver() {
+fn a_runner_that_refuses_a_start_keeps_no_driver() {
     let env = IsolatedEnv::new();
     let daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -1407,10 +1406,10 @@ fn req_daemon_014_a_runner_that_refuses_a_start_keeps_no_driver() {
     assert_eq!(recorded(&env), 0);
 }
 
-/// REQ-DAEMON-014: a host is stopped at once though the driver a start waits for hangs, and none
+/// A host is stopped at once though the driver a start waits for hangs, and none
 /// of it is left behind.
 #[test]
-fn req_daemon_014_a_host_stops_while_a_start_waits_for_a_driver_that_hangs() {
+fn a_host_stops_while_a_start_waits_for_a_driver_that_hangs() {
     let env = IsolatedEnv::new();
     let daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());

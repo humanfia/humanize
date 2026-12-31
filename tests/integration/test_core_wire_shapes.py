@@ -51,7 +51,7 @@ OTHERS = ("HarnessNotInstalled", "SessionError", "UnsupportedOperation")
 def test_every_kind_a_driver_s_process_fails_with_is_an_error_a_flow_catches(
     kind: str,
 ) -> None:
-    """REQ-ENVDRV-026, REQ-HRNDRV-010: it crosses the wire by its name alone."""
+    """It crosses the wire by its name alone."""
     assert issubclass(getattr(hmz.flows, kind), Exception)
 
 
@@ -59,7 +59,7 @@ def test_every_kind_a_driver_s_process_fails_with_is_an_error_a_flow_catches(
 def test_an_error_of_a_driver_of_environments_stands_as_the_one_of_a_flow(
     kind: str,
 ) -> None:
-    """REQ-ENVDRV-026: whoever tells them apart by what they are does so alike."""
+    """Whoever tells them apart by what they are does so alike."""
     own, flows = getattr(hmz.envdrivers, kind), getattr(hmz.flows, kind)
     assert own is not flows
     for one in (*ENVS, "ConnectionError"):

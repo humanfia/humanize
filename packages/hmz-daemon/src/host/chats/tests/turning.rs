@@ -56,7 +56,7 @@ async fn where_a_chat_works_is_listed_before_its_first_turn_is_over() {
     assert_eq!(alice.last("envs")["envs"][0]["role"], "workspace");
 }
 
-/// REQ-DAEMON-016: a chat stopped before it began has no harness, and nothing is written down.
+/// A chat stopped before it began has no harness, and nothing is written down.
 #[tokio::test]
 async fn a_chat_stopped_before_it_began_runs_nothing() {
     let had = Had::with(FakeAgent::new("Otter", []));
@@ -85,7 +85,7 @@ async fn a_chat_stopped_before_it_began_runs_nothing() {
     assert!(kept.next().is_none());
 }
 
-/// REQ-DAEMON-032: `epic.stop` of a chat's host is `chat.stop`: it stops the turn that is open and
+/// `epic.stop` of a chat's host is `chat.stop`: it stops the turn that is open and
 /// never the chat, which takes the next line.
 #[tokio::test]
 async fn stopping_a_chats_host_stops_its_open_turn_alone() {
@@ -104,7 +104,7 @@ async fn stopping_a_chats_host_stops_its_open_turn_alone() {
     assert_eq!(had.host.status()["state"], "running");
 }
 
-/// REQ-DAEMON-032, REQ-DAEMON-031: an empty line said in a turn ends the chat only once that turn
+/// REQ-DAEMON-031: an empty line said in a turn ends the chat only once that turn
 /// is done, the question it has open being answered still, by the number of what it offers.
 #[tokio::test]
 async fn an_empty_line_ends_a_chat_once_its_turn_is_done() {
@@ -123,7 +123,7 @@ async fn an_empty_line_ends_a_chat_once_its_turn_is_done() {
     assert_eq!(had.agent.asked().len(), 1);
 }
 
-/// REQ-DAEMON-032: a chat goes on asking its person, in a turn and between two, whoever is said to
+/// A chat goes on asking its person, in a turn and between two, whoever is said to
 /// be away.
 #[tokio::test]
 async fn a_chat_goes_on_whoever_is_away() {
@@ -149,7 +149,7 @@ async fn a_chat_goes_on_whoever_is_away() {
     assert!(alice.of("withdrawn").is_empty());
 }
 
-/// REQ-DAEMON-032: one frontend attached keeps a chat between its turns for as long as it stays.
+/// One frontend attached keeps a chat between its turns for as long as it stays.
 #[tokio::test]
 async fn a_chat_somebody_is_attached_to_does_not_fold() {
     let had = Had::with(FakeAgent::new("Otter", []));

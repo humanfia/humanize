@@ -28,7 +28,6 @@ def held() -> Holding:
 
 
 def test_a_launch_nothing_else_started_says_no_process() -> None:
-    """REQ-HRNDRV-032."""
     assert held().process is None
 
 
@@ -40,7 +39,6 @@ def test_a_launch_nothing_else_started_says_no_process() -> None:
 def test_a_turn_of_the_controller_says_its_own(
     pid: int | None, returncode: int | None, said: int | None
 ) -> None:
-    """REQ-HRNDRV-032."""
     holding = held()
     holding.started(turn(pid, returncode))
     assert holding.process == said
@@ -62,7 +60,7 @@ def carried(pid: int | None) -> Holding:
 def test_a_carried_turn_says_its_own_while_that_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-032: a CLI started through a process of another program's."""
+    """A CLI started through a process of another program's."""
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     tmp_path.chmod(0o700)
     asleep = "import time; time.sleep(60)"

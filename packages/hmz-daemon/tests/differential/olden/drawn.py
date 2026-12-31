@@ -305,7 +305,7 @@ class Drawer(Together):
         )  # fmt: skip
         source = "\n\n\n".join(one for one in parts if one) + "\n"
         if "async def work" in source:
-            # REQ-DAEMON-044: what turns going at once spend is counted together, and cuts all of
+            # What turns going at once spend is counted together, and cuts all of
             # them off, where Python gave each what there was as it began.
             limits = limits.removesuffix(",budget.graceful=false")
         return source, (

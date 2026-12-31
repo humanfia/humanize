@@ -8,9 +8,9 @@ description: Find the page for setting up, checking, testing, documenting or rel
 Work on Humanize itself with this guide: set up a checkout, run the checks a change must pass, put its tests where they belong, read what CI runs, write the docs, find the layer a change belongs in, and cut a release. How a change is raised, reviewed and merged is the organization's [contributing guide](https://github.com/humanfia/.github/blob/main/CONTRIBUTING.md). [AGENTS.md](https://github.com/humanfia/humanize/blob/main/AGENTS.md) is the rules coding agents work under in the repository, and they are the same for people.
 
 **`protocol/` is the contract.** Each unit's interfaces are stated there in the standard spec of
-their kind, its observable semantics in `behavior.md`, and its effects on the outside in
-`effects.yaml`, as the `protocol-coding` skill in `.agents/skills/protocol-coding/` says. Change
-the code to match it. A pull request that changes a file of `protocol/` links the issue where a
+their kind, its effects on the outside in `effects.yaml`, and in `behavior.md` the few promises
+that neither can say, as the `protocol-coding` skill in `.agents/skills/protocol-coding/` says.
+Change the code to match it. What only the inside of a unit does needs no change there. A pull request that changes a file of `protocol/` links the issue where a
 maintainer asked for that change.
 
 ## Getting started

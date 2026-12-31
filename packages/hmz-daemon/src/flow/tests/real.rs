@@ -231,7 +231,7 @@ pub fn ended(at: &Path) -> [Value; 2] {
     ["how", "error"].map(|one| last.get(one).cloned().unwrap_or_default())
 }
 
-/// REQ-FLOW-015, REQ-FLOW-017, REQ-FLOW-022, REQ-FLOW-023: a flow that does a little of
+/// A flow that does a little of
 /// everything, and the epic that picks it up, with the state of the flow and of the one it calls.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_whole_flow_runs_and_is_picked_up() {
@@ -276,7 +276,7 @@ async fn a_whole_flow_runs_and_is_picked_up() {
     assert_eq!(printed(&bench), ["hello", "hello"]);
 }
 
-/// REQ-FLOW-029: a turn steered to its end past the deadline of the call around it answers the
+/// A turn steered to its end past the deadline of the call around it answers the
 /// flow first, however long the answer is, and the call is ended then.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deadline_reaches_the_flow_after_the_answer() {
@@ -302,7 +302,7 @@ async fn a_deadline_reaches_the_flow_after_the_answer() {
     }
 }
 
-/// REQ-FLOW-029: a flow catches the end of a budget of its own turn and goes on. That of its call
+/// A flow catches the end of a budget of its own turn and goes on. That of its call
 /// ends it, whether it is cut off in its turn or has caught what the turn failed with.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_flow_goes_on_after_its_own_deadline_alone() {
@@ -334,7 +334,7 @@ async fn a_flow_goes_on_after_its_own_deadline_alone() {
     }
 }
 
-/// REQ-DAEMON-014, REQ-FLOW-013: a flow that raises, one told to stop, and one that hears nothing
+/// A flow that raises, one told to stop, and one that hears nothing
 /// of that and is killed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_flow_that_raises_is_stopped_or_blocks_ends_as_it_did() {
@@ -379,10 +379,10 @@ async fn a_flow_that_raises_is_stopped_or_blocks_ends_as_it_did() {
     }
 }
 
-/// REQ-FLOW-034: an epic whose flow refuses it ends as refused, whatever else its class is, and
+/// An epic whose flow refuses it ends as refused, whatever else its class is, and
 /// names what of the flow API it was refused for.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_flow_034_a_flow_that_refuses_ends_its_epic_as_refused() {
+async fn a_flow_that_refuses_ends_its_epic_as_refused() {
     for (task, error, fields) in [
         ("stops", "", json!({})),
         ("alone", "", json!({})),

@@ -52,11 +52,11 @@ fn mirrored(world: &World, opened: &mut Opened) {
     opened.put.far.shadow = Some(world.at("mirror"));
 }
 
-/// REQ-HRNDRV-062, REQ-DAEMON-103: what the CLI keeps of its conversations is served from the
+/// What the CLI keeps of its conversations is served from the
 /// directory of its run, each file and pattern that its harness names, whoever holds it; and what
 /// its driver has answered beside that is too.
 #[tokio::test]
-async fn req_hrndrv_062_a_conversation_is_kept_with_its_run() {
+async fn a_conversation_is_kept_with_its_run() {
     let names = ["sessions", "state_*.db*", "projects/*/logs"];
     let kept = |one: &One| {
         let composer = &one.side.composer.get().unwrap().1;
@@ -101,10 +101,10 @@ async fn req_hrndrv_062_a_conversation_is_kept_with_its_run() {
     assert_eq!(from, both);
 }
 
-/// REQ-HRNDRV-062: nothing is served from there where none is kept, where the driver tells its CLI
+/// Nothing is served from there where none is kept, where the driver tells its CLI
 /// of it, or where nothing of this machine can answer.
 #[tokio::test]
-async fn req_hrndrv_062_what_is_not_kept_here_is_the_clis_own() {
+async fn what_is_not_kept_here_is_the_clis_own() {
     type Changes = fn(&World, &mut Opened);
     let cases: [(Value, Changes); 4] = [
         (json!({}), |_, opened| opened.kept = None),

@@ -19,7 +19,7 @@ from ...support import composed
 @pytest.mark.skipif(sys.platform != "linux", reason="recorded as Linux fences a CLI")
 @pytest.mark.parametrize("driver", composed.DRIVERS)
 def test_what_the_engine_starts_is_what_is_recorded(driver: str) -> None:
-    """REQ-HRNDRV-050, REQ-DAEMON-099."""
+    """REQ-HRNDRV-050."""
     recorded = composed.spelled(composed.recorded(driver))
 
     held = composed.FIXTURES / f"{driver}.json"

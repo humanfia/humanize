@@ -462,7 +462,7 @@ fn developer() -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// REQ-HRNDRV-050, REQ-HRNDRV-051: what a later rule takes away holds nothing, where it does so
+    /// REQ-HRNDRV-050: what a later rule takes away holds nothing, where it does so
     /// on every machine.
     #[test]
     fn a_permission_holds_nothing_by_the_rules_that_stand() {
@@ -491,7 +491,7 @@ mod tests {
         }
     }
 
-    /// REQ-HRNDRV-051: where no home of the user's is known, what a permission says of one is
+    /// Where no home of the user's is known, what a permission says of one is
     /// refused and never drawn anywhere else. One that says nothing of it is held as ever.
     #[test]
     fn a_home_that_is_not_known_is_not_guessed() {

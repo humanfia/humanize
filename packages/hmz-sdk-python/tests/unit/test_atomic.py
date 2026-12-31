@@ -69,7 +69,7 @@ def test_writes_replaces_what_was_there(tmp_path: Path) -> None:
 
 @pytest.mark.usefixtures("umask")
 def test_a_new_file_is_its_users_alone(tmp_path: Path) -> None:
-    """REQ-SDK-009: what is kept is made `0600`, whatever the umask would leave."""
+    """What is kept is made `0600`, whatever the umask would leave."""
     at = tmp_path / "file"
     os.umask(0)  # Put back by the fixture.
 

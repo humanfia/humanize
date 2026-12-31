@@ -1106,7 +1106,7 @@ def test_json_writes_the_run_as_one_object_per_line() -> None:
 def test_json_keeps_what_a_cli_writes_to_its_standard_error_off_stdout(
     tmp_path: Path,
 ) -> None:
-    """REQ-DAEMON-054, INV-CLI-001: a person reads it beside the answer, a program never does."""
+    """A person reads it beside the answer, a program never does."""
     flow = write_flow(tmp_path / "flows", "scribed", SCRIBED)
     # Put together as it runs, so that no prompt or answer holds the line.
     warns = r"printf 'warn: no such %s\n' setting > /proc/$PPID/fd/2"

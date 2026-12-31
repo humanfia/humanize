@@ -642,10 +642,10 @@ mod tests {
         ]
     }
 
-    /// REQ-DAEMON-083, REQ-DAEMON-084, on macOS: a job that is loaded is told to launchd anew where
+    /// On macOS: a job that is loaded is told to launchd anew where
     /// it is another, once it is gone, and is let be where it is the same.
     #[test]
-    fn req_daemon_083_an_agent_of_launchd() {
+    fn an_agent_of_launchd() {
         let root = tempfile::tempdir().unwrap();
         let at = root.path().join("Library/LaunchAgents/job.plist");
         let launchctl = Launchctl::default();
@@ -704,9 +704,9 @@ mod tests {
         assert!(with(&launchctl, &at, |one| one.removes()).is_err());
     }
 
-    /// REQ-DAEMON-083: what is told of an agent.
+    /// What is told of an agent.
     #[test]
-    fn req_daemon_083_the_state_of_an_agent() {
+    fn the_state_of_an_agent() {
         let root = tempfile::tempdir().unwrap();
         let at = root.path().join("job.plist");
         let tells = |launchctl: &Launchctl| with(launchctl, &at, |one| one.tells()).unwrap().text;

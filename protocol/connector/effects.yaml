@@ -1,69 +1,74 @@
-# The unified standalone Rust connector (`hmz-connector`): combines `stdio`, `tcp`, and `p2p`
-# transport connectors in one executable (protocol/connector/asyncapi.yaml,
-# protocol/connector/hmz-connector.1.scd).
+# What `hmz-connector` does outside itself, as `stdio`, `tcp` and `p2p`. A comment is for the entry it
+# is beside or above, and for those after it down to the next comment.
 # ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
 # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
-# {source:name} is a value known only at run time: {route:unix} an explicit `unix:<abs-path>`
-# route; {route:host} and {route:port} a `tcp://` or `ssh://` route destination; {listen:tcp}
-# the `<addr>:<port>` argument of `tcp`; {settings:<key>} a key of settings.toml;
-# {ice:candidate} a peer's ICE candidate; {dht:node} a Mainline DHT node; {tls:ca} system or
-# SSL_CERT_FILE/SSL_CERT_DIR certificates; {proxy:url} configured HTTP/HTTPS proxy.
+# {source:name} is a value known only at run time:
+# {route:unix} an explicit `unix:<abs-path>` route;
+# {route:host}, {route:port} where a `tcp://` or `ssh://` route leads;
+# {listen:tcp} the `<addr>:<port>` argument of `tcp`;
+# {settings:<key>} a key of settings.toml;
+# {ice:candidate} a peer's ICE candidate; {dht:node} a Mainline DHT node;
+# {tls:ca} the system's certificates, or those of SSL_CERT_FILE and SSL_CERT_DIR;
+# {proxy:url} the HTTP or HTTPS proxy of the environment.
+# An entry of `ssh:`, and one said to be "there", is on the host of an ssh route or in a WSL
+# distribution.
 version: 1
 unit: connector
 
 filesystem:
   read:
-    - ${XDG_RUNTIME_DIR}/hmz/daemon.json  # stdio: presence and protocol version check for local daemon
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.json  # stdio: this machine's daemon
     - ${TMPDIR}/hmz-{uid}/daemon.json
-    - /proc/self/fd/*  # Linux: a daemon's socket whose path is too long for the system, through its directory held open
-    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # ice_servers (p2p) and route resolution (stdio)
-    - ${XDG_DATA_HOME}/hmz/secrets.json  # read-only: secret presence, p2p rooms, signal keys, TLS 1.3 PSK verification
-    - ${XDG_DATA_HOME}/hmz/programs/*/hmz-daemon  # stdio: the one of its own version, where none is beside it
+    - /proc/self/fd/*  # Linux: the way to a daemon's socket whose path is long
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # for `ice_servers` alone
+    - ${XDG_DATA_HOME}/hmz/secrets.json  # never written: who may come in over `tcp` and `p2p`
+    - ${XDG_DATA_HOME}/hmz/programs/*/hmz-daemon  # stdio: the daemon to start, where none is beside it
     - /etc/passwd  # the user's home, where HOME is unset
-    - ${HOME}/.ssh/config  # stdio: when `--route ssh://...` is given
-    - ssh:${XDG_DATA_HOME}/hmz/programs/*/hmz-connector  # stdio: on the host of an ssh route or in a WSL distribution
-    - "{tls:ca}"  # OpenSSL / rustls system CA store or SSL_CERT_FILE / SSL_CERT_DIR for signaling media
+    - ${HOME}/.ssh/config  # stdio: for an ssh route
+    - ssh:${XDG_DATA_HOME}/hmz/programs/*/hmz-connector  # stdio: the connector there
+    - "{tls:ca}"  # for signaling media
   write:
-    - ${XDG_RUNTIME_DIR}/hmz/daemon.lock  # stdio: held while starting the local daemon on demand
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.lock  # stdio: held while it starts this machine's daemon
     - ${TMPDIR}/hmz-{uid}/daemon.lock
-    - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # stdio: appended, by the daemon it starts
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # stdio: appended to by the daemon it starts
     - ${TMPDIR}/hmz-{uid}/daemon.log
-    - ${SSLKEYLOGFILE}  # where set: TLS key material appended for session TLS-PSK
+    - ${SSLKEYLOGFILE}  # only where set: the TLS secrets of sessions
   create:
+    # stdio: as it starts this machine's daemon
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log
     - ${TMPDIR}/hmz-{uid}/daemon.log
-    - ${SSLKEYLOGFILE}
+    - ${SSLKEYLOGFILE}  # only where set
   delete: []
-  tmpdir: true  # stdio: on the host of an ssh route or in a WSL distribution, the private file of a csh or tcsh login shell
+  tmpdir: true  # stdio: there, one private file, for a csh or tcsh login shell alone
 
 network:
   outbound:
-    - tcp://{route:host}:{route:port}  # stdio: `--route tcp://<host>:<port>`
-    - ssh://{route:host}:*  # stdio: `--route ssh://...`
-    - stun://stun.l.google.com:19302
+    - tcp://{route:host}:{route:port}  # stdio: a tcp:// route
+    - ssh://{route:host}:*  # stdio: an ssh route
+    - stun://stun.l.google.com:19302  # built in, or of the setting `ice_servers`
     - stun://stun1.l.google.com:19302
     - stun://stun.cloudflare.com:3478
     - stun://global.stun.twilio.com:3478
-    - "stun://{settings:ice_servers}"  # STUN and TURN
-    - "turn://{settings:ice_servers}"  # TURN
-    - udp://{ice:candidate}:*  # WebRTC ICE candidates
-    - mqtts://broker.emqx.io:8883
+    - "stun://{settings:ice_servers}"
+    - "turn://{settings:ice_servers}"
+    - udp://{ice:candidate}:*  # the other side, over WebRTC
+    - mqtts://broker.emqx.io:8883  # the `mqtt` medium
     - mqtts://broker.hivemq.com:8883
     - mqtts://test.mosquitto.org:8886
     - mqtts://broker-cn.emqx.io:8883
-    - udp://router.bittorrent.com:6881
+    - udp://router.bittorrent.com:6881  # the `mainline` medium
     - udp://dht.transmissionbt.com:6881
     - udp://router.utorrent.com:6881
     - udp://dht.libtorrent.org:25401
-    - udp://{dht:node}:*  # Mainline DHT nodes discovered from bootstrap
-    - https://delegated-ipfs.dev:443/routing/v1
-    - wss://tracker.openwebtorrent.com:443
+    - udp://{dht:node}:*  # nodes found through those above
+    - https://delegated-ipfs.dev:443/routing/v1  # the `ipfs` medium
+    - wss://tracker.openwebtorrent.com:443  # the `webtorrent` medium
     - wss://tracker.webtorrent.dev:443
     - wss://tracker.novage.com.ua:443
     - wss://tracker.peerweb.site:443
-    - wss://relay.damus.io:443
+    - wss://relay.damus.io:443  # the `nostr` medium
     - wss://nos.lol:443
     - wss://relay.primal.net:443
     - wss://nostr.mom:443
@@ -72,11 +77,11 @@ network:
     - wss://relay.nostr.net:443
     - wss://relay.nos.social:443
     - wss://relay.coinos.io:443
-    - "https://{proxy:url}"  # configured HTTP/HTTPS proxy for signaling media
+    - "https://{proxy:url}"  # for the `ipfs`, `webtorrent` and `nostr` media
     - "http://{proxy:url}"
   listen:
-    - tcp://{listen:tcp}  # tcp: bound only while secrets.json holds at least one secret
-    - udp://*:*  # p2p: ICE, DTLS, SCTP, and Mainline DHT UDP socket
+    - tcp://{listen:tcp}  # tcp: only while secrets.json holds a secret
+    - udp://*:*  # p2p: WebRTC and the Mainline DHT
 
 env:
   read:
@@ -99,42 +104,47 @@ env:
     - HTTPS_PROXY
     - ALL_PROXY
     - NO_PROXY
-    # http_proxy, https_proxy, all_proxy and no_proxy, which this file has no form for: each read where the same name in capitals is not set
+    # http_proxy, https_proxy, all_proxy and no_proxy, which this file has no form for: each where
+    # the same name in capitals is not set
   write:
-    - PATH  # on an ssh host or in a WSL distribution, for the carrier: ~/.local/bin first
+    - PATH  # there, for the connector it starts: ~/.local/bin first
 
 subprocess:
   exec:
-    - hmz-daemon  # stdio: this machine's daemon, on demand, when no `--route` is given; and `--version`
-    - ssh  # stdio: when `--route ssh://...`
-    - wsl.exe  # stdio: when `--route wsl[:<distro>]`
-    - /bin/sh  # stdio: on the host of an ssh route or in a WSL distribution, what finds the connector there
-    - ${SHELL}  # stdio: there, the login shell, for its XDG_DATA_HOME and PATH
-    - ls  # stdio: there, which releases are in the programs directory
-    - hmz-connector  # stdio: there, `hmz-connector stdio`; and `--version`
-    - env  # stdio: there, a clean shell, for csh and tcsh
-    - getconf  # stdio: there, the standard search path, for csh and tcsh
-    - mktemp  # stdio: there, a private file, for csh and tcsh
-    - rm  # stdio: there, that file, as soon as it is open
+    - hmz-daemon  # stdio: this machine's daemon, only where no `--route` is given
+    - ssh  # stdio: for an ssh route
+    - wsl.exe  # stdio: for a wsl route
+    # stdio: there, to find the connector and start it
+    - /bin/sh
+    - ${SHELL}
+    - ls
+    - hmz-connector
+    # stdio: there, for a csh or tcsh login shell alone
+    - env
+    - getconf
+    - mktemp
+    - rm
   ipc:
-    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # stdio: local trusted daemon socket
+    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # stdio: this machine's daemon
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
-    - unix://{route:unix}  # stdio: explicit `unix:<path>` route
-    - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # tcp/p2p: hmz-daemon's downgraded ingress socket
+    - unix://{route:unix}  # stdio: a unix: route
+    - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # tcp, p2p: the only socket of the daemon a peer is brought to
     - unix://${TMPDIR}/hmz-{uid}/ingress.sock
+    # stdio: a session, and the line the daemon writes once it listens
     - pipe://ssh
     - pipe://wsl.exe
-    - pipe://hmz-daemon  # stdio: the line it writes once it listens
-    - signal://SIGHUP  # ignored in tcp/p2p
-    - signal://SIGINT  # exits 130 in stdio; graceful shutdown in tcp/p2p
-    - signal://SIGTERM  # graceful shutdown
+    - pipe://hmz-daemon
+    # received
+    - signal://SIGHUP
+    - signal://SIGINT
+    - signal://SIGTERM
   
 system:
-  clock: true  # handshake timeouts, p2p room hour, secrets polling, bind backoff
-  random: true  # TLS 1.3 External PSK handshakes, signal nonces, WebRTC DTLS/ICE
+  clock: true
+  random: true  # keys and nonces
   hardware: []
 
 observability:
-  stdout: false  # stdout carries stdio NDJSON framing or tcp/p2p listener route announcement only
-  stderr: true  # diagnostics, refusal reasons, and transport errors
+  stdout: false  # the session of `stdio`, or the route `tcp` listens at, alone
+  stderr: true
   endpoints: []

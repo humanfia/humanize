@@ -239,7 +239,7 @@ mod tests {
     use crate::envs::Environments;
     use crate::seam::fake::{FakeAgent, FakeAgents, FakeClock, FakeRecords, Takes, placed};
 
-    /// REQ-DAEMON-016: a title is asked of the cheapest model there is, where that is known to be
+    /// A title is asked of the cheapest model there is, where that is known to be
     /// cheaper than the chat's own.
     #[test]
     fn a_title_is_asked_of_the_cheapest_model() {
@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(of("dear", &[]), None);
     }
 
-    /// REQ-DAEMON-032: the message a title is asked of is told as data, and no more of it than a
+    /// The message a title is asked of is told as data, and no more of it than a
     /// title needs.
     #[test]
     fn the_message_a_title_is_asked_of_is_data() {
@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(told.chars().count(), TOLD);
     }
 
-    /// REQ-DAEMON-032: a title is asked at the lowest effort of the model it is asked of, or at none
+    /// A title is asked at the lowest effort of the model it is asked of, or at none
     /// where the names of the models carry it.
     #[test]
     fn a_title_is_asked_at_the_lowest_effort() {
@@ -302,7 +302,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-032: titles are generated unless the setting says `false` itself.
+    /// Titles are generated unless the setting says `false` itself.
     #[test]
     fn titles_are_wanted_unless_turned_off() {
         let root = tempfile::tempdir().unwrap();
@@ -371,7 +371,7 @@ mod tests {
         std::fs::read_to_string(at.join("chat.jsonl")).ok()
     }
 
-    /// REQ-DAEMON-032: a title is written into the record of its chat; and nothing is where none
+    /// A title is written into the record of its chat; and nothing is where none
     /// was answered or the chat has been deleted, of which nothing is made again.
     #[tokio::test]
     async fn a_title_is_written_only_where_there_is_one_and_a_chat() {

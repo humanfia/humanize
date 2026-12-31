@@ -62,7 +62,7 @@ def path(*directories: Path | str) -> str:
     """A `PATH` of these directories, on which the daemon of this run finds its Python.
 
     A test that names a whole `PATH` makes it with this. The Rust daemon is told the
-    interpreter flows and drivers run on by the `hmz` on `PATH` (REQ-DAEMON-018), which is last
+    interpreter flows and drivers run on by the `hmz` on `PATH`, which is last
     here: this environment's.
     """
     named = list(map(str, directories))
@@ -281,7 +281,7 @@ def _between_turns(status: dict[str, Any]) -> bool:
 def folding(_machine_temp: None, _humanize_home: None) -> Iterator[threading.Event]:
     """Puts a chat nobody reads away within a second of its turn's end, once this is set.
 
-    A daemon folds one after a minute (REQ-DAEMON-032). Closing its host leaves the same
+    A daemon folds one after a minute. Closing its host leaves the same
     behind it: a chat at rest, its record ended, which carries on when it is spoken to.
     """
     from hmz.sdk._internal.reach import local

@@ -1,5 +1,5 @@
 //! `ingress.sock`: the clients of untrusted carriers, each served as the device of a held secret
-//! (REQ-DAEMON-004, REQ-DAEMON-023).
+//! (REQ-DAEMON-023).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -184,7 +184,7 @@ mod tests {
     /// asyncapi.yaml, server `ingress`: 30 seconds are given to the whole of the preamble,
     /// however slowly it goes on coming.
     #[tokio::test(start_paused = true)]
-    async fn req_daemon_004_a_preamble_too_slow_is_refused() {
+    async fn a_preamble_too_slow_is_refused() {
         let (app, _root) = daemon();
         for (every, admits) in [(100, true), (1000, false)] {
             let (mut ours, theirs) = tokio::io::duplex(1024);
@@ -204,10 +204,10 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-015, REQ-DAEMON-023: a client that comes as the daemon stops is let go of, and
+    /// REQ-DAEMON-023: a client that comes as the daemon stops is let go of, and
     /// not said to have a secret that is unknown.
     #[tokio::test]
-    async fn req_daemon_015_a_client_that_comes_as_the_daemon_stops_is_not_refused() {
+    async fn a_client_that_comes_as_the_daemon_stops_is_not_refused() {
         let (app, _root) = daemon();
         for (stops, device, said) in [
             (false, "tablet", Some("unknown or revoked secret tablet")),
@@ -255,7 +255,7 @@ mod tests {
     /// openrpc.json `secrets.list`: a session is answered only once its secret is written down as
     /// used.
     #[tokio::test]
-    async fn req_daemon_004_a_secret_is_used_before_its_session_is_served() {
+    async fn a_secret_is_used_before_its_session_is_served() {
         let (app, _root) = daemon();
         let secrets = app.part::<Secrets>();
         let (frees, stalling) = stalled(&app).await;
@@ -296,7 +296,7 @@ mod tests {
     /// asyncapi.yaml, server `ingress`: an admission is logged. It is by the time the session is
     /// served, as whatever is left to do once that is may never be done where the daemon stops.
     #[tokio::test(flavor = "multi_thread")]
-    async fn req_daemon_004_an_admission_is_logged_before_its_session_is_served() {
+    async fn an_admission_is_logged_before_its_session_is_served() {
         let (app, _root) = daemon();
         let written = Written::default();
         app.keeps(Log::to(written.clone()));

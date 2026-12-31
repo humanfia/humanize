@@ -1,5 +1,4 @@
 // Black-box acceptance tests for Client.machines.
-// Covers REQ-SDKJS-003, REQ-SDKJS-005.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -41,7 +40,7 @@ const CALLED = [
   ['remove', { driver: 'ssh', name: 'gpu-box' }],
 ]
 
-test('REQ-SDKJS-003: Client.machines sends the matching method with the params given', async () => {
+test('Client.machines sends the matching method with the params given', async () => {
   const seen = []
   const provider = {
     opens: (route) => routeKind(route) === 'unix',
@@ -122,8 +121,8 @@ const madeAgain = (written) => async () => {
   }
 }
 
-test('REQ-SDKJS-005: machines.set is a write, made again under its own key', madeAgain('set'))
-test('REQ-SDKJS-005: machines.remove is a write, made again under its own key', madeAgain('remove'))
+test('machines.set is a write, made again under its own key', madeAgain('set'))
+test('machines.remove is a write, made again under its own key', madeAgain('remove'))
 
 test('epic.start and flows.check forward flow_env and LocalEnv overrides', async () => {
   const seen = []

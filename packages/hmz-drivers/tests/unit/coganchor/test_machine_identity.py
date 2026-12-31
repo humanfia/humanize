@@ -1,4 +1,4 @@
-"""Black-box unit tests for Python machine identity propagation (`REQ-COGANCHOR-006`)."""
+"""Black-box unit tests for Python machine identity propagation."""
 
 from __future__ import annotations
 
@@ -58,10 +58,8 @@ def _opened(**by_method: Any) -> controller.Controller:
     return controller.Controller(dial, kind="daemon", name="test")
 
 
-def test_req_coganchor_006_targets_check_and_anchors_open_info_surface_identity() -> (
-    None
-):
-    """REQ-COGANCHOR-006: Python Controller surfaces machine_id and uid."""
+def test_targets_check_and_anchors_open_info_surface_identity() -> None:
+    """Python Controller surfaces machine_id and uid."""
     held = _opened(
         targets_check={
             "hostname": "devbox",
@@ -93,10 +91,10 @@ def test_req_coganchor_006_targets_check_and_anchors_open_info_surface_identity(
     assert info["uid"] == 1000
 
 
-def test_req_coganchor_006_opened_anchor_exposes_machine_id_and_uid(
+def test_opened_anchor_exposes_machine_id_and_uid(
     monkeypatch: Any,
 ) -> None:
-    """REQ-COGANCHOR-006: Opened.open captures machine_id and uid from anchors.open."""
+    """Opened.open captures machine_id and uid from anchors.open."""
     held = _opened(
         anchors_open={
             "anchor": "a9",

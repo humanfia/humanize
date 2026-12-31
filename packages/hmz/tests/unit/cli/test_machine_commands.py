@@ -271,7 +271,6 @@ def test_a_machine_is_written_to_every_daemon_named(
     capsys: pytest.CaptureFixture[str],
     conforms: Callable[[Any, str], None],
 ) -> None:
-    """REQ-CLI-003."""
     line = ["machine", "add", "ssh", "box", "--replace", "port=23"]
     line += ["-t", "lab", "-t", "gpu"]
 

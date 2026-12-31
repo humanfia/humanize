@@ -31,7 +31,7 @@ fn now() -> f64 {
     since.unwrap().as_secs_f64()
 }
 
-/// INV-COGANCHOR-001: what `args` starts writes the record `name` of its machine directory, or in
+/// What `args` starts writes the record `name` of its machine directory, or in
 /// `R` where `args` name it, as `kind`'s schema states, and what it says there is so.
 fn is_as_its_schema_states(kind: &str, args: &[&str]) {
     let at = concat!(

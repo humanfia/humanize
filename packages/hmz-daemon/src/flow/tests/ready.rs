@@ -45,7 +45,7 @@ async fn asked_as_it_prints(bench: &Bench, printed: &Arc<Printed>) -> Arc<Ready>
     ready.expect("the worker stays")
 }
 
-/// REQ-DAEMON-014: the epic runs in the worker that answered, and is told what it printed.
+/// The epic runs in the worker that answered, and is told what it printed.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_epic_runs_in_the_worker_its_flow_was_asked_in() {
     let mut bench = Bench::new(json!({}));
@@ -95,7 +95,7 @@ async fn what_it_printed_as_it_answered_is_told_once() {
     assert!(bench.told.all().iter().all(|one| one.0 != "printed"));
 }
 
-/// REQ-DAEMON-014: a worker that prints without pause holds the start of its epic up for a second
+/// A worker that prints without pause holds the start of its epic up for a second
 /// at the most, and not at all once the workers of this process are over.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_prints_without_pause_does_not_hold_the_start_up() {
@@ -204,7 +204,7 @@ async fn panicked(ran: impl Future<Output = Result<Outcome, Failure>>) -> String
     *ran.unwrap_err().downcast::<String>().unwrap()
 }
 
-/// REQ-DAEMON-014: nor does the worker of one that panics before it took it stay, and what had
+/// Nor does the worker of one that panics before it took it stay, and what had
 /// come up for it is closed.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_epic_that_panics_keeps_no_worker() {
@@ -226,7 +226,7 @@ async fn an_epic_that_panics_keeps_no_worker() {
     until("it is not counted", || bench.workers.gone().is_some()).await;
 }
 
-/// REQ-DAEMON-014, REQ-DAEMON-028: an epic that panics once its worker runs, before its flow does
+/// An epic that panics once its worker runs, before its flow does
 /// or after, ends as one that crashed: its worker is ended, what it made is closed and its record
 /// says so.
 #[tokio::test(flavor = "multi_thread")]
@@ -285,7 +285,7 @@ async fn all_that_is_printed_as_a_flow_is_loaded_is_told() {
     assert_eq!(printed.collect::<Vec<_>>(), all);
 }
 
-/// REQ-DAEMON-014: what another worker prints as it loads a flow again was told already, and is not
+/// What another worker prints as it loads a flow again was told already, and is not
 /// told again; what the flow prints from its call on is, though it be the same.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_another_worker_prints_as_it_loads_the_flow_is_not_told_again() {
@@ -307,7 +307,7 @@ async fn what_another_worker_prints_as_it_loads_the_flow_is_not_told_again() {
     assert_eq!(printed.collect::<Vec<_>>(), ["worker up", "said"]);
 }
 
-/// REQ-DAEMON-014: what such a worker prints otherwise is told where it will not load the flow: it
+/// What such a worker prints otherwise is told where it will not load the flow: it
 /// may be all that says why.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_another_worker_prints_that_will_not_load_the_flow_is_told() {
@@ -345,7 +345,7 @@ async fn what_another_worker_prints_that_will_not_load_the_flow_is_told() {
     }
 }
 
-/// REQ-DAEMON-014: so is what the first worker its flow is asked in printed as it went.
+/// So is what the first worker its flow is asked in printed as it went.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_worker_printed_as_it_went_in_the_middle_of_a_line_is_there_to_be_told() {
     let mut bench = Bench::new(json!({}));

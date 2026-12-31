@@ -206,7 +206,7 @@ def of_a_chat(on: Side) -> None:
     differs={
         r"/calls/8/error/message": (
             (
-                "REQ-FLOW-027: params refused are told by path and message, without the values, "
+                "params refused are told by path and message, without the values, "
                 "which may be secrets"
             ),
             NO_VALUES,
@@ -478,11 +478,11 @@ def of_both(said: list[dict[str, Any]]) -> list[dict[str, Any]]:
 @case(
     differs={
         r"/calls/5/found/0": (
-            "REQ-DAEMON-010: a flow runs where its `flow_env` is, and in Python where the epic is",
+            "a flow runs where its `flow_env` is, and in Python where the epic is",
             "beside",
         ),
         r"/told/0/stands/envs/envs": (
-            "REQ-DAEMON-010: such a role is where its flow is, the workspace held beside it",
+            "such a role is where its flow is, the workspace held beside it",
             of_both,
         ),
     }
@@ -533,9 +533,7 @@ def of_its_workspace(on: Side) -> None:
 
 
 #: What a run comes to whose flow cannot be run where it is to be, and in Python never was.
-UNOPENED = (
-    "REQ-DAEMON-010: a flow runs where its `flow_env` is, which Python never opened"
-)
+UNOPENED = "a flow runs where its `flow_env` is, which Python never opened"
 
 
 @case(

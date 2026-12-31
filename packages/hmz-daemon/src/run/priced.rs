@@ -1,4 +1,4 @@
-//! REQ-DAEMON-044: the nous of an epic balances by the prices the epic itself is counted by.
+//! The nous of an epic balances by the prices the epic itself is counted by.
 
 use std::path::Path;
 use std::sync::Arc;

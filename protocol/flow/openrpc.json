@@ -3,7 +3,7 @@
   "info": {
     "title": "Humanize Flow Worker Wire Protocol",
     "version": "1.1.0",
-    "description": "JSON-RPC 2.0 between the process a flow runs in (the worker) and hmz-daemon, over the socket HMZ_FLOW_CALLBACK names (transport: asyncapi.yaml). The worker is the only side that asks: `methods` are served by the daemon, and `x-calls` are the daemon's own calls, which worker.take hands out and worker.done answers. The process is hmz's Python host (python -Pm hmz.flows.worker) for a format 0 flow, and [exec].command for a format 1 flow.\n\nLines: at most 65536 bytes with the LF, both ways; each side checks before it sends. Any string or JSON value within params, result or error.data, at any depth, may be replaced by a Blob: the schemas here describe the message with every blob put back. The blob of a string holds its UTF-8 text, of Bytes the bytes themselves, of any other value its JSON text, which is not searched for further blobs. A value of the flow's that is itself an object whose one key is $blob goes as a blob. One blob may be named by many messages. A call naming a blob that is not whole, or is not what its hash says, is refused as Conflict and does nothing. A lone surrogate in a string travels as U+FFFD. An infinity or NaN travels as the string Infinity, -Infinity or NaN, also in the value a flow returns, a Schema and a Block.\n\nThe worker uses an id once in its life, whatever the connection. rpc.cancel may overtake the call it names, which goes on another connection: the daemon keeps one whose id it has not seen, and gives that call up as it arrives. The worker undoes what it gave up and got all the same: a pool.acquire by env.release, a session.open by session.close, a call.begin by call.end. A method with x-sync backs a member of hmz.flows that is no coroutine, or carries a blob of one: the daemon answers it without waiting for a call to the worker.\n\nEvery error is {code, message, data: ErrorData}. The receiver decides by data.kind. x-kinds lists the kinds of a method beyond InvalidRequest, InvalidParams, MethodNotFound, InternalError, TooLarge and Cancelled, which any may answer, NotFound, for an id the daemon did not make, and Conflict, for a blob. x-codes gives the code of each kind.",
+    "description": "JSON-RPC 2.0 between the process a flow runs in (the worker) and hmz-daemon, over the socket HMZ_FLOW_CALLBACK names (transport: asyncapi.yaml). The worker is the only side that asks: `methods` are served by the daemon, and `x-calls` are the daemon's own calls, which worker.take hands out and worker.done answers. The process is hmz's Python host (python -Pm hmz.flows.worker) for a format 0 flow, and [exec].command for a format 1 flow.\n\nLines: at most 65536 bytes with the LF, both ways; each side checks before it sends. Any string or JSON value within params, result or error.data, at any depth, may be replaced by a Blob: the schemas here describe the message with every blob put back. The blob of a string holds its UTF-8 text, of Bytes the bytes themselves, of any other value its JSON text, which is not searched for further blobs. A value of the flow's that is itself an object whose one key is $blob goes as a blob. One blob may be named by many messages. A call naming a blob that is not whole, or is not what its hash says, is refused as Conflict and does nothing; the worker holds what it reads to the same. A lone surrogate in a string travels as U+FFFD. An infinity or NaN travels as the string Infinity, -Infinity or NaN, also in the value a flow returns, a Schema and a Block.\n\nThe worker uses an id once in its life, whatever the connection. rpc.cancel may overtake the call it names, which goes on another connection: the daemon keeps one whose id it has not seen, and gives that call up as it arrives. The worker undoes what it gave up and got all the same: a pool.acquire by env.release, a session.open by session.close, a call.begin by call.end. A method with x-sync backs a member of hmz.flows that is no coroutine, or carries a blob of one: the daemon answers it without waiting for a call to the worker.\n\nEvery error is {code, message, data: ErrorData}. The receiver decides by data.kind. x-kinds lists the kinds of a method beyond InvalidRequest, InvalidParams, MethodNotFound, InternalError, TooLarge and Cancelled, which any may answer, NotFound, for an id the daemon did not make, and Conflict, for a blob. x-codes gives the code of each kind.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -330,7 +330,7 @@
     {
       "name": "flow.resolve",
       "summary": "Find the flow a ref names, for `load`.",
-      "description": "Answers a directory on the worker's machine, holding the flow's files as this epic first found them; the daemon has put them there, fetched and unpacked. A ref is answered alike for the whole epic. The worker imports it. :KEY and a flow defined beside its caller need no call. A git+ ref, which load does not fetch, is asked for when the flow is first called or a property of it first read; any other ref in load itself. A flow whose dependencies the flow of this worker does not list is refused as FlowDefinitionError (REQ-FLOW-039).",
+      "description": "Answers a directory on the worker's machine, holding the flow's files as this epic first found them; the daemon has put them there, fetched and unpacked. A ref is answered alike for the whole epic. The worker imports it. :KEY and a flow defined beside its caller need no call. A git+ ref, which load does not fetch, is asked for when the flow is first called or a property of it first read; any other ref in load itself. A flow with a dependency that the flow this worker was started for does not list, character for character, is refused as FlowDefinitionError, naming it.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -519,7 +519,7 @@
           "schema": {
             "type": "string",
             "pattern": "^[0-9a-f]{32}$",
-            "description": "What a resumed call is found by: REQ-FLOW-022. Left out for the top call, which a resumed epic always picks up. An agent's line is <role>=<harness>@<provider>/<model>:<effort>|<permission>|<skills, joined by commas>; the role of one of a sequence role is <role>[<index>]; an outworlder's line is <role>=outworlder, or <role>=outworlder:new for one the worker made. Permission and skills are those the callee's role declares, not what the caller's agent has. <permission> is json.dumps of {\"preset\", \"network\", \"granular\": [[path, access], ...]} in that order, with separators (',', ':'), so that what is not ASCII is escaped. An env's line is <role>=<chain>. A LocalEnv role given nothing has the chain of the flow_env given to the nearest call around it, this one included, else that of the epic's workspace, which is the top call's default_env. A role given nothing otherwise has no line. A lone surrogate is encoded as Python's surrogatepass encodes it."
+            "description": "What a resumed call is found by, opaque to the daemon: the same in every epic for the same callee ref, task, agents, environments (each by its chain) and params. Left out for the top call, which a resumed epic always picks up."
           }
         },
         {
@@ -1334,7 +1334,7 @@
     {
       "name": "agent.steer",
       "summary": "Put a prompt into the turn under way.",
-      "description": "Answered once the turn under way has the prompt; with queued false, the harness is cut off and goes on with it. SessionError where no turn of the session is under way.",
+      "description": "Answered once the turn under way has the prompt; with queued false, the harness is cut off and goes on with it. SessionError where no turn of the session is under way, and the prompt goes to no later turn.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2623,7 +2623,7 @@
     {
       "name": "flow.run",
       "summary": "Run one entry as the top call of an epic.",
-      "description": "The worker begins the top call with call.begin and ends it with call.end, as it does a nested one, then ends the tasks the flow left behind (REQ-FLOW-032), and then answers. The epic's budget is the daemon's to hold: it is on the call named here, and the top call has none of its own. A flow ending by asyncio.CancelledError answers Cancelled. The ids here are only given on to call.begin, which answers the roles' handles. value: what the flow returned, through json.dumps(value, default=str), or str(value) where that fails.",
+      "description": "The worker begins the top call with call.begin and ends it with call.end, as it does a nested one, then cancels the tasks the flow left behind and waits for them, for 30 seconds at most, and then answers; what they put in a state meanwhile is kept. The epic's budget is the daemon's to hold: it is on the call named here, and the top call has none of its own. A flow ending by asyncio.CancelledError answers Cancelled. The ids here are only given on to call.begin, which answers the roles' handles. value: what the flow returned, through json.dumps(value, default=str), or str(value) where that fails.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2723,7 +2723,7 @@
           "required": true,
           "schema": {
             "type": "boolean",
-            "description": "Sample the run, for profile_flow."
+            "description": "Sample the run and send the samples with profile.write, for profile_flow. False: neither."
           }
         }
       ],

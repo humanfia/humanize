@@ -133,7 +133,8 @@ and both survive *hmz-daemon* restarts.
 *HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
 	Proxy settings respected by signaling medium HTTP/WebSocket clients. The
 	same names in small letters are read where these are not set; one of those
-	that names neither an http nor an https proxy is left aside with a warning.
+	that names neither an http nor an https proxy is left aside with a warning,
+	but one in capitals is refused: no connection it is for goes straight.
 
 # FILES
 

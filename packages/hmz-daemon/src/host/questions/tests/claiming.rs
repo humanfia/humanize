@@ -8,7 +8,7 @@ use super::{asks, text};
 use crate::host::FOLD;
 use crate::host::lines::doubles::{Flows, Held, settles};
 
-/// REQ-DAEMON-031, "A role somebody else has claimed": a claim goes over only where `take` says so,
+/// REQ-DAEMON-031: a claim goes over only where `take` says so,
 /// of which everybody is told, and no role is neither claimed nor released.
 #[tokio::test(start_paused = true)]
 async fn a_role_is_taken_over_only_where_that_is_said() {
@@ -97,7 +97,7 @@ async fn a_text_sent_as_a_value_numbers_no_option() {
     }
 }
 
-/// REQ-DAEMON-032: a flow that waits on the host of a workspace for what to do next is not ended
+/// A flow that waits on the host of a workspace for what to do next is not ended
 /// for want of anybody attached.
 #[tokio::test(start_paused = true)]
 async fn a_flow_that_listens_never_folds() {

@@ -91,10 +91,9 @@ impl Host {
 
 const PROGRAMS: &str = "home/.local/share/hmz/programs";
 
-/// REQ-CON-011 (A host with programs alone, Another version first on PATH, A host provisioned by
-/// another release): each choice before the next, and none of an `hmz`.
+/// Each choice before the next, and none of an `hmz`.
 #[test]
-fn req_con_011_the_first_there_is_of() {
+fn the_first_there_is_of() {
     let host = Host::new();
     host.puts("path/hmz", "echo \"hmz $*\"; cat");
     host.connector("path", "9.9.9");
@@ -111,9 +110,9 @@ fn req_con_011_the_first_there_is_of() {
     host.runs(&format!("{PROGRAMS}/{VERSION} stdio"));
 }
 
-/// REQ-CON-011 (A data directory set in the login profile).
+/// A data directory set in the login profile.
 #[test]
-fn req_con_011_as_the_login_shell_has_them() {
+fn as_the_login_shell_has_them() {
     let host = Host::new();
     let data = host.at("the data");
     let profile = format!(
@@ -125,10 +124,10 @@ fn req_con_011_as_the_login_shell_has_them() {
     host.runs(&format!("the data/hmz/programs/{VERSION} stdio"));
 }
 
-/// REQ-CON-011 (A host with none): with nothing of Humanize, and with an `hmz` alone, which is not
+/// With nothing of Humanize, and with an `hmz` alone, which is not
 /// run at all.
 #[test]
-fn req_con_011_a_host_with_none() {
+fn a_host_with_none() {
     let host = Host::new();
     let ran = host.at("ran");
     let before = every(&host.at("home"));

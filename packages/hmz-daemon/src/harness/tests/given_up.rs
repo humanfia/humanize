@@ -17,10 +17,10 @@ fn lets(_: Moment) -> Result<Verdict, Failure> {
     })
 }
 
-/// REQ-HRNDRV-014, REQ-HRNDRV-015: while a turn nobody waits for is being stopped, a word and an
+/// While a turn nobody waits for is being stopped, a word and an
 /// interruption are the next turn's.
 #[tokio::test]
-async fn req_hrndrv_015_a_turn_given_up_takes_no_word_meant_for_the_next() {
+async fn a_turn_given_up_takes_no_word_meant_for_the_next() {
     let bench = Bench::new();
     let gate = bench.holds(HookKind::PreToolUse, lets);
     let session = bench.session().await;
@@ -61,9 +61,9 @@ async fn req_hrndrv_015_a_turn_given_up_takes_no_word_meant_for_the_next() {
     assert_eq!(bench.turn(&session, "echo on").await, text("on"));
 }
 
-/// REQ-DAEMON-044, REQ-HRNDRV-015: a turn past its limit has no other round to put a word in.
+/// A turn past its limit has no other round to put a word in.
 #[tokio::test]
-async fn req_daemon_044_a_turn_out_of_money_takes_no_word() {
+async fn a_turn_out_of_money_takes_no_word() {
     let bench = Bench::new();
     let gate = bench.holds(HookKind::PreToolUse, lets);
     let session = bench.session().await;
@@ -314,9 +314,9 @@ fn a_turn_answered_takes_no_failure() {
     assert!(!flight.fails(broke("late")));
 }
 
-/// REQ-HRNDRV-014: a session given up as it is opened is closed, whether or not it came to be.
+/// A session given up as it is opened is closed, whether or not it came to be.
 #[tokio::test]
-async fn req_hrndrv_014_a_session_given_up_as_it_opens_is_closed() {
+async fn a_session_given_up_as_it_opens_is_closed() {
     let bench = Bench::new();
     let session = bench.session().await;
     assert!(bench.turn(&session, "die").await.is_err());
@@ -341,10 +341,10 @@ async fn req_hrndrv_014_a_session_given_up_as_it_opens_is_closed() {
     assert_eq!(ids("session.open").len(), 3);
 }
 
-/// REQ-HRNDRV-014: nor is one left open that is given up once it is, while its driver is still
+/// Nor is one left open that is given up once it is, while its driver is still
 /// asked what it is, as one whose package was changed is again.
 #[tokio::test]
-async fn req_hrndrv_014_a_session_given_up_once_it_is_open_is_closed() {
+async fn a_session_given_up_once_it_is_open_is_closed() {
     let bench = Bench::new();
     let agent = bench.agent("double/m").await;
     let package = bench.package("double");
@@ -401,10 +401,10 @@ fn is_there(bench: &Bench) -> bool {
     unsafe { libc::kill(pid.parse().unwrap(), 0) == 0 }
 }
 
-/// REQ-DAEMON-016: a driver whose turn does not stop has its input ended, and is left the time its
+/// A driver whose turn does not stop has its input ended, and is left the time its
 /// host takes to end what it runs before it is killed.
 #[tokio::test]
-async fn req_daemon_016_a_driver_that_will_not_stop_ends_what_it_runs() {
+async fn a_driver_that_will_not_stop_ends_what_it_runs() {
     let bench = Bench::new();
     let lingers = bench.package("double").join("lingers");
     std::fs::write(&lingers, "").unwrap();

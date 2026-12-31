@@ -1,6 +1,5 @@
 //! Black-box acceptance and property-based tests for `protocol/coganchor/` machine identity
-//! requirements (`REQ-COGANCHOR-005`, `REQ-COGANCHOR-006`, `REQ-COGANCHOR-007`) and invariant
-//! (`INV-COGANCHOR-003`).
+//! requirements and invariant.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
@@ -494,11 +493,11 @@ impl MockAnchor {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-005: Node identity reporting in node.hello
+// Node identity reporting in node.hello
 // ---------------------------------------------------------------------------
 
 #[test]
-fn req_coganchor_005_node_hello_returns_stable_machine_id_and_uid() {
+fn node_hello_returns_stable_machine_id_and_uid() {
     let machine = Machine::new();
     let expected_uid = u64::from(nix::unistd::geteuid().as_raw());
 
@@ -506,15 +505,12 @@ fn req_coganchor_005_node_hello_returns_stable_machine_id_and_uid() {
     let hello1 = ch1.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
     let mid1 = hello1["machine_id"]
         .as_str()
-        .expect("REQ-COGANCHOR-005: node.hello must return string machine_id");
-    assert!(
-        !mid1.is_empty(),
-        "REQ-COGANCHOR-005: machine_id must be non-empty"
-    );
+        .expect("node.hello must return string machine_id");
+    assert!(!mid1.is_empty(), "machine_id must be non-empty");
     assert_eq!(
         hello1["uid"].as_u64(),
         Some(expected_uid),
-        "REQ-COGANCHOR-005: uid must match effective OS uid: {hello1}"
+        "uid must match effective OS uid: {hello1}"
     );
 
     // Second separate control channel on the same host and OS user must return identical identity.
@@ -523,12 +519,12 @@ fn req_coganchor_005_node_hello_returns_stable_machine_id_and_uid() {
     assert_eq!(
         hello2["machine_id"].as_str(),
         Some(mid1),
-        "REQ-COGANCHOR-005: repeated node.hello calls must return identical machine_id"
+        "repeated node.hello calls must return identical machine_id"
     );
     assert_eq!(
         hello2["uid"].as_u64(),
         Some(expected_uid),
-        "REQ-COGANCHOR-005: repeated node.hello calls must return identical uid"
+        "repeated node.hello calls must return identical uid"
     );
 
     // Cog node on the same machine and OS user must also report identical machine_id and uid.
@@ -537,19 +533,19 @@ fn req_coganchor_005_node_hello_returns_stable_machine_id_and_uid() {
     assert_eq!(
         cog_hello["machine_id"].as_str(),
         Some(mid1),
-        "REQ-COGANCHOR-005: cog node on same machine/user must report identical machine_id"
+        "cog node on same machine/user must report identical machine_id"
     );
     assert_eq!(
         cog_hello["uid"].as_u64(),
         Some(expected_uid),
-        "REQ-COGANCHOR-005: cog node must report effective OS uid"
+        "cog node must report effective OS uid"
     );
 }
 
-// REQ-COGANCHOR-005: nodes started at once where no identity is kept, or a broken one, all tell
+// Nodes started at once where no identity is kept, or a broken one, all tell
 // the one that is kept from then on.
 #[test]
-fn req_coganchor_005_nodes_started_at_once_tell_one_machine_id() {
+fn nodes_started_at_once_tell_one_machine_id() {
     for round in 0..40 {
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let (runtime, state) = (dir.path().join("run"), dir.path().join("state"));
@@ -595,11 +591,11 @@ fn req_coganchor_005_nodes_started_at_once_tell_one_machine_id() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-006: Machine identity propagation in controller RPCs
+// Machine identity propagation in controller RPCs
 // ---------------------------------------------------------------------------
 
 #[test]
-fn req_coganchor_006_controller_propagates_machine_id_and_uid() {
+fn controller_propagates_machine_id_and_uid() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let work = ctrl_dir.path().join("ws");
@@ -625,12 +621,12 @@ fn req_coganchor_006_controller_propagates_machine_id_and_uid() {
     assert_eq!(
         checked["machine_id"].as_str(),
         Some(expected_mid.as_str()),
-        "REQ-COGANCHOR-006: targets.check must propagate node.hello machine_id: {checked}"
+        "targets.check must propagate node.hello machine_id: {checked}"
     );
     assert_eq!(
         checked["uid"].as_u64(),
         Some(expected_uid),
-        "REQ-COGANCHOR-006: targets.check must propagate node.hello uid: {checked}"
+        "targets.check must propagate node.hello uid: {checked}"
     );
 
     let opened = client.ok(
@@ -647,21 +643,21 @@ fn req_coganchor_006_controller_propagates_machine_id_and_uid() {
     assert_eq!(
         opened["machine_id"].as_str(),
         Some(expected_mid.as_str()),
-        "REQ-COGANCHOR-006: anchors.open must propagate machine_id: {opened}"
+        "anchors.open must propagate machine_id: {opened}"
     );
     assert_eq!(
         opened["uid"].as_u64(),
         Some(expected_uid),
-        "REQ-COGANCHOR-006: anchors.open must propagate uid: {opened}"
+        "anchors.open must propagate uid: {opened}"
     );
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-007: Runtime control-channel deduplication by machine identity
+// Runtime control-channel deduplication by machine identity
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn req_coganchor_007_deduplicates_routes_by_machine_id_and_uid() {
+async fn deduplicates_routes_by_machine_id_and_uid() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let tracker = Arc::new(Mutex::new(ChannelTracker::default()));
@@ -710,7 +706,7 @@ async fn req_coganchor_007_deduplicates_routes_by_machine_id_and_uid() {
             assert_eq!(
                 distinct_chans_k1.len(),
                 1,
-                "REQ-COGANCHOR-007: T1 and T2 must share ONE pooled control channel"
+                "T1 and T2 must share ONE pooled control channel"
             );
 
             let scopes_k2 = guard.open_scopes.get(&k2).expect("scopes for u1002");
@@ -719,7 +715,7 @@ async fn req_coganchor_007_deduplicates_routes_by_machine_id_and_uid() {
             let chan_k2 = *scopes_k2.values().next().unwrap();
             assert_ne!(
                 chan_k1, chan_k2,
-                "REQ-COGANCHOR-007: distinct OS users on same host must keep separate channels"
+                "distinct OS users on same host must keep separate channels"
             );
         }
 
@@ -731,10 +727,10 @@ async fn req_coganchor_007_deduplicates_routes_by_machine_id_and_uid() {
     .unwrap();
 }
 
-// REQ-COGANCHOR-007: an anchor its owner started serves what they exported, so each `tcp://`
+// An anchor its owner started serves what they exported, so each `tcp://`
 // target has a channel of its own, whatever other route leads to that machine and user.
 #[tokio::test]
-async fn req_coganchor_007_a_listening_anchor_is_merged_with_no_other() {
+async fn a_listening_anchor_is_merged_with_no_other() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let tracker = Arc::new(Mutex::new(ChannelTracker::default()));
@@ -791,10 +787,10 @@ impl Drop for Listening {
     }
 }
 
-// REQ-COGANCHOR-007: of two anchors one user started on one machine, each serves what it was
+// Of two anchors one user started on one machine, each serves what it was
 // started to export.
 #[test]
-fn req_coganchor_007_two_anchors_that_listen_on_one_machine() {
+fn two_anchors_that_listen_on_one_machine() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
@@ -857,11 +853,11 @@ async fn road(to: tokio::sync::watch::Receiver<String>, delay: Duration) -> Stri
     here
 }
 
-// REQ-COGANCHOR-007: two routes merged as one machine are two again once one of them leads
+// Two routes merged as one machine are two again once one of them leads
 // elsewhere: neither is ever handed the channel of the machine the other leads to, nor is a call
 // that waited while the other was opened.
 #[tokio::test]
-async fn req_coganchor_007_a_merged_route_that_leads_elsewhere_takes_no_other_with_it() {
+async fn a_merged_route_that_leads_elsewhere_takes_no_other_with_it() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let tracker = Arc::new(Mutex::new(ChannelTracker::default()));
@@ -919,11 +915,11 @@ async fn req_coganchor_007_a_merged_route_that_leads_elsewhere_takes_no_other_wi
 }
 
 // ---------------------------------------------------------------------------
-// INV-COGANCHOR-003 (PBT >= 100 trials): Canonical channel pooling per (machine_id, uid)
+// Canonical channel pooling per (machine_id, uid)
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn inv_coganchor_003_pbt_canonical_channel_pooling() {
+async fn pbt_canonical_channel_pooling() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let tracker = Arc::new(Mutex::new(ChannelTracker::default()));
@@ -977,32 +973,32 @@ async fn inv_coganchor_003_pbt_canonical_channel_pooling() {
                 assert_eq!(
                     opened["machine_id"].as_str(),
                     Some(expected_mid.as_str()),
-                    "INV-COGANCHOR-003 trial {trial}: machine_id mismatch"
+                    "trial {trial}: machine_id mismatch"
                 );
                 assert_eq!(
                     opened["uid"].as_u64(),
                     Some(expected_uid),
-                    "INV-COGANCHOR-003 trial {trial}: uid mismatch"
+                    "trial {trial}: uid mismatch"
                 );
                 let handle = opened["anchor"].as_str().unwrap().to_owned();
                 active_handles.push((handle, expected_mid.clone(), expected_uid));
             }
 
-            // Assert INV-COGANCHOR-003 after every single trial:
+            // After every single trial:
             // At most ONE active pooled control channel per (machine_id, uid) pair.
             let guard = tracker_check.lock().unwrap();
             for (key, scopes) in &guard.open_scopes {
                 let distinct: HashSet<u64> = scopes.values().copied().collect();
                 assert!(
                     distinct.len() <= 1,
-                    "INV-COGANCHOR-003 trial {trial}: key {key:?} has {} channels serving open scopes: {scopes:?}",
+                    "trial {trial}: key {key:?} has {} channels serving open scopes: {scopes:?}",
                     distinct.len()
                 );
             }
             for (key, chans) in &guard.channels_with_scopes {
                 assert!(
                     chans.len() <= 1,
-                    "INV-COGANCHOR-003 trial {trial}: key {key:?} ever used {} distinct pooled channels: {chans:?}",
+                    "trial {trial}: key {key:?} ever used {} distinct pooled channels: {chans:?}",
                     chans.len()
                 );
             }

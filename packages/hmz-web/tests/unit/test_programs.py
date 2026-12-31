@@ -1,4 +1,4 @@
-"""The programs of a release as `hmz-web` has them fetched: REQ-WEB-010."""
+"""The programs of a release as `hmz-web` has them fetched."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def test_the_programs_are_there_before_it_serves(
     served: list[list[str]],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-WEB-010 (Installed without hmz): what starts the daemon finds one."""
+    """What starts the daemon finds one."""
     assert run(["--no-open"]) == 0
     assert served == [[VERSION]]
     assert (released.at / "hmz-daemon").is_file()
@@ -86,7 +86,7 @@ def test_one_that_cannot_be_fetched_is_a_controller_not_reached(
     served: list[list[str]],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-WEB-010 (It cannot be fetched)."""
+    """It cannot be fetched."""
     github.status = 404
     assert run(["--no-open", "-q"]) == 3
     assert served == []

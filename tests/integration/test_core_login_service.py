@@ -223,7 +223,7 @@ def _finishes(workspace: Path) -> None:
 
 
 def test_it_is_installed_started_told_of_and_removed(login: Login) -> None:
-    """hmz-daemon(1), under the manager itself. REQ-DAEMON-083, REQ-DAEMON-084."""
+    """hmz-daemon(1), under the manager itself."""
     nothing = {"manager": "systemd", "installed": False, "enabled": False}
     nothing |= {"active": False, "pid": None, "path": str(login.unit)}
     assert login.status() == nothing
@@ -363,7 +363,6 @@ def _runs(login: Login, program: Path) -> None:
 def test_one_of_an_hmz_daemon_in_another_place_is_taken_over(
     login: Login, workspace: Path, tmp_path: Path
 ) -> None:
-    """REQ-DAEMON-083 (Another service is there), REQ-DAEMON-084."""
     daemon = daemon_bin.found()
     assert daemon is not None
     elsewhere = tmp_path / "elsewhere" / "hmz-daemon"

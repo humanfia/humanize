@@ -189,14 +189,12 @@ def _serving(line: Sequence[str]) -> Generator[tuple[subprocess.Popen[str], Brow
 
 @pytest.mark.parametrize(("option", "value"), _synopsis().items())
 def test_an_option_of_the_synopsis_is_taken(option: str, value: str) -> None:
-    """REQ-WEB-009."""
     said = _ran(option, *([value] if value else []), NOTHING)
     assert (said.returncode, said.stdout) == (2, ""), said
     assert said.stderr.endswith(f"unrecognized arguments: {NOTHING}\n"), said
 
 
 def test_no_option_is_taken_that_the_page_does_not_name() -> None:
-    """REQ-WEB-009."""
     said = _ran("--help")
     assert (said.returncode, said.stderr) == (0, ""), said
     assert said.stdout.startswith("usage: hmz-web "), said
@@ -233,7 +231,6 @@ def test_a_line_that_cannot_be_read_ends_with_2(line: list[str]) -> None:
 
 
 def test_another_controller_named_is_refused() -> None:
-    """REQ-WEB-008."""
     said = _ran("--no-open", "-t", "nosuch")
     assert (said.returncode, said.stdout) == (1, ""), said
     assert said.stderr.startswith("hmz-web: "), said
@@ -248,7 +245,7 @@ def test_a_workspace_that_is_not_there_is_refused(tmp_path: Path) -> None:
 
 
 def test_every_line_ends_with_a_status_its_page_documents() -> None:
-    """INV-WEB-005: 120 lines, of its options and of values each may and may not take."""
+    """120 lines, of its options and of values each may and may not take."""
     import random
 
     draw = random.Random(20261231)  # noqa: S311 -- the same lines each time
@@ -283,7 +280,6 @@ def test_every_line_ends_with_a_status_its_page_documents() -> None:
 
 
 def test_an_interrupt_before_it_serves_ends_it_with_130() -> None:
-    """INV-WEB-005."""
     interrupted = """
 import sys
 import hmz.web
@@ -308,7 +304,6 @@ sys.exit(main())
 
 @pytest.mark.usefixtures("daemon")
 def test_it_serves_with_the_sdk_and_no_other_package() -> None:
-    """REQ-WEB-011."""
     Client.local().close()
     absent = [
         f"hmz.{one.name}"
@@ -340,7 +335,6 @@ def _imported(source: Path) -> dict[str, set[str]]:
 
 
 def test_it_takes_of_the_sdk_what_is_public_and_has_none_of_its_own() -> None:
-    """REQ-WEB-011."""
     public: dict[str, set[str]] = {
         "hmz.sdk": {*hmz.sdk.__all__},
         # `Pipe` is there for a type checker alone.

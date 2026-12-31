@@ -46,6 +46,21 @@ INV_HEADER_RE = re.compile(r"^###\s+Invariant:\s*(\S+)\s+(.+?)\s*$")
 SCENARIO_HEADER_RE = re.compile(r"^####\s+Scenario:\s*(.+?)\s*$")
 BAD_SCENARIO_HEADER_RE = re.compile(r"^(#{1,3}|#{5,6})\s+Scenario:\s*(.+?)\s*$")
 
+NAMED_UNIT_RE = re.compile(r"(?:`[^`]+`|Humanize) (?:SHALL|MUST)\b")
+#: What a section of a delta says that has nothing to say.
+NOTHING = ("", "none", "none.", "no change", "no change.", "n/a", "none required", "none required.")
+#: The sections of a `behavior.md`, and of a delta.
+BEHAVIOR_SECTIONS = ("Purpose", "Out of Scope", "Requirements", "Invariants")
+DELTA_OPS = (
+    "ADDED Requirements",
+    "MODIFIED Requirements",
+    "REMOVED Requirements",
+    "RENAMED Requirements",
+    "ADDED Invariants",
+    "MODIFIED Invariants",
+    "REMOVED Invariants",
+)
+DELTA_SECTIONS = ("Inbound Contract Diff", "Outbound Effects Diff", *DELTA_OPS, "Compatibility")
 NORMATIVE_RE = re.compile(r"\b(SHALL NOT|SHALL|MUST NOT|MUST)\b")
 WEAK_KEYWORD_RE = re.compile(r"\b(SHOULD NOT|SHOULD|MAY)\b")
 VAGUE_TERMS_RE = re.compile(
@@ -412,6 +427,23 @@ def split_markdown_h2(text: str) -> list[tuple[str, int, list[tuple[int, str]]]]
     return sections
 
 
+def _known_sections(
+    sections: list[tuple[str, int, list[tuple[int, str]]]],
+    known: tuple[str, ...],
+    code: str,
+    rel: str,
+    report: ValidationReport,
+) -> None:
+    """Refuse a section that nothing reads: one of another name, or one stated twice."""
+    seen: set[str] = set()
+    for title, start, _ in sections:
+        if title not in known:
+            report.error(code, rel, f"Unknown section `## {title}`.", start)
+        elif title in seen:
+            report.error(code, rel, f"Section `## {title}` stands here twice.", start)
+        seen.add(title)
+
+
 def is_valid_ears(statement: str) -> tuple[bool, str]:
     """Validate that a requirement statement conforms to an EARS pattern + RFC 2119."""
     normalized = " ".join(statement.strip().split())
@@ -429,13 +461,14 @@ def is_valid_ears(statement: str) -> tuple[bool, str]:
         return True, "state-driven"
     if upper.startswith("WHERE "):
         return True, "optional-feature"
-    if upper.startswith("THE "):
+    # Humanize, or a program called by its own name, has no article.
+    if upper.startswith("THE ") or NAMED_UNIT_RE.match(normalized):
         return True, "ubiquitous"
 
     return (
         False,
-        "Statement must match an EARS pattern starting with 'The ...', 'WHEN ...', "
-        "'WHILE ...', 'IF ... THEN ...', or 'WHERE ...'.",
+        "Statement must match an EARS pattern starting with 'The ...', 'Humanize ...', a program's "
+        "name in backticks, 'WHEN ...', 'WHILE ...', 'IF ... THEN ...', or 'WHERE ...'.",
     )
 
 
@@ -623,6 +656,7 @@ def _validate_requirement_blocks(
     *,
     seen_ids: set[str],
     collected: dict[str, str],
+    none_allowed: bool = False,
 ) -> None:
     blocks: list[tuple[int, str, list[tuple[int, str]]]] = []
     current: tuple[int, str, list[tuple[int, str]]] | None = None
@@ -642,11 +676,21 @@ def _validate_requirement_blocks(
         blocks.append(current)
 
     if not blocks:
-        report.error(
-            "BEHAVIOR_NO_REQUIREMENTS",
-            rel_path,
-            "Requirements section must define at least one `### Requirement: REQ-<DOMAIN>-<NNN> <Title>` block.",
-        )
+        # A unit whose interface files say everything has no clause, and says so in words.
+        for lineno, line in lines:
+            if line.startswith("#") or ANY_TRACE_ID_RE.search(line) or NORMATIVE_RE.search(line):
+                report.error(
+                    "BEHAVIOR_REQ_HEADER",
+                    rel_path,
+                    f"Malformed requirement `{line.strip()}` (expected `### Requirement: REQ-<DOMAIN>-<NNN> <Title>`).",
+                    lineno,
+                )
+        if not none_allowed or not any(line.strip() for _, line in lines):
+            report.error(
+                "BEHAVIOR_NO_REQUIREMENTS",
+                rel_path,
+                "Requirements section must hold a clause, or, in `behavior.md`, a sentence that the unit has none.",
+            )
         return
 
     for hdr_line, hdr_text, body_lines in blocks:
@@ -736,11 +780,12 @@ def _validate_requirement_blocks(
                     stmt_line,
                 )
             modals = NORMATIVE_RE.findall(statement)
-            if len(modals) > 1:
+            # Two are what one promise takes: what is done, and what is not done in its stead.
+            if len(modals) > 2:
                 report.warn(
                     "BEHAVIOR_REQ_MULTI_SHALL",
                     rel_path,
-                    f"Requirement `{req_id}` contains {len(modals)} normative keywords; prefer one atomic SHALL/MUST per requirement.",
+                    f"Requirement `{req_id}` contains {len(modals)} normative keywords; state one promise per requirement.",
                     stmt_line,
                 )
             weak = WEAK_KEYWORD_RE.findall(strip_code_spans(statement))
@@ -923,6 +968,7 @@ def validate_behavior(behavior_path: Path, report: ValidationReport) -> None:
     sections = split_markdown_h2(cleaned)
     by_title = {title: (start, lines) for title, start, lines in sections}
 
+    _known_sections(sections, BEHAVIOR_SECTIONS, "BEHAVIOR_UNKNOWN_SECTION", rel, report)
     for required in ("Purpose", "Out of Scope", "Requirements"):
         if required not in by_title:
             report.error("BEHAVIOR_MISSING_SECTION", rel, f"Missing required section `## {required}`.")
@@ -955,17 +1001,11 @@ def validate_behavior(behavior_path: Path, report: ValidationReport) -> None:
     seen_ids: set[str] = set()
     if "Requirements" in by_title:
         _, lines = by_title["Requirements"]
-        _validate_requirement_blocks(lines, rel, report, seen_ids=seen_ids, collected=report.requirements)
+        _validate_requirement_blocks(lines, rel, report, seen_ids=seen_ids, collected=report.requirements, none_allowed=True)
 
     if "Invariants" in by_title:
         _, lines = by_title["Invariants"]
         _validate_invariant_blocks(lines, rel, report, seen_ids=seen_ids, collected=report.invariants)
-    else:
-        report.warn(
-            "BEHAVIOR_NO_INVARIANTS",
-            rel,
-            "No `## Invariants` section found; declare universal invariants when applicable for PBT verification.",
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -1009,7 +1049,7 @@ def validate_delta(
                 start,
             )
         elif level == "breaking":
-            if not migration or migration.lower() in ("none", "none.", "n/a", "none required", "none required."):
+            if not migration or migration.lower() in NOTHING:
                 report.error(
                     "DELTA_BREAKING_MIGRATION",
                     rel,
@@ -1017,18 +1057,10 @@ def validate_delta(
                     start,
                 )
 
-    delta_ops = [
-        "ADDED Requirements",
-        "MODIFIED Requirements",
-        "REMOVED Requirements",
-        "RENAMED Requirements",
-        "ADDED Invariants",
-        "MODIFIED Invariants",
-        "REMOVED Invariants",
-    ]
+    _known_sections(sections, DELTA_SECTIONS, "DELTA_UNKNOWN_SECTION", rel, report)
 
     active_ops = 0
-    for op in delta_ops:
+    for op in DELTA_OPS:
         if op not in by_title:
             continue
         start, lines = by_title[op]
@@ -1049,7 +1081,7 @@ def validate_delta(
                         f"ADDED requirement `{req_id}` already exists in `protocol/behavior.md`; use `MODIFIED Requirements`.",
                         start,
                     )
-                if op == "MODIFIED Requirements" and base_reqs and req_id not in base_reqs:
+                if op == "MODIFIED Requirements" and req_id not in base_reqs:
                     report.error(
                         "DELTA_MODIFIED_MISSING",
                         rel,
@@ -1069,7 +1101,7 @@ def validate_delta(
                         f"ADDED invariant `{inv_id}` already exists in `protocol/behavior.md`.",
                         start,
                     )
-                if op == "MODIFIED Invariants" and base_invs and inv_id not in base_invs:
+                if op == "MODIFIED Invariants" and inv_id not in base_invs:
                     report.error(
                         "DELTA_MODIFIED_MISSING",
                         rel,
@@ -1098,7 +1130,7 @@ def validate_delta(
                     report.error("DELTA_REMOVED_HEADER", rel, f"Malformed removed heading `{hdr_txt}`.", hdr_ln)
                     continue
                 item_id = m.group(1)
-                if base_map and item_id not in base_map:
+                if item_id not in base_map:
                     report.error(
                         "DELTA_REMOVED_MISSING",
                         rel,
@@ -1139,7 +1171,7 @@ def validate_delta(
                             f"RENAMED entry must keep the same ID (got FROM `{fid}` vs TO `{tid}`).",
                             fln,
                         )
-                    if base_reqs and fid not in base_reqs:
+                    if fid not in base_reqs:
                         report.error(
                             "DELTA_RENAMED_MISSING",
                             rel,
@@ -1147,12 +1179,22 @@ def validate_delta(
                             fln,
                         )
 
+    # One that changes an interface or an effect may change no clause.
+    active_ops += sum(
+        any(
+            not line.startswith("#") and line.strip(" \t-*").lower() not in NOTHING
+            for _, line in by_title[diff][1]
+        )
+        for diff in ("Inbound Contract Diff", "Outbound Effects Diff")
+        if diff in by_title
+    )
     if active_ops == 0:
         report.error(
             "DELTA_EMPTY",
             rel,
             "Delta proposal must contain at least one non-empty delta section "
-            "(ADDED/MODIFIED/REMOVED/RENAMED Requirements or Invariants).",
+            "(Inbound Contract Diff, Outbound Effects Diff, or ADDED/MODIFIED/REMOVED/RENAMED "
+            "Requirements or Invariants).",
         )
 
 

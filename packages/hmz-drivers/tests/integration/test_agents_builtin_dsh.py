@@ -791,7 +791,7 @@ def test_the_base_url_of_the_dsh_home_env_file_reaches_the_runtime(
     dsh_home: Path,
     linked: bool,
 ) -> None:
-    """REQ-HRNDRV-033 (The user's own file).
+    """The user's own file.
 
     From a project of its own as from the dsh home itself, by its path or a link.
     """
@@ -822,7 +822,7 @@ def test_a_project_env_file_names_no_base_url_for_the_runtime(
     key: str,
     afar: bool,
 ) -> None:
-    """REQ-HRNDRV-033 (A project that names an address).
+    """A project that names an address.
 
     Whichever layer the key is from, and whether the work is here or on another machine.
     """
@@ -857,7 +857,7 @@ def test_the_users_own_base_url_stands_over_a_project_env_file(
     dsh_home: Path,
     said: str,
 ) -> None:
-    """REQ-HRNDRV-033 (A project that names an address): the user's own address stands."""
+    """The user's own address stands."""
     if said == "home":
         (dsh_home / ".env").write_text("DEEPSEEK_BASE_URL=https://mine.example/v1\n")
     else:

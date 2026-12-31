@@ -1,5 +1,4 @@
-//! The drivers of earlier releases, kept for as long as a process of theirs may run them
-//! (REQ-DAEMON-090).
+//! The drivers of earlier releases, kept for as long as a process of theirs may run them.
 
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -49,7 +48,7 @@ pub fn holds(at: &Path) -> bool {
 
 /// Removes the drivers of every release but those just put `at` their place, those fetched last
 /// before them, and those that a process holds; and then the Python environments made for none of
-/// those left (REQ-DAEMON-092).
+/// those left.
 pub fn clears(places: &Places, at: &Path) {
     let kept = kept(places);
     let held = fs::read_dir(&kept).into_iter().flatten().flatten();

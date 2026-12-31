@@ -514,7 +514,7 @@ def test_the_page_speaks_to_this_machines_daemon_over_rpc(project: Path) -> None
 class Leaving:
     """A daemon on its way out: found by whoever looks, it goes as the page's session reaches it.
 
-    What an idle daemon does (REQ-DAEMON-027) in the moment between its last look for a client
+    What an idle daemon does in the moment between its last look for a client
     and its socket closing, held open for as long as the page takes to come.
 
     Attributes:
