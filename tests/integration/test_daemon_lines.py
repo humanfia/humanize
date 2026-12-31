@@ -17,8 +17,8 @@ import pytest
 
 from hmz.sdk import Hmz
 from hmz.sdk.client import Client
-from tests.support.doubles_anchor import fakes
 from tests.support.doubles_daemon import hosting, project, until, written
+from tests.support.doubles_ssh import faked
 from tests.support.records import under
 
 if TYPE_CHECKING:
@@ -118,7 +118,7 @@ def _git(where: Path, *args: str) -> str:
 
 @pytest.fixture
 def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    fakes(tmp_path, monkeypatch)
+    faked(tmp_path, monkeypatch)
     at = project(tmp_path, monkeypatch)
     written(at, "steps", FLOW)
     _git(at, "init", "-q", "-b", "main")
