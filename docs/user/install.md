@@ -26,8 +26,9 @@ Requires macOS 11 or later on Apple silicon or Intel.
    xattr -dr com.apple.quarantine "/Applications/Humanize Desktop.app"
    ```
 
-3. [Install the CLI](#install-the-cli). On macOS, the app installs nothing else.
-4. Run `hmz update --programs` in a terminal, so that the app need not wait for [the daemon's programs](#programs), [the connector](#install-the-connector) it needs among them, when it first opens.
+3. [Install the CLI](#install-the-cli), which [flows and drivers need](#flows-need-python).
+
+When it first connects, the app fetches [the daemon's programs](#programs) of its own version, [the connector](#install-the-connector) among them, where they are not there yet.
 
 ### Windows
 
@@ -46,11 +47,11 @@ The installer adds Humanize Desktop to the Start menu and registers `.hmzepic` f
 
 Check the box on the final page to add a desktop shortcut; it starts unchecked. Silent and passive installs skip the desktop shortcut, and updates preserve your current shortcut choice.
 
-On first launch, the app installs its matching version of `hmz` into your default WSL distribution, with [the daemon's programs](#programs), fetching uv and Python if needed. You install neither the CLI nor [the connector](#install-the-connector) by hand.
+On first launch, the app puts [the daemon's programs](#programs) of its own version in your default WSL distribution. You install neither the CLI nor [the connector](#install-the-connector) by hand to open the app.
 
-![The launch window on Windows goes from Starting to Installing Humanize CLI, step by step](/shots/user-install-first-launch.svg)
+### What flows and drivers need {#flows-need-python}
 
-*The first launch on Windows: Getting uv, Getting Python, Installing hmz, Getting hmz-daemon.*
+Flows, and the drivers of coding agents, are written in Python, and the app installs no Python. **Before you start a chat or an epic, [install the CLI](#install-the-cli) in WSL**: the daemon runs them on the Python of the `hmz` on your `PATH`, or on the one [`HMZ_PYTHON`](../reference/environment.md) names. The same holds for a Mac, and for a machine that you reach over SSH.
 
 ## Install the CLI
 
@@ -108,7 +109,7 @@ Flows and drivers written in Python do need it: a daemon that `hmz-web` started 
 
 ## The daemon's programs {#programs}
 
-The daemon, `hmz-daemon`, `hmz-connector`, which carries clients to it from outside its machine, and `coganchor`, which runs the agents, are ready-made programs. The first command that needs one of them fetches them all, some tens of megabytes, from the GitHub release of the same version as `hmz`, or as `hmz-web` where that is what needs it. It checks them against the SHA-256 that `hmz` was released with, and keeps them in `~/.local/share/hmz/programs/<version>/`. The programs of the two releases fetched last are kept, with those that a daemon, a running flow or the login service still uses, and older ones removed. A shell on Linux that has no `XDG_RUNTIME_DIR`, such as that of a cron job, cannot tell which those are, and removes none.
+The daemon, `hmz-daemon`, `hmz-connector`, which carries clients to it from outside its machine, and `coganchor`, which runs the agents, are ready-made programs. The first command that needs one of them fetches them all, some tens of megabytes, from the GitHub release of the same version as `hmz`, or as `hmz-web` or Humanize Desktop where that is what needs it. It checks them against the SHA-256 that it was released with, and keeps them in `~/.local/share/hmz/programs/<version>/`. The programs of the two releases fetched last are kept, with those that a daemon, a running flow or the login service still uses, and older ones removed. A shell on Linux that has no `XDG_RUNTIME_DIR`, such as that of a cron job, cannot tell which those are, and removes none.
 
 `hmz-daemon` and `hmz-connector` are also linked into `~/.local/bin`, unless something else of yours is there by that name.
 
@@ -157,7 +158,7 @@ The `umask` keeps `~/.local/share/hmz`, which also holds your epics and chats, t
 
 `hmz-connector` carries clients to the daemon from outside the machine it runs on. It comes with [the daemon's programs](#programs): `hmz` fetches it where it is not there yet, and there is nothing to do. It is used on a machine that:
 
-- runs Humanize Desktop for macOS
+- runs Humanize Desktop, on Windows in WSL
 - is reached over SSH or WSL
 - listens for TCP or P2P routes, with `hmz-daemon serve --listen`
 
@@ -190,13 +191,7 @@ To check manually, choose **Check for Updates…** from the **Humanize** menu on
 
 ![The Software Update window says Checking for Updates, then shows the download filling a bar](/shots/user-install-check-for-updates.svg)
 
-On Windows, the updated app also updates `hmz` in WSL to match its own version. Update the app there, not `hmz`. If epics are still running in the old `hmz`, the app waits for them to finish:
-
-![The launch window says Update waiting, with the buttons Update now and Documentation](/shots/user-install-update-waiting.svg)
-
-Click **Update now** to update immediately, which may stop those epics.
-
-On macOS, the app never modifies `hmz`. Update it from the command line.
+The updated app puts the daemon's programs of its new version beside the earlier ones, on a Mac and in WSL. A daemon that is running, and its epics, go on with those they were started from until it stops. The app never modifies an `hmz` you installed: update that from the command line.
 
 ### From the command line
 
@@ -250,6 +245,6 @@ To erase your epics, chats, accounts, installed flows and [the daemon's programs
 - `hmz update` only installs full releases, never pre-releases. The app updates to a beta only if it is already a pre-release, and to an alpha only if it is already an alpha.
 - The app cannot update itself while running from the disk image. Move it to Applications first.
 - Deleting the app's data folder forgets its daemons and the secrets you typed for them, so you must add each remote daemon again. See [Connect to other machines](daemons.md).
-- On Windows, if WSL had no uv, the app downloaded one to `~/.local/bin/uv` in WSL. It stays after you uninstall.
+- Apps of 0.5 and earlier installed `hmz` in WSL with uv, and downloaded uv to `~/.local/bin/uv` where there was none. Both stay: flows and drivers run on the Python of that `hmz`. Update it with `hmz update`.
 - Installing, updating, or uninstalling Humanize never touches your coding agent CLIs or their logins.
 - The app's native menus and update windows always appear in English, regardless of the page language.

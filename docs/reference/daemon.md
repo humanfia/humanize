@@ -21,7 +21,7 @@ A route names one carrier to one daemon. Clients keep an ordered list of routes 
 | --- | --- | --- |
 | `unix:` | yes | The socket of this machine's daemon. Starts the daemon if none runs. |
 | `unix:<path>` | yes | The Unix socket at an absolute path. Starts nothing. |
-| `ssh://[<user>@]<host>[:<port>][?<params>]` | yes | Standard input and output of `hmz connector stdio`, run on the host through `ssh`. |
+| `ssh://[<user>@]<host>[:<port>][?<params>]` | yes | Standard input and output of [`hmz-connector stdio`](#over-ssh-and-wsl), run on the host through `ssh`. |
 | `wsl[:<distro>]` | yes | The same command run in a WSL distribution through `wsl.exe`. Uses the default distribution when `<distro>` is omitted. |
 | `tcp://<host>:<port>` | no | A TCP connection. |
 | `p2p` | no | A WebRTC data channel labelled `hmz`, found through public signalling media. |
@@ -45,7 +45,19 @@ Grammar rules:
 
 Join parameters with `&`. They apply in the order given. In an option that takes several words, such as `UserKnownHostsFile`, a word that holds a space goes in single quotes. If a host matches a `Host` entry in your SSH configuration, `ssh` resolves it on each connection. `ssh` always runs in batch mode: it never prompts for a password or accepts an unknown host key.
 
-SSH and WSL start `hmz connector stdio` with the destination's login environment and `~/.local/bin` first on its `PATH`. Sh-family shells run a non-interactive login command. Csh and tcsh read their rc file and `.login` with `prompt` set, including for coganchor's native target PATH probe. A csh or tcsh profile can leave system utilities off `PATH` because the connector uses the destination's standard search path for its own setup. The connector sends login profile output to standard error. The client skips any SSH banner before the stdio sync line.
+#### Over SSH and WSL {#over-ssh-and-wsl}
+
+On the machine a route leads to, the first there is of these is run, each with `stdio`, `~/.local/share` being `XDG_DATA_HOME` as the login shell there sets it:
+
+1. The `hmz-connector` of the client's own version in `~/.local/share/hmz/programs/<version>/`.
+2. The first `hmz-connector` of that version on `PATH`.
+3. The `hmz-connector` of the newest release in `~/.local/share/hmz/programs/`.
+4. The first `hmz-connector` on `PATH`.
+5. `hmz connector`, of a release before 0.6. It goes with the next minor release.
+
+A client of a release puts the programs of its own version there first, beside the others, where they are missing: see [Connect to other machines](../user/daemons.md#choose-how-to-connect). `hmz-connector stdio --route` alone puts nothing anywhere.
+
+The program is started with the destination's login environment and `~/.local/bin` first on its `PATH`. Sh-family shells run a non-interactive login command. Csh and tcsh read their rc file and `.login` with `prompt` set, including for coganchor's native target PATH probe. A csh or tcsh profile can leave system utilities off `PATH` because the connector uses the destination's standard search path for its own setup. The connector sends login profile output to standard error. The client skips any SSH banner before the stdio sync line.
 
 ```text
 unix:
@@ -64,7 +76,7 @@ A `p2p` route needs no address. Both ends derive a room from the secret, a new o
 | Client | Routes it opens |
 | --- | --- |
 | `hmz` in a terminal, the SDK | Every kind. `wsl` only on Windows. |
-| Humanize Desktop | `unix:` (not on Windows), `wsl` (Windows only), `ssh`, `tcp` and `p2p`. For `tcp` and `p2p` the app runs `hmz connector stdio --route <route>` and hands it the secret. |
+| Humanize Desktop | `unix:` (not on Windows), `wsl` (Windows only), `ssh`, `tcp` and `p2p`. For `tcp` and `p2p` the app runs `hmz-connector stdio --route <route>` and hands it the secret. |
 | A browser page, through `hmz-web` | This machine's daemon, and every kind except `unix:` |
 
 ### Opening and reconnecting
@@ -75,7 +87,7 @@ A `p2p` route needs no address. Both ends derive a room from the secret, a new o
 | Delay before starting the next route when racing several | 250 milliseconds after the previous route, or immediately if all earlier routes fail |
 | Winning route | The first whose session answers `session.hello`. All others close. |
 | Reconnect backoff for a lost session | 1 second, doubling up to 60 seconds |
-| First line of `hmz connector stdio` | `{"hmz":"stdio/1"}`. Up to 65 536 bytes before it are discarded. |
+| First line of `hmz-connector stdio` | `{"hmz":"stdio/1"}`. Up to 65 536 bytes before it are discarded. |
 
 ## Listeners
 

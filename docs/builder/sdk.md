@@ -293,7 +293,46 @@ except ProvisionError as why:
 print(done.how, done.at)  # "fetched" the first time, and "there" from then on
 ```
 
-`provision(heard=...)` tells each step and how far the download is. `Programs().probe()` says what is on the machine and changes nothing, and `Programs().remove(keep=1)` removes the programs of all but this release, less those that a daemon, a running flow or the login service still uses. `local` is the one machine it takes so far. An SDK that runs from a checkout has no release to fetch from, and raises `Unfetched`.
+`provision(heard=...)` tells each step and how far the download is. `Programs().probe()` says what is on the machine and changes nothing, and `Programs().remove(keep=1)` removes the programs of all but this release, less those that a daemon, a running flow or the login service still uses. An SDK that runs from a checkout has no release to fetch from, and raises `Unfetched`.
+
+`Programs` takes other machines as well: an `ssh://` route, `wsl` or `wsl:<distro>` on Windows, or a `Channel` of your own, whose one method runs a command there. This puts the programs in a container:
+
+```python
+import subprocess
+from collections.abc import Callable, Sequence
+from typing import IO
+
+from hmz.sdk import Programs
+
+
+class Container:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def run(
+        self,
+        argv: Sequence[str],
+        *,
+        stdin: IO[bytes] | None = None,
+        heard: Callable[[str], None] | None = None,
+    ) -> int:
+        with subprocess.Popen(
+            ["docker", "exec", "-i", self.name, *argv],
+            stdin=stdin or subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            errors="replace",
+        ) as ran:
+            for line in ran.stdout:
+                if heard:
+                    heard(line.rstrip("\n"))
+        return ran.returncode
+
+
+print(Programs(Container("builder")).provision().how)
+```
+
+That machine needs a POSIX shell, `tar` and `gzip`, and no Python. It downloads the archive itself; where it cannot, this machine does and sends it over the channel. `source="fetch"` or `source="push"` allows one of the two alone. The programs go where the login shell of the user there has its `XDG_DATA_HOME`.
 
 ## Run a project flow
 
