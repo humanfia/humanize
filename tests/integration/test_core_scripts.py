@@ -394,7 +394,6 @@ def _starts_a_shell(path: Path) -> bool:
 class Unit:
     """A unit whose scripts are read."""
 
-    invariant: str
     files: tuple[str, ...]
     """Where they are written, as globs from the root."""
     stands: dict[str, str]
@@ -637,7 +636,7 @@ def test_what_is_declared_for_scripts_is_started_by_one(name: str) -> None:
     _, scripts = _declared(name)
 
     assert scripts
-    assert scripts - set(_started(UNITS[name])) == set(), UNITS[name].invariant
+    assert scripts - set(_started(UNITS[name])) == set()
 
 
 def test_what_carries_a_route_starts_no_program_the_connector_does_not_declare() -> (
