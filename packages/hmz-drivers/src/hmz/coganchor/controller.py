@@ -97,6 +97,11 @@ LOST = 255
 #: How long a controller is given to say it is listening, and a session to open.
 _PATIENCE = 10.0
 
+#: How long the end of a process's standard input is waited for: answered once the process has
+#: it, which one on a machine that stopped answering never says. Sent all the same, and whoever
+#: closes it goes on to what else ends the process.
+_ENDING = 1.0
+
 #: How many subscriptions nobody has taken yet are kept for.
 _EARLY = 256
 
@@ -1438,6 +1443,7 @@ class _Running:
             self._controller.call(
                 f"{self._METHODS}.stdin",
                 _given(**{self._KEY: self.ident}, data=encoded(data), eof=eof or None),
+                timeout=_ENDING if eof else None,
             )
 
         buffered = io.BufferedWriter(_Sink(send))

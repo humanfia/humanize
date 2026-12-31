@@ -727,32 +727,38 @@ class StreamSessionBase(SessionBase):
         # `_shut` is what a stop reaches, and a stop that left that command running would be
         # the gap this class's own `_shut` was written to close, reopened for two backends.
         self._ends_command()
-        if not self._writing.acquire(timeout=1):
+        if not (ours := self._writing.acquire(timeout=1)):
             # Held by whoever is writing to a process that does not read, for as long as it
-            # does not: ended first, which ends the write.
+            # does not: ended first, which ends the write -- but where its machine stopped
+            # answering, whose process is let go of as it is.
             if (stuck := self._proc) is not None:
                 _ended(stuck)
-            self._writing.acquire()
+            ours = self._writing.acquire(timeout=1)
         try:
             # Taken together, so that nothing is written to a process on its way out and no
             # answer is left owed by one that is gone.
             proc, self._proc, self._owed, self._folded = self._proc, None, 0, 0
         finally:
-            self._writing.release()
+            if ours:
+                self._writing.release()
         if proc is None:
             return
-        with contextlib.suppress(OSError, ValueError):
-            if proc.stdin is not None:
-                proc.stdin.close()  # its stdin ending is how the agent knows to stop
-        try:
-            # Short: a process whose stdin has ended is already going, so this waits only for
-            # one that is not -- and that one is being stopped, which should read as stopped.
-            proc.wait(timeout=1)
-        except subprocess.TimeoutExpired:
-            # A turn cut off in the middle of a tool is one of these, and what it is in the
-            # middle of is a process of its own: ending the tree rather than the CLI is what
-            # keeps a `npm test` it started from outliving the turn that started it.
-            _ended(proc)
+        # None of this where its machine stopped answering: it was ended above, and its stdin is not
+        # closed under a write still going on, which closing it would wait for.
+        if ours:
+            with contextlib.suppress(OSError, ValueError):
+                if proc.stdin is not None:
+                    proc.stdin.close()  # its stdin ending is how the agent knows to stop
+            try:
+                # Short: a process whose stdin has ended is already going, so this waits only
+                # for one that is not -- and that one is being stopped, which should read as
+                # stopped.
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                # A turn cut off in the middle of a tool is one of these, and what it is in the
+                # middle of is a process of its own: ending the tree rather than the CLI is what
+                # keeps a `npm test` it started from outliving the turn that started it.
+                _ended(proc)
         # stdout is ours to close: the turn has finished reading it. stderr is not -- the
         # reader is sitting in it, and closing a stream another thread is blocked on waits on
         # that thread, which waits on whatever the agent left holding the write end. It is
