@@ -31,7 +31,8 @@ class Scripted:
 
     Attributes:
       asked: What each program was asked for with, as `process.start` and `process.run` have it.
-      files: What `work.read` answers, by the path it is asked: the bytes, or why it is refused.
+      files: What `work.read` answers, by the path it is asked: the bytes, or why it is refused,
+        in words or as what is raised.
       homes: Each home open, by what the owner calls it.
       user: The user's own home of the CLI, whose files a home is given a copy of.
     """
@@ -39,7 +40,7 @@ class Scripted:
     def __init__(self, at: Path, user: Path | None = None) -> None:
         self.at, self.user = at, user
         self.asked: list[dict[str, Any]] = []
-        self.files: dict[str, bytes | str] = {}
+        self.files: dict[str, bytes | str | Refused] = {}
         self.homes: dict[str, Path] = {}
         self._made = 0
 
@@ -97,6 +98,8 @@ class Scripted:
             return self._opens(params)
         if method == "work.read":
             said = self.files.get(params["path"])
+            if isinstance(said, Refused):
+                raise said
             if isinstance(said, str):
                 raise Refused(errno.EACCES, said)
             data = None if said is None else base64.b64encode(said).decode()

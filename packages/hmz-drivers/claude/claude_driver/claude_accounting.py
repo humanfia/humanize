@@ -523,7 +523,9 @@ class Accounting(Launching):
         Off the machine of the work, as its owner reads it: for a Claude that runs here on
         work of another machine, what this machine's mirror of it shows the CLI, rather than
         whatever the mirror holds before it fetches. One that the permission keeps from the
-        session is no layer of its Claude's, which cannot read it either.
+        session, by its name or by where a link of it leads, is no layer of its Claude's, which
+        cannot read it either. What is refused to a session held to nothing is not known: the
+        owner keeps Humanize's own directories, and nothing keeps that Claude from them.
 
         Raises:
           Unreadable: For a file that is there and cannot be read, or a machine that cannot be
@@ -541,6 +543,9 @@ class Accounting(Launching):
             try:
                 held = work_of(self, within)
             except OSError as failed:
+                is_held = agent.permit is not None and agent.permit.fenced
+                if is_held and getattr(failed, "kind", "") == "HarnessSandboxed":
+                    continue
                 raise Unreadable(there) from failed
             layers.append({} if held is None else parsed(held, there))
         return layers

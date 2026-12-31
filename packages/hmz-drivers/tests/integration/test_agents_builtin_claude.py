@@ -7,6 +7,7 @@ it, and the turn read back out of what it wrote.
 
 from __future__ import annotations
 
+import errno
 import json
 import plistlib
 import re
@@ -40,6 +41,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.base import KEEPING, AgentBase
 from hmz.coganchor.agents.hooks import UNTABLED, WAITING
 from hmz.coganchor.fence import Fence
+from hmz.coganchor.owned import Refused
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Process, Spawner, offering
@@ -76,7 +78,7 @@ _DEFAULTS: dict[str, Any] = {"model": "claude-x", "effort": ""}
 class _Permit(NamedTuple):
     """What the owner of a session says that it is held to."""
 
-    rules: tuple[tuple[str, str], ...]
+    rules: tuple[tuple[str, str], ...] | None
     online: bool = True
 
 
@@ -84,6 +86,8 @@ class _Permit(NamedTuple):
 #: reads off it, each with the network open so that the web tools stay out of it.
 _READS = _Permit((("/", "read"),))
 _WRITES = _Permit((("/", "read"), ("/w", "write")))
+#: One that holds it to nothing.
+_FREE = _Permit(None)
 
 
 def _flag(argv: list[str], name: str) -> str:
@@ -2842,13 +2846,42 @@ def test_settings_the_permission_keeps_from_the_session_are_no_layer_of_its_clau
     assert session("go") == "done"
 
 
-def test_a_settings_file_the_owner_cannot_read_leaves_how_it_is_billed_not_known(
+def _refusing(at: Path, fence: _Permit, kind: str) -> ClaudeCodeAgent:
+    """An agent held to that, whose owner refuses its project's settings so."""
+    why = Refused(errno.EACCES, "it is not read")
+    why.kind = kind
+    agent = _held(at, fence)
+    owner = cast("Scripted", cast("Any", agent.owned).owner)
+    owner.files = {".claude/settings.json": why}
+    return agent
+
+
+def test_settings_a_link_leads_out_of_the_permission_are_no_layer_of_its_claude_s(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
+    """Which it may read by their name, and its owner finds where they lead."""
+    del spawner, claude
+    agent = _refusing(tmp_path, _READS, "HarnessSandboxed")
+    agent.strictness = Strictness.ACCOUNTED
+    session = agent.new(tmp_path)
+    session.strictly_capped = True
+    assert session("go") == "done"
+
+
+@pytest.mark.parametrize(
+    ("fence", "kind"),
+    [
+        (_WRITES, "HarnessDropped"),
+        (_WRITES, ""),
+        # Held to nothing: the owner keeps it, and nothing keeps its Claude from it.
+        (_FREE, "HarnessSandboxed"),
+    ],
+)
+def test_a_settings_file_the_owner_cannot_read_leaves_how_it_is_billed_not_known(
+    spawner: Spawner, claude: _Claude, tmp_path: Path, fence: _Permit, kind: str
+) -> None:
     del claude
-    agent = _held(tmp_path, _WRITES)
-    owner = cast("Scripted", cast("Any", agent.owned).owner)
-    owner.files = {".claude/settings.json": "its machine is gone"}
+    agent = _refusing(tmp_path, fence, kind)
     agent.strictness = Strictness.ACCOUNTED
     session = agent.new(tmp_path)
     session.strictly_capped = True
