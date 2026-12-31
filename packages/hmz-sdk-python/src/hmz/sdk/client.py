@@ -1,24 +1,24 @@
-"""One JSON-RPC session with one daemon, as a program of the SDK holds it.
+"""One JSON-RPC session with one daemon, and one with each daemon of another machine.
 
 The client is the one every frontend holds (:class:`hmz.reach.daemons.Client`, what the registry
 of other machines' daemons hands out too): this adds only reaching this machine's daemon,
 which starting it where none runs is the daemon layer's to do,
 reaching another machine's by the name that registry keeps it under, and the families of
 :mod:`hmz.sdk.families`, each the typed calls of one group of methods.
+
+:class:`Remotes` holds one session to each daemon of another machine, reached as it is first
+asked for, and hands out clients of them.
 """
 
 from __future__ import annotations
 
 import functools
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from hmz.sdk._internal.reach.daemons import Client as Session
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from hmz.sdk._internal.reach.daemons import Remotes
-    from hmz.sdk._internal.rpc import Kind
+    import socket
 
     from .families.accounts import Accounts
     from .families.aichan import AiChan
@@ -44,45 +44,10 @@ if TYPE_CHECKING:
     from .families.settings import Settings
     from .families.workspaces import Workspaces
 
-__all__ = ["Client"]
-
-#: How long this machine's daemon is given to take the session.
-_PATIENCE = 10.0
+__all__ = ["Client", "Remotes"]
 
 #: How long is waited before a daemon on its way up is asked for again.
 _AGAIN = 0.2
-
-
-def _listens(start: Callable[[], object]) -> None:
-    """Starts this machine's daemon until one listens, for as long as one is given to.
-
-    A daemon that is going holds the machine until its process ends, and none started meanwhile
-    can: started again until one is up, or its patience is spent.
-
-    Args:
-      start: What starts this machine's daemon where none listens.
-
-    Raises:
-      OSError: If none came up in time, as the last start said; at once where a daemon of
-        another release, or another user's, holds the machine.
-    """
-    import errno
-    import time
-
-    from hmz.sdk._internal import where
-
-    ending = time.monotonic() + _PATIENCE
-    while True:
-        try:
-            start()
-        except where.NotOurs:
-            raise
-        except OSError as why:
-            if why.errno == errno.EADDRINUSE or time.monotonic() > ending:
-                raise
-            time.sleep(_AGAIN)
-            continue
-        return
 
 
 class Client(Session):
@@ -90,7 +55,13 @@ class Client(Session):
 
     @classmethod
     def local(
-        cls, *, name: str = "", kind: Kind = "sdk", newest: bool = False
+        cls,
+        *,
+        name: str = "",
+        kind: Literal["sdk", "cli", "tui", "web", "ai-chan"] = "sdk",
+        newest: bool = False,
+        start: bool = True,
+        seconds: float = 10.0,
     ) -> Client:
         """A session with this machine's daemon over `unix:`, started where none runs.
 
@@ -102,9 +73,12 @@ class Client(Session):
 
         Args:
           name: What this client is called, "" for this machine's host name.
-          kind: What it is: `sdk`, `cli`, `tui`, `ai-chan`.
+          kind: What it is: `sdk`, `cli`, `tui`, `web`, `ai-chan`.
           newest: Whether hello asks the daemon to learn the newest release first, where it
             never did, so that `newer` says which is: a few seconds at most.
+          start: Whether one is started where none runs; else the one that runs is reached, or
+            nothing is.
+          seconds: How long the daemon is given to answer, and one started to come up.
 
         Raises:
           OSError: If the daemon cannot be reached or started, or speaks another protocol --
@@ -112,31 +86,34 @@ class Client(Session):
         """
         from hmz.sdk._internal.rpc.pipe import SocketPipe
 
+        def said(one: socket.socket) -> Client:
+            one.settimeout(None)
+            return cls.over(
+                SocketPipe(one, trusted=True),
+                name=name,
+                kind=kind,
+                newest=newest,
+                seconds=seconds,
+            )
+
         if kind == "ai-chan":
             from hmz.sdk._internal.reach.unix import linked
 
-            one = linked()
-        else:
-            from hmz.sdk._internal import where
-            from hmz.sdk._internal.reach.local import start
+            return said(linked())
+        from hmz.sdk._internal import where
 
-            start()
+        if start:
+            from hmz.sdk._internal.reach import local
+
+            local.start(seconds)
             try:
-                one = where.connects(where.at(), _PATIENCE)
-                one.settimeout(None)
-                return cls.over(
-                    SocketPipe(one, trusted=True), name=name, kind=kind, newest=newest
-                )
+                return said(where.connects(where.at(), seconds))
             except (ConnectionResetError, ConnectionRefusedError, FileNotFoundError):
                 # Gone as it was reached: found and then closed, or closing as this said
                 # hello. Once more, once a daemon listens again -- the one that went having
                 # let go of the machine, or one another client started in its place.
-                _listens(start)
-            one = where.connects(where.at(), _PATIENCE)
-        one.settimeout(None)
-        return cls.over(
-            SocketPipe(one, trusted=True), name=name, kind=kind, newest=newest
-        )
+                local.comes_up(seconds)
+        return said(where.connects(where.at(), seconds))
 
     #: What reached the daemon of a client made by :meth:`named`, closed with it.
     _remotes: Remotes | None = None
@@ -146,18 +123,25 @@ class Client(Session):
     standing: str = ""
 
     @classmethod
-    def named(cls, name: str, *, kind: Kind = "sdk", replace: bool = True) -> Client:
+    def named(
+        cls,
+        name: str,
+        *,
+        kind: Literal["sdk", "cli", "tui", "web"] = "sdk",
+        install: bool = False,
+        update: bool = True,
+    ) -> Client:
         """A session with another machine's daemon, by the name the registry keeps it under.
 
-        Reached over its routes as :class:`hmz.reach.daemons.Remotes` reaches it,
-        never installing `hmz` on a machine that has none, and let go of whole when the
-        client is closed. A daemon being reached or brought
-        to this version is waited for, until it is up or has failed.
+        Reached over its routes as :class:`Remotes` reaches it, and let go of whole when the
+        client is closed. A daemon being reached or brought to this version is waited for,
+        until it is up or has failed.
 
         Args:
           name: What the daemon is written down as.
-          kind: What this client is: `sdk`, `cli`, `tui`.
-          replace: Whether an `hmz` of another version there is replaced with this one's,
+          kind: What this client is: `sdk`, `cli`, `tui`, `web`.
+          install: Whether `hmz` is installed on a machine that has none.
+          update: Whether an `hmz` of another version there is replaced with this one's,
             where nothing runs under it. Where not, :attr:`standing` says which is there.
 
         Raises:
@@ -176,11 +160,11 @@ class Client(Session):
         )
         from hmz.sdk._internal.rpc import Code
 
-        remotes = Daemons().remotes(kind=kind, replace=replace)
+        remotes = Daemons().remotes(install=install, update=update, kind=kind)
         try:
             while True:
                 try:
-                    made = remotes.client(name, cls)
+                    made = remotes.client(name)
                     break
                 except Unreached as why:
                     # Still on its way: closing now would stop what is bringing it up.
@@ -364,3 +348,70 @@ class Client(Session):
         from .families.notices import Notices
 
         return Notices(self)
+
+
+class Remotes:
+    """The daemons of other machines, each reached as it is first asked for.
+
+    One session to each, which every client of it shares, reached again wherever it is lost
+    (:class:`hmz.reach.daemons.Remotes`, which does it).
+
+    Args:
+      install: What is done where a machine has no `hmz`: `False` puts nothing there, `True`
+        installs it, and `None` has the daemon `asking` until :meth:`answer`.
+      update: Whether an `hmz` of another version there is replaced with this one's.
+      kind: What whoever reaches them is, as each session's `session.hello` says it.
+    """
+
+    def __init__(
+        self,
+        *,
+        install: bool | None = False,
+        update: bool = True,
+        kind: Literal["sdk", "cli", "tui", "web"] = "sdk",
+    ) -> None:
+        from hmz.sdk._internal.reach.daemons import Remotes as Reached
+
+        self._reached = Reached(install=install, replace=update, kind=kind)
+
+    def state(self, name: str) -> dict[str, str]:
+        """How a daemon stands, `{state, detail, version}`.
+
+        Its state is `idle`, `connecting`, `asking`, `installing`, `up` or `failed`; that of
+        `local` is always `up`.
+        """
+        return self._reached.state(name)
+
+    def connect(self, name: str) -> dict[str, str]:
+        """Starts reaching a daemon, at once where it had failed, and returns its `state`.
+
+        Raises:
+          LookupError: If no daemon is written down by that name.
+          RuntimeError: If these were closed.
+        """
+        return self._reached.connect(name)
+
+    def answer(
+        self,
+        name: str,
+        install: bool,  # noqa: FBT001 -- the answer is one
+    ) -> dict[str, str]:
+        """Answers a daemon that is `asking`, and returns its `state`.
+
+        A yes is kept until these are closed or its routes change; a no fails it until
+        :meth:`connect`. A daemon that is not asking is left as it is.
+        """
+        return self._reached.answer(name, install)
+
+    def client(self, name: str) -> Client:
+        """A client of the one session to a daemon, reached first; closing it keeps the session.
+
+        Raises:
+          LookupError: If no daemon is written down by that name.
+          RuntimeError: If it is not up within 30 seconds, is `asking`, or failed.
+        """
+        return self._reached.client(name, Client, installing=True)
+
+    def close(self) -> None:
+        """Ends every session, and every process started for one."""
+        self._reached.close()

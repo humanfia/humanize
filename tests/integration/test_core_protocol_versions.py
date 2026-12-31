@@ -12,6 +12,8 @@ import importlib.util
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from tests.support.core.copies import CLIENTS, copies
+
 if TYPE_CHECKING:
     from types import ModuleType
 
@@ -36,3 +38,13 @@ def test_every_copy_of_a_protocol_version_is_its_owners() -> None:
         "run `uv run python .github/scripts/protocol_versions.py`"
     )
     assert script.main(["protocol_versions.py", "--check"]) == 0
+
+
+def test_every_client_that_says_the_protocol_itself_is_written() -> None:
+    """One that says it by no copy of its own is left out, and none that has one is."""
+    stated = {one.path for one in _script().PROTOCOLS["daemon"][1]}
+    said = {
+        f"packages/{CLIENTS[client]}/src/hmz/{client}/_internal/rpc/hello.py"
+        for client in copies("rpc/hello")
+    }
+    assert said <= stated

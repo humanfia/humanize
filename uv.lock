@@ -1053,6 +1053,7 @@ version = "0.0.0"
 source = { editable = "packages/hmz-tui" }
 dependencies = [
     { name = "cryptography" },
+    { name = "hmz-sdk" },
     { name = "pydantic" },
     { name = "pyfiglet" },
     { name = "pyte" },
@@ -1068,6 +1069,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "cryptography", specifier = ">=49" },
+    { name = "hmz-sdk", editable = "packages/hmz-sdk-python" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pyfiglet", specifier = ">=1.0" },
     { name = "pyte", specifier = ">=0.8.2" },
@@ -1086,6 +1088,7 @@ version = "0.0.0"
 source = { editable = "packages/hmz-web" }
 dependencies = [
     { name = "cryptography" },
+    { name = "hmz-sdk" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "semver" },
@@ -1097,6 +1100,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "cryptography", specifier = ">=49" },
+    { name = "hmz-sdk", editable = "packages/hmz-sdk-python" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "semver", specifier = ">=3.0.4" },

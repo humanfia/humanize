@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 
-from hmz.cli._internal.reach import connector as connector_bin
-from hmz.cli._internal.reach import daemon as daemon_bin
 from hmz.sdk._internal import where
+from hmz.sdk._internal.reach import connector as connector_bin
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from hmz.sdk._internal.reach import local
 from tests.support import daemons
 from tests.support.doubles_core import AGENT, install

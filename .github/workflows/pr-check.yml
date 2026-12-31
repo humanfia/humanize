@@ -146,10 +146,12 @@ jobs:
               - *unit
               - packages/hmz-tui/src/hmz/tui/**
               - packages/hmz-tui/tests/unit/**
+              - packages/hmz-sdk-python/src/hmz/sdk/**
             unit-hmz-web:
               - *unit
               - packages/hmz-web/src/hmz/web/**
               - packages/hmz-web/tests/unit/**
+              - packages/hmz-sdk-python/src/hmz/sdk/**
             pkg-hmz-cli:
               - *shared
               - packages/hmz-cli/src/hmz/cli/**
@@ -219,6 +221,9 @@ jobs:
               - protocol/daemon/openrpc.json
               - tests/integration/*_reach*.py
               - tests/support/doubles_ssh.py
+              - tests/support/core/constants.py
+              - tests/support/core/copies.py
+              - tests/support/core/variables.py
             integration-core:
               - *blackbox
               - packages/hmz*/src/hmz/**

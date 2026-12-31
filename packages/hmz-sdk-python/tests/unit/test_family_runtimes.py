@@ -264,8 +264,8 @@ def test_a_daemon_of_the_registry_is_reached_by_name_and_let_go_of_whole(
 
     # Reached as what it is, and handed out as the SDK's own client: nothing of the
     # runtime's is reached into.
-    remotes.asked_of.assert_called_once_with(kind="cli", replace=True)
-    remotes.client.assert_called_once_with("gpu", Client)
+    remotes.asked_of.assert_called_once_with(install=False, update=True, kind="cli")
+    remotes.client.assert_called_once_with("gpu")
     assert client is remotes.client.return_value
     assert client.version == "1.2.3"
     assert client.standing == "hmz 1.2.3 is there"

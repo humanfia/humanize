@@ -21,8 +21,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.cli._internal.reach import connector as connector_bin
-from hmz.cli._internal.reach import daemon as daemon_bin
+from hmz.sdk._internal.reach import connector as connector_bin
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from tests.support.apart import Between, Watch, near, until, why_not
 
 if TYPE_CHECKING:

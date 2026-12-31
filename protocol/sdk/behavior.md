@@ -7,17 +7,20 @@ Provide the thin Python RPC client SDK (`hmz.sdk`) declared in `protocol/sdk/sdk
 ## Out of Scope
 
 - `OOS-001`: Embedding an in-process private daemon or test fakes inside the public `hmz.sdk` API.
-- `OOS-002`: Exposing public symbols or method signatures absent from `protocol/sdk/sdk/hmz/sdk/__init__.pyi`.
+- `OOS-002`: Exposing public symbols or method signatures absent from `protocol/sdk/sdk/hmz/sdk/__init__.pyi` and `protocol/sdk/sdk/hmz/sdk/frontend.pyi`.
 - `OOS-003`: Importing optional daemon, coganchor, or flow runtime (`hmz-flowrt`) packages as hard runtime dependencies of `hmz-sdk`.
+- `OOS-004`: Being imported or required by `hmz-daemon`, `hmz-connector`, `coganchor`, `hmz-flowrt` or a driver package.
+- `OOS-005`: Keeping `hmz.sdk.frontend` compatible from one release to the next.
+- `OOS-006`: Installing the login service of a daemon.
 
 ## Requirements
 
 ### Requirement: REQ-SDK-001 Public stub parity for hmz.sdk
 
-The `hmz.sdk` package SHALL match every public symbol, class, method, and parameter signature declared in `protocol/sdk/sdk/hmz/sdk/__init__.pyi`.
+The `hmz.sdk` package SHALL match every public symbol, class, method, and parameter signature declared in `protocol/sdk/sdk/hmz/sdk/__init__.pyi` and `protocol/sdk/sdk/hmz/sdk/frontend.pyi`.
 
 #### Scenario: Verifying hmz.sdk runtime against stubs
-- **GIVEN** the installed `hmz.sdk` package and `protocol/sdk/sdk/hmz/sdk/__init__.pyi`
+- **GIVEN** the installed `hmz.sdk` package and the two stubs
 - **WHEN** `mypy.stubtest hmz.sdk` runs against `protocol/sdk/sdk`
 - **THEN** `stubtest` exits with status `0` with zero unexpected differences
 
@@ -32,12 +35,17 @@ The `hmz.sdk` client families SHALL map every non-internal JSON-RPC method decla
 
 ### Requirement: REQ-SDK-003 Isolated installation without daemon packages
 
-The `hmz-sdk` distribution SHALL import and connect to remote daemons when installed in an environment without `hmz-daemon`, `hmz-coganchor`, or `hmz-flowrt`.
+The `hmz-sdk` distribution SHALL import and connect to remote daemons when installed in an environment without any other package of Humanize.
 
 #### Scenario: Importing hmz.sdk in an isolated environment
 - **GIVEN** a Python environment with only `hmz-sdk` and its declared third-party dependencies installed
 - **WHEN** a program executes `import hmz.sdk` and validates `hmz.sdk` against `protocol/sdk/sdk`
-- **THEN** the import and stub check succeed with zero `ImportError` exceptions and zero dependency on `hmz-flowrt` or `hmz-core`
+- **THEN** the import and stub check succeed with zero `ImportError` exceptions and zero dependency on another package of Humanize
+
+#### Scenario: An ssh route from that environment
+- **GIVEN** that environment, and a daemon registered with an `ssh` route
+- **WHEN** a program calls `Client.named` with its name
+- **THEN** the client answers calls
 
 ### Requirement: REQ-SDK-004 Machines client family exposure
 

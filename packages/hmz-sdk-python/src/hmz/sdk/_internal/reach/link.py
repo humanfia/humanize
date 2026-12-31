@@ -188,7 +188,7 @@ class Link:
     def _messages(self) -> Iterator[dict[str, Any]]:
         while (message := self._inbox.get()) is not None:
             yield message
-            if message.get("type") == "gone":
+            if message.get("type") in ("gone", "close"):
                 return
 
     def asked(

@@ -638,6 +638,6 @@ def _version() -> str:
     from importlib.metadata import PackageNotFoundError, version
 
     try:
-        return f"hmz@{version('hmz')}"
+        return f"hmz@{version('hmz-sdk')}"
     except PackageNotFoundError:  # pragma: no cover -- a tree nobody installed
         return "hmz@unknown"

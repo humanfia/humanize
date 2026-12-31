@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 import yaml
 
+from tests.support.core.copies import copies
 from tests.support.loopback import Bound
 
 if TYPE_CHECKING:
@@ -28,11 +29,13 @@ if TYPE_CHECKING:
 
 PROTOCOL = Path(__file__).resolve().parents[2] / "protocol"
 
-#: Each copy of the module that reports, with the unit whose manifest it is held to.
+#: Each copy of the module that reports, by the client whose it is.
 COPIES = {
-    "hmz.sdk._internal.telemetry": "sdk",
-    "hmz.tui._internal.telemetry": "tui",
+    one: f"hmz.{one}._internal.telemetry" for one in copies("telemetry", "sdk", "tui")
 }
+
+#: Each unit whose programs report, with what they do it by: the SDK's where they have no copy.
+REPORTING = [(COPIES.get(unit, COPIES["sdk"]), unit) for unit in ("sdk", "tui")]
 
 #: What a program of the user's own, traced by a Sentry of its own, has in its environment.
 _THEIRS = {
@@ -198,7 +201,7 @@ def _done(home: Path, said: dict[str, str], program: str, *given: str) -> str:
     return done.stdout
 
 
-@pytest.mark.parametrize("module", COPIES)
+@pytest.mark.parametrize("module", COPIES.values())
 def test_a_report_goes_nowhere_a_variable_names(
     module: str, listener: _Listener, project: _Listener, tmp_path: Path
 ) -> None:
@@ -213,7 +216,7 @@ def test_a_report_goes_nowhere_a_variable_names(
     assert listener.heard == []
 
 
-@pytest.mark.parametrize("module", COPIES)
+@pytest.mark.parametrize("module", COPIES.values())
 def test_an_error_on_another_thread_is_not_reported_while_reporting_is_being_turned_off(
     module: str, project: _Listener, tmp_path: Path
 ) -> None:
@@ -224,7 +227,7 @@ def test_an_error_on_another_thread_is_not_reported_while_reporting_is_being_tur
     assert "while it is on" in sent
 
 
-@pytest.mark.parametrize("module", COPIES)
+@pytest.mark.parametrize("module", COPIES.values())
 def test_a_report_carries_no_trace_and_no_release_of_another_program(
     module: str, project: _Listener, tmp_path: Path
 ) -> None:
@@ -237,7 +240,7 @@ def test_a_report_carries_no_trace_and_no_release_of_another_program(
     assert "theirs" not in sent
 
 
-@pytest.mark.parametrize("module", COPIES)
+@pytest.mark.parametrize("module", COPIES.values())
 @pytest.mark.parametrize("reporting", ["on", "off"])
 @pytest.mark.parametrize("said", [{}, _THEIRS], ids=["none", "theirs"])
 def test_no_request_and_no_child_is_given_a_trace(
@@ -255,7 +258,7 @@ def test_no_request_and_no_child_is_given_a_trace(
     assert (traced, given.strip()) == (set(), "[]")
 
 
-@pytest.mark.parametrize(("module", "unit"), COPIES.items())
+@pytest.mark.parametrize(("module", "unit"), REPORTING)
 def test_every_variable_reporting_asks_for_is_declared(
     module: str, unit: str, project: _Listener, tmp_path: Path
 ) -> None:
@@ -267,7 +270,7 @@ def test_every_variable_reporting_asks_for_is_declared(
     assert asked <= set(declared["env"]["read"])
 
 
-@pytest.mark.parametrize("module", COPIES)
+@pytest.mark.parametrize("module", COPIES.values())
 @pytest.mark.parametrize("so_far", ["failed", "nothing failed"])
 def test_nothing_is_asked_of_the_environment_once_reporting_is_off(
     module: str, project: _Listener, tmp_path: Path, so_far: str
