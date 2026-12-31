@@ -5,6 +5,7 @@ use std::path::Path;
 
 use super::Harnesses;
 use super::composing::fence::{Fence, Machine, holds_nothing, rules};
+use super::composing::guard::stores;
 use super::composing::session::is_native;
 use super::plan::Plan;
 use crate::coganchor::fence::{able, chosen};
@@ -73,7 +74,8 @@ impl Harnesses {
         let network = asked.permission.network;
         let draws =
             |at: &str| Fence::of(rules.clone(), network, Path::new(at), Vec::new(), &machine);
-        let fence = draws(SOMEWHERE)?;
+        let mut fence = draws(SOMEWHERE)?;
+        fence.private = stores(&self.places)?;
         let fences = asked.dirs.iter().map(|one| draws(one));
         let fences = fences.collect::<Result<Vec<_>, _>>()?;
         if std::iter::once(&fence).chain(&fences).any(Fence::is_open) {

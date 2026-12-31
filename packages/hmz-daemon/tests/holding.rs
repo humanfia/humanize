@@ -353,6 +353,45 @@ fn req_hrndrv_052_what_humanize_keeps_is_not_reached() {
     assert_eq!(ran.refused.as_deref(), Some("HarnessSandboxed"));
 }
 
+/// REQ-DAEMON-099, REQ-HRNDRV-052: nor is it reached by a CLI whose environment names other places
+/// of Humanize's than the daemon's, by what its call says or by what a home of its own does.
+#[test]
+fn req_daemon_099_req_hrndrv_052_what_humanize_keeps_is_not_reached_by_another_environment() {
+    let mut lab = Lab::new();
+    // One whose own directory is in what `XDG_DATA_HOME` moves.
+    let at = lab.driver().join("profile.json");
+    let mut profile: Value = serde_json::from_slice(&fs::read(&at).unwrap()).unwrap();
+    profile["home_var"] = json!("XDG_DATA_HOME");
+    profile["home_in"] = json!("double");
+    profile["home_dir"] = json!(".double");
+    fs::write(&at, profile.to_string()).unwrap();
+    let work = lab.env.workspace.canonicalize().unwrap();
+    let auth = lab.at("data/hmz/providers/double/other/home/auth.json");
+    fs::create_dir_all(auth.parent().unwrap()).unwrap();
+    let secrets = lab.at("data/hmz/secrets.json");
+    for one in [&auth, &secrets] {
+        fs::write(one, "kept").unwrap();
+    }
+    fs::create_dir(work.join("moved")).unwrap();
+    let kept = [auth, secrets, lab.at("config/hmz/settings.toml")];
+    let kept = kept.map(quoted).join(" ");
+
+    let mut chat = lab.chat("workspace-write", "double/m", None);
+    for named in ["HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"] {
+        let env = json!({"env": {named: work.join("moved")}});
+        let ran = chat.runs(&format!("cat {kept}; echo done"), env);
+        assert_eq!(ran.out, "done\n", "{named}: {ran:?}");
+    }
+    let does = format!("echo \"$XDG_DATA_HOME\"; cat {kept}; echo done");
+    let said = chat.asks(&[
+        ("home.open", json!({"bare": true})),
+        ("process.run", json!({"argv": ["double", does], "home": "$home"})),
+    ]);
+    let ran = Ran::of(&said[1]);
+    assert!(ran.refused.is_none(), "{said:?}");
+    assert_eq!(ran.out.lines().skip(1).collect::<Vec<_>>(), ["done"]);
+}
+
 fn lab_root(settings: &Path) -> PathBuf {
     settings.ancestors().nth(3).unwrap().to_owned()
 }

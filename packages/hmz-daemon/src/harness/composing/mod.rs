@@ -25,6 +25,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::accounts::profile::{credentials, directory};
+use crate::places::Places;
 use crate::wire::Fault;
 use crate::wire::harness::{Account, ErrorKind, Needs, Profile};
 use fence::{Fence, Machine};
@@ -70,7 +71,8 @@ pub struct Rooms {
 pub struct Held<'a> {
     pub profile: &'a Profile,
     pub account: Option<&'a Account>,
-    /// Where Humanize keeps every account.
+    /// Where Humanize keeps all it keeps to itself on this machine, and every account.
+    pub places: &'a Places,
     pub accounts: &'a Path,
     /// Its permission, and whether that leaves it the network.
     pub rules: &'a [(String, crate::wire::harness::Access)],
@@ -134,6 +136,8 @@ impl Held<'_> {
         fence.tmp = text(&self.rooms.scratch)?;
         if self.place.is_here() {
             fence.stage = text(&self.rooms.staged)?;
+            // By where they are for this process, whatever the program is told they are.
+            fence.private = guard::stores(self.places)?;
         }
         Ok(Drawn { fence, ruled })
     }

@@ -77,6 +77,7 @@ pub struct Composer {
     pub there: Option<String>,
     permission: Permission,
     put: Put,
+    places: Places,
     accounts: PathBuf,
     at: PathBuf,
     skills: Vec<GivenSkill>,
@@ -245,6 +246,7 @@ impl Composer {
         }
         Ok(Self {
             guard: Guard::new(places, own),
+            places: places.clone(),
             accounts: places.data.join("providers"),
             anchor: crate::coganchor::program::find(settings).ok(),
             machine: Machine::known(),
@@ -277,6 +279,7 @@ impl Composer {
         Held {
             profile: &self.profile,
             account: self.account.as_ref(),
+            places: &self.places,
             accounts: &self.accounts,
             rules: &self.rules,
             online: self.permission.network,

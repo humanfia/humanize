@@ -204,6 +204,14 @@ impl Pair {
         })
     }
 
+    /// The kind of a refusal, and why.
+    pub async fn refuses(&self, method: &str, params: Value) -> (String, String) {
+        match self.driver.call(method, params).await.unwrap_err() {
+            CallError::Refused(fault) => (fault.kind().to_owned(), fault.message),
+            why => panic!("{why}"),
+        }
+    }
+
     async fn starts(&self) -> String {
         let said = self.asks("process.start", program()).await.unwrap();
         said["process"].as_str().unwrap().to_owned()

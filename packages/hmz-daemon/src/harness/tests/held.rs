@@ -14,16 +14,16 @@ use crate::coganchor::fake::{Asks, Does, FakeController};
 use crate::harness::composing::Place;
 use crate::harness::composing::session::Opened;
 
-fn echoes(_: &Asks) -> Does {
+pub(super) fn echoes(_: &Asks) -> Does {
     Does::Echoes
 }
 
-fn written() -> Value {
+pub(super) fn written() -> Value {
     json!({"preset": "workspace-write", "network": true})
 }
 
 /// What the harness is: signed in by a file, a key or a token.
-fn acme() -> Value {
+pub(super) fn acme() -> Value {
     json!({
         "creds": ["auth.json"], "rewrites": ["config.toml"], "sessions": ["sessions/*"],
         "ways": [
@@ -34,27 +34,38 @@ fn acme() -> Value {
 }
 
 /// A session `s` of a driver, held to a permission.
-struct One {
-    pair: Pair,
-    side: Arc<Side>,
+pub(super) struct One {
+    pub pair: Pair,
+    pub side: Arc<Side>,
 }
 
 impl One {
-    fn of(permission: Value, changes: impl FnOnce(&World, &mut Opened)) -> Self {
-        let world = World::new(acme());
+    pub fn of(permission: Value, changes: impl FnOnce(&World, &mut Opened)) -> Self {
+        let script = echoes;
+        Self::over(World::new(acme()), acme(), permission, script, changes)
+    }
+
+    /// The same in a world of the test's own, over a controller that does as this says.
+    pub fn over(
+        world: World,
+        profile: Value,
+        permission: Value,
+        script: impl Fn(&Asks) -> Does + Send + Sync + 'static,
+        changes: impl FnOnce(&World, &mut Opened),
+    ) -> Self {
         let composer = world.composes(permission, |opened| changes(&world, opened));
         let side = Arc::new(Side::in_turn());
         assert!(side.composer.set((world, composer)).is_ok());
-        let pair = pair(acme(), &[("s", &side)], echoes);
+        let pair = pair(profile, &[("s", &side)], script);
         Self { pair, side }
     }
 
-    fn at(&self, name: &str) -> String {
+    pub fn at(&self, name: &str) -> String {
         self.side.composer.get().unwrap().0.at(name)
     }
 
     /// Has a program be started, asked for so beside, and says what the controller was asked.
-    async fn starts(&self, also: Value) -> Result<Value, String> {
+    pub async fn starts(&self, also: Value) -> Result<Value, String> {
         let mut asked = json!({"session_id": "s", "argv": ["sh"], "callbacks": false});
         asked
             .as_object_mut()
@@ -66,19 +77,19 @@ impl One {
 }
 
 /// Every program the controller was asked to start.
-fn turns(far: &FakeController) -> Vec<Value> {
+pub(super) fn turns(far: &FakeController) -> Vec<Value> {
     let calls = far.calls().into_iter();
     let turns = calls.filter(|one| one.0 == "turns.start");
     turns.map(|one| one.1).collect()
 }
 
-fn listed(of: &Value, name: &str) -> Vec<String> {
+pub(super) fn listed(of: &Value, name: &str) -> Vec<String> {
     let all = of[name].as_array().into_iter().flatten();
     all.map(|one| one.as_str().unwrap().to_owned()).collect()
 }
 
 /// The policy of a fence, wherever the controller is told it.
-fn policy(turn: &Value) -> Value {
+pub(super) fn policy(turn: &Value) -> Value {
     match turn["cog"]["fence"].as_str() {
         Some(said) => serde_json::from_str(said).unwrap(),
         None => turn["fence"]["policy"].clone(),
@@ -286,7 +297,7 @@ async fn req_hrndrv_052_a_workspace_that_holds_what_humanize_keeps_gives_none_of
     assert_eq!(turns(&one.pair.far).len(), 0);
 }
 
-fn account(also: Value) -> Account {
+pub(super) fn account(also: Value) -> Account {
     let mut said = json!({"name": "a", "cli": "x"});
     let also = also.as_object().unwrap().clone();
     said.as_object_mut().unwrap().extend(also);

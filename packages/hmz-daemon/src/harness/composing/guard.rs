@@ -29,6 +29,21 @@ fn entries(path: &Path) -> impl Iterator<Item = Entry> {
     path.ancestors().filter_map(entry)
 }
 
+/// What of a directory of Humanize's a fence keeps out by its name too, as it may lead elsewhere.
+const CONFIG: &[&str] = &["settings.toml"];
+const DATA: &[&str] = &[
+    "providers",
+    "secrets.json",
+    "identity",
+    "epics",
+    "chats",
+    "ai",
+];
+const STATE: &[&str] = &["history.jsonl", "navigator.json", "litellm", "shadows"];
+/// What earlier releases kept in the home of the user besides their own directory there.
+const FORMER: [&str; 2] = [".cache/humanize/litellm", ".cache/humanize/shadows"];
+const FORMER_HOME: &str = ".hmz";
+
 /// What the application keeps in the home of the user of a Mac: its settings first.
 const MAC: &[&str] = match cfg!(target_os = "macos") {
     true => &[
@@ -38,13 +53,15 @@ const MAC: &[&str] = match cfg!(target_os = "macos") {
     ],
     false => &[],
 };
+/// Those settings themselves.
+const MAC_FILE: &str = "Library/Application Support/ai.humanfia.hmz/config.json";
 
 /// What earlier releases kept their settings, accounts and mirrors in, where any of it is left:
 /// the same that the controller keeps out of every fence, with the application's settings.
 fn former(home: Option<PathBuf>, moved: Option<PathBuf>) -> Vec<PathBuf> {
     let moved = moved.filter(|one| one.is_absolute());
-    let named = [".hmz", ".cache/humanize/litellm", ".cache/humanize/shadows"];
-    let named = named.into_iter().chain(MAC.first().copied());
+    let named = [FORMER_HOME].into_iter().chain(FORMER);
+    let named = named.chain(MAC.first().copied());
     let within = home
         .iter()
         .flat_map(|home| named.clone().map(|one| home.join(one)));
@@ -52,11 +69,63 @@ fn former(home: Option<PathBuf>, moved: Option<PathBuf>) -> Vec<PathBuf> {
     all.into_iter().filter(|one| is_there(one)).collect()
 }
 
+/// Where an earlier release was told to keep all of its own.
+fn moved() -> Option<PathBuf> {
+    std::env::var_os("HUMANIZE_HOME").map(PathBuf::from)
+}
+
+/// The stores of Humanize's there are on this machine, as this process finds them: what the
+/// controller is told to keep out of a fence besides those that it and what it starts find by
+/// environments of their own, which may name others.
+///
+/// Each by its name alone. Where that leads is the controller's to find as it puts the fence up,
+/// and by the two together it knows what of a store is the session's own: named by where it leads
+/// besides, a store reached by a link would have the session's own account refused.
+pub fn stores(places: &Places) -> Result<Vec<String>, Fault> {
+    stores_of(places, crate::places::home(), moved())
+}
+
+fn stores_of(
+    places: &Places,
+    home: Option<PathBuf>,
+    moved: Option<PathBuf>,
+) -> Result<Vec<String>, Fault> {
+    let kinds: [(&PathBuf, &[&str]); 5] = [
+        (&places.config, CONFIG),
+        (&places.data, DATA),
+        (&places.state, STATE),
+        (&places.cache, &[]),
+        (&places.machine, &[]),
+    ];
+    let mut all: Vec<PathBuf> = Vec::new();
+    for (root, named) in kinds {
+        all.push(root.clone());
+        all.extend(named.iter().map(|one| root.join(one)));
+    }
+    let of_mac = home.iter().filter(|_| !MAC.is_empty());
+    let of_mac = of_mac.flat_map(|home| {
+        let named = MAC.iter().copied().chain([MAC_FILE]);
+        named.map(|one| home.join(one))
+    });
+    all.extend(of_mac);
+    all.extend(former(home, moved));
+    let mut found = Vec::new();
+    for one in all.into_iter().filter(|one| is_there(one)) {
+        let one = one.to_str().ok_or_else(|| {
+            let why = format!("{} cannot be said to the controller", one.display());
+            ErrorKind::HarnessSandboxed.fault(why)
+        })?;
+        if !found.iter().any(|seen| seen == one) {
+            found.push(one.to_owned());
+        }
+    }
+    Ok(found)
+}
+
 impl Guard {
     /// `own` is what of them is the session's: its conversations, its account, its directories.
     pub fn new(places: &Places, own: Vec<PathBuf>) -> Self {
-        let moved = std::env::var_os("HUMANIZE_HOME").map(PathBuf::from);
-        Self::of(places, own, former(crate::places::home(), moved))
+        Self::of(places, own, former(crate::places::home(), moved()))
     }
 
     fn of(places: &Places, own: Vec<PathBuf>, former: Vec<PathBuf>) -> Self {
@@ -188,6 +257,40 @@ mod tests {
         }
         assert!(!refused(&accounts.join("work/home/auth.json")));
         assert!(!refused(&root.join("free")));
+    }
+
+    /// REQ-DAEMON-099, REQ-HRNDRV-052: a fence is told of each store there is by its name, and of
+    /// none that is not there.
+    #[test]
+    fn what_a_fence_is_to_keep_out_is_what_there_is() {
+        let at = tempfile::tempdir().unwrap();
+        let root = at.path().canonicalize().unwrap();
+        let places = Places::under(&root);
+        let home = root.join("user");
+        let some = [
+            places.settings_toml(),
+            places.data.join("providers"),
+            places.secrets_json(),
+            home.join(".hmz"),
+            home.join(".cache/humanize/shadows"),
+            root.join("moved"),
+        ];
+        for one in &some {
+            std::fs::create_dir_all(one).unwrap();
+        }
+        symlink("/nonexistent", places.data.join("ai")).unwrap();
+        let found = stores_of(&places, Some(home), Some(root.join("moved"))).unwrap();
+        let mut found: Vec<_> = found.into_iter().map(PathBuf::from).collect();
+        let mut all = some.to_vec();
+        all.extend([
+            places.config.clone(),
+            places.data.clone(),
+            places.data.join("ai"),
+            places.machine.clone(),
+        ]);
+        found.sort();
+        all.sort();
+        assert_eq!(found, all);
     }
 
     /// REQ-HRNDRV-052: nor what an earlier release left.

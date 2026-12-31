@@ -164,6 +164,7 @@ impl Recorded {
         let held = Held {
             profile: &self.profile,
             account,
+            places: &crate::places::Places::resolve().unwrap(),
             accounts: &self.root.join("home/.local/share/hmz/providers"),
             rules: &rules,
             online: permission.network,
