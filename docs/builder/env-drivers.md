@@ -115,8 +115,7 @@ predicts `start` for that role.
 ### Config
 
 A saved `Machine` is one set of settings of a driver, kept under `machines.<driver>.<machine>`
-(with legacy `runtimes.<driver>.<name>` compatibility) in `settings.toml` and read as the
-driver's `Config` subclass. Give each field a default where a machine may leave it out. A key
+in `settings.toml` and read as the driver's `Config` subclass. Give each field a default where a machine may leave it out. A key
 the model does not declare is refused, so a misspelt setting is said rather than ignored.
 `Config.name` is the machine's name, filled in by hmz.
 

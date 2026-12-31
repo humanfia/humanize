@@ -37,7 +37,7 @@ fallback = []
 endpoint = "local"
 workdir = "/srv/box"
 fallback = []
-[runtimes.docker.old]
+[machines.docker.old]
 endpoint = "local"
 fallback = []
 [machines.slurm.lab]

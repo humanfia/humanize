@@ -1998,7 +1998,7 @@ fn req_daemon_001_a_move_that_cannot_be_says_where_the_chat_is() {
 /// there to anything: refused before that machine is brought up, and nothing is kept of the chat.
 #[test]
 fn req_daemon_016_a_machine_that_cannot_fence_holds_no_permission() {
-    let home = Home::set("[chat]\ntitles = false\n[runtimes.double.a]\nunfenced = true\n");
+    let home = Home::set("[chat]\ntitles = false\n[machines.double.a]\nunfenced = true\n");
     let from = common::double("env");
     let installed = json!({ "source": from });
     home.client().does("envdrivers.install", installed);

@@ -22,7 +22,7 @@ A **Machine** is a saved compute target: an SSH host, container daemon, or clust
 | Apple container | `apple-container` | A small Linux VM managed by Apple's `container` tool on this Mac, deleted after the run. |
 | Slurm cluster | `slurm` | A one-task, one-node job submitted with `sbatch` and cancelled with `scancel` after the run. |
 
-Humanize stores saved machines in `~/.config/hmz/settings.toml` (supporting `[machines.<driver>.<name>]` as well as legacy `[runtimes.<driver>.<name>]` entries). Each saved machine defaults to `auto = false`; set `auto = true` (or pass `auto=true` to `hmz machine add`) to opt a machine into automatic selection when a flow role or `flow_env` does not pin a specific machine. Changes take effect immediately.
+Humanize stores saved machines in `~/.config/hmz/settings.toml`, each under `[machines.<driver>.<name>]`. Each saved machine defaults to `auto = false`; set `auto = true` (or pass `auto=true` to `hmz machine add`) to opt a machine into automatic selection when a flow role or `flow_env` does not pin a specific machine. Changes take effect immediately.
 
 ## In the app
 

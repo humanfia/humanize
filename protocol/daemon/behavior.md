@@ -92,20 +92,6 @@ WHEN a client writes a machine via `machines.set`, the daemon SHALL persist the 
 - **WHEN** the client invokes `machines.set` with `fallback` naming the same `<driver>:<name>` or an invalid driver config
 - **THEN** the daemon refuses the request with error code `400` without modifying `settings.toml`
 
-### Requirement: REQ-DAEMON-007 Deprecated runtimes settings compatibility and auto-migration
-
-WHEN `settings.toml` contains a legacy `runtimes` table, the daemon SHALL read those entries as machines and migrate them to `machines` while removing `runtimes` on the next machine write.
-
-#### Scenario: Reading legacy runtimes table transparently
-- **GIVEN** `settings.toml` defines `runtimes.ssh.lab` and has no `machines` table
-- **WHEN** a client invokes `machines.list`
-- **THEN** the daemon returns `"lab"` under `machines` with `driver: "ssh"` and `auto: false`
-
-#### Scenario: Auto-migrating runtimes to machines on write
-- **GIVEN** `settings.toml` defines `runtimes.ssh.lab` and has no `machines` table
-- **WHEN** a client invokes `machines.set` to add `ssh` machine `"gpu-box"`
-- **THEN** `settings.toml` contains both `machines.ssh.lab` and `machines.ssh.gpu-box` and no longer contains the top-level `runtimes` key
-
 ### Requirement: REQ-DAEMON-008 Machines JSON-RPC method family
 
 WHEN a client invokes `machines.list`, `machines.drivers`, `machines.set`, `machines.remove`, `machines.check`, or `machines.discover`, the daemon SHALL validate named parameters and return payloads conforming to `protocol/daemon/openrpc.json`.

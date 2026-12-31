@@ -20,7 +20,7 @@ fn bares(home: &Home, id: &str, address: Option<&str>) {
 /// Each refusal is worded as the one of `hmz run -e`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_its_driver_does_not_take_is_refused() {
-    let home = Home::new("[runtimes.double.a]\n[runtimes.bare.a]\n");
+    let home = Home::new("[machines.double.a]\n[machines.bare.a]\n");
     bares(&home, "bare", None);
     bares(&home, "host", Some("[a-z]+(?::[0-9]+)?"));
     let work = home.work();
@@ -116,7 +116,7 @@ async fn an_address_no_pattern_here_can_hold_is_for_the_driver_to_judge() {
 async fn a_workdir_left_off_is_the_one_its_machine_was_saved_with() {
     let home = Home::new("");
     let work = home.work();
-    let saved = format!("[runtimes.double.a]\nworkdir = {work:?}\n");
+    let saved = format!("[machines.double.a]\nworkdir = {work:?}\n");
     fs::write(home.places.settings_toml(), saved).unwrap();
 
     let env = soon(home.envs.open("double@a")).await.unwrap();
@@ -140,7 +140,7 @@ async fn a_machine_that_cannot_be_read_is_not_opened() {
         "workdir = \"beside\"",
     ] {
         let refuses = "does = \"refuse\"\nkind = \"ResourceUnmet\"\nwhy = \"none is left\"";
-        let saved = format!("[runtimes.double.a]\n{refuses}\n{wrong}\n[runtimes.double.b]\n");
+        let saved = format!("[machines.double.a]\n{refuses}\n{wrong}\n[machines.double.b]\n");
         let home = Home::new(&saved);
 
         let (spec, worker) = (home.spec("a"), need("worker"));
@@ -148,7 +148,7 @@ async fn a_machine_that_cannot_be_read_is_not_opened() {
 
         let why = opened.err().expect("it is refused");
         let said = format!(
-            "the double runtime 'a' cannot be read; fix or remove it: runtimes.double.a in {}",
+            "the double runtime 'a' cannot be read; fix or remove it: machines.double.a in {}",
             home.places.settings_toml().display()
         );
         assert_eq!((why.kind.as_str(), why.message), ("EnvUnavailable", said));
@@ -159,7 +159,7 @@ async fn a_machine_that_cannot_be_read_is_not_opened() {
 /// As one does that somebody is in the middle of editing.
 #[tokio::test(flavor = "multi_thread")]
 async fn settings_that_cannot_be_read_save_no_machine_and_keep_nothing_from_being_opened() {
-    let home = Home::new("[runtimes.double.a\n");
+    let home = Home::new("[machines.double.a\n");
     let work = home.work();
 
     for driver in ["local", "double", "double@[north]"] {
