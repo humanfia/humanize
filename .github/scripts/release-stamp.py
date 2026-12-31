@@ -9,8 +9,6 @@ pep440 = os.environ["PEP440"]
 first_party = {
     "hmz-flowrt",
     "hmz-drivers",
-    "hmz-cli",
-    "hmz-tui",
     "hmz-sdk",
     "hmz-web",
 }

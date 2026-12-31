@@ -4,9 +4,11 @@ The web interface is one more frontend of the runs the daemon holds, as the term
 is -- of every workspace's, as the daemon holds every workspace's: what this line does is serve
 it, say where, and open a browser on it, until it is interrupted, terminated or hung up on --
 or, attached, until whatever started it lets go of its standard input. The runs go on without
-it, as they go on without a terminal. Where it is started is only where a new epic is offered first.
+it, as they go on without a terminal. Where it is started is only where a new epic is offered
+first.
 
-`hmz web` runs the same line under its own name.
+It needs no `hmz`: where no controller runs and there is none of its release to start, it has the
+SDK fetch that release's programs first.
 """
 
 from __future__ import annotations
@@ -23,6 +25,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
 
 __all__ = ["run"]
+
+#: What begins whatever it says.
+_PROG = "hmz-web"
 
 #: The ports there are.
 _PORTS = range(65536)
@@ -155,6 +160,41 @@ def _ending(*, attached: bool) -> Generator[threading.Event]:
                 signal.signal(one, signal.SIG_DFL if before is None else before)
 
 
+class _Ended(BaseException):
+    """A hangup or a termination came before anything was served."""
+
+
+@contextlib.contextmanager
+def _tidily() -> Generator[None]:
+    """Lets what is within clean up after itself where a hangup or a termination is to end it.
+
+    One that somebody chose to have ignored, as `nohup` does, stays so.
+
+    Raises:
+      _Ended: As either comes, where it stands; a second one changes nothing.
+    """
+    import signal
+
+    came = False
+
+    def ends(_signum: int, _frame: object) -> None:
+        nonlocal came
+        if not came:
+            came = True
+            raise _Ended
+
+    was: dict[signal.Signals, Any] = {}
+    try:
+        for one in (signal.SIGTERM, signal.SIGHUP):
+            with contextlib.suppress(ValueError):  # off the main thread
+                if signal.getsignal(one) != signal.SIG_IGN:
+                    was[one] = signal.signal(one, ends)
+        yield
+    finally:
+        for one, before in was.items():
+            signal.signal(one, signal.SIG_DFL if before is None else before)
+
+
 def _coloured(argv: Sequence[str]) -> bool:
     """Whether the help and the errors of a line may be written in colour.
 
@@ -178,19 +218,46 @@ def _writes(stream: TextIO | None, line: str) -> None:
         stream.flush()
 
 
-def run(
-    argv: Sequence[str],
-    *,
-    prog: str = "hmz-web",
-    brings: Callable[[bool], object] | None = None,
-) -> int:
+def _brings(says: Callable[[str], object]) -> None:
+    """Has an `hmz-daemon` of this release there, where none is and none runs.
+
+    A checkout has none to fetch, and runs what it built.
+
+    Args:
+      says: What each line about the fetch is said through.
+
+    Raises:
+      hmz.sdk.ProvisionError: If it is wanted, is not there, and could not be fetched.
+    """
+    from hmz.sdk import Programs
+    from hmz.sdk.frontend import controller, daemon, release
+
+    version = release()
+    if not version or daemon() is not None:
+        return
+    programs = Programs()
+    # The second takes longer, and tells one that is not there from one that does not answer.
+    if controller().running or programs.probe().daemon != "none":
+        return
+    tenths = 0
+
+    def heard(one: Any) -> None:
+        nonlocal tenths
+        if one.step != "fetching" or not one.size:
+            return
+        if (now := one.done * 10 // one.size) > tenths:
+            tenths = now
+            says(f"fetching hmz-daemon {version}: {now * 10}%")
+
+    says(f"fetching hmz-daemon {version}")
+    programs.provision(heard=heard)
+
+
+def run(argv: Sequence[str]) -> int:
     """Serves the web interface until it is interrupted, terminated or hung up on.
 
     Args:
       argv: What followed the name of the program.
-      prog: What it was run as, which begins whatever it says.
-      brings: What has the program of this machine's controller there before one is started,
-        told whether to be quiet about it. It raises `ConnectionError` where it cannot.
 
     Returns:
       Zero once it has been stopped; one on a refusal or a runtime error; three where this
@@ -202,9 +269,10 @@ def run(
     import argparse
 
     from hmz import web as page
+    from hmz.sdk import ProvisionError
 
     parser = argparse.ArgumentParser(
-        prog=prog,
+        prog=_PROG,
         allow_abbrev=False,
         description="Serve the web interface on loopback until interrupted.",
     )
@@ -222,7 +290,7 @@ def run(
         type=_port,
         default=None,
         help="the port to listen on; 0 picks any free one; "
-        f"by default the one the last {prog} listened on",
+        f"by default the one the last {_PROG} listened on",
     )
     parser.add_argument(
         "--origin",
@@ -276,7 +344,7 @@ def run(
 
     def says(message: str) -> None:
         """Says why nothing is served."""
-        _writes(sys.stderr, f"{prog}: {message}")
+        _writes(sys.stderr, f"{_PROG}: {message}")
 
     host: str = ""
     if line.host is not None:
@@ -306,7 +374,7 @@ def run(
         # Never this machine's in its place: what is started there would run here.
         says(
             f"{line.target} is not served from here, only this machine's controller: add "
-            f"{line.target} to the daemons in the page, or run `{prog}` on that machine"
+            f"{line.target} to the daemons in the page, or run `{_PROG}` on that machine"
         )
         return _REFUSED
     if line.workspace is not None:
@@ -316,17 +384,19 @@ def run(
             says(str(why))
             return _REFUSED
 
-    if brings is not None:
-        try:
-            brings(line.quiet)
-        except ConnectionError as why:
-            says(f"the controller cannot be reached: {why}")
-            return _UNREACHED
+    try:
+        with _tidily():
+            _brings((lambda _: None) if line.quiet else says)
+    except _Ended:
+        return 0
+    except ProvisionError as why:
+        says(f"the controller cannot be reached: {why}")
+        return _UNREACHED
 
     import webbrowser
 
     def shown(address: str) -> None:
-        _writes(sys.stdout, f"{prog}: {address}")
+        _writes(sys.stdout, f"{_PROG}: {address}")
 
     opened = webbrowser.open if not line.no_open and _shows_a_browser() else None
     try:

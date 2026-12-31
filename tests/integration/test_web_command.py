@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import json
+import os
 import re
 import signal
 import subprocess
@@ -24,6 +25,7 @@ import pytest
 import hmz.sdk
 import hmz.sdk.frontend
 from hmz.sdk import Client
+from tests.support.core.machine import answering
 from tests.support.doubles_web import PATIENCE, Browser
 
 if TYPE_CHECKING:
@@ -369,13 +371,17 @@ def test_it_is_a_command_that_leaves_no_core_file() -> None:
         assert serving.wait(PATIENCE) == 0
 
 
-def test_hmz_web_is_the_same_program() -> None:
-    """hmz-web(1) of `protocol/cli`: the options of the two are the same."""
-    hmz = subprocess.run(
-        [sys.executable, "-m", "hmz", "web", "--help"],
-        capture_output=True,
-        text=True,
-        timeout=PATIENCE,
-        check=True,
-    )
-    assert hmz.stdout.replace("hmz web", "hmz-web") == _ran("--help").stdout
+def test_a_controller_of_another_protocol_ends_it_with_1() -> None:
+    """hmz-web(1), EXIT STATUS: 1 for an incompatible controller protocol version."""
+    message = "This daemon speaks protocol 9.9.9."
+    at = Path(os.environ["XDG_RUNTIME_DIR"], "hmz")
+    at.mkdir(mode=0o700, parents=True, exist_ok=True)
+    record = at / "daemon.json"
+    record.write_text(json.dumps({"pid": os.getpid()}))
+    answers = {"error": {"code": 426, "message": message}}
+    with answering(at / "daemon.sock", lambda _: answers):
+        said = _ran("--no-open", "--port", "0")
+    record.unlink()
+    assert (said.returncode, said.stdout) == (1, ""), said
+    assert said.stderr.startswith("hmz-web: "), said
+    assert said.stderr.count("\n") == 1, said

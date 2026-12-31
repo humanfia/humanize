@@ -109,10 +109,9 @@ jobs:
                 - static
                 - hmz-flowrt
                 - docs
-                - hmz-cli
+                - hmz
                 - integration/reach
                 - integration/anchor
-                - hmz-tui
                 - hmz-sdk-python
                 - integration/web
                 - integration/agents

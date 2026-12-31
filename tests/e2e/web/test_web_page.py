@@ -1,4 +1,4 @@
-"""`hmz web`'s page, driven in a browser: starting an epic, reading and steering it, finding it.
+"""`hmz-web`'s page, driven in a browser: starting an epic, reading and steering it, finding it.
 
 Each test opens the page the way somebody does -- the printed address in a browser -- over runs
 held in the test's own process, with the stand-in `claude` the only coding agent on PATH, and
@@ -85,7 +85,7 @@ def _call(page: Page, method: str, params: dict[str, Any] | None = None) -> Any:
 
 
 def _starts(page: Page, flow: str, task: str) -> dict[str, Any]:
-    """Starts an epic where `hmz web` started, as a new epic does, and answers where it went."""
+    """Starts an epic where `hmz-web` started, as a new epic does, and answers where it went."""
     return page.evaluate(
         """async ([flow, task]) => {
           const { started } = await import('/api.js')

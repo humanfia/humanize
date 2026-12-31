@@ -68,21 +68,21 @@ Other ways to install or run it:
 | --- | --- |
 | `pipx install hmz` | Installs `hmz` in an isolated environment, like `uv tool`. |
 | `pip install hmz` | Installs into the active Python environment. |
-| `uvx --python '>=3.13' hmz run --help` | Runs a command of `hmz` without installing it. With an extra: `uvx --python '>=3.13' --from 'hmz[tui]' hmz tui`. |
+| `uvx --python '>=3.13' hmz run --help` | Runs a command of `hmz` without installing it. The browser page: `uvx --python '>=3.13' hmz-web`. |
 
 With `pipx` or `pip`, use Python 3.13 or newer; on an older Python they install the newest release that Python supports.
 
-The default `hmz` install includes the command line and the Python SDK. The first command that needs the daemon fetches [the daemon's programs](#programs).
+`hmz` is the command line, [the terminal interface](terminal.md) and the Python SDK. The first command that needs the daemon fetches [the daemon's programs](#programs).
 
-Install optional extras for interfaces or for agents packaged in Python:
+Install optional extras for agents packaged in Python, or for the colours of code:
 
-- Interfaces: `[tui]` (`hmz-tui`), `[web]` (`hmz-web`).
 - Coding agents: `[dsh]`, `[kimi]`, `[litellm]` (see [Coding agents](agents.md)).
+- `[tui]`: syntax highlighting where the terminal interface edits a file. Without it, the file is edited in one colour.
 - `[all]` for every extra above, e.g. `uv tool install --python '>=3.13' 'hmz[all]'`.
 
 What some extras need has no ready-made package for every Linux: there is none for `[dsh]` on Alpine or with glibc older than 2.28, for `[litellm]` with glibc older than 2.28, and for `[tui]` on Alpine on ARM64. There, leave out that extra and `[all]`, and install the others by name.
 
-Updates keep the extras you installed. Running a plugin command whose extra is not installed exits with status `4` and prints the install hint.
+Updates keep the extras you installed.
 
 Verify the installation:
 
@@ -94,9 +94,21 @@ hmz version
 
 If the shell says `hmz: command not found`, run `uv tool update-shell` (or `pipx ensurepath`) and open a new shell.
 
+## Install the browser page
+
+[The browser page](web.md) is a program of its own, `hmz-web`, which needs no `hmz`:
+
+```sh
+uv tool install --python '>=3.13' hmz-web
+```
+
+Flows and drivers written in Python do need it: a daemon that `hmz-web` started runs them on the Python of the `hmz` on your `PATH`, or on the one [`HMZ_PYTHON`](../reference/environment.md) names.
+
+`pipx install hmz-web` and `pip install hmz-web` work as well. Update it as you installed it, such as with `uv tool upgrade hmz-web`, when you update `hmz`: `hmz update` leaves it alone.
+
 ## The daemon's programs {#programs}
 
-The daemon, `hmz-daemon`, `hmz-connector`, which carries clients to it from outside its machine, and `coganchor`, which runs the agents, are ready-made programs. The first command that needs one of them fetches them all, some tens of megabytes, from the GitHub release of the same version as `hmz`. It checks them against the SHA-256 that `hmz` was released with, and keeps them in `~/.local/share/hmz/programs/<version>/`. The programs of the two releases fetched last are kept, with those that a daemon, a running flow or the login service still uses, and older ones removed. A shell on Linux that has no `XDG_RUNTIME_DIR`, such as that of a cron job, cannot tell which those are, and removes none.
+The daemon, `hmz-daemon`, `hmz-connector`, which carries clients to it from outside its machine, and `coganchor`, which runs the agents, are ready-made programs. The first command that needs one of them fetches them all, some tens of megabytes, from the GitHub release of the same version as `hmz`, or as `hmz-web` where that is what needs it. It checks them against the SHA-256 that `hmz` was released with, and keeps them in `~/.local/share/hmz/programs/<version>/`. The programs of the two releases fetched last are kept, with those that a daemon, a running flow or the login service still uses, and older ones removed. A shell on Linux that has no `XDG_RUNTIME_DIR`, such as that of a cron job, cannot tell which those are, and removes none.
 
 `hmz-daemon` and `hmz-connector` are also linked into `~/.local/bin`, unless something else of yours is there by that name.
 
@@ -147,21 +159,23 @@ The `umask` keeps `~/.local/share/hmz`, which also holds your epics and chats, t
 
 - runs Humanize Desktop for macOS
 - is reached over SSH or WSL
-- listens for TCP or P2P routes, with `hmz serve --listen`
+- listens for TCP or P2P routes, with `hmz-daemon serve --listen`
 
 Check that `hmz` finds it:
 
 ```sh
-hmz connector list
+hmz doctor
 ```
+
+Its line `connectors` says which one it found.
 
 `hmz` runs the one of its own version: among the programs it fetched, or else on your `PATH`. To run another, set [`connector`](../reference/settings.md) to its path. It is also on the [releases](https://github.com/humanfia/humanize/releases) page by itself, as `hmz-connector-<version>-<platform>.tar.gz`, for a machine that is to have nothing else of Humanize.
 
-The login service looks on the `PATH` of the shell where you ran `hmz service install`, after the programs it fetched. If the program is only in a directory that was not on it, set `connector`, or uninstall and install the service again.
+The login service looks on the `PATH` of the shell where you ran `hmz-daemon service install`, after the programs `hmz` fetched. If the program is only in a directory that was not on it, set `connector`, or uninstall and install the service again.
 
 **A service installed by 0.5.0-beta.1 or earlier recorded no `PATH`**, on Linux and macOS, and skips its listeners after you upgrade even if your shell finds the program. [Install it again](daemon.md#run-it-at-login).
 
-A command that needs it and does not find it exits with status `4` and says where to get it. `hmz update` leaves it alone: download it again when you update `hmz`.
+A command that needs it and does not find it says where to get it. `hmz update` leaves one that you put there yourself alone: download it again when you update `hmz`.
 
 ## Update
 
@@ -196,14 +210,16 @@ A `uv tool` installation made on an older Python stays on the newest release tha
 
 After upgrading from 0.4.5 or earlier with `pip`, or with a `pipx` that uses `pip`, install Humanize once more. `hmz` prints the command that does it. `pip` removes the old package after it installs the new ones, and with it the files that moved from one package to another. `uv` does not need this.
 
-After upgrading from 0.5 with `pip`, its packages `hmz-daemon`, `hmz-core` and `hmz-coganchor` stay behind. Nothing uses them any more. Removing the three also removes files that `hmz-drivers` and `hmz-flowrt` have now, so put those back at once, with the version that `pip show hmz-drivers` prints:
+After upgrading from 0.5 with `pip`, its packages `hmz-cli`, `hmz-tui`, `hmz-daemon`, `hmz-core` and `hmz-coganchor` stay behind. Nothing uses them any more. Removing them also removes files that `hmz`, `hmz-drivers` and `hmz-flowrt` have now, so put those back at once, with the version that `pip show hmz` prints:
 
 ```sh
-python -m pip uninstall hmz-daemon hmz-core hmz-coganchor
-python -m pip install --force-reinstall --no-deps hmz-drivers==<version> hmz-flowrt==<version>
+python -m pip uninstall hmz-cli hmz-tui hmz-daemon hmz-core hmz-coganchor
+python -m pip install --force-reinstall --no-deps hmz==<version> hmz-drivers==<version> hmz-flowrt==<version>
 ```
 
-With a `pipx` that uses `pip`, run `pipx reinstall hmz` instead. `uv tool` removes the three packages itself.
+If you removed them and forgot the second line, `hmz` prints the command that puts the files back. With a `pipx` that uses `pip`, run `pipx reinstall hmz` instead. `uv tool` removes the old packages itself.
+
+0.6 has fewer commands than 0.5: `hmz web`, `hmz ctl`, `hmz service` and `hmz connector` print the line that does the same now. See [Commands that moved](../reference/cli.md#commands-that-moved).
 
 ![The command hmz update saying the installed version is the newest release](/shots/user-install-update.svg)
 
@@ -221,9 +237,9 @@ Removing the app leaves `hmz` and your epics intact, and removing `hmz` leaves t
 | --- | --- | --- |
 | The app, macOS | Quit it, then move it from Applications to the Trash. | `~/Library/Application Support/ai.humanfia.hmz`, and the folders of the same name under `~/Library/WebKit`, `~/Library/Caches` and `~/Library/Logs` |
 | The app, Windows | **Quit** from the tray icon, then **Settings → Apps → Installed apps**. | `%APPDATA%\ai.humanfia.hmz`, `%LOCALAPPDATA%\ai.humanfia.hmz` and `%ProgramData%\ai.humanfia.hmz` |
-| The CLI | `uv tool uninstall hmz`, `pipx uninstall hmz` or `pip uninstall hmz` (in WSL on Windows) | `~/.config/hmz`, `~/.local/share/hmz`, `~/.local/state/hmz` and `~/.cache/hmz` (or `hmz` in the folders `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` name), and `.hmz/` in each project where you keep flows |
+| The CLI, the browser page | `uv tool uninstall hmz`, `pipx uninstall hmz` or `pip uninstall hmz` (in WSL on Windows); the same with `hmz-web` | `~/.config/hmz`, `~/.local/share/hmz`, `~/.local/state/hmz` and `~/.cache/hmz` (or `hmz` in the folders `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` name), and `.hmz/` in each project where you keep flows |
 
-If you ever ran `hmz service install`, run `hmz service uninstall` before you remove the CLI.
+If you ever ran `hmz-daemon service install`, or `hmz service install` of an earlier release, run `hmz-daemon service uninstall` before you remove the CLI.
 
 To erase your epics, chats, accounts, installed flows and [the daemon's programs](#programs), delete `~/.local/share/hmz`. To remove only the programs, delete `~/.local/share/hmz/programs`: `hmz` fetches them again when it next needs the daemon. See [Files on disk](../reference/files.md) for the full list of files.
 

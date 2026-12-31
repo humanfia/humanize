@@ -161,7 +161,7 @@ Each name in the file maps to a flag on the command line:
 
 ## 5. Run it from the app
 
-Open Humanize Desktop, or run `hmz web` in your project folder to open the same interface in a browser.
+Open Humanize Desktop, or run `hmz-web` in your project folder to open the same interface in a browser.
 
 1. Click **New epic** in the sidebar.
 2. Under the message box, check that **Folder** is your project.

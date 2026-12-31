@@ -105,7 +105,7 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 | `<state>/migration.json` | Migration decisions, progress and cleanup status for earlier storage. | `0600` | Humanize loses the record of which copies it can resume or clean up. |
 | `<state>/history.jsonl` | Lines you submitted at the prompt of `hmz`. One JSON object a line: `at` (`YYYY-MM-DDTHH:MM:SS.ffffffZ`), `workdir`, `text`. Appended, never trimmed. | umask | Prompt history is empty. |
 | `<state>/navigator.json` | How the terminal interface lists epics and chats, and Ai-chan's conversations: the grouping, and the rows pinned, unread and folded. | umask | The lists are grouped as at first, with nothing pinned. |
-| `<state>/web-port` | The port the last `hmz web` listened on, as digits. | umask | `hmz web` has no remembered port. |
+| `<state>/web-port` | The port the last `hmz-web` listened on, as digits. | umask | `hmz-web` has no remembered port. |
 | `<state>/notices.last` | The number of the last [notification](../user/notifications.md) the daemon made, as 20 digits. Made with the first. | `0600` | Made again with the next notification. |
 | `<state>/machine-id` | A UUID made at random, by which two nodes of `coganchor` tell whether they are on one machine. | `0600` | Made again. |
 | `<data>/providers/<cli>/<name>/` | One account. See [The account directory](#account-directory). | `0700` | The account no longer exists. |
@@ -336,7 +336,7 @@ Humanize creates `<mdir>`, and `homes/` and `reported/` in it, with mode `0700`.
 | `told/hmz.<random>/` | A file for each running turn of one agent that runs the target's own CLI, naming where that turn put the CLI's home on the target. Mode `0700`. | Each file when its turn ends; the directory with its agent |
 | `reported/hmz.<random>` | What the turn of a process another program spawns for an agent (a dsh runtime) said of its fence, a JSON line each: the backend of the turn's start, then each fence put up for it on another machine. Made for that process before it starts and read through the file held open where it was made; the process opens it by its name only where that is still the file made, never through a link. Mode `0600`. | As that process opens it; one no process opened, when the session it was made for lets go of it, or, where Humanize was killed before that, when the temporary directory is cleaned |
 | `.<kind>.<runtime>.lock` | A lock for one runtime. `<kind>` is `docker`, `swarm`, `slurm` or `apple-container`. | Never |
-| `web-<port>.html` | A page that redirects to `hmz web`, with its key. Mode `0600`. | When `hmz web` stops |
+| `web-<port>.html` | A page that redirects to `hmz-web`, with its key. Mode `0600`. | When `hmz-web` stops |
 
 Virtual homes, and everything a CLI writes into its own, take up space in the machine directory, and on a machine whose own CLI a turn runs natively, the directory that turn carries there. Where that is in `$XDG_RUNTIME_DIR`, it is often a file system held in memory: small, and shared with the daemon's sockets and records, so large homes can fill it. `hmz` logs a warning when it makes an agent's directory under `homes/` where less than 256 MiB, and less than 10% of that file system, is free; `coganchor` makes a home without that check.
 
@@ -464,4 +464,4 @@ Humanize never prunes these paths; delete them manually when you no longer need 
 
 Humanize reads `~/.ssh/config` and its included files, and never writes to them.
 
-`hmz service install` writes one file outside these places: `~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist` on macOS, or `$XDG_CONFIG_HOME/systemd/user/hmz-daemon.service` on Linux, with the `XDG_CONFIG_HOME` of your systemd user manager (`~/.config/systemd/user/hmz-daemon.service` when it is unset or relative). A new one has mode `0600`; one already there keeps its own. `hmz service uninstall` removes it. See [Daemon and wire](daemon.md).
+`hmz-daemon service install` writes one file outside these places: `~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist` on macOS, or `$XDG_CONFIG_HOME/systemd/user/hmz-daemon.service` on Linux, with the `XDG_CONFIG_HOME` of your systemd user manager (`~/.config/systemd/user/hmz-daemon.service` when it is unset or relative). A new one has mode `0600`; one already there keeps its own. `hmz-daemon service uninstall` removes it. See [Daemon and wire](daemon.md).

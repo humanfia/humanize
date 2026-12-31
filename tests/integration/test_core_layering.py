@@ -78,8 +78,8 @@ ALLOWED: dict[str, set[str]] = {
     # own private `_internal` helpers.
     "hmz.tui": {"hmz.sdk"},
     # The command line: a client of the daemon through the public `hmz.sdk` API, plus its own
-    # private `_internal` helpers.
-    "hmz.cli": {"hmz.sdk"},
+    # private `_internal` helpers, and the terminal interface, which `hmz tui` opens.
+    "hmz.cli": {"hmz.sdk", "hmz.tui"},
     # Standalone SDK (`hmz-sdk`): zero dependency on `hmz-flowrt` or any other `hmz-*` package.
     "hmz.sdk": set(),
     # The web bridge (`hmz-web`): a client of the daemon through the public `hmz.sdk` API, plus
@@ -101,16 +101,14 @@ SPLIT: dict[str, tuple[str, ...]] = {
         "hmz.harnessdrivers.profile",
     ),
     "sdk": ("hmz.sdk",),
-    "cli": ("hmz.cli",),
-    "tui": ("hmz.tui",),
+    "hmz": ("hmz.cli", "hmz.tui"),
     "web": ("hmz.web",),
 }
 
 #: Direct distribution dependencies permitted between packages in `SPLIT`.
 DEPENDS: dict[str, frozenset[str]] = {
     "drivers": frozenset({"coganchor"}),
-    "cli": frozenset({"sdk"}),
-    "tui": frozenset({"sdk"}),
+    "hmz": frozenset({"sdk"}),
     "web": frozenset({"sdk"}),
 }
 
@@ -120,10 +118,6 @@ HANDOFFS: frozenset[tuple[str, str]] = frozenset(
     {
         # Harness driver registry lazily loaded by coganchor when needed.
         ("hmz.coganchor.harnessed", "hmz.drivers.harnessdriving"),
-        # `hmz tui` opening the terminal interface.
-        ("hmz.cli.tui", "hmz.tui"),
-        # `hmz web`: the command line of `hmz-web`.
-        ("hmz.cli.web", "hmz.web"),
     }
 )
 
@@ -616,8 +610,8 @@ def test_the_tree_is_read_at_all() -> None:
         "packages/hmz-sdk-python/src/hmz/sdk/py.typed",
         "packages/hmz-drivers/src/hmz/coganchor/py.typed",
         "packages/hmz-drivers/src/hmz/drivers/py.typed",
-        "packages/hmz-cli/src/hmz/cli/py.typed",
-        "packages/hmz-tui/src/hmz/tui/py.typed",
+        "packages/hmz/src/hmz/cli/py.typed",
+        "packages/hmz/src/hmz/tui/py.typed",
         "packages/hmz-web/src/hmz/web/py.typed",
     ):
         assert (ROOT / marker).is_file(), marker
@@ -749,7 +743,7 @@ def test_every_hand_off_across_the_split_is_one_handoffs_lists() -> None:
     assert made == HANDOFFS
 
 
-_HANDOFF_TARGET = "hmz.tui"
+_HANDOFF_TARGET = "hmz.drivers.harnessdriving"
 
 
 @pytest.mark.parametrize(
@@ -757,13 +751,13 @@ _HANDOFF_TARGET = "hmz.tui"
     [
         # The hand-off `HANDOFFS` lists, which is all it excuses.
         (
-            "hmz.cli.tui",
+            "hmz.coganchor.harnessed",
             f"import importlib\nimportlib.import_module('{_HANDOFF_TARGET}')",
             set[str](),
         ),
         # An import statement of the same module beside it.
         (
-            "hmz.cli.tui",
+            "hmz.coganchor.harnessed",
             (
                 f"import importlib\nimport {_HANDOFF_TARGET}\n"
                 f"importlib.import_module('{_HANDOFF_TARGET}')"
@@ -771,9 +765,13 @@ _HANDOFF_TARGET = "hmz.tui"
             {_HANDOFF_TARGET},
         ),
         # `__import__`, which is no hand-off, alone and beside one.
-        ("hmz.cli.tui", f"__import__('{_HANDOFF_TARGET}')", {_HANDOFF_TARGET}),
         (
-            "hmz.cli.tui",
+            "hmz.coganchor.harnessed",
+            f"__import__('{_HANDOFF_TARGET}')",
+            {_HANDOFF_TARGET},
+        ),
+        (
+            "hmz.coganchor.harnessed",
             (
                 f"import importlib\nimportlib.import_module('{_HANDOFF_TARGET}')\n"
                 f"__import__('{_HANDOFF_TARGET}')"
@@ -782,7 +780,7 @@ _HANDOFF_TARGET = "hmz.tui"
         ),
         # Another module of the same layer.
         (
-            "hmz.cli.ctl",
+            "hmz.coganchor.homes",
             f"import importlib\nimportlib.import_module('{_HANDOFF_TARGET}')",
             {_HANDOFF_TARGET},
         ),

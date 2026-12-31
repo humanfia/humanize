@@ -14,7 +14,6 @@ import json
 import os
 import socket
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -23,6 +22,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.sdk._internal.reach import OPENING, SYNC, TcpListener
+from hmz.sdk._internal.reach import connector as connector_bin
 from hmz.sdk._internal.reach.daemons import secured
 from hmz.sdk._internal.trust import psk, secrets
 
@@ -122,9 +122,9 @@ def test_an_untrusted_route_without_a_secret_is_refused_before_it_opens(
 
 
 def connects(route: str, said: bytes) -> subprocess.Popen[bytes]:
-    """`hmz daemon connect --stdio --route <route>`, told `said` on standard input."""
+    """`hmz-connector stdio --route <route>`, told `said` on standard input."""
     child = subprocess.Popen(
-        [sys.executable, "-m", "hmz", "connector", "stdio", "--route", route],
+        [str(connector_bin.found()), "stdio", "--route", route],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

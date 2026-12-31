@@ -76,9 +76,11 @@ class Here(Machine):
         )
         return ended.returncode, ended.stdout, ended.stderr
 
-    def opens(self, *argv: str, on: int) -> subprocess.Popen[bytes]:
+    def opens(
+        self, *argv: str, on: int, module: str = "hmz"
+    ) -> subprocess.Popen[bytes]:
         opened = subprocess.Popen(
-            [self.installation.python, "-m", "hmz", *argv],
+            [self.installation.python, "-m", module, *argv],
             env={**self.env, "TERM": "xterm-256color"},
             cwd=self.workspace,
             stdin=on,
@@ -214,11 +216,13 @@ def test_the_web_interface_runs_where_nobody_may_write(
 
     def does() -> tuple[int, str]:
         with log.open("wb") as on:
-            opened = here.opens("web", "--no-open", "--port", "0", on=on.fileno())
+            opened = here.opens(
+                *("--no-open", "--port", "0"), on=on.fileno(), module="hmz.web"
+            )
 
         def address() -> str | None:
             assert opened.poll() is None, log.read_text()
-            found = re.search(r"hmz web: (\S+)\n", log.read_text())
+            found = re.search(r"hmz-web: (\S+)\n", log.read_text())
             return found[1] if found else None
 
         at = until(address, "the address it is served at")

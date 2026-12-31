@@ -1,6 +1,6 @@
 """The login service under a systemd user manager: what is installed runs, and what outlives it.
 
-By `hmz service` and by `hmz-daemon service`, which keep it in one file.
+By `hmz-daemon service`, and as `hmz service` of an earlier release wrote it into the same file.
 
 The manager is the test's own, a `systemd --user` with the test's home and runtime directory, in a
 control group that this user's manager lends it: neither that manager's units nor its files are
@@ -25,7 +25,7 @@ import pytest
 from hmz.sdk._internal import where
 from hmz.sdk._internal.reach import daemon as daemon_bin
 from hmz.sdk._internal.reach import local
-from tests.support import records
+from tests.support import homes, records
 from tests.support.doubles_daemon import SAYS, Heard, hosting, project, until, written
 
 if TYPE_CHECKING:
@@ -66,11 +66,10 @@ def _lender() -> dict[str, str]:
 
 
 class Login:
-    """A user's session on a machine: their systemd manager, and `program` run beside it."""
+    """A user's session on a machine: their systemd manager, and `hmz-daemon` run beside it."""
 
-    def __init__(self, lender: dict[str, str], units: Path, program: str) -> None:
+    def __init__(self, lender: dict[str, str], units: Path) -> None:
         self._lender = lender
-        self.program = program
         self._scope = ""
         self.unit = Path.home() / ".config" / "systemd" / "user" / _UNIT
         none = units.with_name("no-generators")
@@ -105,7 +104,7 @@ class Login:
             stdin=subprocess.DEVNULL,
         )
         assert until(lambda: not self.systemctl("show-environment").returncode)
-        # Where `hmz service` writes: nothing is asked of it unless that is the test's own.
+        # Where the service is written: nothing is asked of it unless that is the test's own.
         given = self.systemctl("show-environment").stdout.splitlines()
         assert f"HOME={self._env['HOME']}" in given
         assert not [one for one in given if one.startswith("XDG_CONFIG_HOME=")]
@@ -125,13 +124,10 @@ class Login:
     def service(
         self, doing: str, *options: str, **env: str
     ) -> subprocess.CompletedProcess[str]:
-        """Has the program manage its service, as from a shell of this session."""
-        at = Path(sys.executable).parent / "hmz"
-        if self.program == "hmz-daemon":
-            at = daemon_bin.found()
+        """Has `hmz-daemon` manage its service, as from a shell of this session."""
         given = {**os.environ, **env}
         given.pop("DBUS_SESSION_BUS_ADDRESS", None)
-        return _asks(given, str(at), "service", doing, *options)
+        return _asks(given, str(daemon_bin.found()), "service", doing, *options)
 
     def status(self) -> dict[str, Any]:
         said = self.service("status", "--json")
@@ -144,13 +140,11 @@ class Login:
         return self.status()["pid"]
 
 
-@pytest.fixture(params=["hmz", "hmz-daemon"])
-def login(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
-) -> Iterator[Login]:
+@pytest.fixture
+def login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Login]:
     monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS", raising=False)
-    made = Login(_lender(), tmp_path / "units", request.param)
-    # `hmz serve` says which Python runs flows. Else the login shell of the user does.
+    made = Login(_lender(), tmp_path / "units")
+    # Which Python runs flows, the login shell of the user says.
     (Path.home() / ".profile").write_text(f"export HMZ_PYTHON='{sys.executable}'\n")
     try:
         made.begins()
@@ -219,7 +213,7 @@ def _finishes(workspace: Path) -> None:
 
 
 def test_it_is_installed_started_told_of_and_removed(login: Login) -> None:
-    """hmz-service(1), hmz-daemon(1), under the manager itself. REQ-DAEMON-083, REQ-DAEMON-084."""
+    """hmz-daemon(1), under the manager itself. REQ-DAEMON-083, REQ-DAEMON-084."""
     nothing = {"manager": "systemd", "installed": False, "enabled": False}
     nothing |= {"active": False, "pid": None, "path": str(login.unit)}
     assert login.status() == nothing
@@ -227,7 +221,7 @@ def test_it_is_installed_started_told_of_and_removed(login: Login) -> None:
     said = login.service("install")
     assert (said.returncode, said.stdout) == (
         0,
-        f"{login.program} service: installed {login.unit}\n",
+        f"hmz-daemon service: installed {login.unit}\n",
     )
     pid = login.main()
     assert login.status() == nothing | {
@@ -247,7 +241,7 @@ def test_it_is_installed_started_told_of_and_removed(login: Login) -> None:
     assert not where.alive(daemon)
 
     said = login.service("uninstall")
-    assert said.stdout == f"{login.program} service: uninstalled {login.unit}\n"
+    assert said.stdout == f"hmz-daemon service: uninstalled {login.unit}\n"
     assert login.status() == nothing
     assert login.service("uninstall").returncode == 1
 
@@ -305,7 +299,7 @@ def test_it_starts_at_login_and_settles_what_the_logout_ended(
 def test_installed_anew_it_runs_as_it_is_written_now(
     login: Login, workspace: Path
 ) -> None:
-    """hmz-service(1): it starts the service with the locations of who installs it.
+    """hmz-daemon(1): it starts the service with the locations of who installs it.
 
     Also where 0.5.0-beta.1 installed the one that runs, whose runs end as it stops.
     """
@@ -334,22 +328,44 @@ def test_installed_anew_it_runs_as_it_is_written_now(
     _finishes(workspace)
 
 
-def test_the_other_program_takes_it_over(login: Login, workspace: Path) -> None:
-    """REQ-DAEMON-083, REQ-DAEMON-084: whichever of the two installed it, with an epic going."""
-    first, other = login.program, {"hmz": "hmz-daemon"}.get(login.program, "hmz")
-    assert login.service("install").returncode == 0
-    was, before = login.main(), _daemon()
+def test_one_of_an_earlier_release_goes_on_and_is_taken_over(
+    login: Login, workspace: Path
+) -> None:
+    """REQ-CLI-021 (A login service of an earlier release), REQ-DAEMON-083, REQ-DAEMON-084."""
+    hmz = Path(sys.executable).parent / "hmz"
+    # As `hmz service install` of 0.5.0-beta.1 wrote it.
+    environment = "\n".join(
+        f'Environment="{name}={os.environ[name]}"'
+        for name in ("PATH", "TMPDIR", "XDG_RUNTIME_DIR", *homes.BASES)
+        if name in os.environ
+    )
+    login.unit.write_text(
+        "[Unit]\nDescription=hmz service\n\n"
+        f"[Service]\n{environment}\n"
+        f'ExecStart="/bin/sh" "-c" "exec \\"$$0\\" \\"$$@\\"" "{hmz}" "serve"\n'
+        "Restart=always\nRestartSec=5\nKillMode=process\nOOMPolicy=continue\n\n"
+        "[Install]\nWantedBy=default.target\n"
+    )
+    assert login.systemctl("daemon-reload").returncode == 0
+    assert login.systemctl("enable", "--now", _UNIT).returncode == 0
+
+    def running(pid: int) -> list[str]:
+        return Path(f"/proc/{pid}/cmdline").read_text().split("\0")[:-1]
+
+    daemon = str(daemon_bin.found())
+    was = login.main()
+    assert until(lambda: running(was) == [daemon, "serve"])
+    before = _daemon()
+    assert _parent(before) == was
+    assert login.main() == was, "it was started anew"
     held = _going()
 
-    login.program = other
     assert login.service("install").returncode == 0
     now, after = login.main(was), _daemon(before)
     assert _parent(after) == now
-    started = Path(f"/proc/{now}/cmdline").read_text().split("\0")
-    assert (Path(started[0]).name == "hmz-daemon") is (other == "hmz-daemon")
+    assert running(now) == [daemon, "serve"]
     _goes_on(held, workspace)
 
-    login.program = first
     assert login.service("uninstall").returncode == 0
     assert not login.unit.exists()
     assert until(lambda: not where.alive(after))
@@ -360,7 +376,7 @@ def test_the_other_program_takes_it_over(login: Login, workspace: Path) -> None:
 def test_one_installed_half_way_is_started_anew_by_the_next_install(
     login: Login, tmp_path: Path
 ) -> None:
-    """hmz-service(1): 1 where the manager fails, and 0 only once it runs as it is written."""
+    """hmz-daemon(1): 1 where the manager fails, and 0 only once it runs as it is written."""
     programs = tmp_path / "programs"
     programs.mkdir()
     fails = tmp_path / "fails"
@@ -391,7 +407,7 @@ def test_one_installed_half_way_is_started_anew_by_the_next_install(
 
 
 def test_installed_by_several_at_once_it_runs_as_it_is_written(login: Login) -> None:
-    """hmz-service(1): each says it is installed, and the last of them is what there is."""
+    """hmz-daemon(1): each says it is installed, and the last of them is what there is."""
     assert login.service("install").returncode == 0
     login.main()
     paths = [f"{'/of/another' * n}:{os.environ['PATH']}" for n in (1, 9, 3, 14)]
@@ -412,7 +428,7 @@ def test_installed_by_several_at_once_it_runs_as_it_is_written(login: Login) -> 
 
 
 def test_one_that_is_masked_is_not_installed(login: Login) -> None:
-    """hmz-service(1): and `uninstall` leaves the mask, which is no service of its making."""
+    """hmz-daemon(1): and `uninstall` leaves the mask, which is no service of its making."""
     assert login.systemctl("mask", _UNIT).returncode == 0
     assert login.unit.is_symlink()
     assert login.status()["installed"] is False
@@ -423,12 +439,12 @@ def test_one_that_is_masked_is_not_installed(login: Login) -> None:
 
 
 def test_without_its_manager_it_says_so(login: Login) -> None:
-    """hmz-service(1): 1 where the service manager fails, and the file is as it was."""
+    """hmz-daemon(1): 1 where the service manager fails, and the file is as it was."""
     assert login.service("install").returncode == 0
     login.ends()
     assert until(lambda: bool(login.systemctl("show-environment").returncode))
     for doing in ("status", "uninstall"):
         said = login.service(doing)
         assert (said.returncode, said.stdout) == (1, "")
-        assert said.stderr.startswith(f"{login.program} service: ")
+        assert said.stderr.startswith("hmz-daemon service: ")
         assert login.unit.exists()

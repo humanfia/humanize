@@ -19,7 +19,7 @@ unit: cli
 
 filesystem:
   read:
-    - ${XDG_RUNTIME_DIR}/  # service install and doctor check whether this directory can locate the controller
+    - ${XDG_RUNTIME_DIR}/  # doctor checks whether this directory can locate the controller
     - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_CACHE_HOME}/hmz/  # `hmz doctor`: whether the directory can be used
@@ -65,8 +65,6 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended by a local controller started on demand
     - ${TMPDIR}/hmz-{uid}/daemon.log
     - "{arg:destination}"  # the archive `hmz run export` writes, mode 0600
-    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz service install`
-    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ${XDG_STATE_HOME}/hmz/migration.json  # `hmz migrate`, and the check for it as hmz starts: renamed over from `.migration.json.*.new`
     - "${XDG_DATA_HOME}/hmz/{chats,epics}/*/.hmz-migrate-*/*/{chat.jsonl,epic.jsonl}"  # `hmz migrate`: the copy of a record is marked as history before it is put in place
     - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of a report, appended by urllib3 under sentry-sdk
@@ -86,8 +84,6 @@ filesystem:
     - "{harness:skills}/hmz/.*.new"
     - "{arg:dir}/hmz/"
     - "{arg:dir}/hmz/.*.new"
-    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
-    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ${SSLKEYLOGFILE}
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # what settings.toml is written as first, then renamed over it
@@ -119,8 +115,6 @@ filesystem:
     - "{arg:dir}/hmz/SKILL.md"
     - "{arg:dir}/hmz/reference.md"
     - "{arg:dir}/hmz/"
-    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz service uninstall`
-    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
     - "${XDG_DATA_HOME}/hmz/programs/**"  # those of earlier releases, and what a fetch that did not end well left
     - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # such a link to the programs of another release
@@ -139,7 +133,7 @@ filesystem:
     - "${XDG_DATA_HOME}/hmz/epics/*/*{,/**}"  # `hmz migrate`: a chat kept among the epics, copied to the chats
     - "${HOME}/Library/Application Support/ai.humanfia.humanize{,/**}"  # `hmz migrate`, on macOS: the desktop app's data copied
     - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}  # `hmz migrate`: an earlier service, where the user's systemd looks elsewhere now
-  tmpdir: true  # service install probes the effective temporary directory when the machine directory uses it; and Python tries it as `hmz migrate`, or the check for it as hmz starts, looks for earlier workspaces there
+  tmpdir: true  # Python tries it as `hmz migrate`, or the check for it as hmz starts, looks for earlier workspaces there
 
 network:
   outbound:
@@ -156,7 +150,7 @@ env:
   read:
     - CI
     - HMZ_PYTHON  # where it is set already, handed on as it is
-    - HUMANIZE_HOME  # an earlier home, for `hmz migrate` to find and `hmz service` to hand on to the daemon it installs; nothing is kept there
+    - HUMANIZE_HOME  # an earlier home, for `hmz migrate` to find; nothing is kept there
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME
@@ -195,13 +189,7 @@ env:
     - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
   write:
     - HMZ_PYTHON_FOUND  # on the daemon or connector it starts, where `HMZ_PYTHON` is not set
-    # The installation snapshot, including unsets, passed to `hmz serve` by its service manager.
-    - XDG_CONFIG_HOME
-    - XDG_DATA_HOME
-    - XDG_STATE_HOME
-    - XDG_CACHE_HOME
-    - XDG_RUNTIME_DIR
-    - TMPDIR
+    - TMPDIR  # on the daemon it starts
     - TEXTUAL_DISABLE_KITTY_KEY
     - UV_NO_MODIFY_PATH  # when bootstrapping hmz on an ssh host
     - PATH
@@ -210,16 +198,16 @@ env:
 
 subprocess:
   exec:
-    - "{python}"  # `hmz update`; and, on Linux, what a connector of `hmz serve` is started through, so that it ends with it
-    - hmz-daemon  # the local controller, on demand, by `hmz ctl` and by `hmz serve`
-    - hmz-connector  # standalone Rust connector invoked by `hmz connector`, `hmz serve`, and `p2p` route dialing
+    - "{python}"  # `hmz update`
+    - hmz-daemon  # the local controller, on demand; and what `hmz serve` becomes
+    - hmz-connector  # a `p2p` route; `--version`; and what `hmz connector stdio` becomes
     - ssh
     - wsl.exe
-    - launchctl
-    - systemctl  # `hmz service`, `hmz doctor`; and `hmz migrate`, and the check for it as hmz starts: where the user's systemd looks
+    - launchctl  # `hmz doctor`
+    - systemctl  # `hmz doctor`; and `hmz migrate`, and the check for it as hmz starts: where the user's systemd looks
     - uv  # `hmz update`; and on an ssh host, the install: `uv tool install`, and `uv tool uninstall` for a release too old to be reached
     - pipx
-    - /bin/sh  # on an ssh host: probing and bootstrapping hmz; there, or in a WSL distribution: the carrier of a route; and what a service starts `hmz serve` through
+    - /bin/sh  # on an ssh host: probing and bootstrapping hmz; there, or in a WSL distribution: the carrier of a route
     # What its own scripts start on the host of an ssh route, and the carrier there or in a WSL distribution:
     - ${SHELL}  # in that carrier: the login shell there, -lc, or for csh and tcsh -l with a command on stdin
     - curl  # the install: uv's installer, where that host has no uv
@@ -240,7 +228,7 @@ subprocess:
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
     - "stdio://{ssh,wsl.exe,hmz-connector}"  # invokes `hmz connector stdio` on remote host or local `hmz-connector`
     - unix://{route:path}  # a target's socket a `unix:` route names
-    - signal://SIGTERM  # stopping supervised processes or ssh carriers; and, on Linux, by the kernel to a connector whose `hmz serve` is gone
+    - signal://SIGTERM  # stopping ssh carriers
     - signal://SIGKILL  # forceful termination after timeout
     - signal://0  # liveness check for local controller PID
 
