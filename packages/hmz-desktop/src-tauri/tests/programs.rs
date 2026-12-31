@@ -133,10 +133,18 @@ impl World {
         for tool in TOOLS.iter().chain(&["sha256sum", "shasum", "perl"]) {
             for dir in ["/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
                 let real = Path::new(dir).join(tool);
-                if real.exists() {
-                    std::os::unix::fs::symlink(real, bin.join(tool)).unwrap();
-                    break;
+                if !real.exists() {
+                    continue;
                 }
+                if *tool == "shasum" {
+                    // On a Mac it runs the one of a version of Perl that is beside it, by the path
+                    // it was itself run by.
+                    let runs = format!("#!/bin/sh\nexec {} \"$@\"\n", real.display());
+                    program(&bin.join(tool), &runs);
+                } else {
+                    std::os::unix::fs::symlink(real, bin.join(tool)).unwrap();
+                }
+                break;
             }
         }
         if fetches {
@@ -804,7 +812,9 @@ fn req_desktop_003_a_pipe_that_waits_for_another_says_so() {
     program(&world.at.path().join("bin/curl"), &slow);
     std::thread::scope(|scope| {
         let one = scope.spawn(|| world.opens(&world.here(), Some(&world.release), None));
+        let since = Instant::now();
         while !begun.exists() {
+            assert!(since.elapsed().as_secs() < 30, "nothing is fetched");
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         let other = scope.spawn(|| world.opens(&world.here(), Some(&world.release), None));
