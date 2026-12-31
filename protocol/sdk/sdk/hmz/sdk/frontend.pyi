@@ -12,6 +12,7 @@ The names imported from `hmz.sdk` below are the types stated there, importable f
 import datetime
 import os
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from types import TracebackType
@@ -42,7 +43,9 @@ from hmz.sdk import Way as Way
 
 __all__ = [
     "AUTO",
+    "BACKING",
     "BUNDLE",
+    "CONNECTOR_HINT",
     "DEFAULT_POLICY",
     "ENDINGS",
     "FLOW",
@@ -94,6 +97,8 @@ __all__ = [
     "connector",
     "controller",
     "daemon",
+    "daemon_hint",
+    "daemon_python",
     "directories",
     "effort_written",
     "env_where",
@@ -103,6 +108,8 @@ __all__ = [
     "flow_split",
     "graph_of",
     "graph_shown",
+    "knock",
+    "listener",
     "machine",
     "name_refused",
     "notice_preferences",
@@ -126,12 +133,16 @@ __all__ = [
     "secret",
     "service_unit",
     "settings_file",
+    "settings_from_yaml",
+    "settings_locked",
     "ssh_hosts",
+    "start_daemon",
     "unanswered",
     "validate_env_spec",
     "variables",
     "verse_fetched_at",
     "verse_kept_at",
+    "write_whole",
 ]
 
 # Attached to a workspace's runs
@@ -269,6 +280,9 @@ def chat_slot() -> str:
 def backed(client: Client, name: str) -> bool:
     """Whether every backup that the end of the epic `name` queued has finished."""
 
+BACKING: float
+"""How many seconds `Run.run` waits for them."""
+
 # Carrying a page's bytes to a daemon
 
 LONGEST: int
@@ -341,14 +355,51 @@ class Directories(NamedTuple):
     cache: Path
     machine: Path
 
-def controller() -> Controller:
-    """This machine's daemon, looked at and not started."""
+def controller(*, dial: bool = True) -> Controller:
+    """This machine's daemon, looked at and not started.
+
+    Not connected to where not `dial`: `running` is then whether the process that it wrote
+    down is there.
+    """
+
+def knock(seconds: float = 1.0) -> None:
+    """Connect to this machine's daemon and let go, starting none.
+
+    Raises:
+        FileNotFoundError, ConnectionRefusedError: Nothing listens there.
+        TimeoutError, BlockingIOError: What does is slow to accept.
+        PermissionError: What does is another user's, or `machine` raises it.
+    """
+
+def start_daemon(seconds: float = 10.0) -> None:
+    """Have this machine's daemon run, started where none does, and say nothing to it.
+
+    Raises:
+        OSError: One of an older Humanize runs -- `EADDRINUSE`, saying so -- or none came up in
+            `seconds`.
+    """
 
 def daemon() -> Path | None:
     """The `hmz-daemon` that the SDK would start, or `None`."""
 
+def daemon_hint() -> str:
+    """What puts one where the SDK looks, as a person is told it."""
+
+def daemon_python() -> str | None:
+    """This Python, where the daemon can run flows and drivers on it, or `None`."""
+
 def connector() -> Path | None:
     """The `hmz-connector` that the SDK would run, or `None`."""
+
+CONNECTOR_HINT: str
+"""What puts one where the SDK looks, as a person is told it."""
+
+def listener(text: str) -> tuple[str, int]:
+    """The address and the port of `tcp://<address>:<port>`; `("", 0)` for `p2p`.
+
+    Raises:
+        ValueError: `<text> is not a listener.`
+    """
 
 def programs() -> Path:
     """The programs directory of this version, there or not."""
@@ -373,8 +424,12 @@ def private_directory(path: Path) -> bool:
         OSError: It is not there, or cannot be looked at.
     """
 
-def service_unit() -> Path | None:
-    """Where the login service of this user is written down, there or not; `None` elsewhere."""
+def service_unit(config: Path | None = None) -> Path | None:
+    """Where the login service of this user is written down, there or not; `None` elsewhere.
+
+    On Linux under `config`, the configuration directory of the user's systemd manager, or
+    under this process's for `None`.
+    """
 
 def settings_file() -> Path:
     """`settings.toml`, there or not."""
@@ -390,6 +445,35 @@ def change_settings(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
     Raises:
         OSError: The file cannot be read or written, or the lock was not had in 30 seconds.
         ValueError: The change left a value TOML cannot hold.
+    """
+
+def settings_locked(at: Path) -> AbstractContextManager[bool | None]:
+    """The lock that every writer of the settings at `at` holds, waited for 30 seconds.
+
+    It gives `True` where it is had, `False` where another writer still holds it, and `None`
+    where there is none to be had.
+    """
+
+def settings_from_yaml(said: str) -> str:
+    """What an earlier release's `settings.yaml` says, as `settings.toml` says it.
+
+    Raises:
+        ValueError: It is no such settings, or TOML cannot hold them.
+    """
+
+def write_whole(
+    at: str | os.PathLike[str],
+    said: str | bytes | Iterable[bytes],
+    *,
+    mode: int | None = None,
+    dir_fd: int | None = None,
+) -> None:
+    """Replace a file with `said`, whole and on disk before it takes the place of what is there.
+
+    With permissions `mode`; for `None` those of what is there, and 0600 where nothing is.
+
+    Raises:
+        OSError: It cannot be written; what is there is as it was.
     """
 
 # The registry

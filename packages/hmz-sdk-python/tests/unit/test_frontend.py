@@ -9,6 +9,7 @@ import os
 import socket
 import subprocess
 import sys
+import tomllib
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -108,9 +109,13 @@ def test_a_daemon_that_never_ran_is_looked_at_and_not_started(home: Path) -> Non
     assert said.socket == home / "run/hmz" / where.SOCKET
     assert not (home / "run/hmz").exists()
 
+    # Asked why it cannot be connected to, it says so.
+    with pytest.raises(FileNotFoundError):
+        frontend.knock()
+
 
 @contextlib.contextmanager
-def _listening(at: Path) -> Generator[None]:
+def _listening(at: Path) -> Generator[socket.socket]:
     """A daemon that has written itself down in `at` and listens there."""
     (at / where.RECORD).write_text(
         json.dumps({"pid": os.getpid(), "started": "2026-01-01", "protocol": "7"})
@@ -119,7 +124,7 @@ def _listening(at: Path) -> Generator[None]:
         with where.reached(at) as reaching:
             one.bind(reaching)
         one.listen()
-        yield
+        yield one
 
 
 def test_a_daemon_that_runs_is_said_as_it_wrote_itself_down() -> None:
@@ -132,14 +137,36 @@ def test_a_daemon_that_runs_is_said_as_it_wrote_itself_down() -> None:
             "2026-01-01",
             "7",
         )
+        frontend.knock()
         # What another user could have put there says nothing of this one's daemon.
         at.chmod(0o777)
-        said = frontend.controller()
-        assert (said.running, said.pid) == (False, 0)
+        for dial in (True, False):
+            said = frontend.controller(dial=dial)
+            assert (said.running, said.pid) == (False, 0)
+        with pytest.raises(PermissionError):
+            frontend.knock()
         at.chmod(0o700)
     # Written down and not listening: it is on its way up, or down.
     said = frontend.controller()
     assert (said.running, said.pid) == (False, os.getpid())
+    with pytest.raises(ConnectionRefusedError):
+        frontend.knock()
+    # Its process is there all the same, which is what it is asked of undialled.
+    said = frontend.controller(dial=False)
+    assert (said.running, said.pid, said.started) == (True, os.getpid(), "2026-01-01")
+    (at / where.RECORD).unlink()
+    assert not frontend.controller(dial=False).running
+
+
+def test_looking_at_a_daemon_undialled_connects_to_nothing() -> None:
+    at = frontend.machine()
+    with _listening(at) as listening:
+        assert frontend.controller(dial=False).running
+        listening.setblocking(False)
+        with pytest.raises(BlockingIOError):
+            listening.accept()
+        assert frontend.controller().running
+        listening.accept()[0].close()
 
 
 def test_the_programs_of_this_release(
@@ -155,6 +182,9 @@ def test_the_programs_of_this_release(
     monkeypatch.setattr(_connector, "found", lambda: None)
     assert frontend.daemon() == home / "hmz-daemon"
     assert frontend.connector() is None
+    # What is said where there is none of either.
+    assert "hmz-daemon" in frontend.daemon_hint()
+    assert "hmz-connector" in frontend.CONNECTOR_HINT
 
 
 def test_where_the_login_service_is_written_down(
@@ -167,7 +197,10 @@ def test_where_the_login_service_is_written_down(
     assert frontend.service_unit() == home / ".config" / unit
     monkeypatch.delenv("XDG_CONFIG_HOME")
     assert frontend.service_unit() == home / ".config" / unit
+    # As its manager has it, where whoever asks knows that.
+    assert frontend.service_unit(home / "its") == home / "its" / unit
     monkeypatch.setattr(sys, "platform", "darwin")
+    assert frontend.service_unit() == frontend.service_unit(home / "its")
     assert frontend.service_unit() == (
         home / "Library/LaunchAgents/ai.humanfia.hmz.daemon.plist"
     )
@@ -213,6 +246,44 @@ def test_the_settings_are_not_changed_beside_another_writer(
         assert not at.exists()
         settings.changes(lambda said: said.update(theme="dark"))
     assert at.exists()
+
+
+def test_the_lock_of_a_settings_file_says_whether_it_is_had(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Had, held by another, or none to be had: only the second is somebody else's write."""
+    monkeypatch.setattr(settings, "_PATIENCE", 0.05)
+    at = tmp_path / "settings.toml"
+    with frontend.settings_locked(at) as first:
+        assert first is True
+        with frontend.settings_locked(at) as second:
+            assert second is False
+    # Not to be opened as a file is, whoever asks: a link that leads to itself.
+    lock = at.with_name(f".{at.name}.lock")
+    lock.unlink(missing_ok=True)
+    lock.symlink_to(lock)
+    with frontend.settings_locked(at) as none:
+        assert none is None
+
+
+def test_a_settings_file_of_an_earlier_release_is_read_as_this_one_writes_it() -> None:
+    said = tomllib.loads(frontend.settings_from_yaml("theme: dark\nlisten: [p2p]\n"))
+    assert (said["theme"], said["listen"]) == ("dark", ["p2p"])
+
+
+def test_a_file_is_written_whole_with_the_mode_asked_for(tmp_path: Path) -> None:
+    at = tmp_path / "one"
+    frontend.write_whole(at, "said")
+    assert at.read_text() == "said"
+    frontend.write_whole(at, "more", mode=0o644)
+    assert (at.read_text(), at.stat().st_mode & 0o777) == ("more", 0o644)
+    assert [one.name for one in tmp_path.iterdir() if one.name.startswith(".")] == []
+
+
+def test_what_a_daemon_can_listen_on_is_told_from_what_it_cannot() -> None:
+    frontend.listener("p2p")
+    with pytest.raises(ValueError, match="nonsense"):
+        frontend.listener("nonsense")
 
 
 def test_the_settings_are_not_changed_where_no_lock_is_to_be_had() -> None:

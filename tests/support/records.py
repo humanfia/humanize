@@ -21,14 +21,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Self
 
 from hmz.sdk._internal.model.epics import (
-    CHAT,
-    CHATTED,
-    JOURNAL,
+    FLOW,
     Called,
     Drove,
     Ran,
     Session,
-    kind_of,
 )
 from hmz.sdk._internal.model.machines import SPELLING
 from hmz.sdk._internal.places import data
@@ -58,6 +55,13 @@ __all__ = [
     "under",
     "where",
 ]
+
+#: The record of a run, and that of a chat, each in the directory of its own.
+JOURNAL = "epic.jsonl"
+CHATTED = "chat.jsonl"
+
+#: The kind of a chat's record.
+CHAT = "chat"
 
 #: Where the sessions of a run are kept, a directory per CLI, laid out as its home is.
 SESSIONS = "sessions"
@@ -246,6 +250,14 @@ def _spent(events: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     return held
 
 
+def _kind_of(began: Mapping[str, Any]) -> str:
+    """The kind of an epic: as its `began` says, a chat once having been the flow `chat`."""
+    kind = began.get("kind")
+    if kind is None:
+        return CHAT if began.get("flow") == CHAT else FLOW
+    return CHAT if kind == CHAT else FLOW
+
+
 def read(at: Path) -> Ran | None:
     """What one run or chat was, off its record; None where there is no record there."""
     events = lines(at)
@@ -257,7 +269,7 @@ def read(at: Path) -> Ran | None:
     def last(key: str, otherwise: Any) -> Any:
         return next((one[key] for one in reversed(said) if key in one), otherwise)
 
-    kind = CHAT if journal(at).name == CHATTED else kind_of(began)
+    kind = CHAT if journal(at).name == CHATTED else _kind_of(began)
     opened = [one for one in events if one["event"] == "reopened"]
     since = events.index(opened[-1]) + 1 if opened else 0
     ended = [one for one in events[since:] if one["event"] == "ended"]

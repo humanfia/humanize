@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.cli import main
-from hmz.cli._internal import atomic
 from hmz.cli._internal import migration as migration_of
+from hmz.cli._internal.migration import files
 from hmz.cli._internal.migration import migrate as migrates
 from hmz.sdk import Hmz
 from hmz.sdk._internal.model.machines import SPELLING
@@ -314,7 +314,7 @@ def test_settings_are_not_put_in_place_while_another_program_holds_them(
     """
     old = put(home / ".hmz/settings.yaml", "a: 1\n")
     account = put(home / ".hmz/providers/one/key", "k")
-    monkeypatch.setattr("hmz.cli._internal.settings._PATIENCE", 0.05)
+    monkeypatch.setattr("hmz.sdk._internal.settings._PATIENCE", 0.05)
     with Writer(config()) as writer:
         result, told = migration(monkeypatch, "yes\nyes\n")
 
@@ -372,7 +372,7 @@ def test_the_interface_does_not_open_over_settings_still_to_be_put_in_place(
     put(home / ".hmz/settings.yaml", "a: 1\n")
     interface = Interface(monkeypatch)
     with monkeypatch.context() as patch, Writer(config()):
-        patch.setattr("hmz.cli._internal.settings._PATIENCE", 0.05)
+        patch.setattr("hmz.sdk._internal.settings._PATIENCE", 0.05)
         result, told = interface.starts("y\n")
     assert result == 1
     assert "another program" in told
@@ -1021,7 +1021,7 @@ def test_interrupt_keeps_a_verified_file_staged_until_copy_resumes(
     put(old / "history.jsonl", "past\n")
     first = put(old / "providers/a/one", "first")
     second = put(old / "providers/a/two", "second")
-    writes = atomic.writes
+    writes = files.write_whole
 
     def interrupt(
         at: Path, said: str | bytes | Iterable[bytes], *, mode: int | None = None
@@ -1031,7 +1031,7 @@ def test_interrupt_keeps_a_verified_file_staged_until_copy_resumes(
         writes(at, said, mode=mode)
 
     with monkeypatch.context() as patch:
-        patch.setattr(atomic, "writes", interrupt)
+        patch.setattr(files, "write_whole", interrupt)
         result, told = migration(patch, "y\n")
     assert result == 130
     assert "Migration interrupted" in told

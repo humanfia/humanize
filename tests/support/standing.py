@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from hmz.cli._internal.reach import ssh
+from hmz.sdk._internal.reach import ssh
 from tests.support.cogs import VARIABLE
 from tests.support.homes import setting
 

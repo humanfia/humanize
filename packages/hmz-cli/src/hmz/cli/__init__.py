@@ -16,8 +16,8 @@ not pay for the terminal interface it is not opening.
 A command whose line takes a parser of its own has a module of its own here, so that reaching
 one of them costs nothing for the others -- which is what `web.py` and `update.py` are.
 `run` has none:
-the line it takes is the SDK's to read (:mod:`hmz.sdk.lines`), since `Hmz.exec` takes the same
-line.
+the line it takes is the SDK's to read (:func:`hmz.sdk.frontend.read_line`), since `Hmz.exec`
+takes the same line.
 
 :mod:`hmz.cli.output` is the one module every command may reach: who is reading -- somebody at
 a terminal, or a program -- is one question rather than one per command, and it costs nothing
@@ -30,14 +30,14 @@ import contextlib
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser
     from collections.abc import Callable, Generator, MutableMapping, Sequence
 
-    from hmz.sdk import Run
-    from hmz.sdk.lines import Line
+    from hmz.sdk import Remotes, Run
+    from hmz.sdk.frontend import Line
 
     from .output import Out
 
@@ -48,6 +48,9 @@ _FORCING = 5.0
 
 #: How often `hmz run` asks whether the backups of its epic are done.
 _LOOKING = 0.5
+
+#: How long the daemon is given to say hello to the session those are asked over.
+_HELLO = 30.0
 
 
 def _is_flow_error(why: BaseException, name: str) -> bool:
@@ -151,8 +154,7 @@ def _runs(argv: list[str]) -> int:
     """
     import asyncio
 
-    from hmz.cli._internal.model import Refused
-    from hmz.sdk import Hmz
+    from hmz.sdk import Hmz, Refused
 
     from .output import Out, Shown, plainly, unreached
 
@@ -164,17 +166,17 @@ def _runs(argv: list[str]) -> int:
     quiet = "--json" in argv[:end]
     with _before():
         if plainly(argv):
-            from hmz.sdk.lines import read
+            from hmz.sdk.frontend import read_line
 
             # The SDK's line has no such option: how a line is written is this command's.
             argv = [one for one in argv[:end] if one != "--no-color"] + argv[end:]
-            line = _read(lambda: read(argv, None, colour=False), quiet=quiet)
+            line = _read(lambda: read_line(argv, None, colour=False), quiet=quiet)
         else:
             line = _read(lambda: hmz.read(argv), quiet=quiet)
     # Only now that the line is known to name a flow: `--help` has already exited inside the
     # reading above, and a line that runs nothing must not pay for a validation library to
     # learn the name of what a run that spent its budget raises.
-    from hmz.cli._internal.model.budget import BudgetExceeded, FlowException
+    from hmz.sdk.frontend import BudgetExceeded, FlowException
 
     with Out(as_json=line.as_json) as out, Shown(out) as shown:
         with _before():
@@ -277,7 +279,7 @@ def _before() -> Generator[None]:
     else the daemon refuses -- is a command line that was wrong before anything ran, so it
     exits as argparse's own rejections do. What the flow raises for itself is the flow's.
     """
-    from hmz.cli._internal.model import Refused
+    from hmz.sdk import Refused
 
     from .output import unreached
 
@@ -304,17 +306,15 @@ def _backs_up(running: Run, say: Callable[[str], object]) -> None:
     """
     import time
 
-    from hmz.cli._internal.model import Refused
-    from hmz.cli._internal.reach import dial
-    from hmz.sdk.client import Client
-    from hmz.sdk.running import BACKING, backed
+    from hmz.sdk import Client, Refused
+    from hmz.sdk.frontend import BACKING, backed
 
     epic = running.epic
     if epic is None or not running.wait(0):
         # Never started, or let go of before it ended: there is nothing to wait for here.
         return
     try:
-        with Client.over(dial("unix:"), kind="cli") as client:
+        with Client.local(kind="cli", start=False, seconds=_HELLO) as client:
             if backed(client, epic):
                 return
             say("hmz run: backing the epic up")
@@ -615,7 +615,7 @@ class _Waited:
 
     def client(self, name: str) -> Any:
         """The session with one, which lets go of whatever reached it as it is closed."""
-        from hmz.sdk.client import Client
+        from hmz.sdk import Client
 
         return Client.named(name, kind="tui")
 
@@ -654,16 +654,14 @@ def opens(
     Returns:
       What `hmz tui` exits with.
     """
-    from hmz.cli._internal.reach import local
-    from hmz.cli._internal.reach.daemons import LOCAL
-    from hmz.cli._internal.reach.link import remote
+    from hmz.sdk.frontend import Older, attach, remote
 
     from . import programs
     from .output import Out
     from .tree import REFUSED, UNREACHED, whole
 
     here = whole(workspace) if workspace is not None else str(Path.cwd())
-    afar = (target, here) if target and target != LOCAL else None
+    afar = (target, here) if target and target != "local" else None
     if afar is None and workspace is not None:
         why = enters(workspace)
         if why is not None:
@@ -680,11 +678,11 @@ def opens(
         with Out() as out:
             out.spins(lambda: f"connecting to {held}")
             link: Any = (
-                local.attach("tui", figures=True)
+                attach("tui", figures=True)
                 if afar is None
-                else remote(_Waited(), *afar, figures=True)
+                else remote(cast("Remotes", _Waited()), *afar, figures=True)
             )
-    except local.Older as why:
+    except Older as why:
         print(f"hmz tui: {why}", file=sys.stderr)
         return REFUSED
     except OSError as failed:
@@ -739,7 +737,7 @@ COMMANDS = {
 
 def _overview() -> int:
     """Prints concise help and installed plugin overview for bare `hmz`."""
-    from hmz.cli._internal.reach import connector as connector_bin
+    from hmz.sdk.frontend import connector
 
     from .commands.help import top
 
@@ -748,7 +746,7 @@ def _overview() -> int:
     there = discovered_commands()
     extras = [extra for name, (_, extra) in OPTIONAL_COMMANDS.items() if name in there]
     print(f"\nInstalled extras: {', '.join(extras) or 'none'}")
-    if connector_bin.found() is not None:
+    if connector() is not None:
         print("Installed connectors: p2p, stdio, tcp")
     return 0
 

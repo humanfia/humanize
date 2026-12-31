@@ -22,8 +22,8 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 from hmz.cli import main
-from hmz.cli._internal.rpc import PROTOCOL
 from hmz.sdk._internal.reach import daemon as daemon_bin
+from hmz.sdk._internal.rpc import PROTOCOL
 from hmz.sdk.client import Client
 from tests.support.core.copies import finds_no_daemon
 from tests.support.core.machine import PATIENCE, Machine, until

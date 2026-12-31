@@ -19,15 +19,12 @@ import platform
 import shutil
 from pathlib import Path
 
-from hmz.cli._internal.reach import daemon
+from hmz.sdk import frontend
 
 __all__ = ["found", "gives", "of_the_daemon"]
 
 #: The setting naming a built `coganchor`, and the program's own name.
 _NAME = "coganchor"
-
-#: The version a checkout's packages say.
-_UNRELEASED = "0.0.0"
 
 #: The spellings `platform.machine()` gives for the two architectures there are builds for.
 _MACHINES = {
@@ -40,9 +37,8 @@ _MACHINES = {
 
 def found() -> Path | None:
     """The `coganchor` this machine runs agents with, or None where there is none."""
-    from hmz.cli._internal import settings
-
-    if said := settings.text(_NAME):
+    said = (frontend.read_settings() or {}).get(_NAME)
+    if isinstance(said, str) and (said := said.strip()):
         path = Path(os.path.expanduser(said))  # noqa: PTH111 -- a `~` of nobody stays as it is
         # Not `Path.is_file`, which raises on Python 3.13 where nobody may look.
         if os.path.isfile(path):  # noqa: PTH113
@@ -64,7 +60,7 @@ def of_the_daemon() -> Path | None:
 
 def gives() -> str:
     """What puts one where :func:`found` looks, as a command to run."""
-    if daemon.version() == _UNRELEASED:
+    if not frontend.release():
         return f"build it in the checkout: cargo build --locked -p {_NAME}"
     return "run `hmz update --programs`"
 
@@ -75,7 +71,7 @@ def _kept() -> Path | None:
     machine = _MACHINES.get(platform.machine().lower())
     if system not in ("linux", "darwin") or machine is None:
         return None
-    path = daemon.programs() / "bin" / f"{system}-{machine}" / _NAME
+    path = frontend.programs() / "bin" / f"{system}-{machine}" / _NAME
     return path if os.path.isfile(path) else None  # noqa: PTH113 -- as in `found`
 
 
