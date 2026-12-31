@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -26,6 +27,7 @@ from hmz.coganchor.agents import (
     Unserved,
     driver,
 )
+from hmz.coganchor.agents.acp import AcpConnection
 from tests.support.doubles_agents import MCP, Standins, kinds, standins
 
 if TYPE_CHECKING:
@@ -370,3 +372,38 @@ def test_a_flow_s_callback_is_a_tool_the_agent_reaches_over_mcp(acp: Standins) -
     (loaded,) = _told(acp, "session/load")
     assert loaded["sessionId"] == "ses-acp-1"
     assert [one["name"] for one in opened["mcpServers"]] == ["humanize"]
+
+
+@pytest.mark.parametrize("reads", [False, True])
+def test_an_agent_that_refuses_and_goes_is_reported_in_its_words(
+    acp: Standins, monkeypatch: pytest.MonkeyPatch, *, reads: bool
+) -> None:
+    """Whether it goes before it is told anything, or having read what it leaves unanswered."""
+    acp.install(
+        "my-agent",
+        ("sys.stdin.readline()\n" if reads else "os.close(0)\n")
+        + "import time\n"
+        + "pathlib.Path(sys.argv[0]).with_name('closed').touch()\n"
+        + "time.sleep(0.3)\n"
+        + "print('401 unauthorized', file=sys.stderr, flush=True)\nsys.exit(3)\n",
+    )
+    sends = AcpConnection.send
+
+    def late(self: AcpConnection, method: str, params: dict[str, Any]) -> int:
+        until = time.monotonic() + 30
+        while not (reads or (acp.bin / "closed").exists()):
+            assert time.monotonic() < until
+            time.sleep(0.01)
+        return sends(self, method, params)
+
+    monkeypatch.setattr(AcpConnection, "send", late)
+    with pytest.raises(Failed, match="401 unauthorized") as failed:
+        _agent().new()("hello")
+    assert failed.value.fault == "refused"
+
+
+def test_an_agent_that_goes_in_a_turn_is_reported_in_its_words(
+    session: AcpSession,
+) -> None:
+    with pytest.raises(Failed, match="something broke"):
+        session("crash")
