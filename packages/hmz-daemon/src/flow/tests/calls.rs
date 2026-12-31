@@ -279,7 +279,7 @@ async fn what_a_call_made_goes_once_every_call_under_it_is_over() {
         let works = "touch begun; while test -d \"$PWD\" && test ! -e go; do sleep 0.02; done";
         let works = json!({"env": sub["envs"]["e"]["env"], "argv": ["/bin/sh", "-c", works]});
         let at = std::path::PathBuf::from(clone["workdir"].as_str().unwrap());
-        let gone = "destroyed temp_clone copy".to_owned();
+        let gone = "destroyed temp_clone copy-run-1".to_owned();
         let (worked, ()) = tokio::join!(wire.call("env.exec", works), async {
             while !at.join("begun").exists() {
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -330,7 +330,11 @@ async fn the_end_of_a_call_waits_for_what_it_made_thirty_seconds_at_most() {
         assert!(early.await.is_err(), "for thirty seconds");
         clock.passes(Duration::from_secs(2));
         ends.await?;
-        assert!(!envs.log().contains(&"destroyed scratch slow".to_owned()));
+        assert!(
+            !envs
+                .log()
+                .contains(&"destroyed scratch slow-run-1".to_owned())
+        );
         // Given up, it is answered, and what it lets go of goes all the same.
         let end = json!({"call": top["call"], "ok": true});
         let (ended, ()) = tokio::join!(wire.calls("ends", "call.end", end), async {
@@ -344,7 +348,10 @@ async fn the_end_of_a_call_waits_for_what_it_made_thirty_seconds_at_most() {
     ran.await.unwrap();
     let log = bench.envs.log();
     for one in ["slow", "slower"] {
-        assert!(log.contains(&format!("destroyed scratch {one}")), "{log:?}");
+        assert!(
+            log.contains(&format!("destroyed scratch {one}-run-1")),
+            "{log:?}"
+        );
     }
 }
 

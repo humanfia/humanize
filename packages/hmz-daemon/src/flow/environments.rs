@@ -20,6 +20,7 @@ use super::held::{Env, Listed, Place, View};
 use super::letting::{Handed, lets_go};
 use super::mixins::{self, Granted};
 use super::tree::{Call, Releasable};
+use crate::envs::taken_now;
 use crate::seam::Failure;
 use crate::seam::env::{Command, EnvDriver};
 use crate::session::lock;
@@ -32,6 +33,8 @@ struct Made {
     through: Arc<Place>,
     kind: Destroyed,
     name: String,
+    /// What its environment knows it by.
+    id: String,
     place: Arc<Place>,
     /// Whether it was removed: once is enough, and an error is not to be tried again.
     gone: AtomicBool,
@@ -50,10 +53,10 @@ fn said(kind: Destroyed) -> &'static str {
     }
 }
 
-async fn destroys(at: &dyn EnvDriver, kind: Destroyed, name: &str) -> Result<(), Failure> {
+async fn destroys(at: &dyn EnvDriver, kind: Destroyed, id: &str) -> Result<(), Failure> {
     match kind {
-        Destroyed::TempClone => at.destroy_temp_clone(name).await,
-        Destroyed::Scratch => at.destroy_scratch(name).await,
+        Destroyed::TempClone => at.destroy_temp_clone(id).await,
+        Destroyed::Scratch => at.destroy_scratch(id).await,
     }
 }
 
@@ -68,7 +71,7 @@ impl Releasable for Made {
             let me: Arc<dyn Releasable> = me;
             self.call.drops(&me);
         }
-        destroys(&*self.through.driver, self.kind, &self.name).await?;
+        destroys(&*self.through.driver, self.kind, &self.id).await?;
         if let Some(epic) = self.epic.upgrade() {
             lock(&epic.held).forgets(self.through.number, said(self.kind), &self.name);
             epic.changed();
@@ -149,6 +152,24 @@ fn step(
 }
 
 impl Epic {
+    fn origin(&self) -> &str {
+        self.origin.get().map_or("", String::as_str)
+    }
+
+    /// What an environment knows a temporary copy or a scratch directory by that a flow calls so:
+    /// one of its line's alone. No epic's name has a `/` in it.
+    fn of_line(&self, name: &str) -> String {
+        format!("{name}/{}", self.origin())
+    }
+
+    /// Keeps a snapshot among those of its line.
+    pub async fn snapshot(&self, id: &str, name: Option<&str>) -> Result<String, Failure> {
+        let env = self.granted(id, mixins::GIT, "snapshot")?;
+        let name = name.map_or_else(taken_now, str::to_owned);
+        let name = format!("{}/{name}", self.origin());
+        env.view.place.driver.snapshot(Some(&name)).await
+    }
+
     /// An environment a flow may do something with: one granted it, of a call that goes on.
     pub fn granted(&self, id: &str, mixin: &str, what: &str) -> Result<Arc<Env>, Failure> {
         let env = self.env(id)?;
@@ -273,9 +294,12 @@ impl Epic {
                 let run = self.record.get().and_then(|one| one.path().file_name());
                 let run = run.map(|one| one.to_string_lossy()).unwrap_or_default();
                 let holder = format!("{run}/{}", env.id);
-                through.driver.temp_clone(id, &holder).await?
+                through
+                    .driver
+                    .temp_clone(&self.of_line(id), &holder)
+                    .await?
             }
-            Derivation::Scratch { id, .. } => through.driver.scratch(id).await?,
+            Derivation::Scratch { id, .. } => through.driver.scratch(&self.of_line(id)).await?,
         };
         let (_, _, step, made) = step(how);
         let known = lock(&self.held).of(&driver);
@@ -316,6 +340,7 @@ impl Epic {
                 through: through.clone(),
                 kind,
                 name: name.to_owned(),
+                id: self.of_line(name),
                 place: place.clone(),
                 gone: AtomicBool::new(false),
             }),
@@ -361,7 +386,7 @@ impl Epic {
         let name = name.to_owned();
         let destroyed = self.does(async move {
             let through = &env.view.place;
-            destroys(&*through.driver, kind, &name).await?;
+            destroys(&*through.driver, kind, &me.of_line(&name)).await?;
             env.call.unmakes(through.number, said(kind), &name);
             lock(&me.held).forgets(through.number, said(kind), &name);
             me.changed();

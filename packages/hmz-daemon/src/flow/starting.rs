@@ -26,6 +26,7 @@ use super::running::Flowing;
 use super::sessions::Line;
 use super::talk::Dispatch;
 use super::worker::{Prints, Worker, unstarted};
+use crate::epic::origin;
 use crate::harness::spec::Spec;
 use crate::seam::Failure;
 use crate::seam::record::EpicBegins;
@@ -178,6 +179,8 @@ impl Flowing {
         let made = away(move || -> Result<(), Failure> {
             let record = me.parts.records.epic(begins).map_err(refused)?;
             let _ = me.record.set(record.clone());
+            // While those it goes on from are there to say it.
+            let _ = me.origin.set(origin(record.path()));
             if me.launch.spec.resumable {
                 let journal = Journal::open(record.path(), me.loaded.past.as_ref());
                 let journal = journal.map_err(|why| {

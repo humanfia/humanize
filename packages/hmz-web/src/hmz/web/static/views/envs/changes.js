@@ -668,6 +668,12 @@ export async function mount(el, ctx) {
   /** What the last rewind was refused with, said until another is tried. */
   let snapNote = null
 
+  /** A snapshot's ref up to its own name, which is cut off where there is no room, and that name. */
+  function parted(ref) {
+    const [, within, name] = /^(refs\/hmz\/snapshots\/(?:[^/]+\/)?)(.+)$/.exec(ref) ?? [null, '', ref]
+    return [h('span', { class: 'ch-ref-line' }, within), h('span', { class: 'ch-ref-name' }, name)]
+  }
+
   function drawSnapshots() {
     const note = snapNote ? problem(snapNote) : null
     if (!snapshots.length) return fill(snapList, h('p', { class: 'ch-quiet' }, t('No snapshots yet.')), note)
@@ -678,7 +684,7 @@ export async function mount(el, ctx) {
         h(
           'div',
           { class: 'ch-snapshot', 'data-hmz': 'snapshot' },
-          h('span', { class: 'ch-ref', title: ref }, ref),
+          h('span', { class: 'ch-ref', title: ref }, ...parted(ref)),
           h('button', { type: 'button', class: 'btn danger small', disabled: closed, onclick: () => rewind(ref) }, t('Rewind')),
         ),
       ),

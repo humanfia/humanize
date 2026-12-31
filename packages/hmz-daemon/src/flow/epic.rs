@@ -127,6 +127,8 @@ pub struct Epic {
     pub journal: OnceLock<Arc<Journal>>,
     pub root: OnceLock<Arc<Call>>,
     pub opened: OnceLock<Opened>,
+    /// The first epic of its line, itself where it goes on from none.
+    pub origin: OnceLock<String>,
     /// The epics it goes on from, once that was asked.
     pub before: OnceLock<Vec<PathBuf>>,
     /// Every environment that came up for it, closed as it ends however far it came.
@@ -199,6 +201,7 @@ impl Epic {
             journal: OnceLock::new(),
             root: OnceLock::new(),
             opened: OnceLock::new(),
+            origin: OnceLock::new(),
             before: OnceLock::new(),
             brought: Mutex::default(),
             calls: Mutex::default(),

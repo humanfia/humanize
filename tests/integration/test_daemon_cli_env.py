@@ -57,6 +57,14 @@ def _git(where: Path, *args: str) -> str:
     ).stdout
 
 
+def _snapshot(at: Path) -> str:
+    """The ref of the one snapshot its epic took there, or "" before it has."""
+    refs = _git(
+        at, "for-each-ref", "--format=%(refname)", "refs/hmz/snapshots/"
+    ).split()
+    return refs[0] if refs else ""
+
+
 @pytest.fixture
 def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A repository with one commit, and an epic going in it that has taken one snapshot."""
@@ -72,7 +80,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
     with hosting():
         with local.host().link(name="starter") as link:
             link.start("./snaps", "forever", budget={"cost": 1})
-            assert until(lambda: "refs/hmz/snapshots/before" in _git(at, "show-ref"))
+            assert until(lambda: _snapshot(at))
         # The host lists the environment a moment after the flow opened it.
         with Client.local() as client, client.envs.attached(str(at)) as host:
             assert host.envs(wait=30)
@@ -225,15 +233,13 @@ def test_changes_are_staged_committed_and_rewound(
     assert cli.main(["env", "git", "status"]) == 0
     assert capsys.readouterr().err == "No changes.\n"
 
-    assert _said(capsys, "git", "snapshots") == {
-        "snapshots": ["refs/hmz/snapshots/before"]
-    }
-    assert cli.main(["env", "git", "rewind", "refs/hmz/snapshots/before"]) == 1
+    before = _snapshot(workspace)
+    assert before.endswith("/before")
+    assert _said(capsys, "git", "snapshots") == {"snapshots": [before]}
+    assert cli.main(["env", "git", "rewind", before]) == 1
     capsys.readouterr()
     assert (workspace / "README.md").read_text() == "hello again\n"
-    assert _said(capsys, "git", "rewind", "refs/hmz/snapshots/before", "-y") == {
-        "ref": "refs/hmz/snapshots/before"
-    }
+    assert _said(capsys, "git", "rewind", before, "-y") == {"ref": before}
     assert (workspace / "README.md").read_text() == "hello\n"
 
 
@@ -332,8 +338,9 @@ def test_the_same_is_asked_through_the_sdk(workspace: Path) -> None:
             assert [
                 one.path for one in git.status().files if "__pycache__" not in one.path
             ] == []
-            assert git.snapshots() == ["refs/hmz/snapshots/before"]
-            git.rewind("refs/hmz/snapshots/before")
+            (before,) = git.snapshots()
+            assert before == _snapshot(workspace)
+            git.rewind(before)
             assert (workspace / "README.md").read_text() == "hello\n"
 
             with pytest.raises(Refused, match=r"There is no environment nope\."):

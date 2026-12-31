@@ -57,6 +57,18 @@ MEANT = (
         ),
         r"\1",
     ),
+    # What a flow keeps is its line's own, whose first epic is in its name: REQ-DAEMON-134 and
+    # REQ-DAEMON-135.
+    (
+        re.compile(r"(\brefs/hmz/snapshots/)<stamp(?: \d+)?>(?:-[0-9a-f]{6})?/"),
+        r"\1",
+    ),
+    (
+        re.compile(
+            r"(/(?:clones|scratch)/[^/\s\"']*?)-<stamp(?: \d+)?>(?:-[0-9a-f]*)?(?=-<hex)"
+        ),
+        r"\1",
+    ),
     # What the roles of a run nothing can pick up remember goes with it, wherever that was.
     (
         re.compile(
