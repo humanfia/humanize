@@ -27,32 +27,34 @@ keywords:
   - LLM
 preferred-citation:
   type: article
-  title: "Humanize: Judgement Engineering for Agentic Coding"
+  title: "Humanize 2: Flows as Programs for Large-Scale Agentic Work"
   authors:
-    - given-names: Sihao
-      family-names: Liu
-    - given-names: Ligeng
-      family-names: Zhu
     - given-names: Zijian
       family-names: Zhang
+    - given-names: Sihao
+      family-names: Liu
+    - given-names: Changye
+      family-names: Li
     - given-names: Dongyun
       family-names: Zou
     - given-names: Zhengyang
       family-names: Zhang
-    - given-names: Changye
+    - given-names: Ruyi
+      family-names: Xu
+    - given-names: Xingyang
       family-names: Li
     - given-names: Song
       family-names: Bian
     - given-names: Song
       family-names: Han
-    - given-names: Tony
-      family-names: Nowatzki
+    - given-names: Ligeng
+      family-names: Zhu
   year: 2026
-  month: 10
+  month: 12
   journal: arXiv preprint
-  doi: 10.48550/arXiv.2610.08900
-  url: https://arxiv.org/abs/2610.08900
+  doi: 10.48550/arXiv.2612.47497
+  url: https://arxiv.org/abs/2612.47497
   identifiers:
     - type: other
-      value: "arXiv:2610.08900"
+      value: "arXiv:2612.47497"
       description: The arXiv identifier
