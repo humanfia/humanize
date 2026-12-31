@@ -14,7 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.harnessdrivers._shared.placed import is_here
+from hmz.harnessdrivers._shared.placed import is_here, starts_in, work_of
 from hmz.harnessdrivers.engine import (
     AgentBase,
     Counting,
@@ -22,7 +22,6 @@ from hmz.harnessdrivers.engine import (
     Usage,
     prices,
     run,
-    work_file,
 )
 
 from . import claude_billing
@@ -481,7 +480,7 @@ class Accounting(Launching):
                 done = run(
                     launch,
                     env=environ,
-                    cwd=self._workspace(),
+                    cwd=starts_in(self),
                     capture_output=True,
                     text=True,
                     timeout=30,
@@ -523,20 +522,24 @@ class Accounting(Launching):
 
         Off the machine of the work, as its owner reads it: for a Claude that runs here on
         work of another machine, what this machine's mirror of it shows the CLI, rather than
-        whatever the mirror holds before it fetches.
+        whatever the mirror holds before it fetches. One that the permission keeps from the
+        session is no layer of its Claude's, which cannot read it either.
 
         Raises:
-          Unreadable: For a file that is there and cannot be read, one the permission keeps
-            from the session among them, or a machine that cannot be reached.
+          Unreadable: For a file that is there and cannot be read, or a machine that cannot be
+            reached.
         """
-        if self._agent.runs is None:
+        agent = self._agent
+        if agent.runs is None and not agent.works_afar:
             return project_layers(Path(self._workspace()))
         layers: list[Mapping[str, Any]] = []
         for name in PROJECT:
             within = f".claude/{name}"
+            if agent.permit is not None and not agent.permit.reads(within):
+                continue
             there = f"{self._workspace()}/{within}"
             try:
-                held = work_file(self, within)
+                held = work_of(self, within)
             except OSError as failed:
                 raise Unreadable(there) from failed
             layers.append({} if held is None else parsed(held, there))

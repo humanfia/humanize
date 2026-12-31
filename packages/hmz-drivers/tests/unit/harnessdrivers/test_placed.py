@@ -9,6 +9,8 @@ import pytest
 
 from hmz.coganchor.agents import Unserved
 from hmz.coganchor.agents.hooks import UNTABLED
+from hmz.coganchor.anchor import AnchorConfig
+from hmz.coganchor.fence import Fence
 from hmz.coganchor.owned import Permit
 from hmz.harnessdrivers._shared.placed import (
     is_here,
@@ -24,7 +26,17 @@ if TYPE_CHECKING:
 
 def _agent(where: str | None, *, afar: bool = False) -> Any:
     runs = None if where is None else SimpleNamespace(where=where)
-    return cast("Any", SimpleNamespace(runs=runs, works_afar=afar))
+    return cast("Any", SimpleNamespace(runs=runs, works_afar=afar, anchor=None))
+
+
+def _by_itself(anchor: AnchorConfig) -> Any:
+    """An agent of a copy of a driver's package, which starts its CLI itself."""
+    return cast("Any", SimpleNamespace(runs=None, works_afar=True, anchor=anchor))
+
+
+def _held(permit: Permit | None, fence: Fence | None = None) -> Any:
+    config = SimpleNamespace(fence=fence)
+    return cast("Any", SimpleNamespace(permit=permit, config=config))
 
 
 def _permit(
@@ -60,10 +72,34 @@ def test_a_turn_in_a_mirror_is_refused_a_gate_and_no_other_is() -> None:
         refuses_gate(agent)
 
 
-def test_no_permission_cuts_no_network() -> None:
-    assert is_online(None)
-    assert is_online(_permit())
-    assert not is_online(_permit(online=False))
+@pytest.mark.parametrize(
+    ("said", "here"),
+    [
+        ({}, True),
+        ({"native": True}, False),
+        ({"harness": "ssh://gpu"}, False),
+    ],
+)
+def test_a_cli_its_driver_starts_runs_where_its_anchor_has_it(
+    said: dict[str, Any], here: bool
+) -> None:
+    anchor = AnchorConfig(target="ssh://box", workspace="/w", **said)
+    assert is_here(_by_itself(anchor)) is here
+    assert is_mirrored(_by_itself(anchor)) is here
+
+
+def test_what_holds_a_cli_cuts_the_network_or_does_not() -> None:
+    assert is_online(_held(None))
+    assert is_online(_held(_permit()))
+    assert not is_online(_held(_permit(online=False)))
+    assert is_online(_held(None, Fence(write=("/w",), online=True)))
+    assert not is_online(_held(None, Fence(write=("/w",), online=False)))
+
+
+def test_what_holds_a_cli_its_driver_starts_is_its_fence() -> None:
+    assert writes(_held(None)) is None
+    assert writes(_held(None, Fence(write=("/w",)))) is True
+    assert writes(_held(None, Fence(read=("/w",)))) is False
 
 
 @pytest.mark.parametrize(
@@ -84,8 +120,8 @@ def test_no_permission_cuts_no_network() -> None:
 def test_whether_a_permission_writes_is_read_off_the_rules_that_stand(
     rules: Sequence[tuple[str, str]], somewhere: bool
 ) -> None:
-    assert writes(_permit(*rules)) is somewhere
+    assert writes(_held(_permit(*rules))) is somewhere
 
 
 def test_what_holds_a_cli_to_nothing_writes() -> None:
-    assert writes(_permit(fenced=False))
+    assert writes(_held(_permit(fenced=False)))

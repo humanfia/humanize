@@ -13,7 +13,7 @@ import re
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from hmz.harnessdrivers._shared.placed import is_here, is_online, writes
+from hmz.harnessdrivers._shared.placed import is_here, is_online, starts_in, writes
 from hmz.harnessdrivers.engine import (
     AgentBase,
     Failed,
@@ -95,7 +95,8 @@ _CLAUDE_ID = re.compile(
 )
 
 #: The switches that send a turn to a cloud rather than to an endpoint of somebody's own:
-#: every model a cloud serves under them is Anthropic's. On as Claude Code reads one (:func:`_on`).
+#: every model a cloud serves under them is Anthropic's. On as Claude Code reads one
+#: (:func:`.claude_clouds.is_on`).
 _CLOUDS = (
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
@@ -104,11 +105,6 @@ _CLOUDS = (
     "CLAUDE_CODE_USE_ANTHROPIC_AWS",
     "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
 )
-
-
-def _on(value: str | None) -> bool:
-    """Whether a switch is on, as Claude Code reads one: `0` and `false` are off."""
-    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 #: Every variable a choice of model for a turn is read from (:meth:`ClaudeCodeSession._aliased`).
@@ -253,7 +249,7 @@ class Launching(StreamSessionBase):
                 probe = run(
                     argv,
                     env=environ,
-                    cwd=self._workspace(),
+                    cwd=starts_in(self),
                     capture_output=True,
                     text=True,
                     timeout=15,
@@ -343,7 +339,7 @@ class Launching(StreamSessionBase):
             return {}
         around = self._surroundings()
         if not around.get("ANTHROPIC_BASE_URL") or any(
-            _on(around.get(one)) for one in _CLOUDS
+            claude_clouds.is_on(around.get(one)) for one in _CLOUDS
         ):
             return {}
         model = self._runs_on(around)
@@ -428,8 +424,7 @@ class Launching(StreamSessionBase):
           whether that writes anywhere, by its rules alone: what its fence has besides is the
           CLI's own state, which every one of them grants.
         """
-        permit = self._agent.permit
-        return None if permit is None else writes(permit)
+        return writes(self._agent)
 
     def _offline(self) -> bool:
         """Whether a Claude started now is to be refused the web.
@@ -438,9 +433,7 @@ class Launching(StreamSessionBase):
           True where the flow said no to web search, or its permission cuts the network: see
           :data:`_WEB_TOOLS`.
         """
-        return self._agent.config.web_search is False or not is_online(
-            self._agent.permit
-        )
+        return self._agent.config.web_search is False or not is_online(self._agent)
 
     def _canonical(self, model: str) -> str:
         """The name a model is counted under: the turn's own, for a gateway's name for it.

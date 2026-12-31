@@ -39,6 +39,7 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.base import KEEPING, AgentBase
 from hmz.coganchor.agents.hooks import UNTABLED, WAITING
+from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Process, Spawner, offering
@@ -359,11 +360,15 @@ def test_an_agent_with_no_fence_is_told_nothing_of_a_grant(
         assert absent not in argv
 
 
+@pytest.mark.parametrize("starts", ["its owner", "its driver"])
 def test_a_fence_that_writes_nothing_withholds_the_writing_tools_and_keeps_the_shell(
-    spawner: Spawner, claude: _Claude, tmp_path: Path
+    spawner: Spawner, claude: _Claude, tmp_path: Path, starts: str
 ) -> None:
+    """Whoever starts it: a copy of this package, no one of Humanize's own, does it itself."""
     claude.mode = "bypassPermissions"
-    _held(tmp_path, _READS).new(tmp_path)("go")
+    by_owner = starts == "its owner"
+    agent = _held(tmp_path, _READS) if by_owner else _agent(fence=Fence(online=True))
+    agent.new(tmp_path)("go")
     argv = spawner.last.args
     assert _flag(argv, "--permission-mode") == "bypassPermissions"
     assert _flag(argv, "--tools") == "default"
@@ -2821,14 +2826,30 @@ def test_the_project_s_settings_are_read_as_the_owner_has_the_work(
     assert session("go") == "done"
 
 
-def test_a_settings_file_the_permission_keeps_from_the_session_cannot_be_read(
+def test_settings_the_permission_keeps_from_the_session_are_no_layer_of_its_claude_s(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
-    """Which its `claude` finds out no more of: how it is billed is not known."""
+    del spawner, claude
+    kept = (str(tmp_path / ".claude"), "none")
+    agent = _held(tmp_path, _Permit((("/", "read"), kept)))
+    owner = cast("Scripted", cast("Any", agent.owned).owner)
+    owner.files = {
+        f".claude/{one}": "the permission keeps it out"
+        for one in ("settings.json", "settings.local.json")
+    }
+    agent.strictness = Strictness.ACCOUNTED
+    session = agent.new(tmp_path)
+    session.strictly_capped = True
+    assert session("go") == "done"
+
+
+def test_a_settings_file_the_owner_cannot_read_leaves_how_it_is_billed_not_known(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
     del claude
     agent = _held(tmp_path, _WRITES)
     owner = cast("Scripted", cast("Any", agent.owned).owner)
-    owner.files = {".claude/settings.json": "the permission keeps it out"}
+    owner.files = {".claude/settings.json": "its machine is gone"}
     agent.strictness = Strictness.ACCOUNTED
     session = agent.new(tmp_path)
     session.strictly_capped = True

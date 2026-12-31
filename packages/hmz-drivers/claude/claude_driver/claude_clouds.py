@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-__all__ = ["CLOUDS", "hosts"]
+__all__ = ["CLOUDS", "hosts", "is_on"]
 
 
 class Cloud(NamedTuple):
@@ -92,6 +92,11 @@ CLOUDS = (
 _LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 
 
+def is_on(value: str | None) -> bool:
+    """Whether a switch is on, as Claude Code reads one: `0` and `false` are off."""
+    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def hosts(environ: Mapping[str, str]) -> list[str]:
     """The hosts of every cloud an account is switched onto, each once.
 
@@ -101,7 +106,7 @@ def hosts(environ: Mapping[str, str]) -> list[str]:
     """
     found: list[str] = []
     for cloud in CLOUDS:
-        if not environ.get(cloud.switch):
+        if not is_on(environ.get(cloud.switch)):
             continue
         found.append(_place(environ.get(cloud.moved, "")))
         name, otherwise = cloud.named

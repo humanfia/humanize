@@ -8,9 +8,15 @@ from claude_driver import claude_clouds
 from claude_driver.claude_profile import PROFILE
 
 
-def test_every_switch_is_a_variable_the_owner_reads_of_the_environment() -> None:
-    """One of the user's own is then another's no more, and an account is told from it."""
-    assert {one.switch for one in claude_clouds.CLOUDS} <= set(PROFILE.accounts())
+def test_a_cloud_is_told_by_variables_of_an_account_alone() -> None:
+    """The owner reads those of the environment: one of the user's own is another's no more."""
+    named = {
+        name
+        for one in claude_clouds.CLOUDS
+        for name in (one.switch, one.named[0], one.moved)
+        if name
+    }
+    assert named <= set(PROFILE.accounts())
 
 
 @pytest.mark.parametrize(
@@ -75,7 +81,8 @@ def test_a_cloud_is_reached_where_its_account_has_it(
 def test_no_cloud_is_reached_unless_switched_onto() -> None:
     regions = {"AWS_REGION": "eu-west-1", "ANTHROPIC_FOUNDRY_RESOURCE": "one"}
     assert claude_clouds.hosts(regions) == []
-    assert claude_clouds.hosts({**regions, "CLAUDE_CODE_USE_BEDROCK": ""}) == []
+    for off in ("", "0", "false"):
+        assert claude_clouds.hosts({**regions, "CLAUDE_CODE_USE_BEDROCK": off}) == []
 
 
 def test_two_clouds_name_a_host_of_both_once() -> None:

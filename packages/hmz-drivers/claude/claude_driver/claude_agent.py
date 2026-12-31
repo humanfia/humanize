@@ -25,7 +25,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.placed import is_here, refuses_gate
+from hmz.harnessdrivers._shared.placed import in_mirror, is_here, refuses_gate
 from hmz.harnessdrivers.engine import (
     DRAIN_SECONDS,
     EVERYWHERE,
@@ -525,7 +525,7 @@ class ClaudeCodeSession(Reading):
 
     def _spelled(self, where: str) -> tuple[str, ...]:
         """The directory Claude is run in for work in `where`, as either spelling of it."""
-        at = os.path.abspath(where)  # noqa: PTH100
+        at = in_mirror(self, os.path.abspath(where))  # noqa: PTH100
         return tuple(dict.fromkeys((at, os.path.realpath(at))))
 
     def _command(self) -> list[str]:

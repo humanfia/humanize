@@ -1,12 +1,15 @@
 """What a driver whose owner starts its CLI asks of where that runs and what holds it there.
 
-For an agent driven by hand, which has no owner (`agent.runs` is None), its CLI runs here on work
-that is here, and nobody holds it to anything.
+An agent driven by hand has no owner (`agent.runs` is None): its CLI runs here on work that is
+here, and nobody holds it to anything. Nor has one of a copy of such a driver's package, which
+starts its CLI itself as any package that is not of Humanize's own does: it is where the engine's
+anchor has it and held by the engine's fence, which are asked here and nowhere else of these
+drivers, and go with the last driver that starts its own.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.agents.hooks import UNTABLED
@@ -14,12 +17,26 @@ from hmz.coganchor.agents.hooks import UNTABLED
 if TYPE_CHECKING:
     from hmz.harnessdrivers.engine import AgentBase, Permit
 
-__all__ = ["is_here", "is_mirrored", "is_online", "refuses_gate", "writes"]
+__all__ = [
+    "in_mirror",
+    "is_here",
+    "is_mirrored",
+    "is_online",
+    "refuses_gate",
+    "starts_in",
+    "work_of",
+    "writes",
+]
 
 
 def is_here(agent: AgentBase) -> bool:
     """Whether this machine runs its CLI, on work of this machine or in a mirror of another's."""
-    return agent.runs is None or agent.runs.where == "here"
+    if agent.runs is not None:
+        return agent.runs.where == "here"
+    from hmz.coganchor.anchor import elsewhere
+
+    anchor = agent.anchor
+    return anchor is None or not (anchor.native or elsewhere(anchor))
 
 
 def is_mirrored(agent: AgentBase) -> bool:
@@ -37,17 +54,26 @@ def refuses_gate(agent: AgentBase) -> None:
         raise Unserved(UNTABLED)
 
 
-def is_online(permit: Permit | None) -> bool:
-    """Whether a permission leaves the network; None is no permission, which cuts nothing."""
-    return permit is None or permit.online
+def is_online(agent: AgentBase) -> bool:
+    """Whether what holds its CLI leaves it the network, as nothing at all does."""
+    held = agent.config.fence if agent.permit is None else agent.permit
+    return held is None or held.online
 
 
-def writes(permit: Permit) -> bool:
-    """Whether a permission lets anything be written, by the rules that no later one takes away.
+def writes(agent: AgentBase) -> bool | None:
+    """Whether what holds its CLI lets anything be written, or None where nothing does.
 
     What tells a CLI whether to have its file-writing tools: one that may write nowhere has none
     of them, and one that may write somewhere has them all, held to where by its fence.
     """
+    if agent.permit is not None:
+        return _writes(agent.permit)
+    fence = agent.config.fence
+    return None if fence is None else fence.writes
+
+
+def _writes(permit: Permit) -> bool:
+    """By the rules that no later one takes away."""
     rules = permit.rules
     return not permit.fenced or any(
         access == "write"
@@ -58,3 +84,36 @@ def writes(permit: Permit) -> bool:
 
 def _holds(root: str, path: str) -> bool:
     return root in ("/", path) or path.startswith(f"{root}/")
+
+
+def starts_in(session: Any) -> str | None:
+    """Where a program of a session of its own is started, or None for where one is anyway."""
+    if session._agent.anchor is not None:  # noqa: SLF001
+        return None
+    return session._workspace()  # noqa: SLF001
+
+
+def in_mirror(session: Any, where: str) -> str:
+    """A directory of the work as the CLI of a session has it. An owner says it as that already."""
+    anchor = session._agent.anchor  # noqa: SLF001
+    return where if anchor is None else session._mirrored(anchor, where)  # noqa: SLF001
+
+
+def work_of(session: Any, path: str) -> bytes | None:
+    """One file of a machine of the work that is not asked here, or None where nothing is there.
+
+    Args:
+      session: The session whose work it is of, which has an owner or works on another machine.
+      path: The file, relative to where it works.
+
+    Raises:
+      OSError: It cannot be read, or that machine cannot be reached.
+    """
+    from hmz.harnessdrivers.engine import fetched, work_file
+
+    if (anchor := session._agent.anchor) is None:  # noqa: SLF001
+        return work_file(session, path)
+    try:
+        return fetched(anchor, f"{session.cwd}/{path}")
+    except ValueError as why:
+        raise OSError(str(why)) from why

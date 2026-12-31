@@ -638,7 +638,9 @@ def _records(id_: str, root: Path) -> dict[str, Any]:
     command = info["profile"]["name"]
     for name in sorted(driver.profile.accounts()):
         url = name.endswith(("URL", "BASE", "HOST"))
-        os.environ[name] = "https://ambient.example/v1" if url else "ambient"
+        # A switch is on by a word of its own.
+        said = "1" if "_USE_" in name else "ambient"
+        os.environ[name] = "https://ambient.example/v1" if url else said
     base = dict(os.environ)
     found = statepaths.resolve([command])
     shebang = statepaths._shebang(found.program)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
