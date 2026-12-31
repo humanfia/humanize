@@ -208,9 +208,22 @@ impl AgentDriver for Driver {
     }
 
     async fn reopen(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
-        // Codex validates fork sources against the current temporary home.
-        // Its own persisted thread can be resumed directly.
-        let regain = !self.who.own.forks() || self.who.own.harness == "codex";
+        // Only paginated Codex history needs its original thread: its fork
+        // source must be under the current server home. Older, file-only
+        // chats still get a child rollout and a separate backup.
+        let paginated = self.who.own.harness == "codex"
+            && opening.carry_on.as_ref().is_some_and(|kept| {
+                std::fs::read_dir(&kept.at).is_ok_and(|entries| {
+                    entries.flatten().any(|entry| {
+                        let name = entry.file_name();
+                        let name = name.to_string_lossy();
+                        name.starts_with("thread_history_")
+                            && name.ends_with(".sqlite")
+                            && entry.file_type().is_ok_and(|kind| kind.is_file())
+                    })
+                })
+            });
+        let regain = !self.who.own.forks() || paginated;
         self.starts_session(opening, regain).await
     }
 

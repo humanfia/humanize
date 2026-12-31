@@ -2400,9 +2400,11 @@ class AgentBase(ABC):
         # A supervisor redirects the CLI's session paths, but not the process
         # repairing its recorded paths before startup and after shutdown. Link
         # those into the same run so that both see the same database and files.
+        supervised = False
         if (at := self.keeps) is not None and (
-            self._linking() or (spec.records and self._keeping())
+            (linking := self._linking()) or (spec.records and self._keeping())
         ):
+            supervised = not linking
             from dataclasses import replace
 
             from hmz.coganchor.backends import named
@@ -2420,6 +2422,7 @@ class AgentBase(ABC):
             spec,
             self._environ(),
             under=self._homing(),
+            supervised=supervised,
             answered=swaps.swap,
             readable=_within(fence, write=False),
             writable=_within(fence, write=True),

@@ -532,6 +532,7 @@ def build(
     environ: Mapping[str, str] | None = None,
     *,
     under: Path,
+    supervised: bool = False,
     answered: Callable[[str], str | None] = lambda _path: None,
     readable: Callable[[str], bool] = lambda _path: True,
     writable: Callable[[str], bool] = lambda _path: True,
@@ -545,6 +546,7 @@ def build(
       under: The directory to make it in: its agent's (:func:`homing`). The home is made in it
         as it is held open, reached through no link, and is named there: its own name is
         never followed.
+      supervised: Whether a supervisor already creates kept session paths on demand.
       answered: What a supervisor would answer a path of the user's home with, or None for a
         path it leaves alone: a provider's own copy of a credential, which is what the CLI
         would have read where this home copies the file instead.
@@ -572,7 +574,9 @@ def build(
         name = _made(into)
         at = Path(parent, name)
         try:
-            linked, held = _built(spec, said, real, at, answered, readable)
+            linked, held = _built(
+                spec, said, real, at, answered, readable, supervised=supervised
+            )
             theirs: set[str] = set()
             for merge, argument in spec.merges:
                 merging = _merging(merge)
@@ -774,6 +778,8 @@ def _built(
     at: Path,
     answered: Callable[[str], str | None],
     readable: Callable[[str], bool],
+    *,
+    supervised: bool,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Fills a virtual home in; :func:`build`'s, which takes it away again if this fails.
 
@@ -808,7 +814,7 @@ def _built(
     for name in spec.made:
         if name in copied or name == spec.lodges or name in scoped:
             continue
-        if "." not in name:
+        if "." not in name and not supervised:
             (sessions / name).mkdir(parents=True, exist_ok=True)
         elif not sessions.is_dir():
             sessions.mkdir(parents=True)

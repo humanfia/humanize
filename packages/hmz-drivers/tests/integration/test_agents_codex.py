@@ -135,7 +135,7 @@ def test_a_run_keeps_its_threads_where_no_supervisor_answers_their_paths(
 
 @pytest.mark.parametrize("existing", [False, True])
 def test_a_kept_codex_thread_outlives_the_server_home(
-    codex: Standins, tmp_path: Path, *, existing: bool
+    codex: Standins, tmp_path: Path, supervises: bool, *, existing: bool
 ) -> None:
     """REQ-HRNDRV-028. A later server finds the rollout by its recorded path."""
     # Like Codex, store the absolute path under CODEX_HOME, before resolving links.
@@ -169,6 +169,10 @@ db.close()
         ).fetchone()
     assert Path(path) == kept / "sessions" / "rollout-t-1.jsonl"
     assert json.loads(Path(path).read_text()) == {"thread": "t-1"}
+    if supervises:
+        assert {entry.name for entry in kept.iterdir() if entry.is_dir()} == {
+            "sessions"
+        }
     if existing:
         assert user.read_bytes() == b"untouched"
     else:
