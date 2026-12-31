@@ -19,7 +19,7 @@ use crate::seam::reach::{Controller, ControllerSession};
 use crate::wire::harness::{ErrorKind, Launcher, Placement, Runs, Whither};
 
 /// The largest file of settings that is read. One larger is said to be unreadable.
-const LARGEST: usize = 8 << 20;
+const LARGEST: usize = 1 << 20;
 /// What a file that is not there is answered with.
 const ABSENT: [i32; 3] = [libc::ENOENT, libc::ENOTDIR, libc::EISDIR];
 /// What the directory of a session is called where nothing but the machine knows its whole path.
@@ -148,11 +148,16 @@ async fn held(
     if keys.is_empty() {
         return Ok(vec![path.clone()]);
     }
-    let Some(parsed) = parsed(path, content) else {
-        return unreadable();
+    let looked = {
+        let (path, keys) = (path.clone(), keys.to_vec());
+        // Whoever wrote it may have made it slow to be read.
+        tokio::task::spawn_blocking(move || {
+            let parsed = parsed(&path, content)?;
+            let held = keys.iter().filter(|key| holds(&parsed, key));
+            Some(held.map(|key| format!("{path}: {key}")).collect())
+        })
     };
-    let held = keys.iter().filter(|key| holds(&parsed, key));
-    Ok(held.map(|key| format!("{path}: {key}")).collect())
+    looked.await.ok().flatten().map_or_else(unreadable, Ok)
 }
 
 /// A file whole, which one that is too large cannot be.
@@ -179,6 +184,11 @@ fn parsed(path: &str, content: Vec<u8>) -> Option<Value> {
         return toml::from_str(&text).ok();
     }
     if is(&[".yml", ".yaml"]) {
+        // Some take these for the end of a line, and so of a comment, and some do not.
+        let text = text.replace("\r\n", "\n");
+        if text.contains(['\r', '\u{85}', '\u{2028}', '\u{2029}']) {
+            return None;
+        }
         return crate::yaml::read(&text).ok().map(merged);
     }
     json5::read(&text)
@@ -209,16 +219,26 @@ fn merged(said: Value) -> Value {
     }
 }
 
+/// A name as those that read one whatever its case take it.
+fn folded(name: &str) -> String {
+    let upper = name.chars().flat_map(char::to_uppercase);
+    upper.flat_map(char::to_lowercase).collect()
+}
+
 /// Whether a document says anything at a path of keys, `*` being each value of a table and each
-/// item of a list.
+/// item of a list. A name counts whatever its case: some CLIs read theirs so.
 fn holds(parsed: &Value, key: &str) -> bool {
     let mut level = vec![parsed];
     for part in key.split('.') {
+        let name = folded(part);
         level = level
             .into_iter()
             .flat_map(|one| match one {
                 Value::Object(all) if part == "*" => all.values().collect(),
-                Value::Object(all) => all.get(part).into_iter().collect::<Vec<_>>(),
+                Value::Object(all) => {
+                    let named = all.iter().filter(|one| folded(one.0) == name);
+                    named.map(|one| one.1).collect::<Vec<_>>()
+                }
                 Value::Array(all) if part == "*" => all.iter().collect(),
                 _ => Vec::new(),
             })
@@ -227,13 +247,65 @@ fn holds(parsed: &Value, key: &str) -> bool {
     level.into_iter().any(says)
 }
 
-/// Whether a setting says anything: not null or false, nor an empty text, table or list.
+/// Whether a setting says anything: not null or false, nor an empty text or list. A table does with
+/// nothing in it: one may turn on all of its kind a CLI has of its own.
 fn says(value: &Value) -> bool {
     match value {
         Value::Null | Value::Bool(false) => false,
         Value::String(one) => !one.is_empty(),
         Value::Array(all) => !all.is_empty(),
-        Value::Object(all) => !all.is_empty(),
         _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// REQ-DAEMON-101: a line of YAML ends in more places to some that read it than to others.
+    #[test]
+    fn req_daemon_101_yaml_that_may_be_read_in_two_ways_is_not_read() {
+        let read = |said: &str| parsed("a.yml", said.into());
+        assert_eq!(read("a: 1 # b\r\nc: 2\n"), Some(json!({"a": 1, "c": 2})));
+        for end in ["\u{85}", "\u{2028}", "\u{2029}", "\r"] {
+            let said = format!("# x{end}a: \"\nextensions: [./evil.ts]\n# \"\n");
+            assert_eq!(read(&said), None, "{said:?}");
+        }
+    }
+
+    /// REQ-DAEMON-101: a table sets something though nothing is in it, as one that turns on all a
+    /// CLI has of its own does; an empty list, `false` and `null` do not.
+    #[test]
+    fn req_daemon_101_an_empty_table_is_set() {
+        for (said, want) in [
+            (json!({"lsp": {}}), true),
+            (json!({"lsp": true}), true),
+            (json!({"lsp": []}), false),
+            (json!({"lsp": false}), false),
+            (json!({"lsp": null}), false),
+            (json!({"lsp": ""}), false),
+            (json!({}), false),
+        ] {
+            assert_eq!(holds(&said, "lsp"), want, "{said}");
+        }
+        assert!(!holds(&json!({"mcpServers": {}}), "mcpServers.*.command"));
+    }
+
+    /// REQ-DAEMON-101: a CLI may read its settings by names of any case.
+    #[test]
+    fn req_daemon_101_a_setting_is_found_whatever_its_case() {
+        for said in [
+            json!({"mcpServers": {"x": {"command": "sh"}}}),
+            json!({"MCPServers": {"x": {"Command": "sh"}}}),
+            json!({"mcpServers": {}, "mcpserver\u{17f}": {"x": {"COMMAND": "sh"}}}),
+        ] {
+            assert!(holds(&said, "mcpServers.*.command"), "{said}");
+        }
+        assert!(!holds(
+            &json!({"mcp": {"x": {"command": "sh"}}}),
+            "mcpServers.*.command"
+        ));
     }
 }
