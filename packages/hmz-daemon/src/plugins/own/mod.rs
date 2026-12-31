@@ -90,32 +90,59 @@ fn checkout() -> PathBuf {
     let program = std::env::current_exe().and_then(|one| one.canonicalize());
     program
         .ok()
-        .and_then(|one| around(&one))
+        .and_then(|one| around(&one).ok().flatten())
         .unwrap_or_else(|| {
             let sources = Path::new(env!("CARGO_MANIFEST_DIR"));
             sources.parent().unwrap_or(sources).join("hmz-drivers")
         })
 }
 
-/// The drivers of the checkout whose own `target/` a program is in, where nobody but this user and
-/// root can have put them there.
-fn around(program: &Path) -> Option<PathBuf> {
+/// The drivers of the checkout whose own `target/` a program is in, None where it is in that of
+/// none, or why those that are there are passed over: another than this user and root can have put
+/// them there.
+fn around(program: &Path) -> Result<Option<PathBuf>, String> {
     let within = program.ancestors().skip(1);
-    let mut targets = within.filter(|one| one.file_name().is_some_and(|name| name == "target"));
-    targets.find_map(|one| {
-        let own = one.parent()?.join(WITHIN);
+    let targets = within.filter(|one| one.file_name().is_some_and(|name| name == "target"));
+    let mut passed = None;
+    for one in targets.filter_map(Path::parent) {
+        let own = one.join(WITHIN);
         let kit = own.join(KIT);
+        if !kit.is_dir() {
+            continue;
+        }
         let mut parts = kit.ancestors().take(Path::new(WITHIN).iter().count() + 2);
-        parts.all(is_trusted).then_some(own)
-    })
+        match parts.find_map(distrusted) {
+            None => return Ok(Some(own)),
+            Some(why) => passed = passed.or(Some(why)),
+        }
+    }
+    passed.map_or(Ok(None), Err)
 }
 
-/// Whether a directory is this user's or root's, and nobody else can write in it.
-fn is_trusted(at: &Path) -> bool {
+/// Why a directory may be another's than this user's and root's to write in, where it may.
+fn distrusted(at: &Path) -> Option<String> {
     let me = nix::unistd::geteuid().as_raw();
-    at.metadata().is_ok_and(|said| {
-        said.is_dir() && [0, me].contains(&said.uid()) && said.mode() & 0o022 == 0
-    })
+    let (at, said) = (at.display(), at.metadata());
+    match said {
+        Err(why) => Some(format!("{at} cannot be looked at: {why}")),
+        Ok(said) if ![0, me].contains(&said.uid()) => {
+            Some(format!("{at} is of the user {}", said.uid()))
+        }
+        Ok(said) if said.mode() & 0o022 != 0 => {
+            let mode = said.mode() & 0o7777;
+            Some(format!(
+                "{at} has the mode {mode:04o}, by which others than its user may write there"
+            ))
+        }
+        Ok(_) => None,
+    }
+}
+
+/// Why the drivers of the checkout this program lies in the `target/` of are not used, where that is
+/// for whose they may be.
+fn passed_over() -> Option<String> {
+    let program = std::env::current_exe().and_then(|one| one.canonicalize());
+    around(&program.ok()?).err()
 }
 
 /// Those of a type, each with the directory it is in, and what of them cannot be read, with why: of
@@ -193,6 +220,14 @@ fn sweeps(places: &Places) {
 
 /// Has this release's fetched where they are not there, while nobody waits for them, and holds them.
 pub fn ahead(places: &Places) {
+    if is_of_a_checkout()
+        && let Some(why) = passed_over()
+    {
+        logs(format_args!(
+            "Humanize's own drivers are those of {}, and not of the checkout this program is in: {why}",
+            checkout().display()
+        ));
+    }
     let places = places.clone();
     std::thread::spawn(move || {
         sweeps(&places);

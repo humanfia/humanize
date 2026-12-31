@@ -585,6 +585,24 @@ fn req_daemon_089_the_checkout_a_program_is_of() {
     }
 }
 
+/// REQ-DAEMON-089 (A checkout another user may write in): the daemon says in its log which
+/// directory has it pass that checkout over, and why, and says nothing of one that it uses.
+#[test]
+fn req_daemon_089_a_checkout_that_is_passed_over_is_told_of() {
+    for mode in [0o755, 0o775] {
+        let home = Home::new();
+        let own = home.at("checkout/packages/hmz-drivers");
+        let command = home.command();
+        std::fs::set_permissions(&own, std::fs::Permissions::from_mode(mode)).unwrap();
+        let log = home.at("daemon.log");
+        let file = std::fs::File::create(&log).unwrap();
+        drop(home.env.spawn_logging(command, file.into()));
+        let said = std::fs::read_to_string(&log).unwrap();
+        let why = format!("{} has the mode {mode:04o}", own.display());
+        assert_eq!(said.contains(&why), mode != 0o755, "{said}");
+    }
+}
+
 fn on_this_path(name: &str) -> PathBuf {
     let path = std::env::var_os("PATH").unwrap();
     let mut all = std::env::split_paths(&path).map(|one| one.join(name));

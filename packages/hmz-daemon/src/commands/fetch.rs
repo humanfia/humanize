@@ -14,11 +14,12 @@ pub fn fetch() -> Result<Told, Refused> {
     let places = Places::resolve().map_err(Refused::failed)?;
     places.ensure_dirs().map_err(Refused::failed)?;
     let at = own::brought(&places).map_err(Refused::failed)?;
-    plugins::python(&places).map_err(|lacks| Refused::failed(lacks.why))?;
+    let hosted = plugins::python(&places).map_err(|lacks| Refused::failed(lacks.why));
     let brings = async { flow::prepared(&places).await.map_err(Refused::failed) };
-    waits(brings)?;
-    // It would be left where it is as this process ends.
+    let done = hosted.and_then(|_| waits(brings));
+    // What follows on the drivers would be left where it is as this process ends, however it does.
     own::settled(&places);
+    done?;
     Ok(Told {
         text: at.display().to_string(),
         json: Value::Null,

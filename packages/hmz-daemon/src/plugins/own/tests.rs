@@ -721,7 +721,7 @@ fn req_daemon_089_a_checkout_above_a_program_is_that_of_its_target_alone() {
         for one in kit.ancestors().take(4) {
             fs::set_permissions(one, fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let found = around(&root.path().join(program));
+        let found = around(&root.path().join(program)).unwrap();
         assert!(found.is_none() || found == Some(checkout.join(WITHIN)));
         found.is_some()
     };
@@ -737,10 +737,12 @@ fn req_daemon_089_a_checkout_above_a_program_is_that_of_its_target_alone() {
     for part in ["", "packages", WITHIN, "packages/hmz-drivers/_kit"] {
         assert!(is_of("f", "f/target/debug/hmz-daemon"));
         for mode in [0o777, 0o1777, 0o775] {
-            let at = root.path().join("f").join(part);
-            fs::set_permissions(at, fs::Permissions::from_mode(mode)).unwrap();
+            let at: PathBuf = root.path().join("f").join(part).components().collect();
+            fs::set_permissions(&at, fs::Permissions::from_mode(mode)).unwrap();
             let found = around(&root.path().join("f/target/debug/hmz-daemon"));
-            assert_eq!(found, None, "{part} {mode:o}");
+            let why = found.unwrap_err();
+            let says = format!("{} has the mode {mode:04o},", at.display());
+            assert!(why.starts_with(&says), "{part} {mode:o}: {why}");
         }
     }
 }
