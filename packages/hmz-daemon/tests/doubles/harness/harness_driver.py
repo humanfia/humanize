@@ -60,7 +60,9 @@ session is moved to a directory `unfenced`.
 
 Where a file `starts` is beside this one, it says that its owner starts its CLIs. One `loopback`
 has it refuse a session whose CLI its owner put on the machine of its work. What its owner told it
-of a session's CLI is kept in `runs.jsonl`, a line each time.
+of a session's CLI is kept in `runs.jsonl`, a line each time. While there is one `lists`, the
+models it runs are the words that its CLI writes as it is started with what that file says, by its
+owner, under the account it is asked for.
 
 Any other prompt is answered with itself. Every message heard is kept in `heard.jsonl` beside this
 file. A call the host of the real drivers refuses is refused alike, which is `host.py`'s to say. A
@@ -403,6 +405,8 @@ def described() -> dict:
     profile |= said_besides()
     none = ("models", "accounts", "mirror", "adoption", "tally", "install")
     said = {"profile": profile, "traces": False, "skills": False}
+    if Path(__file__).with_name("lists").exists():
+        said["models"] = {"advisory": []}
     if (counts := Path(__file__).with_name("counts.json")).exists():
         said["counts"] = json.loads(counts.read_text())
     return {**dict.fromkeys(none), **said}
@@ -561,6 +565,11 @@ def serve(number: object, method: str, params: dict) -> dict:
             Path(__file__).with_name("pid").write_text(str(os.getpid()))
             says = Path(__file__).with_name("starts").exists()
             return {"protocol": "1"} | ({"starts": "owner"} if says else {})
+        case "models.list":
+            does = Path(__file__).with_name("lists").read_text()
+            asks = {"account": params["account"], "argv": ["double", does]}
+            wrote = base64.b64decode(ask("process.run", **asks)["out"]).decode()
+            return {"models": [{"name": one, "efforts": []} for one in wrote.split()]}
         case "mirror.programs":
             return {"programs": []}
         case "driver.prepare":
