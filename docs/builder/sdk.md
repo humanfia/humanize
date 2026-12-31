@@ -218,7 +218,7 @@ print([one.name for one in hmz.nous.all()])
 | `hmz.machines` | List saved machines and the drivers they may be of (`kinds`, `drivers`, `all`, `find`), create or update them (`new`, `add`, `write`, `remove`), list what a driver finds on the daemon's machine (`discover`), and have the daemon test them (`check`). |
 | `hmz.env_drivers`, `hmz.harness_drivers` | List, install and remove drivers. |
 | `hmz.settings` | Read and write workspace and machine settings through the daemon (`get`, `set`, `forget`). `hmz.workspace` holds the project directory. |
-| `hmz.installed()` | List the coding agents installed on the daemon's machine, with their models. `hmz.installable()` lists those missing an extra, `hmz.adding(backend)` returns the install command, and `hmz.ready_to_open(backend)` checks whether one can be picked as the default agent without setup. |
+| `hmz.installed()` | List the coding agents installed on the daemon's machine, with their models. `hmz.installable()` lists those whose Python packages Humanize has yet to install, `hmz.adding(backend)` says what one is missing or how to install it, and `hmz.ready_to_open(backend)` checks whether one can be picked as the default agent without setup. |
 | `hmz.reports()` | Starts error reporting if consented, and returns whether reporting is active. |
 
 See [Publish and version a flow](publishing.md), [Accounts](../user/accounts.md), and [Nous](../user/nous.md) for details.

@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+import litellm_driver
 from hmz.harnessdrivers import (
     CanAccount,
     CanAdopt,
@@ -22,9 +23,8 @@ from hmz.harnessdrivers import (
     CanTally,
     HarnessDriver,
 )
-from hmz.harnessdrivers.builtin.litellm import litellm_driver
-from hmz.harnessdrivers.builtin.litellm.litellm_driver import PROFILE, LiteLLMDriver
-from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
+from litellm_driver import PROFILE, LiteLLMDriver
+from litellm_driver.litellm_agent import (
     LITELLM_SDK,
     LiteLLMAgent,
     LiteLLMAgentConfig,
@@ -48,7 +48,7 @@ def test_it_is_a_driver_of_the_id_its_manifest_names() -> None:
     assert driver.agent is LiteLLMAgent
     assert driver.config is LiteLLMAgentConfig
     assert said["driver"] == {
-        "object": "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver",
+        "object": "litellm_driver:LiteLLMDriver",
         "agent-mixins": ["fork"],
         "reflective": ["mcp"],
         "environment": False,

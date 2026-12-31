@@ -125,7 +125,7 @@ impl Driver {
             started: "20260101000000000000".into(),
             run: None,
         };
-        let drivers = Drivers::of(owner, None).reaching(Arc::new(home.client()));
+        let drivers = Drivers::of(&home.places, owner, None).reaching(Arc::new(home.client()));
         let using = drivers.using(&plugin).await.unwrap();
         let told = Arc::<Mutex<Told>>::default();
         let hears = Hears {

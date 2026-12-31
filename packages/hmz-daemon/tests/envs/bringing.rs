@@ -498,7 +498,9 @@ async fn a_driver_a_project_brings_opens_nothing() {
         ("local", work.to_str().unwrap())
     );
     let there = format!("theirs{}", work.display());
-    let none = format!("-e 'env={there}': 'theirs' is not a driver; one of double, local");
+    // Humanize's own are among those there are, whether or not they are on this machine.
+    let all = "apple-container, docker, double, local, slurm, ssh, swarm";
+    let none = format!("-e 'env={there}': 'theirs' is not a driver; one of {all}");
     assert_eq!(home.refuses(&there).await.message, none);
     for id in ["local", "theirs"] {
         assert!(!brought.join(id).join("heard.jsonl").exists(), "{id}");

@@ -29,8 +29,8 @@ An empty value counts as unset.
 | --- | --- | --- | --- |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | Where Humanize keeps its settings, data, state and cache, each in a `hmz` folder. A relative path counts as unset. See [Files on disk](files.md). |
 | `HUMANIZE_HOME` | a path | unset | Names the home of a release up to 0.3, which agents are kept out of as they are out of `~/.hmz`, and nothing else reads. Relative paths use the current directory. See [Files on disk](files.md#moving-from-hmz). |
-| `HMZ_PYTHON` | an absolute path | unset | The Python the daemon runs Python drivers on, and Python flows on its own machine. Coding agents, terminals and `!` commands have it as you set it. See [Flows and drivers](daemon.md#flows-and-drivers). |
-| `HMZ_PYTHON_FOUND` | an absolute path | unset | Set by Humanize, not by you: the Python drivers run on where `HMZ_PYTHON` is unset. No flow of format `"0"` runs on it. Nothing that runs under the daemon but its own hosts has it. |
+| `HMZ_PYTHON` | an absolute path | unset | A Python of 3.13 or later: the one the daemon makes the environment of drivers on and, where it has `hmz-flowrt`, runs Python flows on, on its own machine. Coding agents, terminals and `!` commands have it as you set it. See [Flows and drivers](daemon.md#flows-and-drivers). |
+| `HMZ_PYTHON_FOUND` | an absolute path | unset | Set by Humanize, not by you: where `HMZ_PYTHON` is unset, the Python that runs a flow whose command is `hmz-flowrt-worker`, and on which the environment of a Python flow is made where there is no `uv`. Nothing that runs under the daemon but its own hosts has it. |
 
 Humanize reads no other variable of its own. What earlier releases read from a `HUMANIZE_*` variable is now a key of `settings.toml`, and Humanize hands its own programs what they need on their command line:
 
@@ -125,7 +125,7 @@ Then run `hmz flow source sync <name>` for a flowverse whose refs need it: what 
 
 ## Harness homes
 
-Humanize reads each harness's home variable to find its sessions, state, and credentials. When set, the home is the variable's value plus any listed subdirectory. When unset, Humanize uses the default. Each is its harness driver's profile (`home_var`, `home_in`, `home_dir`), in the driver's package under `packages/hmz-drivers/src/hmz/harnessdrivers/builtin/<harness>/`; a [harness driver](../builder/harness-drivers.md) of your own names its own.
+Humanize reads each harness's home variable to find its sessions, state, and credentials. When set, the home is the variable's value plus any listed subdirectory. When unset, Humanize uses the default. Each is its harness driver's profile (`home_var`, `home_in`, `home_dir`), in the driver's package under `packages/hmz-drivers/<harness>/`; a [harness driver](../builder/harness-drivers.md) of your own names its own.
 
 | Harness | Variable | Subdirectory | Default |
 | --- | --- | --- | --- |

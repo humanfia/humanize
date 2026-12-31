@@ -25,7 +25,7 @@ from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
 from hmz.drivers.harnessdriving import fencing
 from hmz.drivers.harnessdriving.params import Permission
-from hmz.harnessdrivers.builtin.mcode.mcode_driver.mcode_agent import (
+from mcode_driver.mcode_agent import (
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
     MiniMaxCodeSession,

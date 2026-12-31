@@ -62,6 +62,8 @@ Releases up to 0.3 kept everything in `~/.hmz`, or in the directory `HUMANIZE_HO
 ├── flows/
 │   └── <verse>/hmz.toml
 ├── secrets.json
+├── drivers/<version>/
+├── python/<digest>/
 ├── programs/<version>/
 │   ├── hmz-daemon
 │   ├── hmz-connector
@@ -105,6 +107,8 @@ Releases up to 0.3 kept everything in `~/.hmz`, or in the directory `HUMANIZE_HO
 | `<state>/sessions/hmz.<random>/` | Sessions a flow stored in its state, for an epic with no resume journal, laid out as an epic's `sessions/`. Removed when the epic ends. | `0700` | The epic cannot carry those sessions on. |
 | `<state>/asides/hmz.<random>/` | The sessions of one side question, except a fork of a session still held by its host, which is kept with that session. Removed when the side question closes. | `0700` | The side question cannot go on. |
 | `<data>/secrets.json` | The named secrets this machine's daemon accepts. See [Secrets](#secrets). | `0600` | Every secret is revoked: no client reaches the daemon over `tcp` or `p2p` until you make new ones. |
+| `<data>/drivers/<version>/` | [The drivers Humanize ships](daemon.md#flows-and-drivers), as its repository has them at the tag of one release. The daemon keeps its own release's, those fetched before them, and those a running daemon or host uses. | `0700` | Fetched again when the daemon starts, or a call needs a driver. |
+| `<data>/python/<digest>/` | The Python environment that Python drivers run in, one for each lock file of a release and Python it is made on. The daemon removes it with the last release that uses it. | umask | Made again when a driver next runs, which takes a network. |
 | `<data>/programs/<version>/` | [The daemon's programs](../user/install.md#programs) of one release: `hmz-daemon` and `hmz-connector` for this machine, and `coganchor` for each platform (`linux-x86_64`, `linux-aarch64`, `darwin-x86_64`, `darwin-aarch64`). `hmz` fetches them from that release on GitHub, or uses an archive of the release you unpacked here. Fetching those of a release keeps those of the release fetched before it and any still in use, and removes older ones. | `0755`; for the directories, less the umask | Fetched again when `hmz` next starts the daemon. |
 | `<data>/ai/<machine>/` | Ai-chan conversations. See [Ai-chan](#ai-chan). | `0700` | Every conversation is forgotten. Each one's chat stays, as an ordinary chat. |
 | `<data>/chats/<ws>/<stamp>-<hex6>/` | One chat. See [A chat's directory](#chat-directory). | umask | The chat no longer exists. |

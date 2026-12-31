@@ -8,7 +8,6 @@ from pathlib import Path
 import pydantic
 import pytest
 
-import hmz.envdrivers
 from hmz.envdrivers import (
     CanDiscover,
     CanExec,
@@ -18,10 +17,10 @@ from hmz.envdrivers import (
     OpenRequest,
     Sandbox,
 )
-from hmz.envdrivers.builtin.local.local_driver import LocalConfig, LocalDriver
+from local_driver import LocalConfig, LocalDriver
 
 #: Where the package is, as Humanize ships it.
-PACKAGE = Path(hmz.envdrivers.__file__).parent / "builtin" / "local"
+PACKAGE = Path(__file__).parents[3] / "local"
 
 
 def test_its_manifest_says_what_local_always_could_do() -> None:
@@ -29,7 +28,7 @@ def test_its_manifest_says_what_local_always_could_do() -> None:
 
     assert (said["type"], said["id"]) == ("env-driver", "local")
     assert said["driver"] == {
-        "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+        "object": "local_driver:LocalDriver",
         "env-mixins": ["cpu", "memory", "gpu", "image"],
         "pool": "none",
         "here-default": True,

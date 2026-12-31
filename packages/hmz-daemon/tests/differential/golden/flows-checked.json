@@ -180,7 +180,7 @@
   {
    "error": {
     "code": 400,
-    "message": "one:main: 1 validation error for Params\nrounds\n  Input should be greater than or equal to 1 [type=greater_than_equal, input_value=0, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/greater_than_equal"
+    "message": "one:main: 1 validation error for Params\nrounds\n  Input should be greater than or equal to 1 [type=greater_than_equal, input_value=0, input_type=int]\n    For further information visit https://errors.pydantic.dev/<version>/v/greater_than_equal"
    },
    "method": "flows.check",
    "params": {

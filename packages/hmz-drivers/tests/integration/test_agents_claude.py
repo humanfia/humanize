@@ -20,6 +20,10 @@ from typing import TYPE_CHECKING
 import pytest
 from pydantic import BaseModel
 
+from claude_driver.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+)
 from hmz.coganchor import nous, prices
 from hmz.coganchor.agents import (
     Budget,
@@ -34,10 +38,6 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.allowance import MILLION, Allowance, Ledger
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.budget import Billing, Counting
-from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
-)
 from tests.support.daemon.agents_helpers import CLAUDE
 from tests.support.doubles_agents import Standins, kinds, standins
 from tests.support.homes import setting
@@ -46,10 +46,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents import Usage
-    from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
+    from claude_driver.claude_agent import (
         ClaudeCodeSession,
     )
+    from hmz.coganchor.agents import Usage
 
 CONFIG = ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")
 
@@ -1459,7 +1459,7 @@ def managed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "managed"
     folder.mkdir()
     monkeypatch.setattr(
-        "hmz.harnessdrivers.builtin.claude.claude_driver.claude_settings.MANAGED",
+        "claude_driver.claude_settings.MANAGED",
         (folder,),
     )
     return folder / "managed-settings.json"

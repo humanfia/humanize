@@ -29,8 +29,11 @@ const CHAINED: [&str; 2] = [
 ];
 /// The directory Humanize's own package is in, installed or in its repository.
 static OURS: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r"^(.*/(?:site-packages|dist-packages|packages/hmz[a-z-]*/src))/hmz/")
+    pattern(r"^(.*/(?:site-packages|dist-packages|packages/hmz[a-z-]*/src|_kit))/hmz/")
 });
+/// The directory of Humanize's own drivers, fetched or in its repository, by what hosts them.
+static DRIVERS: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"^(.*/(?:hmz/drivers/[^/]+|packages/hmz-drivers))/_kit/hmz/"));
 /// What may be the directory of Python's own library.
 static STANDARD: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(.*?/lib/python3\.\d+)/"));
 /// Where cargo keeps the source of a crate, and rustc its own library.
@@ -180,7 +183,8 @@ fn roots<'a>(files: impl Iterator<Item = &'a str>) -> BTreeSet<&'a str> {
     files
         .flat_map(|file| {
             let is_library = |at: &&str| Path::new(at).join("os.py").is_file();
-            [of(&OURS, file), of(&STANDARD, file).filter(is_library)]
+            let library = of(&STANDARD, file).filter(is_library);
+            [of(&OURS, file), of(&DRIVERS, file), library]
         })
         .flatten()
         .collect()

@@ -28,8 +28,13 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+
+def _is_harness(at: Path) -> bool:
+    return (at / "hmz.toml").is_file() and isinstance(read(at), HarnessDriver)
+
+
 #: Humanize's own.
-IDS = sorted(one.parent.name for one in BUILTIN.glob("*/hmz.toml"))
+IDS = sorted(one.name for one in BUILTIN.iterdir() if _is_harness(one))
 #: What each serves a flow. What one is said to do and does not is refused only as it is asked.
 _HOOKS = {
     "ask-user-hook",

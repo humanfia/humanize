@@ -14,15 +14,15 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from claude_driver.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+)
 from hmz.coganchor import launch
 from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.backends import named
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.tailing import EVERY, Tail, road
-from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
-)
 from tests.support.doubles_anchor import fakes
 from tests.support.doubles_core import MODEL, install
 from tests.support.homes import setting

@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from codex_driver.agent import CodexAgent
+from codex_driver.config import CodexAgentConfig
 from hmz.coganchor import prices
 from hmz.coganchor.agents import (
     AgentBase,
@@ -23,8 +25,6 @@ from hmz.coganchor.agents import (
     Usage,
 )
 from hmz.drivers._internal.model.budget import Billing, Counting
-from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
-from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
 from tests.support.doubles_agents import standins
 
 if TYPE_CHECKING:

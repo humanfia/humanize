@@ -1,5 +1,5 @@
 //! agy's merger: Humanize's agents in the virtual home's `agents/`. Port of
-//! `hmz.harnessdrivers.builtin.agy.agy_driver.agy_agent._agents` and the `_DEFINED` it writes.
+//! `agy_driver.agy_agent._agents` and the `_DEFINED` it writes.
 
 use std::io;
 use std::path::Path;

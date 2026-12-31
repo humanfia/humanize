@@ -15,7 +15,7 @@ use crate::harness::Harnesses;
 use crate::placement::Machine;
 use crate::places::Places;
 use crate::plugins::{
-    DiscoveredPlugin, Kind, PluginManifest, Serves, discover_plugins, lacks, load_manifest,
+    DiscoveredPlugin, Kind, PluginManifest, Serves, discover_plugins, load_manifest,
 };
 use crate::store::settings::effective_machines;
 
@@ -182,8 +182,7 @@ impl Drivers for Installed {
     }
 
     fn uninstalled(&self, env: &str) -> Option<String> {
-        let lacks = || lacks(Kind::Env, env);
-        self.project(Kind::Env, env).or_else(lacks)
+        self.project(Kind::Env, env)
     }
 }
 

@@ -33,7 +33,10 @@ type Bound = tuple[Source, ast.expr]
 def _modules() -> dict[str, Path]:
     """Each module of the repository's packages, by its name."""
     found: dict[str, Path] = {}
-    for root in ROOT.glob("packages/*/src"):
+    # The drivers', and what they share, are each in a directory of their own.
+    drivers = ROOT / "packages/hmz-drivers"
+    own = [one.parent for one in drivers.glob("*/hmz.toml")]
+    for root in [*ROOT.glob("packages/*/src"), drivers / "_kit", *own]:
         for path in root.rglob("*.py"):
             parts = path.relative_to(root).with_suffix("").parts
             found[".".join(parts[:-1] if parts[-1] == "__init__" else parts)] = path
