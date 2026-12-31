@@ -612,6 +612,9 @@ class Side:
             for at in sorted(base.rglob("*"))
             if (at.is_file() or at.is_symlink())
             and at != self.gits
+            # What drivers are hosted on, which the Python daemon kept nowhere: what is there is
+            # held by tests/driver_python.rs.
+            and not at.is_relative_to(self.data / "hmz/python")
             and at.parent.name != "__pycache__"
             and not (at in self.had and at.read_bytes() == self.had[at])
         }
