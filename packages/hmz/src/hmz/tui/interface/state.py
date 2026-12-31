@@ -836,9 +836,11 @@ class _State(Stage[None]):
         has yet to bring the packages of the drivers answers once it has, minutes later. The
         agent of the next chat is chosen again on what it says, unless a chat has begun.
         """
-        agents, _ = await apart(agents_here, _READING)
-        # As it last said, where it was not reached now.
-        self._agents = agents or self._agents
+        agents, unavailable = await apart(agents_here, _READING)
+        # As it last said, where it was not reached now: with none installed, it says which
+        # may be.
+        if agents or unavailable:
+            self._agents = agents
         kept = await apart(self._kept_here)
         self._agents_read = True
         if self._declared is not None:
@@ -849,7 +851,7 @@ class _State(Stage[None]):
             or self._run is not None
             or self._continuing is not None
         )
-        if self._chat_runs is None or not begun:
+        if self._chat_runs is None or (kept and not begun):
             self._chat_runs = self._chat_agent(kept)
         if not self._agents or self._models_asked or opens_on(self._agents):
             self._agents_known = True
@@ -857,6 +859,10 @@ class _State(Stage[None]):
 
     def _sends_held(self) -> None:
         """Sends the line held, where what it waited for is known: the interface's to say."""
+        raise NotImplementedError
+
+    def _draw(self) -> None:
+        """Redraws the lines around the editor: the prompt's to do."""
         raise NotImplementedError
 
     @property

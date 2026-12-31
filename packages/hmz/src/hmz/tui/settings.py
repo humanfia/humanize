@@ -37,6 +37,7 @@ read, so that a language chosen is the language of the next thing drawn.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import os
 from dataclasses import replace
@@ -73,6 +74,7 @@ from .pick.calls import (
     apart,
     keeps_here,
     kept_here,
+    to_the_end,
 )
 from .pick.daemons import Daemons
 from .pick.machines import Machines
@@ -422,6 +424,24 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         self._read_daemons()
         self._fill()
 
+    @work(group="accounts")
+    async def _reads_accounts(self) -> None:
+        """Reads the accounts off the event loop, and puts the page up again once they are.
+
+        A daemon that has yet to bring the packages of the drivers answers once it has.
+        """
+        empty = not self._accounts
+        await asyncio.to_thread(self._read_accounts)
+        self._fill()
+        # Onto the list once it is read, from the buttons an empty one had the focus on.
+        if (
+            empty
+            and not self._home
+            and self._tab == _ACCOUNTS
+            and not isinstance(self.focused, (OptionList, Input))
+        ):
+            self._settles_focus()
+
     # -- What the daemons keep -----------------------------------------------------------------
 
     def _read_general(self) -> None:
@@ -512,8 +532,6 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         Args:
           daemon: The daemon, by name.
         """
-        import asyncio
-
         was = self._target
         self._target, self._switching = daemon, True
         self._said = escape(t("Reading {name}…", name=self._daemon_named(daemon)))
@@ -667,8 +685,6 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
     @work(group="look", exclusive=True)
     async def _keeping(self, chosen: own.Kept) -> None:
         """Writes down what was just kept, off the event loop, and says it was saved."""
-        import asyncio
-
         self._kept = await asyncio.to_thread(
             own.keep,
             theme=chosen.theme,
@@ -1589,11 +1605,13 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         )
         # Asked only here, a daemon that has yet to bring the packages of the drivers being
         # one whose settings may be what is to be changed.
-        self._said = t("Reading…")
+        self._said, page = t("Reading…"), self._tab
         self._fill()
         agents, unavailable = await apart(agents_here)
-        self._said = ""
+        self._tell(page, "")
         self._fill()
+        if self._home or self._tab != page:
+            return None  # gone on to another page, which this is not to be put over
         agents.update(unavailable)
         chosen = await showing.push_screen_wait(
             Agent(named, runs, agents, unavailable=frozenset(unavailable))
@@ -1720,10 +1738,8 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
     @work(group="saving")
     async def _saves(self) -> None:
         """Writes what is held off the event loop, a daemon being as slow as its network."""
-        import asyncio
-
         told = list(self._told)
-        local = await asyncio.to_thread(self._writes, told)
+        local = await to_the_end(self._writes, told)
         notifications: dict[str, Any] | None = None
         if self._pending(_NOTIFICATIONS):
             # What was changed here alone: another interface may have changed the rest.
@@ -1737,7 +1753,7 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
             if self._system != self._system_was:
                 changed["system"] = self._system
             try:
-                written = await asyncio.to_thread(
+                written = await to_the_end(
                     keeps_here, self._workspace, notifications=changed
                 )
                 notifications = dict(written.get("notifications") or {})

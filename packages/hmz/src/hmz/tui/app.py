@@ -993,9 +993,13 @@ class Humanize(_Flows):
             return
         if self._waits_for_agents(line):
             editor = self._prompt()
+            if since := editor.text:
+                # Typed on before this was handled, which only who types it can put together.
+                line = f"{line}\n{since}"
+            else:
+                self._unsent = line, self._place(), editor
             editor.text = line
             editor.move_cursor(editor.document.end)
-            self._unsent = line, self._place(), editor
             self._draw()
             return
         # Written down whatever it turns out to be: a task, a word put into a running flow,
@@ -1084,6 +1088,8 @@ class Humanize(_Flows):
             self._chat_id,
             self._continuing,
             self._run is not None,
+            self._ai is not None or self._ai_new is not None,
+            self._btw is not None,
         )
 
     def _sends_held(self) -> None:

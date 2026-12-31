@@ -18,7 +18,8 @@ import sqlite3
 import sys
 import threading
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -35,8 +36,10 @@ from hmz.tui.interface import chats as interface_chats
 from hmz.tui.interface import state
 from hmz.tui.interface.prompt import Editor
 from hmz.tui.monitoring.screen import Monitoring
+from hmz.tui.pick.agents import Agent, Catalogue, Clis
+from hmz.tui.pick.aichan import AiAsked
 from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
-from hmz.tui.settings import Adjusted, Adjusts
+from hmz.tui.settings import Adjusts
 from tests.support import daemons
 from tests.support.doubles_acp import PLAIN, install_plain, plainly
 from tests.support.doubles_tui import (
@@ -252,15 +255,78 @@ async def test_a_line_waiting_is_sent_once_the_settings_name_an_agent(
         # The settings open whatever the daemon has yet to say, and hold the line back.
         await pilot.press("f2")
         await on(pilot, Adjusts)
-        Settings().chat_agent = Runs(RUNS)
-        app._took_settings(Adjusts.Settled(Adjusted()))  # noqa: SLF001 -- as a save does
-        await pilot.pause(1)
+        await opens(pilot, "workspace")
+        await opens(pilot, "chat-agent")
+        await on(pilot, Agent)
+        await opens(pilot, "cli")
+        await on(pilot, Clis)
+        await opens(pilot, "claude")
+        await on(pilot, Agent)
+        await opens(pilot, "model")
+        await on(pilot, Catalogue)
+        await opens(pilot, MODEL)
+        await on(pilot, Agent)
         assert app.query_one("#editor", Editor).text == "hello"
+        await leaves(pilot)
 
-        await pilot.press("escape")
         await shows(pilot, "heard hello", "◉ Done")
         assert not installed.is_set()
     assert heard(workspace) == ["hello"]
+
+
+async def test_what_is_typed_on_as_a_line_is_kept_back_is_kept_with_it(
+    workspace: Path, installed: threading.Event
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await shows(pilot, "Reading…")
+        editor = app.query_one("#editor", Editor)
+        # Both keys and the line before them in one read, the line handled last.
+        editor.text = "more"
+        cast("Any", app)._sent(Editor.Sent("hello"))  # noqa: SLF001 -- as enter does
+        assert editor.text == "hello\nmore"
+
+        installed.set()
+        await opened(pilot)
+        await pilot.pause(1)
+        assert editor.text == "hello\nmore"
+    assert heard(workspace) == []
+
+
+async def test_a_line_waiting_does_not_become_the_task_of_ai_chan(
+    workspace: Path, installed: threading.Event, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del installed
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await shows(pilot, "Reading…")
+        await typed(pilot, "hello")
+        await shows(pilot, "Starting…")
+
+        # A new one picked from `/ai` meanwhile, whose task is the next line typed.
+        new = AiAsked("workspace", str(workspace), "", "", "read-only")
+        monkeypatch.setattr(app, "_ai_new", new)
+        await pilot.pause(1)
+        assert app.query_one("#editor", Editor).text == "hello"
+        assert cast("Any", app)._ai_new is new  # noqa: SLF001
+    assert heard(workspace) == []
+
+
+async def test_the_chat_agent_stays_where_the_daemon_is_not_reached(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del workspace
+    Settings().chat_agent = Runs(CODEX_RUNS)
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await shows(pilot, CODEX_RUNS)
+        await until(pilot, lambda: bool(cast("Any", app)._agents), "the agents")  # noqa: SLF001
+        # What each answers for a daemon that is not reached.
+        nothing: tuple[dict[str, Any], dict[str, Any]] = ({}, {})
+        monkeypatch.setattr(state, "agents_here", MagicMock(return_value=nothing))
+        monkeypatch.setattr(app, "_kept_here", dict)
+        await cast("Any", app)._reads_agents().wait()  # noqa: SLF001
+        await shows(pilot, CODEX_RUNS)
 
 
 async def test_a_refused_start_puts_the_status_line_back_at_rest(

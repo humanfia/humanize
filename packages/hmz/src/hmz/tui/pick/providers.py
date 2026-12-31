@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, cast
 
 from rich.markup import escape
 from textual import work
-from textual.widgets import Input, Label, OptionList
+from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
 from hmz.sdk.frontend import unanswered
@@ -270,31 +270,20 @@ class Providers(Pages):
         Last in each CLI's group rather than first: what somebody came here to read is the
         accounts they made, and this is the one that was always there.
         """
-        target = self._target
+        target, why = self._target, ""
+        listed: dict[str, Any]
         try:
             listed = _rpc(target, "accounts.list")
-        except _UNREACHED as why:
-            self._accounts = []
-            self._tell(_ACCOUNTS, bad(escape(str(why))))
-            return
+        except _UNREACHED as failed:
+            listed, why = {}, bad(escape(str(failed)))
         if target != self._target:
             return  # aimed elsewhere meanwhile, which is read in its turn
         self._accounts = sorted(
             (_account_of(one) for one in listed.get("accounts") or ()),
             key=lambda one: (one.cli, not one.name, one.name),
         )
-
-    @work(group="accounts")
-    async def _reads_accounts(self) -> None:
-        """Reads the accounts off the event loop, and puts the page up again once they are.
-
-        A daemon that has yet to bring the packages of the drivers answers once it has.
-        """
-        await asyncio.to_thread(self._read_accounts)
-        self._fill()
-        # Onto the list once it is read, from the buttons an empty one had the focus on.
-        if not isinstance(self.focused, (OptionList, Input)):
-            self._settles_focus()
+        if why:
+            self._tell(_ACCOUNTS, why)
 
     @staticmethod
     def _named(one: Provider) -> str:
