@@ -156,6 +156,8 @@ struct Composed {
     holding: Option<Holding>,
     /// Whether it may be the CLI of that.
     is_cli: bool,
+    /// Whether it calls back.
+    calls: bool,
     home: Option<Use>,
     attending: Attending,
 }
@@ -692,6 +694,7 @@ impl Programs {
             taking,
             holding,
             is_cli: has.1,
+            calls: has.0,
             home,
             attending,
         })
@@ -750,6 +753,7 @@ impl Programs {
             taking,
             holding,
             is_cli,
+            calls,
             home,
             attending,
         } = composed;
@@ -784,7 +788,7 @@ impl Programs {
         let route = of.as_ref().filter(|_| is_cli);
         let route = route.and_then(|one| self.routes.finds(&one.session));
         if let (Some(route), Ok(Some(holder))) = (route, &holder) {
-            route.holds(HeldBy::new(holder.clone(), running.fences()));
+            route.holds(HeldBy::new(holder.clone(), running.fences(), calls));
         }
         let tasks = self.tasks.clone();
         // Bubblewrap is what is seen of one it holds, and all of that runs under it to the end: it

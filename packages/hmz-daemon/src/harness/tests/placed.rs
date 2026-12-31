@@ -189,6 +189,36 @@ async fn what_holds_a_cli_is_written_down_by_who_started_it() {
     assert_eq!(holder["kind"], "fence");
 }
 
+/// A command that a client holds for its CLI, as one of ACP does, calls nobody back: what holds it
+/// is not what holds the conversation, which is what holds the CLI until that is started again.
+#[tokio::test]
+async fn what_holds_a_command_held_for_a_cli_is_not_what_holds_the_cli() {
+    let far = FakeController::new(has);
+    let bench = owned(&[], &far);
+    let native = "[sandbox]\nnative = [\"double\"]\n";
+    let settings = Places::under(bench.home.path()).settings_toml();
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    std::fs::write(settings, native).unwrap();
+    let session = bench.session().await;
+    let starts = |also: &Value| {
+        let mut params = json!({"argv": ["cat"]});
+        let also = also.as_object().unwrap().clone();
+        params.as_object_mut().unwrap().extend(also);
+        json!({"owner": "process.start", "params": params})
+    };
+    let (native, beside) = (json!({"native": true}), json!({"callbacks": false}));
+    let kind = || {
+        let kept = bench.record.sessions().pop().unwrap();
+        kept.holder.unwrap()["kind"].clone()
+    };
+    let one = json!([starts(&native), starts(&beside)]);
+    bench.turn(&session, &does(one)).await.unwrap();
+    assert_eq!(kind(), "native");
+    let next = json!([starts(&json!({})), starts(&beside)]);
+    bench.turn(&session, &does(next)).await.unwrap();
+    assert_eq!(kind(), "fence");
+}
+
 /// What a person runs beside a conversation is held as its CLI is, by who started that: to nothing
 /// where it is free, and to the same rules however often it is asked.
 #[tokio::test]
