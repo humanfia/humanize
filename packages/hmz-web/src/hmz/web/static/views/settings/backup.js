@@ -4,8 +4,9 @@
 // epic they hold here. A URL is shown with nothing signed into it, and one left as shown is kept
 // as written.
 
+import { unread } from '../../again.js'
 import { confirming } from '../../confirm.js'
-import { acting, empty, fill, h, problem } from '../../dom.js'
+import { acting, empty, fill, h } from '../../dom.js'
 import { pieces, t } from '../../i18n.js'
 import { toast } from '../../ui.js'
 
@@ -163,7 +164,8 @@ export function draw(holder, query, parts, scope) {
     fill(writing, h('h2', {}, editing ? t('Edit {name}', { name: editing.name }) : t('New target')), form)
   }
 
-  scope.call('settings.get')
+  const reads = () => scope.call('settings.get')
     .then(shown)
-    .catch((error) => fill(listing, problem(error)))
+    .catch((error) => fill(listing, unread(error, reads)))
+  reads()
 }

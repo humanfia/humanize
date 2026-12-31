@@ -3,6 +3,7 @@
 // daemon refuses -- a chat still going -- is
 // said in the dialog, in the daemon's words, and the chat stays.
 
+import { unread } from '../again.js'
 import { call, hash } from '../api.js'
 import { shut, under } from '../app.js'
 import { chatsChanged } from '../chat-actions.js'
@@ -28,19 +29,26 @@ export function mount(root, { parts }) {
     h('div', { class: 'dialog-foot delete-foot' }, keep, doing),
   )
   let gone = false
-  call('chat.get', { chat: id }).then(
+  /** Whether nothing is to be deleted for want of having read the chat. */
+  let unknown = false
+  const reads = () => call('chat.get', { chat: id }).then(
     (chat) => {
       if (gone) return
+      if (unknown) {
+        fill(said)
+        doing.disabled = unknown = false
+      }
       named.textContent = headline(chat.title)
       named.title = chat.title
     },
     (error) => {
       if (gone) return
       // No such chat: there is nothing to delete.
-      fill(said, problem(error))
-      doing.disabled = true
+      fill(said, unread(error, reads))
+      if (!doing.disabled) doing.disabled = unknown = true
     },
   )
+  reads()
   doing.addEventListener('click', async () => {
     doing.disabled = keep.disabled = true
     doing.textContent = t('Deleting…')

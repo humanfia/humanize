@@ -11,6 +11,7 @@ import json
 import re
 import socket
 import threading
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -18,7 +19,7 @@ import pytest
 import yaml
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from hmz.sdk.frontend import directories
+from hmz.sdk.frontend import controller, directories
 from hmz.web import is_allowed_host, is_host, is_origin, kept_port, serve
 from tests.support.doubles_daemon import WAITS, written
 from tests.support.doubles_web import PATIENCE, Browser, served
@@ -508,6 +509,71 @@ def test_the_page_speaks_to_this_machines_daemon_over_rpc(project: Path) -> None
                 "the epic ended",
             )
             page.call("hosts.stop", workspace=str(project))
+
+
+class Leaving:
+    """A daemon on its way out: found by whoever looks, it goes as the page's session reaches it.
+
+    What an idle daemon does (REQ-DAEMON-027) in the moment between its last look for a client
+    and its socket closing, held open for as long as the page takes to come.
+
+    Attributes:
+      heard: What the page had said by then.
+    """
+
+    def __init__(self, leaves: str) -> None:
+        self._leaves = leaves
+        self._at = controller(dial=False).socket
+        self._at.unlink(missing_ok=True)
+        self._listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._listening.bind(str(self._at))
+        self._listening.listen()
+        self.heard = b""
+        self.gone = threading.Event()
+        threading.Thread(target=self._goes, daemon=True, name="leaving").start()
+
+    def _goes(self) -> None:
+        # One that connects and lets go only looks whether a daemon runs.
+        while True:
+            one, _ = self._listening.accept()
+            one.settimeout(0.5)
+            try:
+                looking = not one.recv(1, socket.MSG_PEEK)
+            except TimeoutError:
+                looking = False
+            if not looking:
+                break
+            one.close()
+        one.settimeout(PATIENCE)
+        if self._leaves == "having read":
+            self.heard = one.recv(1 << 16)
+        self._at.unlink()
+        self._listening.close()
+        # What it never read is dropped with it, which resets the connection.
+        one.close()
+        self.gone.set()
+
+
+@pytest.mark.parametrize("leaves", ["having read", "unread"])
+def test_a_daemon_that_goes_as_the_page_reaches_it_is_started_again(
+    project: Path, leaves: str
+) -> None:
+    with served() as site:
+        browser = Browser(site)
+        browser.signs_in()
+        # The daemon the interface started, idle since, goes by itself: another is in its place.
+        ending = time.monotonic() + PATIENCE
+        while controller(dial=False).running:
+            assert time.monotonic() < ending, "the daemon never went"
+            time.sleep(0.05)
+        leaving = Leaving(leaves)
+
+        with browser.session() as page:
+            assert leaving.gone.is_set()
+            assert page.said["device"] == "local"
+            listed = page.call("workspaces.list", here=str(project))
+            assert str(project.resolve()) in str(listed)
+        assert (b"session.hello" in leaving.heard) == (leaves == "having read")
 
 
 def test_a_text_message_on_rpc_closes_it(project: Path) -> None:

@@ -7,9 +7,10 @@
 // daemon's own machine: where work runs that names no runtime, which nothing here changes or
 // removes.
 
+import { unread } from '../../again.js'
 import { kindSaid, learnKinds } from '../../chips/environment.js'
 import { confirming } from '../../confirm.js'
-import { acting, empty, fill, h, icon, iconButton, problem } from '../../dom.js'
+import { acting, empty, fill, h, icon, iconButton } from '../../dom.js'
 import { t } from '../../i18n.js'
 import { pathPicker } from '../../paths.js'
 import { FieldError, bytesSaid, configOf, fallbacks, fieldErrors, fieldsOf, summary } from './runtimes-model.js'
@@ -304,14 +305,15 @@ export function draw(holder, query, parts, scope) {
     )
   }
 
-  Promise.all([scope.call('machines.list'), scope.call('machines.drivers', within)])
+  const reads = () => Promise.all([scope.call('machines.list'), scope.call('machines.drivers', within)])
     .then(([answer, described]) => {
       drivers = new Map(described.env_drivers.map((one) => [one.id, one]))
       learnKinds(described.env_drivers)
       shown(answer)
       drawDiscovering()
     })
-    .catch((error) => fill(listing, problem(error)))
+    .catch((error) => fill(listing, unread(error, reads)))
+  reads()
 }
 
 /**

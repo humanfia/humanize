@@ -3,10 +3,11 @@
 // dialog is of (views/workspace.js). Under them, whichever folder that is and where it is none,
 // the archived chats of no folder, which no folder would list.
 
+import { unread } from '../../again.js'
 import { hash } from '../../api.js'
 import { archiving, deletingAt } from '../../chat-actions.js'
 import { pathOf } from '../../chats.js'
-import { acting, ago, empty, fill, h, headline, problem, when } from '../../dom.js'
+import { acting, ago, empty, fill, h, headline, when } from '../../dom.js'
 import { t } from '../../i18n.js'
 import { NO_FOLDER } from '../../sidebar-view.js'
 
@@ -51,7 +52,7 @@ export function draw(holder, query, parts, scope) {
           nowhere.length ? h('div', { class: 'archived-nowhere', 'data-hmz': 'archived-nowhere' }, scope.workspace ? h('h4', {}, NO_FOLDER) : null, rows(nowhere)) : null,
         )
       },
-      (error) => fill(archived, problem(error)),
+      (error) => fill(archived, unread(error, read)),
     )
   }
   read()

@@ -10,7 +10,7 @@ use futures_util::future::try_join_all;
 use super::epic::Epic;
 use super::held::Place;
 use super::roles::{meets, serves};
-use crate::plugins::left_to_the_flow;
+use crate::plugins::flow_env_role;
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
 use crate::session::lock;
@@ -74,20 +74,9 @@ impl Epic {
             envs.push((name, up.env));
         }
         let flow_env = match (&launch.flow_env, &spec.flow_env) {
-            (Some(given), role) => {
-                let any = EnvRole {
-                    name: "flow_env".to_owned(),
-                    required: false,
-                    local: true,
-                    driver: None,
-                    capabilities: Vec::new(),
-                    amounts: None,
-                    image: None,
-                    default_env: None,
-                };
-                let mut role = role.clone().unwrap_or(any);
+            (Some(given), _) => {
                 let is_given = |name: &str| launch.envs.iter().any(|one| one.0 == name);
-                role.capabilities.extend(left_to_the_flow(spec, is_given));
+                let role = flow_env_role(spec, is_given);
                 let up = self.first_opened("flow_env", given, &role).await?;
                 // Its worker runs there: in one that lacks what it needs, none is started.
                 if let Some(why) = up.lacks {

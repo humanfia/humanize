@@ -14,7 +14,7 @@ pub mod site;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use crate::wire::flow::FlowSpec;
+use crate::wire::flow::{EnvRole, FlowSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -112,6 +112,22 @@ pub fn left_to_the_flow(spec: &FlowSpec, is_given: impl Fn(&str) -> bool) -> BTr
     let left = left.filter(|one| one.local && !is_given(&one.name));
     let all = left.flat_map(|one| &one.capabilities);
     all.filter(|one| is_of_a_machine(one)).cloned().collect()
+}
+
+/// What an environment that a flow itself runs in has to be: as it says, and what is left to it.
+pub fn flow_env_role(spec: &FlowSpec, is_given: impl Fn(&str) -> bool) -> EnvRole {
+    let mut role = spec.flow_env.clone().unwrap_or_else(|| EnvRole {
+        name: "flow_env".to_owned(),
+        required: false,
+        local: true,
+        driver: None,
+        capabilities: Vec::new(),
+        amounts: None,
+        image: None,
+        default_env: None,
+    });
+    role.capabilities.extend(left_to_the_flow(spec, is_given));
+    role
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
