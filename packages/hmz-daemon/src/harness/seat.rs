@@ -642,7 +642,9 @@ impl Seat {
         if let Some(ran) = composer.as_deref().and_then(landing::ran) {
             state.ran = Some(ran);
         }
-        state.composer = composer;
+        let was = std::mem::replace(&mut state.composer, composer);
+        drop(state);
+        drop(was);
         Ok(())
     }
 
@@ -817,8 +819,12 @@ impl Seat {
                     unserved = true;
                 }
                 Err(why) => {
-                    let mut state = lock(&self.state);
-                    (state.composer, state.ran) = was;
+                    let refused = {
+                        let mut state = lock(&self.state);
+                        state.ran = was.1;
+                        std::mem::replace(&mut state.composer, was.0)
+                    };
+                    drop(refused);
                     return Err(by_role(&talk, why));
                 }
             }
@@ -901,9 +907,16 @@ impl Seat {
 
     /// Ends its session. The conversation can still be gone on from.
     pub async fn close(&self) {
-        let live = lock(&self.state).live.take();
+        let (live, composer) = {
+            let mut state = lock(&self.state);
+            (state.live.take(), state.composer.clone())
+        };
         if let Some(live) = live {
             live.closes().await;
+        }
+        // It stays to be asked where the session was.
+        if let Some(composer) = composer {
+            composer.leaves().await;
         }
     }
 }

@@ -9,6 +9,7 @@
 //! - `paths` is where paths lead, which every judgement here is of.
 
 pub mod account;
+mod clearing;
 pub mod fence;
 pub mod grants;
 pub mod guard;

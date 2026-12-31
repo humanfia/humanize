@@ -331,6 +331,11 @@ impl Composer {
         Err(ErrorKind::HarnessSandboxed.fault(why))
     }
 
+    /// Takes away the directories it has of its own, now that nothing of the session runs.
+    pub async fn leaves(&self) {
+        self.lodging.leaves().await;
+    }
+
     /// The way to the machine of its work.
     pub fn target(&self) -> &str {
         &self.put.far.target

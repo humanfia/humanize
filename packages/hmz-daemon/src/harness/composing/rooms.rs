@@ -3,46 +3,81 @@
 //! They are made as those of the engine of a driver are, and among those: in `homes` of the
 //! machine directory, by a name both know, and locked for as long as they are held, so that
 //! whoever sweeps what was left there leaves them, and takes them once their owner is gone.
+//!
+//! What a CLI left in them is as much as it liked, so they are taken away where nobody waits for
+//! more of this process than that.
 
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
+use tokio::runtime::Handle;
+
 use super::Rooms;
+use super::clearing::cleared;
+use crate::lifecycle::logs;
 use crate::places::{ensure_own_dir, temporary};
+use crate::session::lock;
 use crate::wire::Fault;
 use crate::wire::harness::{ErrorKind, GivenSkill};
 
 const NAMED: &str = "hmz.";
+/// The same of a temporary one: a name of these alone, as the engine of a driver has others there
+/// that it does not lock.
+const SCRATCH: &str = "hmz.s.";
 /// What a name ends with, of these.
 const LETTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
 const LONG: usize = 8;
 /// How long one that nobody has locked is left, whose maker is about to.
 const NEW: Duration = Duration::from_secs(60);
+/// How long whoever closes a session waits for them to be taken away, which goes on after that.
+const LEAVING: Duration = Duration::from_secs(30);
 
-/// Those of one session, there until it is dropped.
+/// One of them that this process holds, taken away with all in it once it is dropped.
+struct Own {
+    at: PathBuf,
+    held: File,
+}
+
+impl Drop for Own {
+    fn drop(&mut self) {
+        if let Err(why) = cleared(&self.at, &self.held) {
+            let at = self.at.display();
+            logs(format_args!("what a session left at {at} stays there: {why}"));
+        }
+    }
+}
+
+/// Drops them where that may take as long as it does. Whoever waits for it may stop waiting.
+fn drops(all: Vec<Own>) -> Option<tokio::task::JoinHandle<()>> {
+    if all.is_empty() {
+        return None;
+    }
+    // Given up by a runtime that ends, it drops them as well.
+    Handle::try_current().map_or(None, |runtime| Some(runtime.spawn_blocking(|| drop(all))))
+}
+
+/// Those of one session, there until it leaves them or this is dropped.
 pub struct Lodging {
     pub rooms: Rooms,
     /// Where the skills it was opened with are, by their names. In what is given to it, so that
     /// nothing else is let be read for them.
     pub skills: PathBuf,
-    at: PathBuf,
-    _held: [File; 2],
+    own: Mutex<Vec<Own>>,
 }
 
 impl Drop for Lodging {
     fn drop(&mut self) {
-        for one in [&self.at, &self.rooms.scratch] {
-            let _ = std::fs::remove_dir_all(one);
-        }
+        drops(std::mem::take(&mut *lock(&self.own)));
     }
 }
 
-fn is_one(name: &str) -> bool {
-    let rest = name.strip_prefix(NAMED);
+fn is_one(name: &str, named: &str) -> bool {
+    let rest = name.strip_prefix(named);
     rest.is_some_and(|rest| rest.len() == LONG && rest.bytes().all(|one| LETTERS.contains(&one)))
 }
 
@@ -66,29 +101,42 @@ fn locked(at: &Path) -> io::Result<Option<File>> {
     }
 }
 
-/// Takes away what sessions that ended without doing so left in a directory.
-fn sweeps(under: &Path) {
+/// What sessions that ended without taking it away left in a directory.
+fn left(under: &Path, named: &str) -> Vec<Own> {
+    let user = nix::unistd::geteuid().as_raw();
+    let mut found = Vec::new();
     for one in under.read_dir().into_iter().flatten().flatten() {
-        let is_one = one.file_name().to_str().is_some_and(is_one);
-        let changed = one.metadata().and_then(|seen| seen.modified());
+        let is_one = one
+            .file_name()
+            .to_str()
+            .is_some_and(|name| is_one(name, named));
+        let Some(seen) = one.metadata().ok().filter(|_| is_one) else {
+            continue;
+        };
+        let changed = seen.modified();
         let is_old = changed.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > NEW));
-        if is_one && is_old && matches!(locked(&one.path()), Ok(Some(_))) {
-            let _ = std::fs::remove_dir_all(one.path());
+        if !is_old || seen.uid() != user {
+            continue;
+        }
+        let at = one.path();
+        if let Ok(Some(held)) = locked(&at) {
+            found.push(Own { at, held });
         }
     }
+    found
 }
 
 /// Makes a directory of a name nobody has, locked.
-fn makes(under: &Path) -> io::Result<(PathBuf, File)> {
+fn makes(under: &Path, named: &str) -> io::Result<Own> {
     loop {
         let name = uuid::Uuid::new_v4().simple().to_string();
-        let at = under.join(format!("{NAMED}{}", &name[..LONG]));
+        let at = under.join(format!("{named}{}", &name[..LONG]));
         match DirBuilder::new().mode(0o700).create(&at) {
             Err(why) if why.kind() == io::ErrorKind::AlreadyExists => continue,
             made => made?,
         }
         match locked(&at)? {
-            Some(held) => return Ok((at, held)),
+            Some(held) => return Ok(Own { at, held }),
             // Swept as it was made, however unlikely.
             None => continue,
         }
@@ -106,12 +154,13 @@ impl Lodging {
             let machine = machine.canonicalize()?;
             let homes = machine.join("homes");
             ensure_own_dir(&homes)?;
-            sweeps(&homes);
-            let (at, held) = makes(&homes)?;
             let temporary = temporary().canonicalize()?;
-            let (scratch, scratched) = makes(&temporary).inspect_err(|_| {
-                let _ = std::fs::remove_dir_all(&at);
-            })?;
+            let mut swept = left(&homes, NAMED);
+            swept.extend(left(&temporary, SCRATCH));
+            drops(swept);
+            let homed = makes(&homes, NAMED)?;
+            let scratched = makes(&temporary, SCRATCH)?;
+            let (at, scratch) = (homed.at.clone(), scratched.at.clone());
             let lodging = Self {
                 rooms: Rooms {
                     given: at.join("given"),
@@ -120,8 +169,7 @@ impl Lodging {
                     scratch,
                 },
                 skills: at.join("given/skills"),
-                at,
-                _held: [held, scratched],
+                own: Mutex::new(vec![homed, scratched]),
             };
             let rooms = &lodging.rooms;
             let all = [
@@ -140,10 +188,20 @@ impl Lodging {
         })();
         made.map_err(|why| failed(format!("{why:#}")))
     }
+
+    /// Takes them away, now that nothing of the session runs any more.
+    pub async fn leaves(&self) {
+        let all = std::mem::take(&mut *lock(&self.own));
+        if let Some(dropped) = drops(all) {
+            let _ = tokio::time::timeout(LEAVING, dropped).await;
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::os::fd::FromRawFd;
+
     use super::*;
 
     fn given(name: &str, at: &str) -> GivenSkill {
@@ -161,7 +219,8 @@ mod tests {
         let of = |lodging: &Lodging| std::fs::read_link(lodging.skills.join("note")).unwrap();
         assert_eq!(of(&lodging), Path::new("/etc"));
         // One held is never taken for one left behind.
-        sweeps(&machine.path().join("homes"));
+        assert!(left(&machine.path().join("homes"), NAMED).is_empty());
+        assert!(left(rooms.scratch.parent().unwrap(), SCRATCH).is_empty());
         assert!(rooms.given.is_dir() && rooms.scratch.is_dir());
         drop(lodging);
         assert!(!rooms.given.parent().unwrap().exists() && !rooms.scratch.exists());
@@ -182,12 +241,63 @@ mod tests {
                 .unwrap()
                 .set_modified(old)
                 .unwrap();
-            sweeps(&homes);
+            drop(left(&homes, NAMED));
             assert_eq!(homes.join(name).exists(), stays, "{name}");
         }
         std::fs::create_dir(homes.join("hmz.justmade")).unwrap();
-        sweeps(&homes);
+        drop(left(&homes, NAMED));
         assert!(homes.join("hmz.justmade").exists());
+    }
+
+    /// REQ-HRNDRV-062: what a session left in its temporary directory is taken away with it, or by
+    /// the next where nobody was left to: however it left that, and nothing that is not of these.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn req_hrndrv_062_what_was_left_in_the_temporary_directory_goes() {
+        let machine = tempfile::tempdir().unwrap();
+        let lodging = Lodging::new(machine.path(), &[]).unwrap();
+        let scratch = lodging.rooms.scratch.clone();
+        let shut = |at: &Path| {
+            std::fs::create_dir_all(at.join("a/b")).unwrap();
+            for one in [at.join("a"), at.to_owned()] {
+                let none = std::os::unix::fs::PermissionsExt::from_mode(0);
+                std::fs::set_permissions(one, none).unwrap();
+            }
+        };
+        shut(&scratch.join("shut"));
+        lodging.leaves().await;
+        assert!(!scratch.exists());
+        drop(lodging);
+
+        let temporary = scratch.parent().unwrap();
+        let named = |prefix: &str| {
+            let one = Own::let_go(makes(temporary, prefix).unwrap());
+            shut(&one.join("shut"));
+            let old = std::time::SystemTime::now() - NEW * 2;
+            File::open(&one).unwrap().set_modified(old).unwrap();
+            one
+        };
+        // Whose maker is gone, as is its lock; and one of a driver's engine, which locks none.
+        let (ours, theirs) = (named(SCRATCH), named(NAMED));
+        let next = Lodging::new(machine.path(), &[]).unwrap();
+        for _ in 0..500 {
+            if !ours.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(!ours.exists() && theirs.exists());
+        drop((next, Own { held: File::open(&theirs).unwrap(), at: theirs }));
+    }
+
+    impl Own {
+        /// Where it is, let go of without being taken away.
+        fn let_go(self) -> PathBuf {
+            let at = self.at.clone();
+            let one = std::mem::ManuallyDrop::new(self);
+            // SAFETY: a descriptor of this one's alone, which nothing closes after this.
+            drop(unsafe { std::os::fd::OwnedFd::from_raw_fd(one.held.as_raw_fd()) });
+            at
+        }
     }
 
     #[test]
