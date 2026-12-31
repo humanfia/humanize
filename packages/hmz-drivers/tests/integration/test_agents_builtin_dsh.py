@@ -1,4 +1,4 @@
-"""`hmz.harnessdrivers.builtin.dsh.agent`: DeepSeek Harness, driven through its Python SDK."""
+"""`builtin.dsh.dsh_driver.agent`: DeepSeek Harness, driven through its Python SDK."""
 
 from __future__ import annotations
 
@@ -27,13 +27,13 @@ from hmz.coganchor.fence import Fence
 from hmz.coganchor.holding import Reporter
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.builtin.dsh.agent import (
+from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import (
     DshAgent,
     DshAgentConfig,
     DshSession,
     native_ready,
 )
-from hmz.harnessdrivers.builtin.dsh.skilling import configuration
+from hmz.harnessdrivers.builtin.dsh.dsh_driver.skilling import configuration
 from tests.support import standing
 from tests.support.coganchor.doubles_core import Run
 from tests.support.coganchor.doubles_u4 import fenceable

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from hmz.harnessdrivers.builtin.codex.background import CodexBackground
+from hmz.harnessdrivers.builtin.codex.codex_driver.background import CodexBackground
 
 
 def test_normal_foreground_command_clears_on_completion() -> None:

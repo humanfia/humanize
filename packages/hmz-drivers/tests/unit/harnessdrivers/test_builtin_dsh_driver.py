@@ -19,12 +19,12 @@ from hmz.harnessdrivers import (
     HarnessDriver,
 )
 from hmz.harnessdrivers.builtin.dsh import dsh_driver
-from hmz.harnessdrivers.builtin.dsh.agent import DshAgent, DshAgentConfig
 from hmz.harnessdrivers.builtin.dsh.dsh_driver import MODELS, DshDriver
-from hmz.harnessdrivers.builtin.dsh.profile import EFFORTS, PROFILE, SDK
+from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import DshAgent, DshAgentConfig
+from hmz.harnessdrivers.builtin.dsh.dsh_driver.profile import EFFORTS, PROFILE, SDK
 
 #: The package's directory, and the `hmz/pyproject.toml` whose `dsh` extra its dependencies are.
-HERE = Path(dsh_driver.__file__).parent
+HERE = Path(dsh_driver.__file__).parents[1]
 PYPROJECT = (
     Path(__file__).resolve().parents[5] / "packages" / "hmz-drivers" / "pyproject.toml"
 )
@@ -149,7 +149,7 @@ def test_it_is_its_sdk_and_no_program(
         asked.append(where)
         return False
 
-    from hmz.harnessdrivers.builtin.dsh import agent
+    from hmz.harnessdrivers.builtin.dsh.dsh_driver import agent
 
     monkeypatch.setattr(agent, "native_ready", native_ready)
     said = DshDriver().installing()

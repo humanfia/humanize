@@ -179,10 +179,10 @@ edit `ALLOWED` and this table together.
 | `drivers` | the process a Python driver runs in: finding a driver by its `hmz.toml`, loading it, and answering `protocol/envdriver` or `protocol/harnessdriver` with it | `coganchor`, `envdrivers` |
 | `drivers._internal` | the process's helpers: places, settings, and its end of the conversation with the daemon | `coganchor.types` |
 | `envdrivers` | the env driver API: the interface a driver implements, sharing a runtime's machines between runs, and the bridge an `exec://` target runs commands through | `drivers._internal` |
-| `envdrivers.builtin` | hmz's own env drivers, each a package under `envdrivers/builtin/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `drivers._internal`, `envdrivers` |
+| `envdrivers.builtin` | hmz's own env drivers, each a package under `envdrivers/builtin/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `envdrivers` |
 | `harnessdrivers.profile` | what is true of one coding agent CLI: `Profile` and the shapes of its fields | `coganchor`, `drivers._internal` |
 | `harnessdrivers` | the harness driver API: the interface a driver implements, and `harnessdrivers.engine`, what a driver is written with and the session readers a trace is made of | `coganchor`, `drivers._internal`, `drivers.tracing` |
-| `harnessdrivers.builtin` | hmz's own harness drivers, each a package under `harnessdrivers/builtin/<module>/` found and loaded as any other is: `acp`, `agy`, `claude`, `codex`, `cursor_agent`, `devin`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | `drivers._internal`, `harnessdrivers` |
+| `harnessdrivers.builtin` | hmz's own harness drivers, each a package under `harnessdrivers/builtin/<module>/` found and loaded as any other is: `acp`, `agy`, `claude`, `codex`, `cursor_agent`, `devin`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | `coganchor.types`, `harnessdrivers` |
 | `sdk` | the Python SDK: a client of a daemon over JSON-RPC | nothing |
 | `cli` | every command, each parsing its line and handing it on | `sdk` |
 | `tui` | the terminal interface (`hmz tui`) | nothing |
@@ -311,14 +311,17 @@ is such a package under
 found as `builtin`:
 
 1. **The package.** Its `hmz.toml` -- id, product name, aliases, `agent-mixins`, `reflective`,
-   `environment`, and an `order` in tens among the others -- and `<pkg>_driver.py`, whose
+   `environment`, and an `order` in tens among the others -- and one package, `<pkg>_driver/`,
+   whose modules import one another relatively and whose
    object has a `Profile`, an agent subclassing `CommandSessionBase` when a turn is one run of
    a command or `StreamSessionBase` when it is one long-lived process, and its config. Then
    each capability it has, each one method answering a record: `CanListModels` to ask which
    models it runs, `CanReadTraces` to read its logs into a trace, `CanTally` to count what a
    run spends as it goes, `CanAdopt`, `CanMirror`, `CanHarnessFlows`, `CanInstall`,
    `CanAccount`, `CanListSkills`. It imports `hmz.harnessdrivers`, `hmz.harnessdrivers.engine`
-   and `hmz.drivers._internal`, and nothing else of hmz's. The Python packages it needs
+   and `hmz.coganchor.types`, as any harness driver may, and nothing else of hmz's but
+   `hmz.harnessdrivers._shared`: no driver imports another, so what two of them need goes
+   there or in the engine. The Python packages it needs
    are its `dependencies`, imported only as they are needed, and the same in the extra of its id:
    `hmz-drivers[<id>]`, which `hmz[<id>]` hands on.
 2. **Offer it to flows.** A constant of `HarnessKind` in `flows/_internal/kinds.py`, and a protocol
@@ -348,9 +351,11 @@ at all: it is a package written against `hmz.envdrivers` and installed with
 `hmz driver env install` ([Env drivers](../builder/env-drivers.md)). One shipped with hmz is such a
 package under `packages/hmz-drivers/src/hmz/envdrivers/builtin/<module>/`, found as `builtin`:
 
-1. **The package.** Its `hmz.toml` and module in `envdrivers/builtin/<module>/`, its
-   `[driver] object` naming the module whole, as one of `hmz.envdrivers.builtin`'s, as a
-   harness driver shipped with hmz does.
+1. **The package.** Its `hmz.toml` and one package, `<module>_driver/`, in
+   `envdrivers/builtin/<module>/`, its `[driver] object` naming its class whole, as one of
+   `hmz.envdrivers.builtin`'s, as a harness driver shipped with hmz does. Its modules import
+   one another relatively and no other driver: what two of them need is in
+   `hmz.envdrivers.sharing` or `hmz.envdrivers._shared`.
 2. **A typed role**, where flows should be able to ask for it alone: a `DriverEnv` subclass
    setting `driver` to its id and a `DriverEnvPool[E]` for its pool in `flows/envs.py`,
    exported from `flows/__init__.py` and stated in `protocol/flow/`.

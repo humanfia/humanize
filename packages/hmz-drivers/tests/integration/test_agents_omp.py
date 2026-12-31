@@ -28,7 +28,10 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed, ReflectiveTool
-from hmz.harnessdrivers.builtin.omp.agent import OhMyPiAgent, OhMyPiAgentConfig
+from hmz.harnessdrivers.builtin.omp.omp_driver.agent import (
+    OhMyPiAgent,
+    OhMyPiAgentConfig,
+)
 from tests.support.doubles_agents import Standins, kinds, standins
 
 if TYPE_CHECKING:

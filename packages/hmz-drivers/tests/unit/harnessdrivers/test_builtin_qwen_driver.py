@@ -17,13 +17,15 @@ from hmz.harnessdrivers import (
     HarnessDriver,
 )
 from hmz.harnessdrivers.builtin.qwen import qwen_driver
-from hmz.harnessdrivers.builtin.qwen.qwen_agent import (
+from hmz.harnessdrivers.builtin.qwen.qwen_driver import PROFILE, QwenDriver
+from hmz.harnessdrivers.builtin.qwen.qwen_driver.qwen_agent import (
     QwenCodeAgent,
     QwenCodeAgentConfig,
 )
-from hmz.harnessdrivers.builtin.qwen.qwen_driver import PROFILE, QwenDriver
 
-MANIFEST = tomllib.loads((Path(qwen_driver.__file__).parent / "hmz.toml").read_text())
+MANIFEST = tomllib.loads(
+    (Path(qwen_driver.__file__).parents[1] / "hmz.toml").read_text()
+)
 
 
 def test_it_is_a_driver_answering_every_name_its_manifest_gives() -> None:

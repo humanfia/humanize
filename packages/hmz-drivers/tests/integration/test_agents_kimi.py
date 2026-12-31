@@ -18,7 +18,7 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed, Question, ReflectiveTool
-from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
+from hmz.harnessdrivers.builtin.kimi.kimi_driver.kimi_agent import (
     KimiCodeCLIAgent,
     KimiCodeCLIAgentConfig,
 )

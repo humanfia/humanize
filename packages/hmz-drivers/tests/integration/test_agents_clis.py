@@ -21,11 +21,14 @@ from hmz.coganchor.agents import (
     ReflectiveTool,
     SessionBase,
 )
-from hmz.harnessdrivers.builtin.claude.claude_agent import (
+from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
-from hmz.harnessdrivers.builtin.cursor_agent.agent import CursorAgent, CursorAgentConfig
+from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver.agent import (
+    CursorAgent,
+    CursorAgentConfig,
+)
 from tests.support.doubles_agents import standins
 
 if TYPE_CHECKING:

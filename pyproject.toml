@@ -182,7 +182,7 @@ ignore = [
 # whole of `coganchor`, which also holds the drivers and the facts about the CLIs they drive
 # -- and those write a path the way everything else here does.
 "packages/hmz-drivers/src/hmz/coganchor/{anchor,argv,policy,proto,remote,statepaths,transport}.py" = ["PTH"]
-"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/codex/runtime.py" = ["PTH"]
+"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/codex/codex_driver/runtime.py" = ["PTH"]
 # A handle and the client it came off, a session and its agent: each pair is two
 # halves of one object, declared in one file or, for an agent and its sessions, in one
 # package, and the underscore keeps the halves out of the package's public surface
@@ -191,13 +191,13 @@ ignore = [
 "packages/hmz-drivers/src/hmz/coganchor/agents/base.py" = ["SLF001"]
 "packages/hmz-drivers/src/hmz/coganchor/agents/session.py" = ["SLF001"]
 "packages/hmz-drivers/src/hmz/coganchor/agents/session_process.py" = ["SLF001"]
-"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/codex/{agent,server}.py" = ["SLF001"]
-"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/kimi/kimi_agent.py" = ["SLF001"]
-"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/litellm/litellm_agent.py" = ["SLF001"]
+"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/codex/codex_driver/{agent,server}.py" = ["SLF001"]
+"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/kimi/kimi_driver/kimi_agent.py" = ["SLF001"]
+"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/litellm/litellm_driver/litellm_agent.py" = ["SLF001"]
 # And a watchdog and the session it is watching: it reads what the turn is riding and puts
 # that transport down, which is the session's own inside rather than anybody else's.
 "packages/hmz-drivers/src/hmz/coganchor/agents/watchdog.py" = ["SLF001"]
-"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/dsh/agent.py" = ["SLF001"]
+"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/dsh/dsh_driver/agent.py" = ["SLF001"]
 # And the one module that changes Textual's parser from outside it: the ceiling and the two
 # patterns it reads a sequence with are that parser's own, and changing them is the whole of
 # what the module is for.

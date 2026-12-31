@@ -24,7 +24,7 @@ from hmz.envdrivers import (
     ResourceUnmet,
     Sandbox,
 )
-from hmz.envdrivers.builtin.slurm import NAME, ClusterConfig, SlurmDriver
+from hmz.envdrivers.builtin.slurm.slurm_driver import NAME, ClusterConfig, SlurmDriver
 from hmz.envdrivers.sharing import CPUS, HOST, OWNER, PID, PROVIDER, ROLE
 
 if TYPE_CHECKING:

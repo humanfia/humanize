@@ -21,14 +21,14 @@ from hmz.coganchor.agents import (
     ReflectiveTool,
 )
 from hmz.coganchor.fence import Fence
-from hmz.harnessdrivers.builtin.mimo.mimo_agent import (
-    MimoCodeAgent,
-    MimoCodeAgentConfig,
-)
-from hmz.harnessdrivers.builtin.opencode import opencode_agent
-from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
+from hmz.harnessdrivers._shared.opencode import opencode_agent
+from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
+)
+from hmz.harnessdrivers.builtin.mimo.mimo_driver.mimo_agent import (
+    MimoCodeAgent,
+    MimoCodeAgentConfig,
 )
 from hmz.harnessdrivers.engine import Unrecoverable
 from tests.support.doubles_agents import (

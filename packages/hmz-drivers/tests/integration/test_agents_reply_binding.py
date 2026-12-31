@@ -15,12 +15,12 @@ from hmz.coganchor.agents import (
     Unrecoverable,
     Verdict,
 )
-from hmz.harnessdrivers.builtin.claude.claude_agent import (
+from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
-from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
-from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
+from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
+from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
 from tests.support.doubles_agents import standins
 
 if TYPE_CHECKING:

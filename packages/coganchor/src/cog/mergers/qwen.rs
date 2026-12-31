@@ -1,5 +1,5 @@
 //! Qwen Code's merger: what the run says, over the virtual home's copy of `settings.json`.
-//! Port of `hmz.harnessdrivers.builtin.qwen.qwen_agent._merged`.
+//! Port of `hmz.harnessdrivers.builtin.qwen.qwen_driver.qwen_agent._merged`.
 
 use std::fs;
 use std::io;

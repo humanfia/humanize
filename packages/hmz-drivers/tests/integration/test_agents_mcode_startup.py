@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor.agents import ReflectiveTool
-from hmz.harnessdrivers.builtin.mcode.mcode_agent import MiniMaxCodeAgent
+from hmz.harnessdrivers.builtin.mcode.mcode_driver.mcode_agent import MiniMaxCodeAgent
 from hmz.harnessdrivers.engine import Failed, Fence, Unrecoverable
 from tests.support.daemon.agents_helpers import MCODE, MCODE_CONFIG
 from tests.support.doubles_agents import standins

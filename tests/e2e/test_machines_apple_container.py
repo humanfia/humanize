@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.envdrivers.builtin.apple_container import IMAGE
+from hmz.envdrivers.builtin.apple_container.apple_container_driver import IMAGE
 from hmz.envdrivers.sharing import HOST, PROVIDER
 from tests.e2e.doubles_machines import (
     answers,

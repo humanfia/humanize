@@ -28,7 +28,10 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.fence import Fence
-from hmz.harnessdrivers.builtin.grok.agent import GrokBuildAgent, GrokBuildAgentConfig
+from hmz.harnessdrivers.builtin.grok.grok_driver.agent import (
+    GrokBuildAgent,
+    GrokBuildAgentConfig,
+)
 from tests.support.doubles_agents import (
     MCP,
     Standins,

@@ -14,12 +14,12 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import backends, fence, providers
-from hmz.harnessdrivers.builtin.mimo.mimo_agent import (
+from hmz.harnessdrivers._shared.opencode.opencode_agent import OpencodeAgent
+from hmz.harnessdrivers.builtin.mimo.mimo_driver.mimo_agent import (
     MimoCodeAgent,
     MimoCodeAgentConfig,
     MimoCodeSession,
 )
-from hmz.harnessdrivers.builtin.opencode.opencode_agent import OpencodeAgent
 from hmz.harnessdrivers.engine import Failed, Fence
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Spawner, fenceable
@@ -133,7 +133,7 @@ def test_the_next_turn_resumes_the_session_it_was_given(
         return subprocess.CompletedProcess(argv, 0, '{"info":{"id":"ses-9"}}', "")
 
     monkeypatch.setattr(
-        "hmz.harnessdrivers.builtin.opencode.opencode_agent.run", export
+        "hmz.harnessdrivers._shared.opencode.opencode_agent.run", export
     )
     spawner.answering(_turn(session_id="ses-9"))
     session = _mimo().new(tmp_path)
