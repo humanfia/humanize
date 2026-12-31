@@ -183,7 +183,7 @@ def test_opencode_s_and_mimocode_s_config_hold_what_loads_or_starts_code(
 
 
 @pytest.mark.parametrize(
-    ("cli", "directory"),
+    ("cli", "path"),
     [
         ("opencode", ".opencode/plugin/"),
         ("opencode", ".opencode/plugins/"),
@@ -195,15 +195,18 @@ def test_opencode_s_and_mimocode_s_config_hold_what_loads_or_starts_code(
         ("mimo", ".mimocode/tools/"),
         ("mimo", ".mimocode/hook/"),
         ("mimo", ".mimocode/hooks/"),
+        # Which program its installs run, whatever else it says.
+        ("opencode", ".opencode/.npmrc"),
+        ("mimo", ".mimocode/.npmrc"),
     ],
 )
 def test_opencode_s_and_mimocode_s_directories_of_code_are_held(
-    cli: str, directory: str
+    cli: str, path: str
 ) -> None:
     profile = backends.named(cli)
     assert profile is not None
 
-    assert crossing.held(profile.launchers, _reading({directory: ""})) == [directory]
+    assert crossing.held(profile.launchers, _reading({path: ""})) == [path]
 
 
 def test_mimocode_s_settings_hold_a_server_of_claude_code_s_it_would_start() -> None:
@@ -280,6 +283,83 @@ def test_a_file_that_cannot_be_read_is_held_for_what_it_might_say() -> None:
     ]
 
 
+#: What every reader of these files has to answer alike, whatever it is written in: a file, what
+#: it says, and what is held of it for :data:`ALIKE`. A file which a CLI could read otherwise
+#: than the reader does is unreadable, and only what a CLI may fill in or end otherwise is.
+CASES: list[tuple[str, str, list[str]]] = [
+    # What a CLI fills in is let be as part of a string that is a value.
+    ("a.json", '{"apiKey": "{env:KEY}"}', []),
+    ("a.json", '{"headers": {"Authorization": "Bearer {env:KEY}"}}', []),
+    ("a.json", '{"args": ["{env:A}:{env:B}", \'{file:~/token}\'], /* mine */}', []),
+    ("a.json", '{"prompt": "{file:./prompt.md}" // mine\n}', []),
+    ("a.json", '{"plugin": ["{env:PLUGIN}"]}', ["a.json: plugin"]),
+    ("a.json", '{"prompt": "a {brace} and a \\\\ of its own"}', []),
+    ("a.json", '{"a": "if (x) {", "b": "{env:A}", "c": "}"}', []),
+    ("a.json", '{"a": "{name}, {env:A} and {"}', []),
+    ("a.json", '{"a": "{\\"b\\": \\"${env:A}\\"}"}', []),
+    # And nowhere else: a key, a comment, or outside of a string.
+    ("a.json", '{"a{env:KEY}": 1}', ["a.json (unreadable)"]),
+    ("a.json", '{"a{file:./key}": 1}', ["a.json (unreadable)"]),
+    ("a.json", '{"b": {"a{env:KEY}" /* mine */ : 1,}}', ["a.json (unreadable)"]),
+    ("a.json", "{'a{env:KEY}'\ufeff: 1}", ["a.json (unreadable)"]),
+    ("a.json", '{"a": 1 /* {file:./a} */}', ["a.json (unreadable)"]),
+    ("a.json", '{"a": 1 // {env:A}\n}', ["a.json (unreadable)"]),
+    ("a.json", '{"a": {env:1}}', ["a.json (unreadable)"]),
+    ("a.json", '{"a": {env:A}}', ["a.json (unreadable)"]),
+    # Nor after a backslash, or where it does not end in its string or makes another.
+    ("a.json", '{"a": "\\\\{env:A}"}', ["a.json (unreadable)"]),
+    ("a.json", '{"a": "{env:A", "b": "}"}', ["a.json (unreadable)"]),
+    ("a.json", '{"a": "{env:A} {file:b"}', ["a.json (unreadable)"]),
+    ("a.json", '{"a": "{fi{env:A}le:b}"}', ["a.json (unreadable)"]),
+    ("a.json", '{"a": "{{env:A}}"}', ["a.json (unreadable)"]),
+    ("a.json", '{"a": "{env:}"}', ["a.json (unreadable)"]),
+    # Where a line ends, and a comment with it.
+    ("a.json", '{ // mine\r\n "a": 1}', []),
+    ("a.json", '{ // mine\x85\n "a": 1}', []),
+    ("a.json", "{} // mine", []),
+    ("a.json", '{"a": "https://x/\u2028\u2029"}', []),
+    ("a.json", '{ /* // mine\r\u2028 */ "a": 1}', []),
+    ("a.json", '{ // mine\r "a": 1}', ["a.json (unreadable)"]),
+    ("a.json", '{ // mine\u2028 "a": 1}', ["a.json (unreadable)"]),
+    ("a.json", '{ // mine\n // mine\u2029\n "a": 1}', ["a.json (unreadable)"]),
+    ("a.json", "{} // mine\r", ["a.json (unreadable)"]),
+    ("a.yml", "a: 1 # mine\r\nb: 2\r\n", []),
+    ("a.yml", "a: 1 # mine\rb: 2\n", ["a.yml (unreadable)"]),
+    ("a.yml", "a: 1 # mine\x85b: 2\n", ["a.yml (unreadable)"]),
+    ("a.yml", "a: 1 # mine\u2028b: 2\n", ["a.yml (unreadable)"]),
+    ("a.yaml", 'a: "mine\u2029"\n', ["a.yaml (unreadable)"]),
+    # A key is the same in any case, and each of them counts.
+    ("a.json", '{"Plugin": ["x"]}', ["a.json: plugin"]),
+    ("a.json", '{"plugin": [], "PLUGIN": ["x"]}', ["a.json: plugin"]),
+    ("a.json", '{"PLUGIN": ["x"], "plugin": []}', ["a.json: plugin"]),
+    (
+        "a.json",
+        '{"MCPservers": {"x": {"Command": "x"}}}',
+        ["a.json: mcpServers.*.command"],
+    ),
+    # As Go folds them: the long s and the sign of the kelvin.
+    (
+        "a.json",
+        '{"mcpServer\u017f": {"x": {"command": "x"}}}',
+        ["a.json: mcpServers.*.command"],
+    ),
+    ("a.json", '{"hoo\u212as": {"x": 1}}', ["a.json: hooks"]),
+    ("a.toml", "[Hooks]\nx = 1\n", ["a.toml: hooks"]),
+    ("a.yml", "1: x\nPlugin: [x]\n", ["a.yml: plugin"]),
+    ("a.json", '{"Plugins": ["x"]}', []),
+]
+ALIKE = ("plugin", "hooks", "mcpServers.*.command")
+
+
+@pytest.mark.parametrize(("path", "content", "expected"), CASES)
+def test_a_file_a_cli_could_read_otherwise_is_held(
+    path: str, content: str, expected: list[str]
+) -> None:
+    said = crossing.held((Launcher(path, ALIKE),), _reading({path: content}))
+
+    assert said == expected
+
+
 def test_every_cli_s_launchers_are_files_of_a_kind_that_is_read() -> None:
     launchers = [one for profile in backends.harnesses() for one in profile.launchers]
 
@@ -291,7 +371,7 @@ def test_every_cli_s_launchers_are_files_of_a_kind_that_is_read() -> None:
                 launcher
             )
         else:
-            assert launcher.path.endswith(("/", ".json")), launcher
+            assert launcher.path.endswith(("/", ".json", ".npmrc")), launcher
 
 
 @pytest.fixture
