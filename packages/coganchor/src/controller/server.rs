@@ -228,7 +228,7 @@ pub async fn serve(
 }
 
 /// One session, from its first line to its last.
-async fn run(stream: UnixStream, controller: Arc<Controller>) {
+pub(super) async fn run(stream: UnixStream, controller: Arc<Controller>) {
     let (reading, writing) = stream.into_split();
     let mut lines = FramedRead::new(reading, LinesCodec::new_with_max_length(MAX_LINE));
     let (out, mut queue) = mpsc::unbounded_channel::<String>();

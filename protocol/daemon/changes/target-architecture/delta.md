@@ -181,38 +181,6 @@ Texts of descriptions alone.
 
 ### `protocol/daemon/effects.yaml`
 
-- header, at its end (unit 14)
-
-````diff
-+# {harness:argv} is the command line a harness driver asks for by process.start or process.run, and
-+# {harness:env} a variable it sets there.
- version: 1
-````
-
-- `env.read` (unit 14)
-
-````diff
-     # dynamic env var pattern: {account:variables} # the variables the ways in of each harness name, an account's `env`
-+    # dynamic env var pattern: {self:variable} # this process's whole environment, which a CLI is given less what its account hushes
-````
-
-- `env.write` (unit 14)
-
-````diff
-     - HMZ_PYTHON  # the caller's, kept when importing the login environment
-+    # dynamic env var pattern: {account:variables} # set in a CLI from its account; every other of its kind removed
-+    # dynamic env var pattern: {harness:env} # set in a CLI as its driver asks
-````
-
-- `subprocess.exec`, the comment of `coganchor`: replace `# the controller, for every other machine` by `# the controller, for every program a harness driver asks for, every other machine` (unit 14)
-
-- `subprocess.exec` (unit 14)
-
-````diff
-+    - "{harness:argv}"  # through the controller: the CLI of a turn, and what else a harness driver asks for
-     - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell
-````
-
 - header, `{python}` (unit 17)
 
 ````diff

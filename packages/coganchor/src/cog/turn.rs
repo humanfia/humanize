@@ -124,11 +124,13 @@ struct Reading {
     held: bool,
     /// The turn is ended, and so held by nobody any more.
     given_up: bool,
-    /// When it was let go last.
-    let_go: Option<Instant>,
+    /// Since when it is held.
+    since: Option<Instant>,
     /// How many of its streams are not read to their end.
     open: usize,
-    /// Until when they are read, once its program has ended.
+    /// When its program ended, and until when they are read from then on: for so long, that the turn
+    /// was held meanwhile not counted.
+    ended: Option<Instant>,
     until: Option<Instant>,
     /// Its end has been told, after which nothing more of it is.
     over: bool,
@@ -140,8 +142,9 @@ impl Output {
             state: Mutex::new(Reading {
                 held: false,
                 given_up: false,
-                let_go: None,
+                since: None,
                 open: streams,
+                ended: None,
                 until: None,
                 over: false,
             }),
@@ -166,10 +169,18 @@ impl Output {
     /// output until the second.
     fn hold(&self, held: bool) {
         self.change(|state| {
-            if state.held && !held {
-                state.let_go = Some(Instant::now());
-            }
+            let now = Instant::now();
             state.held = held;
+            if held {
+                state.since.get_or_insert(now);
+                return;
+            }
+            // Moved on before anybody else hears of it: whoever reads asks whether that is over.
+            let since = state.since.take();
+            if let (Some(since), Some(ended), Some(until)) = (since, state.ended, &mut state.until)
+            {
+                *until += now.saturating_duration_since(since.max(ended));
+            }
         });
     }
 
@@ -196,9 +207,11 @@ impl Output {
     /// their end or were for long enough; and then has `ending` tell its end, before it can be
     /// held again.
     fn end(&self, ending: impl FnOnce()) {
-        let ended = Instant::now();
         self.ending.store(true, Ordering::SeqCst);
         let mut state = locked(&self.state);
+        let ended = Instant::now();
+        state.ended = Some(ended);
+        state.until = Some(ended + DRAINING);
         loop {
             if state.is_held() {
                 state = self
@@ -207,9 +220,9 @@ impl Output {
                     .unwrap_or_else(PoisonError::into_inner);
                 continue;
             }
-            let until = state.let_go.map_or(ended, |at| at.max(ended)) + DRAINING;
-            state.until = Some(until);
-            let left = until.saturating_duration_since(Instant::now());
+            let left = state.until.map_or(Duration::ZERO, |until| {
+                until.saturating_duration_since(Instant::now())
+            });
             if state.open == 0 || left.is_zero() {
                 break;
             }
@@ -1180,5 +1193,49 @@ impl Ops for Arc<CogOps> {
         }
         // Each home that no turn runs in now, or once the one that does is over.
         self.homes.end();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a program wrote last is still told though the turn was held for longer than that is
+    /// read, whoever is first to see that it was let go.
+    #[test]
+    fn the_time_a_turn_is_held_is_none_its_output_is_read_in() {
+        let output = Output::of(1);
+        let ending = Arc::clone(&output);
+        let ended = std::thread::spawn(move || ending.end(|| ()));
+        while locked(&output.state).until.is_none() {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        output.hold(true);
+        // Held twice is held once, from the first on.
+        std::thread::sleep(DRAINING / 2);
+        output.hold(true);
+        std::thread::sleep(DRAINING / 2 + Duration::from_millis(200));
+        output.hold(false);
+        assert!(!locked(&output.state).is_over());
+        output.read_out();
+        ended.join().unwrap();
+        assert!(locked(&output.state).is_over());
+    }
+
+    /// Let go again and again, a turn whose program ended is still read no longer than that.
+    #[test]
+    fn a_turn_let_go_is_not_read_for_all_that_time_again() {
+        let output = Output::of(1);
+        let ending = Arc::clone(&output);
+        let began = Instant::now();
+        let ended = std::thread::spawn(move || ending.end(|| ()));
+        while !ended.is_finished() && began.elapsed() < DRAINING * 3 {
+            for held in [true, false] {
+                output.hold(held);
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+        assert!(ended.is_finished());
+        assert!(began.elapsed() >= DRAINING);
     }
 }

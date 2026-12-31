@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
 use serde_json::Value;
+use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 use super::failure;
@@ -45,6 +46,9 @@ pub enum Does {
     Echoes,
     /// The same, but that it sees every signal through, except `SIGKILL`.
     Outlives,
+    /// Writes each of these to the stream it is of, 1 or 2, one after the other and only while it
+    /// is not held, and exits. A signal ends it amid them.
+    Writes(Vec<(u8, Vec<u8>)>, i32),
     /// Cannot be started, by this `errno`.
     Fails(i32),
 }
@@ -64,6 +68,7 @@ pub struct FakeController {
     pub(super) files: Mutex<Files>,
     pub(super) calls: Mutex<Vec<(String, Value)>>,
     pub(super) failing: Mutex<HashMap<String, VecDeque<Failure>>>,
+    pub(super) keeping: Mutex<HashMap<String, Arc<Semaphore>>>,
     pub(super) answering: Mutex<HashMap<String, Arc<dyn Answers>>>,
     sessions: Mutex<Vec<Weak<FakeSession>>>,
     names: Mutex<u64>,
@@ -78,6 +83,7 @@ impl FakeController {
             files: Mutex::default(),
             calls: Mutex::default(),
             failing: Mutex::default(),
+            keeping: Mutex::default(),
             answering: Mutex::default(),
             sessions: Mutex::default(),
             names: Mutex::default(),
@@ -116,6 +122,14 @@ impl FakeController {
     pub fn fails(&self, method: &str, why: Failure) {
         let mut failing = lock(&self.failing);
         failing.entry(method.to_owned()).or_default().push_back(why);
+    }
+
+    /// Keeps the answers of a method to itself from now on, though what is asked is done: each is
+    /// said for one permit that is added. Of `session.hello`, every session that is opened.
+    pub fn keeps(&self, method: &str) -> Arc<Semaphore> {
+        let kept = Arc::new(Semaphore::new(0));
+        lock(&self.keeping).insert(method.to_owned(), kept.clone());
+        kept
     }
 
     /// Ends every connection open, as the controller's end does: what ran is lost and its
@@ -157,6 +171,12 @@ impl FakeController {
 #[async_trait]
 impl Controller for FakeController {
     async fn open(&self) -> Result<Arc<dyn ControllerSession>, Failure> {
+        let hello = "session.hello";
+        lock(&self.calls).push((hello.to_owned(), Value::Null));
+        let kept = lock(&self.keeping).get(hello).cloned();
+        if let Some(kept) = kept {
+            kept.acquire().await.expect("never closed").forget();
+        }
         let far = self.me.upgrade().expect("held by whoever asks it");
         let session = Arc::new(FakeSession::of(far));
         lock(&self.sessions).push(Arc::downgrade(&session));

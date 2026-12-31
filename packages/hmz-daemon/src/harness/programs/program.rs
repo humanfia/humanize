@@ -1,0 +1,387 @@
+//! One program started for a harness driver, from its start until none of its processes is left.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use serde_json::json;
+use tokio::sync::{Semaphore, mpsc, watch};
+use tokio::time::Instant;
+
+use super::tree::Tree;
+use super::{LEAVING, Tasks, broken};
+use crate::coganchor::running::{Running, Status, Stream};
+use crate::lifecycle::logs;
+use crate::seam::Failure;
+use crate::session::lock;
+use crate::wire::harness::{
+    ErrorKind, Looked, OUTPUT, ProcessExitedParams, ProcessLookResult, ProcessOutputParams,
+    ProcessRunResult, ProcessStopResult, ProcessWriteResult, Reach, Written, method,
+};
+use crate::wire::{Call, Fault, Peer};
+
+/// The most of what a program wrote that is sent and not acknowledged, both streams together.
+const UNACKNOWLEDGED: usize = 1 << 20;
+/// What a message counts for at the least, so that a program that writes a byte at a time does
+/// not have a million of them on their way.
+const LEAST: usize = 1 << 10;
+/// The most `process.run` answers of what a program wrote, both streams together.
+const RAN: usize = 64 << 20;
+/// How long a program that is stopped has to end by itself, where nothing says.
+pub(super) const GRACE: Duration = Duration::from_secs(5);
+/// How long is waited between two looks at what is left of one.
+const AGAIN: Duration = Duration::from_millis(20);
+/// How long what was killed is waited for before that is said to have failed.
+const KILLED: Duration = Duration::from_secs(20);
+
+/// What is typed at a program: some bytes, whether its input then ends, and whom to answer.
+type Typed = (Vec<u8>, bool, Option<Call>);
+
+/// Which of its processes a signal is for.
+enum Whom {
+    Program,
+    All,
+    These(Vec<i64>),
+}
+
+pub(super) struct Program {
+    pub id: String,
+    pub running: Arc<Running>,
+    /// Its processes, or None where they are not of this machine.
+    tree: Option<Arc<Mutex<Tree>>>,
+    types: mpsc::UnboundedSender<Typed>,
+    /// When what is left of it is killed, once it is being stopped.
+    due: watch::Sender<Option<Instant>>,
+    /// How stopping it came out, once it has.
+    stopped: watch::Sender<Option<Result<Status, String>>>,
+    /// Whether its end was told and taken: it is known from then on only to be asked about.
+    told: AtomicBool,
+    tasks: Tasks,
+}
+
+impl Program {
+    pub fn new(id: String, running: Running, pid: Option<i32>, mark: &str, tasks: Tasks) -> Self {
+        let (types, typed) = mpsc::unbounded_channel();
+        let running = Arc::new(running);
+        // Ends with whoever types at it, which is no later than this.
+        tokio::spawn(typing(running.clone(), typed));
+        Self {
+            id,
+            running,
+            tree: pid.map(|pid| Arc::new(Mutex::new(Tree::new(pid, mark)))),
+            types,
+            due: watch::Sender::new(None),
+            stopped: watch::Sender::new(None),
+            told: AtomicBool::new(false),
+            tasks,
+        }
+    }
+
+    pub fn is_told(&self) -> bool {
+        self.told.load(Ordering::SeqCst)
+    }
+
+    /// Types at it, after all that was typed before, and answers the call that asked for it.
+    pub fn types(&self, data: Vec<u8>, eof: bool, call: Option<Call>) {
+        // Its reader goes only with this.
+        let _ = self.types.send((data, eof, call));
+    }
+
+    /// Sends the driver all it writes, and then how it ended.
+    pub async fn tells(self: Arc<Self>, to: Peer) {
+        let budget = Arc::new(Semaphore::new(UNACKNOWLEDGED));
+        while let Some((stream, data)) = self.running.read_most(OUTPUT).await {
+            let size = data.len().max(LEAST) as u32;
+            let room = budget.clone().acquire_many_owned(size).await;
+            let room = room.expect("never closed");
+            let output = ProcessOutputParams {
+                process: self.id.clone(),
+                stream: match stream {
+                    Stream::Out => Written::Stdout,
+                    Stream::Err => Written::Stderr,
+                },
+                data: STANDARD.encode(data),
+            };
+            // One whose driver is gone is being stopped.
+            let Ok(mut asked) = to.request(method::PROCESS_OUTPUT, json!(output)) else {
+                return;
+            };
+            tokio::spawn(async move {
+                // An error acknowledges it as well: sent again, it would be there twice.
+                let _ = asked.wait().await;
+                drop(room);
+            });
+        }
+        let _all = budget.acquire_many(UNACKNOWLEDGED as u32).await;
+        let (code, signal) = ended(self.running.wait().await);
+        let exited = ProcessExitedParams {
+            process: self.id.clone(),
+            code,
+            signal,
+        };
+        let _ = to.call(method::PROCESS_EXITED, json!(exited)).await;
+        self.told.store(true, Ordering::SeqCst);
+    }
+
+    /// Reads it to its end, or stops it: as its time is over, where the call is given up, or as
+    /// it writes more than is answered.
+    pub async fn runs(
+        self: Arc<Self>,
+        within: Option<Duration>,
+        given_up: impl Future<Output = ()>,
+    ) -> Result<ProcessRunResult, Fault> {
+        let mut said = [Vec::new(), Vec::new()];
+        let mut reads = async || {
+            while let Some((stream, data)) = self.running.read_most(OUTPUT).await {
+                said[usize::from(stream == Stream::Err)].extend(data);
+                if said[0].len() + said[1].len() > RAN {
+                    return false;
+                }
+            }
+            true
+        };
+        let over = async {
+            match within {
+                Some(within) => tokio::time::sleep(within).await,
+                None => std::future::pending().await,
+            }
+        };
+        let timed_out = tokio::select! {
+            fits = reads() => {
+                if !fits {
+                    self.stops(Duration::ZERO).await?;
+                    let why = format!("The program wrote more than {RAN} bytes.");
+                    return Err(ErrorKind::TooLarge.fault(why));
+                }
+                false
+            }
+            () = over => true,
+            () = given_up => {
+                self.stops(GRACE).await?;
+                return Err(Fault::cancelled());
+            }
+        };
+        if timed_out {
+            // What it says as it ends is read as well, for it not to wait on that.
+            let (stopped, fits) = tokio::join!(self.stops(GRACE), reads());
+            stopped?;
+            if !fits {
+                let why = format!("The program wrote more than {RAN} bytes.");
+                return Err(ErrorKind::TooLarge.fault(why));
+            }
+        }
+        let (code, signal) = ended(self.running.wait().await);
+        let [out, err] = said.map(|one| STANDARD.encode(one));
+        Ok(ProcessRunResult {
+            code,
+            signal,
+            out,
+            err,
+            timed_out,
+        })
+    }
+
+    /// Sends it a signal, all it started, or these of them. What has ended is passed over.
+    pub async fn signals(
+        &self,
+        signal: i32,
+        to: Reach,
+        pids: Option<Vec<i64>>,
+    ) -> Result<(), Fault> {
+        let is = match (pids, to, &self.tree) {
+            (Some(_), _, None) => {
+                let why = "The program runs on another machine, whose processes are not its own.";
+                return Err(ErrorKind::UnsupportedOperation.fault(why));
+            }
+            (None, to, None) => {
+                let sent = self.running.sends(signal, to == Reach::Tree).await;
+                return sent.map_err(broken);
+            }
+            (Some(pids), _, Some(_)) => Whom::These(pids),
+            (None, Reach::Tree, Some(_)) => Whom::All,
+            // The controller would tell all of its process group.
+            (None, Reach::Program, Some(_)) => Whom::Program,
+        };
+        self.looks(move |tree| {
+            for (one, _) in tree.looks() {
+                let is = match &is {
+                    Whom::Program => tree.is_root(&one),
+                    Whom::All => true,
+                    Whom::These(pids) => pids.contains(&one.pid.into()),
+                };
+                if is {
+                    tree.sends(&one, signal);
+                }
+            }
+        })
+        .await;
+        Ok(())
+    }
+
+    /// Asks something of its processes, which reads files of the system's.
+    async fn looks<T: Send + 'static>(
+        &self,
+        asks: impl FnOnce(&mut Tree) -> T + Send + 'static,
+    ) -> Option<T> {
+        let tree = self.tree.clone()?;
+        let looks = tokio::task::spawn_blocking(move || asks(&mut lock(&tree)));
+        looks.await.ok()
+    }
+
+    pub async fn looked(&self) -> ProcessLookResult {
+        let tree = self.looks(Tree::looks).await;
+        let looked = tree.map(|all| {
+            let of = all.into_iter().map(|(one, about)| Looked {
+                pid: one.pid.into(),
+                parent: one.ppid.into(),
+                started: about.began,
+                cpu_ms: (about.cpu * 1000.0) as i64,
+            });
+            of.collect()
+        });
+        ProcessLookResult {
+            running: self.running.status().is_none(),
+            waiting: 0,
+            tree: looked,
+        }
+    }
+
+    /// Ends it with all it started, and answers how it ended once none of them is left: each is
+    /// asked to end, and killed once `grace` is over. Asked again, the earlier end counts.
+    pub async fn stops(self: &Arc<Self>, grace: Duration) -> Result<ProcessStopResult, Fault> {
+        let due = Instant::now() + grace;
+        let mut first = false;
+        self.due.send_if_modified(|held| {
+            first = held.is_none();
+            let sooner = held.is_none_or(|held| due < held);
+            if sooner {
+                *held = Some(due);
+            }
+            sooner
+        });
+        if first {
+            let me = self.clone();
+            // Whether or not whoever asked still waits.
+            self.tasks.runs(async move {
+                let how = me.ends().await;
+                me.stopped.send_replace(Some(how));
+            });
+        }
+        let mut stopped = self.stopped.subscribe();
+        let how = stopped.wait_for(Option::is_some).await;
+        let how = how
+            .ok()
+            .and_then(|how| how.clone())
+            .expect("just waited for");
+        let (code, signal) = ended(how.map_err(|why| ErrorKind::InternalError.fault(why))?);
+        Ok(ProcessStopResult { code, signal })
+    }
+
+    /// Ends one that nobody asks of any more.
+    pub fn leaves(self: Arc<Self>) {
+        self.tasks.clone().runs(async move {
+            if let Err(why) = self.stops(LEAVING).await {
+                logs(format_args!("a program that was given up: {why}"));
+            }
+        });
+    }
+
+    async fn ends(&self) -> Result<Status, String> {
+        let mut due = self.due.subscribe();
+        let over = |due: Option<Instant>| due.is_none_or(|due| Instant::now() >= due);
+        if self.tree.is_none() {
+            // Where its processes are not to be seen, whoever started it sees to them.
+            let _ = self.running.sends(libc::SIGTERM, true).await;
+            while self.running.status().is_none() && !over(*due.borrow()) {
+                tokio::select! {
+                    _ = self.running.wait() => {}
+                    () = tokio::time::sleep(AGAIN) => {}
+                }
+            }
+            if self.running.status().is_none() {
+                let _ = self.running.kill().await;
+            }
+            return self.ended().await;
+        }
+        let mut asked = std::collections::HashSet::new();
+        // One that is just becoming another program is not to be told from anybody's: there are
+        // none left only once there were none twice.
+        let mut none = 0;
+        loop {
+            let kills = over(*due.borrow_and_update());
+            let mut before = std::mem::take(&mut asked);
+            // Each is asked once: some take a second time for being told to hurry.
+            let (left, before) = self
+                .looks(move |tree| {
+                    let all = tree.looks();
+                    for (one, _) in &all {
+                        if before.insert((one.pid, one.started)) {
+                            tree.sends(one, libc::SIGTERM);
+                        }
+                        if kills {
+                            tree.sends(one, libc::SIGKILL);
+                        }
+                    }
+                    (all.len(), before)
+                })
+                .await
+                .ok_or("its processes cannot be looked at")?;
+            asked = before;
+            none = if left == 0 { none + 1 } else { 0 };
+            if none == 2 {
+                break;
+            }
+            let late = due
+                .borrow()
+                .is_some_and(|due| Instant::now() > due + KILLED);
+            if late {
+                return Err(format!("{left} of its processes do not end"));
+            }
+            tokio::time::sleep(AGAIN).await;
+        }
+        self.ended().await
+    }
+
+    /// How it ended, once none of its processes is left. What it wrote last may still be held.
+    async fn ended(&self) -> Result<Status, String> {
+        self.running.lets_go();
+        let ended = tokio::time::timeout(KILLED, self.running.wait());
+        ended
+            .await
+            .map_err(|_| "its end was not told of".to_owned())
+    }
+}
+
+/// How a program ended, as this wire says it: by an exit code, by a signal, or, where nobody
+/// knows, by neither.
+fn ended(status: Status) -> (Option<i64>, Option<i64>) {
+    match status {
+        Status::Exited(code) => (Some(code.into()), None),
+        Status::Signaled(signal) => (None, Some(signal.into())),
+        Status::Stopped => (None, Some(libc::SIGKILL.into())),
+        Status::Lost => (None, None),
+    }
+}
+
+/// Types what it is told to, in that order.
+async fn typing(running: Arc<Running>, mut typed: mpsc::UnboundedReceiver<Typed>) {
+    while let Some((data, eof, call)) = typed.recv().await {
+        let typed = async {
+            if !data.is_empty() {
+                running.write(&data).await?;
+            }
+            if eof {
+                running.finish().await?;
+            }
+            Ok::<_, Failure>(())
+        };
+        // What a program that has ended, or closed its input, no longer reads is dropped.
+        let _ = typed.await;
+        if let Some(call) = call {
+            let open = running.status().is_none();
+            call.answer(json!(ProcessWriteResult { open }));
+        }
+    }
+}

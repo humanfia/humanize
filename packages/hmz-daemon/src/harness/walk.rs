@@ -62,7 +62,8 @@ pub(super) async fn admits(
         // Whatever takes a turn of an agent works where its own harness does.
         elsewhere: asked.elsewhere && who.own.needs_environment(),
         fenceless: asked.fenceless,
-        probe: asked.probe,
+        // What its owner starts is held by that, which the driver knows nothing of.
+        probe: asked.probe && !driving.starts(),
     };
     driving.call(method::AGENT_CHECK, &asked).await
 }

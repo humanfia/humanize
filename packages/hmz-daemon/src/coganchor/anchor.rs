@@ -307,7 +307,7 @@ impl Anchor {
         given(&mut params, "fence", start.fence);
         given(&mut params, "sandbox", start.sandbox.map(Value::from));
         self.starts("exec.start", params, |session, said| {
-            Running::started(session, Of::Exec, &said)
+            Running::started(session, Of::Exec, false, &said)
         })
         .await
     }

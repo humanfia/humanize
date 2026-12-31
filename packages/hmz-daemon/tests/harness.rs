@@ -159,6 +159,69 @@ fn req_hrndrv_027_a_chat_goes_on_after_its_driver_died() {
     assert_eq!(opened[1]["carry_on"]["harness"], "double");
 }
 
+/// What the document of the harness drivers marks as new with 1.2.0: whole methods, and the
+/// parameters of others.
+fn new_of_1_2() -> (Vec<String>, Vec<(String, String)>) {
+    let said = include_str!("../../../protocol/harnessdriver/openrpc.json");
+    let said: Value = serde_json::from_str(said).unwrap();
+    let is_new = |one: &Value| one["x-since"] == "1.2.0";
+    let name = |one: &Value| one["name"].as_str().unwrap().to_owned();
+    let (mut methods, mut params) = (Vec::new(), Vec::new());
+    for method in said["methods"].as_array().unwrap() {
+        if is_new(method) {
+            methods.push(name(method));
+        }
+        let new = method["params"].as_array().unwrap().iter();
+        let new = new.filter(|one| is_new(one));
+        params.extend(new.map(|one| (name(method), name(one))));
+    }
+    (methods, params)
+}
+
+/// REQ-HRNDRV-047 (A driver of protocol 1.1.0): one that does not say `starts` is sent nothing it
+/// does not know, and its turn lands.
+#[test]
+fn req_hrndrv_047_a_driver_of_before_is_sent_nothing_new() {
+    let (methods, params) = new_of_1_2();
+    assert!(params.contains(&("session.open".into(), "runs".into())));
+    let mut chat = Chat::start("echo hello");
+    assert_eq!(chat.hears("result"), "hello");
+    chat.between();
+    assert_eq!(chat.heard("session.open").len(), 1);
+    for method in &methods {
+        assert!(chat.heard(method).is_empty(), "{method}");
+    }
+    for (method, param) in &params {
+        for said in chat.heard(method) {
+            assert!(said.get(param).is_none(), "{method} {param}: {said}");
+        }
+    }
+}
+
+/// Nothing holds the CLI of a driver that says `starts` to a session's permission yet: its session
+/// is not opened, rather than its CLI started with nothing around it.
+#[test]
+fn a_session_of_a_driver_whose_owner_starts_its_cli_is_not_opened() {
+    let home = home();
+    let at = home.0.data.join("hmz/harnessdrivers/double");
+    std::fs::write(at.join("starts"), "").unwrap();
+    // The process there may be one from before.
+    let pid = std::fs::read_to_string(at.join("pid")).unwrap();
+    let pid = nix::unistd::Pid::from_raw(pid.parse().unwrap());
+    let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
+    let heard = std::fs::read_to_string(at.join("heard.jsonl")).unwrap_or_default();
+    let asked = heard.matches("\"agent.check\"").count();
+    let mut chat = Chat::started(home, "echo hello");
+    let ended = chat.until("end of the chat", |one| one["type"] == "ended");
+    assert_eq!(ended["error"], "UnsupportedOperation", "{ended}");
+    assert!(chat.heard("session.open").is_empty());
+    // Nor is it asked what this machine could put up, which is not its to say.
+    let mut checked = chat.heard("agent.check");
+    let since = checked.split_off(asked);
+    assert!(!since.is_empty());
+    assert!(since.iter().all(|one| one["probe"] == false), "{since:?}");
+}
+
 /// REQ-HRNDRV-015: a line the CLI takes none of during a turn is the next turn's, and said once.
 #[test]
 fn req_hrndrv_015_a_line_that_did_not_go_in_is_kept() {
