@@ -427,6 +427,27 @@ async fn one_that_cannot_start_says_why() {
     let why = home.client().open().await.err().unwrap();
     let said = "coganchor controller ended before it came up; daemon.log says why";
     assert_eq!(why.message, said);
+    // And so it does, of one that said nothing itself.
+    let killed = home.script("killed", "kill -9 $$");
+    let done = home.script("done", "exit 0");
+    let ways = [
+        (silent, "exit status: 1"),
+        (killed, "signal: 9 (SIGKILL)"),
+        (done, "exit status: 0"),
+    ];
+    let mut lines = vec!["hmz: the disk is full".to_owned()];
+    for (at, how) in ways {
+        // The first was started already.
+        if lines.len() > 1 {
+            home.sets(&format!("coganchor = {at:?}\n"));
+            let why = home.client().open().await.err().unwrap();
+            assert_eq!(why.message, said);
+        }
+        let begins = "hmz-daemon: coganchor controller ended before it came up and said nothing";
+        lines.push(format!("{begins}: {}: {how}", at.display()));
+    }
+    let log = std::fs::read_to_string(home.places.machine.join("daemon.log")).unwrap();
+    assert_eq!(log.lines().collect::<Vec<_>>(), lines);
 }
 
 // Settings that cannot be read are none, and never what keeps a controller from starting. The
