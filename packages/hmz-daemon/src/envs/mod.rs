@@ -57,8 +57,8 @@ impl Environments {
     /// Opens environments for `owner`, which is this process.
     pub fn new(places: Places, owner: Owner, controller: Option<Arc<dyn Controller>>) -> Self {
         Self {
+            drivers: Drivers::new(&places, owner),
             places,
-            drivers: Drivers::new(owner),
             controller,
         }
     }

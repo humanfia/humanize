@@ -24,7 +24,7 @@ fn every_golden_is_met() {
     let ran = runs
         .arg(scripts)
         .args(["--left", "golden", "--jobs", "4"])
-        .env("HMZ_DAEMON", common::daemon_bin())
+        .env("HMZ_DAEMON", common::built())
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .output()
         .unwrap();

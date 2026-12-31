@@ -573,9 +573,10 @@ READERS: dict[str, Callable[[str, Path], Named]] = {
 def sources(package: str) -> Iterator[Path]:
     """The files a package's programs are built of, without the modules only a test build has."""
     root = ROOT / "packages" / package
-    # A Tauri app's is beside its pages.
-    within = root / "src-tauri/src" if (root / "src-tauri").is_dir() else root / "src"
-    held = sorted(within.rglob("*"))
+    # A Tauri app's is beside its pages, and each driver in a directory beside what they share.
+    app, own = root / "src-tauri/src", [one.parent for one in root.glob("*/hmz.toml")]
+    within = [app] if app.is_dir() else [root / "_kit", *own] if own else [root / "src"]
+    held = sorted(path for one in within for path in one.rglob("*"))
     tested: set[Path] = set()
     for path in held:
         if path.suffix == ".rs":

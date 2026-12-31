@@ -20,8 +20,8 @@ use crate::places::Places;
 
 /// The most files one may hold, and the most bytes they may come to: far beyond any package, and
 /// short of what fills a disk.
-const MOST_MEMBERS: usize = 100_000;
-const MOST_BYTES: u64 = 4 << 30;
+pub(super) const MOST_MEMBERS: usize = 100_000;
+pub(super) const MOST_BYTES: u64 = 4 << 30;
 /// The most bytes of its `hmz.toml`, which is read whole.
 const MOST_SAID: u64 = 1 << 20;
 
@@ -87,6 +87,12 @@ pub fn opened(places: &Places, path: &Path) -> Result<PathBuf, String> {
     Err(format!(
         "{shown} holds no {FILE} at its root or in its one directory"
     ))
+}
+
+/// Unpacks one directory of the only one an archive in the `tar` format holds, as one of a
+/// repository is, but for what is `without` of it, and nothing else. There is nothing yet at `into`.
+pub fn directory(path: &Path, within: &str, without: &[&str], into: &Path) -> Result<(), String> {
+    tarred::directory(path, within, without, into).map_err(|why| told(path, why))
 }
 
 /// The `hmz.toml` an archive holds, read without unpacking the rest, or None where it has none

@@ -1,4 +1,4 @@
-"""`hmz.harnessdrivers.builtin.devin.devin_driver.devin_agent`: Devin CLI held open over ACP."""
+"""`devin_driver.devin_agent`: Devin CLI held open over ACP."""
 
 # pyright: reportPrivateUsage=false
 
@@ -11,16 +11,16 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from pydantic import BaseModel
 
+from devin_driver.devin_agent import (
+    DevinAgent,
+    DevinAgentConfig,
+    DevinSession,
+)
 from hmz.coganchor import providers
 from hmz.coganchor.agents import Budget, Failed, Moment, ReflectiveTool, driver
 from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.builtin.devin.devin_driver.devin_agent import (
-    DevinAgent,
-    DevinAgentConfig,
-    DevinSession,
-)
 from tests.support import standing
 from tests.support.coganchor.doubles_u5 import configured, heard, line, spawning
 
@@ -673,7 +673,7 @@ def test_fenced_carves_out_install_grants_config_and_policy_and_preserves_ports(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(config_home))
     monkeypatch.setenv("DEVIN_SESSIONS_DIR", str(sessions_dir))
     monkeypatch.setattr(
-        "hmz.harnessdrivers.builtin.devin.devin_driver.devin_agent._SYSTEM_POLICY",
+        "devin_driver.devin_agent._SYSTEM_POLICY",
         policy,
     )
 

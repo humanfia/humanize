@@ -1,0 +1,13 @@
+# Humanize's own docker driver: `-e docker@<runtime>/<path>` for a container of its own on
+# the daemon a runtime names, `-e docker/<path>` for one on docker's default here.
+format = "0"
+type = "env-driver"
+id = "docker"
+name = "Docker"
+description = "A container of its own per environment, on a docker daemon."
+
+[driver]
+object = "docker_driver:DockerDriver"
+env-mixins = ["cpu", "memory", "gpu", "image"]
+pool = "accelerated"
+here-default = true

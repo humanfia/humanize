@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
 use crate::envs::drivers::{Drivers, Host, config};
+use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Kind, load_manifest};
 
 /// The double of `tests/doubles/env`, from a copy of its own.
@@ -30,7 +31,7 @@ fn double(held: &TempDir) -> Host {
             origin: "user".to_owned(),
             root: held.path().to_owned(),
         }),
-        drivers: Drivers::new(owner),
+        drivers: Drivers::new(&Places::nowhere(), owner),
     }
 }
 

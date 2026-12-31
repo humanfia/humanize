@@ -31,7 +31,7 @@
    "result": {
     "argv": [
      "<python>",
-     "-Pm",
+     "-EPm",
      "hmz.coganchor.launch",
      "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/first/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/first/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/first/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/first/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
     ],
@@ -51,7 +51,7 @@
    "result": {
     "argv": [
      "<python>",
-     "-Pm",
+     "-EPm",
      "hmz.coganchor.launch",
      "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/second/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/second/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/second/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/second/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
     ],
@@ -71,7 +71,7 @@
    "result": {
     "argv": [
      "<python>",
-     "-Pm",
+     "-EPm",
      "hmz.coganchor.launch",
      "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/third/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/third/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/third/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/third/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
     ],
@@ -118,7 +118,7 @@
    "result": {
     "argv": [
      "<python>",
-     "-Pm",
+     "-EPm",
      "hmz.coganchor.launch",
      "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/first/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/first/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/first/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/first/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
     ],
@@ -148,7 +148,7 @@
    "result": {
     "argv": [
      "<python>",
-     "-Pm",
+     "-EPm",
      "hmz.coganchor.launch",
      "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/first/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/first/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/first/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/first/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
     ],
@@ -178,7 +178,7 @@
    "result": {
     "argv": [
      "<python>",
-     "-Pm",
+     "-EPm",
      "hmz.coganchor.launch",
      "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/first/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/first/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/first/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/first/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
     ],

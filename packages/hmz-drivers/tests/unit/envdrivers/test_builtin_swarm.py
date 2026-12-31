@@ -33,14 +33,14 @@ from hmz.envdrivers import (
     ResourceUnmet,
     Sandbox,
 )
-from hmz.envdrivers.builtin.swarm.swarm_driver import (
+from hmz.envdrivers.sharing import HOST, OWNER, PID, PROVIDER, ROLE
+from swarm_driver import (
     IMAGE,
     Share,
     SwarmConfig,
     SwarmDriver,
     shared,
 )
-from hmz.envdrivers.sharing import HOST, OWNER, PID, PROVIDER, ROLE
 
 GIB = 1 << 30
 

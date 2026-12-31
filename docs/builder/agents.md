@@ -230,7 +230,7 @@ verdict = await judge.run(
 )
 ```
 
-It ignores the default environment; giving one of its turns an environment raises `UnsupportedOperation`. The person running the flow must install the LiteLLM extra (see [Gateways, LiteLLM and custom CLIs](../user/gateways.md)).
+It ignores the default environment; giving one of its turns an environment raises `UnsupportedOperation`. See [Gateways, LiteLLM and custom CLIs](../user/gateways.md).
 
 ## Narrow an agent
 

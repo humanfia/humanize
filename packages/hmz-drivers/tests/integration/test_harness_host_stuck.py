@@ -305,8 +305,9 @@ def test_what_this_python_has_for_one_of_humanizes_own_is_not_installed_again(
     )
     (has / "toy_needs").mkdir()
     (has / "toy_needs" / "__init__.py").touch()
-    before = OWN.format(root=str(package))
-    with Owner(package, env={"PYTHONPATH": str(has)}, before=before) as owner:
+    own = OWN.format(root=str(package))
+    before = f"import sys; sys.path.insert(0, {str(has)!r})\n{own}"
+    with Owner(package, before=before) as owner:
         assert owner.call("driver.prepare") == {}
         assert owner.call("agent.check", **CHECKING)["counting"] == "exact"
         # What was installed is what the driver then finds, not the version that will not do.

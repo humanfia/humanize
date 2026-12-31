@@ -14,6 +14,12 @@ from typing import Any
 import pydantic
 import pytest
 
+from apple_container_driver import (
+    IMAGE,
+    TRACING,
+    AppleContainerDriver,
+    ContainerConfig,
+)
 from hmz.coganchor import machines
 from hmz.coganchor.machines import apple_container as coganchor_apple
 from hmz.envdrivers import (
@@ -26,12 +32,6 @@ from hmz.envdrivers import (
     Resources,
     ResourceUnmet,
     sharing,
-)
-from hmz.envdrivers.builtin.apple_container.apple_container_driver import (
-    IMAGE,
-    TRACING,
-    AppleContainerDriver,
-    ContainerConfig,
 )
 from hmz.envdrivers.sharing import (
     Allocation,

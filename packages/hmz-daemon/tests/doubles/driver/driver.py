@@ -61,7 +61,7 @@ def prepare(manifest: dict) -> dict:
         "dependencies": manifest["dependencies"],
         "implementation": "cpython",
         "platform": "linux-x86_64",
-        "python": "3.12",
+        "python": "3.13",
     }
     digest = hashlib.sha256(json.dumps(wanted, sort_keys=True).encode()).hexdigest()
     kind = manifest["type"].replace("-driver", "drivers")

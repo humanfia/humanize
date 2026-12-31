@@ -1,0 +1,18 @@
+# Humanize's own ssh driver: a host reached over ssh, which a runtime names and nothing here
+# brings up or takes down. Shipped inside the hmz package, and found and run exactly as a
+# driver installed from anywhere else is.
+format = "0"
+type = "env-driver"
+id = "ssh"
+name = "SSH"
+description = "A host reached over ssh: saved as a runtime, read off an ssh config, or named in brackets."
+
+[driver]
+object = "ssh_driver:SSHDriver"
+env-mixins = ["cpu", "memory", "gpu", "image"]
+pool = "accelerated"
+here-default = false
+# `-e box=ssh@[me@gpu-box:2222]/srv/x`: a host nobody saved, as `[user@]host[:port]` or an
+# alias of the user's ssh config -- never beginning with `-`, which `ssh` would read as an
+# option.
+address = '(?:[A-Za-z0-9_][A-Za-z0-9._%+-]*@)?[A-Za-z0-9_][A-Za-z0-9._-]*(?::[0-9]{1,5})?'

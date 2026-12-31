@@ -94,7 +94,7 @@ task_static() {
     grep -qx "hmz/web/static/$file" <<< "$listed"
   done
 
-  grep -qx "hmz/harnessdrivers/builtin/claude/hmz.toml" < <(unzip -Z1 "$_STATIC_DIST_DIR"/hmz_drivers-*.whl)
+  grep -qx "hmz/drivers/__main__.py" < <(unzip -Z1 "$_STATIC_DIST_DIR"/hmz_drivers-*.whl)
 
   uvx twine@7.0.0 check --strict "$_STATIC_DIST_DIR"/*
 

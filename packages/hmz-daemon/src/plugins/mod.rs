@@ -5,10 +5,10 @@ pub mod drivers;
 pub mod finding;
 pub mod for_flows;
 pub mod installing;
+pub mod own;
 mod process;
 mod programs;
 mod python;
-mod shipped;
 pub mod site;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,10 +19,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use driven::{Unusable, Wanted, is_unprepared};
+pub use for_flows::{FILLED_IN, fills_in, takes_filled_in};
 pub use process::Process;
 pub use programs::{WORKS, is_our_worker, started};
-pub use python::{FILLED_IN, NAMED, Python, fills_in, find as python, named, takes_filled_in};
-pub use shipped::{lacks, missing_envs};
+pub use python::{Lacking, NAMED, Python, bare, find as python, hosted, hosted_for, named, there};
 
 use crate::catalog::manifest::{self, Manifest, ORDERLESS};
 use crate::catalog::scan::children;
@@ -262,14 +262,34 @@ pub fn load_manifest(dir: &Path, kind: Kind) -> Result<PluginManifest, RpcError>
     }
 }
 
-/// Every driver of a kind there is, and the Python they run on, or why there is none.
-pub fn found(places: &Places, kind: Kind) -> (finding::Found, Result<Python, String>) {
-    waited(|| (finding::drivers(places, kind), python()))
+/// The Python that drivers are hosted on, brought once one that is hosted is looked at: a program
+/// needs none, and waits for none.
+#[derive(Debug, Clone)]
+pub enum Hosting {
+    Brought(Places),
+    /// The one there is, or why there is none, as it was found for all of them.
+    Found(Result<Python, Lacking>),
+}
+
+impl Hosting {
+    /// The one a driver would be hosted on, or why there is none for it.
+    pub async fn python(&self, one: &finding::Driver) -> Result<Python, Lacking> {
+        let places = match self {
+            Self::Found(python) => return python.clone(),
+            Self::Brought(places) => places.clone(),
+        };
+        if one.plugin.manifest.exec.is_some() {
+            return Err("no Python was looked for, as it is a program"
+                .to_owned()
+                .into());
+        }
+        hosted(&places).await
+    }
 }
 
 /// Every package of a kind installed, by id: the nearest of the user's, a flowverse's and Humanize's own.
 ///
-/// Read off manifests alone. Where no Python has Humanize's own, they are not among them.
+/// Read off manifests alone: what Humanize's own are is known whether or not they are there yet.
 pub fn discover_plugins(places: &Places, kind: Kind) -> BTreeMap<String, DiscoveredPlugin> {
     if kind != Kind::Flow {
         let found = waited(|| finding::drivers(places, kind).drivers).into_iter();
@@ -322,20 +342,42 @@ pub struct Launch {
     pub cwd: Option<PathBuf>,
 }
 
+/// Brings what the process of a driver is started by, for who gives the driver itself no more than a
+/// while to answer. Or says why it cannot be.
+pub async fn brings(places: &Places, plugin: &DiscoveredPlugin) -> Result<(), String> {
+    launch(places, plugin).await.map(drop)
+}
+
 /// How a driver's process is started: a format 1 package's own command in its directory, or the
-/// Python host for any other. Refused where that needs a Python there is none of.
-pub fn launch(plugin: &DiscoveredPlugin) -> Result<Launch, String> {
-    let Some(exec) = &plugin.manifest.exec else {
+/// Python host for any other. Humanize's own, that host and its Python are brought first where they
+/// are not there, and refused with why where they cannot be.
+pub async fn launch(places: &Places, plugin: &DiscoveredPlugin) -> Result<Launch, String> {
+    if plugin.manifest.exec.is_none() {
+        // Which is on the environment made for the hosts of Humanize's own, once those are there.
+        let python = hosted(places).await.map_err(|lacks| lacks.why)?;
+        // It may have been looked for before there was one to ask.
+        finding::runs(&plugin.manifest, || Some(python.version))?;
         return Ok(Launch {
-            program: waited(python)?.program,
-            args: ["-Pm", "hmz.drivers"].map(str::to_owned).into(),
+            program: python.program,
+            // `-E`: it imports nothing from where the user has Python look, which may be the
+            // directory it is started in. What a driver starts has the variables as they are.
+            args: ["-EPm", "hmz.drivers"].map(str::to_owned).into(),
             cwd: None,
         });
-    };
-    let (program, args) = waited(|| started(&plugin.root, &exec.command))?;
-    Ok(Launch {
-        program,
-        args,
-        cwd: Some(plugin.root.clone()),
-    })
+    }
+    let (places, plugin) = (places.clone(), plugin.clone());
+    let looks = tokio::task::spawn_blocking(move || {
+        if plugin.origin == "builtin" {
+            own::brought(&places)?;
+        }
+        let command = plugin.manifest.exec.iter().flat_map(|exec| &exec.command);
+        let command: Vec<_> = command.cloned().collect();
+        let (program, args) = started(&plugin.root, &command)?;
+        Ok(Launch {
+            program,
+            args,
+            cwd: Some(plugin.root),
+        })
+    });
+    looks.await.map_err(|why| why.to_string())?
 }

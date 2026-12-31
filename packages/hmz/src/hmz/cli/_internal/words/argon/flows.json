@@ -366,9 +366,9 @@
    "text": "the harnesses that can be installed, by name, each a list of models with `name` and `efforts`"
   },
   {
-   "wants": "JSON field adding: every harness hmz drives, by name, to what is missing for it and the command that adds it",
+   "wants": "JSON field adding: every harness hmz drives, by name, to what is missing for it and, where the daemon does not install it itself, how to install the CLI",
    "where": "description of one field of a JSON document, lower case start, no full stop",
-   "text": "every harness hmz drives, by name, to what is missing for it and the command that adds it"
+   "text": "every harness hmz drives, by name, to what is missing for it and, where the daemon does not install it itself, how to install the CLI"
   },
   {
    "wants": "JSON field envs: the env drivers an environment can be put on, as `-e` writes each (keep the backticks)",

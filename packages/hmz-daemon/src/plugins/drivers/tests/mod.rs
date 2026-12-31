@@ -80,7 +80,7 @@ fn pool(idle: Option<Duration>) -> Drivers {
         started: utc_stamp(),
         run: None,
     };
-    Drivers::of(owner, idle)
+    Drivers::of(&Places::nowhere(), owner, idle)
 }
 
 async fn until(what: &str, holds: impl AsyncFn() -> bool) {
@@ -126,7 +126,7 @@ async fn one_only_asked_what_it_is_is_let_go_sooner() {
     let root = tempfile::tempdir().unwrap();
     let one = harness(root.path(), "{}");
     let owner = pool(None).0.owner.clone();
-    let pool = Drivers::keeping(owner, Some(IDLE), Some(KNOWN));
+    let pool = Drivers::keeping(&pool(None).0.places, owner, Some(IDLE), Some(KNOWN));
     let info = pool.info(&one).await.unwrap().unwrap();
     let slot = lock(&pool.0.held)[root.path()].clone();
     let is_kept = async || slot.process.lock().await.is_some();
@@ -162,7 +162,7 @@ async fn one_edited_says_what_it_is_once_its_process_has_ended() {
     let root = tempfile::tempdir().unwrap();
     let one = harness(root.path(), "{}");
     let owner = pool(None).0.owner.clone();
-    let pool = Drivers::keeping(owner, Some(IDLE), Some(KNOWN));
+    let pool = Drivers::keeping(&pool(None).0.places, owner, Some(IDLE), Some(KNOWN));
     let used = pool.using(&one).await.unwrap();
     let was = pool.info(&one).await.unwrap().unwrap();
     let mut said = json!(*was);

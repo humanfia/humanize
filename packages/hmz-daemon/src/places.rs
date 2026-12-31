@@ -34,18 +34,29 @@ impl Places {
     /// daemon has it before it serves anybody.
     #[cfg(any(test, feature = "fakes"))]
     pub fn under(root: &Path) -> Self {
+        let places = Self::named(root);
+        let mut makes = fs::DirBuilder::new();
+        let made = makes.recursive(true).mode(0o700).create(&places.machine);
+        made.expect("a test's machine directory");
+        places
+    }
+
+    /// Those of a test that reads and writes nothing of them: nothing is there.
+    #[cfg(any(test, feature = "fakes"))]
+    pub fn nowhere() -> Self {
+        Self::named(Path::new("/nonexistent"))
+    }
+
+    #[cfg(any(test, feature = "fakes"))]
+    fn named(root: &Path) -> Self {
         let at = |name: &str| root.join(name).join("hmz");
-        let places = Self {
+        Self {
             config: at("config"),
             data: at("data"),
             state: at("state"),
             cache: at("cache"),
             machine: at("run"),
-        };
-        let mut makes = fs::DirBuilder::new();
-        let made = makes.recursive(true).mode(0o700).create(&places.machine);
-        made.expect("a test's machine directory");
-        places
+        }
     }
 
     /// Those of this process. One that has no home, and whose variables do not name every

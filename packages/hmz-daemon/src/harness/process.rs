@@ -27,6 +27,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::programs::{self, Programs};
 use crate::lifecycle::logs;
+use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Process};
 use crate::seam::Failure;
 use crate::seam::reach::Controller;
@@ -373,21 +374,22 @@ impl Drop for Driving {
 impl Driving {
     /// Starts the process of a driver, and says hello to it once `follows` has taken it.
     pub async fn start(
+        places: &Places,
         plugin: &DiscoveredPlugin,
         owner: &Owner,
         controller: Option<Arc<dyn Controller>>,
         follows: impl FnOnce(Arc<Process>) -> Result<(), Failure>,
     ) -> Result<Self, Failure> {
         let owning = Arc::new(Owning::new(controller));
-        let process =
-            Process::start_until(plugin, owning.clone(), owning.over()).map_err(|one| {
-                let kind = if one.passes {
-                    ErrorKind::HarnessDropped
-                } else {
-                    ErrorKind::HarnessUnrecoverable
-                };
-                Failure::new(kind.as_str(), one.why)
-            })?;
+        let process = Process::start_until(places, plugin, owning.clone(), owning.over()).await;
+        let process = process.map_err(|one| {
+            let kind = if one.passes {
+                ErrorKind::HarnessDropped
+            } else {
+                ErrorKind::HarnessUnrecoverable
+            };
+            Failure::new(kind.as_str(), one.why)
+        })?;
         let driving = Self {
             process: Arc::new(process),
             blobs: owning.blobs.clone(),

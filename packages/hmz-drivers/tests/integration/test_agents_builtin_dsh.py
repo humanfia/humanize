@@ -1,4 +1,4 @@
-"""`builtin.dsh.dsh_driver.agent`: DeepSeek Harness, driven through its Python SDK."""
+"""`dsh_driver.agent`: DeepSeek Harness, driven through its Python SDK."""
 
 from __future__ import annotations
 
@@ -13,6 +13,13 @@ from typing import TYPE_CHECKING, Any, Self, cast
 import pytest
 import yaml
 
+from dsh_driver.agent import (
+    DshAgent,
+    DshAgentConfig,
+    DshSession,
+    native_ready,
+)
+from dsh_driver.skilling import configuration
 from hmz.coganchor import fence
 from hmz.coganchor.agents import (
     AgentBase,
@@ -27,13 +34,6 @@ from hmz.coganchor.fence import Fence
 from hmz.coganchor.holding import Reporter
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import (
-    DshAgent,
-    DshAgentConfig,
-    DshSession,
-    native_ready,
-)
-from hmz.harnessdrivers.builtin.dsh.dsh_driver.skilling import configuration
 from tests.support import standing
 from tests.support.coganchor.doubles_core import Run
 from tests.support.coganchor.doubles_u4 import fenceable
@@ -186,7 +186,7 @@ _CARRIER = "hmz.coganchor.launch"
 
 
 def _option(argv: tuple[str, ...], flag: str) -> str:
-    if argv[1:3] == ("-Pm", _CARRIER):
+    if argv[1:3] == ("-EPm", _CARRIER):
         # A runtime the controller holds, carried by a process the SDK spawns.
         argv = tuple(json.loads(argv[3])["argv"])
     return argv[argv.index(flag) + 1]

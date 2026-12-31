@@ -74,6 +74,7 @@ impl Serve for Nothing {
 pub struct Drivers(Arc<Pool>);
 
 struct Pool {
+    places: Places,
     owner: Owner,
     /// What the programs of a driver that has its owner start them are started by.
     controller: OnceLock<Arc<dyn Controller>>,
@@ -102,7 +103,8 @@ impl Pool {
     /// Starts the process of a driver.
     async fn starts(&self, plugin: &DiscoveredPlugin) -> Result<Driving, Failure> {
         let controller = self.controller.get().cloned();
-        Driving::start(plugin, &self.owner, controller, |one| self.follows(one)).await
+        let follows = |one| self.follows(one);
+        Driving::start(&self.places, plugin, &self.owner, controller, follows).await
     }
 
     /// Has a process that was just started be seen to its end. Once they were closed it is ended
@@ -166,7 +168,8 @@ struct Slot {
 impl Part for Drivers {
     fn new(app: &DaemonApp) -> Self {
         let controller = CogAnchorClient::of(app.places.clone(), Asker::Daemon);
-        Self::keeping(owner(&app.places), Some(IDLE), Some(KNOWN)).reaching(Arc::new(controller))
+        Self::keeping(&app.places, owner(&app.places), Some(IDLE), Some(KNOWN))
+            .reaching(Arc::new(controller))
     }
 }
 
@@ -321,8 +324,8 @@ async fn calls<T: DeserializeOwned>(
 
 impl Drivers {
     /// Those of one process of Humanize's, which is their `owner`.
-    pub fn of(owner: Owner, idle: Option<Duration>) -> Self {
-        Self::keeping(owner, idle, idle)
+    pub fn of(places: &Places, owner: Owner, idle: Option<Duration>) -> Self {
+        Self::keeping(places, owner, idle, idle)
     }
 
     /// The same, what a driver has its owner start being started by this controller. The first
@@ -333,8 +336,14 @@ impl Drivers {
     }
 
     /// As [`Self::of`] does, `known` being how long one that was only asked what it is is kept.
-    fn keeping(owner: Owner, idle: Option<Duration>, known: Option<Duration>) -> Self {
+    fn keeping(
+        places: &Places,
+        owner: Owner,
+        idle: Option<Duration>,
+        known: Option<Duration>,
+    ) -> Self {
         Self(Arc::new(Pool {
+            places: places.clone(),
             owner,
             controller: OnceLock::new(),
             held: Mutex::default(),
@@ -354,7 +363,7 @@ impl Drivers {
         }))
     }
 
-    /// Those of the process a test runs in.
+    /// Those of the process a test runs in, none of which is hosted.
     #[cfg(test)]
     pub fn own() -> Self {
         let owner = Owner {
@@ -362,7 +371,7 @@ impl Drivers {
             started: "20260101000000000000".into(),
             run: None,
         };
-        Self::of(owner, None)
+        Self::of(&Places::nowhere(), owner, None)
     }
 
     /// The process of a package: the one there is, or a new one where there is none, it ended, or
@@ -442,9 +451,12 @@ impl Drivers {
     ) -> Result<(), String> {
         let is_harness = plugin.manifest.kind == Kind::Harness.as_str();
         let owning = is_harness.then(|| Arc::new(Owning::new(self.0.controller.get().cloned())));
+        let places = &self.0.places;
         let process = match &owning {
-            Some(owning) => Process::start_until(plugin, owning.clone(), owning.over()),
-            None => Process::start(plugin, Arc::new(Nothing)),
+            Some(owning) => {
+                Process::start_until(places, plugin, owning.clone(), owning.over()).await
+            }
+            None => Process::start(places, plugin, Arc::new(Nothing)).await,
         };
         let process = Arc::new(process?);
         // One of an env has the time it takes, whatever becomes of who asked.

@@ -25,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 use super::names;
 use super::trouble::{error, kind, unavailable};
 use crate::lifecycle::logs;
+use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Process};
 use crate::seam::Failure;
 use crate::session::lock;
@@ -90,9 +91,13 @@ impl From<CallError> for Lost {
 }
 
 impl Driving {
-    async fn start(plugin: &DiscoveredPlugin, owner: &Owner) -> Result<Self, Failure> {
+    async fn start(
+        places: &Places,
+        plugin: &DiscoveredPlugin,
+        owner: &Owner,
+    ) -> Result<Self, Failure> {
         let opening = Opening::default();
-        let process = Process::start(plugin, Arc::new(Owning(opening.clone())));
+        let process = Process::start(places, plugin, Arc::new(Owning(opening.clone()))).await;
         let driving = Self {
             process: process.map_err(|one| unavailable(one.why))?,
             opening,
@@ -188,6 +193,7 @@ type Slot = Arc<tokio::sync::Mutex<Option<Arc<Driving>>>>;
 
 /// The processes of every env driver this process uses.
 pub struct Drivers {
+    places: Places,
     owner: Owner,
     /// By the package's id and where it is.
     held: Mutex<HashMap<(String, String), Slot>>,
@@ -198,8 +204,9 @@ pub struct Drivers {
 }
 
 impl Drivers {
-    pub fn new(owner: Owner) -> Arc<Self> {
+    pub fn new(places: &Places, owner: Owner) -> Arc<Self> {
         Arc::new(Self {
+            places: places.clone(),
             owner,
             held: Mutex::default(),
             late: Mutex::default(),
@@ -227,7 +234,7 @@ impl Drivers {
             if me.closed.load(Ordering::SeqCst) {
                 return Err(error("the environments of this process were closed"));
             }
-            let driving = Arc::new(Driving::start(&plugin, &me.owner).await?);
+            let driving = Arc::new(Driving::start(&me.places, &plugin, &me.owner).await?);
             *held = Some(driving.clone());
             Ok(driving)
         });
