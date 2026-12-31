@@ -557,6 +557,37 @@ def test_a_shell_that_does_not_know_where_a_daemon_is_has_nothing_removed(
     assert released.left() == ["0.5.0", "0.6.1", "0.6.2"]
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="macOS sets no XDG_RUNTIME_DIR")
+def test_such_a_shell_puts_programs_in_an_empty_directory(
+    released: Released, machine: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-020: nothing runs from what holds nothing."""
+    del machine
+    monkeypatch.delenv("XDG_RUNTIME_DIR")
+    released.at.mkdir(parents=True)
+    assert Programs().provision().how == "fetched"
+    assert sorted(_contents(released.at)) == sorted(PROGRAMS)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="macOS sets no XDG_RUNTIME_DIR")
+def test_such_a_shell_says_which_programs_in_part_to_remove(
+    released: Released, github: GitHub, machine: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-020: a daemon it does not see may run from them, which the user can tell."""
+    del machine
+    monkeypatch.delenv("XDG_RUNTIME_DIR")
+    (released.unpacked(VERSION) / "hmz-connector").unlink()
+    before = _contents(released.at)
+    with pytest.raises(ProvisionError) as raised:
+        Programs().provision()
+    for told in ("XDG_RUNTIME_DIR", f"remove {released.at} ", "no daemon"):
+        assert told in str(raised.value)
+    assert _contents(released.at) == before
+    assert github.asked == []
+    shutil.rmtree(released.at)
+    assert Programs().provision().how == "fetched"
+
+
 def _service(nowhere: Path, monkeypatch: pytest.MonkeyPatch, *words: str) -> None:
     """The user's login service, as `hmz service install` writes one that runs these words."""
     if sys.platform == "darwin":

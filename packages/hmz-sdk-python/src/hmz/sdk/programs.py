@@ -603,7 +603,18 @@ def _is_free(at: Path) -> None:
     Raises:
       ProvisionError: If something does, or it cannot be told.
     """
-    if at.exists() and at.name in _used(_started):
+    with contextlib.suppress(OSError):
+        if not at.exists() or not any(at.iterdir()):
+            return
+    try:
+        used = _used(_started)
+    except ProvisionError as why:
+        raise ProvisionError(
+            f"some of the programs in {at} are missing, and whether a daemon or a flow runner "
+            f"runs from the others cannot be told: {why.__cause__}; remove {at} if no daemon "
+            "and no flow runner runs from it, and try again"
+        ) from why
+    if at.name in used:
         raise ProvisionError(
             f"some of the programs in {at} are missing, and a daemon or a flow runner that runs "
             "was started from the others: stop it, and try again"
