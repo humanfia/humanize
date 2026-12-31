@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import pytest
 
 import hmz.cli as cli  # noqa: PLR0402
-from hmz.cli._internal.reach.link import Link
 from hmz.sdk._internal import where
 from hmz.sdk._internal.places import machine
 from hmz.sdk._internal.reach import local
+from hmz.sdk._internal.reach.link import Link
 from hmz.sdk.client import Client
 from tests.support.doubles_daemon import hosting, project, standing, until
 from tests.support.homes import setting

@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.metadata
 import io
 import json
+import os
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest import mock
@@ -105,6 +106,22 @@ def test_the_skill_is_written_for_each_installed_harness(
             {"harness": "opencode", "path": str(opencode), "changed": False},
         ],
     }
+
+
+def test_a_card_written_is_read_by_whom_the_users_new_files_are(home: Path) -> None:
+    """And one there already keeps the mode it has."""
+    claude = home / ".claude/skills/hmz/SKILL.md"
+    was = os.umask(0o027)
+    try:
+        assert main(["skill", "add"]) == 0
+        assert claude.stat().st_mode & 0o777 == 0o640
+        claude.chmod(0o600)
+        claude.write_text(claude.read_text().replace("1.2.3", "1.2.2"))
+        assert main(["skill", "add"]) == 0
+    finally:
+        os.umask(was)
+    assert "1.2.3" in claude.read_text()
+    assert claude.stat().st_mode & 0o777 == 0o600
 
 
 def test_the_skill_is_written_for_a_harness_named_and_into_a_folder_given(

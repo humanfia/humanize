@@ -1207,7 +1207,7 @@ def test_a_directory_made_for_no_folder_goes_where_nothing_was_started_in_it(
     made = user.call("epic.attach", {"scratch": True, "replay": False}, timeout=60)
     at = Path(made["workspace"])
     assert (at.is_dir(), made["slot"]) == (True, "")
-    assert where.folderless(at)
+    assert at.parent == state().resolve() / "nofolder"
 
     user.call("hosts.stop", {"workspace": str(at)}, timeout=30)
 

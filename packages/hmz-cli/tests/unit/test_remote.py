@@ -9,8 +9,8 @@ from unittest import mock
 
 import pytest
 
-import hmz.cli._internal.reach as _hmz_reach
-import hmz.cli._internal.reach.daemons as _hmz_reach_daemons
+import hmz.sdk._internal.reach.daemons as _hmz_reach_daemons
+import hmz.sdk._internal.reach.routes as _hmz_reach_routes
 from hmz.cli import main, tree
 from hmz.cli._internal.words import t
 
@@ -32,7 +32,7 @@ def routes(monkeypatch: pytest.MonkeyPatch) -> None:
             raise ValueError("bad is not a route.")
         return mock.Mock(trusted=not text.startswith(("tcp:", "p2p")))
 
-    monkeypatch.setattr(_hmz_reach, "Route", mock.Mock(parse=parse))
+    monkeypatch.setattr(_hmz_reach_routes, "Route", mock.Mock(parse=parse))
 
     def secret(text: str) -> str:
         if len(text.replace("-", "")) != 32:
