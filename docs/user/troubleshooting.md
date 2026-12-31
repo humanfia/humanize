@@ -43,7 +43,7 @@ A failure Humanize could not classify ends with no brackets: read what the CLI p
 | `(missing: …)` | The CLI is not installed. | Run the install command the line names. |
 | `(sandboxed: …)` | The CLI could not start its own sandbox, or the Linux supervisor could not verify its `/proc` mount. | See [Sandbox refusals](#sandbox-refusals). |
 | `(fenced: …)` | The flow gave the role no network, and the agent tried another host. | Nothing to sign in to. The flow must give the role network access. |
-| `(unmirrored: …)` | A remote workdir's path cannot be created on this machine. | Use a workdir whose path you can create here, or install the CLI on the runtime so it runs there: see [Runtimes](runtimes.md#where-the-agent-s-cli-runs). |
+| `(unmirrored: …)` | A remote workdir's path cannot be created on this machine, or is that workdir itself. | Use a workdir whose path you can create here, or install the CLI on the runtime so it runs there: see [Runtimes](runtimes.md#where-the-agent-s-cli-runs). |
 | `(contended: …)` | Two turns of one CLI share one database. | Humanize retries. |
 | `(killed: …)` | The CLI was killed, often because the machine ran out of memory. | Free memory. Humanize retries once. |
 | `(dropped)` | The connection was lost. | Humanize retries once. |

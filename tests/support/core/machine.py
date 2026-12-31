@@ -70,6 +70,9 @@ class Machine:
             "PATH": "/usr/bin:/bin",
             "TMPDIR": os.environ["TMPDIR"],
             "XDG_RUNTIME_DIR": str(self.run),
+            # The suite's, on which the drivers run as it is: with none named, each home would
+            # have the packages brought to it from an index anew.
+            "HMZ_PYTHON": os.environ["HMZ_PYTHON"],
             **{f"XDG_{kind}_HOME": str(home / kind.lower()) for kind in kinds},
         }
         self.started: list[subprocess.Popen[bytes]] = []

@@ -1,4 +1,4 @@
-"""`client.runtimes` and `Client.named`: typed calls through a mocked client."""
+"""`client.machines` and `Client.named`: typed calls through a mocked client."""
 
 from __future__ import annotations
 
@@ -10,13 +10,13 @@ import pytest
 
 import hmz.sdk._internal.reach.daemons as _hmz_reach_daemons
 from hmz.sdk.client import Client
-from hmz.sdk.families.runtimes import (
+from hmz.sdk.families.machines import (
     Checked,
     Discovered,
     Driver,
     Listed,
-    Runtime,
-    Runtimes,
+    MachineRecord,
+    Machines,
 )
 
 ONE: dict[str, Any] = {
@@ -27,12 +27,12 @@ ONE: dict[str, Any] = {
     "fallback": ["docker:lab"],
 }
 
-SAID: dict[str, Any] = {"local": {"host": "here", "cpus": 8}, "runtimes": [ONE]}
+SAID: dict[str, Any] = {"local": {"host": "here", "cpus": 8}, "machines": [ONE]}
 
 LISTED = Listed(
     {"host": "here", "cpus": 8},
     (
-        Runtime(
+        MachineRecord(
             "ssh",
             "box",
             {"host": "h", "port": 22, "made": "typed"},
@@ -49,29 +49,29 @@ def client() -> mock.Mock:
 
 
 def test_the_family_covers_its_methods() -> None:
-    assert Runtimes.METHODS == (
-        "runtimes.list",
-        "runtimes.drivers",
-        "runtimes.set",
-        "runtimes.remove",
-        "runtimes.check",
-        "runtimes.discover",
+    assert Machines.METHODS == (
+        "machines.list",
+        "machines.drivers",
+        "machines.set",
+        "machines.remove",
+        "machines.check",
+        "machines.discover",
     )
 
 
-def test_runtimes_are_listed_as_generic_records(client: mock.Mock) -> None:
+def test_machines_are_listed_as_generic_records(client: mock.Mock) -> None:
     client.call.return_value = SAID
 
-    listed = Runtimes(client).list()
+    listed = Machines(client).list()
 
     assert listed == LISTED
-    assert listed.runtimes[0].made == "typed"
-    client.call.assert_called_once_with("runtimes.list", {}, idem=None, seconds=None)
+    assert listed.machines[0].made == "typed"
+    client.call.assert_called_once_with("machines.list", {}, idem=None, seconds=None)
 
 
-def test_a_runtime_of_a_config_that_keeps_no_made_was_made_no_way() -> None:
-    assert Runtime("toy", "t", {"key": "v"}).made == ""
-    assert Runtime("toy", "t", {"made": 3}).made == ""
+def test_a_machine_of_a_config_that_keeps_no_made_was_made_no_way() -> None:
+    assert MachineRecord("toy", "t", {"key": "v"}).made == ""
+    assert MachineRecord("toy", "t", {"made": 3}).made == ""
 
 
 def test_the_drivers_are_described_with_their_schema(client: mock.Mock) -> None:
@@ -91,7 +91,7 @@ def test_the_drivers_are_described_with_their_schema(client: mock.Mock) -> None:
     broken = one | {"id": "toy", "schema": None, "error": "gone"}
     client.call.return_value = {"env_drivers": [one, broken]}
 
-    assert Runtimes(client).drivers() == (
+    assert Machines(client).drivers() == (
         Driver(
             "docker",
             "Docker",
@@ -111,22 +111,22 @@ def test_the_drivers_are_described_with_their_schema(client: mock.Mock) -> None:
             broken,
         ),
     )
-    client.call.assert_called_once_with("runtimes.drivers", {}, idem=None, seconds=None)
+    client.call.assert_called_once_with("machines.drivers", {}, idem=None, seconds=None)
 
 
-def test_a_runtime_is_written_and_replaced(client: mock.Mock) -> None:
+def test_a_machine_is_written_and_replaced(client: mock.Mock) -> None:
     client.call.return_value = SAID
 
-    assert Runtimes(client).set("ssh", "box", {"host": "h"}) == LISTED
+    assert Machines(client).set("ssh", "box", {"host": "h"}) == LISTED
     client.call.assert_called_once_with(
-        "runtimes.set",
+        "machines.set",
         {"driver": "ssh", "name": "box", "config": {"host": "h"}},
         idem=None,
         seconds=None,
     )
 
     client.call.reset_mock()
-    Runtimes(client).set(
+    Machines(client).set(
         "ssh",
         "box",
         workdir="/srv",
@@ -135,7 +135,7 @@ def test_a_runtime_is_written_and_replaced(client: mock.Mock) -> None:
         idem="k",
     )
     client.call.assert_called_once_with(
-        "runtimes.set",
+        "machines.set",
         {
             "driver": "ssh",
             "name": "box",
@@ -149,12 +149,12 @@ def test_a_runtime_is_written_and_replaced(client: mock.Mock) -> None:
     )
 
 
-def test_a_runtime_is_removed(client: mock.Mock) -> None:
+def test_a_machine_is_removed(client: mock.Mock) -> None:
     client.call.return_value = SAID
 
-    assert Runtimes(client).remove("ssh", "box", idem="k") == LISTED
+    assert Machines(client).remove("ssh", "box", idem="k") == LISTED
     client.call.assert_called_once_with(
-        "runtimes.remove", {"driver": "ssh", "name": "box"}, idem="k", seconds=None
+        "machines.remove", {"driver": "ssh", "name": "box"}, idem="k", seconds=None
     )
 
 
@@ -174,27 +174,27 @@ CHECK: dict[str, Any] = {
 }
 
 
-def test_a_check_says_what_the_runtime_has(client: mock.Mock) -> None:
+def test_a_check_says_what_the_machine_has(client: mock.Mock) -> None:
     client.call.return_value = CHECK
 
-    assert Runtimes(client).check("ssh", "box", wait=5) == Checked(
+    assert Machines(client).check("ssh", "box", wait=5) == Checked(
         False, "no route to host", 0.0, 0, ("0",), ("gpus",), CHECK
     )
     client.call.assert_called_once_with(
-        "runtimes.check", {"driver": "ssh", "name": "box"}, idem=None, seconds=5
+        "machines.check", {"driver": "ssh", "name": "box"}, idem=None, seconds=5
     )
 
 
-def test_a_runtime_described_is_checked_with_what_is_beside_its_config(
+def test_a_machine_described_is_checked_with_what_is_beside_its_config(
     client: mock.Mock,
 ) -> None:
     client.call.return_value = CHECK
 
-    Runtimes(client).check(
+    Machines(client).check(
         "docker", "probe", {"image": "x"}, workdir="/w", fallback=["ssh:box"]
     )
     client.call.assert_called_once_with(
-        "runtimes.check",
+        "machines.check",
         {
             "driver": "docker",
             "name": "probe",
@@ -210,9 +210,9 @@ def test_a_runtime_described_is_checked_with_what_is_beside_its_config(
 def test_a_workdir_without_a_config_is_not_sent(client: mock.Mock) -> None:
     client.call.return_value = CHECK
 
-    Runtimes(client).check("ssh", "box", workdir="/w", fallback=["docker:x"])
+    Machines(client).check("ssh", "box", workdir="/w", fallback=["docker:x"])
     client.call.assert_called_once_with(
-        "runtimes.check", {"driver": "ssh", "name": "box"}, idem=None, seconds=None
+        "machines.check", {"driver": "ssh", "name": "box"}, idem=None, seconds=None
     )
 
 
@@ -221,17 +221,17 @@ def test_what_a_driver_finds_is_discovered(client: mock.Mock) -> None:
         "found": [{"name": "box", "config": {"alias": "box"}, "saved": True}]
     }
 
-    assert Runtimes(client).discover("ssh") == (
+    assert Machines(client).discover("ssh") == (
         Discovered("box", {"alias": "box"}, True),
     )
     client.call.assert_called_once_with(
-        "runtimes.discover", {"driver": "ssh"}, idem=None, seconds=None
+        "machines.discover", {"driver": "ssh"}, idem=None, seconds=None
     )
 
     client.call.reset_mock()
-    Runtimes(client).discover("ssh", "/etc/ssh_config")
+    Machines(client).discover("ssh", "/etc/ssh_config")
     client.call.assert_called_once_with(
-        "runtimes.discover",
+        "machines.discover",
         {"driver": "ssh", "source": "/etc/ssh_config"},
         idem=None,
         seconds=None,

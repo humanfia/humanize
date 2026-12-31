@@ -7,11 +7,11 @@ filesystem:
   read:
     - indexeddb://hmz-daemons  # remote daemon entries kept by `registry()` in browser IndexedDB
   write:
-    - indexeddb://hmz-daemons  # remote daemon entries added, updated, or migrated by `registry()`
+    - indexeddb://hmz-daemons  # remote daemon entries added or updated by `registry()`
   create:
     - indexeddb://hmz-daemons
   delete:
-    - indexeddb://hmz-daemons  # remote daemon entries removed by `registry()`, and legacy `keys` store on schema upgrade
+    - indexeddb://hmz-daemons  # remote daemon entries removed by `registry()`
   tmpdir: false
 
 network:

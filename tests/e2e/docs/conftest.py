@@ -27,7 +27,7 @@ and stages the rest by calling it:
 a chat with a transcript                    `world.says(...)`, then `world.chat(...)`
 a flow's epic, running or finished          `world.epic("rlar", ...)`
 a question waiting for the person           `world.asks(...)`
-accounts, runtimes and other settings       `world.account(...)`, `world.call("runtimes.set")`
+accounts, runtimes and other settings       `world.account(...)`, `world.call("machines.set")`
 an environment with files and changes       `world.changed({...})`, a chat left going
 a collected trace                           `world.epic(...)`, then `/epics/<name>/exomyth`
 the web page, or the desktop app's window   `with world.page() as page:`
@@ -822,7 +822,7 @@ class World:
         """Calls one method of the daemon, as the page would, and answers its result.
 
         Whatever a settings page writes is a call: `world.call(
-        "runtimes.set", driver="ssh", name="gpu", config={"host": "gpu.example"})`,
+        "machines.set", driver="ssh", name="gpu", config={"host": "gpu.example"})`,
         `world.call("nous.set", name="claude/claude-opus-4-1", then=[AGENT])`,
         `world.call("settings.set", workspace=str(world.workspace), chat=AGENT)`.
         """
@@ -830,21 +830,21 @@ class World:
             return session.call(method, **params)
 
     def imports(self, *names: str) -> Any:
-        """Saves each host of the ssh config named as `runtimes.discover` finds it.
+        """Saves each host of the ssh config named as `machines.discover` finds it.
 
-        What **Import** does on a settings page: answers what `runtimes.list` does after.
+        What **Import** does on a settings page: answers what `machines.list` does after.
         """
-        found = self.call("runtimes.discover", driver="ssh")["found"]
+        found = self.call("machines.discover", driver="ssh")["found"]
         for one in found:
             if one["name"] in names:
                 self.call(
-                    "runtimes.set",
+                    "machines.set",
                     driver="ssh",
                     name=one["name"],
                     config=one["config"],
                     replace=one["saved"],
                 )
-        return self.call("runtimes.list")
+        return self.call("machines.list")
 
     # -- what the agent says ------------------------------------------------------------
 

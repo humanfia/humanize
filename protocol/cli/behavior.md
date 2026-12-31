@@ -81,20 +81,6 @@ WHEN `hmz machine add DRIVER NAME` receives `auto=true` or `auto=false`, the CLI
 - **WHEN** `hmz machine add ssh gpu-box host=gpu-box auto=maybe` is executed
 - **THEN** the CLI writes a usage diagnostic to `stderr`, sends no write RPC to the daemon, and exits with status `2`
 
-### Requirement: REQ-CLI-007 Deprecated runtime alias forwarding
-
-WHEN invoked with `hmz runtime` and any documented subcommand, the CLI SHALL emit a deprecation warning to `stderr` and execute the equivalent `hmz machine` behavior with the same exit status.
-
-#### Scenario: Forwarding runtime list with deprecation warning
-- **GIVEN** a reachable daemon with saved machines
-- **WHEN** `hmz runtime list` is executed
-- **THEN** the CLI writes a deprecation warning referencing `hmz machine` to `stderr`, writes the machine listing to `stdout`, and exits with status `0`
-
-#### Scenario: Preserving JSON stdout purity under runtime alias
-- **GIVEN** a reachable daemon with saved machines
-- **WHEN** `hmz runtime list --json` is executed
-- **THEN** the CLI writes valid JSON exclusively to `stdout`, writes the deprecation warning exclusively to `stderr`, and exits with status `0`
-
 ### Requirement: REQ-CLI-008 Preserved env commands and unified env spec grammar
 
 The CLI SHALL keep `hmz env` subcommands unchanged without conflict and accept both `-e ROLE=DRIVER[@MACHINE][/WORKDIR]` and ad-hoc `DRIVER@[ADDRESS]/WORKDIR` in `hmz run`.
@@ -322,12 +308,6 @@ The CLI SHALL never write debug logs or diagnostic warnings to `stdout` for comm
 - **Verification:** `pbt`
 
 The CLI SHALL exit exclusively with exit status codes documented in the invoked command's man page under `protocol/cli/hmz*.1.scd`.
-
-### Invariant: INV-CLI-003 Deprecation warning stream isolation
-- **Category:** `format`
-- **Verification:** `contract`
-
-The CLI SHALL write what it says of `hmz runtime`, of a forward and of a command that moved exclusively to `stderr` and never to `stdout`, save the error document of `--json`.
 
 ### Invariant: INV-CLI-004 Unified env spec grammar consistency
 - **Category:** `format`

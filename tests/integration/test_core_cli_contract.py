@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -199,9 +200,7 @@ def test_what_json_asks_for_is_one_document_as_its_schema_states(
             # Of this machine alone, whichever controller is named.
             json.loads(said.out)
             continue
-        # hmz-runtime(1) has a line of its own there, which names what it stands for.
-        renamed = said.err.count("\n") == 1 and "hmz machine" in said.err
-        assert renamed if words[0] == "runtime" else not said.err, (words, said)
+        assert not said.err, (words, said)
         document = json.loads(said.out)
         conforms(document, "error")
         refused.add(document["error"]["code"])
@@ -416,6 +415,10 @@ def machine(tmp_path: Path) -> Iterator[Machine]:
         made.ends()
 
 
+#: How long an interface told to end may take over it, in seconds, on a machine at its limit.
+_AT_ONCE = 10.0
+
+
 def _opened(
     machine: Machine, *argv: str, cwd: Path
 ) -> tuple[subprocess.Popen[bytes], int, bytearray]:
@@ -555,3 +558,38 @@ def test_a_terminal_interface_opens_the_workspace_named_and_starts_nothing(
     assert until(left, "the interface to end") == 0, bytes(drawn[-4000:])
     with Client.local() as client:
         assert client.runs.list().total == 0
+
+
+@pytest.mark.skipif(daemon_bin.found() is None, reason="needs hmz-daemon built")
+@pytest.mark.parametrize("under", [b"", b"\x1bOQ"], ids=["the log", "the settings"])
+def test_a_terminal_interface_ends_while_what_it_asked_is_unanswered(
+    machine: Machine, tmp_path: Path, under: bytes
+) -> None:
+    """Left while the daemon still brings the packages of the drivers, which may take minutes."""
+    brings, asked = tmp_path / "brings", tmp_path / "asked"
+    brings.mkdir()
+    uv = brings / "uv"
+    uv.write_text(f"#!/bin/sh\n: > '{asked}'\nexec sleep 60\n")
+    uv.chmod(0o755)
+    # With no Python named, the daemon makes an environment, by the `uv` of its path.
+    machine.env.pop("HMZ_PYTHON", None)
+    machine.env["PATH"] = f"{brings}:{machine.env['PATH']}"
+    settings = Path(machine.env["XDG_CONFIG_HOME"], "hmz/settings.toml")
+    settings.parent.mkdir(parents=True)
+    settings.write_text("enable_sentry = false\n")
+
+    opened, terminal, drawn = _opened(machine, cwd=tmp_path)
+    until(lambda: asked.exists() or None, "the packages to be asked for")
+    until(lambda: b"F2" in drawn or None, "the interface to be drawn")
+    os.write(terminal, under)
+    pressed = time.monotonic()
+
+    def left() -> int | None:
+        with contextlib.suppress(OSError):
+            os.write(terminal, b"\x11")
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            return opened.wait(0.5)
+        return None
+
+    assert until(left, "the interface to end") == 0, bytes(drawn[-4000:])
+    assert time.monotonic() - pressed < _AT_ONCE

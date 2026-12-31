@@ -71,12 +71,6 @@ UNTYPED = {
         "filled in; from a shell, `hmz accounts add` makes the account, and `hmz accounts "
         "list --json` says where it can be copied"
     ),
-    "runtimes.list": "deprecated compatibility alias for `machines.list`",
-    "runtimes.set": "deprecated compatibility alias for `machines.set`",
-    "runtimes.remove": "deprecated compatibility alias for `machines.remove`",
-    "runtimes.drivers": "deprecated compatibility alias for `machines.drivers`",
-    "runtimes.discover": "deprecated compatibility alias for `machines.discover`",
-    "runtimes.check": "deprecated compatibility alias for `machines.check`",
     "hosts.open": (
         "starts the runner of a workspace that nobody is attached to yet, for the SDK and for a "
         "frontend about to attach; from a shell, `hmz chat start` and `hmz run start` start the "
@@ -118,11 +112,14 @@ UNTYPED = {
 
 
 def _served() -> set[str]:
-    """Every method a daemon serves but the session's own."""
+    """Every method a daemon serves but the session's own and the deprecated."""
     document = json.loads(
         (ROOT / "protocol" / "daemon" / "openrpc.json").read_text("utf-8")
     )
-    return {method["name"] for method in document["methods"]} - SESSION - INTERNAL
+    served = {
+        method["name"] for method in document["methods"] if not method.get("deprecated")
+    }
+    return served - SESSION - INTERNAL
 
 
 def _families() -> Iterator[type[Family]]:

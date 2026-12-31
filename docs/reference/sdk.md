@@ -25,7 +25,6 @@ For a walkthrough, read [The Python SDK](../builder/sdk.md) or [Drive Humanize f
 | `Flowverses` | class | Flow sources and installed flows. `Hmz().verses`. |
 | `Accounts` | class | Accounts that agents run as. `Hmz().accounts`. |
 | `Machines` | class | Saved machines. `Hmz().machines`. |
-| `Runtimes` | class | What `Machines` was called before, with the same members. `Hmz().runtimes`. |
 | `EnvDrivers` | class | Env drivers and installing them. `Hmz().env_drivers`. |
 | `HarnessDrivers` | class | Harness drivers and installing them. `Hmz().harness_drivers`. |
 | `NousBook` | class | Every nous. `Hmz().nous`. |
@@ -59,7 +58,6 @@ class Hmz:
 | `verses` | `Flowverses` | [Flowverses](#flowverses). Same object as `flows.verses`. |
 | `accounts` | `Accounts` | [Accounts](#accounts). |
 | `machines` | `Machines` | [Machines](#machines). |
-| `runtimes` | `Runtimes` | The same, by its earlier name. |
 | `env_drivers` | `EnvDrivers` | [EnvDrivers](#envdrivers). |
 | `harness_drivers` | `HarnessDrivers` | [HarnessDrivers](#harnessdrivers). |
 | `nous` | `NousBook` | [NousBook](#nousbook). |
@@ -393,7 +391,7 @@ A sign-in method with `terminal` set runs the backend's own sign-in, which needs
 
 ## Machines {#machines}
 
-Access via `Hmz().machines`. `Hmz().runtimes`, `Runtimes`, `Runtime` and `RuntimeDriver` are earlier names of `Hmz().machines`, `Machines`, `MachineRecord` and `MachineDriver`. Every member asks this machine's daemon, starting it if none runs: what a driver finds and every runtime reached are the daemon machine's. `driver` is the id of any env driver but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the driver's own `Config` checks, and its `workdir`, `fallback` and `auto`. See [Environments and runtimes](environments.md) for runtime fields.
+Access via `Hmz().machines`. Every member asks this machine's daemon, starting it if none runs: what a driver finds and every runtime reached are the daemon machine's. `driver` is the id of any env driver but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the driver's own `Config` checks, and its `workdir`, `fallback` and `auto`. See [Environments and runtimes](environments.md) for runtime fields.
 
 | Method | Returns | What it does |
 | --- | --- | --- |

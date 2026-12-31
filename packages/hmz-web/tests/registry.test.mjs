@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { local, migrated, registry, WRITES } from '../src/hmz/web/static/hmz-sdk/index.js'
+import { local, registry, WRITES } from '../src/hmz/web/static/hmz-sdk/index.js'
 import { fakeIndexedDB } from './helpers.mjs'
 
 const SECRET = 'abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567'
@@ -49,23 +49,6 @@ test('a remote daemon is not named local, nor anything not a name, its routes ar
   await assert.rejects(store.update('ok', { name: 'local' }))
 })
 
-test('a route 0.3.0 kept is written as now, and one of a kind there is no more is none', () => {
-  const now = {
-    'stdio:ssh://me@box:22?jump=gate': 'ssh://me@box:22?jump=gate',
-    'stdio:wsl': 'wsl',
-    'stdio:wsl:Ubuntu': 'wsl:Ubuntu',
-    'stdio:local': null,
-    'unix:': 'unix:',
-    'tcp://box:7700': 'tcp://box:7700',
-    'ws://box:7700': null,
-    'wss://box/hmz': null,
-    'easytier:home': null,
-    'relay:wss://relay.example/r': null,
-    'webrtc:wss://relay.example': null,
-  }
-  for (const [route, written] of Object.entries(now)) assert.equal(migrated(route), written, route)
-})
-
 /** A base as version 2 of the page left it: the daemons, and the browser's certificate beside them. */
 function versionTwo(indexedDB, daemons) {
   return new Promise((resolve) => {
@@ -80,20 +63,21 @@ function versionTwo(indexedDB, daemons) {
   })
 }
 
-test('what version 2 kept is moved on: routes written as now, ids, servers and the certificate gone', async () => {
+test('what version 2 kept stays as it was, one of routes there are no more to be taken away', async () => {
   const indexedDB = fakeIndexedDB()
-  const base = await versionTwo(indexedDB, [
-    { name: 'ssh', id: '', routes: ['stdio:ssh://ssh', 'ws://ssh:1'] },
+  const kept = [
     { name: 'paired', id: 'a'.repeat(52), routes: ['tcp://paired:1', 'webrtc:wss://relay.example/r'], ice: [{ urls: 'stun:stun.example' }] },
-    { name: 'gone', id: 'a'.repeat(52), routes: ['easytier:home', 'relay:wss://relay.example/r'] },
-  ])
+    { name: 'ssh', id: '', routes: ['stdio:ssh://ssh', 'ws://ssh:1'] },
+  ]
+  const base = await versionTwo(indexedDB, kept)
   const store = registry(indexedDB)
-  assert.deepEqual(await store.list(), [
-    { name: 'paired', routes: ['tcp://paired:1'] },
-    { name: 'ssh', routes: ['ssh://ssh'] },
-  ])
+  assert.deepEqual(await store.list(), kept)
   assert.equal(base.version, 3)
-  assert.equal(base.stores.has('keys'), false)
+  assert.equal(base.stores.has('keys'), true)
+  // Added again as it is now, once the earlier one is gone.
+  await store.remove('ssh')
+  await store.add({ name: 'ssh', routes: ['ssh://ssh'] })
+  assert.deepEqual(await store.list(), [kept[0], { name: 'ssh', routes: ['ssh://ssh'] }])
 })
 
 test('a database another tab holds on an earlier version is said, not waited for, and is let go of for a later one', async () => {

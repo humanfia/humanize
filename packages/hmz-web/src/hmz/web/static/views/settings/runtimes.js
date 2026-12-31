@@ -1,15 +1,16 @@
 // The runtimes: a machine of any env driver -- an ssh host, a docker daemon, a Slurm cluster,
 // or one of a driver installed since -- written down under a name an `-e` names. Each can be
 // asked what it has, the way a run reaching it asks; a new one is written on a form drawn from
-// its driver's config, as `runtimes.drivers` gives its JSON Schema, whichever driver it is;
+// its driver's config, as `machines.drivers` gives its JSON Schema, whichever driver it is;
 // and a driver that finds runtimes set up on the daemon's machine -- ssh, in the hosts an ssh
 // config names -- is asked for them, each brought in as it found it. Over them all, always, the
 // daemon's own machine: where work runs that names no runtime, which nothing here changes or
 // removes.
 
+import { unread } from '../../again.js'
 import { kindSaid, learnKinds } from '../../chips/environment.js'
 import { confirming } from '../../confirm.js'
-import { acting, empty, fill, h, icon, iconButton, problem } from '../../dom.js'
+import { acting, empty, fill, h, icon, iconButton } from '../../dom.js'
 import { t } from '../../i18n.js'
 import { pathPicker } from '../../paths.js'
 import { FieldError, bytesSaid, configOf, fallbacks, fieldErrors, fieldsOf, summary } from './runtimes-model.js'
@@ -27,17 +28,15 @@ export function draw(holder, query, parts, scope) {
   const writing = h('section', { class: 'panel', 'data-hmz': 'write-runtime' })
   const discovering = h('section', { class: 'panel', 'data-hmz': 'discover-runtimes' })
   fill(holder, listing, writing, discovering)
-  /** What `runtimes.list` answered last. */
+  /** What `machines.list` answered last. */
   let data = null
-  /** Every driver a runtime may be written for, as `runtimes.drivers` answered, by id. */
+  /** Every driver a runtime may be written for, as `machines.drivers` answered, by id. */
   let drivers = new Map()
-  /** The runtime the form edits, as `runtimes.list` holds it, or null for a new one. */
+  /** The runtime the form edits, as `machines.list` holds it, or null for a new one. */
   let editing = null
   const checked = {}
   /** The workspace used for runtime diagnostics. */
   const within = scope.workspace ? { workspace: scope.workspace } : {}
-
-  const listedOf = (answer) => answer?.machines || answer?.runtimes || []
 
   const shown = (answer) => {
     data = answer
@@ -49,7 +48,7 @@ export function draw(holder, query, parts, scope) {
   const fieldsFor = (driver) => fieldsOf(drivers.get(driver)?.schema || null)
 
   function drawListing() {
-    const items = listedOf(data)
+    const items = data.machines
     const rows = items.map((one) => {
       const key = `${one.driver}:${one.name}`
       const config = one.config || {}
@@ -86,7 +85,7 @@ export function draw(holder, query, parts, scope) {
     fill(
       listing,
       // Each runtime written over the one of its name there, or added; none there taken away.
-      h('header', {}, h('h2', {}, t('Runtimes')), scope.batch(() => items.filter((one) => one.config).map(({ driver, name, config, workdir, fallback, auto }) => ['machines.set', { driver, name, config, workdir, fallback, ...(auto !== undefined ? { auto } : {}), replace: true }]))),
+      h('header', {}, h('h2', {}, t('Runtimes')), scope.batch(() => items.map(({ driver, name, config, workdir, fallback, auto }) => ['machines.set', { driver, name, config, workdir, fallback, auto, replace: true }]))),
       own(data.local, scope.name),
       rows.length
         ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, t('Driver')), h('th', {}, t('Name')), h('th', {}, t('Settings')), h('th', {}, t('Resources')), h('th', {}, ''))), h('tbody', {}, rows)))
@@ -133,7 +132,7 @@ export function draw(holder, query, parts, scope) {
     let drawnFor = []
     const workdir = h('input', { type: 'text', id: 'runtime-workdir', value: was ? was.workdir || '' : '', placeholder: '~/work', autocomplete: 'off' })
     const workdirSaid = h('span', { class: 'hint bad', 'data-hmz': 'field-error', role: 'status' })
-    const fallback = listEditor((was && was.fallback) || [], { id: 'runtime-fallback', options: () => fallbacks(listedOf(data), driver.value, name.value.trim()), none: t('No other runtime') })
+    const fallback = listEditor((was && was.fallback) || [], { id: 'runtime-fallback', options: () => fallbacks(data.machines, driver.value, name.value.trim()), none: t('No other runtime') })
     const auto = h('input', { type: 'checkbox', id: 'runtime-auto', checked: Boolean(was && was.auto) })
     const drawFields = () => {
       const chosen = drivers.get(driver.value)
@@ -304,14 +303,15 @@ export function draw(holder, query, parts, scope) {
     )
   }
 
-  Promise.all([scope.call('machines.list'), scope.call('machines.drivers', within)])
+  const reads = () => Promise.all([scope.call('machines.list'), scope.call('machines.drivers', within)])
     .then(([answer, described]) => {
       drivers = new Map(described.env_drivers.map((one) => [one.id, one]))
       learnKinds(described.env_drivers)
       shown(answer)
       drawDiscovering()
     })
-    .catch((error) => fill(listing, problem(error)))
+    .catch((error) => fill(listing, unread(error, reads)))
+  reads()
 }
 
 /**

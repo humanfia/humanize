@@ -55,10 +55,10 @@ def test_an_agent_codes_in_an_apple_container(workspace: Path, tmp_path: Path) -
         pytest.skip(f"needs Apple's container running: {why}")
     if why := answers("container", "image", "inspect", IMAGE):
         pytest.skip(f"needs {IMAGE} pulled (`container image pull {IMAGE}`): {why}")
-    runtimes = hmz(tmp_path / "here").runtimes
+    machines = hmz(tmp_path / "here").machines
     # Where the harness runs is the flow's choice now, not a runtime setting: this relies on
     # the flow putting it on this machine.
-    runtimes.add(runtimes.new("apple-container", "mac"))
+    machines.add(machines.new("apple-container", "mac"))
 
     seen = run(tmp_path, workspace, f"apple-container@mac{workspace}")
 

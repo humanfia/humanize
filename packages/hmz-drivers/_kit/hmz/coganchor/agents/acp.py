@@ -73,6 +73,7 @@ from .base import AgentBase, SessionBase, _within
 from .config import AgentConfig, Unserved
 from .event import Event, Failed, Saying, Unrecoverable
 from .session import _ended
+from .session_process import DRAIN_SECONDS
 from .watchdog import Watchdog
 
 if TYPE_CHECKING:
@@ -134,6 +135,9 @@ _NAMED = ("path", "file_path", "filePath", "abs_path", "absolute_path")
 #: tool call's status, the commands the session offers, the mode it is in, what it has spent
 #: so far -- and a reader shown those would be shown the same turn twice.
 _SAYS = {"agent_message_chunk": "text", "agent_thought_chunk": "reasoning"}
+
+#: How many of an agent's last lines of stderr are kept, to say why it went away.
+_STDERR_LINES = 32
 
 #: How many bytes of a command's output this client keeps for the agent when the agent names
 #: no limit of its own. A megabyte, because what a terminal is asked for is the tail of a
@@ -215,6 +219,11 @@ class AcpConnection:
     at: int = 0
     #: Who is told what the agent writes to its stderr, which is read all the same.
     errors_to: stderr.Listener | None = None
+    #: The last lines of its stderr, and the thread that reads them.
+    complaints: collections.deque[str] = field(
+        default_factory=lambda: collections.deque[str](maxlen=_STDERR_LINES)
+    )
+    draining: threading.Thread | None = None
 
     def start(self) -> None:
         """Spawns the agent, if it is not already up."""
@@ -230,18 +239,31 @@ class AcpConnection:
             env=self.environ,
             cwd=self.cwd,
         )
-        threading.Thread(
+        self.draining = threading.Thread(
             target=self._drains, args=(self.proc.stderr,), daemon=True
-        ).start()
+        )
+        self.draining.start()
 
     def _drains(self, errors: IO[str]) -> None:
-        """Reads what the agent writes to its stderr, to the end: a full pipe stops it.
+        """Reads what the agent writes to its stderr, to the end, and keeps its last lines.
+
+        Read whoever wants it: a full pipe stops the agent.
 
         Closed here, once there is nothing left to come: closing a stream another thread is
         blocked on waits on that thread, and so on whatever still holds the other end.
         """
         with contextlib.suppress(OSError, ValueError), errors:
-            collections.deque(stderr.read(errors, self.errors_to), 0)
+            self.complaints.extend(stderr.read(errors, self.errors_to))
+
+    def stopped_saying(self, why: object) -> str:
+        """Why an agent that was stopped went away, followed by what it said last on stderr.
+
+        Args:
+          why: What this side saw of it.
+        """
+        if self.draining is not None:
+            self.draining.join(DRAIN_SECONDS)
+        return "\n".join((str(why), "".join(self.complaints.copy()))).strip()
 
     def send(self, method: str, params: dict[str, Any]) -> int:
         """Writes one request and answers with the id it went under.
@@ -578,7 +600,7 @@ class AcpSession(SessionBase):
             opened = self._settle(link, link.send(asked, params))
         except _Stopped as gone:
             link.stop()
-            raise Failed(1, argv, "", str(gone)) from gone
+            raise Failed(1, argv, "", link.stopped_saying(gone)) from gone
         except ValueError as refused:
             link.stop()
             failed = Unrecoverable if isinstance(refused, _UntakenError) else Failed
@@ -1226,7 +1248,7 @@ class AcpSession(SessionBase):
                     1,
                     list(cast("AcpAgent", self._agent).command),
                     "\n".join(said),
-                    str(gone),
+                    link.stopped_saying(gone),
                 ) from gone
             if isinstance(answered, Exception):
                 raise Failed(

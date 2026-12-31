@@ -17,7 +17,7 @@ from textual.widgets.option_list import Option
 
 from hmz.tui.words import t
 
-from .calls import LOCAL_DAEMON, _registered, _rpc, remotes
+from .calls import LOCAL_DAEMON, _registered, _rpc, remotes, to_the_end
 from .daemons import _stands
 from .form import Form, Question
 from .marks import _DOT, _worded, bad
@@ -643,8 +643,6 @@ class RemoteEpics(Sheet[Doing]):
         Args:
           name: The epic.
         """
-        import asyncio
-
         from hmz.tui.model.figures import sized
 
         showing = cast(
@@ -657,7 +655,7 @@ class RemoteEpics(Sheet[Doing]):
         self._said = t("Exporting…")
         self._fill()
         try:
-            at, size = await asyncio.to_thread(exported, self._daemon, name, to)
+            at, size = await to_the_end(exported, self._daemon, name, to)
         except (LookupError, OSError, RuntimeError, ValueError) as why:
             self._said = bad(escape(str(why)))
         else:

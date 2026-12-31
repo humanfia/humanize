@@ -1,4 +1,5 @@
-//! What an epic is given, against what the Python daemon said of the same.
+//! What an epic is given, against what the Python daemon said of the same; but that daemon left the
+//! `flow_env` out of where its sessions may work.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

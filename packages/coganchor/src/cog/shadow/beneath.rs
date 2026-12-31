@@ -43,6 +43,18 @@ impl Root {
         }))
     }
 
+    /// The file at `path` as [`Root::lstat`] has it, but asked anew of a server that has it, as
+    /// opening it does, where it may be read.
+    pub(super) fn seen(&self, path: &str) -> io::Result<Stat> {
+        let (at, name) = self.entry(path)?;
+        let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
+        match openat(&at, name.as_os_str(), flags, Mode::empty()) {
+            Ok(fd) => Ok(Stat(fstat(&fd)?)),
+            // One that may not be read, or not now, as where another holds a lease on it.
+            Err(_) => self.lstat(path),
+        }
+    }
+
     /// What the link `path` says.
     pub(super) fn read_link(&self, path: &str) -> io::Result<String> {
         let (at, name) = self.entry(path)?;

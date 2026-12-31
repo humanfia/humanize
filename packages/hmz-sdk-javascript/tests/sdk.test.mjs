@@ -9,7 +9,6 @@ import {
   idem,
   Lines,
   LONGEST,
-  migrated,
   Peer,
   Pipe,
   PROTOCOL,
@@ -117,7 +116,6 @@ test('Client connects, says session.hello, calls methods, and exposes exports', 
   assert.equal(typeof PROTOCOL, 'string')
   assert.equal(typeof idem(), 'string')
   assert.ok(WRITES.size > 0)
-  assert.equal(typeof migrated('unix:'), 'string')
 
   const provider = {
     opens: (route) => routeKind(route) === 'unix',
