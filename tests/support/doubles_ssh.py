@@ -179,6 +179,9 @@ class Host:
         self._bin("hmz").unlink(missing_ok=True)
         if version is not None:
             for one, says in _programs(version).items():
+                if version == CHECKOUT and one in releases.BUILDS:
+                    # What runs there takes the checkout's own, not one that does nothing.
+                    continue
                 at = self.programs / version / one
                 at.parent.mkdir(parents=True, exist_ok=True)
                 at.write_text(says)
