@@ -24,7 +24,9 @@ combining the *stdio*, *tcp*, and *p2p* transport connectors in one executable
 *stdio*
 	Bridges standard input and standard output to an hmz daemon's JSON-RPC 2.0
 	NDJSON session. With no *--route*, connects to this machine's local daemon
-	over _MDIR_/daemon.sock (starting the daemon on demand where none runs,
+	over _MDIR_/daemon.sock (starting the daemon on demand where none runs, with
+	the *hmz-daemon* beside it, else the one of its own version in
+	_DATA_/programs/_VERSION_/, else the first of its own version on *PATH*;
 	verifying that the socket's peer user id matches its own), writes the sync
 	line *{"hmz":"stdio/1"}* followed by LF to standard output, and splices
 	standard input and standard output to the daemon session until either side
@@ -115,17 +117,9 @@ and both survive *hmz ctl* restarts.
 
 *HOME*, *PATH*, *SHELL*, *WSL_DISTRO_NAME*
 	Base directory for default XDG paths and locating *ssh*, *wsl.exe*, and
-	*hmz* when starting the local daemon on demand.
+	*hmz-daemon* when starting the local daemon on demand.
 	Where *HOME* is unset, the home of the user's entry in _/etc/passwd_
 	counts; an empty one, and none, is _/_.
-
-*HMZ_PYTHON*
-	Optional Python executable path used by *stdio* when starting the local
-	*hmz ctl* daemon on demand.
-
-*HMZ_PYTHON_FOUND*
-	The same, as *hmz connector* and *hmz serve* fill it in where the user named
-	none. Used where *HMZ_PYTHON* is unset.
 
 *SSL_CERT_FILE*, *SSL_CERT_DIR*, *SSLKEYLOGFILE*
 	Certificate trust store and optional TLS key log for signaling media and

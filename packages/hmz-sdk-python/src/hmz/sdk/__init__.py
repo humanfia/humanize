@@ -18,8 +18,9 @@ An `Outworlder` role is answered by an :class:`hmz.model.asks.OutworlderDriver` 
 is a value of, and the context shown with it -- the same question a person is shown.
 
 :class:`Client` is one session with one daemon, for any call of the daemon's own protocol;
-:class:`Remotes` holds one to each daemon of another machine; and a :class:`Route` is one way to
-reach a daemon. What Humanize's own clients take beside these is in :mod:`hmz.sdk.frontend`, which
+:class:`Remotes` holds one to each daemon of another machine; a :class:`Route` is one way to
+reach a daemon; and :class:`Programs` has the daemon's programs, those of this SDK's release, on
+a machine. What Humanize's own clients take beside these is in :mod:`hmz.sdk.frontend`, which
 may change in any release.
 
 Everything here is fetched when it is named, for the reason a workspace's own layers are: a
@@ -43,12 +44,22 @@ if TYPE_CHECKING:
     from hmz.sdk.harnessdrivers import HarnessDrivers
     from hmz.sdk.machines import Machines
     from hmz.sdk.nous import NousBook
+    from hmz.sdk.programs import (
+        Channel,
+        Programs,
+        ProvisionError,
+        Unfetched,
+        Unreachable,
+        Unsupported,
+        Untrusted,
+    )
     from hmz.sdk.running import Hmz, Run
     from hmz.sdk.runtimes import Runtimes
 
 __all__ = [
     "Accounts",
     "Ask",
+    "Channel",
     "Client",
     "EnvDrivers",
     "Epics",
@@ -58,11 +69,17 @@ __all__ = [
     "Hmz",
     "Machines",
     "NousBook",
+    "Programs",
+    "ProvisionError",
     "Refused",
     "Remotes",
     "Route",
     "Run",
     "Runtimes",
+    "Unfetched",
+    "Unreachable",
+    "Unsupported",
+    "Untrusted",
 ]
 
 #: Where each of them is written: the runtime's settings of this machine, and the epics run
@@ -71,6 +88,7 @@ __all__ = [
 _WRITTEN = {
     "Accounts": "hmz.sdk.accounts",
     "Ask": "hmz.sdk._internal.model.asks",
+    "Channel": "hmz.sdk.programs",
     "Client": "hmz.sdk.client",
     "EnvDrivers": "hmz.sdk.envdrivers",
     "Epics": "hmz.sdk.epics",
@@ -80,11 +98,17 @@ _WRITTEN = {
     "Hmz": "hmz.sdk.running",
     "Machines": "hmz.sdk.machines",
     "NousBook": "hmz.sdk.nous",
+    "Programs": "hmz.sdk.programs",
+    "ProvisionError": "hmz.sdk.programs",
     "Refused": "hmz.sdk._internal.model",
     "Remotes": "hmz.sdk.client",
     "Route": "hmz.sdk._internal.reach.routes",
     "Run": "hmz.sdk.running",
     "Runtimes": "hmz.sdk.runtimes",
+    "Unfetched": "hmz.sdk.programs",
+    "Unreachable": "hmz.sdk.programs",
+    "Unsupported": "hmz.sdk.programs",
+    "Untrusted": "hmz.sdk.programs",
 }
 
 

@@ -421,16 +421,19 @@ class Call:
         return self._client
 
     def reaches(self, daemon: str) -> Client:
-        """As :func:`reach` does, the program of this machine's daemon fetched where it is wanted.
+        """As :func:`reach` does, the program that takes fetched where it is wanted.
 
         Raises:
           OSError: If it cannot be reached.
           hmz.sdk.Refused: If nothing is kept under that name.
         """
-        if daemon in ("", "local"):
-            from . import programs
+        from . import programs
 
-            programs.brings(quiet=self.quiet or self.json)
+        quiet = self.quiet or self.json
+        if daemon in ("", "local"):
+            programs.brings(quiet=quiet)
+        else:
+            programs.dials(daemon, quiet=quiet)
         return reach(daemon)
 
     def answers(self, document: Mapping[str, Any], lines: Iterable[str] = ()) -> None:

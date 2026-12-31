@@ -263,11 +263,15 @@ def test_doctor_reports_a_machine_directory_that_cannot_be_looked_in(
 def test_the_setting_connector_names_the_program_before_the_path_does(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`settings.schema.json`: absent, or naming no file, it is the one on `PATH`."""
+    """`settings.schema.json`: absent, or naming no file, it is the first of this version."""
+    from hmz.sdk._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import daemon
+
+    monkeypatch.setattr(connector_bin, "_target", lambda: None)
     on_path, named = tmp_path / "bin" / "hmz-connector", tmp_path / "home" / "other"
     for one in (on_path, named):
         one.parent.mkdir()
-        one.write_text("#!/bin/sh\n")
+        one.write_text(f"#!/bin/sh\necho hmz-connector {daemon.version()}\n")
         one.chmod(0o755)
     monkeypatch.setenv("PATH", str(on_path.parent))
     monkeypatch.setenv("HOME", str(named.parent))
@@ -591,8 +595,8 @@ def test_connector_list_and_dispatch(
     import subprocess
     from pathlib import Path
 
-    from hmz.cli._internal.reach import connector as connector_bin
     from hmz.cli._internal.reach import local
+    from hmz.sdk._internal.reach import connector as connector_bin
 
     monkeypatch.setattr(
         connector_bin, "found", lambda: Path("/usr/local/bin/hmz-connector")
@@ -696,7 +700,7 @@ def test_ctl_run_status_stop_and_runners(
     import os
     from pathlib import Path
 
-    from hmz.cli._internal.reach import daemon as daemon_bin
+    from hmz.sdk._internal.reach import daemon as daemon_bin
 
     monkeypatch.setattr(daemon_bin, "found", lambda: Path("/usr/local/bin/hmz-daemon"))
     execd: list[tuple[str, list[str]]] = []
@@ -712,7 +716,8 @@ def test_ctl_run_status_stop_and_runners(
 
     # Each of them exits 4 where hmz-daemon is absent.
     there = daemon_bin.found
-    monkeypatch.setattr(daemon_bin, "found", lambda: None)
+    for copy in ("hmz.cli", "hmz.sdk"):
+        monkeypatch.setattr(f"{copy}._internal.reach.daemon.found", lambda: None)
     for one in ("run", "status", "stop", "runners"):
         assert main(["ctl", one]) == 4
         said = capsys.readouterr()
@@ -733,7 +738,8 @@ def test_ctl_run_status_stop_and_runners(
         patch.setattr("hmz.cli.ctl._probed", lambda: {"running": False})
         assert main(["ctl", "runners", "-t", "far", "--json"]) == 1
         assert json.loads(capsys.readouterr().out)["error"]["code"] == 404
-    monkeypatch.setattr(daemon_bin, "found", there)
+    for copy in ("hmz.cli", "hmz.sdk"):
+        monkeypatch.setattr(f"{copy}._internal.reach.daemon.found", there)
 
     # ctl status reports not running with exit 3.
     monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path)
@@ -960,7 +966,7 @@ def test_a_controller_that_accepts_nobody_any_more_is_not_one_that_is_not_runnin
 def test_serve_missing_connector_for_explicit_listen_exits_4(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from hmz.cli._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import connector as connector_bin
 
     monkeypatch.setattr(connector_bin, "found", lambda: None)
     assert main(["serve", "--listen", "tcp://127.0.0.1:7777"]) == 4
@@ -1049,7 +1055,7 @@ def test_the_daemon_hmz_starts_runs_drivers_on_the_python_hmz_runs_on(
 def test_the_daemon_serve_starts_is_told_of_a_python_that_runs_drivers(
     tmp_path: Any, without: str
 ) -> None:
-    """REQ-CLI-011. The connector is told of it all the same: this Python has the `hmz` it runs."""
+    """REQ-CLI-011. The connector is told what the daemon is: it starts that program itself."""
     python = tmp_path / "bin" / "python3"
     python.parent.mkdir()
     python.symlink_to(sys.executable)
@@ -1062,8 +1068,9 @@ def test_the_daemon_serve_starts_is_told_of_a_python_that_runs_drivers(
         program.chmod(0o755)
     line = (
         "import sys; from pathlib import Path; from hmz.cli import main, serve; "
+        "from hmz.sdk._internal.reach import connector; "
         "serve._GRACE = 0.5; "
-        f"serve.connector_bin.found = lambda: Path({str(connector)!r}); sys.exit(main())"
+        f"connector.found = lambda: Path({str(connector)!r}); sys.exit(main())"
     )
     paths = [one for one in sys.path if not without or without not in Path(one).parts]
     (tmp_path / "run").mkdir(mode=0o700)
@@ -1084,7 +1091,7 @@ def test_the_daemon_serve_starts_is_told_of_a_python_that_runs_drivers(
     assert "ctl exited with 0" in ran.stderr
     told = "" if without else str(python)
     assert (tmp_path / "hmz-daemon.told").read_text() == f"|{told}"
-    assert (tmp_path / "hmz-connector.told").read_text() == f"|{python}"
+    assert (tmp_path / "hmz-connector.told").read_text() == f"|{told}"
 
 
 def test_a_command_tells_nothing_else_it_starts_of_its_python(tmp_path: Any) -> None:
@@ -1118,7 +1125,7 @@ def unit(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Any:
     """What `hmz service install` writes for systemd, as its lines: `(name, value)`."""
     from hmz.cli import service
     from hmz.cli._internal import where
-    from hmz.cli._internal.reach import daemon as daemon_bin
+    from hmz.sdk._internal.reach import daemon as daemon_bin
 
     at = tmp_path / "hmz-daemon.service"
     program = tmp_path / "hmz"
@@ -1627,11 +1634,13 @@ def test_a_masked_login_service_is_not_installed(
 
 def _beside_on_path(path: Any, monkeypatch: pytest.MonkeyPatch) -> str:
     """Has an `hmz-connector` on the caller's `PATH`; the path kept of it."""
-    from hmz.cli._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import daemon
 
+    monkeypatch.setattr(connector_bin, "_target", lambda: None)
     connector = path / "a 100% b" / connector_bin.BINARY
     connector.parent.mkdir()
-    connector.write_text("#!/bin/sh\n")
+    connector.write_text(f"#!/bin/sh\necho hmz-connector {daemon.version()}\n")
     connector.chmod(0o755)
     monkeypatch.setenv("PATH", f"here::{connector.parent}:./there:/usr/bin")
     return f"{connector.parent}:/usr/bin"
@@ -1670,8 +1679,8 @@ def _serve_beside(
     path: Any, monkeypatch: pytest.MonkeyPatch, daemon: str, connector: str
 ) -> None:
     """Has `hmz serve` find these two scripts as its `hmz-daemon` and `hmz-connector`."""
-    from hmz.cli._internal.reach import connector as connector_bin
-    from hmz.cli._internal.reach import daemon as daemon_bin
+    from hmz.sdk._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import daemon as daemon_bin
 
     monkeypatch.setattr(_hmz_where, "at", lambda: path / "daemon.sock")
     for module, script in ((daemon_bin, daemon), (connector_bin, connector)):
@@ -1773,7 +1782,7 @@ def test_serve_says_how_a_service_finds_the_connector_it_skips_a_listener_for(
 ) -> None:
     """hmz-serve(1): it logs the hint and skips a listener that only the settings have."""
     from hmz.cli import serve
-    from hmz.cli._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import connector as connector_bin
 
     _serve_beside(tmp_path, monkeypatch, daemon="exit 3", connector="exit 0")
     monkeypatch.setattr(connector_bin, "found", lambda: None)
@@ -1919,7 +1928,7 @@ def test_serve_tells_a_controller_that_is_gone_from_one_that_is_busy(
 def test_service_install_missing_daemon_exits_4(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from hmz.cli._internal.reach import daemon as daemon_bin
+    from hmz.sdk._internal.reach import daemon as daemon_bin
 
     monkeypatch.setattr(daemon_bin, "found", lambda: None)
     assert main(["service", "install", "--json"]) == 4

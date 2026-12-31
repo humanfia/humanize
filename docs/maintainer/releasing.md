@@ -62,15 +62,15 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
    `post_issue: false`) on every system, on that commit. One release runs at a time, queued in its
    own concurrency group rather than waiting on `full-check.yml`.
 3. **builds**: `coganchor`, `hmz-connector` and `hmz-daemon`, each for Linux and macOS on x86-64
-   and arm64, with `hmz-connector` and `hmz-daemon` attested; every `coganchor` is [in the
-   archive](#programs) of each `hmz-daemon`. A wheel and an sdist of each PyPI package, that of
-   `hmz-cli` stating the sha256 of the four archives of `hmz-daemon`, and none with a program in
+   and arm64, with `hmz-connector` and `hmz-daemon` attested; every `coganchor`, and the
+   `hmz-connector` of its platform, is [in the archive](#programs) of each `hmz-daemon`. A wheel and an sdist of each PyPI package, that of
+   `hmz-sdk` stating the sha256 of the four archives of `hmz-daemon`, and none with a program in
    it; all of them checked with `twine check --strict`, and `hmz` installed from them on Linux
    x86-64 and run, as is the daemon of the archive. And the attested apps,
    `humanize-X.Y.Z-macos-universal.dmg` and `humanize-X.Y.Z-windows-x64-setup.exe`, with their
    updates.
 4. **assemble**: every file of the GitHub release, `latest.json` checked against the version, the
-   archives of `hmz-daemon` against what `hmz-cli` states of them, and the sha256 of these and of
+   archives of `hmz-daemon` against what `hmz-sdk` states of them, and the sha256 of these and of
    every wheel and sdist. Nothing is uploaded anywhere before all of it exists.
 5. **publish to PyPI** (environment `pypi`), every package but `hmz`: every file PyPI already
    holds of the version must be one of this run's, byte for byte; then the missing ones are
@@ -234,11 +234,13 @@ takes the inputs that one declares, so a line cut before a change to either need
 `linux-x86_64`, `linux-aarch64`, `darwin-x86_64` and `darwin-aarch64`, each with:
 
 - `hmz-daemon`, built for that platform;
+- `hmz-connector` for that platform, the one its own tarball `hmz-connector-X.Y.Z-<platform>.tar.gz`
+  has: each of the two starts the other from beside it;
 - `bin/<platform>/coganchor` for all four, as the daemon ships one to each machine it reaches. None
   is beside `hmz-daemon` itself: the daemon would run that one, and have none for another platform.
 
 Unpacked into `${XDG_DATA_HOME}/hmz/programs/X.Y.Z/`, it is what an installed `hmz` runs, and
-`release-build.sh wheels` writes the sha256 of each into the `hmz/cli/programs.json` of `hmz-cli`:
+`release-build.sh wheels` writes the sha256 of each into the `hmz/sdk/programs.json` of `hmz-sdk`:
 
 ```json
 { "version": "0.6.0-beta.1", "sha256": { "linux-x86_64": "<hex>", "linux-aarch64": "<hex>", "darwin-x86_64": "<hex>", "darwin-aarch64": "<hex>" } }

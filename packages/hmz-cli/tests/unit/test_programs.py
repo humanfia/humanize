@@ -1,19 +1,15 @@
-"""The programs of a release: fetched from its GitHub release, checked, and put in their place.
+"""The programs of a release as `hmz` has them fetched, and what it says on the way.
 
-GitHub is a server of this file's own, met through the proxy the environment names and trusted by
-the authority `SSL_CERT_FILE` names, so that what is fetched goes the whole way it goes for a
-user. `programs.json`, which a release alone is given, is written here.
+That what comes is checked, whole, and nobody else's is what
+`packages/hmz-sdk-python/tests/unit/test_programs.py` holds the SDK to, which does it.
 """
 
 from __future__ import annotations
 
-import datetime
 import hashlib
-import http.server
 import io
 import json
 import os
-import platform
 import shutil
 import signal
 import socket
@@ -21,7 +17,6 @@ import ssl
 import subprocess
 import sys
 import tarfile
-import threading
 import time
 import urllib.request
 from typing import TYPE_CHECKING, Any
@@ -30,220 +25,44 @@ from unittest import mock
 import pytest
 
 from hmz.cli import main, programs
+from tests.support import releases
+from tests.support.releases import (
+    BUILDS,
+    KEPT,
+    PLATFORM,
+    PROGRAMS,
+    VERSION,
+    GitHub,
+    packed,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
     from pathlib import Path
 
-VERSION = "0.6.0-beta.1"
-
-#: Where GitHub keeps what a release holds: the host its answer leads to.
-KEPT = "release-assets.githubusercontent.com"
-
-BUILDS = [
-    f"bin/{system}-{machine}/coganchor"
-    for system in ("linux", "darwin")
-    for machine in ("x86_64", "aarch64")
-]
-PROGRAMS = ["hmz-daemon", *BUILDS]
-
-#: What finds the daemon for each client there is: the one that starts it is not always `hmz`'s.
-CLIENTS = [f"hmz.{one}._internal.reach.daemon" for one in ("cli", "sdk", "tui", "web")]
-
-MACHINE = {"amd64": "x86_64", "arm64": "aarch64"}.get(
-    platform.machine().lower(), platform.machine().lower()
-)
-PLATFORM = f"{platform.system().lower()}-{MACHINE}"
-
-
-def packed(*members: str | tarfile.TarInfo) -> bytes:
-    """An archive of the members: each a script that says its own name, or an entry as given."""
-    held = io.BytesIO()
-    with tarfile.open(fileobj=held, mode="w:gz") as tar:
-        for one in members:
-            if isinstance(one, tarfile.TarInfo):
-                tar.addfile(one)
-                continue
-            said = f"#!/bin/sh\necho {one}\n".encode()
-            entry = tarfile.TarInfo(one)
-            entry.size, entry.mode = len(said), 0o600
-            tar.addfile(entry, io.BytesIO(said))
-    return held.getvalue()
-
-
-def _certified(at: Path) -> tuple[Path, Path]:
-    """Writes an authority, and a certificate it signed for GitHub's two hosts with its key."""
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import ec
-    from cryptography.x509.oid import NameOID
-
-    began = datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=1)
-    keys = [ec.generate_private_key(ec.SECP256R1()) for _ in range(2)]
-    names = [
-        x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, one)])
-        for one in ("authority", "github.com")
-    ]
-    made: list[bytes] = []
-    for is_authority, name, key in zip((True, False), names, keys, strict=True):
-        one = (
-            x509.CertificateBuilder()
-            .subject_name(name)
-            .issuer_name(names[0])
-            .public_key(key.public_key())
-            .serial_number(x509.random_serial_number())
-            .not_valid_before(began)
-            .not_valid_after(began + datetime.timedelta(days=3))
-            .add_extension(x509.BasicConstraints(is_authority, None), critical=True)
-        )
-        if not is_authority:
-            called = [x509.DNSName("github.com"), x509.DNSName(KEPT)]
-            one = one.add_extension(x509.SubjectAlternativeName(called), critical=False)
-        signed = one.sign(keys[0], hashes.SHA256())
-        made.append(signed.public_bytes(serialization.Encoding.PEM))
-    kept = keys[1].private_bytes(
-        serialization.Encoding.PEM,
-        serialization.PrivateFormat.PKCS8,
-        serialization.NoEncryption(),
-    )
-    authority, server = at / "authority.pem", at / "server.pem"
-    authority.write_bytes(made[0])
-    server.write_bytes(made[1] + kept)
-    return authority, server
-
-
-class GitHub:
-    """What a release holds, and who asked for it."""
-
-    def __init__(self, authority: Path) -> None:
-        self.authority = authority
-        self.port = 0
-        self.asked: list[str] = []
-        self.body = packed(*PROGRAMS)
-        self.status = 200
-        self.leads = f"https://{KEPT}/one?signed=yes"
-        self.length: int | None = None
-        """What is said of the length of the archive, where that is not its length."""
-        self.halts = threading.Event()
-        """Held back half-way through the archive, until this is set."""
-        self.halts.set()
-        self.halfway = threading.Event()
-
 
 @pytest.fixture(scope="module")
 def certified(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
-    return _certified(tmp_path_factory.mktemp("certificates"))
+    return releases.certified(tmp_path_factory.mktemp("certificates"))
 
 
 @pytest.fixture
 def github(certified: tuple[Path, Path]) -> Generator[GitHub]:
-    """GitHub, behind a proxy that takes whoever asks for any of its hosts there."""
-    held = GitHub(certified[0])
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(certified[1])
-
-    class Answers(http.server.BaseHTTPRequestHandler):
-        host = ""
-
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 -- as it is called
-            """Says nothing of who asked."""
-
-        def do_CONNECT(self) -> None:
-            self.send_response(200)
-            self.end_headers()
-            self.host = self.path.partition(":")[0]
-            self.connection = context.wrap_socket(self.connection, server_side=True)
-            self.rfile = self.connection.makefile("rb")
-            self.wfile = self.connection.makefile("wb", buffering=0)
-            self.handle_one_request()
-
-        def do_GET(self) -> None:
-            held.asked.append(f"https://{self.host}{self.path}")
-            if self.host == "github.com" and held.status == 200:
-                self.send_response(302)
-                self.send_header("Location", held.leads)
-                self.end_headers()
-                return
-            self.send_response(held.status)
-            body = held.body if held.status == 200 else b""
-            length = len(body) if held.length is None else held.length
-            self.send_header("Content-Length", str(length))
-            self.end_headers()
-            half = len(body) // 2
-            self.wfile.write(body[:half])
-            held.halfway.set()
-            held.halts.wait(30)
-            self.wfile.write(body[half:])
-
-    class Serving(http.server.ThreadingHTTPServer):
-        daemon_threads = True
-
-        def handle_error(self, request: Any, client_address: Any) -> None:
-            """A client that let go half-way is no news."""
-
-    with Serving(("127.0.0.1", 0), Answers) as server:
-        held.port = server.server_port
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        try:
-            yield held
-        finally:
-            held.halts.set()
-            server.shutdown()
+    with releases.serving(certified) as held:
+        yield held
 
 
-class Released:
+class Released(releases.Released):
     """An `hmz` of a release, on a machine of its own."""
-
-    def __init__(self, at: Path, github: GitHub, patch: pytest.MonkeyPatch) -> None:
-        self.programs = at / "data" / "hmz" / "programs"
-        self.manifest = at / "programs.json"
-        self.github = github
-        self._patch = patch
-        self.becomes(VERSION)
-
-    def becomes(self, version: str, *, builds: str = PLATFORM) -> None:
-        """This hmz is of a version, whose archive is the one GitHub holds now."""
-        self.version = version
-        digest = hashlib.sha256(self.github.body).hexdigest()
-        said = {"version": version, "sha256": {builds: digest}}
-        self.manifest.write_text(json.dumps(said))
-        # As each package's metadata has it, which is this checkout's here.
-        for one in CLIENTS:
-            self._patch.setattr(f"{one}.version", lambda: version)
-
-    @property
-    def at(self) -> Path:
-        return self.programs / self.version
-
-    @property
-    def url(self) -> str:
-        return (
-            "https://github.com/humanfia/humanize/releases/download/"
-            f"v{self.version}/hmz-daemon-{self.version}-{PLATFORM}.tar.gz"
-        )
-
-    def left(self) -> list[str]:
-        """Everything in the programs directory, whatever it is called."""
-        if not self.programs.is_dir():
-            return []
-        return sorted(one.name for one in self.programs.iterdir())
-
-    def unpacked(self, version: str, days: float = 0) -> Path:
-        """The programs of another release, put there so many days ago."""
-        at = self.programs / version
-        at.mkdir(parents=True)
-        (at / "hmz-daemon").write_text("#!/bin/sh\n")
-        (at / "hmz-daemon").chmod(0o755)
-        then = time.time() - days * 86400
-        os.utime(at, (then, then))
-        return at
 
     def starts(self, *argv: str) -> subprocess.Popen[str]:
         """The same hmz, in a process of its own."""
         line = (
-            "import sys; from pathlib import Path; from hmz.cli import main, programs; "
-            f"programs.MANIFEST = Path({str(self.manifest)!r}); "
-            f"programs.daemon_bin.version = lambda: {self.version!r}; "
+            "import importlib, sys; from pathlib import Path; from hmz.cli import main; "
+            "from hmz.sdk import programs; "
+            f"programs.MANIFEST = Path({str(self.manifest)!r})\n"
+            f"for one in {releases.CLIENTS!r}:\n"
+            f" importlib.import_module(one).version = lambda: {self.version!r}\n"
             "sys.exit(main(sys.argv[1:]))"
         )
         return subprocess.Popen(
@@ -257,12 +76,7 @@ class Released:
 @pytest.fixture
 def nowhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Directories of its own, and a checkout that has built no `hmz-daemon`."""
-    for name in ("CONFIG", "DATA", "STATE", "CACHE"):
-        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name.lower()))
-    (tmp_path / "run").mkdir(mode=0o700)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
-    for one in CLIENTS:
-        monkeypatch.setattr(f"{one}._target", lambda: None)
+    releases.nowhere(tmp_path, monkeypatch)
 
 
 @pytest.fixture
@@ -270,14 +84,7 @@ def released(
     tmp_path: Path, github: GitHub, monkeypatch: pytest.MonkeyPatch, nowhere: None
 ) -> Released:
     del nowhere
-    for name in [one for one in os.environ if one.lower().endswith("_proxy")]:
-        monkeypatch.delenv(name)
-    monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{github.port}")
-    monkeypatch.setenv("SSL_CERT_FILE", str(github.authority))
-    monkeypatch.delenv("REQUESTS_CA_BUNDLE", raising=False)
-    one = Released(tmp_path, github, monkeypatch)
-    monkeypatch.setattr(programs, "MANIFEST", one.manifest)
-    return one
+    return Released(tmp_path, github, monkeypatch)
 
 
 def _said(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
@@ -454,7 +261,7 @@ def test_nobody_else_is_taken_for_github(
 def another(tmp_path: Path) -> str:
     """The file of an authority that did not sign for GitHub here."""
     (tmp_path / "another").mkdir()
-    return str(_certified(tmp_path / "another")[0])
+    return str(releases.certified(tmp_path / "another")[0])
 
 
 @pytest.mark.parametrize(
@@ -575,8 +382,8 @@ def test_an_archive_laid_out_otherwise_is_not_taken(
     link = tarfile.TarInfo("hmz-daemon")
     link.type, link.linkname = tarfile.SYMTYPE, "/bin/sh"
     github.body = {
-        "link": lambda: packed(link, *BUILDS),
-        "less": lambda: packed("hmz-daemon", *BUILDS[1:]),
+        "link": lambda: packed(link, *PROGRAMS[1:]),
+        "less": lambda: packed(*PROGRAMS[:1], *PROGRAMS[2:]),
         "twice": lambda: packed("hmz-daemon", *PROGRAMS),
         "no archive": lambda: b"not an archive",
     }[fault]()
@@ -698,7 +505,7 @@ def test_two_at_once_both_end_well(released: Released, github: GitHub) -> None:
         assert (one.returncode, err) == (0, "")
         assert json.loads(out)["path"] == str(released.at)
     assert released.left() == [VERSION]
-    assert len([one for one in released.at.rglob("*") if one.is_file()]) == 5
+    assert len([one for one in released.at.rglob("*") if one.is_file()]) == 6
 
 
 @pytest.mark.parametrize("fails", [False, True])
@@ -855,7 +662,7 @@ def test_connector_stdio_fetches_the_daemon_it_bridges_to(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from hmz.cli._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import connector as connector_bin
 
     monkeypatch.setattr(connector_bin, "found", lambda: tmp_path / "hmz-connector")
     github.status = 404
@@ -943,6 +750,65 @@ def test_nothing_is_fetched_where_a_daemon_runs(
         assert github.asked == []
     main(["remote", "ping", "local"])
     assert github.asked[:1] == [released.url]
+
+
+def test_nothing_is_fetched_where_a_daemon_takes_nobody_yet(
+    released: Released, github: GitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One with more clients waiting than it has room for is there all the same."""
+    from hmz.sdk import frontend
+
+    def busy(*_: object) -> None:
+        raise BlockingIOError
+
+    monkeypatch.setattr("hmz.sdk._internal.where.connects", busy)
+    frontend.directories().machine.mkdir(mode=0o700, parents=True, exist_ok=True)
+    assert not programs.brings()
+    assert (github.asked, released.left()) == ([], [])
+
+
+@pytest.mark.usefixtures("released")
+@pytest.mark.parametrize("kind", ["stdio", "tcp", "p2p"])
+@pytest.mark.parametrize("asked", ["-h", "--help"])
+def test_the_help_of_a_connector_is_not_waited_for(
+    asked: str, kind: str, github: GitHub, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """hmz-connector(1). A client asks a machine so whether its `hmz` has the command."""
+    assert main(["connector", kind, asked]) == 0
+    said = capsys.readouterr()
+    assert said.out.startswith(f"usage: hmz connector {kind}")
+    assert ("--route" in said.out) == (kind == "stdio")
+    assert (said.err, github.asked) == ("", [])
+
+
+@pytest.mark.parametrize(
+    ("routes", "fetches"),
+    [(["p2p"], True), (["ssh://far", "p2p"], True), (["ssh://far"], False)],
+)
+def test_a_daemon_met_by_p2p_has_the_connector_fetched(
+    routes: list[str],
+    fetches: bool,
+    released: Released,
+    github: GitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """REQ-CLI-017."""
+    from hmz.cli._internal.reach.daemons import Daemons
+
+    Daemons().write("far", {"routes": routes})
+    client = mock.MagicMock()
+    client.call.return_value = {}
+    named = mock.Mock(return_value=client)
+    monkeypatch.setattr("hmz.sdk.client.Client.named", named)
+    github.status = 404
+    # Another route may lead there still.
+    assert main(["remote", "ping", "far"]) == (3 if routes == ["p2p"] else 0)
+    said = capsys.readouterr().err
+    assert (released.url in said) == (routes == ["p2p"])
+    github.status = 200
+    main(["remote", "ping", "far"])
+    assert released.left() == ([VERSION] if fetches else [])
 
 
 # --- `hmz update`, and `hmz doctor`

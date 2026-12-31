@@ -333,6 +333,8 @@ def _runners(argv: list[str]) -> int:
     if args.target in ("", "local") and _absent():
         return missing_daemon("ctl runners", as_json=args.json)
     try:
+        if args.target not in ("", "local"):
+            programs.dials(args.target, quiet=args.quiet or args.json)
         client = (
             Client.local(kind="cli")
             if args.target in ("", "local")

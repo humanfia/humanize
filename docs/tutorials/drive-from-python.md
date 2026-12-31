@@ -14,7 +14,7 @@ Write a Python script with `hmz.sdk` to run a flow, print agent events, answer q
 ## What you need
 
 - Python 3.13 or newer with `hmz` installed: run `uv add hmz` in a uv project whose `requires-python` is `>=3.13`, or `pip install hmz` in a virtual environment.
-- The daemon's programs, which the SDK does not fetch: run `hmz update --programs` (`uv run hmz update --programs` in a uv project). See [Install and update](../user/install.md#programs).
+- The daemon's programs, which the SDK does not fetch unasked: run `hmz update --programs` (`uv run hmz update --programs` in a uv project). See [Install and update](../user/install.md#programs).
 - One coding agent CLI installed and signed in. This tutorial uses Claude Code. See [Coding agents](../user/agents.md).
 - A project folder. This tutorial uses `~/shop`.
 

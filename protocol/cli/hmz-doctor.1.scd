@@ -18,8 +18,8 @@ Checks cover:
 
 - Installed *hmz-* packages and optional extras (*tui*, *web*, *sdk*,
   *connector-stdio*, *connector-tcp*, *connector-p2p*) and their version lockstep.
-- Availability of the *hmz-daemon* and *coganchor* programs of this release for
-  the current platform.
+- Availability of the *hmz-daemon*, *hmz-connector* and *coganchor* programs of
+  this release for the current platform.
 - Storage and runtime directories (*XDG_CONFIG_HOME*, *XDG_DATA_HOME*,
   *XDG_STATE_HOME*, *XDG_CACHE_HOME*, machine runtime directory) and
   permissions.

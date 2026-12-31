@@ -17,7 +17,7 @@ You do not need to start or stop the daemon by hand.
 
 | What happens | When |
 | --- | --- |
-| The daemon starts | The first time you run `hmz`, `hmz run`, `hmz chat` or `hmz web`, or open Humanize Desktop, and none is running. A Python program that uses Humanize starts it the same way, but does not fetch `hmz-daemon`: run `hmz update --programs` before it. |
+| The daemon starts | The first time you run `hmz`, `hmz run`, `hmz chat` or `hmz web`, or open Humanize Desktop, and none is running. A Python program that uses Humanize starts it the same way, but does not fetch `hmz-daemon` [unless it asks to](../builder/sdk.md#fetch-the-programs): run `hmz update --programs` before it. |
 | A host closes | When no interface is attached to it and it holds no run. A host that no interface ever attached to waits 60 seconds after it started first. |
 | A host stays | While it holds a run, and after a flow ended with nobody watching, until an interface opens that workspace to read the result. |
 | A chat folds away | 60 seconds after its turn ended with nobody reading it. It carries on when you return to it. |
@@ -55,7 +55,7 @@ Type `/settings daemons` to see the daemon list. This machine's daemon is the `L
 | `hmz serve` | Runs the daemon in the foreground, with listeners for other machines. |
 | `hmz service install` | Runs `hmz serve` at every login. |
 
-The daemon itself listens only on Unix sockets that you alone can open, never on the network. Listeners for other machines are processes of their own, which `hmz serve` starts from the separate [`hmz-connector`](install.md#install-the-connector) program. Humanize Desktop and routes over SSH or WSL run `hmz connector stdio` for you, and so can [a client you write](../tutorials/custom-client.md). To let other machines in, and to reach theirs, see [Connect to other machines](daemons.md).
+The daemon itself listens only on Unix sockets that you alone can open, never on the network. Listeners for other machines are processes of their own, which `hmz serve` starts from the [`hmz-connector`](install.md#install-the-connector) program. Humanize Desktop and routes over SSH or WSL run `hmz connector stdio` for you, and so can [a client you write](../tutorials/custom-client.md). To let other machines in, and to reach theirs, see [Connect to other machines](daemons.md).
 
 ### Run it in the foreground
 
@@ -124,7 +124,7 @@ Every host and agent inherits the daemon's environment. A daemon started on dema
 
 The daemon keeps the caller's `HUMANIZE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, and `XDG_RUNTIME_DIR`. Variables the caller left unset stay unset. If the runtime directory is unusable, the daemon and its children use the caller's effective temporary directory as `TMPDIR` so they can find the same socket.
 
-For an installed service, the caller is the shell where you ran `hmz service install`. Install from the environment your clients use, with [`hmz-connector`](install.md#install-the-connector) on its `PATH` if the service is to open listeners. To refresh what it recorded, install the service again from that environment, on macOS after `hmz service uninstall`. On Linux, installing it again restarts it where what is written changed.
+For an installed service, the caller is the shell where you ran `hmz service install`. Install from the environment your clients use. To refresh what it recorded, install the service again from that environment, on macOS after `hmz service uninstall`. On Linux, installing it again restarts it where what is written changed.
 
 Because the login service has no terminal, the daemon reads the environment of your login shell to find coding agent CLIs on your `PATH`. A csh or tcsh login reads its rc file and `.login` with `prompt` set, so interactive profile sections run. Sh-family shells export their environment directly, including exported Bash functions. If the shell fails or does not answer within 5 seconds, the daemon reports the failure on standard error and keeps its own environment. Either way, it appends missing directories to `PATH` in this order: `~/.local/bin`, `$UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`.
 
