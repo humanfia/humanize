@@ -389,9 +389,11 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
         let said = other.does("runs.attempt", named.clone());
         (!is_uncertain(&said["state"])).then_some(said)
     });
+    // A runner that is gone leaves it unfinished until the daemon has settled it.
     let ended = within("its epic does not end", || {
         let runs = home.runs(&mut other);
-        (!runs.iter().any(|one| one["how"] == "running")).then_some(runs)
+        let is_open = |one: &Value| one["how"] == "running" || one["how"] == "unfinished";
+        (!runs.iter().any(is_open)).then_some(runs)
     });
     let how: Vec<_> = ended
         .iter()
