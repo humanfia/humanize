@@ -213,6 +213,41 @@ fn req_daemon_014_a_flow_that_depends_on_nothing_has_an_environment() {
     assert_eq!(beside, 2, "its manifest and its module are all there is");
 }
 
+/// REQ-DAEMON-014, REQ-DAEMON-017: what only the code of a flow says is asked of a worker of
+/// coganchor's in the environment an epic of the flow runs in, which is made for the question where
+/// there is none yet, and not on the interpreter the daemon was told of.
+#[test]
+fn req_daemon_014_a_flow_is_asked_where_it_runs() {
+    let mut home = Home::new();
+    indexed(&mut home, &["hmz-flowrt", "tiny"]);
+    let mark = home.at("mark");
+    let above = format!(
+        "import os, pathlib, sys, tiny\npathlib.Path({mark:?}).write_text(\
+         '\\n'.join([sys.prefix, os.environ['HMZ_FLOW_CALLBACK']]))"
+    );
+    let flow = home.at("workspace/.hmz/flows/asked");
+    uses(&flow, &["tiny>=1"], &above, "pass");
+    let (_daemon, mut client) = home.starts();
+    let asked = json!({ "name": "@local/asked", "workspace": home.env.workspace });
+    client.does("flows.get", asked);
+    let all = made(&home);
+    let [first] = &all[..] else {
+        panic!("one is made: {all:?}")
+    };
+    let said = std::fs::read_to_string(&mark).unwrap();
+    let [prefix, callback] = said.lines().collect::<Vec<_>>()[..] else {
+        panic!("{said}")
+    };
+    assert_eq!(prefix, first.canonicalize().unwrap().to_str().unwrap());
+    let (_, at) = callback.split_once(':').unwrap();
+    assert!(!at.contains("/flow-"), "{at} is the daemon's");
+
+    let mut watching = Watching::of(&home, client);
+    let told = watching.runs(&flow);
+    assert_eq!(told.last().unwrap()["how"], "done", "{told:?}");
+    assert_eq!(made(&home), all);
+}
+
 /// REQ-DAEMON-093: a Python the user names that has `hmz-flowrt` is used as it is, and nothing is
 /// made or installed; on one that has not, the environment of REQ-DAEMON-017 is made.
 #[test]

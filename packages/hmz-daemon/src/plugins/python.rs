@@ -1,5 +1,4 @@
-//! The Python interpreter drivers run on, and flows are asked on what they declare
-//! (REQ-DAEMON-018).
+//! The Python interpreter drivers run on (REQ-DAEMON-018).
 
 use std::env;
 use std::os::unix::fs::MetadataExt;

@@ -80,9 +80,9 @@ filesystem:
     - "{env-driver:source}/**"  # a directory or archive `envdrivers.install` names by its path
     - "{harness-driver:source}/**"  # a directory or archive `harnessdrivers.install` names by its path
     - "{tls:ca}"
-    - /proc/  # Linux: the process table, listed for what is left of a closed terminal's session or of a dead flow worker, for what the git of a backup started, where that git is killed, for the processes of a program a harness driver has started, and for a trace
+    - /proc/  # Linux: the process table, listed for what is left of a closed terminal's session or of a runner that died, for what the git of a backup started, where that git is killed, for the processes of a program a harness driver has started, and for a trace
     - /proc/*/stat  # the same: each process's parent, group and state; for a trace, its processor time
-    - /proc/*/environ  # the same: of the processes in the group of this runner or of a flow worker it kills, whether HMZ_FLOW_CALLBACK is that worker's; of any other of this user's, whether HMZ_CALLBACK is that of a program a harness driver has started
+    - /proc/*/environ  # the same: which flow workers and CLIs a runner that died had started on this machine, until none is left (REQ-DAEMON-026); of any other of this user's, whether HMZ_CALLBACK is that of a program a harness driver has started
     - /proc/self/fd/*  # Linux: a socket whose path is too long for the system, through its directory held open
     - /proc/stat  # for a trace: when the machine started, and its processor time
     - /proc/*/cmdline  # for a trace: what a process is
@@ -203,11 +203,9 @@ network:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # local 0600 socket for untrusted connectors (`connector-tcp`, `connector-p2p`) after connector-side TLS-PSK termination and downgrade preamble (asyncapi.yaml `ingress`)
-    - unix://${XDG_RUNTIME_DIR}/hmz/flow-*.sock  # 0600: the callback socket of a flow worker on this machine, this process's to ask what a flow declares, or of one started ahead
-    - unix://${TMPDIR}/hmz-{uid}/daemon.sock  # the same four, where the machine directory is there
+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock  # the same three, where the machine directory is there
     - unix://${TMPDIR}/hmz-{uid}/ai-*.sock
     - unix://${TMPDIR}/hmz-{uid}/ingress.sock
-    - unix://${TMPDIR}/hmz-{uid}/flow-*.sock
 
 env:
   read:
@@ -293,7 +291,6 @@ env:
     # dynamic env var pattern: {harness:env} # set in a CLI as its driver asks
     - HMZ_CALLBACK  # on a program a harness driver has started without callbacks: its processes are told by it, and nothing answers there
     - HMZ_PYTHON_FOUND  # the interpreter this daemon found, handed to its runners and unset for all else
-    - HMZ_FLOW_CALLBACK  # `<token>:<socket>`, handed to a flow worker
     - GIT_TERMINAL_PROMPT
     - GIT_SSH_COMMAND
     - GIT_OPTIONAL_LOCKS
@@ -329,7 +326,7 @@ subprocess:
     - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination; by a script, _NPROCESSORS_ONLN: how many processors another machine has, where it has no nproc
     - hmz-daemon  # itself: the detached daemon, each `runner`, in a session of its own, and `run` under `serve`
     - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; and `-Pc` or `-BPc`, asking the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
-    - "{python:flows}"  # `-Pm hmz.flows.worker`: for an epic, through the coganchor controller, on the machine of the worker; here, to ask what a flow declares, or ahead of that (REQ-DAEMON-072); and, of HMZ_PYTHON, `-BPc`, whether it has hmz-flowrt
+    - "{python:flows}"  # through the coganchor controller, on the machine of the worker: `-Pm hmz.flows.worker`, for an epic, to ask what a flow declares, or ahead of either (REQ-DAEMON-072); and, of HMZ_PYTHON, `-BPc`, whether it has hmz-flowrt
     - "{plugin:exec}"  # the [exec].command of a format 1 env driver, harness driver or flow
     - "{plugin:setup}"  # the [exec].setup of a format 1 package, as it is installed, in the copy that is installed
     - "{env:argv}"  # in a `local` env: what a flow or a person runs there
@@ -395,8 +392,8 @@ subprocess:
     - "pipe://plugin"  # the same, of a format 1 package's process
     - signal://0  # to a runner's recorded pid, and to a command given up in a `local` env: whether it still runs, nothing sent; a runner is asked by pidfd_open(2) as well
     - signal://SIGTERM  # to a runner's process group, not gone 20 s after it was closed; to the process group of a git or an [exec].setup given up or out of time; by `stop`, to the daemon; to the processes of a program a harness driver has started, as it is stopped or that driver is gone; by `serve`, to the daemon and connectors it started, and, on Linux, by the kernel to a connector whose `serve` is gone
-    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed; to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up; to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended, or 5 s after where the daemon itself stops; to what the git of a backup out of time or given up started that is in its process group or in that of the epic's process; to the processes of a program a harness driver has started that are left once its time to end is over; by `serve`, to the daemon and connectors it started, not gone after 5 s
-    - signal://SIGSTOP  # just before SIGKILL, to the git of a backup out of time or given up and to a flow worker still there 20 s after it was told to stop, and to what either started that SIGKILL goes to: so that none starts another meanwhile
+    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed; to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up; to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended, or 5 s after where the daemon itself stops; to what the git of a backup out of time or given up started that is in its process group or in that of the epic's process; to the processes of a program a harness driver has started that are left once its time to end is over; by `serve`, to the daemon and connectors it started, not gone after 5 s
+    - signal://SIGSTOP  # just before SIGKILL, to the git of a backup out of time or given up, and to what it started that SIGKILL goes to: so that none starts another meanwhile
     - "signal://{client:sig}"  # process.signal of a harness driver, to the processes of a program it has started
     - signal://SIGHUP  # ignored
     - "unix://{git:helper-socket}"  # by a credential helper, for git

@@ -38,9 +38,18 @@ pub trait Table: Send {
 
 /// The table of this machine.
 #[cfg(target_os = "linux")]
-pub use linux::Proc as Machine;
+pub use linux::{Proc as Machine, environ};
 #[cfg(not(target_os = "linux"))]
-pub use portable::System as Machine;
+pub use portable::{System as Machine, environ};
+
+/// What a process was started with a variable of its environment as; None where it had none, or the
+/// system does not say.
+pub fn variable(pid: i32, name: &str) -> Option<String> {
+    environ(pid).iter().find_map(|one| {
+        let one = one.strip_prefix(name.as_bytes())?.strip_prefix(b"=")?;
+        Some(String::from_utf8_lossy(one).into_owned())
+    })
+}
 
 /// Read out of `/proc`.
 #[cfg(target_os = "linux")]
@@ -121,6 +130,12 @@ mod linux {
         whole.split(by).map(str::to_owned).collect()
     }
 
+    /// What a process was started with in its environment, each `<name>=<value>`.
+    pub fn environ(pid: i32) -> Vec<Vec<u8>> {
+        let said = fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+        said.split(|one| *one == 0).map(<[u8]>::to_vec).collect()
+    }
+
     impl Table for Proc {
         fn running(&mut self) -> Vec<Running> {
             let held = fs::read_dir("/proc").into_iter().flatten().flatten();
@@ -186,6 +201,8 @@ mod linux {
 /// leave waiting for good.
 #[cfg(any(test, not(target_os = "linux")))]
 mod portable {
+    use std::os::unix::ffi::OsStrExt;
+
     use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, UpdateKind};
 
     use super::{About, Running, Table};
@@ -237,6 +254,22 @@ mod portable {
             ppid: one.parent().map_or(0, |one| one.as_u32() as i32),
             started: one.start_time(),
         })
+    }
+
+    /// What a process was started with in its environment, each `<name>=<value>`. A Mac says that
+    /// of no program of its own.
+    pub fn environ(pid: i32) -> Vec<Vec<u8>> {
+        let (Ok(pid), Ok(mut now)) = (u32::try_from(pid), sysinfo::System::new()) else {
+            return Vec::new();
+        };
+        let pid = Pid::from_u32(pid);
+        let how = ProcessRefreshKind::nothing()
+            .without_tasks()
+            .with_environ(UpdateKind::Always);
+        now.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, how);
+        let held = now.process(pid).map(sysinfo::Process::environ);
+        let all = held.unwrap_or_default().iter();
+        all.map(|one| one.as_bytes().to_vec()).collect()
     }
 
     impl Table for System {
@@ -348,6 +381,38 @@ mod tests {
         child.0.wait().unwrap();
         assert_eq!(table.about(&one), None);
         assert!(!table.running().contains(&one));
+    }
+
+    #[test]
+    #[ignore = "what the next one starts, as a Mac tells the environment of no program of its own"]
+    fn waits_to_be_ended() {
+        let _ = std::io::stdin().read_line(&mut String::new());
+    }
+
+    /// What a process was started with is read alike however it is asked of, and nothing of one
+    /// that has ended.
+    #[test]
+    fn a_process_says_what_it_was_started_with() {
+        let mut one = Command::new(std::env::current_exe().unwrap());
+        let waits = "trace::processes::tests::waits_to_be_ended";
+        one.args(["--ignored", "--exact", waits]);
+        one.env("SAID_OF_IT", "a word=of its own");
+        one.stdin(Stdio::piped()).stdout(Stdio::null());
+        let mut child = Ended(one.spawn().unwrap());
+        let pid = child.0.id() as i32;
+        let until = Instant::now() + Duration::from_secs(30);
+        // It is this program still until it has become the other one.
+        while variable(pid, "SAID_OF_IT").as_deref() != Some("a word=of its own") {
+            assert!(Instant::now() < until, "it never says its own");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(portable::environ(pid).contains(&b"SAID_OF_IT=a word=of its own".to_vec()));
+        for name in ["SAID_OF", "OF_IT", "said_of_it"] {
+            assert_eq!(variable(pid, name), None, "{name}");
+        }
+        child.0.kill().unwrap();
+        child.0.wait().unwrap();
+        assert_eq!(variable(pid, "SAID_OF_IT"), None);
     }
 
     /// A process is told by the program it is, and not by the one it was as it was first seen.

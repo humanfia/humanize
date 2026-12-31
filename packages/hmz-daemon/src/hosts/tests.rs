@@ -1848,6 +1848,46 @@ async fn req_daemon_019_who_went_is_let_go_of_and_is_mistaken_for_nobody() {
     waits(|| hosted.strong_count() == 0).await;
 }
 
+/// REQ-DAEMON-026: a worker that was being started as a runner died, which nobody noted, is waited
+/// for as those are that were: told by where it calls back and by when it started. One of before
+/// that, or of another home, is not.
+#[tokio::test]
+async fn a_worker_that_was_being_started_as_its_runner_died_is_waited_for() {
+    // Another thread notes the process as it is started, which a Mac tells of its own alone.
+    let calls_back = |machine: &Path| {
+        let mut one = std::process::Command::new("python3");
+        let at = machine.join("tmp/abcdef/s");
+        one.args(["-c", "import time; time.sleep(600)"]);
+        one.env("HMZ_FLOW_CALLBACK", format!("0123:{}", at.display()));
+        let one = one.spawn().unwrap();
+        let _ = std::fs::create_dir_all(machine.join("tmp"));
+        one
+    };
+    let now = || {
+        let now = std::time::SystemTime::now().duration_since(std::time::SystemTime::UNIX_EPOCH);
+        now.unwrap().as_secs_f64()
+    };
+    for (is_its, starts, waits) in [(true, 0.0, true), (false, 0.0, false), (true, 60.0, false)] {
+        let daemon = Daemon::new();
+        daemon.hosts().settled_by(Arc::new(Settled::default()));
+        let own = daemon.app.places.machine.clone();
+        let other = tempfile::tempdir().unwrap();
+        let mut worker = calls_back(if is_its { &own } else { other.path() });
+        let (record, mut lock) = daemon.record("", &left("running", Value::Null));
+        std::io::Write::write_all(&mut lock, format!("starts {}\n", now() + starts).as_bytes())
+            .unwrap();
+        drop(lock);
+        let hosts = daemon.hosts().clone();
+        let settles = tokio::spawn(async move { hosts.settles(&record).await });
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(settles.is_finished(), !waits, "{is_its} {starts}");
+        worker.kill().unwrap();
+        worker.wait().unwrap();
+        let settled = tokio::time::timeout(Duration::from_secs(5), settles).await;
+        assert!(settled.expect("it is settled").unwrap().unwrap());
+    }
+}
+
 /// REQ-DAEMON-026: the sockets of a runner that has ended are taken away, but not while another
 /// runs that names its own alike: the names say only a part of whose they are.
 #[tokio::test]
