@@ -1,8 +1,9 @@
 //! What `hmz-connector stdio --route` makes of a route, by the grammar of
 //! `protocol/daemon/asyncapi.yaml` and the refusals of `protocol/connector/`.
 
+mod common;
+
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::process::{Command, Output, Stdio};
 
@@ -21,8 +22,7 @@ impl Doubles {
                 "#!/bin/sh\ncd '{}'\nprintf '%s\\n' \"$@\" > said\n[ ! -e ends ] || . ./ends\n",
                 at.path().display()
             );
-            fs::write(&program, script).unwrap();
-            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            common::write_executable(&program, &script);
         }
         Self(at)
     }

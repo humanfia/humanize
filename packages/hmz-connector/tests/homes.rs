@@ -5,6 +5,8 @@
 //! as a user of whom nothing else there knows.
 #![cfg(target_os = "linux")]
 
+mod common;
+
 use std::ffi::CString;
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -15,6 +17,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
+use common::copy_executable;
 use hmz_connector::net::Secret;
 use nix::libc;
 use serde_json::json;
@@ -33,14 +36,6 @@ impl Drop for Running {
     }
 }
 
-/// Copies a program, or a library of one. Written by a process of its own: a child another test
-/// starts while this one held it open to write would hold it too, and it could not be run
-/// (`Text file busy`).
-fn copies(from: &str, to: &Path) {
-    let done = Command::new("cp").arg(from).arg(to).status().unwrap();
-    assert!(done.success(), "{from} is not copied");
-}
-
 /// A root with this `/etc/passwd`, the connector, and a secret in one home alone.
 fn system(passwd: &str, home: &str) -> TempDir {
     let root = TempDir::new().unwrap();
@@ -49,7 +44,7 @@ fn system(passwd: &str, home: &str) -> TempDir {
         fs::create_dir_all(at(one)).unwrap();
     }
     fs::write(at("etc/passwd"), passwd).unwrap();
-    copies(env!("CARGO_BIN_EXE_hmz-connector"), &at("hmz-connector"));
+    copy_executable(env!("CARGO_BIN_EXE_hmz-connector"), &at("hmz-connector"));
     // The libraries a build has that is not a static one.
     for one in ["lib", "lib64"] {
         std::os::unix::fs::symlink("usr/lib", at(one)).unwrap();
@@ -58,7 +53,7 @@ fn system(passwd: &str, home: &str) -> TempDir {
     let has = String::from_utf8(has.unwrap().stdout).unwrap();
     for library in has.split_whitespace().filter(|one| one.starts_with('/')) {
         let named = Path::new(library).file_name().unwrap();
-        copies(library, &at("usr/lib").join(named));
+        copy_executable(library, &at("usr/lib").join(named));
     }
     let data = at(home).join(".local/share/hmz");
     fs::create_dir_all(&data).unwrap();

@@ -1,5 +1,7 @@
 //! Black-box acceptance and property-based tests derived strictly from `protocol/connector/`.
 
+mod common;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -303,11 +305,9 @@ fn req_con_001_inv_con_001_stdio_detached_daemon_does_not_inherit_extra_fds() {
 
     // Beside a connector of its own: the one built may have the real one beside it.
     let connector = tmp.path().join("hmz-connector");
-    if std::fs::hard_link(bin(), &connector).is_err() {
-        std::fs::copy(bin(), &connector).unwrap();
-    }
+    common::put_executable(bin(), &connector);
     let fake_daemon = tmp.path().join("hmz-daemon");
-    std::fs::write(
+    common::write_executable(
         &fake_daemon,
         r#"#!/usr/bin/env python3
 import os, socket, time
@@ -324,9 +324,7 @@ conn, _ = srv.accept()
 # Stay alive well past the connector's SIGTERM so any leaked stdout FD keeps the pipe open.
 time.sleep(30)
 "#,
-    )
-    .unwrap();
-    std::fs::set_permissions(&fake_daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
+    );
 
     let mut cmd = Command::new(&connector);
     cmd.args(["stdio"])
