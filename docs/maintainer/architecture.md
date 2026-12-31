@@ -296,7 +296,7 @@ and the login service run the daemon together with the configured connectors.
 | what runs beside the agent or on its target: the controller, mirrors, the supervisor, the fence, the anchor, the links between nodes | the crate `packages/coganchor/` |
 | a slash command, a key, a menu of the terminal interface | `packages/hmz-tui/` |
 | a view of the web page, or what its server answers | `packages/hmz-web/` |
-| a carrier between a client and a daemon | `packages/hmz-connector/`, and `_internal/reach/` of each Python client |
+| a carrier between a client and a daemon | `packages/hmz-connector/`, and `_internal/reach/` of `sdk` and of `cli` |
 | a command | `packages/hmz-cli/` |
 | the desktop app's window, pipes, installer or updater | `packages/hmz-desktop/src-tauri/` |
 
