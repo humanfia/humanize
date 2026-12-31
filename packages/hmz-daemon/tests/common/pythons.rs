@@ -111,8 +111,12 @@ pub fn installed_alone(bin: &Path, command: &Command) -> Command {
 /// Puts a program that was built, if it was, in a directory.
 fn puts(built: &Path, bin: &Path) {
     let at = bin.join(built.file_name().unwrap());
+    // It was put there for an earlier command of the same test, or was not built.
+    if at.exists() || !built.exists() {
+        return;
+    }
     // Not a symbolic link, which is followed to tell where a daemon is.
-    if built.exists() && std::fs::hard_link(built, &at).is_err() {
+    if std::fs::hard_link(built, &at).is_err() {
         copied(built, &at);
     }
 }

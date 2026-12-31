@@ -292,8 +292,10 @@ fn req_daemon_018_the_one_named_by_the_user() {
 #[test]
 fn req_daemon_018_none_that_is_new_enough() {
     let home = Home::new();
-    let said = home.drives(home.command());
-    let why = said["error"].as_str().unwrap();
+    // By a `fetch`: a daemon looks in the directories of the system as well.
+    let ran = home.fetches(home.command());
+    let why = String::from_utf8_lossy(&ran.stderr);
+    assert!(!ran.status.success());
     assert!(why.contains("neither a uv nor a python3 on PATH"), "{why}");
     let old = home.python("bin/python3", "3.12.4");
     let said = home.drives(home.command());
