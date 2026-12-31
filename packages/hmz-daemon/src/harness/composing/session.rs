@@ -224,9 +224,13 @@ impl Composer {
             _ => None,
         };
         // Where its run keeps none of them, a CLI of this machine has them in its own home, and its
-        // driver goes on from there.
+        // driver goes on from there. One named by a path that is not whole is where each process of
+        // the CLI starts, which is said of nowhere.
         let logs = profile.sessions.iter().flatten().chain(&profile.logs);
-        let theirs = home.clone().filter(|_| is_here && logs.count() > 0);
+        let is_kept = is_here && logs.count() > 0;
+        let theirs = home
+            .clone()
+            .filter(|at| is_kept && Path::new(at).is_absolute());
         let runs = Runs {
             whither: match put.place {
                 Place::Here | Place::Mirror => Whither::Here,

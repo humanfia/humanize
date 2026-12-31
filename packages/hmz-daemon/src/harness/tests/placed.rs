@@ -218,32 +218,35 @@ async fn req_daemon_105_what_a_cli_keeps_elsewhere_is_known_by_where_it_runs() {
 }
 
 /// A CLI of this machine whose run keeps none of its conversations has them in its own home, where
-/// its driver is told that they are; one that writes none down has them nowhere.
+/// its driver is told that they are; one that writes none down has them nowhere, and of a home that
+/// is wherever the CLI starts nothing is told.
 #[tokio::test]
 async fn what_a_run_does_not_keep_is_in_the_home_of_its_cli() {
-    for (logs, is_written) in [
-        (json!(["sessions/{ident}.jsonl"]), true),
-        (json!([]), false),
+    let logs = json!(["sessions/{ident}.jsonl"]);
+    for (logs, home, is_told) in [
+        (&logs, "/own", true),
+        (&logs, "own", false),
+        (&json!([]), "/own", false),
     ] {
         let far = FakeController::new(has);
         let bench = owned(&[], &far);
         let at = bench.package("double").join("profile.json");
-        std::fs::write(at, json!({ "logs": logs, "sessions": [] }).to_string()).unwrap();
+        let said = json!({ "logs": logs, "sessions": [], "home_var": "X_HOME" });
+        std::fs::write(at, said.to_string()).unwrap();
         let agent = bench.agent("double/m").await;
+        let mut placement = bench.opening().placement;
+        let harness = json!({ "kind": "auto", "env_vars": { "X_HOME": home } });
+        placement.wire.harness = Some(serde_json::from_value(harness).unwrap());
         let opening = Opening {
             sessions: PathBuf::new(),
+            placement,
             ..bench.opening()
         };
         agent.open(opening).await.unwrap();
         let asked = bench.asked("double", "session.open").pop().unwrap();
         let runs = &asked["runs"];
-        assert!(runs["home"].is_string(), "{runs}");
-        let kept = if is_written {
-            &runs["home"]
-        } else {
-            &Value::Null
-        };
-        assert_eq!(&runs["kept"], kept);
+        assert_eq!(runs["home"], home);
+        assert_eq!(runs["kept"], json!(is_told.then_some(home)));
     }
 }
 
