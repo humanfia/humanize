@@ -331,9 +331,14 @@ class AcpConnection:
         proc, self.proc = self.proc, None
         if proc is None:
             return
-        with contextlib.suppress(OSError, ValueError):
-            if proc.stdin is not None:
-                proc.stdin.close()
+        # Not closed under whoever is writing to an agent that does not read, for as long as it
+        # does not: that one is ended below, which ends the write.
+        if proc.stdin is not None and self.writing.acquire(timeout=1):
+            try:
+                with contextlib.suppress(OSError, ValueError):
+                    proc.stdin.close()
+            finally:
+                self.writing.release()
         try:
             proc.wait(timeout=1)
         except subprocess.TimeoutExpired:
@@ -1239,8 +1244,17 @@ class AcpSession(SessionBase):
         link = self._link
         if link is None or self._id is None:
             return  # nothing has opened a session yet, so there is no turn to cancel
-        with contextlib.suppress(_Stopped):
-            link.notify("session/cancel", {"sessionId": self._id})
+        told = {"sessionId": self._id}
+
+        def cancels() -> None:
+            with contextlib.suppress(_Stopped):
+                link.notify("session/cancel", told)
+
+        # Waited for only so long: an agent that does not read takes no word of ours either,
+        # and whoever cuts it off goes on to what ends it.
+        telling = threading.Thread(target=cancels, daemon=True)
+        telling.start()
+        telling.join(timeout=1)
 
     def _shut(self) -> None:
         """Ends the agent, which is what was holding the conversation open."""

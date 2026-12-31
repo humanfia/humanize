@@ -235,8 +235,8 @@ def test_a_flow_works_in_a_skybox_sandbox(here: Hmz, tmp_path: Path) -> None:
     platform_dir = tmp_path / "platform"
     platform_dir.mkdir()
     (platform_dir / "api-key").write_text("sky-test-key")
-    setting("runtimes", "skybox", "lab", "endpoint", value=str(platform_dir))
-    setting("runtimes", "skybox", "lab", "api_key", value="sky-test-key")
+    setting("machines", "skybox", "lab", "endpoint", value=str(platform_dir))
+    setting("machines", "skybox", "lab", "api_key", value="sky-test-key")
 
     said = _exec(here, "probe", "box=skybox@lab/~/work")
 
@@ -254,8 +254,8 @@ def test_a_skybox_runtime_with_the_wrong_key_is_refused(
     platform_dir = tmp_path / "platform"
     platform_dir.mkdir()
     (platform_dir / "api-key").write_text("sky-test-key")
-    setting("runtimes", "skybox", "lab", "endpoint", value=str(platform_dir))
-    setting("runtimes", "skybox", "lab", "api_key", value="not-the-key")
+    setting("machines", "skybox", "lab", "endpoint", value=str(platform_dir))
+    setting("machines", "skybox", "lab", "api_key", value="not-the-key")
 
     with pytest.raises(Exception, match="API key"):
         _exec(here, "probe", "box=skybox@lab/~/work")

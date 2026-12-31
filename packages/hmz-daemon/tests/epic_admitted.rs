@@ -78,7 +78,7 @@ impl Home {
     fn new() -> Self {
         let env = IsolatedEnv::new();
         // Asked whether it can answer the paths of a CLI, the machine keeps a coganchor for a while.
-        settings(&env, "sessions_in_epic = false\n[runtimes.double.one]\n");
+        settings(&env, "sessions_in_epic = false\n[machines.double.one]\n");
         let start = tasked(&env, &json!(null), "return");
         let box_at = env.data.join("hmz/envdrivers/double");
         std::fs::create_dir_all(&box_at).unwrap();

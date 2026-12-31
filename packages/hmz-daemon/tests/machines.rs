@@ -307,16 +307,49 @@ next = 9223372036854775808 # so is this
     }
 }
 
-/// REQ-DAEMON-007: machines moved from `runtimes` by a write of another are as they were: text of one
-/// that is how a number elsewhere is shown is text.
+/// The table `runtimes`, where earlier releases kept machines, as one of them or a hand wrote it.
+const EARLIER: &str = "\
+[runtimes.ssh.lab]  # the lab
+host = \"Infinity\"
+port    = 22
+affinity = \"there\"
+fallback = [\"ssh:gpu\"] # and then
+
+  # Kept for later.
+[runtimes.docker.box]
+endpoint = 'ssh:lab'
+since = 1979-05-27
+
+[runtimes.gone]
+odd = inf
+
+";
+
+/// REQ-DAEMON-006, REQ-DAEMON-008, settings.schema.json: the table `runtimes` names no machine to
+/// any method, and stays byte for byte what it was through every write.
 #[test]
-fn req_daemon_007_a_move_changes_no_value() {
-    let hand = "[runtimes.ssh.lab]\nhost = \"Infinity\"\n\n[other]\nmost = inf\n";
-    let mut lab = lab(hand);
-    let sent = json!({ "driver": "ssh", "name": "n", "config": { "host": "h" } });
-    lab.client.does("machines.set", sent);
-    let kept = lab.kept();
-    assert!(kept.contains("host = \"Infinity\""), "{kept}");
+fn req_daemon_006_008_the_table_runtimes_is_kept_and_never_read() {
+    let mut lab = lab(&format!("{EARLIER}[machines.ssh.gpu]\nhost = \"g\"\n"));
+    let listed = lab.client.does("machines.list", json!({}));
+    assert_eq!(names(&listed, "machines"), ["ssh:gpu"]);
+    let same = json!({ "driver": "ssh", "name": "lab" });
+    let why = "There is no ssh machine called lab.".to_owned();
+    for method in ["machines.remove", "machines.check"] {
+        assert_eq!(lab.refused(method, same.clone()).0, 404, "{method}");
+    }
+    assert_eq!(lab.refused("machines.remove", same.clone()), (404, why));
+
+    // Of the same name, with no `replace`: there is none to be in its way.
+    let host = |name: &str| json!({ "driver": "ssh", "name": name, "config": { "host": "new" } });
+    let set = lab.client.does("machines.set", host("lab"));
+    assert_eq!(names(&set, "machines"), ["ssh:gpu", "ssh:lab"]);
+    assert_eq!(set["machines"][1]["config"], json!({ "host": "new" }));
+    assert!(lab.kept().contains(EARLIER), "{}", lab.kept());
+    lab.client.does("settings.set", json!({ "details": true }));
+    assert!(lab.kept().contains(EARLIER), "{}", lab.kept());
+    let left = lab.client.does("machines.remove", same);
+    assert_eq!(names(&left, "machines"), ["ssh:gpu"]);
+    assert!(lab.kept().contains(EARLIER), "{}", lab.kept());
 }
 
 /// REQ-DAEMON-006: a whole number past 64 bits is refused, never saved as the float nearest to it.
@@ -385,58 +418,32 @@ fn req_daemon_008_a_machine_is_removed() {
     assert_eq!(lab.kept(), kept);
 }
 
-/// REQ-DAEMON-007, REQ-DAEMON-009: `runtimes` is read as machines, moved by the next write, and
-/// answered under its own name by the deprecated methods.
+/// REQ-DAEMON-009: the deprecated methods `runtimes.*` are of the same machines, which they answer
+/// under their own name with no `auto`, and save where `machines.*` does.
 #[test]
-fn req_daemon_007_009_runtimes_are_machines() {
-    let old = "\
-[runtimes.ssh.lab]
-host = \"lab.example\"
-affinity = \"there\"
-fallback = [\"ssh:gpu\"]
-
-[runtimes.ssh.both]
-host = \"old\"
-
-[machines.ssh.both]
-host = \"new\"
-";
-    let mut lab = lab(old);
-    let listed = lab.client.does("machines.list", json!({}));
-    let expected = json!({
-        "driver": "ssh", "name": "lab", "config": { "host": "lab.example" },
-        "workdir": "", "fallback": ["ssh:gpu"], "auto": false,
-    });
-    assert_eq!(listed["machines"][1], expected);
-    assert_eq!(listed["machines"][0]["config"]["host"], json!("new"));
-    assert_eq!(lab.kept(), old, "a read wrote the file");
-
+fn req_daemon_009_the_deprecated_methods_are_of_the_same_machines() {
+    let mut lab = lab(HAND);
     let set = lab.client.does(
         "runtimes.set",
         json!({ "driver": "ssh", "name": "legacy-box", "config": { "host": "h" } }),
     );
-    assert_eq!(
-        names(&set, "runtimes"),
-        ["ssh:both", "ssh:lab", "ssh:legacy-box"]
-    );
+    assert_eq!(names(&set, "runtimes"), ["ssh:lab", "ssh:legacy-box"]);
     assert!(set["runtimes"][0].get("auto").is_none(), "{set}");
     let held: toml::Value = lab.kept().parse().unwrap();
     assert!(held.get("runtimes").is_none(), "{held}");
     let ssh = &held["machines"]["ssh"];
-    assert_eq!(ssh["both"]["host"].as_str(), Some("new"));
     assert_eq!(ssh["lab"]["host"].as_str(), Some("lab.example"));
     assert_eq!(ssh["legacy-box"]["host"].as_str(), Some("h"));
-    let gone = lab.client.does(
-        "runtimes.remove",
-        json!({ "driver": "ssh", "name": "both" }),
-    );
-    assert_eq!(names(&gone, "runtimes"), ["ssh:lab", "ssh:legacy-box"]);
+    let gone = lab
+        .client
+        .does("runtimes.remove", json!({ "driver": "ssh", "name": "lab" }));
+    assert_eq!(names(&gone, "runtimes"), ["ssh:legacy-box"]);
 }
 
-/// REQ-DAEMON-007: an environment kept before a machine had its name is of the host it then named,
-/// and is written so by the very write that saves the machine.
+/// settings.schema.json (`spelling`): an environment kept before a machine had its name is of the
+/// host it then named, and is written so by the very write that saves the machine.
 #[test]
-fn req_daemon_007_an_environment_is_respelled_by_the_machines_there_were() {
+fn an_environment_is_respelled_by_the_machines_there_were() {
     let hand = "\
 [machines.ssh.lab]
 host = \"h\"
@@ -737,23 +744,22 @@ proptest! {
     /// INV-DAEMON-004: only a machine whose `auto` is `true` is ever answered as opted in.
     #[test]
     fn inv_daemon_004_only_true_opts_a_machine_in(
-        kept in proptest::collection::vec((0..2usize, 0..7usize), 1..6),
+        kept in proptest::collection::vec(0..7usize, 1..6),
     ) {
         thread_local! {
             static LAB: std::cell::RefCell<Lab> = std::cell::RefCell::new(lab(""));
         }
         let values = ["", "auto = true", "auto = false", "auto = 1", "auto = \"true\"", "auto = [true]", "auto = 1.0"];
         let mut text = String::new();
-        for (at, (table, auto)) in kept.iter().enumerate() {
-            let table = ["machines", "runtimes"][*table];
-            text += &format!("[{table}.ssh.m{at}]\nhost = \"h\"\n{}\n", values[*auto]);
+        for (at, auto) in kept.iter().enumerate() {
+            text += &format!("[machines.ssh.m{at}]\nhost = \"h\"\n{}\n", values[*auto]);
         }
         LAB.with_borrow_mut(|lab| {
             std::fs::write(lab.env.settings_toml(), &text).unwrap();
             let listed = lab.client.does("machines.list", json!({}));
             let listed = listed["machines"].as_array().unwrap();
             prop_assert_eq!(listed.len(), kept.len());
-            for (at, (_, auto)) in kept.iter().enumerate() {
+            for (at, auto) in kept.iter().enumerate() {
                 prop_assert_eq!(&listed[at]["auto"], &json!(*auto == 1), "{}", text);
             }
             Ok(())

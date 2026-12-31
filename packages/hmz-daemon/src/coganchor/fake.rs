@@ -49,6 +49,8 @@ pub enum Does {
     /// Writes each of these to the stream it is of, 1 or 2, one after the other and only while it
     /// is not held, and exits. A signal ends it amid them.
     Writes(Vec<(u8, Vec<u8>)>, i32),
+    /// Writes this and exits, both once that is cancelled.
+    Late(CancellationToken, i32, Vec<u8>),
     /// Cannot be started, by this `errno`.
     Fails(i32),
 }

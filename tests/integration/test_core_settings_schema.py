@@ -99,10 +99,6 @@ UNWRITTEN = {
         "packages/hmz-drivers/tests/unit/coganchor/test_binary.py",
         "test_the_variable_chooses_a_file",
     ),
-    "runtimes": (
-        "tests/integration/test_core_settings_read.py",
-        "test_a_runtime_written_under_the_old_name_of_the_table_is_read",
-    ),
 }
 
 #: When an epic may go to a backup target unasked.
@@ -303,7 +299,7 @@ def test_the_schema_names_the_top_level_keys_there_are(workspace: Path) -> None:
 
     assert _props(_schema()) == written | set(UNWRITTEN)
     # But for what the suite itself writes, so that the daemon fetches nothing.
-    assert written & set(UNWRITTEN) <= {"runtimes", *tomllib.loads(QUIET)}
+    assert written & set(UNWRITTEN) <= {*tomllib.loads(QUIET)}
 
 
 @pytest.mark.parametrize("key", UNWRITTEN)
@@ -319,9 +315,10 @@ def test_a_key_nothing_writes_is_held_by_the_test_named_beside_it(key: str) -> N
     assert re.search(rf"\b{key}\b", ast.get_source_segment(source, held) or "")
 
 
-#: A settings file an earlier release wrote, each runtime as its driver's own record held it.
+#: The machines as an earlier release wrote them, each as its driver's own record held it, under
+#: the one name the table has now.
 _KEPT_BEFORE = """\
-[runtimes.ssh.gpu]
+[machines.ssh.gpu]
 host = "gpu.lab"
 user = "me"
 port = 2222
@@ -335,7 +332,7 @@ fallback = ["docker:box"]
 made = "typed"
 harness = "local"
 
-[runtimes.docker.box]
+[machines.docker.box]
 endpoint = "local"
 tls_dir = ""
 gpus = ["0", "1"]
@@ -345,20 +342,20 @@ workdir = ""
 fallback = []
 made = "typed"
 
-[runtimes.toy.t]
+[machines.toy.t]
 key = "value"
 """
 
 
-def test_a_runtime_of_any_driver_is_its_config_beside_humanizes_own() -> None:
-    runtimes = _schema()["properties"]["runtimes"]
-    (entry,) = runtimes["patternProperties"].values()
+def test_a_machine_of_any_driver_is_its_config_beside_humanizes_own() -> None:
+    machines = _schema()["properties"]["machines"]
+    (entry,) = machines["patternProperties"].values()
 
-    assert runtimes["additionalProperties"] is False
-    assert entry == {"$ref": "#/$defs/driverRuntimes"}
+    assert machines["additionalProperties"] is False
+    assert entry == {"$ref": "#/$defs/driverMachines"}
     assert _errors(tomllib.loads(_KEPT_BEFORE)) == []
-    assert _errors({"runtimes": {"local": {"x": {}}}}) != []
-    assert _errors({"runtimes": {"toy": {"t": {"workdir": "relative"}}}}) != []
+    assert _errors({"machines": {"local": {"x": {}}}}) != []
+    assert _errors({"machines": {"toy": {"t": {"workdir": "relative"}}}}) != []
 
 
 def test_the_nested_keys_are_the_codes(workspace: Path) -> None:
