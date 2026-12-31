@@ -454,7 +454,7 @@ def test_a_harness_that_starts_no_program(
                 "LITELLM_GATEWAY_API": "openai",
             },
         }
-        with Owner(BUILTIN / "litellm") as owner:
+        with starting(Owner(BUILTIN / "litellm"), tmp_path) as owner:
             talk = Talk(owner, work, agent={**asks, "account": gate})
             assert talk.turn(prompt="one")["text"] == "one"
             kinds = owner.of("turn.usage")[-1]["models"]["openai/stand-in"]["kinds"]

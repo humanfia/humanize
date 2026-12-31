@@ -31,7 +31,7 @@ from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor._internal import settings
-from hmz.coganchor._internal.model.accounts import AUTO, Asked, Way
+from hmz.coganchor._internal.model.accounts import AUTO
 from hmz.coganchor.profile import (
     ALIKE,
     UNSAID,
@@ -51,7 +51,6 @@ log = logging.getLogger(__name__)
 __all__ = [
     "ALIKE",
     "FAULTS",
-    "LITELLM_WAYS",
     "SIGNS",
     "UNKNOWN",
     "Bundled",
@@ -310,115 +309,6 @@ _GATEWAY = (
     "an endpoint speaking this CLI's own protocol -- a proxy, a router, another vendor"
 )
 
-
-#: The ways litellm has in: its own key for each vendor it speaks, a gateway apiece for the
-#: two protocols it speaks to somebody else's endpoint, and the clouds. They are the ways an
-#: account of the `litellm` harness is made by.
-LITELLM_WAYS: tuple[Way, ...] = (
-    *(
-        Way(
-            name=f"{vendor}-key",
-            about=about,
-            asks=(Asked(env=env, about="the API key", secret=True),),
-        )
-        for vendor, env, about in (
-            (
-                "openai",
-                "OPENAI_API_KEY",
-                "an OpenAI API key, from the platform",
-            ),
-            (
-                "anthropic",
-                "ANTHROPIC_API_KEY",
-                "an Anthropic API key, from the console",
-            ),
-            (
-                "gemini",
-                "GEMINI_API_KEY",
-                "a Gemini API key, from Google AI Studio",
-            ),
-            ("xai", "XAI_API_KEY", "an xAI API key, from the console"),
-            ("openrouter", "OPENROUTER_API_KEY", "an OpenRouter API key"),
-            (
-                "deepseek",
-                "DEEPSEEK_API_KEY",
-                "a DeepSeek API key, from the platform",
-            ),
-            ("groq", "GROQ_API_KEY", "a Groq API key, from the console"),
-            (
-                "mistral",
-                "MISTRAL_API_KEY",
-                "a Mistral API key, from La Plateforme",
-            ),
-        )
-    ),
-    # A gateway apiece for the two protocols litellm speaks to somebody else's
-    # endpoint: the URL and the key, and the protocol said by the way. A turn names
-    # the id the gateway serves, and the driver puts the protocol in front of it.
-    Way(
-        name="openai-gateway",
-        about=(
-            "an endpoint speaking OpenAI's API -- a proxy, a router, another vendor"
-        ),
-        asks=(
-            Asked(env="LITELLM_GATEWAY_URL", about="where it is, as a URL"),
-            Asked(env="LITELLM_GATEWAY_KEY", about="the key it takes", secret=True),
-        ),
-        sets=(("LITELLM_GATEWAY_API", "openai"),),
-    ),
-    Way(
-        name="anthropic-gateway",
-        about=(
-            "an endpoint speaking Anthropic's Messages API -- a proxy, a router, "
-            "another vendor"
-        ),
-        asks=(
-            Asked(env="LITELLM_GATEWAY_URL", about="where it is, as a URL"),
-            Asked(env="LITELLM_GATEWAY_KEY", about="the key it takes", secret=True),
-        ),
-        sets=(("LITELLM_GATEWAY_API", "anthropic"),),
-    ),
-    # The clouds, each as the parameters litellm's provider for it takes: a turn
-    # names `bedrock/...`, `vertex_ai/...` or `azure/...`. The cloud's own sign-in --
-    # the AWS profile, gcloud's application default credentials -- is wherever that
-    # cloud's tools keep it.
-    Way(
-        name="bedrock",
-        about="models on Amazon Bedrock, under an AWS account of yours",
-        asks=(
-            Asked(env="AWS_PROFILE", about="the AWS profile to run as"),
-            Asked(env="AWS_REGION_NAME", about="the region", fixed="us-east-1"),
-        ),
-    ),
-    Way(
-        name="vertex",
-        about="models on Vertex AI, under a Google Cloud project of yours",
-        asks=(
-            Asked(env="VERTEXAI_PROJECT", about="the project id"),
-            Asked(
-                env="VERTEXAI_LOCATION",
-                about="the location",
-                fixed="us-central1",
-            ),
-        ),
-    ),
-    Way(
-        name="azure",
-        about="OpenAI's models on an Azure OpenAI resource of yours",
-        asks=(
-            Asked(
-                env="AZURE_API_BASE",
-                about="the resource, as a URL: https://<resource>.openai.azure.com",
-            ),
-            Asked(env="AZURE_API_KEY", about="the API key", secret=True),
-            Asked(
-                env="AZURE_API_VERSION",
-                about="the API version",
-                fixed="2024-10-21",
-            ),
-        ),
-    ),
-)
 
 #: What was read out of the settings last time, the file it was read from and the moment that
 #: file carried then. Held because this is asked far more often than it changes: every turn

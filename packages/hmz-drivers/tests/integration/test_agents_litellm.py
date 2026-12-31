@@ -9,22 +9,30 @@ again with the new prompt on the end.
 from __future__ import annotations
 
 import dataclasses
+import json
 import threading
-from typing import TYPE_CHECKING
+import traceback
+from typing import TYPE_CHECKING, Any
 
 import litellm
 import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed, ReflectiveTool
+from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.fence import Fence
 from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
+    LiteLLMSession,
 )
 from tests.support.coganchor.doubles_core import Run
 from tests.support.doubles_agents import Endpoint, kinds, serving
 from tests.support.homes import setting
+
+from ..support.harness_owner import BUILTIN, Owner
+from ..support.harness_programs import starting
+from ..support.harness_talk import Talk, agent, homed
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -206,3 +214,114 @@ def test_a_read_no_cut_can_free_is_given_up_on_all_the_same(
             LiteLLMAgent(CONFIG).new()("hang")
     finally:
         released.set()
+
+
+class ContextWindowExceededError(Exception):
+    """As litellm calls a conversation that is too long."""
+
+
+@pytest.mark.usefixtures("endpoint")
+@pytest.mark.parametrize(
+    ("key", "why", "kind"),
+    [
+        ("x", ContextWindowExceededError("too long"), Unrecoverable),
+        ("sk-its-own", RuntimeError("no: sk-its-own"), Unrecoverable),
+        ("sk-its-own", OSError("no: sk-its-own"), Failed),
+        ("sk-its-own", ValueError("no such thing"), ValueError),
+    ],
+)
+def test_a_failure_is_of_its_kind_and_shows_no_key_of_an_account(
+    monkeypatch: pytest.MonkeyPatch, key: str, why: Exception, kind: type[Exception]
+) -> None:
+    """Nor does what is printed of the errors it came of."""
+
+    def fails(*_: object, **__: object) -> None:
+        raise why
+
+    def signs(*_: object) -> dict[str, object]:
+        return {"api_key": key}
+
+    monkeypatch.setattr(litellm, "completion", fails)
+    monkeypatch.setattr(LiteLLMSession, "_credentials", signs)
+
+    with pytest.raises(kind) as failed:
+        LiteLLMAgent(CONFIG).new()("one")
+
+    assert type(failed.value) is kind
+    printed = "".join(traceback.format_exception(failed.value))
+    is_said = "sk-its-own" in "".join(
+        one for one in printed.splitlines() if not one.startswith("    ")
+    )
+    assert not is_said
+
+
+# ------------------------------------------------- one whose owner starts what CLIs there are
+
+#: An account's key, which is to be sent to its gateway and be said nowhere else.
+_KEY = "sk-of-the-account-alone"
+
+
+def _asks(url: str, api: str = "openai", key: str = _KEY) -> dict[str, Any]:
+    account = {
+        "cli": "litellm",
+        "name": "gate",
+        "way": f"{api}-gateway",
+        "env": {
+            "LITELLM_GATEWAY_URL": url,
+            "LITELLM_GATEWAY_KEY": key,
+            "LITELLM_GATEWAY_API": api,
+        },
+    }
+    return agent(harness="litellm", model=f"{api}/x", effort="", account=account)
+
+
+@pytest.fixture
+def owner(
+    endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Owner]:
+    del endpoint
+    homed(tmp_path, monkeypatch)
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    with starting(Owner(BUILTIN / "litellm"), tmp_path) as held:
+        yield held
+
+
+def test_an_owner_is_asked_to_start_nothing_and_says_where_a_conversation_is(
+    owner: Owner, endpoint: Endpoint, tmp_path: Path
+) -> None:
+    kept = tmp_path / "run"
+    talk = Talk(owner, tmp_path / "work", agent=_asks(endpoint.url), sessions=str(kept))
+    assert talk.turn(prompt="one")["text"] == "one"
+    assert talk.turn(prompt="two")["text"] == "two"
+
+    assert [one["content"] for one in endpoint.asked[-1]["messages"]] == [
+        "one",
+        "one",
+        "two",
+    ]
+    (log,) = kept.glob("litellm/sessions/*.jsonl")
+    header, *_ = (json.loads(one) for one in log.read_text("utf-8").splitlines())
+    assert header["cwd"] == str(tmp_path / "work")
+    named = {method.partition(".")[0] for method, _ in owner.heard}
+    assert not named & {"process", "home", "work"}
+
+
+def test_a_key_is_sent_to_its_own_gateway_and_said_nowhere(
+    owner: Owner, endpoint: Endpoint, tmp_path: Path
+) -> None:
+    """Of two accounts in one process, whether their turns are answered or refused."""
+    keys = (_KEY, f"{_KEY}-too")
+    for at, key in enumerate(keys):
+        asks = _asks(endpoint.url, "anthropic", key)
+        talk = Talk(owner, tmp_path / "work", f"s{at}", agent=asks)
+        talk.turn(prompt="one")
+        talk.start(prompt="unfinished").refused()
+
+    assert tuple(dict.fromkeys(endpoint.keys)) == keys
+    # Asked before it is asserted: a failure prints neither the log nor what was heard.
+    is_said = _KEY in repr(owner.heard) or _KEY.encode() in owner.log
+    assert not is_said
+    files = [one for one in tmp_path.rglob("*") if one.is_file()]
+    is_kept = any(_KEY.encode() in one.read_bytes() for one in files)
+    assert files
+    assert not is_kept

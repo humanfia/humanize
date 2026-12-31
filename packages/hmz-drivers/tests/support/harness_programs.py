@@ -44,6 +44,7 @@ class Kept:
       sessions: Its conversations, in that directory.
       copied: What of it is copied into a home and not linked.
       own: A variable that is told where the user's own still is.
+      within: Where in the directory `variable` names it is.
     """
 
     home: str
@@ -51,11 +52,12 @@ class Kept:
     sessions: str
     copied: tuple[str, ...] = ()
     own: str = ""
+    within: str = ""
 
     def of_user(self, home: Path) -> Path:
         """The user's own directory of it, whose home is that unless the variable names one."""
         said = os.environ.get(self.variable)
-        return Path(said) if said else home / self.home
+        return Path(said) / self.within if said else home / self.home
 
 
 #: By harness, each whose owner starts its CLI.
@@ -70,6 +72,9 @@ KEPT = {
     ),
     "dsh": Kept(".dsh", "DSH_HOME", "sessions"),
     "kimi": Kept(".kimi-code", "KIMI_CODE_HOME", "sessions"),
+    "litellm": Kept(
+        ".local/state/hmz/litellm", "XDG_STATE_HOME", "sessions", within="hmz/litellm"
+    ),
 }
 
 
