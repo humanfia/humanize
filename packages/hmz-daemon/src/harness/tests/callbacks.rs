@@ -32,7 +32,7 @@ pub(super) struct Side {
 }
 
 impl Side {
-    fn in_turn() -> Self {
+    pub fn in_turn() -> Self {
         let side = Self {
             gated: true,
             ..Self::default()
@@ -304,7 +304,14 @@ async fn a_hook_that_cannot_be_read_lets_nothing_through() {
     let (_, to) = started(&pair, "one").await;
     let other = json!({"hook_event_name": "Stop"}).to_string();
     assert_eq!(says(&pair, &to, "hook", &other).await.unwrap(), json!({}));
-    for line in ["{", "[]", "", "nothing"] {
+    let text = json!({
+        "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": "rm -rf build",
+    });
+    let unnamed = json!({"hook_event_name": "PreToolUse", "tool_input": {}});
+    let no_moment = json!({"tool_name": ["Bash"], "tool_input": {}});
+    let odd = [text, unnamed, no_moment].map(|one| one.to_string());
+    let odd = odd.iter().map(String::as_str);
+    for line in odd.chain(["{", "[]", "", "nothing"]) {
         let said = says(&pair, &to, "hook", line).await.unwrap();
         assert!(denied(&said).is_some(), "{line}: {said}");
     }

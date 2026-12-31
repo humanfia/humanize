@@ -83,8 +83,11 @@ impl Tree {
     /// or never will be. The program alone is asked, just as it was started and never again: what
     /// is in its environment is its own to write over later. One that says what another has, which
     /// that one had before this was started, is not believed.
+    ///
+    /// The controller says it to nobody else. So of a program that has ended before it could be
+    /// asked, what it left in a group and with a parent of its own is not told.
     pub fn learns(&mut self, marks: &Marks) -> bool {
-        if self.given.is_some() {
+        if self.given.is_some() || cfg!(not(target_os = "linux")) {
             return true;
         }
         let all = self.table.running();

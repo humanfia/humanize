@@ -36,7 +36,7 @@ const AGAIN: Duration = Duration::from_millis(20);
 /// How long what was killed is waited for before that is said to have failed.
 const KILLED: Duration = Duration::from_secs(20);
 /// How many times a program that was just started is asked for what tells its processes.
-const LEARNING: usize = 10;
+const LEARNING: usize = 100;
 
 /// What is typed at a program: some bytes, whether its input then ends, and whom to answer.
 type Typed = (Vec<u8>, bool, Option<Call>);
@@ -293,6 +293,8 @@ impl Program {
             self.tasks.runs(async move {
                 let how = me.ends().await;
                 me.stopped.send_replace(Some(how));
+                // Its driver may be gone, and nobody else see to that.
+                me.attending.ends().await;
             });
         }
         let mut stopped = self.stopped.subscribe();

@@ -27,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::coganchor::anchor::{Anchor, Start};
 use crate::coganchor::running::Status;
-use crate::harness::process::{Afar, Routes};
+use crate::harness::process::Afar;
 use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::reach::ControllerSession;
@@ -40,6 +40,9 @@ const EVERY: Duration = Duration::from_millis(1500);
 const ASKING: Duration = Duration::from_secs(30);
 /// How long the last copy may take, which the end of the program is not told before.
 const LAST: Duration = Duration::from_secs(300);
+/// How long the last copy is tried again where it fails, and how long after it did.
+const TRYING: Duration = Duration::from_secs(10);
+const AGAIN: Duration = Duration::from_millis(500);
 /// The most of a log one command reads, so that a long one is read in pieces.
 const MOST: u64 = 8 << 20;
 /// The longest line that is copied before the CLI has ended.
@@ -81,8 +84,18 @@ impl Told {
         Ok(Self(at))
     }
 
+    #[cfg(test)]
+    pub fn at_all(at: PathBuf) -> Self {
+        std::fs::create_dir(&at).unwrap();
+        Self(at)
+    }
+
     pub fn at(&self) -> &Path {
         &self.0
+    }
+
+    fn brought(&self) -> PathBuf {
+        self.0.join("brought")
     }
 
     /// Each home a variable was moved to by a turn that runs.
@@ -112,12 +125,55 @@ impl Drop for Told {
 }
 
 /// What a CLI whose home its account moves brings back as it ends, before the directory it was
-/// moved to goes: `<variable>/<path>=<directory here>` for each it logs conversations under.
-pub(super) fn brings(profile: &Profile, kept: &Path) -> Vec<String> {
-    let kept = kept.display();
-    let roots = globs::roots(profile).into_iter();
-    let one = |root| format!("{}/{root}={kept}", profile.home_var);
-    roots.map(one).collect()
+/// moved to goes: `<variable>/<path>=<directory here>` for each it logs conversations under. One
+/// that keeps them right in its home, among all else that is there, brings none.
+///
+/// It comes as it is laid out from the directory the variable names, so where the CLI's home is
+/// further in, it is not `kept` that takes it ([`landed`]).
+pub(super) fn brings(profile: &Profile, told: &Told, kept: &Path) -> Vec<String> {
+    let (within, into) = match profile.home_in.as_deref().unwrap_or_default() {
+        "" => (String::new(), kept.to_owned()),
+        within => (format!("{within}/"), told.brought()),
+    };
+    let one = |root| format!("{}/{within}{root}={}", profile.home_var, into.display());
+    globs::roots(profile).into_iter().map(one).collect()
+}
+
+/// Puts what was brought here of these patterns where the copies are.
+fn landed(
+    brought: &Path,
+    profile: &Profile,
+    patterns: &[String],
+    kept: &Path,
+) -> std::io::Result<()> {
+    let home = brought.join(profile.home_in.as_deref().unwrap_or_default());
+    let named: Vec<_> = patterns
+        .iter()
+        .filter_map(|one| globs::matching(one))
+        .collect();
+    for one in walkdir::WalkDir::new(&home).into_iter().flatten() {
+        let path = one.path().strip_prefix(&home).ok().and_then(Path::to_str);
+        let Some(path) = path.filter(|_| one.file_type().is_file()) else {
+            continue;
+        };
+        if !named.iter().any(|glob| glob.is_match(path)) {
+            continue;
+        }
+        let mut whole = match here::Whole::of(kept, path) {
+            Err(why) if here::is_in_the_way(&why) => continue,
+            whole => whole?,
+        };
+        let mut from = std::fs::File::open(one.path())?;
+        let mut some = vec![0; 1 << 20];
+        loop {
+            match std::io::Read::read(&mut from, &mut some)? {
+                0 => break,
+                count => whole.adds(&some[..count])?,
+            }
+        }
+        whole.lands()?;
+    }
+    Ok(())
 }
 
 /// One log of a listing.
@@ -138,8 +194,6 @@ struct Piece {
 
 /// What copies the conversations of one session, for one program of it after another.
 pub(super) struct Copies {
-    session: String,
-    routes: Arc<Routes>,
     profile: Arc<Profile>,
     state: tokio::sync::Mutex<State>,
     ended: Mutex<Ended>,
@@ -148,18 +202,18 @@ pub(super) struct Copies {
 /// What is known without waiting for a copy.
 #[derive(Default)]
 struct Ended {
+    /// The conversations its CLI said it has.
+    named: BTreeSet<String>,
     /// How many programs of the session run.
     running: usize,
-    /// The conversations that the last copy of the last one was of.
-    copied: Option<BTreeSet<String>>,
+    /// Where the last of them kept what it did not take with it.
+    afar: Option<Afar>,
+    /// The conversations that were copied as that one had ended.
+    copied: BTreeSet<String>,
 }
 
 #[derive(Default)]
 struct State {
-    /// Where the session was last said to be.
-    afar: Option<Afar>,
-    /// The conversations its CLI said it has.
-    conversations: BTreeSet<String>,
     /// The machine, held open between two copies, and as what target.
     anchor: Option<(String, Anchor)>,
     /// Which file each log was as it was last read.
@@ -172,6 +226,8 @@ struct State {
 pub(super) struct Tail {
     copies: Arc<Copies>,
     controller: Arc<dyn ControllerSession>,
+    /// Where the program was started: its session may be moved while it still ends there.
+    afar: Afar,
     told: Option<Told>,
     /// Set as the program ends, after which only the last copy is made.
     over: CancellationToken,
@@ -180,58 +236,67 @@ pub(super) struct Tail {
 }
 
 impl Copies {
-    pub fn of(session: String, routes: Arc<Routes>, profile: Arc<Profile>) -> Arc<Self> {
+    pub fn of(profile: Arc<Profile>) -> Arc<Self> {
         Arc::new(Self {
-            session,
-            routes,
             profile,
             state: tokio::sync::Mutex::default(),
             ended: Mutex::default(),
         })
     }
 
-    /// Whether the session's CLI has ended, and is now said to have had another conversation than
-    /// was copied then.
+    /// Has a conversation copied that the CLI said it has, from the next copy on.
+    pub fn names(&self, conversation: &str) {
+        lock(&self.ended).named.insert(conversation.to_owned());
+    }
+
+    /// Whether the session's CLI has ended, and what it said it had was not all copied then.
     pub fn is_behind(&self) -> bool {
-        let named = self.routes.finds(&self.session).and_then(|one| one.afar());
-        let Some(named) = named.and_then(|one| one.conversation) else {
-            return false;
-        };
         let ended = lock(&self.ended);
-        let copied = ended.copied.as_ref().filter(|_| ended.running == 0);
-        copied.is_some_and(|copied| !copied.contains(&named))
+        ended.running == 0 && ended.afar.is_some() && !ended.named.is_subset(&ended.copied)
     }
 
-    /// Copies that conversation, all there is of it.
+    /// Copies all there is of what is behind.
     pub async fn catches_up(&self, controller: &Arc<dyn ControllerSession>) {
-        self.copies(controller, None, true).await;
-        let copied = self.state.lock().await.conversations.clone();
-        lock(&self.ended).copied = Some(copied);
+        let afar = lock(&self.ended).afar.clone();
+        if let Some(afar) = afar {
+            self.copies_all(controller, &afar, None).await;
+        }
     }
 
-    /// Copies what is new, or all there is once the CLI has ended.
+    /// Copies all there is, now that the CLI has ended, trying again for a while where it fails.
+    async fn copies_all(
+        &self,
+        controller: &Arc<dyn ControllerSession>,
+        afar: &Afar,
+        told: Option<&Told>,
+    ) {
+        let since = Instant::now();
+        let mut named = lock(&self.ended).named.clone();
+        while !self.copies(controller, afar, told, true, ROUNDS).await {
+            if since.elapsed() > TRYING {
+                return;
+            }
+            tokio::time::sleep(AGAIN).await;
+            named = lock(&self.ended).named.clone();
+        }
+        lock(&self.ended).copied.extend(named);
+    }
+
+    /// Copies what is new, or all there is, and says whether it could.
     async fn copies(
         &self,
         controller: &Arc<dyn ControllerSession>,
+        afar: &Afar,
         told: Option<&Told>,
         whole: bool,
-    ) {
+        rounds: usize,
+    ) -> bool {
         let mut state = self.state.lock().await;
-        // Of a session that is closed, what was last said of it holds.
-        if let Some(afar) = self.routes.finds(&self.session).and_then(|one| one.afar()) {
-            state.conversations.extend(afar.conversation.clone());
-            state.afar = Some(afar);
-        }
-        let Some(afar) = state.afar.clone() else {
-            return;
-        };
         let copied = async {
             let mut done = HashSet::new();
-            for _ in 0..if whole { ROUNDS } else { 1 } {
-                if !self
-                    .goes_on(&mut state, controller, told, &afar, whole, &mut done)
-                    .await?
-                {
+            for _ in 0..rounds {
+                let goes_on = self.goes_on(&mut state, controller, told, afar, whole, &mut done);
+                if !goes_on.await? {
                     break;
                 }
             }
@@ -240,21 +305,26 @@ impl Copies {
         let within = if whole { LAST } else { ASKING * 2 };
         let copied = tokio::time::timeout(within, copied).await;
         let target = &afar.target;
-        match copied.unwrap_or_else(|_| Err("it takes too long".to_owned())) {
-            Ok(()) => {
-                lock(&SAID).remove(target);
-            }
-            Err(why) => {
-                // Opened anew the next time, whatever it is that is wrong with it.
-                state.anchor = None;
-                if lock(&SAID).insert(target.clone()) {
-                    let name = &self.profile.name;
-                    logs(format_args!(
-                        "the conversations of {name} on {target} could not be copied: {why}"
-                    ));
-                }
-            }
+        let Err(why) = copied.unwrap_or_else(|_| Err("it takes too long".to_owned())) else {
+            lock(&SAID).remove(target);
+            return true;
+        };
+        // Opened anew the next time, whatever it is that is wrong with it.
+        state.anchor = None;
+        if lock(&SAID).insert(target.clone()) {
+            let name = &self.profile.name;
+            logs(format_args!(
+                "the conversations of {name} on {target} could not be copied: {why}"
+            ));
         }
+        false
+    }
+
+    /// Where the conversations are looked for.
+    fn patterns(&self) -> Vec<String> {
+        let ended = lock(&self.ended);
+        let logged = |one: &String| globs::logged(&self.profile, one);
+        ended.named.iter().flat_map(logged).collect()
     }
 
     /// Copies once what is new, and says whether there is more.
@@ -267,8 +337,7 @@ impl Copies {
         whole: bool,
         done: &mut HashSet<String>,
     ) -> Result<bool, String> {
-        let logged = |one: &String| globs::logged(&self.profile, one);
-        let patterns: Vec<_> = state.conversations.iter().flat_map(logged).collect();
+        let patterns = self.patterns();
         if patterns.is_empty() {
             return Ok(false);
         }
@@ -289,9 +358,7 @@ impl Copies {
                 state.anchor = Some((afar.target.clone(), anchor.map_err(|why| why.message)?));
             }
             let logs = listed(held(state)?, &home, &patterns).await?;
-            more |= self
-                .copied(state, &home, &afar.kept, logs, whole, done)
-                .await?;
+            more |= self.copied(state, &home, afar, logs, whole, done).await?;
         }
         Ok(more)
     }
@@ -300,16 +367,17 @@ impl Copies {
         &self,
         state: &mut State,
         home: &Home,
-        kept: &Path,
+        afar: &Afar,
         logs: Vec<Log>,
         whole: bool,
         done: &mut HashSet<String>,
     ) -> Result<bool, String> {
+        let kept = afar.kept.as_path();
         let mut more = false;
         let mut pieces = Vec::new();
         for log in logs {
-            // By its path in each home: two may hold a log of one name.
-            let of = format!("{}\0{}", home.at, log.path);
+            // By its path in each home of each machine: two may hold a log of one name.
+            let of = format!("{}\0{}\0{}", afar.target, home.at, log.path);
             if !globs::is_lines(&log.path) {
                 if whole && !done.contains(&of) {
                     if databased(held(state)?, home, kept, &log).await? {
@@ -609,13 +677,20 @@ impl Tail {
     pub fn of(
         copies: Arc<Copies>,
         controller: Arc<dyn ControllerSession>,
+        afar: Afar,
         told: Option<Told>,
     ) -> Arc<Self> {
-        lock(&copies.ended).running += 1;
+        {
+            let mut ended = lock(&copies.ended);
+            ended.running += 1;
+            ended.named.extend(afar.conversation.clone());
+            ended.copied.clear();
+        }
         let over = CancellationToken::new();
         let tail = Arc::new(Self {
             copies,
             controller,
+            afar,
             told,
             over: over.clone(),
             left: AtomicBool::new(false),
@@ -633,35 +708,60 @@ impl Tail {
                 };
                 // From when it began: how long a copy takes is not to be waited beside.
                 next = Instant::now() + EVERY;
-                tail.copies(false).await;
+                tail.copies(1).await;
             }
         });
         tail
     }
 
-    async fn copies(&self, whole: bool) {
+    /// Copies what is new of what is copied while the CLI runs.
+    async fn copies(&self, rounds: usize) {
+        let (controller, told) = (&self.controller, self.told.as_ref());
         let copies = self
             .copies
-            .copies(&self.controller, self.told.as_ref(), whole);
+            .copies(controller, &self.afar, told, false, rounds);
         copies.await;
     }
 
-    /// Copies all there is, now that the program has ended.
+    /// Copies all there is, now that the program has ended; or, where another of its session still
+    /// runs, all that is copied of one that does.
     pub async fn ends(&self) {
         self.over.cancel();
-        self.copies(true).await;
-        // One whose home is gone with it has nothing left to be copied later.
-        if self.told.is_none() {
-            let copied = self.copies.state.lock().await.conversations.clone();
-            lock(&self.copies.ended).copied = Some(copied);
+        let is_last = self.leaves();
+        if let Some(told) = &self.told {
+            self.lands(told).await;
         }
-        self.leaves();
+        if !is_last {
+            return self.copies(ROUNDS).await;
+        }
+        // One whose home is gone with it has left nothing to be copied later.
+        if self.told.is_none() {
+            lock(&self.copies.ended).afar = Some(self.afar.clone());
+        }
+        let (controller, told) = (&self.controller, self.told.as_ref());
+        self.copies.copies_all(controller, &self.afar, told).await;
     }
 
-    fn leaves(&self) {
-        if !self.left.swap(true, Ordering::Relaxed) {
-            lock(&self.copies.ended).running -= 1;
+    async fn lands(&self, told: &Told) {
+        let (brought, kept) = (told.brought(), self.afar.kept.clone());
+        let (profile, patterns) = (self.copies.profile.clone(), self.copies.patterns());
+        let lands = move || landed(&brought, &profile, &patterns, &kept);
+        let landed = tokio::task::spawn_blocking(lands).await;
+        if let Ok(Err(why)) = landed {
+            let name = &self.copies.profile.name;
+            logs(format_args!(
+                "the conversations of {name} that were brought back could not be kept: {why}"
+            ));
         }
+    }
+
+    /// Counts it no more, and says whether none is left.
+    fn leaves(&self) -> bool {
+        let mut ended = lock(&self.copies.ended);
+        if !self.left.swap(true, Ordering::Relaxed) {
+            ended.running -= 1;
+        }
+        ended.running == 0
     }
 }
 

@@ -264,6 +264,64 @@ async fn req_hrndrv_064_a_conversation_named_late_is_copied_then() {
     assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
 }
 
+/// REQ-HRNDRV-064: a database is not copied as another program of the session ends beside its CLI.
+#[tokio::test]
+async fn req_hrndrv_064_a_database_is_not_copied_beside_its_cli() {
+    let far = Far::new();
+    let process = far.starts().await;
+    let beside = far.starts().await;
+    fs::write(far.there("c-1.sqlite"), b"half").unwrap();
+    adds(&far.there(LOG), b"one\ntw");
+    far.ends(&beside).await;
+    assert_eq!(far.here("c-1.sqlite"), None);
+    assert_eq!(far.here(LOG).unwrap(), b"one\n");
+    fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
+    far.ends(&process).await;
+    assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
+}
+
+/// REQ-DAEMON-105: what a CLI kept is copied though its driver is gone, or its session was closed
+/// or moved before the first copy was made.
+#[tokio::test]
+async fn req_daemon_105_all_is_copied_however_its_cli_ends() {
+    let far = Far::new();
+    far.starts().await;
+    fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
+    far.pair.goes().await;
+    assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
+
+    let far = Far::new();
+    let process = far.starts().await;
+    adds(&far.there(LOG), b"one\n");
+    far.pair.owning.routes.drops("one");
+    far.ends(&process).await;
+    assert_eq!(far.here(LOG).unwrap(), b"one\n");
+
+    let far = Far::new();
+    let process = far.starts().await;
+    adds(&far.there(LOG), b"one\n");
+    let elsewhere = far.at.path().join("elsewhere").display().to_string();
+    lock(&far.side.afar).as_mut().unwrap().home = elsewhere;
+    far.ends(&process).await;
+    assert_eq!(far.here(LOG).unwrap(), b"one\n");
+}
+
+/// REQ-HRNDRV-064: a last copy that fails for a moment is made again before the end is told.
+#[tokio::test]
+async fn req_hrndrv_064_a_last_copy_that_fails_is_tried_again() {
+    let far = Far::new();
+    let process = far.starts().await;
+    fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
+    far.gone.store(true, Ordering::SeqCst);
+    let gone = far.gone.clone();
+    let back = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        gone.store(false, Ordering::SeqCst);
+    };
+    tokio::join!(far.ends(&process), back);
+    assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
+}
+
 /// A session of this machine has nothing to copy, and one that is closed has what it had copied.
 #[tokio::test]
 async fn the_last_of_a_closed_session_is_copied() {

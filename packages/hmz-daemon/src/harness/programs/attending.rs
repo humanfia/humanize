@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use tokio::sync::OnceCell;
 
 use super::answering::Answered;
 use super::tailing::{self, Copies, Tail, Told};
@@ -18,17 +19,22 @@ use crate::wire::harness::{ErrorKind, Profile};
 pub(super) struct Attending {
     pub answered: Option<Answered>,
     pub tail: Option<Arc<Tail>>,
+    ended: OnceCell<()>,
 }
 
 impl Attending {
-    /// Answers nothing more, and copies all there is: the program has ended.
+    /// Answers nothing more, and copies all there is: the program has ended. Whoever is told of
+    /// that after it waits for the same.
     pub async fn ends(&self) {
-        if let Some(answered) = &self.answered {
-            answered.ends();
-        }
-        if let Some(tail) = &self.tail {
-            tail.ends().await;
-        }
+        let ends = async || {
+            if let Some(answered) = &self.answered {
+                answered.ends();
+            }
+            if let Some(tail) = &self.tail {
+                tail.ends().await;
+            }
+        };
+        self.ended.get_or_init(ends).await;
     }
 }
 
@@ -46,9 +52,7 @@ impl Programs {
         let none = || ErrorKind::NotFound.fault(format!("There is no session {session}."));
         let route = self.routes.finds(session).ok_or_else(none)?;
         route.crosses().await.map_err(|why| {
-            let kind = ErrorKind::ALL
-                .into_iter()
-                .find(|one| one.as_str() == why.kind);
+            let kind = ErrorKind::ALL.iter().find(|one| one.as_str() == why.kind);
             kind.copied()
                 .unwrap_or(ErrorKind::HarnessUnrecoverable)
                 .fault(why.message)
@@ -77,12 +81,12 @@ impl Programs {
                 taking.cog.insert("tell".to_owned(), at.into());
                 let brings = taking.cog.entry("bring").or_insert_with(|| json!([]));
                 if let Value::Array(brings) = brings {
-                    let more = tailing::brings(profile, &afar.kept).into_iter();
+                    let more = tailing::brings(profile, told, &afar.kept).into_iter();
                     brings.extend(more.map(Value::from));
                 }
             }
             let copies = self.copies(session, profile);
-            attending.tail = Some(Tail::of(copies, controller.clone(), told));
+            attending.tail = Some(Tail::of(copies, controller.clone(), afar, told));
         }
         Ok(attending)
     }
@@ -93,15 +97,19 @@ impl Programs {
         state
             .copies
             .retain(|one, _| self.routes.finds(one).is_some());
-        let made = || Copies::of(session.to_owned(), self.routes.clone(), profile.clone());
+        let made = || Copies::of(profile.clone());
         let copies = state.copies.entry(session.to_owned());
         copies.or_insert_with(made).clone()
     }
 
-    /// Whether a session's CLI has ended before it was known what conversation to copy.
-    pub fn is_behind(&self, session: &str) -> bool {
+    /// Takes in what a session's CLI said its conversation is called, and says whether that CLI
+    /// has ended by now, so that it is yet to be copied.
+    pub fn names(&self, session: &str, conversation: &str) -> bool {
         let state = lock(&self.state);
-        state.copies.get(session).is_some_and(|one| one.is_behind())
+        state.copies.get(session).is_some_and(|copies| {
+            copies.names(conversation);
+            copies.is_behind()
+        })
     }
 
     /// Copies that conversation, which was named only now.
@@ -123,4 +131,87 @@ fn moves(profile: &Profile, taking: &Taking) -> bool {
             let said = one.as_str().and_then(|one| one.split_once('='));
             said.is_some_and(|(name, _)| name == profile.home_var)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::*;
+    use crate::harness::process::Afar;
+
+    fn profile(home_in: &str) -> Arc<Profile> {
+        let profile = json!({
+            "name": "x", "aliases": ["x"], "home_var": "X_HOME", "home_dir": ".x",
+            "home_in": home_in, "efforts": [],
+            "logs": ["a/{ident}/log.jsonl", "a/{ident}/meta.json"],
+        });
+        Arc::new(serde_json::from_value(profile).unwrap())
+    }
+
+    /// REQ-DAEMON-105: what a CLI keeps in a home that goes with its turn is brought back as that
+    /// ends, to where the CLI's own home lays it out, and nothing else that came with it.
+    #[tokio::test]
+    async fn req_daemon_105_what_a_moved_home_kept_is_brought_back() {
+        let at = tempfile::tempdir().unwrap();
+        let (told, kept) = (Told::at_all(at.path().join("told")), at.path().join("kept"));
+        assert_eq!(
+            tailing::brings(&profile(""), &told, &kept),
+            [format!("X_HOME/a={}", kept.display())]
+        );
+        let of = profile("in");
+        let brings = tailing::brings(&of, &told, &kept);
+        let (named, into) = brings[0].split_once('=').unwrap();
+        assert_eq!(named, "X_HOME/in/a");
+        // As the controller unpacks it.
+        let brought = Path::new(into).join("in/a");
+        for (name, text) in [
+            ("c/log.jsonl", "one\ntwo"),
+            ("c/meta.json", "{}"),
+            ("d/log.jsonl", ""),
+        ] {
+            let to = brought.join(name);
+            fs::create_dir_all(to.parent().unwrap()).unwrap();
+            fs::write(to, text).unwrap();
+        }
+        let far = crate::coganchor::fake::FakeController::new(|_| {
+            crate::coganchor::fake::Does::ends(0, "")
+        });
+        let session = crate::seam::reach::Controller::open(&*far).await.unwrap();
+        let afar = Afar {
+            target: "ssh://box".to_owned(),
+            home: "/home/x".to_owned(),
+            kept: kept.clone(),
+            conversation: Some("c".to_owned()),
+        };
+        Tail::of(Copies::of(of), session, afar, Some(told))
+            .ends()
+            .await;
+        let has = |name: &str| fs::read_to_string(kept.join("a").join(name)).ok();
+        assert_eq!(has("c/log.jsonl").as_deref(), Some("one\ntwo"));
+        assert_eq!(has("c/meta.json").as_deref(), Some("{}"));
+        assert_eq!(has("d/log.jsonl"), None);
+    }
+
+    /// Only an account that names the CLI's own home moves it, and only over there.
+    #[test]
+    fn a_home_is_moved_where_an_account_names_it() {
+        let moved = |cog: Value| {
+            let cog = cog.as_object().unwrap().clone();
+            moves(
+                &profile(""),
+                &Taking {
+                    cog,
+                    ..Taking::default()
+                },
+            )
+        };
+        assert!(moved(
+            json!({"native": true, "project": ["A=/b", "X_HOME=/a"]})
+        ));
+        assert!(!moved(json!({"native": true, "project": ["X_HOMES=/a"]})));
+        assert!(!moved(json!({"project": ["X_HOME=/a"]})));
+        assert!(!moved(json!({"native": true})));
+    }
 }
