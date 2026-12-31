@@ -82,7 +82,7 @@ impl Use {
     }
 
     /// Has the home be the program's until that has ended.
-    pub fn is_of(self, program: &Arc<Program>) {
+    pub fn goes_to(self, program: &Arc<Program>) {
         lock(&self.0.state).user = User::Program(program.clone());
     }
 }

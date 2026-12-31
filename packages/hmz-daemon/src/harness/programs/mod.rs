@@ -459,7 +459,7 @@ impl Programs {
         let tasks = self.tasks.clone();
         let program = Arc::new(Program::new(id, running, pid, &mark, tasks));
         if let Some(home) = home {
-            home.is_of(&program);
+            home.goes_to(&program);
         }
         Ok((program, pid))
     }

@@ -149,7 +149,7 @@ impl Pair {
         let driver = Peer::new(from, to, PeerConfig::DRIVER, Arc::new(driver));
         let pair = Self {
             driver,
-            owner: owner,
+            owner,
             owning,
             got,
             far,
