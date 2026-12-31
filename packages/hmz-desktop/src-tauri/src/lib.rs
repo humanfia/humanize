@@ -1,8 +1,9 @@
 //! Humanize Desktop, for macOS and Windows: one window on the page the
 //! app carries -- the files of `packages/hmz-web/src/hmz/web/static`, built into it -- and the pipes that page
 //! reaches every daemon through. No server runs: the app serves the page itself.
-//! The window opens on the splash at once, and goes on to the page -- on Windows once hmz is
-//! installed in WSL, the splash saying how that goes, and what went wrong where it cannot be. A
+//! The window opens on the splash at once, and goes on to the page -- on Windows once the programs
+//! of the app's release are in WSL, the splash saying how that goes, and what went wrong where it
+//! cannot be. A
 //! `.hmzepic` opened with the app, or dropped on its window, is imported by the page, which reads
 //! it with `file_read`.
 
@@ -16,6 +17,7 @@ mod install;
 mod menu;
 mod notify;
 mod pipes;
+mod programs;
 mod shell_env;
 mod update;
 #[cfg(windows)]
@@ -25,11 +27,12 @@ use std::borrow::Cow;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+#[cfg(windows)]
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 #[cfg(windows)]
 use std::thread;
-#[cfg(windows)]
-use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -45,9 +48,6 @@ use tauri::{
 use tauri_plugin_window_state::StateFlags;
 use tokio::sync::watch;
 use url::{Position, Url};
-
-#[cfg(windows)]
-use install::{Chosen, How};
 
 /// The one window's label.
 const MAIN: &str = "main";
@@ -71,24 +71,17 @@ const EPIC: &str = "hmzepic";
 /// The most `file_read` reads at once.
 const READING: u64 = 1 << 20;
 
-/// How often an update waiting for epics to end looks whether they have.
-#[cfg(windows)]
-const WAITING: Duration = Duration::from_secs(2);
-
 /// Where starting stands, as the splash draws it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", content = "detail", rename_all = "kebab-case")]
 enum Status {
     Starting,
+    /// The programs of the app's release are put in WSL: which step that is at.
     #[cfg(windows)]
-    Installing(install::Progress),
-    /// An `hmz` of this version, too old to serve the app, holds running epics: it is updated
-    /// once they end.
-    #[cfg(windows)]
-    Waiting(String),
+    Installing(String),
     #[cfg(windows)]
     InstallFailed(install::Failed),
-    /// No `hmz` in WSL, where nothing installs one.
+    /// Nothing of Humanize in WSL, and no release whose programs could be put there.
     #[cfg(windows)]
     Missing,
     /// The page is shown.
@@ -100,9 +93,9 @@ struct Shell {
     status: watch::Sender<Status>,
     /// The login shell's environment, asked once a launch.
     env: OnceLock<shell_env::Env>,
-    /// The `hmz` in WSL Local runs, once it is chosen.
-    #[cfg(windows)]
-    hmz: Mutex<Option<String>>,
+    /// Whether the user goes on with the programs in WSL, whatever release they are of, since
+    /// those of the app's could not be put there.
+    kept: AtomicBool,
     zoom: Mutex<f64>,
     /// Each download in flight, by its address, and where it goes: macOS does not say where
     /// once it is done, and two at once must not be given one name.
@@ -181,106 +174,67 @@ fn read(path: &Path, offset: u64, length: u64) -> io::Result<Chunk> {
 #[cfg(windows)]
 #[tauri::command]
 fn retry(app: AppHandle, shell: State<'_, Shell>) {
-    again(app, &shell, How::Usual, |status| {
+    if again(&shell, |status| {
         matches!(status, Status::InstallFailed(_) | Status::Missing)
-    });
+    }) {
+        start(app);
+    }
 }
 
-/// Shows the page with the `hmz` there, where installing the app's own failed.
+/// Shows the page with the programs there, where those of the app's release could not be put
+/// beside them.
 #[cfg(windows)]
 #[tauri::command]
 fn keep(app: AppHandle, shell: State<'_, Shell>) {
-    again(
-        app,
+    if again(
         &shell,
-        How::Keep,
         |status| matches!(status, Status::InstallFailed(failed) if failed.keep),
-    );
+    ) {
+        shell.kept.store(true, Ordering::SeqCst);
+        shown(&app);
+    }
 }
 
-/// Updates `hmz` without waiting for the epics it holds to end: told to the thread waiting.
+/// Whether what it stands at is one to go on from, which it stands at no longer then.
 #[cfg(windows)]
-#[tauri::command]
-fn update_now(shell: State<'_, Shell>) {
+fn again(shell: &Shell, from: impl Fn(&Status) -> bool) -> bool {
     shell.status.send_if_modified(|status| {
-        let waiting = matches!(status, Status::Waiting(_));
-        if waiting {
-            *status = Status::Starting;
-        }
-        waiting
-    });
-}
-
-/// Starts as asked, where what it stands at is one it may start from.
-#[cfg(windows)]
-fn again(app: AppHandle, shell: &Shell, how: How, from: impl Fn(&Status) -> bool) {
-    let again = shell.status.send_if_modified(|status| {
         let again = from(status);
         if again {
             *status = Status::Starting;
         }
         again
-    });
-    if again {
-        start(app, how);
-    }
+    })
 }
 
-/// On macOS, shows the page at once: it reaches Local over `unix:`, and says so where no
-/// `hmz` is found.
+/// On macOS, shows the page at once: it reaches Local over `unix:`, which puts the programs of the
+/// app's release there first.
 #[cfg(not(windows))]
 fn start(app: &AppHandle) {
     shown(app);
 }
 
-/// On Windows, installs the app's `hmz` in WSL where it must, in the background, then shows the
-/// page, or on the splash why it cannot.
+/// On Windows, puts the programs of the app's release in WSL where they are not there, in the
+/// background, then shows the page, or on the splash why it cannot.
 #[cfg(windows)]
-fn start(app: AppHandle, how: How) {
+fn start(app: AppHandle) {
     thread::spawn(move || {
         let shell = app.state::<Shell>();
         let env = shell.env.get_or_init(shell_env::login);
         let version = app.package_info().version.to_string();
-        let tell = |progress| {
-            shell.status.send_replace(Status::Installing(progress));
+        let tell = |step: &str| {
+            shell
+                .status
+                .send_replace(Status::Installing(step.to_owned()));
         };
-        let mut how = how;
-        let chosen = loop {
-            match install::choose(env, &version, how, &tell) {
-                // Too old to serve the app, and holding running epics: updated once they end,
-                // or once Update now is pressed.
-                Ok(Chosen::Held(hmz, held)) if !install::serves(&hmz, env) => {
-                    log::info!("hmz {held} cannot serve the app; waiting for its epics");
-                    let waiting = Status::Waiting(held);
-                    shell.status.send_replace(waiting.clone());
-                    loop {
-                        let still = *shell.status.borrow() == waiting;
-                        if !still || !install::busy(env) {
-                            break;
-                        }
-                        thread::sleep(WAITING);
-                    }
-                    shell.status.send_replace(Status::Starting);
-                    how = How::Now;
-                }
-                // Of another version that serves the app, while its epics run: replaced on a
-                // later launch.
-                Ok(Chosen::Ready(hmz) | Chosen::Held(hmz, _)) => break Ok(hmz),
-                Ok(Chosen::Missing) => break Err(Status::Missing),
-                Err(failed) => break Err(Status::InstallFailed(failed)),
-            }
+        // The window is on the splash already: it opens on it, and only it retries.
+        let failed = match install::ready(&version, env, &tell) {
+            Ok(true) => return shown(&app),
+            Ok(false) => Status::Missing,
+            Err(failed) => Status::InstallFailed(failed),
         };
-        match chosen {
-            Ok(hmz) => {
-                *lock(&shell.hmz) = Some(hmz.to_string_lossy().into_owned());
-                shown(&app);
-            }
-            // The window is on the splash already: it opens on it, and only it retries.
-            Err(status) => {
-                log::warn!("hmz is not ready in WSL: {status:?}");
-                shell.status.send_replace(status);
-            }
-        }
+        log::warn!("WSL is not ready: {failed:?}");
+        shell.status.send_replace(failed);
     });
 }
 
@@ -583,8 +537,7 @@ pub fn run() {
         .manage(Shell {
             status: watch::Sender::new(Status::Starting),
             env: OnceLock::new(),
-            #[cfg(windows)]
-            hmz: Mutex::default(),
+            kept: AtomicBool::new(false),
             zoom: Mutex::new(1.0),
             downloads: Mutex::default(),
             page: Mutex::default(),
@@ -600,8 +553,6 @@ pub fn run() {
             retry,
             #[cfg(windows)]
             keep,
-            #[cfg(windows)]
-            update_now,
             notify,
             file_read,
             pipes::pipe_open,
@@ -618,7 +569,7 @@ pub fn run() {
             #[cfg(not(windows))]
             start(app.handle());
             #[cfg(windows)]
-            start(app.handle().clone(), How::Usual);
+            start(app.handle().clone());
             update::init(app.handle())?;
             Ok(())
         })

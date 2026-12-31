@@ -7,28 +7,30 @@ it is told to forward with `-L` it forwards over TCP, for as long as it runs. A 
 `unreachable` in it is one it cannot reach, as `ssh` says so. For every session it writes its pid
 and what it was told to `ssh.log` beside that home.
 
-The machine has an `hmz` in `~/.local/bin` which is this one, saying whichever version it is
-said to be installed at, or none, and a `uv` whose `tool install` installs the version asked,
-9.9.9 where none is, or fails as it is told to. What that `hmz` is asked with `hmz update` it
-writes down and answers itself, fetching nothing.
+The machine has the programs of a release in its programs directory, this checkout's under
+whichever version they are said to be of, or none, and a `curl` in `~/.local/bin`: that downloads
+the archive of the release `Host.releases` has this client be of, or fails as it is told to.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import shlex
 import shutil
 import sys
 import tempfile
 import tomllib
 from dataclasses import dataclass
-from importlib.metadata import version as installed
 from pathlib import Path
 
 import pytest
 
-from tests.support import daemons
-from tests.support.homes import places
+from hmz.sdk._internal.reach import connector as connector_bin
+from hmz.sdk._internal.reach import daemon as daemon_bin
+from tests.support import releases
+from tests.support.homes import THEIRS, places
 
 from .doubles_daemon import login_shell
 
@@ -104,6 +106,8 @@ for spec in forwards:
     ).start()
 
 env = dict(os.environ, HOME=HOME, TMPDIR=TMP, SHELL=SHELL, **PLACES)
+# A machine with the programs alone has no Python the daemon there would find by itself.
+env["HMZ_PYTHON"] = sys.executable
 # Its machine directory in its own `TMPDIR`, never in the runtime directory of this one.
 env.pop("XDG_RUNTIME_DIR", None)
 os.chdir(HOME)
@@ -115,42 +119,36 @@ if not forwards:
 sys.exit(subprocess.run(argv, env=env).returncode)
 """
 
+#: What a checkout's programs say they are of.
+CHECKOUT = "0.0.0"
+
+#: A program there: this checkout's, by the version it is said to be of.
+_PROGRAM = """#!/bin/sh
+if [ "$1" = --version ]; then echo "{name} {version}"; exit; fi
+{first}
+exec {real} "$@"
+"""
+
+#: An `hmz` there, whose `connector` is what every release up to 0.5 had.
 _HMZ = """#!/bin/sh
-PATH="{path}"
-if [ ! -f "$HOME/.hmz-version" ]; then echo "sh: hmz: not found" >&2; exit 127; fi
-if [ "$1" = "--version" ]; then echo "hmz $(cat "$HOME/.hmz-version")"; exit 0; fi
-if [ -f "$HOME/.hmz-old" ] && [ "$1" = "connector" ]; then
-  echo "hmz: error: argument COMMAND: invalid choice: 'connector'" >&2; exit 2
+if [ "$1" = --version ]; then echo "hmz {version}"; exit; fi
+if [ "$1" != connector ] || [ {old} = yes ]; then
+  echo "hmz: error: argument COMMAND: invalid choice: '$1'" >&2; exit 2
 fi
-if [ "$1" = "update" ]; then
-  echo "$@" >> "$HOME/hmz.log"
-  [ -f "$HOME/.update-fails" ] || {{ echo "Fetching hmz-daemon" >&2; exit 0; }}
-  cat "$HOME/.update-fails" >&2; exit 1
-fi
-exec {python} -m hmz "$@"
+if [ "$3" = --help ]; then exit; fi
+shift
+exec {real} "$@"
 """
 
-#: What is put before `hmz`, so that it reaches no daemon and says why as the real one does.
-_REFUSING = """#!/bin/sh
-if [ "$1" = "connector" ] && [ "$2" = "stdio" ] && [ "$3" != "--help" ]; then
-  echo "hmz: the daemon cannot be reached: {why}" >&2; exit 1
-fi
-"""
-
-_UV = r"""#!/bin/sh
-echo "$@" >> "$HOME/uv.log"
-if [ "$2" = "uninstall" ]; then rm -f "$HOME/.hmz-version"; exit 0; fi
-if [ -f "$HOME/.uv-fails" ]; then cat "$HOME/.uv-fails"; exit 2; fi
-version=9.9.9
+#: Writes down what it is to download, and leaves the archive where it is told to.
+_CURL = """#!/bin/sh
 for said; do
-  case "$said" in
-    hmz==*) version="${said#hmz==}";;
-    hmz\[*\]==*) version="${said#*==}";;
-  esac
+  if [ "$before" = -o ]; then into=$said; fi
+  before=$said
 done
-echo "Resolved 1 package in 3ms"
-printf '%s' "$version" > "$HOME/.hmz-version"
-echo "Installed 1 executable: hmz"
+echo "$said" >> "$HOME/fetched.log"
+if [ -f "$HOME/.no-network" ]; then exit 7; fi
+exec cp "$HOME/../archive" "$into"
 """
 
 
@@ -170,46 +168,80 @@ class Host:
     tmp: Path
     log: Path
 
+    @property
+    def programs(self) -> Path:
+        """Its programs directory."""
+        return Path(places(self.humanize)["XDG_DATA_HOME"]) / "hmz" / "programs"
+
     def installs(self, version: str | None) -> None:
-        """Has its `hmz` say this version, or be missing."""
-        held = self.home / ".hmz-version"
-        if version is None:
-            held.unlink(missing_ok=True)
-        else:
-            held.write_text(version)
+        """Has it hold the programs of this version alone, or of none, and no `hmz`."""
+        shutil.rmtree(self.programs, ignore_errors=True)
+        self._bin("hmz").unlink(missing_ok=True)
+        if version is not None:
+            for one, says in _programs(version).items():
+                at = self.programs / version / one
+                at.parent.mkdir(parents=True, exist_ok=True)
+                at.write_text(says)
+                at.chmod(0o755)
 
-    def predates_daemons(self) -> None:
-        """Has its `hmz`, the one there or one installed, know no `hmz daemon`."""
-        (self.home / ".hmz-old").touch()
+    def has_hmz(self, version: str, *, connects: bool = True) -> None:
+        """Has it hold an `hmz` of an earlier release and no programs.
 
-    def cannot_install(self, why: str) -> None:
-        """Has its `uv` fail saying `why`, installing nothing."""
-        (self.home / ".uv-fails").write_text(why + "\n")
+        Args:
+          version: Which.
+          connects: Whether it knows `hmz connector stdio`.
+        """
+        self.installs(None)
+        at = self._bin("hmz")
+        old = "no" if connects else "yes"
+        real = connector_bin.found()
+        at.write_text(_HMZ.format(version=version, old=old, real=real))
+        at.chmod(0o755)
 
     def cannot_connect(self, why: str) -> None:
-        """Has its `hmz daemon connect` fail saying `why`, its version answered as before."""
-        at = self.home / ".local" / "bin" / "hmz"
-        at.write_text(_REFUSING.format(why=why) + at.read_text())
+        """Has its `hmz-connector` fail saying `why`, its version answered as before."""
+        first = f"echo {shlex.quote(f'hmz: the daemon cannot be reached: {why}')} >&2; exit 1"
+        for at in self.programs.glob("*/hmz-connector"):
+            at.write_text(at.read_text().replace("\nexec ", f"\n{first}\nexec "))
 
-    def cannot_fetch(self, why: str) -> None:
-        """Has its `hmz update --programs` fail saying `why`, fetching nothing."""
-        (self.home / ".update-fails").write_text(why + "\n")
+    def releases(self, patch: pytest.MonkeyPatch, version: str) -> None:
+        """Has this machine's SDK be of a release, whose archive that machine can download."""
+        archive = releases.packed(**_programs(version))
+        (self.home.parent / "archive").write_bytes(archive)
+        said = {
+            "version": version,
+            "sha256": {releases.PLATFORM: hashlib.sha256(archive).hexdigest()},
+        }
+        manifest = self.home.parent / "programs.json"
+        manifest.write_text(json.dumps(said))
+        patch.setattr("hmz.sdk.programs.MANIFEST", manifest)
+        for one in releases.CLIENTS:
+            patch.setattr(f"{one}.version", lambda: version)
+
+    def cannot_fetch(self, patch: pytest.MonkeyPatch) -> None:
+        """Has neither it nor this machine reach what a release is downloaded from."""
+        (self.home / ".no-network").touch()
+        patch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+
+    def held(self) -> list[str]:
+        """The releases whose programs it has, and whatever else is where they are."""
+        if not self.programs.is_dir():
+            return []
+        return sorted(one.name for one in self.programs.iterdir())
+
+    def fetched(self) -> list[str]:
+        """The address of each archive it was told to download."""
+        held = self.home / "fetched.log"
+        return held.read_text().splitlines() if held.exists() else []
+
+    def _bin(self, name: str) -> Path:
+        return self.home / ".local" / "bin" / name
 
     def runs_epics(self) -> None:
         """Has its daemon running, which holds its epics: this process, as one alive."""
         mine = self.tmp / f"hmz-{_UID}"
         mine.mkdir(mode=0o700, exist_ok=True)
         (mine / "daemon.json").write_text(f'{{\n  "pid": {os.getpid()}\n}}\n')
-
-    def installed(self) -> str:
-        """What `uv` was asked to install, one line a time."""
-        held = self.home / "uv.log"
-        return held.read_text() if held.exists() else ""
-
-    def updated(self) -> str:
-        """What `hmz update` was asked, one line a time."""
-        held = self.home / "hmz.log"
-        return held.read_text() if held.exists() else ""
 
     def pids(self) -> list[int]:
         """Every `ssh` run so far, by pid."""
@@ -222,6 +254,38 @@ class Host:
         if not self.log.exists():
             return []
         return [json.loads(line)[1:] for line in self.log.read_text().splitlines()]
+
+    def ran(self) -> list[list[str]]:
+        """What every `ssh` run so far had the script there do: a mode, and what that takes."""
+        return [one[5:] for one in self.runs()]
+
+    def runs(self) -> list[list[str]]:
+        """The command each `ssh` run so far had started there."""
+        # As `exec /bin/sh -c 'eval "$(printf %b "$@")"' sh ...` puts it together there, and what
+        # is run so is `exec /bin/sh -c 'eval "$1"' sh SCRIPT MODE ...`.
+        every: list[list[str]] = []
+        for told in self.told():
+            said = "".join(shlex.split(told[-1])[5:])
+            for told_as, one in (
+                ("\\0047", "'"),
+                ("\\0041", "!"),
+                ("\\n", "\n"),
+                ("\\0134", "\\"),
+            ):
+                said = said.replace(told_as, one)
+            every.append(shlex.split(said)[1:])
+        return every
+
+
+def _programs(version: str) -> dict[str, str]:
+    """Every program of a release, by its place among them."""
+    held = {
+        one.BINARY: _PROGRAM.format(
+            name=one.BINARY, version=version, first="", real=one.found()
+        )
+        for one in (daemon_bin, connector_bin)
+    }
+    return held | dict.fromkeys(releases.BUILDS, "#!/bin/sh\n")
 
 
 def faked(
@@ -236,7 +300,8 @@ def faked(
     Args:
       tmp_path: The test's own directory.
       monkeypatch: What puts `PATH` back.
-      version: What its `hmz` says it is; this one's by default, so nothing is installed.
+      version: What release its programs are of; this checkout's by default, so that none are put
+        there.
       shell: A real account shell to use in place of the isolated stand-in.
 
     Returns:
@@ -251,15 +316,11 @@ def faked(
         there / "ssh.log",
     )
     (host.home / ".local" / "bin").mkdir(parents=True)
-    # Where `uv` puts a program: beside the Python it runs on, and linked to from there.
-    tool = host.home / ".local" / "share" / "uv" / "tools" / "hmz" / "bin"
-    tool.mkdir(parents=True)
-    (host.home / ".local" / "bin" / "hmz").symlink_to(tool / "hmz")
     host.humanize.mkdir()
     if shell is None:
         executable = login_shell(there / "login", profile=f"export PATH={os.defpath}")
     else:
-        executable = shutil.which(shell)
+        executable = shutil.which(shell, path=THEIRS["PATH"])
         if executable is None:
             pytest.skip(f"{shell} is not installed")
     made = tmp_path / "bin"
@@ -276,13 +337,7 @@ def faked(
                 log=str(host.log),
             ),
         ),
-        (
-            tool / "hmz",
-            _HMZ.format(python=sys.executable, path=daemons.path("$PATH")),
-        ),
-        # A daemon started from a login shell there finds its Python by the `hmz` it has.
-        (tool / "python3", f'#!/bin/sh\nexec {sys.executable} "$@"\n'),
-        (host.home / ".local" / "bin" / "uv", _UV),
+        (host.home / ".local" / "bin" / "curl", _CURL),
         # Where macOS says a user's temporary directory is, which is this machine's own: its
         # daemon, running or not, is none of the machine's there.
         (
@@ -295,7 +350,7 @@ def faked(
         at.write_text(script)
         at.chmod(0o755)
     monkeypatch.setenv("PATH", f"{made}{os.pathsep}{os.environ['PATH']}")
-    host.installs(version or installed("hmz"))
+    host.installs(version or CHECKOUT)
     return host
 
 

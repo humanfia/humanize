@@ -177,6 +177,40 @@ WHERE `HOME` is unset, WHEN `hmz-connector` looks for its configuration or data 
 - **WHEN** `hmz-connector` looks for `secrets.json` with `XDG_DATA_HOME` unset
 - **THEN** it reads `/.local/share/hmz/secrets.json`
 
+### Requirement: REQ-CON-011 The far side of an ssh or wsl route
+
+WHEN given an `ssh` or `wsl` route, `hmz-connector stdio` SHALL run there the first there is of: the `hmz-connector` of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/`, the first of its own version on `PATH`, the one of the newest release in `${XDG_DATA_HOME}/hmz/programs/`, the first `hmz-connector` on `PATH`, and `hmz connector`, each with `stdio`, and both variables as the user's login shell there has them.
+
+#### Scenario: A host with programs alone
+- **GIVEN** a host with the programs of the connector's version in that directory, and nothing of Humanize on `PATH`
+- **WHEN** `hmz-connector stdio --route ssh://<host>` is started
+- **THEN** the daemon of that host answers
+
+#### Scenario: A data directory set in the login profile
+- **GIVEN** a host whose login shell sets `XDG_DATA_HOME` to `/srv/data`, and the programs of the connector's version in `/srv/data/hmz/programs/<version>/` alone
+- **WHEN** `hmz-connector stdio --route ssh://<host>` is started
+- **THEN** the daemon of that host answers
+
+#### Scenario: Another version first on PATH
+- **GIVEN** a host with nothing in that directory, and on `PATH` an `hmz-connector` of another version before one of the connector's own
+- **WHEN** `hmz-connector stdio --route ssh://<host>` is started
+- **THEN** the one of its own version runs there
+
+#### Scenario: A host provisioned by another release
+- **GIVEN** a host with the programs of two other releases alone, and nothing of Humanize on `PATH`
+- **WHEN** `hmz-connector stdio --route ssh://<host>` is started
+- **THEN** the `hmz-connector` of the newer of the two runs there, and the daemon of that host answers
+
+#### Scenario: A host of an earlier release
+- **GIVEN** a host with an earlier `hmz` on `PATH` and no `hmz-connector`
+- **WHEN** `hmz-connector stdio --route ssh://<host>` is started
+- **THEN** the daemon of that host answers
+
+#### Scenario: A host with none
+- **GIVEN** a host with nothing of Humanize
+- **WHEN** `hmz-connector stdio --route ssh://<host>` is started
+- **THEN** it says so on `stderr`, writes nothing to `stdout`, installs nothing there, and exits with status `1`
+
 ## Invariants
 
 ### Invariant: INV-CON-001 Stdout framing integrity

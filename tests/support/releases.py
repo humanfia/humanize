@@ -66,15 +66,21 @@ MACHINE = {"amd64": "x86_64", "arm64": "aarch64"}.get(
 PLATFORM = f"{platform.system().lower()}-{MACHINE}"
 
 
-def packed(*members: str | tarfile.TarInfo) -> bytes:
-    """An archive of the members: each a script that says its own name, or an entry as given."""
+def packed(*members: str | tarfile.TarInfo, **scripts: str) -> bytes:
+    """An archive of the members: each a script that says its own name, or an entry as given.
+
+    Args:
+      members: Them.
+      scripts: More of them, each by its name in the archive, with what it holds.
+    """
     held = io.BytesIO()
+    named = {one: f"#!/bin/sh\necho {one}\n" for one in members if isinstance(one, str)}
     with tarfile.open(fileobj=held, mode="w:gz") as tar:
-        for one in members:
+        for one in (*members, *scripts):
             if isinstance(one, tarfile.TarInfo):
                 tar.addfile(one)
                 continue
-            said = f"#!/bin/sh\necho {one}\n".encode()
+            said = (named | scripts)[one].encode()
             entry = tarfile.TarInfo(one)
             entry.size, entry.mode = len(said), 0o600
             tar.addfile(entry, io.BytesIO(said))

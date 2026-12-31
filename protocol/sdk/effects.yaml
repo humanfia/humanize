@@ -4,7 +4,8 @@
 # /usr/tmp).
 # {source:name} is a value known only at run time: {arg:...} what the calling program passes a
 # member, {flow:dir} the directory of a flow it passes or names, {route:...} a route of a
-# daemon of `daemons` that `Client.named` reaches, {route:tmp} each temporary directory the host
+# daemon of `daemons` that `Client.named` reaches, or the one `Programs` is given, {route:tmp}
+# each temporary directory the host
 # of an ssh route may name (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp).
 # {proxy:url} is the proxy a proxy variable or, on macOS, the system's settings name; {tls:ca}
 # certifi's certificates, or those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names.
@@ -13,6 +14,8 @@
 # the one of its standard library.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # {pid} is the process that a daemon.json or the record of a runner (hosts/*.json) names.
+# A path that begins with ssh: is on a machine other than this one, whether ssh, WSL or a caller's
+# Channel reaches it.
 version: 1
 unit: sdk
 
@@ -42,6 +45,13 @@ filesystem:
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe: whether a daemon runs there
     - ssh:{route:tmp}/hmz-{uid}/daemon.json
     - ssh:{route:tmp}/humanize-{uid}/daemon.json
+    - "ssh:${XDG_DATA_HOME}/hmz/programs/**"  # which programs are there
+    - ssh:/proc/{pid}/exe  # which programs the daemon or a runner that runs there was started from
+    - ssh:${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # which runners run there
+    - ssh:{route:tmp}/hmz-{uid}/hosts/*.json
+    - ssh:${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # which programs the login service there names
+    - ssh:${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
+    - ssh:${HOME}/.local/bin/{hmz-daemon,hmz-connector}  # to which programs such a link leads, where that service names it
     - "{tls:ca}"  # by sentry-sdk, for a report; and to fetch the programs of its release
     - ${CLIENT_CERT_FILE}  # by sentry-sdk, for a report
     - ${CLIENT_KEY_FILE}
@@ -58,6 +68,8 @@ filesystem:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_DATA_HOME}/hmz/
     - "${XDG_DATA_HOME}/hmz/programs/**"  # Programs.provision: the programs of its own release, first beside where they are put
+    - "ssh:${XDG_DATA_HOME}/hmz/programs/**"  # the same, on a machine provisioned
+    - "ssh:${XDG_DATA_HOME}{,/hmz,/hmz/programs}/"  # the directories they go in there, where there are none
     - ${HOME}/.local/bin/{hmz-daemon,hmz-connector}  # links to them, where nothing else is by that name
     - ${HOME}/.local/bin/  # where there is none, for those links
     - ${XDG_RUNTIME_DIR}/hmz/
@@ -77,6 +89,7 @@ filesystem:
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
     - "${XDG_DATA_HOME}/hmz/programs/**"  # those of earlier releases, and what a fetch that did not end well left
+    - "ssh:${XDG_DATA_HOME}/hmz/programs/**"  # the same, on a machine provisioned
     - ${HOME}/.local/bin/{hmz-daemon,hmz-connector}  # such a link alone, as one to other programs takes its place
   tmpdir: true
 
@@ -84,9 +97,8 @@ network:
   outbound:
     - https://o4511914126344192.ingest.us.sentry.io:443
     - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
-    - ssh://{route:host}:*  # a route; a probe; a replacement
-    - https://astral.sh:443/uv/0.13.17/install.sh  # fetched by the ssh host, replacing an hmz of another version there
-    - https://github.com:443/humanfia/humanize/releases/download/*  # the programs of its own release, and where GitHub redirects them; also fetched by the ssh host, installing hmz there
+    - ssh://{route:host}:*  # a route; a probe; provisioning
+    - https://github.com:443/humanfia/humanize/releases/download/*  # the programs of its own release, and where GitHub redirects them: fetched by this machine, or by the one provisioned
     - "https://{proxy:url}"  # by sentry-sdk, for a report; and to fetch the programs of its release
     - "http://{proxy:url}"
   listen: []
@@ -105,7 +117,7 @@ env:
     - TMP
     - HOME
     - PATH
-    - SHELL  # on the far side of a stdio carrier: the login shell its profile is read by
+    - SHELL  # on the far side of a stdio carrier, and of the probe and provisioning: the login shell its profile is read by
     - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
     - HTTP_PROXY  # by Python's urllib, for sentry-sdk and to fetch the programs of its release: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
     - HTTPS_PROXY
@@ -127,43 +139,52 @@ env:
   write:
     - TMPDIR  # on the daemon it starts
     - HMZ_PYTHON_FOUND  # where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
-    - UV_NO_MODIFY_PATH  # on the replacement of an hmz of another version on an ssh host
-    - PATH  # on an ssh host, for its probe and a replacement there: ~/.local/bin and ~/.cargo/bin first
+    - PATH  # on an ssh host or in a WSL distribution, for its probe and the carrier: ~/.local/bin first
 
 subprocess:
   exec:
-    - hmz-daemon  # this machine's daemon, where none is present; and `--version`: whether the one of its release runs here
-    - hmz-connector  # a `p2p` route; and `--version`
+    - hmz-daemon  # this machine's daemon, where none is present; and `--version`: whether the one of its release runs on the machine it is on
+    - hmz-connector  # a `p2p` route; `--version`; and on the machine of an `ssh` or `wsl` route: the probe, and the carrier, by `stdio`
     - "{harness:sign-in}"  # Accounts.sign_in: what accounts.login says the sign-in runs
-    - /bin/sh  # Accounts.sign_in: a key a sign-in reads off its standard input, piped; on an ssh host: probing it, replacing an hmz of another version with curl or wget and uv; there, or in a WSL distribution: the carrier of a route
+    - /bin/sh  # Accounts.sign_in: a key a sign-in reads off its standard input, piped; on a machine reached by ssh, WSL or a Channel: probing it, provisioning it, and the carrier of a route
     - ssh
     - wsl.exe
     - git
-    # What its own scripts start on the host of an ssh route, and the carrier there or in a WSL distribution:
-    - ${SHELL}  # in that carrier: the login shell there, -lc, or for csh and tcsh -l with a command on stdin
-    - curl  # the install: uv's installer, where that host has no uv
+    # What its own scripts start on a machine reached by ssh, WSL or a Channel: the probe, provisioning, and the carrier of a route:
+    - ${SHELL}  # in that carrier, the probe and provisioning: the login shell there, -lc, or for csh and tcsh -l with a command on stdin
+    - cat  # provisioning: an archive sent over the channel, written down
+    - chmod  # provisioning
+    - curl  # provisioning: the archive
     - env  # in that carrier: a clean shell, for csh and tcsh
     - getconf  # the probe: a Mac's own temporary directory; in that carrier: the standard search path, for csh and tcsh
+    - gzip  # provisioning: started by tar
     - head  # the probe
-    - hmz  # the probe: which version is there, and whether it has a connector; the install: whether the new one has, and `hmz update --programs`; in that carrier: `hmz connector stdio`
+    - hmz  # the probe: which version of an earlier release is there; in the carrier: its `hmz connector stdio`
     - id  # the probe: who the user is there
-    - mktemp  # in that carrier: a private file, for csh and tcsh
-    - ps  # the probe: whether the daemon it found still runs; and here, where there is no /proc, what the daemon or a runner was started from
-    - rm  # in that carrier: that file
+    - ls  # the probe, and removing the programs of earlier releases
+    - mkdir  # provisioning
+    - mktemp  # in that carrier: a private file, for csh and tcsh; provisioning: a directory beside where the programs are put
+    - mv  # provisioning
+    - ps  # the probe: whether the daemon it found still runs; there and here, what the daemon or a runner was started from, where there is no /proc
+    - readlink  # the same, where there is /proc
+    - rm  # in that carrier: that file; provisioning: what is left over, and the programs of earlier releases
     - sed  # the probe
-    - sh  # the probe and the install, by this name; and uv's installer, piped to it
+    - sh  # the probe and provisioning, by this name
+    - sha256sum  # provisioning: the archive
+    - shasum  # the same, where there is no sha256sum
     - tail  # the probe
-    - uv  # the install: `uv tool install`, and `uv tool uninstall` for a release too old to be reached
-    - wget  # the install: the same installer, where that host has no curl
+    - tar  # provisioning: the archive
+    - uname  # the probe: the system and the architecture
+    - wget  # provisioning: the archive, where there is no curl
   ipc:
     - "stdio://{ssh,wsl.exe,hmz-connector}"  # destination login and connect: protocol/daemon/effects.yaml; and a `p2p` route
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
     - unix://${HUMANIZE_AICHAN_LINK}  # a session of kind `ai-chan`
     - unix://{route:path}  # a daemon's socket a `unix:` route names
-    - signal://SIGTERM  # to an ssh carrier, probe or replacement it lets go of, on POSIX
-    - signal://SIGKILL  # to the same where it is not gone after that, and at once to a probe or replacement that outlived its time
-    - signal://0  # whether a daemon's process is alive, nothing sent: the one this machine's daemon.json names; the same of a runner its record names; on an ssh host, by its probe, the one there
+    - signal://SIGTERM  # to an ssh carrier, probe or provisioning it lets go of, on POSIX
+    - signal://SIGKILL  # to the same where it is not gone after that, and at once to a probe or provisioning that outlived its time
+    - signal://0  # whether a daemon's process is alive, nothing sent: the one this machine's daemon.json names; the same of a runner its record names; on an ssh host, by its probe, the ones there
 
 system:
   clock: true

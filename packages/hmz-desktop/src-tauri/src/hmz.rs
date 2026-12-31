@@ -1,79 +1,28 @@
-//! Finding an `hmz` where nothing installs one: the one `config.json` names, or the first on
-//! `PATH` -- on this Mac for `unix`, `tcp` and `p2p`, and in WSL on Windows for a development
-//! build.
+//! The program `config.json` names for Local, in place of what the app finds or puts there: an
+//! `hmz`, or an `hmz-connector`; on Windows a path in WSL.
 
-use std::ffi::OsStr;
-#[cfg(unix)]
-use std::fs;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-#[cfg(windows)]
-use std::process::Stdio;
+use std::path::Path;
+use std::process::Command;
 
 use crate::shell_env::Env;
 
-/// The `hmz` `config.json` names, or the first on `PATH`. On
-/// Windows, a Linux path in WSL.
-pub fn find(env: &Env, named: Option<&Path>) -> Option<PathBuf> {
-    first(candidates(env, named))
-}
-
-fn candidates(env: &Env, named: Option<&Path>) -> Vec<PathBuf> {
-    if let Some(named) = named {
-        return vec![named.into()];
-    }
-    env.get(OsStr::new("PATH"))
-        .map(|path| on(path))
-        .unwrap_or_default()
-}
-
-/// `hmz` in each absolute directory of `path`.
+/// What runs `program` in the login shell's environment, from home.
 #[cfg(unix)]
-fn on(path: &OsStr) -> Vec<PathBuf> {
-    std::env::split_paths(path)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("hmz"))
-        .collect()
+pub fn command(program: &Path, env: &Env) -> Command {
+    let mut command = Command::new(program);
+    command
+        .env_clear()
+        .envs(env)
+        .current_dir(crate::shell_env::home(env));
+    command
 }
 
-/// `hmz` in each absolute directory of WSL's `path`, whose Linux paths only `/` joins.
+/// What runs `program` in WSL, in the login shell's environment there, once it said its pid.
 #[cfg(windows)]
-fn on(path: &OsStr) -> Vec<PathBuf> {
-    path.to_string_lossy()
-        .split(':')
-        .filter(|dir| dir.starts_with('/'))
-        .map(|dir| format!("{}/hmz", dir.trim_end_matches('/')).into())
-        .collect()
-}
-
-#[cfg(unix)]
-fn first(paths: Vec<PathBuf>) -> Option<PathBuf> {
-    paths.into_iter().find(|path| runnable(path))
-}
-
-#[cfg(unix)]
-pub fn runnable(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
-/// The first of `paths` WSL can run, asked of it once for them all.
-#[cfg(windows)]
-fn first(paths: Vec<PathBuf>) -> Option<PathBuf> {
-    let script = r#"for p; do [ -f "$p" ] && [ -x "$p" ] && { printf %s "$p"; exit; }; done"#;
-    let out = crate::wsl::command("/bin/sh", None)
-        .args(["-c", script, "sh"])
-        .args(&paths)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|out| out.status.success())?;
-    let found = String::from_utf8_lossy(&out.stdout).into_owned();
-    (!found.is_empty()).then(|| found.into())
-}
-
-#[cfg(windows)]
-pub fn runnable(path: &Path) -> bool {
-    first(vec![path.into()]).is_some()
+pub fn command(program: &Path, env: &Env) -> Command {
+    let mut command = crate::wsl::command("/bin/sh", Some(env));
+    command
+        .args(["-c", crate::wsl::SAYS_ITS_PID, "sh"])
+        .arg(program);
+    command
 }

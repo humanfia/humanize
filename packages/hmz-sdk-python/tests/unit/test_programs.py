@@ -171,19 +171,6 @@ def test_no_python_is_put_there(released: Released, nowhere: Path) -> None:
     assert not [one for one in every if one.endswith((".py", ".whl", ".pth"))]
 
 
-def test_only_this_machine_is_taken_yet() -> None:
-    """REQ-SDK-017: every other machine is still to come."""
-
-    class Channel:
-        def run(self, argv: list[str], *, stdin: Any = None, heard: Any = None) -> int:
-            raise AssertionError(argv)
-
-    every: list[Any] = ["ssh://a@far", "wsl:Ubuntu", "unix:/a", "", "Local", Channel()]
-    for one in every:
-        with pytest.raises(ValueError, match="local"):
-            Programs(one)
-
-
 # --- what is not taken
 
 

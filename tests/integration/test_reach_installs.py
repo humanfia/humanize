@@ -1,50 +1,47 @@
-"""`hmz` installed on the host of an `ssh` route, by each client that installs it there.
+"""The programs of a release, put on the host of an `ssh` route by each client that does so.
 
-Opening a route has a limit that fetching the programs of a release may outlast, so whoever
-installs `hmz` on a host has it fetch them there as well. The host is the one of `doubles_ssh`;
-Humanize Desktop, which is built on no Linux, has its script read out of its source and run
-there as its `ssh` would run it.
+The host is the one of `doubles_ssh`, whose `curl` has the release. Humanize Desktop, which is
+built on no Linux, is held to the one script here, and to what it does with it by its own tests.
 """
 
 from __future__ import annotations
 
-import importlib
 import re
-import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from tests.support.core.copies import copies
-from tests.support.doubles_ssh import Host, faked
+from hmz.sdk import Client
+from hmz.sdk._internal.reach import Route, script
+from hmz.sdk._internal.reach import connector as connector_bin
+from hmz.sdk._internal.reach.daemons import Dialing
+from hmz.sdk.programs import Programs, ProvisionError, Untrusted
+from tests.support.doubles_ssh import Host, faked, written
+from tests.support.releases import PROGRAMS
 
 pytestmark = pytest.mark.timeout(120)
 
 ROOT = Path(__file__).resolve().parents[2]
-#: The clients that reach a daemon by a copy of their own: every other by the SDK's.
-CLIENTS = copies("reach/daemons")
 
-#: What installing says of a release that no route can be opened to, up to what each client
-#: names the command it lacks.
-TOO_OLD = "The latest release of hmz is too old to be reached: it has no "
+BOX = "ssh://me@box.example"
 
-#: What an `hmz` older than the option says of it.
-UNKNOWN = "hmz update: error: unrecognized arguments: --programs"
+VERSION = "1.2.3"
 
 
 @pytest.fixture
 def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Host:
-    """A host whose `hmz` is another version, and starts no daemon."""
-    found = faked(tmp_path, monkeypatch, "1.0.0")
-    found.cannot_connect("this one starts none")
+    """A host with nothing of Humanize, reached by the SDK of a release."""
+    found = faked(tmp_path, monkeypatch)
+    found.installs(None)
+    found.releases(monkeypatch, VERSION)
+    written({"name": "box", "routes": [BOX]})
     return found
 
 
-def _reached(client: str, version: str) -> list[tuple[str, str]]:
-    """Every state a route is said to be in as one client opens it."""
-    reach = importlib.import_module(f"hmz.{client}._internal.reach")
-    daemons = importlib.import_module(f"hmz.{client}._internal.reach.daemons")
+def _reached(route: str = BOX) -> list[tuple[str, str]]:
+    """Every state a route is said to be in as one that is asked says yes."""
     said: list[tuple[str, str]] = []
     dialing = None
 
@@ -53,8 +50,7 @@ def _reached(client: str, version: str) -> list[tuple[str, str]]:
         if state == "asking" and dialing is not None:
             dialing.answer(True)
 
-    route = reach.Route.parse("ssh://me@box.example")
-    dialing = daemons.Dialing(route, "", told, version)
+    dialing = Dialing(Route.parse(route), "", told)
     try:
         dialing.opens()
     except Exception as why:  # noqa: BLE001 -- what a client says of any of them
@@ -64,151 +60,141 @@ def _reached(client: str, version: str) -> list[tuple[str, str]]:
     return said
 
 
-def _text(source: str, before: str) -> str:
-    """A text of a Rust source, by a pattern of what stands before it."""
-    found = re.search(before + r'\s*"((?:[^"\\]|\\.)*)"', source, re.DOTALL)
-    assert found is not None, before
-    text = re.sub(r"\\\n\s*", "", found[1])
-    return re.sub(r"\\(.)", r"\1", text)
+def _whole(host: Host) -> None:
+    at = host.programs / VERSION
+    held = {str(one.relative_to(at)) for one in at.rglob("*") if one.is_file()}
+    assert held == set(PROGRAMS)
+    assert all((at / one).stat().st_mode & 0o777 == 0o755 for one in held)
 
 
-def _desktop(wanted: str | None) -> str:
-    """The script Humanize Desktop installs with, as its `format!` writes it."""
-    at = ROOT / "packages/hmz-desktop/src-tauri/src/pipes/stdio.rs"
-    source = at.read_text("utf-8")
-    held = {
-        "hmz": f"hmz=={wanted}" if wanted else "hmz",
-        "checked": "" if wanted else _text(source, "const CHECKED: &str ="),
-    }
+def test_every_step_is_told(host: Host) -> None:
+    """REQ-SDK-014: asked first, and told as it goes."""
+    said = _reached()
 
-    def filled(one: re.Match[str]) -> str:
-        if one[1] in held:
-            return held[one[1]]
-        return _text(source, f"const {one[1]}: &str =")
+    _whole(host)
+    assert said[0] == ("connecting", "")
+    assert [one for one in said if one[0] != "connecting"] == [
+        ("asking", "hmz is not installed on box.example."),
+        ("installing", "hmz 1.2.3"),
+        ("installing", "Fetching hmz 1.2.3"),
+        ("installing", "Unpacking hmz 1.2.3"),
+    ]
+    # And nothing is put there a second time.
+    assert not {"asking", "installing"} & {state for state, _ in _reached()}
+    assert len(host.fetched()) == 1
 
-    script = _text(source, r'format!\((?=\s*"export UV_)')
-    return re.sub(r"\{(\w+)\}", filled, script)
+
+def test_a_machine_is_provisioned_by_its_route(host: Host) -> None:
+    """REQ-SDK-015: the caller of `Programs` said so."""
+    programs = Programs(BOX)
+
+    assert programs.probe().versions == ()
+    done = programs.provision()
+    assert (done.version, done.how) == (VERSION, "fetched")
+    assert done.at == str(host.programs / VERSION)
+    _whole(host)
+    assert programs.probe().versions == (VERSION,)
+    assert programs.provision().how == "there"
+    # Without `XDG_RUNTIME_DIR` there, a daemon that runs from them might not be seen.
+    with pytest.raises(ProvisionError, match="XDG_RUNTIME_DIR"):
+        programs.remove(keep=1)
+    assert host.held() == [VERSION]
 
 
-def _runs(wanted: str | None) -> tuple[int, list[str]]:
-    """How Humanize Desktop's install ends on the host, and each line it says."""
-    path = 'export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; '
-    ran = subprocess.run(
-        ["ssh", "box.example", f"sh -c {shlex.quote(path + _desktop(wanted))}"],
+def test_one_byte_changed_is_refused(host: Host) -> None:
+    """REQ-SDK-018: what was there stays, and nothing else is left behind."""
+    archive = host.home.parent / "archive"
+    held = bytearray(archive.read_bytes())
+    held[len(held) // 2] ^= 1
+    archive.write_bytes(held)
+
+    with pytest.raises(Untrusted, match=re.escape("is not the archive")):
+        Programs(BOX).provision()
+    assert host.held() == []
+    assert "is not the archive" in _reached()[-1][1]
+    assert host.held() == []
+
+
+def test_nobody_said_to_install(host: Host) -> None:
+    """REQ-SDK-014: `Client.named` puts nothing on a machine that has nothing."""
+    with pytest.raises(OSError, match=re.escape("hmz is not installed on box.")):
+        Client.named("box")
+    assert not host.programs.exists()
+    assert host.fetched() == []
+
+
+@pytest.mark.parametrize("user", ["-oProxyCommand=touch owned", "me\nowned"])
+def test_no_address_becomes_an_option_of_ssh(host: Host, user: str) -> None:
+    from urllib.parse import quote
+
+    route = f"ssh://{quote(user, safe='')}@box.example"
+    with pytest.raises(ValueError, match="cannot be reached"):
+        Programs(route)
+    assert _reached(route)[-1][1].endswith("cannot be reached from here.")
+    assert host.told() == []
+
+
+def test_one_script_is_in_every_client() -> None:
+    """The SDK's own file is what `hmz-connector` and Humanize Desktop are built with."""
+    at = ROOT / "packages/hmz-sdk-python/src/hmz/sdk/programs.sh"
+    assert at == script.SCRIPT
+    module = ROOT / "packages/hmz-connector/src/script.rs"
+    (named,) = re.findall(r'include_str!\("([^"]+)"\)', module.read_text("utf-8"))
+    assert (module.parent / named).resolve() == at
+    desktop = ROOT / "packages/hmz-desktop/src-tauri/src/programs.rs"
+    (named,) = re.findall(
+        r'#\[path = "([^"]+)"\]\npub mod script;', desktop.read_text("utf-8")
+    )
+    assert (desktop.parent / named).resolve() == module
+
+
+def test_every_client_sends_the_same_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-CON-011: what a mode takes of the script is chosen alike in Python and in Rust."""
+    host = faked(tmp_path, monkeypatch)
+    subprocess.run(
+        [connector_bin.here(), "stdio", "--route", BOX],
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        timeout=60,
+        capture_output=True,
         check=False,
     )
-    return ran.returncode, ran.stdout.splitlines()
+    ((mode, version),) = host.ran()
+    assert mode == "connect"
+    assert host.runs() == [script.asks(mode, version)]
 
 
-@pytest.mark.parametrize("client", CLIENTS)
-def test_the_programs_are_fetched_where_hmz_is_installed(
-    host: Host, client: str
-) -> None:
-    said = _reached(client, "1.2.3")
-
-    assert host.installed().split()[-1] == "hmz==1.2.3"
-    assert host.updated() == "update --programs\n"
-    # Told as the install is, and followed by the carrier.
-    assert said[-3:] == [
-        ("installing", "Installed 1 executable: hmz"),
-        ("installing", "Fetching hmz-daemon"),
-        ("connecting", ""),
-    ]
-
-
-@pytest.mark.parametrize("client", CLIENTS)
-@pytest.mark.parametrize("why", ["No space left on device", UNKNOWN])
-def test_programs_that_are_not_fetched_fail_no_install(
-    host: Host, client: str, why: str
-) -> None:
-    host.cannot_fetch(why)
-
-    said = _reached(client, "1.2.3")
-
-    # What is said is told, and the route gone on with.
-    assert said[-2:] == [("installing", why), ("connecting", "")]
+def test_no_client_installs_uv_or_a_package() -> None:
+    """REQ-DESKTOP-003, REQ-SDK-017: neither uv nor a Python package is put anywhere."""
+    listed = subprocess.run(
+        [
+            *("git", "grep", "-lE", "astral\\.sh|UV_NO_MODIFY_PATH|uv tool install"),
+            *(
+                "--",
+                "packages/*/src",
+                "packages/hmz-desktop/src-tauri",
+                "packages/*/ui",
+            ),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    # What `hmz update` does of itself, and says how to, is another matter.
+    assert [one for one in listed.stdout.split() if "/hmz/src/" not in one] == []
 
 
-@pytest.mark.parametrize("client", CLIENTS)
-def test_a_release_too_old_is_removed_whatever_its_programs_did(
-    host: Host, client: str
-) -> None:
-    host.installs(None)
-    host.predates_daemons()
-    host.cannot_fetch(UNKNOWN)
-
-    said = _reached(client, "0.0.0")
-
-    # Fetched before the check, which may remove it again and says why.
-    assert ("installing", UNKNOWN) in said
-    assert said[-1][1].startswith(TOO_OLD)
-    assert host.updated() == "update --programs\n"
-    assert host.installed().splitlines()[-1] == "tool uninstall hmz"
-
-
-@pytest.mark.parametrize("client", CLIENTS)
-def test_no_programs_are_fetched_where_hmz_is_not_installed(
-    host: Host, client: str
-) -> None:
-    host.cannot_install("error: No solution found")
-
-    assert _reached(client, "1.2.3")[-1] == ("failed", "error: No solution found")
-    assert host.updated() == ""
-
-
-@pytest.mark.parametrize("client", CLIENTS)
-def test_nothing_is_fetched_where_nothing_is_installed(host: Host, client: str) -> None:
-    host.installs("1.2.3")
-
-    _reached(client, "1.2.3")
-
-    assert host.installed() == host.updated() == ""
-
-
-def test_humanize_desktop_has_the_programs_fetched_too(host: Host) -> None:
-    status, said = _runs("1.2.3")
-
-    assert status == 0, said
-    assert said[-1] == "Fetching hmz-daemon"
-    assert host.updated() == "update --programs\n"
-    assert _runs(None)[0] == 0
-
-
-@pytest.mark.parametrize("why", ["No space left on device", UNKNOWN])
-def test_programs_that_are_not_fetched_fail_no_install_of_humanize_desktop(
-    host: Host, why: str
-) -> None:
-    host.cannot_fetch(why)
-
-    assert _runs("1.2.3")[1][-1] == why
-    assert [_runs(wanted)[0] for wanted in ("1.2.3", None)] == [0, 0]
-
-
-def test_humanize_desktop_removes_a_release_too_old_whatever_its_programs_did(
-    host: Host,
-) -> None:
-    host.predates_daemons()
-    host.cannot_fetch(UNKNOWN)
-
-    status, said = _runs(None)
-
-    assert status == 1
-    assert UNKNOWN in said
-    assert said[-1].startswith(TOO_OLD)
-    assert host.updated() == "update --programs\n"
-    assert host.installed().splitlines()[-1] == "tool uninstall hmz"
-
-
-def test_humanize_desktop_fetches_none_where_hmz_is_not_installed(host: Host) -> None:
-    host.cannot_install("error: No solution found")
-
-    status, said = _runs("1.2.3")
-
-    assert status != 0
-    assert said[-1] == "error: No solution found"
-    assert host.updated() == ""
+def test_the_script_is_plain_sh() -> None:
+    """Any POSIX shell reads it: each there is here says so."""
+    shells = [one for one in ("dash", "bash", "busybox") if shutil.which(one)]
+    for one in shells:
+        argv = [one, "sh"] if one == "busybox" else [one]
+        ran = subprocess.run(
+            [*argv, "-n"],
+            input=script.SCRIPT.read_text("utf-8"),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert (ran.returncode, ran.stderr) == (0, ""), one
