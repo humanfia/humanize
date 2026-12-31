@@ -35,14 +35,18 @@ from hmz.coganchor.agents import (
     AgentConfig,
     CommandSessionBase,
     Event,
+    Failed,
+    SessionBase,
     StreamSessionBase,
     Unrecoverable,
 )
+from hmz.coganchor.agents.watchdog import WATCHDOG
 from hmz.harnessdrivers.builtin.codex.codex_driver import server as codex_server
 from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
 from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
 from hmz.harnessdrivers.builtin.kimi.kimi_driver import kimi_agent
 from tests.support.doubles_agents import Standins, standins
+from tests.support.homes import setting
 
 if TYPE_CHECKING:
     import subprocess
@@ -395,6 +399,65 @@ def test_command_session_waits_for_background_child_and_tears_down_on_expiry(
     assert not _pid_alive(child_pid), "background process group was not torn down"
 
 
+class _UnreadSession(_CmdSession):
+    def _turn(self, prompt: str) -> tuple[list[str], str | None]:
+        # More than any pipe holds.
+        return super()._turn(prompt)[0], "x" * (1 << 20)
+
+
+class _UnreadAgent(_CmdAgent):
+    def new(self, cwd: str | os.PathLike[str] | None = None) -> _UnreadSession:
+        return _UnreadSession(self, cwd)
+
+
+def _failed(session: SessionBase, prompt: str) -> list[BaseException]:
+    """What a turn that is to end by itself, whatever its agent reads, failed with."""
+    setting(WATCHDOG, value=0.2)
+    failed: list[BaseException] = []
+
+    def takes() -> None:
+        try:
+            list(session.stream(prompt))
+        except Failed as why:
+            failed.append(why)
+
+    turn = threading.Thread(target=takes, daemon=True)
+    turn.start()
+    turn.join(45)
+    assert not turn.is_alive()
+    return failed
+
+
+def test_a_command_that_never_reads_its_prompt_is_ended_as_a_silent_one(
+    tmp_path: Path,
+) -> None:
+    session = _UnreadAgent(AgentConfig(model="m", effort="")).new(tmp_path)
+    assert len(_failed(session, "import time; time.sleep(60)")) == 1
+
+
+def test_a_command_is_heard_before_it_reads_its_prompt(tmp_path: Path) -> None:
+    session = _UnreadAgent(AgentConfig(model="m", effort="")).new(tmp_path)
+    heard = tmp_path / "heard"
+    script = (
+        "import pathlib, sys, time; print('up', flush=True)\n"
+        f"while not pathlib.Path({str(heard)!r}).exists(): time.sleep(0.02)\n"
+        "print(len(sys.stdin.read()), flush=True)"
+    )
+    said: list[str] = []
+
+    def takes() -> None:
+        for event in session.stream(script):
+            said.append(event.text)
+            heard.touch()
+
+    turn = threading.Thread(target=takes, daemon=True)
+    turn.start()
+    turn.join(45)
+    assert not turn.is_alive()
+    assert said[0].strip() == "up"
+    assert str(1 << 20) in "".join(said)
+
+
 # --- Subprocess / CLI category: StreamSessionBase (descendant wait & baseline safety) ---
 
 
@@ -470,6 +533,45 @@ class _StreamAgent(AgentBase):
     def new(self, cwd: str | os.PathLike[str] | None = None) -> _StreamSession:
         assert cwd is not None
         return _StreamSession(self, Path(cwd), self._script, self._base_pidfile)
+
+
+def test_a_session_that_never_reads_its_prompt_is_ended_as_a_silent_one(
+    tmp_path: Path,
+) -> None:
+    script = tmp_path / "unread.py"
+    script.write_text("import time; time.sleep(60)")
+    session = _StreamAgent(script, tmp_path / "pid").new(tmp_path)
+    # More than any pipe holds.
+    assert len(_failed(session, "x" * (1 << 20))) == 1
+
+
+def test_a_session_is_closed_under_whoever_writes_to_what_reads_nothing(
+    tmp_path: Path,
+) -> None:
+    script = tmp_path / "unread.py"
+    script.write_text("import time; time.sleep(60)")
+    session = _StreamAgent(script, tmp_path / "pid").new(tmp_path)
+    session.start_stream()
+    told: list[BaseException] = []
+
+    def says() -> None:
+        # More than any pipe holds.
+        try:
+            session._say("x" * (1 << 20))  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        except RuntimeError as why:
+            told.append(why)
+
+    writer = threading.Thread(target=says, daemon=True)
+    writer.start()
+    while not session._writing.locked():  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        time.sleep(0.01)
+    closer = threading.Thread(target=session.close, daemon=True)
+    closer.start()
+    closer.join(30)
+    assert not closer.is_alive()
+    writer.join(30)
+    assert not writer.is_alive()
+    assert len(told) == 1
 
 
 def test_stream_session_waits_for_turn_children_and_preserves_baseline_helpers(

@@ -33,6 +33,8 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use tokio_util::sync::CancellationToken;
+
 use crate::fence::Backend;
 use crate::killing::kill_group;
 
@@ -94,6 +96,11 @@ pub struct Started {
     held: Mutex<bool>,
     /// Told once that is let go of.
     let_go: Condvar,
+    /// This process's own copy of what it reads its input from, until it is forked: only while
+    /// somebody can read it still does whoever writes to it wait for that.
+    input: Mutex<Option<OwnedFd>>,
+    /// Cancelled once it has ended.
+    over: CancellationToken,
 }
 
 impl Started {
@@ -226,6 +233,26 @@ impl Started {
         self.backend.get().copied()
     }
 
+    /// Keeps `input`, what the program reads its input from, open until it is forked.
+    pub fn reads(&self, input: OwnedFd) {
+        *self.input.lock().unwrap_or_else(|e| e.into_inner()) = Some(input);
+    }
+
+    /// The program has its own copy of what it reads its input from, or never will.
+    fn has_input(&self) {
+        drop(self.input.lock().unwrap_or_else(|e| e.into_inner()).take());
+    }
+
+    /// The program has ended, whatever is still done for its turn.
+    pub fn over(&self) {
+        self.over.cancel();
+    }
+
+    /// Told once the program has ended.
+    pub fn ending(&self) -> CancellationToken {
+        self.over.clone()
+    }
+
     /// The program is `pid`: sent what it was sent before, and killed if it was ended.
     pub fn tell(&self, pid: i32) {
         self.tell_in_group(pid, pid);
@@ -239,6 +266,7 @@ impl Started {
             self.told.store(group, Ordering::SeqCst);
             std::mem::take(&mut *pending)
         };
+        self.has_input();
         for signal in pending {
             send(group, pid, signal);
         }
@@ -270,8 +298,12 @@ impl Started {
 
     /// The program has been waited for: its pid may be another's from now on.
     pub fn reaped(&self) {
-        let _pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        self.pid.store(-1, Ordering::SeqCst);
+        {
+            let _pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+            self.pid.store(-1, Ordering::SeqCst);
+        }
+        self.has_input();
+        self.over();
     }
 }
 
@@ -657,7 +689,8 @@ pub fn overlay(env: &mut Vec<(OsString, OsString)>, name: OsString, value: OsStr
 /// Where a program runs.
 #[derive(Clone, Debug, Default)]
 pub struct Seat {
-    /// Its standard input, output and error, where they are not this process's own.
+    /// Its standard input, output and error, where they are not this process's own. The first is
+    /// not to be used once its pid was told ([`Started::reads`]).
     pub stdio: Option<[RawFd; 3]>,
     /// Whether those are a terminal, which it then takes as its controlling one.
     pub terminal: bool,

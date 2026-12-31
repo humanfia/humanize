@@ -28,6 +28,9 @@ __all__ = ["apart", "found", "held", "refuse"]
 #: What a read that found nothing to read says.
 _ABSENT = (errno.ENOENT, errno.ENOTDIR, errno.EISDIR)
 
+#: Keys whose presence alone turns something on, a table with nothing in it included.
+_TURNS_ON = ("formatter", "lsp")
+
 #: What opencode and mimocode fill in where the text of a JSON file has it, before they read it.
 _FILLED = re.compile(r"\{(?:env|file):")
 #: One of them, no escape being in front of it, and whether it ends.
@@ -284,7 +287,7 @@ def _holds(parsed: object, key: str) -> bool:
             elif isinstance(one, list) and part == "*":
                 deeper.extend(one)  # pyright: ignore[reportUnknownArgumentType]
         level = deeper
-    return any(_something(one) for one in level)
+    return any(_something(one) or (key in _TURNS_ON and one == {}) for one in level)
 
 
 def _something(value: object) -> bool:

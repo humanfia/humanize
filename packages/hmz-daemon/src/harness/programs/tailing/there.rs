@@ -14,11 +14,33 @@ use crate::seam::reach::ControllerSession;
 /// How long it may say nothing: well under what the end of a turn that is given up is waited for.
 const QUIET: Duration = Duration::from_secs(20);
 /// How long one command may take that goes on saying something.
-const ASKING: Duration = Duration::from_secs(120);
+pub const ASKING: Duration = Duration::from_secs(if cfg!(test) { 6 } else { 120 });
 /// The most a listing may come to.
 const LISTING: usize = 16 << 20;
 /// How much is kept of why a command failed.
 const WHY: usize = 4 << 10;
+
+/// Why something did not come of a command.
+pub struct Failed {
+    pub why: String,
+    /// Whether it went on to say something, and had not said all in its time.
+    pub is_slow: bool,
+}
+
+impl From<String> for Failed {
+    fn from(why: String) -> Self {
+        Self {
+            why,
+            is_slow: false,
+        }
+    }
+}
+
+impl From<Failed> for String {
+    fn from(failed: Failed) -> Self {
+        failed.why
+    }
+}
 
 /// What comes of something, unless it takes too long, or nobody waits for it any more.
 async fn within<T>(
@@ -54,7 +76,7 @@ async fn ran(
     words: Vec<String>,
     most: usize,
     stop: &CancellationToken,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, Failed> {
     let moved = if home.moved { "moved" } else { "" };
     let argv = [
         "/bin/sh",
@@ -83,17 +105,20 @@ async fn ran(
         }
         Ok(running.wait().await)
     };
-    match within(stop, ASKING, reads).await?? {
+    let read = within(stop, ASKING, reads).await;
+    let read = read.map_err(|why| Failed {
+        why,
+        is_slow: !stop.is_cancelled(),
+    });
+    match read?? {
         Status::Exited(0) if running.dropped() == 0 => Ok(out),
-        Status::Exited(0) => Err("it says more than is read".to_owned()),
-        Status::Lost => Err("the way there is gone".to_owned()),
+        Status::Exited(0) => Err("it says more than is read".to_owned().into()),
+        Status::Lost => Err("the way there is gone".to_owned().into()),
         status => {
             let said = String::from_utf8_lossy(&err);
             let code = status.code();
-            Err(format!(
-                "the shell there ended with {code}: {}",
-                said.trim()
-            ))
+            let why = format!("the shell there ended with {code}: {}", said.trim());
+            Err(why.into())
         }
     }
 }
@@ -147,7 +172,7 @@ pub async fn read(
     home: &Home,
     pieces: &[Piece],
     stop: &CancellationToken,
-) -> Result<Option<Vec<Option<Vec<u8>>>>, String> {
+) -> Result<Option<Vec<Option<Vec<u8>>>>, Failed> {
     let (mut words, mut sizes) = (Vec::new(), Vec::new());
     for one in pieces {
         let (from, to) = (one.from.to_string(), one.to.to_string());

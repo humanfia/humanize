@@ -7,8 +7,9 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::json;
-use tokio::sync::{Semaphore, mpsc, watch};
+use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 use super::attending::Attending;
 use super::tree::{Marks, Tree};
@@ -41,8 +42,15 @@ const KILLED: Duration = Duration::from_secs(20);
 /// it of a program that comes with the system.
 const LEARNING: Duration = Duration::from_millis(if cfg!(target_os = "macos") { 200 } else { 500 });
 
-/// What is typed at a program: some bytes, whether its input then ends, and whom to answer.
-type Typed = (Vec<u8>, bool, Option<Call>);
+/// What is typed at a program: some bytes, and whether its input then ends.
+struct Typed {
+    data: Vec<u8>,
+    eof: bool,
+    /// Whoever asked gives it up: what is left of it then is not typed.
+    given_up: CancellationToken,
+    /// Told once the program took it, or never will: whether it still runs.
+    taken: oneshot::Sender<bool>,
+}
 
 /// Which of its processes a signal is for.
 enum Whom {
@@ -121,10 +129,33 @@ impl Program {
         self.told.load(Ordering::SeqCst)
     }
 
-    /// Types at it, after all that was typed before, and answers the call that asked for it.
+    /// Types at it, after all that was typed before, and answers the call that asked for it: once
+    /// the program took it, or it is given up.
     pub fn types(&self, data: Vec<u8>, eof: bool, call: Option<Call>) {
+        let given_up = call.as_ref().map(|call| call.cancelled.clone());
+        let given_up = given_up.unwrap_or_default();
+        let (taken, took) = oneshot::channel();
+        let typed = Typed {
+            data,
+            eof,
+            given_up: given_up.clone(),
+            taken,
+        };
         // Its reader goes only with this.
-        let _ = self.types.send((data, eof, call));
+        let _ = self.types.send(typed);
+        let Some(call) = call else { return };
+        tokio::spawn(async move {
+            // Apart from what is typed before it, which may wait for as long as the program runs.
+            let open = tokio::select! {
+                biased;
+                open = took => open.ok(),
+                () = given_up.cancelled() => None,
+            };
+            match open {
+                Some(open) => call.answer(json!(ProcessWriteResult { open })),
+                None => call.fail(Fault::cancelled()),
+            }
+        });
     }
 
     /// Sends the driver all it writes, and then how it ended.
@@ -447,21 +478,20 @@ fn ended(status: Status) -> (Option<i64>, Option<i64>) {
 
 /// Types what it is told to, in that order.
 async fn typing(running: Arc<Running>, mut typed: mpsc::UnboundedReceiver<Typed>) {
-    while let Some((data, eof, call)) = typed.recv().await {
-        let typed = async {
-            if !data.is_empty() {
-                running.write(&data).await?;
+    while let Some(one) = typed.recv().await {
+        let types = async {
+            if !one.data.is_empty() {
+                running.write(&one.data).await?;
             }
-            if eof {
+            if one.eof {
                 running.finish().await?;
             }
             Ok::<_, Failure>(())
         };
         // What a program that has ended, or closed its input, no longer reads is dropped.
-        let _ = typed.await;
-        if let Some(call) = call {
-            let open = running.status().is_none();
-            call.answer(json!(ProcessWriteResult { open }));
+        let done = one.given_up.run_until_cancelled(types).await;
+        if done.is_some() {
+            let _ = one.taken.send(running.status().is_none());
         }
     }
 }

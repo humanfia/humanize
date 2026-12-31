@@ -582,6 +582,20 @@ IF a turn is given a virtual home at a directory `homes.open` answered with anot
 - **WHEN** a client calls `turns.start` with a home at it and a fence that does not let `/a` be read
 - **THEN** it is answered with error `409`, and no program runs
 
+### Requirement: REQ-COGANCHOR-038 A write-back once begun
+
+WHEN `homes.close` is cancelled or its session ends while a virtual home is being written back, the cog SHALL finish writing it back and remove the home.
+
+#### Scenario: A cancelled `homes.close`
+- **GIVEN** a home at a directory `homes.open` answered, its `own` `[["s", "back"]]`, and files its program made in `s`
+- **WHEN** a client calls `homes.close` and cancels it while they are written back
+- **THEN** the user's `s` has every one of them, and the directory is gone
+
+#### Scenario: A session that ends in mid write-back
+- **GIVEN** a home at a directory `homes.open` answered, its `own` `[["s", "back"]]`, and files its program made in `s`
+- **WHEN** the session ends while they are written back
+- **THEN** the user's `s` has every one of them, and the directory is gone
+
 ## Invariants
 
 ### Invariant: INV-COGANCHOR-001 Discovery record schema validity

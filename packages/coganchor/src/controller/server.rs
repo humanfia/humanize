@@ -753,9 +753,14 @@ impl Session {
             );
         }
         let params = Params::new(&method, params);
-        if method == "turns.hold" {
+        let handed_on = match method.as_str() {
+            "turns.hold" => Some(turns::hold(self, &params)),
+            "turns.stdin" => Some(turns::stdin(self, &params)),
+            _ => None,
+        };
+        if let Some(handed_on) = handed_on {
             // Carried out in order, and answered once the cog has done it.
-            match turns::hold(self, &params) {
+            match handed_on {
                 Err(fault) => self.reply(id, Err(fault)),
                 Ok(done) => {
                     let session = Arc::clone(self);
@@ -877,7 +882,7 @@ impl Session {
         match p.method.as_str() {
             "session.hello" => self.hello(p),
             "callbacks.open" | "callbacks.close" => self.callbacks(p),
-            "turns.stdin" | "turns.signal" | "turns.resize" => turns::control(self, p),
+            "turns.signal" | "turns.resize" => turns::control(self, p),
             _ => proxy::control(self, p),
         }
     }

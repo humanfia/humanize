@@ -1,6 +1,6 @@
 //! Virtual homes of the controller's turns, as `protocol/coganchor/` states them: beside a fence
 //! (`REQ-COGANCHOR-021` to `023`), with the keys `own`, `copies`, `scoped` and `files`
-//! (`REQ-COGANCHOR-024` to `027`), and kept between turns (`REQ-COGANCHOR-034`, `036`, `037`).
+//! (`REQ-COGANCHOR-024` to `027`), and kept between turns (`REQ-COGANCHOR-034`, `036` to `038`).
 //! Each drives a controller as a client does.
 
 use std::fs;
@@ -1241,6 +1241,53 @@ fn req_coganchor_034_a_home_goes_with_its_session() {
             "n\n"
         );
     }
+}
+
+/// REQ-COGANCHOR-038: what is written back is written back whole, though who asked for it gives it
+/// up or goes while it is.
+#[test]
+fn req_coganchor_038_a_write_back_once_begun_is_finished() {
+    /// So many that they are written back for a while.
+    const FILES: usize = 3000;
+    let machine = Machine::new();
+    machine.has("s/one", "a\n");
+    let mut caught = 0;
+    for cancelled in [true, false] {
+        let mut client = machine.client();
+        let (handle, at) = opened(&mut client);
+        let keys = json!({"at": at, "own": [["s", "back"]]});
+        let name = |one: usize| format!("{cancelled}-{one}");
+        let script = format!(
+            "cd \"$CLI/s\" && for one in $(seq {FILES}); do echo $one > {cancelled}-$one; done"
+        );
+        let said = client.ran(&machine, &script, json!({"home": home(keys)}));
+        assert_eq!(said.code(), 0, "{said:?}");
+        let there = || {
+            (1..=FILES)
+                .filter(|one| machine.cli().join("s").join(name(*one)).exists())
+                .count()
+        };
+        assert_eq!(there(), 0);
+        let id = client.ask("homes.close", json!({"home": handle}));
+        assert!(waits(Duration::from_secs(20), || there() > 0));
+        if cancelled {
+            client.tell("session.cancel", json!({"id": id}));
+        } else {
+            drop(client);
+        }
+        caught += usize::from(there() < FILES);
+        assert!(
+            waits(Duration::from_secs(60), || !at.exists()),
+            "{cancelled}"
+        );
+        nothing_left(&machine);
+        assert_eq!(there(), FILES, "{cancelled}");
+        for one in [1, FILES] {
+            let at = machine.cli().join("s").join(name(one));
+            assert_eq!(fs::read_to_string(at).unwrap(), format!("{one}\n"));
+        }
+    }
+    assert!(caught > 0, "nothing was caught being written back");
 }
 
 /// REQ-COGANCHOR-034, REQ-COGANCHOR-036: neither closed nor given to another turn while one runs.

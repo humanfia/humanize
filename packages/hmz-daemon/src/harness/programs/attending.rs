@@ -9,9 +9,10 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::answering::Answered;
-use super::tailing::{self, Copies, Tail, Told};
+use super::tailing::{self, Copies, LAST, Tail, Told};
 use super::{Programs, Tasks, broken};
 use crate::coganchor::turns::Taking;
+use crate::harness::process::Route;
 use crate::session::lock;
 use crate::wire::Fault;
 use crate::wire::harness::{ErrorKind, Profile};
@@ -27,10 +28,64 @@ const LOOKING: Duration = Duration::from_millis(500);
 pub(super) struct Attending {
     answered: Mutex<Option<Answered>>,
     tail: Mutex<Option<Arc<Tail>>>,
-    /// The session, and what started the program for it.
-    of: Option<(Weak<Programs>, String)>,
+    of: Option<Of>,
     ending: AtomicBool,
     ended: CancellationToken,
+}
+
+/// The session of a program, and what started that for it.
+#[derive(Clone)]
+struct Of {
+    programs: Weak<Programs>,
+    session: String,
+}
+
+impl Of {
+    fn route(&self) -> Option<Arc<dyn Route>> {
+        self.programs.upgrade()?.routes.finds(&self.session)
+    }
+
+    /// Whether this is the turn in flight.
+    fn is_turning(&self, turn: &str) -> bool {
+        let turning = self.route().and_then(|one| one.turning(&self.session));
+        turning.is_some_and(|one| one.turn_id == turn)
+    }
+
+    /// Waits until a turn is given up, and answers which that is.
+    async fn gives_up(&self) -> String {
+        loop {
+            if let Some(turn) = self.route().and_then(|one| one.turning(&self.session)) {
+                turn.over.cancelled().await;
+                // One that was answered is in flight no more.
+                if self.is_turning(&turn.turn_id) {
+                    return turn.turn_id;
+                }
+            }
+            tokio::time::sleep(LOOKING).await;
+        }
+    }
+
+    /// Waits until nobody has waited for a last copy for as long as it may go on then: its session
+    /// is closed, or its turn was given up.
+    async fn lapses(self) {
+        let closed = async {
+            while self.route().is_some() {
+                tokio::time::sleep(LOOKING).await;
+            }
+        };
+        tokio::select! {
+            () = closed => {}
+            _ = self.gives_up() => {}
+        }
+        tokio::time::sleep(LAST).await;
+    }
+
+    /// Lets go of what is held for the session, where that is closed.
+    fn lets_go(&self) {
+        if let Some(programs) = self.programs.upgrade() {
+            programs.lets_go(&self.session);
+        }
+    }
 }
 
 impl Attending {
@@ -59,16 +114,31 @@ impl Attending {
         let last = tail.leaves();
         let (me, ended) = (self.clone(), self.ended.clone().drop_guard());
         tasks.runs(async move {
-            tail.ends(last).await;
+            match me.of.clone() {
+                Some(of) => tail.ends(last, of.lapses()).await,
+                None => tail.ends(last, std::future::pending()).await,
+            }
             // With what was brought here, which may be much to be removed.
             let _ = tokio::task::spawn_blocking(move || drop(tail)).await;
-            if let Some((programs, session)) = &me.of
-                && let Some(programs) = programs.upgrade()
-            {
-                programs.lets_go(session);
+            if let Some(of) = &me.of {
+                of.lets_go();
             }
             drop(ended);
         });
+    }
+
+    /// Is of no program, as the one it was made for was not started: what the CLI before that kept
+    /// is copied after all, where that was stopped for this one.
+    pub fn unstarted(self, tasks: &Tasks) {
+        let tail = lock(&self.tail).take();
+        if let (Some(tail), Some(of)) = (tail, self.of)
+            && tail.is_for_nothing()
+        {
+            tasks.runs(async move {
+                tail.makes_up(of.clone().lapses()).await;
+                of.lets_go();
+            });
+        }
     }
 
     /// The same, waited for to its end.
@@ -80,20 +150,15 @@ impl Attending {
     /// Waits until the turn in flight is one that was given up a while ago, whose driver has not
     /// answered it yet: it may be waiting for the end of this program.
     pub async fn given_up(&self) {
-        let turning = || {
-            let (programs, session) = self.of.as_ref()?;
-            let route = programs.upgrade()?.routes.finds(session)?;
-            route.turning(session)
+        let Some(of) = &self.of else {
+            return std::future::pending().await;
         };
         loop {
-            if let Some(turn) = turning() {
-                turn.over.cancelled().await;
-                tokio::time::sleep(LATE).await;
-                if turning().is_some_and(|one| one.turn_id == turn.turn_id) {
-                    return;
-                }
+            let turn = of.gives_up().await;
+            tokio::time::sleep(LATE).await;
+            if of.is_turning(&turn) {
+                return;
             }
-            tokio::time::sleep(LOOKING).await;
         }
     }
 }
@@ -119,7 +184,7 @@ impl Programs {
         })?;
         let controller = self.session().await?;
         let mut attending = Attending {
-            of: Some((self.me.clone(), session.to_owned())),
+            of: Some(self.of_session(session)),
             ..Attending::default()
         };
         if calls {
@@ -144,7 +209,7 @@ impl Programs {
                 taking.cog.insert("tell".to_owned(), at.into());
                 let brings = taking.cog.entry("bring").or_insert_with(|| json!([]));
                 if let Value::Array(brings) = brings {
-                    let more = tailing::brings(profile, told, &afar.kept).into_iter();
+                    let more = tailing::brings(profile, told).into_iter();
                     brings.extend(more.map(Value::from));
                 }
             }
@@ -156,6 +221,13 @@ impl Programs {
             attending.tail = Mutex::new(Some(tail));
         }
         Ok(attending)
+    }
+
+    fn of_session(&self, session: &str) -> Of {
+        Of {
+            programs: self.me.clone(),
+            session: session.to_owned(),
+        }
     }
 
     /// What copies the conversations of a session, the same for all its programs.
@@ -193,7 +265,8 @@ impl Programs {
     pub async fn catches_up(&self, session: &str) {
         let copies = lock(&self.state).copies.get(session).cloned();
         if let (Some(copies), Some(controller)) = (copies, self.session.get()) {
-            copies.catches_up(controller).await;
+            let lapses = self.of_session(session).lapses();
+            copies.catches_up(controller, lapses).await;
         }
     }
 }
@@ -227,18 +300,36 @@ mod tests {
         Arc::new(serde_json::from_value(profile).unwrap())
     }
 
+    fn afar(kept: &Path) -> Afar {
+        Afar {
+            target: "ssh://box".to_owned(),
+            home: "/home/x".to_owned(),
+            kept: kept.to_owned(),
+            conversation: Some("c".to_owned()),
+        }
+    }
+
+    async fn tail(of: &Arc<Profile>, kept: &Path, told: Option<Told>) -> Arc<Tail> {
+        let far = crate::coganchor::fake::FakeController::new(|_| {
+            crate::coganchor::fake::Does::ends(0, "")
+        });
+        let session = crate::seam::reach::Controller::open(&*far).await.unwrap();
+        Tail::of(Copies::of(of.clone()), session, afar(kept), told, true)
+    }
+
     /// REQ-DAEMON-105: what a CLI keeps in a home that goes with its turn is brought back as that
     /// ends, to where the CLI's own home lays it out, and nothing else that came with it.
     #[tokio::test]
     async fn req_daemon_105_what_a_moved_home_kept_is_brought_back() {
         let at = tempfile::tempdir().unwrap();
         let (told, kept) = (Told::at_all(at.path().join("told")), at.path().join("kept"));
+        let into = told.at().join("brought");
         assert_eq!(
-            tailing::brings(&profile(""), &told, &kept),
-            [format!("X_HOME/a={}", kept.display())]
+            tailing::brings(&profile(""), &told),
+            [format!("X_HOME/a={}", into.display())]
         );
         let of = profile("in");
-        let brings = tailing::brings(&of, &told, &kept);
+        let brings = tailing::brings(&of, &told);
         let (named, into) = brings[0].split_once('=').unwrap();
         assert_eq!(named, "X_HOME/in/a");
         // As the controller unpacks it.
@@ -246,28 +337,76 @@ mod tests {
         for (name, text) in [
             ("c/log.jsonl", "one\ntwo"),
             ("c/meta.json", "{}"),
-            ("d/log.jsonl", ""),
+            ("d/log.jsonl", "of an agent it had"),
+            ("../auth.json", "secret"),
         ] {
             let to = brought.join(name);
             fs::create_dir_all(to.parent().unwrap()).unwrap();
             fs::write(to, text).unwrap();
         }
+        let tail = tail(&of, &kept, Some(told)).await;
+        tail.ends(tail.leaves(), std::future::pending()).await;
+        let has = |name: &str| fs::read_to_string(kept.join("a").join(name)).ok();
+        assert_eq!(has("c/log.jsonl").as_deref(), Some("one\ntwo"));
+        assert_eq!(has("c/meta.json").as_deref(), Some("{}"));
+        assert_eq!(has("d/log.jsonl").as_deref(), Some("of an agent it had"));
+        assert_eq!(has("../auth.json"), None);
+    }
+
+    /// REQ-DAEMON-105: the databases other CLIs work in, in the same directory of a run, are let be
+    /// with all that is beside them, as the home of one that ends is brought back.
+    #[tokio::test]
+    async fn req_daemon_105_what_is_brought_back_is_in_no_other_ones_way() {
+        for within in ["", "in"] {
+            let at = tempfile::tempdir().unwrap();
+            let (told, kept) = (Told::at_all(at.path().join("told")), at.path().join("kept"));
+            let of = profile(within);
+            let brings = tailing::brings(&of, &told);
+            let into = Path::new(brings[0].split_once('=').unwrap().1).join(within);
+            let live = ["db", "db-shm", "db-wal", "db-journal"];
+            fs::create_dir_all(kept.join("a/live")).unwrap();
+            fs::create_dir_all(into.join("a/live")).unwrap();
+            fs::create_dir_all(into.join("a/c")).unwrap();
+            for name in live {
+                fs::write(kept.join("a/live").join(name), "SQLite format 3\0").unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let tail = tail(&of, &kept, Some(told)).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            fs::write(kept.join("a/live/db"), "SQLite format 3\0live").unwrap();
+            fs::write(into.join("a/live/db"), "SQLite format 3\0other").unwrap();
+            fs::write(into.join("a/c/log.jsonl"), "own").unwrap();
+            tail.ends(tail.leaves(), std::future::pending()).await;
+            let has = |name: &str| fs::read_to_string(kept.join("a").join(name)).ok();
+            assert_eq!(has("c/log.jsonl").as_deref(), Some("own"), "{within}");
+            assert_eq!(has("live/db").as_deref(), Some("SQLite format 3\0live"));
+            for name in &live[1..] {
+                assert!(has(&format!("live/{name}")).is_some(), "{within} {name}");
+            }
+        }
+    }
+
+    /// REQ-HRNDRV-064: a last copy that was stopped for a CLI that is not started, and cannot be made
+    /// again as the home it was of is gone, is said not to have been made.
+    #[tokio::test]
+    async fn req_hrndrv_064_a_copy_stopped_for_nothing_is_said() {
+        let at = tempfile::tempdir().unwrap();
+        let (told, kept) = (Told::at_all(at.path().join("told")), at.path().join("kept"));
+        let of = profile("");
         let far = crate::coganchor::fake::FakeController::new(|_| {
             crate::coganchor::fake::Does::ends(0, "")
         });
         let session = crate::seam::reach::Controller::open(&*far).await.unwrap();
-        let afar = Afar {
-            target: "ssh://box".to_owned(),
-            home: "/home/x".to_owned(),
-            kept: kept.clone(),
-            conversation: Some("c".to_owned()),
-        };
-        let tail = Tail::of(Copies::of(of), session, afar, Some(told), true);
-        tail.ends(tail.leaves()).await;
-        let has = |name: &str| fs::read_to_string(kept.join("a").join(name)).ok();
-        assert_eq!(has("c/log.jsonl").as_deref(), Some("one\ntwo"));
-        assert_eq!(has("c/meta.json").as_deref(), Some("{}"));
-        assert_eq!(has("d/log.jsonl"), None);
+        let copies = Copies::of(of);
+        let told = Some(told);
+        let first = Tail::of(copies.clone(), session.clone(), afar(&kept), told, true);
+        let last = first.leaves();
+        let next = Tail::of(copies, session, afar(&kept), None, true);
+        assert!(next.is_for_nothing());
+        next.makes_up(std::future::pending()).await;
+        let said = lock(&super::super::SAYS).iter().any(|one| one.0 == kept);
+        assert!(said);
+        drop(last);
     }
 
     /// REQ-DAEMON-105: a database brought back by a CLI whose home is moved has nothing beside it of
@@ -278,7 +417,7 @@ mod tests {
             let at = tempfile::tempdir().unwrap();
             let (told, kept) = (Told::at_all(at.path().join("told")), at.path().join("kept"));
             let of = profile(within);
-            let brings = tailing::brings(&of, &told, &kept);
+            let brings = tailing::brings(&of, &told);
             let into = Path::new(brings[0].split_once('=').unwrap().1).join(within);
             fs::create_dir_all(kept.join("a/c")).unwrap();
             fs::create_dir_all(into.join("a/c")).unwrap();
@@ -286,20 +425,10 @@ mod tests {
                 fs::write(kept.join("a/c").join(name), "old").unwrap();
             }
             std::thread::sleep(Duration::from_millis(50));
-            let far = crate::coganchor::fake::FakeController::new(|_| {
-                crate::coganchor::fake::Does::ends(0, "")
-            });
-            let session = crate::seam::reach::Controller::open(&*far).await.unwrap();
-            let afar = Afar {
-                target: "ssh://box".to_owned(),
-                home: "/home/x".to_owned(),
-                kept: kept.clone(),
-                conversation: Some("c".to_owned()),
-            };
-            let tail = Tail::of(Copies::of(of), session, afar, Some(told), true);
+            let tail = tail(&of, &kept, Some(told)).await;
             std::thread::sleep(Duration::from_millis(50));
             fs::write(into.join("a/c/meta.json"), "new").unwrap();
-            tail.ends(tail.leaves()).await;
+            tail.ends(tail.leaves(), std::future::pending()).await;
             let has = |name: &str| fs::read_to_string(kept.join("a/c").join(name)).ok();
             assert_eq!(has("meta.json").as_deref(), Some("new"), "{within}");
             assert_eq!(has("meta.json-wal"), None, "{within}");

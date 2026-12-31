@@ -168,6 +168,8 @@ def test_claude_s_own_settings_hold_a_server_it_would_start_and_a_command_of_one
         ({"formatter": True}, "formatter"),
         ({"formatter": {"gofmt": {"disabled": True}}}, "formatter"),
         ({"lsp": True}, "lsp"),
+        ({"formatter": {}}, "formatter"),
+        ({"lsp": {}}, "lsp"),
         ({"shell": "/opt/own-shell"}, "shell"),
     ],
 )
@@ -357,7 +359,9 @@ CASES: list[tuple[str, str, list[str]]] = [
     ("a.toml", "[Hooks]\nx = 1\n", ["a.toml: hooks"]),
     ("a.yml", "1: x\nPlugin: [x]\n", ["a.yml: plugin"]),
     ("a.json", '{"Plugins": ["x"]}', []),
-    # A table with nothing in it says nothing.
+    # A table with nothing in it says nothing, but where its presence alone turns something on.
+    ("a.json", '{"formatter": {}}', ["a.json: formatter"]),
+    ("a.json", '{"lsp": {}}', ["a.json: lsp"]),
     ("a.json", '{"hooks": {}, "env": {}, "statusLine": {}}', []),
     ("a.json", '{"extraKnownMarketplaces": {}}', []),
     ("a.toml", "[hooks]\n", []),

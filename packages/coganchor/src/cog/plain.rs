@@ -387,6 +387,8 @@ pub fn spawned(command: &[OsString], seat: &Seat) -> std::io::Result<Ended> {
     let forking = crate::fence::seat::forking();
     let spawned = line.spawn();
     drop(forking);
+    // The seat's streams as this process holds them for the program: it has its own.
+    drop(line);
     let mut child = spawned?;
     seat.tell(child.id() as libc::pid_t);
     // By its pid alone, as `std` waits.

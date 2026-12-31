@@ -32,6 +32,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use futures_util::FutureExt;
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -67,7 +68,7 @@ use program::Program;
 use starting::Asked;
 pub(super) use starting::OURS;
 #[cfg(test)]
-pub(super) use tailing::SAYS;
+pub(super) use tailing::{FREE, SAYS};
 use tree::Tree;
 
 /// A program, and what its first line names.
@@ -600,14 +601,18 @@ impl Programs {
                         () = ends => {}
                     }
                 });
-                let is_over = || over.as_ref().is_some_and(CancellationToken::is_cancelled);
                 // Nothing is started yet: one that is given up by now never is.
                 let composed = tokio::select! {
                     composed = me.composed(asked, of, home, &peer) => composed,
                     () = &mut given_up => Err(Fault::cancelled()),
                 };
                 match composed {
-                    Ok(_) if is_over() || lock(&me.state).ended => Err(Fault::cancelled()),
+                    Ok(composed)
+                        if given_up.as_mut().now_or_never().is_some() || lock(&me.state).ended =>
+                    {
+                        composed.attending.unstarted(&me.tasks);
+                        Err(Fault::cancelled())
+                    }
                     // To its end, whether or not whoever asked still waits: until then its home
                     // is in use.
                     Ok(composed) => me.begun(composed, starting, given_up).await,
@@ -658,29 +663,21 @@ impl Programs {
         })
     }
 
-    /// Starts what was composed, and ends it at once where it is given up by the time it runs.
-    async fn begun(
+    /// The turn of a program, held by this where it is, with the home that is in use by it from
+    /// then on.
+    async fn turn(
         &self,
-        composed: Composed,
-        starting: Option<Task>,
-        mut given_up: Pin<&mut impl Future<Output = ()>>,
-    ) -> Result<Begun, Fault> {
-        let Composed {
-            id,
-            mark,
-            of,
-            taking,
-            holding,
-            mut home,
-            attending,
-        } = composed;
-        let is_here = self.here && of.as_ref().is_none_or(|one| one.composer.place.is_here());
+        taking: Taking,
+        holding: Option<&Holding>,
+        mut home: Option<Use>,
+        is_here: bool,
+    ) -> Result<(Turn, Option<Use>), Fault> {
         let session = self.session().await?;
         if let Some(home) = &mut home {
             home.is_made(true);
         }
         let turn = Turn::start(session, taking).await;
-        let turn = turn.map_err(|why| match (&home, &holding) {
+        let turn = turn.map_err(|why| match (&home, holding) {
             (Some(_), _) if Kept::is_used(&why) && errno(&why).is_none() => {
                 ErrorKind::Conflict.fault(why.message)
             }
@@ -702,6 +699,33 @@ impl Programs {
             .await?;
             return Err(ErrorKind::HarnessUnrecoverable.fault(why));
         }
+        Ok((turn, home))
+    }
+
+    /// Starts what was composed, and ends it at once where it is given up by the time it runs.
+    async fn begun(
+        &self,
+        composed: Composed,
+        starting: Option<Task>,
+        mut given_up: Pin<&mut impl Future<Output = ()>>,
+    ) -> Result<Begun, Fault> {
+        let Composed {
+            id,
+            mark,
+            of,
+            taking,
+            holding,
+            home,
+            attending,
+        } = composed;
+        let is_here = self.here && of.as_ref().is_none_or(|one| one.composer.place.is_here());
+        let (turn, home) = match self.turn(taking, holding.as_ref(), home, is_here).await {
+            Ok(began) => began,
+            Err(why) => {
+                attending.unstarted(&self.tasks);
+                return Err(why);
+            }
+        };
         let holder = match (&holding, &of) {
             (Some(holding), Some(of)) => tokio::select! {
                 holder = holding.holder(&turn, of.composer.place) => holder,

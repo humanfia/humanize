@@ -2,19 +2,22 @@
 //! is followed: neither a directory on the way to a copy that is a link, nor a copy that is one, nor
 //! one that is another file's by a second name.
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::{FileExt, MetadataExt};
-use std::path::{Component, Path};
-use std::time::SystemTime;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 
 use nix::errno::Errno;
-use nix::fcntl::{AtFlags, OFlag, open, openat, renameat};
-use nix::sys::stat::{Mode, fstatat, mkdirat};
+use nix::fcntl::{OFlag, open, openat, renameat};
+use nix::sys::stat::{Mode, mkdirat};
 use nix::sys::statvfs::statvfs;
 use nix::unistd::{UnlinkatFlags, unlinkat};
+
+use crate::session::lock;
 
 /// What says that something other than a copy is in the way of one. `EMLINK` is what a BSD says of
 /// a link that is not to be followed.
@@ -34,6 +37,15 @@ const BESIDE: [&str; 3] = ["-wal", "-shm", "-journal"];
 const HOLE: usize = 64 << 10;
 /// The most that is left free for whoever else writes on this machine.
 const MARGIN: u64 = 256 << 20;
+/// What a file of SQLite begins with.
+const SQLITE: &[u8] = b"SQLite format 3\0";
+
+/// How much all copies that go on are yet to write, by the file system they are on: what one of
+/// them has taken is no room for another.
+static TAKEN: LazyLock<Mutex<HashMap<u64, u64>>> = LazyLock::new(Mutex::default);
+/// The file system the tests say some copies are on, and how much is free there.
+#[cfg(test)]
+pub static FREE: LazyLock<Mutex<HashMap<PathBuf, (u64, u64)>>> = LazyLock::new(Mutex::default);
 
 /// The database a file is kept beside, by its name.
 pub fn database(path: &str) -> Option<&str> {
@@ -45,17 +57,99 @@ pub fn beside(path: &str) -> impl Iterator<Item = String> {
     BESIDE.iter().map(move |one| format!("{path}{one}"))
 }
 
-/// How much more may be written where the copies are.
-pub fn room(kept: &Path) -> io::Result<u64> {
-    let there = kept.ancestors().find(|one| one.is_dir());
-    let found = statvfs(there.unwrap_or(kept))?;
+/// The file system the copies are on, and how much more may be written there.
+fn free(kept: &Path) -> io::Result<(u64, u64)> {
+    #[cfg(test)]
+    if let Some(said) = lock(&FREE).get(kept) {
+        return Ok(*said);
+    }
+    let there = kept.ancestors().find(|one| one.is_dir()).unwrap_or(kept);
+    let on = there.metadata()?.dev();
+    let found = statvfs(there)?;
     #[allow(clippy::useless_conversion, reason = "a Mac counts them in fewer bits")]
     let (free, all) = (
         u64::from(found.blocks_available()),
         u64::from(found.blocks()),
     );
     let of = |blocks: u64| blocks.saturating_mul(found.fragment_size());
-    Ok(of(free).saturating_sub(MARGIN.min(of(all) / 20)))
+    Ok((on, of(free).saturating_sub(MARGIN.min(of(all) / 20))))
+}
+
+/// The room one copy has here.
+pub struct Room {
+    kept: PathBuf,
+    on: u64,
+    /// The most it may write in all, and how much it has.
+    most: u64,
+    wrote: u64,
+    /// How much it is yet to write of what it took.
+    held: u64,
+}
+
+impl Room {
+    /// All there is, or no more than half of it, for others to go on beside it.
+    pub fn of(kept: &Path, shares: bool) -> io::Result<Self> {
+        let taken = lock(&TAKEN);
+        let (on, free) = free(kept)?;
+        let free = free.saturating_sub(taken.get(&on).copied().unwrap_or_default());
+        Ok(Self {
+            kept: kept.to_owned(),
+            on,
+            most: if shares { free / 2 } else { free },
+            wrote: 0,
+            held: 0,
+        })
+    }
+
+    /// Takes room for so much more, and says whether there is.
+    pub fn takes(&mut self, size: u64) -> io::Result<bool> {
+        let mut taken = lock(&TAKEN);
+        let (_, free) = free(&self.kept)?;
+        let taken = taken.entry(self.on).or_default();
+        let is_there = self.wrote.saturating_add(self.held).saturating_add(size) <= self.most
+            && taken.saturating_add(size) <= free;
+        if is_there {
+            *taken += size;
+            self.held += size;
+        }
+        Ok(is_there)
+    }
+
+    /// So much of what it took is written, which its file system knows by itself.
+    pub fn writes(&mut self, size: u64) {
+        let size = size.min(self.held);
+        self.lets_go(size);
+        self.wrote += size;
+    }
+
+    /// Whatever else it took it does not write.
+    pub fn ends(&mut self) {
+        self.lets_go(self.held);
+    }
+
+    pub fn wrote(&self) -> u64 {
+        self.wrote
+    }
+
+    /// What it wrote since it had written so much is gone again.
+    pub fn undoes(&mut self, wrote: u64) {
+        self.ends();
+        self.wrote = wrote;
+    }
+
+    fn lets_go(&mut self, size: u64) {
+        self.held -= size;
+        let mut taken = lock(&TAKEN);
+        if let Some(all) = taken.get_mut(&self.on) {
+            *all -= size;
+        }
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        self.ends();
+    }
 }
 
 /// Whether a copy cannot be written for what is there in its place.
@@ -172,23 +266,16 @@ fn removes(directory: &OwnedFd, name: &str) -> io::Result<()> {
     }
 }
 
-/// Removes what a database had beside it before then, where another came in its place since.
-pub fn drops_stale(kept: &Path, path: &str, since: SystemTime) -> io::Result<()> {
-    let (directory, name) = reached(kept, path, false)?;
-    let since = since.duration_since(SystemTime::UNIX_EPOCH);
-    let since = since.unwrap_or_default().as_secs_f64();
-    let changed = |name: &str| {
-        let found = fstatat(directory.as_fd(), name, AtFlags::AT_SYMLINK_NOFOLLOW).ok()?;
-        Some(found.st_ctime as f64 + found.st_ctime_nsec as f64 / 1e9)
+/// Whether there is a database in the place of a copy.
+pub fn is_database(kept: &Path, path: &str) -> io::Result<bool> {
+    let Some(file) = opened(kept, path, false)? else {
+        return Ok(false);
     };
-    if changed(name).is_some_and(|at| at >= since) {
-        for one in beside(name) {
-            if changed(&one).is_some_and(|at| at < since) {
-                removes(&directory, &one)?;
-            }
-        }
+    let mut first = [0; SQLITE.len()];
+    match file.read_exact_at(&mut first, 0) {
+        Err(why) if why.kind() == io::ErrorKind::UnexpectedEof => Ok(false),
+        read => read.map(|()| first == SQLITE),
     }
-    Ok(())
 }
 
 /// A copy being written whole, which is there only once it is.

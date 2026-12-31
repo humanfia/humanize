@@ -113,7 +113,8 @@ fn req_daemon_104_a_program_that_says_the_value_of_another_has_none() {
 /// A value that is no callback's, or empty, is of nobody: all that has one would be ended.
 #[test]
 fn what_the_controller_does_not_give_tells_nothing() {
-    for odd in ["", ":/s", "abc:/run/s", "none"] {
+    // None of them the mark other tests here look for.
+    for odd in ["", ":/s", "abc:/run/s", "nobody"] {
         let marks = Marks::default();
         let ran = Ran::new(odd, ":");
         let mut tree = Tree::new(ran.pid(), "own");

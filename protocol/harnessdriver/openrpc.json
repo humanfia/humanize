@@ -2083,7 +2083,7 @@
     {
       "name": "home.open",
       "summary": "Build a home of the CLI's own.",
-      "description": "UnsupportedOperation: the CLI has no such home.",
+      "description": "UnsupportedOperation: the CLI has no such home. TooLarge: past 67108864 bytes of the files of `reads` together.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2308,7 +2308,7 @@
               "properties": {
                 "path": {
                   "type": "string",
-                  "description": "A glob."
+                  "description": "A glob of `*` alone; `?` and `[` are refused InvalidParams."
                 },
                 "back": {
                   "type": "boolean",
@@ -2335,7 +2335,7 @@
               "properties": {
                 "path": {
                   "type": "string",
-                  "description": "A glob."
+                  "description": "A glob of `*` alone; `?` and `[` are refused InvalidParams."
                 },
                 "less": {
                   "type": "array",
@@ -2662,7 +2662,7 @@
     {
       "name": "process.run",
       "summary": "Run a program to its end and answer all it wrote.",
-      "description": "UnsupportedOperation: `answered` where `runs.answers` is false. Conflict: `home` in use. A cancel stops the program.",
+      "description": "UnsupportedOperation: `answered` where `runs.answers` is false. Conflict: `home` in use. A cancel stops the program. TooLarge: past 67108864 bytes of both streams together, and the program is stopped.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2890,7 +2890,7 @@
     {
       "name": "process.write",
       "summary": "Write to a program's standard input.",
-      "description": "Input a running program no longer reads is dropped unsaid.",
+      "description": "Answered once the program's pipe took it. Input a running program no longer reads is dropped unsaid.",
       "paramStructure": "by-name",
       "params": [
         {

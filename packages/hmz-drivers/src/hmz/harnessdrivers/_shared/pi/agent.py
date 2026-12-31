@@ -947,7 +947,12 @@ class PiSession(StreamSessionBase):
         if proc.poll() is None and threading.get_ident() != self._reading:
             self._aborted.clear()
             self._halting = True
-            self._send(json.dumps({"type": "abort"}) + "\n")
+            # Written beside the wait: a pi that does not read takes no word of ours either.
+            threading.Thread(
+                target=self._send,
+                args=(json.dumps({"type": "abort"}) + "\n",),
+                daemon=True,
+            ).start()
             self._aborted.wait(_ABORTING)
         ended(proc)
 

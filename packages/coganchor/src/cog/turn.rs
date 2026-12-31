@@ -18,12 +18,16 @@ use std::io::{Read as _, Write as _};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use serde_json::{Map, Value, json};
+use tokio::io::Interest;
+use tokio::io::unix::AsyncFd;
 use tokio::runtime::Handle;
+use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use crate::anchor::ExportTable;
 use crate::cli::CogArgs;
@@ -31,7 +35,7 @@ use crate::client::{Edge, RemoteClient};
 use crate::cog::config::{AnchorConfig, Refusal as Unsettled};
 use crate::cog::drive::Signals;
 use crate::fence::seat::{self, Ended, Seat, Started};
-use crate::node::control::{Context, Notify, Ops, Refusal, refuse};
+use crate::node::control::{Context, Handed, Notify, Ops, Refusal, refuse};
 use crate::node::edges::{BoxFuture, Delivered, Scopes, Side, is_edge_name};
 use crate::node::queue::Queue;
 use crate::processes::Tree;
@@ -248,10 +252,55 @@ impl Reading {
     }
 }
 
+/// A piece of what a turn's program is given to read.
+struct Typed {
+    data: Vec<u8>,
+    /// Whether nothing comes after it.
+    eof: bool,
+    /// Dropped once the program's pipe took it, or nothing will: its call is answered then.
+    _taken: oneshot::Sender<()>,
+}
+
+/// Writes what is `typed` to `to`, in order, as there is room for it: until its end, or nobody
+/// reads it any more, or its program has ended. What it had not written by then is dropped, as is
+/// all that is typed after.
+async fn typing(
+    to: OwnedFd,
+    mut typed: mpsc::UnboundedReceiver<Typed>,
+    ended: CancellationToken,
+) -> std::io::Result<()> {
+    // SAFETY: the file owns its descriptor, and is neither taken out nor replaced while watched.
+    let to = unsafe { AsyncFd::register_with_interest(File::from(to), Interest::WRITABLE) }
+        .map_err(std::io::Error::from)?;
+    let writes = async {
+        while let Some(piece) = typed.recv().await {
+            let mut left = piece.data.as_slice();
+            while !left.is_empty() {
+                let mut ready = to.writable().await?;
+                match ready.try_io(|to| to.get_ref().write(left)) {
+                    Ok(Ok(count)) => left = &left[count..],
+                    Ok(Err(why)) if why.kind() == std::io::ErrorKind::Interrupted => {}
+                    Ok(Err(why)) => return Err(why),
+                    Err(_full) => {}
+                }
+            }
+            if piece.eof {
+                break;
+            }
+        }
+        Ok(())
+    };
+    tokio::select! {
+        biased;
+        () = ended.cancelled() => Ok(()),
+        written = writes => written,
+    }
+}
+
 /// A turn while it runs.
 struct Running {
-    /// Where `turn.stdin` goes, in order, on a thread of its own: `None` closes it.
-    stdin: mpsc::Sender<Option<Vec<u8>>>,
+    /// Where `turn.stdin` goes, in order ([`typing`]).
+    stdin: mpsc::UnboundedSender<Typed>,
     /// The terminal it runs on, if any: what its window is set on.
     master: Option<OwnedFd>,
     /// Its program, once forked here, and what was asked of it before.
@@ -736,26 +785,25 @@ impl CogOps {
                 .find(|(name, _)| name == crate::cog::callbacks::VARIABLE)
                 .map(|(_, value)| (crate::cog::callbacks::VARIABLE.to_owned(), value.clone()))
         });
+        // Written to only as there is room, for nothing to wait with it. The terminal's other
+        // copies are the same: what reads it waits for that by itself ([`pump`]).
+        nix::fcntl::fcntl(
+            &writing,
+            nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::O_NONBLOCK),
+        )
+        .map_err(|e| made(e.into()))?;
+        let started = Started::new();
+        let (stdin, typed) = mpsc::unbounded_channel();
+        let typing = typing(writing, typed, started.ending());
+        tokio::spawn(async move {
+            if let Err(why) = typing.await {
+                tracing::debug!("a program reads no more of its input: {why}");
+            }
+        });
         let running = Arc::new(Running {
-            stdin: {
-                let (stdin, inputs) = mpsc::channel::<Option<Vec<u8>>>();
-                std::thread::spawn(move || {
-                    let mut to = File::from(writing);
-                    for input in inputs {
-                        match input {
-                            Some(data) => {
-                                if to.write_all(&data).is_err() {
-                                    break;
-                                }
-                            }
-                            None => break,
-                        }
-                    }
-                });
-                stdin
-            },
+            stdin,
             master,
-            started: Started::new(),
+            started,
             signals: Signals::handed(),
             here,
             marked,
@@ -802,12 +850,11 @@ impl CogOps {
             };
             pump(said, stream, from);
         }
+        let stdio = theirs.each_ref().map(AsRawFd::as_raw_fd);
+        let [input, written @ ..] = theirs;
+        running.started.reads(input);
         let mut seat = Seat::turn(
-            [
-                theirs[0].as_raw_fd(),
-                theirs[1].as_raw_fd(),
-                theirs[2].as_raw_fd(),
-            ],
+            stdio,
             tty,
             env,
             cwd.map(PathBuf::from),
@@ -836,7 +883,7 @@ impl CogOps {
                 // Its ends closed here, its output reaches its end once the program's own
                 // copies are gone too -- however long one it left behind holds on to it.
                 drop(seat);
-                drop(theirs);
+                drop(written);
                 output.end(|| {
                     locked(&channel.turns).remove(&name);
                     held.over.store(true, Ordering::SeqCst);
@@ -871,9 +918,10 @@ impl CogOps {
         }
     }
 
-    /// `turn.stdin`, `turn.signal`, `turn.hold`, `turn.stop` and `turn.resize`, carried out as they are read, answered
-    /// `{}` whether or not the turn still runs.
-    fn handed_on(&self, method: &str, params: &Map<String, Value>) -> Option<Answer> {
+    /// `turn.stdin`, `turn.signal`, `turn.hold`, `turn.stop` and `turn.resize`, carried out as they
+    /// are read, answered `{}` whether or not the turn still runs: the first once its program's
+    /// pipe took what it says, or its program has ended, and every other at once.
+    fn handed_on(&self, method: &str, params: &Map<String, Value>) -> Option<Handed> {
         let answer = (|| {
             match method {
                 "turn.stdin" => {
@@ -885,13 +933,19 @@ impl CogOps {
                             .map_err(|_| refuse(-32602, "turn.stdin takes data as base64."))?,
                         Some(_) => return Err(refuse(-32602, "turn.stdin takes data as base64.")),
                     };
+                    let eof = params.get("eof").and_then(Value::as_bool) == Some(true);
                     if let Some(running) = running {
-                        if !data.is_empty() {
-                            let _ = running.stdin.send(Some(data));
-                        }
-                        if params.get("eof").and_then(Value::as_bool) == Some(true) {
-                            let _ = running.stdin.send(None);
-                        }
+                        let (taken, answered) = oneshot::channel();
+                        // One that is written to no more drops it, which answers it.
+                        let _ = running.stdin.send(Typed {
+                            data,
+                            eof,
+                            _taken: taken,
+                        });
+                        return Ok(Some(Handed::Later(Box::pin(async move {
+                            let _ = answered.await;
+                            Ok(json!({}))
+                        }))));
                     }
                 }
                 "turn.signal" => {
@@ -960,9 +1014,11 @@ impl CogOps {
                 }
                 _ => return Ok(None),
             }
-            Ok(Some(json!({})))
+            Ok(Some(Handed::Now(Ok(json!({})))))
         })();
-        answer.transpose()
+        answer
+            .transpose()
+            .map(|handed| handed.unwrap_or_else(|refused| Handed::Now(Err(refused))))
     }
 }
 
@@ -1141,7 +1197,11 @@ fn pump(said: Said, stream: u8, from: OwnedFd) {
             }
             // A terminal whose last writer is gone reads as an error on Linux: its end.
             match from.read(&mut buffer) {
-                Err(why) if why.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(why)
+                    if matches!(
+                        why.kind(),
+                        std::io::ErrorKind::Interrupted | std::io::ErrorKind::WouldBlock
+                    ) => {}
                 Ok(0) | Err(_) => break,
                 // Read all the same: whoever writes it is not to wait for that.
                 Ok(_) if over => {}
@@ -1173,14 +1233,16 @@ impl Ops for Arc<CogOps> {
             "state.offer" => self.offer(&params),
             "state.withdraw" => self.withdraw(&params),
             "home.close" => return self.close_home(&params),
-            _ => self
-                .handed_on(method, &params)
-                .unwrap_or_else(|| Err(refuse(-32601, format!("There is no method {method}.")))),
+            _ => match self.handed_on(method, &params) {
+                Some(Handed::Now(answer)) => answer,
+                Some(Handed::Later(answer)) => return answer,
+                None => Err(refuse(-32601, format!("There is no method {method}."))),
+            },
         };
         Box::pin(async move { answer })
     }
 
-    fn at_once(&self, method: &str, params: &Map<String, Value>) -> Option<Answer> {
+    fn at_once(&self, method: &str, params: &Map<String, Value>) -> Option<Handed> {
         self.handed_on(method, params)
     }
 

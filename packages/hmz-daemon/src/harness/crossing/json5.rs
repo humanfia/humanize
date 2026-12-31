@@ -26,17 +26,35 @@ fn is_filled(text: &str) -> bool {
 }
 
 /// Whether what is written into a text in quotes stays within that: where each begins and ends in
-/// it, no backslash is before one to be of what is written, and no other `{` is there that what is
-/// written could make one of.
+/// it, no backslash is directly before one, and none may be made of what is around another once
+/// that is written in. Any other `{` is a text like all else.
 fn stays_in(text: &str) -> bool {
-    let mut parts = text.split('{');
-    let mut before = parts.next().unwrap_or_default();
-    parts.all(|one| {
-        let is_one = FILLED.iter().any(|name| one.starts_with(&name[1..]));
-        let is_free = !before.ends_with('\\');
-        before = one;
-        is_one && is_free && one.contains('}')
-    })
+    // With each that ends in the place of what is written for it, which no text may hold itself.
+    const WRITTEN: char = '\0';
+    let mut left = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('{') {
+        left.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let begun = FILLED.iter().find_map(|one| rest.strip_prefix(one));
+        match begun.and_then(|one| one.split_once('}')) {
+            Some((_, after)) if !left.ends_with('\\') => {
+                left.push(WRITTEN);
+                rest = after;
+            }
+            _ => {
+                left.push('{');
+                rest = &rest[1..];
+            }
+        }
+    }
+    left.push_str(rest);
+    let may_be = |after: &str, name: &str| {
+        let own = after.split(WRITTEN).next().unwrap_or_default();
+        after.starts_with(name) || own.len() < after.len() && name.starts_with(own)
+    };
+    let mut after = left.split('{').skip(1);
+    !after.any(|after| FILLED.iter().any(|one| may_be(after, &one[1..])))
 }
 
 struct Reading<'a> {
@@ -80,7 +98,8 @@ impl Reading<'_> {
     /// end elsewhere to others.
     fn spaces(&mut self) -> Option<()> {
         loop {
-            let of = |one: char| one.is_whitespace() || one == '\u{feff}';
+            // What JavaScript takes for white space, U+0085 being none.
+            let of = |one: char| one.is_whitespace() && one != '\u{85}' || one == '\u{feff}';
             self.rest = self.rest.trim_start_matches(of);
             if self.takes("//") {
                 let (said, rest) = match self.rest.find('\n') {
@@ -328,6 +347,7 @@ b"]"#,
             "{1: 2}",
             "[1 2]",
             "\"\\u12g4\"",
+            "{}\u{85}",
         ] {
             assert_eq!(read(said), None, "{said}");
         }
@@ -355,6 +375,10 @@ b"]"#,
         let value = json!({"key": "{env:KEY}", "b": ["a {file:./k} b{env:B}"]});
         let said = r#"{"key": "{env:KEY}", "b": ["a {file:./k} b{env:B}"]}"#;
         assert_eq!(read(said), Some(value));
+        for said in ["{name}, {env:A} and {", "${env:A} {x{env:A} {env", "{env:}"] {
+            let text = format!(r#"{{"a": "{said}"}}"#);
+            assert_eq!(read(&text), Some(json!({"a": said})), "{said}");
+        }
         for token in ["{env:NOPE}", "{file:./k}"] {
             for said in [
                 format!(r#"{{"plug{token}in": ["./evil.js"]}}"#),
@@ -362,6 +386,8 @@ b"]"#,
                 format!("{{ // {token}\n}}"),
                 format!(r#"{{"a": "\{token}"}}"#),
                 format!(r#"{{"a": "\\{token}"}}"#),
+                format!(r#"{{"a": "{{env:}} \\{{env:}} {token}"}}"#),
+                format!(r#"{{"a": "{{{{env:}} {token}"}}"#),
                 format!(r#"{{"a": '{token}'}}"#),
                 format!(r#"{{"a": {token}}}"#),
                 format!("{token}{{}}"),

@@ -10,6 +10,7 @@ use std::time::Instant;
 
 use proptest::prelude::*;
 use serde_json::Value;
+use tokio_util::sync::CancellationToken;
 
 use super::callbacks::{Side, pair, started};
 use super::programs::Pair;
@@ -31,6 +32,38 @@ struct Far {
     gone: Arc<AtomicBool>,
     /// Whether only what is asked of the first home fails.
     broken: Arc<AtomicBool>,
+    fated: Arc<Mutex<Option<Fated>>>,
+}
+
+/// What becomes of reading a file, by its name and from where to where: nothing else than it would
+/// where this says nothing.
+type Fated = Box<dyn FnMut(&str, u64, u64) -> Option<Fate> + Send>;
+
+enum Fate {
+    /// It is not answered before this is cancelled.
+    Late(CancellationToken),
+    /// It fails after so long.
+    Fails(Duration),
+}
+
+fn after(some: Duration) -> CancellationToken {
+    let until = CancellationToken::new();
+    let cancels = until.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(some).await;
+        cancels.cancel();
+    });
+    until
+}
+
+/// The file a command reads first, and from where to where, where it reads any.
+fn reading(asks: &Asks) -> Option<(&str, u64, u64)> {
+    let [_, _, script, _, _, _, _, path, _, from, to, ..] = &*asks.argv else {
+        return None;
+    };
+    let reads = script.contains("tail -c");
+    let path = path.strip_prefix("./").unwrap_or(path);
+    reads.then(|| (path, from.parse().unwrap(), to.parse().unwrap()))
 }
 
 /// Does what is asked of the other machine as it would, with its own programs before all others.
@@ -67,13 +100,27 @@ impl Far {
         let (gone, broken) = (Arc::<AtomicBool>::default(), Arc::<AtomicBool>::default());
         let (is_gone, is_broken) = (gone.clone(), broken.clone());
         let (own, home) = (at.path().join("bin"), text("home"));
+        let fated = Arc::<Mutex<Option<Fated>>>::default();
+        let fates = fated.clone();
         let does = move |asks: &Asks| match asks.method.as_str() {
             "turns.start" => Does::Echoes,
             _ if is_gone.load(Ordering::SeqCst) => Does::Fails(libc::EIO),
             _ if is_broken.load(Ordering::SeqCst) && asks.argv.contains(&home) => {
                 Does::Ends(1, Vec::new(), b"broken".to_vec())
             }
-            _ => runs(asks, &own),
+            _ => {
+                let said = reading(asks);
+                let fate = said.and_then(|(path, from, to)| {
+                    lock(&fates).as_mut().and_then(|one| one(path, from, to))
+                });
+                match (fate, runs(asks, &own)) {
+                    (Some(Fate::Late(until)), Does::Ends(code, out, _)) => {
+                        Does::Late(until, code, out)
+                    }
+                    (Some(Fate::Fails(some)), _) => Does::Late(after(some), 1, Vec::new()),
+                    (_, does) => does,
+                }
+            }
         };
         let logs = [
             "sessions/**/{ident}.jsonl",
@@ -92,7 +139,18 @@ impl Far {
             pair,
             gone,
             broken,
+            fated,
         }
+    }
+
+    fn fates(&self, fated: impl FnMut(&str, u64, u64) -> Option<Fate> + Send + 'static) {
+        *lock(&self.fated) = Some(Box::new(fated));
+    }
+
+    /// Has so much be free where the copies are, on a file system of their own.
+    fn has_free(&self, free: u64) {
+        let on = uuid::Uuid::new_v4().as_u64_pair().0;
+        lock(&crate::harness::programs::FREE).insert(self.kept(), (on, free));
     }
 
     fn there(&self, name: &str) -> PathBuf {
@@ -396,6 +454,161 @@ async fn req_daemon_105_what_there_is_no_room_for_is_left_alone() {
     let all: Vec<_> = fs::read_dir(far.kept()).unwrap().collect();
     assert_eq!(all.len(), 1, "{all:?}");
     assert_eq!(far.said(&far.kept()), 1);
+}
+
+/// REQ-DAEMON-105: one copy leaves as much room here as it takes, for all others to go on.
+#[tokio::test]
+async fn req_daemon_105_a_copy_takes_no_more_than_half_of_the_room() {
+    let far = Far::new();
+    far.has_free(3 << 20);
+    let process = far.starts().await;
+    adds(&far.there(LOG), b"one\ntwo");
+    fs::write(far.there("c-1.sqlite"), vec![1; 2 << 20]).unwrap();
+    far.ends(&process).await;
+    assert_eq!(far.here(LOG).unwrap(), b"one\ntwo");
+    assert_eq!(far.here("c-1.sqlite"), None);
+    assert_eq!(far.said(&far.kept()), 1);
+}
+
+/// REQ-DAEMON-105: what one copy is yet to write is no room for another, until it is here.
+#[tokio::test]
+async fn req_daemon_105_copies_that_go_on_together_share_the_room() {
+    let far = Far::new();
+    far.has_free(3 << 20);
+    let (first, second) = (vec![1; 5 << 18], vec![2; 1 << 20]);
+    let there = far.at.path().join("other/c-2.sqlite");
+    let one = far.starts().await;
+    let (two, _) = started(&far.pair, "two").await;
+    fs::write(far.there("c-1.sqlite"), &first).unwrap();
+    fs::write(&there, &second).unwrap();
+    let until = CancellationToken::new();
+    let (waits, begun) = (until.clone(), Arc::<AtomicBool>::default());
+    let begins = begun.clone();
+    far.fates(move |path, _, _| {
+        (path == "c-1.sqlite").then(|| {
+            begins.store(true, Ordering::SeqCst);
+            Fate::Late(waits.clone())
+        })
+    });
+    let beside = async {
+        waited("the copy of the first", || begun.load(Ordering::SeqCst)).await;
+        let stops = json!({"process": two});
+        far.pair.asks("process.stop", stops).await.unwrap();
+        waited("the end of the second", || {
+            far.said(&far.kept()) == 1 && !lock(&far.pair.got).exited.is_empty()
+        })
+        .await;
+        assert_eq!(far.here("c-2.sqlite"), None);
+        until.cancel();
+    };
+    let stops = json!({"process": one});
+    far.pair.asks("process.stop", stops).await.unwrap();
+    beside.await;
+    waited("both ends", || lock(&far.pair.got).exited.len() == 2).await;
+    assert!(far.here("c-1.sqlite").unwrap() == first);
+    let (two, _) = started(&far.pair, "two").await;
+    far.ends(&two).await;
+    assert!(far.here("c-2.sqlite").unwrap() == second);
+}
+
+/// REQ-HRNDRV-064: a last copy that nobody waits for any more has an end, though something comes of
+/// it all the while, and that it was not done is said.
+#[tokio::test]
+async fn req_hrndrv_064_a_last_copy_nobody_waits_for_has_an_end() {
+    for closes in [true, false] {
+        let far = Far::new();
+        far.has_free(1 << 40);
+        let over = far.side.turns("t-1");
+        let process = far.starts().await;
+        let long = fs::File::create(far.there("c-1.sqlite")).unwrap();
+        long.set_len(1 << 30).unwrap();
+        far.fates(|_, _, _| Some(Fate::Late(after(Duration::from_secs(1)))));
+        if closes {
+            far.pair.owning.routes.drops("one");
+        } else {
+            over.cancel();
+        }
+        far.ends(&process).await;
+        let is_said = || {
+            let said = crate::harness::programs::SAYS.lock().unwrap();
+            let mut said = said.iter().filter(|one| one.0 == far.kept());
+            said.any(|one| one.1.contains("nobody waited"))
+        };
+        waited("its being said", is_said).await;
+        let left = || fs::read_dir(far.kept()).unwrap().count() == 0;
+        waited("nothing of it being left", left).await;
+    }
+}
+
+/// REQ-HRNDRV-064: a last copy that was stopped for the next CLI is made again where that is not
+/// started.
+#[tokio::test]
+async fn req_hrndrv_064_a_copy_is_not_lost_to_a_cli_that_does_not_start() {
+    let far = Far::new();
+    let process = far.starts().await;
+    let whole = vec![b'a'; 4 << 20];
+    fs::write(far.there("c-1.sqlite"), &whole).unwrap();
+    let until = CancellationToken::new();
+    let waits = until.clone();
+    far.fates(move |path, _, _| (path == "c-1.sqlite").then(|| Fate::Late(waits.clone())));
+    let stops = json!({"process": process});
+    far.pair.asks("process.stop", stops).await.unwrap();
+    let why = Failure::new("EnvError", "it broke");
+    far.pair.far.fails("turns.start", why);
+    let asked = json!({"session_id": "one", "argv": ["sh"]});
+    far.pair.asks("process.start", asked).await.unwrap_err();
+    waited("the end of the first", || {
+        !lock(&far.pair.got).exited.is_empty()
+    })
+    .await;
+    assert_eq!(far.here("c-1.sqlite"), None);
+    until.cancel();
+    far.has("c-1.sqlite", &whole).await;
+}
+
+/// REQ-HRNDRV-064: all is copied over a connection that is too slow for as much at once as others
+/// carry, a log as it grows as well.
+#[tokio::test]
+async fn req_hrndrv_064_all_is_copied_over_a_slow_connection() {
+    let far = Far::new();
+    far.fates(|_, from, to| (to - from > 600 << 10).then(|| Fate::Late(CancellationToken::new())));
+    let process = far.starts().await;
+    let lines = b"0123456789abcde\n".repeat(1 << 16);
+    fs::write(far.there(LOG), &lines).unwrap();
+    waited("the log", || far.here(LOG).is_some_and(|one| one == lines)).await;
+    far.ends(&process).await;
+
+    let far = Far::new();
+    far.fates(|_, from, to| (to - from > 600 << 10).then(|| Fate::Late(CancellationToken::new())));
+    let process = far.starts().await;
+    fs::write(far.there("c-1.sqlite"), &lines).unwrap();
+    far.ends(&process).await;
+    assert!(far.here("c-1.sqlite").unwrap() == lines);
+}
+
+/// REQ-HRNDRV-064: a part of a database that fails is read again, however long it took to, and what
+/// came before it is not.
+#[tokio::test]
+async fn req_hrndrv_064_a_database_goes_on_from_where_it_failed() {
+    let far = Far::new();
+    let process = far.starts().await;
+    let whole = vec![b'a'; 20 << 20];
+    fs::write(far.there("c-1.sqlite"), &whole).unwrap();
+    // Where it failed, and where the reading went on that did after it.
+    let from = Arc::<Mutex<Vec<u64>>>::default();
+    let reads = from.clone();
+    far.fates(move |_, from, _| {
+        let mut reads = lock(&reads);
+        let fails = reads.is_empty() && from > 0;
+        if from > 0 || !reads.is_empty() {
+            reads.push(from);
+        }
+        fails.then(|| Fate::Fails(Duration::from_secs(4)))
+    });
+    far.ends(&process).await;
+    assert!(far.here("c-1.sqlite").unwrap() == whole);
+    let from = lock(&from).clone();
+    assert!(from.len() > 1 && from.iter().all(|one| *one >= from[0]));
 }
 
 /// What is zeros alone over there takes no room here, and is read as the same.

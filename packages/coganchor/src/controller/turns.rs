@@ -31,6 +31,7 @@ use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::Duration;
 
 use nix::sys::signal::Signal;
@@ -145,6 +146,9 @@ impl Called {
 enum Order {
     /// What its session sends: a method of the cog's and its params.
     Said(String, Map<String, Value>),
+    /// What its session types, as the params of `turn.stdin`, and who is told once the cog has
+    /// answered that.
+    Typed(Map<String, Value>, oneshot::Sender<()>),
     /// Whether its session holds it, and who is told once the cog has answered that.
     Held(bool, oneshot::Sender<()>),
     /// Whether its session is behind in reading what it writes.
@@ -154,7 +158,7 @@ enum Order {
 impl Order {
     /// Whether it says that the turn is to wait, or no longer.
     fn holds(&self) -> bool {
-        !matches!(self, Order::Said(..))
+        !matches!(self, Order::Said(..) | Order::Typed(..))
     }
 }
 
@@ -494,7 +498,13 @@ async fn begun(
     // of another machine says one of that machine's, which is said to nobody here.
     let here = again.as_ref().is_none_or(|a| a.harness.scheme == "local");
     let (orders, queued) = mpsc::unbounded_channel();
-    tokio::spawn(hand_on(Arc::clone(&node), queued, turn.clone()));
+    let over = watch::channel(false).0;
+    tokio::spawn(hand_on(
+        Arc::clone(&node),
+        queued,
+        turn.clone(),
+        over.subscribe(),
+    ));
     let ended = Arc::new(AtomicBool::new(false));
     let held = Arc::new(Turn {
         name: turn.clone(),
@@ -509,7 +519,7 @@ async fn begun(
             _cog: cog,
             _targeted: targeted,
         })),
-        over: watch::channel(false).0,
+        over,
     });
     locked(&session.turns).insert(turn.clone(), Arc::clone(&held));
     if session.is_closed() {
@@ -609,17 +619,26 @@ pub fn hold(session: &Session, p: &Params) -> Result<oneshot::Receiver<()>, Faul
     Ok(answered)
 }
 
-/// `turns.stdin`, `turns.signal` and `turns.resize`, carried out in the order sent, and
-/// answered `{}` whether or not the turn still runs.
+/// `turns.stdin {turn, data?, eof?}`, carried out in the order sent, and what is told once the
+/// program's pipe took all of `data`, or the program has ended.
+pub fn stdin(session: &Session, p: &Params) -> Result<oneshot::Receiver<()>, Fault> {
+    let turn = of(session, p)?;
+    p.only(&["turn", "data", "eof"])?;
+    p.opt_bytes("data")?;
+    p.opt_bool("eof")?;
+    let mut params = p.without(&["turn"]);
+    params.retain(|_, value| !value.is_null());
+    let (done, answered) = oneshot::channel();
+    turn.order(Order::Typed(params, done));
+    Ok(answered)
+}
+
+/// `turns.signal` and `turns.resize`, carried out in the order sent, and answered `{}` whether or
+/// not the turn still runs.
 pub fn control(session: &Session, p: &Params) -> Result<Value, Fault> {
     let turn = of(session, p)?;
     let mut params = p.without(&["turn"]);
     match p.method.as_str() {
-        "turns.stdin" => {
-            p.only(&["turn", "data", "eof"])?;
-            p.opt_bytes("data")?;
-            p.opt_bool("eof")?;
-        }
         "turns.signal" => {
             p.only(&["turn", "sig", "tree"])?;
             p.opt_bool("tree")?;
@@ -961,8 +980,14 @@ async fn start_cog(
 /// Hands on what a turn is told, one call after another. It is held while its session says so, and
 /// while that is behind. That may change again and again before a distant cog has answered: of the
 /// changes waiting one behind another only the last is said, so that nothing else the turn is sent
-/// waits behind them all.
-async fn hand_on(cog: Arc<Node>, mut queued: mpsc::UnboundedReceiver<Order>, turn: String) {
+/// waits behind them all. What it types is not waited for either: a program may take that when it
+/// likes, or never, and be sent a signal meanwhile. `over` is set to true once the turn has ended.
+async fn hand_on(
+    cog: Arc<Node>,
+    mut queued: mpsc::UnboundedReceiver<Order>,
+    turn: String,
+    over: watch::Receiver<bool>,
+) {
     let (mut held, mut behind) = (false, false);
     let mut next = None;
     loop {
@@ -976,6 +1001,11 @@ async fn hand_on(cog: Arc<Node>, mut queued: mpsc::UnboundedReceiver<Order>, tur
         let mut done = Vec::new();
         let (method, mut params) = match order {
             Order::Said(method, params) => (method, params),
+            Order::Typed(mut params, told) => {
+                params.insert("turn".into(), Value::from(turn.clone()));
+                types(&cog, params, told, over.clone()).await;
+                continue;
+            }
             mut order => {
                 loop {
                     match order {
@@ -984,7 +1014,7 @@ async fn hand_on(cog: Arc<Node>, mut queued: mpsc::UnboundedReceiver<Order>, tur
                             done.push(told);
                         }
                         Order::Behind(is) => behind = is,
-                        Order::Said(..) => {}
+                        Order::Said(..) | Order::Typed(..) => {}
                     }
                     next = queued.try_recv().ok();
                     match next.take_if(|next| next.holds()) {
@@ -1006,6 +1036,33 @@ async fn hand_on(cog: Arc<Node>, mut queued: mpsc::UnboundedReceiver<Order>, tur
         for told in done {
             let _ = told.send(());
         }
+    }
+}
+
+/// Has the cog type `params` at its turn: sent once this returns, `told` once it is answered, or
+/// the turn is `over`.
+async fn types(
+    cog: &Arc<Node>,
+    params: Map<String, Value>,
+    told: oneshot::Sender<()>,
+    mut over: watch::Receiver<bool>,
+) {
+    let cog = Arc::clone(cog);
+    let mut typed = Box::pin(async move {
+        if let Err(fault) = cog.call("turn.stdin", Value::Object(params)).await {
+            tracing::debug!("cannot hand turn.stdin on to the cog: {}", fault.message);
+        }
+    });
+    // A call is sent as it is first polled.
+    let sent = std::future::poll_fn(|task| Poll::Ready(typed.as_mut().poll(task))).await;
+    if sent.is_pending() {
+        tokio::spawn(async move {
+            tokio::select! {
+                () = typed => {}
+                _ = over.wait_for(|over| *over) => {}
+            }
+            let _ = told.send(());
+        });
     }
 }
 
