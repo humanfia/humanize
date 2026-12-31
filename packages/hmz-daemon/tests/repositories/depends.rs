@@ -170,6 +170,102 @@ fn req_daemon_017_a_flow_runs_with_what_it_depends_on() {
     assert_eq!(made(&home), [""; 0].map(PathBuf::from));
 }
 
+/// What a flow prints of where it runs, a line each: its environment, what that was made on, how it
+/// calls back, and what of its user's it finds.
+const WHERE: &str = "print(sys.prefix, sys.base_prefix, os.environ['HMZ_FLOW_CALLBACK'], \
+                     os.environ['MINE'], open(os.environ['HOME'] + '/theirs').read(), sep='\\n')";
+
+/// What a flow that says [`WHERE`] says, once it ended well.
+fn says_where(told: &[Value]) -> Vec<String> {
+    assert_eq!(told.last().unwrap()["how"], "done", "{told:?}");
+    let said = told.iter().filter(|one| one["type"] == "printed");
+    said.map(|one| one["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// REQ-DAEMON-014 (Running a format 0 flow on this machine, What a worker on this machine may
+/// reach), REQ-DAEMON-017, REQ-FLOW-013 (Worker on this machine): a flow that depends on nothing
+/// runs in an environment of its release too, made once. It calls back on a socket of coganchor's,
+/// has all of the daemon's environment and the files of its user, and nothing compiled is left
+/// beside it.
+#[test]
+fn req_daemon_014_a_flow_that_depends_on_nothing_has_an_environment() {
+    let mut home = Home::new();
+    indexed(&mut home, &["hmz-flowrt"]);
+    home.given.insert("MINE".into(), "of the daemon".into());
+    let flow = home.at("workspace/where");
+    uses(&flow, &[], "import os, sys", WHERE);
+    let (_daemon, client) = home.starts();
+    put(&home.at("theirs"), "a file of theirs");
+    let mut watching = Watching::of(&home, client);
+    for _ in 0..2 {
+        let said = says_where(&watching.runs(&flow));
+        let all = made(&home);
+        let [made] = &all[..] else {
+            panic!("one is made: {all:?}")
+        };
+        assert_eq!(said[0], made.canonicalize().unwrap().to_str().unwrap());
+        let (_, at) = said[2].split_once(':').unwrap();
+        assert!(!at.contains("/flow-"), "{at} is the daemon's");
+        assert_eq!(said[3..], ["of the daemon", "a file of theirs"]);
+    }
+    let beside = std::fs::read_dir(&flow).unwrap().count();
+    assert_eq!(beside, 2, "its manifest and its module are all there is");
+}
+
+/// REQ-DAEMON-093: a Python the user names that has `hmz-flowrt` is used as it is, and nothing is
+/// made or installed; on one that has not, the environment of REQ-DAEMON-017 is made.
+#[test]
+fn req_daemon_093_the_python_of_the_user_is_used_as_it_is() {
+    let mut home = Home::new();
+    indexed(&mut home, &["hmz-flowrt"]);
+    home.given.insert("MINE".into(), String::new());
+    let flow = home.at("workspace/where");
+    uses(&flow, &[], "import os, sys", WHERE);
+    let asks = "import sys; print(sys.prefix, sys.base_prefix, sys.base_prefix + '/bin/python3', \
+                sep='\\n', end='')";
+    let said = Command::new(PYTHON).args(["-c", asks]).output().unwrap();
+    let said = String::from_utf8(said.stdout).unwrap();
+    let [has, base, lacks] = said.lines().collect::<Vec<_>>()[..] else {
+        panic!("{said}")
+    };
+    for (named, prefix) in [(PYTHON, Some(has)), (lacks, None)] {
+        home.given.insert("HMZ_PYTHON".into(), named.into());
+        let (_daemon, client) = home.starts();
+        put(&home.at("theirs"), "");
+        let mut watching = Watching::of(&home, client);
+        let said = says_where(&watching.runs(&flow));
+        assert_eq!(said[1], base);
+        let all = made(&home);
+        if let Some(prefix) = prefix {
+            assert_eq!(said[0], prefix);
+            assert_eq!(all, [""; 0].map(PathBuf::from));
+        } else {
+            assert_eq!(all.len(), 1, "{all:?}");
+            assert_eq!(said[0], all[0].canonicalize().unwrap().to_str().unwrap());
+        }
+        leaves(&home.env, &mut watching.0);
+    }
+}
+
+/// REQ-DAEMON-017: where the package of this release cannot be had, as with no network, the start is
+/// refused, and says what has to be there.
+#[test]
+fn req_daemon_017_a_first_use_with_no_network_says_so() {
+    let mut home = Home::new();
+    indexed(&mut home, &["tiny"]);
+    let flow = home.at("workspace/plain");
+    uses(&flow, &[], "", "pass");
+    let (_daemon, client) = home.starts();
+    let said = Watching::of(&home, client).starts(&flow);
+    let why = said["error"]["message"].as_str().unwrap();
+    assert!(
+        why.contains("HMZ_PYTHON") && why.contains("hmz-flowrt"),
+        "{why}"
+    );
+    assert_eq!(made(&home), [""; 0].map(PathBuf::from));
+}
+
 /// REQ-DAEMON-017 (The package cannot be installed): why says which it is, the start is refused,
 /// and nothing of it stays.
 #[test]

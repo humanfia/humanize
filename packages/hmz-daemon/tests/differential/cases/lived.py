@@ -97,6 +97,19 @@ LOGGED = {
         "written",
     )
 }
+#: What a runner that has the controller start its flows leaves: what it started, which whoever
+#: finds it gone waits for, and the node there, which stays for whoever asks next.
+_NODE = "coganchor(1): the node on this machine starts the flows of epics here"
+STARTED = {
+    r"/calls/\d+/found/run/hmz/hosts/\d+\.json\.lock": (
+        "REQ-DAEMON-026: what a runner started is written down beside its lock",
+        "written",
+    ),
+    r"/calls/\d+/found/run/hmz/node\.(json|json\.lock|log)": (_NODE, "new, -rw-------"),
+    r"/calls/\d+/found/run/hmz/node\.sock": (_NODE, "new, srw-------"),
+}
+#: The same of a home that has none yet.
+IDENTIFIED = {r"/calls/\d+/found/state/hmz/machine-id": (_NODE, "new, -rw-------")}
 #: What an earlier hmz installed out of a flowverse, once that is fetched again as a daemon starts.
 CLOSED = {
     r"/calls/\d+/found/data/hmz/flowverses/(more|theirs)/installed/[^/]+": (
@@ -577,8 +590,10 @@ def of(version: str, does: Callable[[Side], None]) -> Callable[[Side], None]:
 for _version in VERSIONS:
     # Its guide's driver imports `hmz.model`, which is no more.
     _unloaded, _missing = UNLOADED, MISSING
+    _started = STARTED | IDENTIFIED
     if _version == "3c92922b0":
         _unloaded = _missing = {}
+        _started = STARTED
     # Whoever held a run of 0.4.5 wrote its log beside the record of it already.
     _files, _found = OWNED, OWNED | MADE_OWNED
     if _version == "0.4.5":
@@ -592,4 +607,4 @@ for _version in VERSIONS:
     case(drives=True, differs=_found | OWN | PRIVATE | _unloaded)(of(_version, brings))
     _over = _files | _left | NOTICED
     case(drives=True, differs=_over | LOGGED | _missing)(of(_version, talks))
-    case(drives=True, differs=_over | MADE)(of(_version, runs))
+    case(drives=True, differs=_over | MADE | _started)(of(_version, runs))

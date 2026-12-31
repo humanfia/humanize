@@ -459,9 +459,9 @@ def _outlives(on: Side, before: dict[str, Any], names: Names) -> list[str]:
 
 def _running(on: Side) -> list[str]:
     """The programs still running of a home, by their command lines."""
-    # A controller, and what it holds to reach an agent, ends by itself once it has been of no use
-    # for a while: whichever daemon is next takes it up.
-    kept = re.compile(r"coganchor (controller|attach|cog) ")
+    # A controller, and what it holds to reach an agent or a flow, ends by itself once it has been
+    # of no use for a while: whichever daemon is next takes it up.
+    kept = re.compile(r"coganchor (controller|attach|cog|node) ")
     mine = f"XDG_RUNTIME_DIR={on.runtime}".encode()
     all_ = programs()
     of = (

@@ -222,18 +222,23 @@ WHEN a caller supplies an explicit `flow_env`, `-e`, or `-a` override, the daemo
 
 ### Requirement: REQ-DAEMON-014 Flow worker execution
 
-WHEN an epic starts, or a call needs what only a flow's code says, the daemon SHALL run the flow in a worker process, the `[exec].command` of a format 1 flow or the `hmz-flowrt` worker for a format 0 flow, on the resolved `flow_env` for an epic and on this machine otherwise, and exchange every message of `protocol/flow/openrpc.json` with it over the socket and token `HMZ_FLOW_CALLBACK` names.
+WHEN an epic starts, or a call needs what only a flow's code says, the daemon SHALL start a worker process for the flow, through the coganchor controller alone for an epic, the `[exec].command` of a format 1 flow or the `hmz-flowrt` worker of a format 0 flow, on the resolved `flow_env` for an epic and on this machine otherwise, and exchange every message of `protocol/flow/openrpc.json` with it over the socket and token `HMZ_FLOW_CALLBACK` names.
 
 #### Scenario: Running a format 0 flow on this machine
 - **GIVEN** an installed flow whose `hmz.toml` says `format = "0"` and has no `[exec]`, and a local `flow_env`
 - **WHEN** the epic starts
-- **THEN** the runner starts `hmz.flows.worker` on the interpreter of REQ-DAEMON-018 with `HMZ_FLOW_CALLBACK=<token>:<socket>`
+- **THEN** `hmz.flows.worker` is started by `flows.start` of the coganchor controller with the target `local`, on the Python of REQ-DAEMON-017 or REQ-DAEMON-093
 - **AND** the epic runs to its end as one of a format 1 flow does
 
 #### Scenario: Running a format 1 flow on this machine
 - **GIVEN** an installed flow whose `hmz.toml` says `format = "1"`, and a local `flow_env`
 - **WHEN** the epic starts
-- **THEN** the runner starts its `[exec].command` with `HMZ_FLOW_CALLBACK=<token>:<socket>`
+- **THEN** its `[exec].command` is started in the same way
+
+#### Scenario: What a worker on this machine may reach
+- **GIVEN** a flow on this machine that reads a variable of the daemon's environment and a file of the user's
+- **WHEN** it runs
+- **THEN** it reads both, being held to no fence
 
 #### Scenario: Asking what a flow declares
 - **GIVEN** an installed flow and no epic going
@@ -244,7 +249,7 @@ WHEN an epic starts, or a call needs what only a flow's code says, the daemon SH
 - **GIVEN** a flow whose resolved `flow_env` is a reachable remote machine
 - **WHEN** the epic starts
 - **THEN** the flow's files are put on that machine, in the directory `flow.resolve` answers there
-- **AND** the worker is started through `coganchor node --cap flow` and its calls reach the runner through `flows.callback` of the coganchor controller alone
+- **AND** the worker is started there by `flows.start`, and its calls reach the runner through `flows.callback` alone
 
 #### Scenario: Worker startup fails
 - **GIVEN** a flow whose worker cannot be started or exits before its first call
@@ -534,7 +539,7 @@ WHEN the daemon ends while runners are running, the daemon SHALL leave them and 
 
 ### Requirement: REQ-DAEMON-026 Dead runner settled
 
-IF a runner ends without having closed what it held, THEN the daemon SHALL kill what is left of its process group, then write each epic and chat it left without an end as ended `failed`, with a line saying so in that one's `host.log`, and then remove the runner's record.
+IF a runner ends without having closed what it held, THEN the daemon SHALL end what is left of its process group, wait until no flow worker and no CLI it had started on this machine is left, 10 seconds at most, then write each epic and chat it left without an end as ended `failed`, with a line saying so in that one's `host.log`, and then remove the runner's record.
 
 #### Scenario: A runner is killed
 - **GIVEN** a runner with an epic running
@@ -543,9 +548,9 @@ IF a runner ends without having closed what it held, THEN the daemon SHALL kill 
 - **AND** `epic.start` with `resume` can carry it on where it saved progress
 
 #### Scenario: What a killed runner had started
-- **GIVEN** a runner with a flow worker, and a driver process holding a container
+- **GIVEN** a runner with a flow worker, a CLI in a turn, and a driver process holding a container
 - **WHEN** the runner is killed
-- **THEN** the flow worker is gone before the epic is listed as ended
+- **THEN** the flow worker and the CLI are gone before the epic is listed as ended
 - **AND** the driver process, in a session of its own, is not killed: it takes the container down as its standard input ends
 
 #### Scenario: It died while no daemon ran
@@ -1689,6 +1694,20 @@ WHEN `hmz-daemon service uninstall` is run, `hmz-daemon` SHALL stop, disable and
 - **GIVEN** no login service
 - **WHEN** `hmz-daemon service uninstall` is run
 - **THEN** it says so on standard error and exits with status `1`
+
+### Requirement: REQ-DAEMON-093 A Python of the user's for flows
+
+WHERE `HMZ_PYTHON` names an interpreter that has `hmz-flowrt`, the daemon SHALL run each worker of a format 0 flow on this machine on that interpreter as it is, and install nothing for it.
+
+#### Scenario: A checkout
+- **GIVEN** `HMZ_PYTHON` naming the Python of a checkout's environment
+- **WHEN** an epic of a format 0 flow starts on this machine
+- **THEN** its worker runs on that Python, and no directory is made under `flow-workers/`
+
+#### Scenario: One without the package
+- **GIVEN** `HMZ_PYTHON` naming an interpreter without `hmz-flowrt`
+- **WHEN** an epic of a format 0 flow starts on this machine
+- **THEN** its worker runs in the environment of REQ-DAEMON-017, made on that interpreter
 
 ### Requirement: REQ-DAEMON-094 Dependencies a flow may not name
 

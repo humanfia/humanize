@@ -10,6 +10,7 @@ mod digest;
 pub mod drivers;
 #[cfg(test)]
 mod golden;
+pub mod noted;
 pub mod own;
 pub mod packing;
 pub mod processes;

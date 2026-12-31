@@ -165,7 +165,7 @@ struct Slot {
 
 impl Part for Drivers {
     fn new(app: &DaemonApp) -> Self {
-        let controller = CogAnchorClient::of(app.places.clone(), Asker::Daemon).keeping();
+        let controller = CogAnchorClient::of(app.places.clone(), Asker::Daemon);
         Self::keeping(owner(&app.places), Some(IDLE), Some(KNOWN)).reaching(Arc::new(controller))
     }
 }

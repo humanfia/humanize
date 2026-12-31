@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 use tokio::process::{Child, Command};
 
+use super::noted;
 use super::processes::{Machine, Running, Table as _};
 use super::sampler::Roots;
 use crate::lifecycle::apart;
@@ -48,6 +49,15 @@ pub fn counts(pid: i32) -> Own {
     Own(pid)
 }
 
+/// Counts a worker that the coganchor controller started for this process among Humanize's own, and
+/// notes it for whoever settles what this process leaves.
+pub fn counts_there(pid: i32) -> Own {
+    if let Some(one) = Machine::default().one(pid) {
+        noted::notes(&one);
+    }
+    counts(pid)
+}
+
 /// The process another program started for a turn's CLI: the run's, with all it starts, until this
 /// is dropped.
 pub struct Hosted(Running);
@@ -67,10 +77,12 @@ impl Drop for Hosted {
     }
 }
 
-/// Counts a process among the turns of the run; None where there is none of that number. Which one
-/// it is is settled now, as the number may be given to another once it has ended.
+/// Counts a process among the turns of the run, and notes it as [`counts_there`] does; None where
+/// there is none of that number. Which one it is is settled now, as the number may be given to
+/// another once it has ended.
 pub fn hosts(pid: i32) -> Option<Hosted> {
     let one = Machine::default().one(pid)?;
+    noted::notes(&one);
     lock(&TURNS).push(one);
     Some(Hosted(one))
 }
