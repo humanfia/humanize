@@ -142,10 +142,8 @@ impl Admission {
         let found = found.map_err(turned_down)?;
         let params = object(said.get("params"));
         let declares = &grounds.declares;
-        let is_given = |one: &Value| !one.is_null() && one.as_str() != Some("");
-        let is_here = !said.get("flow_env").is_some_and(is_given);
         let asked = match asks {
-            Asks::Stays(printed) => declares.stays(&found, params, (printed, is_here)).await,
+            Asks::Stays(printed) => declares.stays(&found, params, printed).await,
             Asks::Afresh => declares.both(&found, params).await.map(|both| (both, None)),
         };
         let ((spec, params), ready) = asked.map_err(turned_down)?;

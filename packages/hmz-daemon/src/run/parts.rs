@@ -453,7 +453,7 @@ mod tests {
         let app = DaemonApp::new(places.clone());
         let work = root.path();
         let (shelf, envs) = (
-            Shelf::new(&places, Drivers::own(), Arc::default()),
+            Shelf::new(&places, Drivers::own(), Workers::none()),
             environments(&places),
         );
         let harnesses = Harnesses::new(places.clone(), Drivers::own(), shelf.means());

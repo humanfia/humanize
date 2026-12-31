@@ -8,7 +8,7 @@ ways an account of it is made.
 from __future__ import annotations
 
 from hmz.coganchor.types import Asked, Way
-from hmz.harnessdrivers import Profile, Sign
+from hmz.harnessdrivers import Launcher, Profile, Sign
 from hmz.harnessdrivers._shared.opencode import VARIANTS, opencoded
 
 __all__ = ["DATABASE", "PROFILE"]
@@ -20,7 +20,14 @@ DATABASE = "mimocode.db"
 #: mimocode, as it reported itself.
 PROFILE = Profile(
     name="mimo",
-    launchers=opencoded("mimocode"),
+    # And two of its own: the hooks it imports as it does plugins, and the MCP servers of a
+    # project's `.claude.json`, which it reads as Claude Code's (0.1.18).
+    launchers=(
+        *opencoded("mimocode"),
+        Launcher(".mimocode/hooks/"),
+        Launcher(".mimocode/hook/"),
+        Launcher(".claude.json", ("mcpServers.*.command",)),
+    ),
     # MiMo's API, which serves both the free default and a key, and its token plan's
     # three regions -- and the APIs of the vendors whose keys are ways in of their own
     # below, each the one host that vendor's provider in its catalogue is at, since an

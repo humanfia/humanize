@@ -24,15 +24,37 @@ DATABASE = "opencode.db"
 #: no variant of that name takes the flag and ignores it.
 VARIANTS = ("max", "xhigh", "high", "medium", "low", "minimal", "none")
 
-#: What an opencode project starts, under either of its names for its config: the MCP
-#: servers it spawns, the npm plugins it installs and loads, its formatters and its language
-#: servers. Its own plugin directories are loaded too, in process. mimocode is a fork of it,
-#: and reads the same under its own name.
-KEYS = ("mcp.*.command", "plugin", "formatter.*.command", "lsp.*.command")
+#: What an opencode project starts or loads, under either of its names for its config: the MCP
+#: servers it spawns, the npm plugins and the providers' packages it installs and imports, the
+#: commands that print a token, and the shell it runs commands with. Its formatters and its
+#: language servers whole: naming any turns on every one the CLI knows, which it installs beside
+#: its own state, where they stay on its machine, and which load the project's code there. Said
+#: as opencode 1 says them (1.19.6) and as opencode 2 does (2.6.6), either of which reads some
+#: of the other's. A provider's package counts even where it is one the CLI bundles, a key
+#: saying nothing of its value. mimocode is a fork of it, and reads opencode 1's under its own
+#: name (0.1.18).
+KEYS = (
+    "mcp.*.command",
+    "mcp.servers.*.command",
+    "plugin",
+    "plugins",
+    "provider.*.npm",
+    "provider.*.models.*.provider.npm",
+    "providers.*.package",
+    "providers.*.models.*.package",
+    "identities.*.command",
+    "formatter",
+    "lsp",
+    "shell",
+)
 
 
 def opencoded(name: str) -> tuple[Launcher, ...]:
-    """What an opencode, or a fork of it calling itself `name`, reads that starts a program."""
+    """What an opencode, or a fork of it calling itself `name`, reads that runs code.
+
+    Its config, and the directories whose modules it imports into its own process: plugins, and
+    tools, which mimocode read until 0.1.15.
+    """
     return (
         *(
             Launcher(f"{where}{name}.{kind}", KEYS)
@@ -41,4 +63,6 @@ def opencoded(name: str) -> tuple[Launcher, ...]:
         ),
         Launcher(f".{name}/plugins/"),
         Launcher(f".{name}/plugin/"),
+        Launcher(f".{name}/tools/"),
+        Launcher(f".{name}/tool/"),
     )

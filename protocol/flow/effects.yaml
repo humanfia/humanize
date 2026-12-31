@@ -39,7 +39,7 @@ env:
 subprocess:
   exec: []
   ipc:
-    - unix://{env:HMZ_FLOW_CALLBACK}  # the daemon, or coganchor's node on another machine: all a worker says or is told
+    - unix://{env:HMZ_FLOW_CALLBACK}  # coganchor's node of the worker's machine: all a worker says or is told
 
 system:
   clock: true  # timeouts, and what `profile_flow` samples

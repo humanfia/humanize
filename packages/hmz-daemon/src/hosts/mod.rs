@@ -9,6 +9,7 @@
 mod attempts;
 mod following;
 mod hosted;
+mod outlasting;
 mod rewinding;
 mod sockets;
 mod starting;
@@ -39,7 +40,7 @@ pub use following::{Conversations, Left, Records, Settling};
 pub use hosted::{CLOSED, Hosted};
 use rewinding::Hold;
 pub use rewinding::Rewinding;
-pub use sockets::whose;
+pub use sockets::{DAEMON, left as sockets_left, whose};
 use starting::Owed;
 pub(crate) use starting::myself;
 pub use starting::{exists, holding, recorded, running};

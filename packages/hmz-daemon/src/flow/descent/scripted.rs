@@ -69,7 +69,7 @@ impl Table {
     }
 
     fn ends(&self) {
-        Descent::new(self, (OWN, GROUP), ROOT, None).ends();
+        Descent::new(self, (OWN, GROUP), ROOT).ends();
     }
 
     fn pids(&self) -> Vec<i32> {
@@ -88,10 +88,6 @@ impl Machine for Table {
         (self.changes)(self.looks.get(), &mut self.all.borrow_mut());
         let is_read = !self.unread.contains(&self.looks.get());
         is_read.then(|| self.all.borrow().clone())
-    }
-
-    fn says(&self, _: i32, _: &str) -> bool {
-        false
     }
 
     fn sends(&self, to: &Process, signal: i32) -> bool {
