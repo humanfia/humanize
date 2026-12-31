@@ -47,9 +47,10 @@ CLI you are signed in to, such as Claude Code or Codex.
 uv tool install --python '>=3.13' hmz
 ```
 
-The first command that needs the daemon fetches it, `hmz-daemon`, with `coganchor`, which runs
-the agents: about 49 MB, from the GitHub release of the same version. They are ready-made
-programs for Linux on x86-64 and ARM64, and for macOS 11 or later on Apple silicon and Intel.
+The first command that needs the daemon fetches it, `hmz-daemon`, with `hmz-connector`, which
+carries clients to it from other machines, and `coganchor`, which runs the agents, from the GitHub
+release of the same version. They are ready-made programs for Linux on x86-64 and ARM64, and for
+macOS 11 or later on Apple silicon and Intel.
 `hmz update --programs` fetches them ahead of time, and
 [the daemon's programs](https://humanfia.ai/humanize/user/install#programs) says how to put them
 on a machine that cannot reach GitHub.
@@ -70,11 +71,6 @@ uv tool install --python '>=3.13' 'hmz[all]'
 was installed with.
 Running a plugin command whose extra is not installed exits with status `4` and prints the
 install hint.
-
-Humanize Desktop on macOS, SSH and WSL routes to a machine, and TCP and P2P listeners also need
-the separate `hmz-connector` program there, from the same
-[release](https://github.com/humanfia/humanize/releases/latest):
-[Install the connector](https://humanfia.ai/humanize/user/install#install-the-connector).
 
 Or run it without installing, from a copy uv caches -- `@latest` asks for the newest release:
 

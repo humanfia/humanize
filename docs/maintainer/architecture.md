@@ -257,15 +257,18 @@ writes it, and `tests/integration/test_core_wire_shapes.py` holds it to the orig
 | `hmz-sdk` | `packages/hmz-sdk-python/` | `sdk` |
 | `hmz-flowrt` | `packages/hmz-flowrt/` | `flows` |
 | `hmz-drivers` | `packages/hmz-drivers/` | `drivers`, `envdrivers`, `harnessdrivers`, `coganchor`; and it depends on `dateparser`, which the daemon reads times with on the Python that has the drivers |
-| `hmz-daemon` | `packages/hmz-daemon/` | the `hmz-daemon` program, on GitHub Releases alone: an archive for each platform, with the `coganchor` program of every platform in it, as the daemon ships one to each machine it reaches |
-| `hmz-connector` | `packages/hmz-connector/` | the `hmz-connector` program, on GitHub Releases alone |
+| `hmz-daemon` | `packages/hmz-daemon/` | the `hmz-daemon` program, on GitHub Releases alone: an archive for each platform, with the `hmz-connector` of that platform and the `coganchor` program of every platform in it, as the daemon ships one to each machine it reaches |
+| `hmz-connector` | `packages/hmz-connector/` | the `hmz-connector` program, on GitHub Releases alone: a tarball of its own for each platform, and in the archive of `hmz-daemon` |
 
 The programs of a release are in `${XDG_DATA_HOME}/hmz/programs/<version>/`, its archive of
-`hmz-daemon` unpacked. A client starts the daemon of its own version: the one there, then the one in
-the checkout's `target/`, then the one on `PATH`; `_internal/reach/daemon.py` in `sdk`, whose
-answer `cli`, `tui` and `web` take. The daemon runs its flows and drivers on the Python the client
-that starts it runs on, where that has `hmz-flowrt` and `hmz-drivers`, or else on one it finds itself
-(`REQ-DAEMON-018`).
+`hmz-daemon` unpacked. `hmz.sdk.Programs` puts them there, and is the one implementation of it: it
+holds an archive to the sha256 that `hmz-sdk` was released with before anything of it is unpacked,
+and keeps those that a daemon, a flow runner or the login service uses. `hmz.cli.programs` has it do
+so as a command needs them. A client starts the daemon of its own version: the one there, then the
+one in the checkout's `target/`, then the one on `PATH`; `_internal/reach/daemon.py` in `sdk`, whose
+answer `cli`, `tui` and `web` take. The daemon runs its flows and drivers on the Python the
+client that starts it runs on, where that has `hmz-flowrt` and `hmz-drivers`, or else on one it
+finds itself (`REQ-DAEMON-018`).
 
 pip upgrades a release's distributions one by one, what is depended on first, and takes the old
 one's files away as it comes to it. So a distribution that takes a file over from another must

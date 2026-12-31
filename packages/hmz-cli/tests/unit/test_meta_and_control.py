@@ -271,11 +271,15 @@ def test_doctor_reports_a_machine_directory_that_cannot_be_looked_in(
 def test_the_setting_connector_names_the_program_before_the_path_does(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`settings.schema.json`: absent, or naming no file, it is the one on `PATH`."""
+    """`settings.schema.json`: absent, or naming no file, it is the first of this version."""
+    from hmz.sdk._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import daemon
+
+    monkeypatch.setattr(connector_bin, "_target", lambda: None)
     on_path, named = tmp_path / "bin" / "hmz-connector", tmp_path / "home" / "other"
     for one in (on_path, named):
         one.parent.mkdir()
-        one.write_text("#!/bin/sh\n")
+        one.write_text(f"#!/bin/sh\necho hmz-connector {daemon.version()}\n")
         one.chmod(0o755)
     monkeypatch.setenv("PATH", str(on_path.parent))
     monkeypatch.setenv("HOME", str(named.parent))
@@ -1080,7 +1084,7 @@ def test_the_daemon_hmz_starts_runs_drivers_on_the_python_hmz_runs_on(
 def test_the_daemon_serve_starts_is_told_of_a_python_that_runs_drivers(
     tmp_path: Any, without: str
 ) -> None:
-    """REQ-CLI-011. The connector is told of it all the same: this Python has the `hmz` it runs."""
+    """REQ-CLI-011. The connector is told what the daemon is: it starts that program itself."""
     python = tmp_path / "bin" / "python3"
     python.parent.mkdir()
     python.symlink_to(sys.executable)
@@ -1115,7 +1119,7 @@ def test_the_daemon_serve_starts_is_told_of_a_python_that_runs_drivers(
     assert "ctl exited with 0" in ran.stderr
     told = "" if without else str(python)
     assert (tmp_path / "hmz-daemon.told").read_text() == f"|{told}"
-    assert (tmp_path / "hmz-connector.told").read_text() == f"|{python}"
+    assert (tmp_path / "hmz-connector.told").read_text() == f"|{told}"
 
 
 def test_a_command_tells_nothing_else_it_starts_of_its_python(tmp_path: Any) -> None:
@@ -1659,10 +1663,12 @@ def test_a_masked_login_service_is_not_installed(
 def _beside_on_path(path: Any, monkeypatch: pytest.MonkeyPatch) -> str:
     """Has an `hmz-connector` on the caller's `PATH`; the path kept of it."""
     from hmz.sdk._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import daemon
 
+    monkeypatch.setattr(connector_bin, "_target", lambda: None)
     connector = path / "a 100% b" / connector_bin.BINARY
     connector.parent.mkdir()
-    connector.write_text("#!/bin/sh\n")
+    connector.write_text(f"#!/bin/sh\necho hmz-connector {daemon.version()}\n")
     connector.chmod(0o755)
     monkeypatch.setenv("PATH", f"here::{connector.parent}:./there:/usr/bin")
     return f"{connector.parent}:/usr/bin"

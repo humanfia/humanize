@@ -179,6 +179,7 @@ impl Lodgings {
                 |one: &Arc<Lodging>| Arc::strong_count(one) > 1 || locked(&one.home).is_some();
             if !all.get(&at).is_some_and(built) {
                 place(&at)?;
+                alone(&at)?;
             }
             let shared = all.entry(at.clone()).or_insert_with(|| {
                 Arc::new(Lodging {
@@ -341,6 +342,21 @@ fn place(at: &Path) -> io::Result<()> {
     let mode = std::fs::symlink_metadata(at)?.permissions().mode();
     if mode & 0o077 != 0 {
         return Err(refused(&"others may reach it"));
+    }
+    Ok(())
+}
+
+/// Refuses the directory `at` of a home where something is beside it: a cog that ended as it took
+/// one of a home's sign-ins out for another left there what it had ([`Home::answered_by`]).
+fn alone(at: &Path) -> io::Result<()> {
+    let outer = at.parent().unwrap_or(at);
+    for name in entries(&unlinked(outer, &|_, _| false)?)? {
+        if Some(name?.as_os_str()) != at.file_name() {
+            return Err(io::Error::other(format!(
+                "the home at {} was left half changed",
+                at.display()
+            )));
+        }
     }
     Ok(())
 }

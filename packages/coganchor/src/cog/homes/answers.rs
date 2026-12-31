@@ -87,7 +87,12 @@ impl Answers {
         if self.is_empty() {
             return None;
         }
-        spellings(path)
+        self.answer_any(&spellings(path))
+    }
+
+    /// What the first of `spellings` that is answered is.
+    pub(super) fn answer_any(&self, spellings: &[String]) -> Option<Answer> {
+        spellings
             .iter()
             .find_map(|one| self.0.answer(one))
             // An empty answer is none.
@@ -114,8 +119,9 @@ impl Answers {
         names
     }
 
-    /// Whether these and `other` may answer something at `path` or beneath it otherwise.
-    pub(super) fn apart_at(&self, other: &Answers, path: &Path) -> bool {
+    /// Whether these and `other` may answer something otherwise at the path that `spellings` are of,
+    /// or beneath it.
+    pub(super) fn apart_at(&self, other: &Answers, spellings: &[String]) -> bool {
         let has = |all: &Answers, pair: &(String, String)| all.pairs().any(|(one, _)| one == pair);
         let mut apart = self
             .pairs()
@@ -126,7 +132,6 @@ impl Answers {
         if apart.peek().is_none() {
             return false;
         }
-        let spellings = spellings(path);
         apart.any(|head| {
             spellings
                 .iter()
@@ -159,6 +164,9 @@ impl Answers {
             "" => dir.clone(),
             at => format!("{dir}/{at}"),
         };
+        // Many are in one directory, whose links are followed once.
+        let mut directories = Directories::default();
+        let mut links: HashMap<&str, Vec<String>> = HashMap::new();
         let top = (String::new(), Here::Open);
         for (at, what) in std::iter::once((&top.0, &top.1)).chain(layout) {
             let (leads, open) = match what {
@@ -166,7 +174,7 @@ impl Answers {
                 Here::Open => (theirs(at), true),
                 Here::Link(to) => (to.clone(), false),
             };
-            let roots = spellings(&leads);
+            let roots = directories.spellings(&leads);
             for (pair, kept) in self.pairs() {
                 for (rest, instead) in roots.iter().filter_map(|root| beneath(pair, root)) {
                     let below = rest.join("/");
@@ -186,6 +194,9 @@ impl Answers {
                     }
                 }
             }
+            if !open {
+                links.insert(at, roots);
+            }
         }
         // What is there is answered as what it leads to is, and as nothing where it is the home's
         // own: said of each that the pairs so far answer otherwise. A link in a copy may lead to
@@ -193,15 +204,15 @@ impl Answers {
         for _ in 0..3 {
             let said = table.router();
             let mut more = Vec::new();
-            for (at, what) in layout {
-                let at = here(at);
+            for (name, what) in layout {
+                let at = here(name);
                 let wanted = match what {
                     Here::Own | Here::Open => None,
                     Here::Link(to) => {
                         let to = from_os(to.as_os_str());
                         match to.strip_prefix(&dir) {
                             Some(below) if below.starts_with('/') => said.answer(&to),
-                            _ => self.answer(Path::new(&to_os(&to))),
+                            _ => self.answer_any(&links[name.as_str()]),
                         }
                     }
                 };
@@ -303,6 +314,40 @@ impl Table {
     }
 }
 
+/// Directories, each with where it is once every link is followed.
+#[derive(Default)]
+pub(super) struct Directories(HashMap<PathBuf, PathBuf>);
+
+impl Directories {
+    /// [`spellings`], each directory followed once.
+    pub(super) fn spellings(&mut self, path: &Path) -> Vec<String> {
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return spellings(path);
+        };
+        let dir = match self.0.get(parent) {
+            Some(dir) => dir,
+            None => {
+                let dir = realpath(parent);
+                self.0.entry(parent.to_owned()).or_insert(dir)
+            }
+        };
+        let at = dir.join(name);
+        let leads = std::fs::symlink_metadata(&at).is_ok_and(|one| one.is_symlink());
+        let led = if leads { realpath(&at) } else { at.clone() };
+        said([pure(&from_os(path.as_os_str())), at, led])
+    }
+}
+
+/// `all` as text, one that is said twice in a row once.
+fn said(all: impl IntoIterator<Item = PathBuf>) -> Vec<String> {
+    let mut all: Vec<String> = all
+        .into_iter()
+        .map(|one| from_os(one.as_os_str()))
+        .collect();
+    all.dedup();
+    all
+}
+
 /// The names `path` has: as it is said, with the links to the directory it is in followed, and
 /// with every link followed.
 fn spellings(path: &Path) -> Vec<String> {
@@ -311,9 +356,7 @@ fn spellings(path: &Path) -> Vec<String> {
         all.push(realpath(parent).join(name));
     }
     all.push(realpath(path));
-    let mut all: Vec<String> = all.iter().map(|one| from_os(one.as_os_str())).collect();
-    all.dedup();
-    all
+    said(all)
 }
 
 /// What `pair` names beneath the directory `root`, name for name, and what that is answered with:
@@ -448,5 +491,33 @@ mod tests {
         assert!(!kept.iter().any(|(named, _)| named.contains('*')));
         layout.insert("s/a*".to_owned(), Here::Link("/u/s/a*".into()));
         assert!(said(&layout).is_err());
+    }
+
+    /// A directory of the home's own with very many links is said in no time, and each looked up.
+    #[test]
+    fn a_directory_of_very_many_is_said_at_once() {
+        let many = 20_000;
+        let mut layout: Layout = [("s".to_owned(), Here::Open)].into();
+        for number in 0..many {
+            let here = match number % 10 {
+                0 => Here::Own,
+                _ => Here::Link(format!("/u/s/{number}").into()),
+            };
+            layout.insert(format!("s/{number}"), here);
+        }
+        let from = std::time::Instant::now();
+        for (named, pairs) in [("/u/creds", 2), ("/u/s", 1 + many / 10 * 9)] {
+            let (_, kept) = Answers::of(Vec::new(), vec![pair(named, "/p")])
+                .spelled(Path::new("/h"), &layout, &|at| Path::new("/u").join(at))
+                .unwrap();
+            assert_eq!(kept.len(), pairs, "{named}");
+            let all = Answers::of(Vec::new(), kept);
+            for number in 0..many {
+                let found = all.0.answer(&format!("/h/s/{number}"));
+                let wanted = (named == "/u/s" && number % 10 != 0).then(|| format!("/p/{number}"));
+                assert_eq!(found.map(|(one, _)| one), wanted);
+            }
+        }
+        assert!(from.elapsed().as_secs() < 10, "{:?}", from.elapsed());
     }
 }

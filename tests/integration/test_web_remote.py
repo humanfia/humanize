@@ -235,7 +235,11 @@ def test_a_p2p_route_is_not_up_before_its_daemon_is_found(
         "#!/bin/sh\nread -r secret\necho 'nobody answered' >&2\nexit 1\n"
     )
     connector.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{programs}{os.pathsep}{os.environ['PATH']}")
+    # REQ-SDK-011: it says no version, and one that is named is not asked for it.
+    settings = tmp_path / "config" / "hmz" / "settings.toml"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(f"connector = {json.dumps(str(connector))}\n")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     with served() as site:
         browser = Browser(site)
         browser.signs_in()

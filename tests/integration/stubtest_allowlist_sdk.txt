@@ -10,9 +10,9 @@ hmz\.sdk\.NousBook\.__init__
 # What an epic prints, which `hmz run` follows to draw it; `Hmz.exec` of the SDK draws
 # nothing.
 hmz\.sdk\.Run\.printed
-# The modules `Accounts`, `Machines`, and `Runtimes` are written in: the protocol names no
-# module of the SDK but `hmz.sdk`.
-hmz\.sdk\.(accounts|machines|runtimes)(\..+)?
+# The modules `Accounts`, `Machines`, `Programs` and `Runtimes` are written in: the protocol names
+# no module of the SDK but `hmz.sdk`.
+hmz\.sdk\.(accounts|machines|programs|runtimes)(\..+)?
 # Package-private internal helpers owned by `hmz-sdk` (never part of the public SDK protocol).
 hmz\.sdk\._internal(\..+)?
 # Made by `attach`, `remote` and `carrier`; what each is made with is hmz's own.

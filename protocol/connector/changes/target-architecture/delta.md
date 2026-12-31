@@ -15,40 +15,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ### `protocol/connector/hmz-connector.1.scd`
 
-#### The daemon *stdio* starts (unit 12)
-
-```diff
- 	Bridges standard input and standard output to an hmz daemon's JSON-RPC 2.0
- 	NDJSON session. With no *--route*, connects to this machine's local daemon
--	over _MDIR_/daemon.sock (starting the daemon on demand where none runs,
-+	over _MDIR_/daemon.sock (starting the daemon on demand where none runs, with
-+	the *hmz-daemon* beside it, else the one of its own version in
-+	_DATA_/programs/_VERSION_/, else the first of its own version on *PATH*;
- 	verifying that the socket's peer user id matches its own), writes the sync
- 	line *{"hmz":"stdio/1"}* followed by LF to standard output, and splices
-```
-
-#### The environment (unit 12)
-
-```diff
- *HOME*, *PATH*, *SHELL*, *WSL_DISTRO_NAME*
- 	Base directory for default XDG paths and locating *ssh*, *wsl.exe*, and
--	*hmz* when starting the local daemon on demand.
-+	*hmz-daemon* when starting the local daemon on demand.
- 	Where *HOME* is unset, the home of the user's entry in _/etc/passwd_
- 	counts; an empty one, and none, is _/_.
--
--*HMZ_PYTHON*
--	Optional Python executable path used by *stdio* when starting the local
--	*hmz ctl* daemon on demand.
--
--*HMZ_PYTHON_FOUND*
--	The same, as *hmz connector* and *hmz serve* fill it in where the user named
--	none. Used where *HMZ_PYTHON* is unset.
-
- *SSL_CERT_FILE*, *SSL_CERT_DIR*, *SSLKEYLOGFILE*
-```
-
 #### The name of the daemon (unit 16)
 
 ```diff
@@ -154,65 +120,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ### `protocol/connector/effects.yaml`
 
-#### `read`, `write` and `create`: the daemon it starts itself (unit 12)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the lines of `programs/*/hmz-daemon` and of `daemon.log` -->
-
-```diff
-@@
-     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # ice_servers (p2p) and route resolution (stdio)
-     - ${XDG_DATA_HOME}/hmz/secrets.json  # read-only: secret presence, p2p rooms, signal keys, TLS 1.3 PSK verification
-+    - ${XDG_DATA_HOME}/hmz/programs/*/hmz-daemon  # stdio: the one of its own version, where none is beside it
-     - /etc/passwd  # the user's home, where HOME is unset
-     - ${HOME}/.ssh/config  # stdio: when `--route ssh://...` is given
-@@
-     - ${XDG_RUNTIME_DIR}/hmz/daemon.lock  # stdio: held while starting the local daemon on demand
-     - ${TMPDIR}/hmz-{uid}/daemon.lock
-+    - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # stdio: appended, by the daemon it starts
-+    - ${TMPDIR}/hmz-{uid}/daemon.log
-     - ${SSLKEYLOGFILE}  # where set: TLS key material appended for session TLS-PSK
-   create:
-     - ${XDG_RUNTIME_DIR}/hmz/
-     - ${TMPDIR}/hmz-{uid}/
-+    - ${XDG_RUNTIME_DIR}/hmz/daemon.log
-+    - ${TMPDIR}/hmz-{uid}/daemon.log
-     - ${SSLKEYLOGFILE}
-   delete: []
-```
-
-#### `env`: no Python (unit 12)
-
-```diff
-     - SHELL
-     - WSL_DISTRO_NAME
--    - HMZ_PYTHON
--    - HMZ_PYTHON_FOUND
-     - SSL_CERT_FILE
-     - SSL_CERT_DIR
-```
-
-#### `exec` and `ipc`: `hmz-daemon` itself (unit 12)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: `pipe://hmz-daemon` -->
-
-```diff
-@@
- subprocess:
-   exec:
--    - "{python}"  # stdio: starting this machine's daemon (`hmz ctl`) on demand when no `--route` is given
--    - hmz  # stdio: fallback to start local daemon when HMZ_PYTHON and HMZ_PYTHON_FOUND are unset
-+    - hmz-daemon  # stdio: this machine's daemon, on demand, when no `--route` is given; and `--version`
-+    - hmz  # stdio: on the host of an ssh route or in a WSL distribution, `hmz connector stdio`
-     - ssh  # stdio: when `--route ssh://...`
-     - wsl.exe  # stdio: when `--route wsl[:<distro>]`
-@@
-     - pipe://ssh
-     - pipe://wsl.exe
-+    - pipe://hmz-daemon  # stdio: the line it writes once it listens
-     - signal://SIGHUP  # ignored in tcp/p2p
-     - signal://SIGINT  # exits 130 in stdio; graceful shutdown in tcp/p2p
-```
-
 #### `ipc`: the name of the daemon (unit 16)
 
 ```diff
@@ -289,41 +196,3 @@ WHEN given an `ssh` or `wsl` route, `hmz-connector stdio` SHALL run there the fi
 - **GIVEN** a host with nothing of Humanize
 - **WHEN** `hmz-connector stdio --route ssh://<host>` is started
 - **THEN** it says so on `stderr`, writes nothing to `stdout`, installs nothing there, and exits with status `1`
-
-## MODIFIED Requirements
-
-### Requirement: REQ-CON-009 The daemon it starts (unit 12)
-
-WHEN `hmz-connector stdio` starts this machine's daemon, the connector SHALL start the first there is of: the `hmz-daemon` in the directory its own executable is in, links followed, the one of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/`, and the first of its own version on `PATH`.
-
-#### Scenario: One beside it
-- **GIVEN** an `hmz-daemon` beside `hmz-connector`, another on `PATH`, no Python on `PATH`, and no daemon running
-- **WHEN** `hmz-connector stdio` is started
-- **THEN** the one beside it runs, and the session opens
-
-#### Scenario: One in the programs directory
-- **GIVEN** no `hmz-daemon` beside `hmz-connector`, one of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/`, another of that version on `PATH`, and no daemon running
-- **WHEN** `hmz-connector stdio` is started
-- **THEN** the one in that directory runs
-
-#### Scenario: One of another version on PATH
-- **GIVEN** no `hmz-daemon` beside `hmz-connector` nor in that directory, on `PATH` one of another version before one of its own, and no daemon running
-- **WHEN** `hmz-connector stdio` is started
-- **THEN** the one of its own version runs
-
-#### Scenario: None
-- **GIVEN** no `hmz-daemon` beside it, in that directory nor on `PATH`, an `hmz` on `PATH`, and no daemon running
-- **WHEN** `hmz-connector stdio` is started
-- **THEN** it starts no `hmz`, names `hmz-daemon` on `stderr`, writes nothing to `stdout`, and exits with status `1`
-
-#### Scenario: A Python the user named
-- **GIVEN** `HMZ_PYTHON` set, and no daemon running
-- **WHEN** `hmz-connector stdio` is started
-- **THEN** the daemon has `HMZ_PYTHON` as the user set it
-
-## RENAMED Requirements
-
-<!-- The new title comes with the text above. (unit 12) -->
-
-- **FROM:** `REQ-CON-009` Python that starts the daemon
-- **TO:** `REQ-CON-009` The daemon it starts

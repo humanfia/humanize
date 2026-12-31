@@ -23,10 +23,12 @@ mod own;
 pub(crate) mod paths;
 mod reach;
 mod records;
+pub mod respeller;
 mod scripts;
 mod sqlite;
 
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
@@ -316,6 +318,8 @@ pub struct Options {
     pub judges: Vec<Arc<Judge>>,
     /// The directory, made and empty, that is to be the home, rather than one made in `under`.
     pub at: Option<PathBuf>,
+    /// The `coganchor` that is started to read a database, or `None` for the one that runs.
+    pub program: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -327,6 +331,7 @@ impl Default for Options {
             writable: Box::new(|_| true),
             judges: Vec::new(),
             at: None,
+            program: None,
         }
     }
 }
@@ -640,6 +645,38 @@ fn said_in(spec: &Virtual, environ: &HashMap<String, String>) -> HashMap<String,
     names.into_iter().filter_map(of).collect()
 }
 
+/// A home and what is to answer the user's paths in it instead: which of its paths that is so of.
+struct Between<'a> {
+    home: &'a Home,
+    others: &'a Answers,
+    /// Of the user's paths, each looked at more than once.
+    directories: RefCell<answers::Directories>,
+}
+
+impl Between<'_> {
+    fn spellings(&self, at: &str) -> Vec<String> {
+        let theirs = self.home.whence(at);
+        self.directories.borrow_mut().spellings(&theirs)
+    }
+
+    /// Whether the others answer what `at` of the home stands for with another file than it was
+    /// taken from, and goes back to.
+    fn apart(&self, at: &str) -> bool {
+        if self.home.spec.gives(at) {
+            return false;
+        }
+        let spellings = self.spellings(at);
+        let of = |all: &Answers| all.answer_any(&spellings).map(|(one, _)| one);
+        of(&self.home.options.answered) != of(self.others)
+    }
+
+    /// Whether that may be so of `at`, or of something beneath it.
+    fn may_be(&self, at: &str) -> bool {
+        let ours = &self.home.options.answered;
+        !self.home.spec.gives(at) && ours.apart_at(self.others, &self.spellings(at))
+    }
+}
+
 /// What may follow `hmz.` in a name [`mkdtemp`] picks, as `tempfile.mkdtemp` picks them.
 const CHARACTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
 
@@ -927,7 +964,8 @@ impl Home {
                     "what cred answers in {} is not written back: whose it is is not known",
                     self.dir.display()
                 );
-                self.written_back(&|at| !self.apart(others, at))
+                let between = self.between(others);
+                self.written_back(&|at| !between.apart(at))
             }
         };
         // What may be a sign-in goes before anything that may take long, or not go at all.
@@ -1060,29 +1098,19 @@ impl Home {
         copied.unwrap_or_else(|| self.spec.theirs(&self.real, at))
     }
 
-    /// Whether `others` answers what `at` of the home stands for with another file than it was
-    /// taken from, and goes back to.
-    fn apart(&self, others: &Answers, at: &str) -> bool {
-        let theirs = self.whence(at);
-        let of = |all: &Answers| all.answer(&theirs).map(|(one, _)| one);
-        !self.spec.gives(at) && of(&self.options.answered) != of(others)
-    }
-
-    /// Whether `at` of the home was put there for something of the user's, or goes back to there:
-    /// anything else a program made, and is the home's.
-    fn stands_for(&self, at: &str) -> bool {
-        use answers::Here;
-
-        let built = own::ways(at)
-            .any(|way| matches!(self.layout.get(way), Some(Here::Own | Here::Link(_))));
-        let first = own::ways(at).next().unwrap_or(at);
-        built || self.spec.goes_back(own::parted(at).0) || globbed(first, &self.kept)
+    fn between<'a>(&'a self, others: &'a Answers) -> Between<'a> {
+        Between {
+            home: self,
+            others,
+            directories: RefCell::default(),
+        }
     }
 
     /// Has `answers` answer what the user's home is asked for from now on, for the next program in
     /// this one, held to what `judge` judges by. What was answered otherwise until now is written
-    /// back to what answered it, and is then as a home built now has it; all else stays as the
-    /// programs before left it.
+    /// back to what answered it, and is then as a home built now has it: what a program made there
+    /// by a name of its own goes, which may be a copy of a sign-in. All else stays as the programs
+    /// before left it.
     ///
     /// # Errors
     ///
@@ -1099,7 +1127,9 @@ impl Home {
             self.options.answered = answers;
             return Ok(());
         }
-        let moved = self.written_back(&|at| self.apart(&answers, at));
+        let between = self.between(&answers);
+        let moved = self.written_back(&|at| between.apart(at));
+        drop(between);
         self.led_to(&moved)?;
         // Built where this one is, whose path a merger may write down, and this one put back.
         let aside = loop {
@@ -1170,7 +1200,7 @@ impl Home {
     fn taken(&self, other: &Home) -> io::Result<Vec<String>> {
         let mut taken = Vec::new();
         self.taken_in(
-            other,
+            &self.between(&other.options.answered),
             "",
             self.root.fd(),
             Some(other.root.fd()),
@@ -1180,10 +1210,11 @@ impl Home {
         Ok(taken)
     }
 
-    /// [`Home::taken`], of the directory `at`, open in both where the other has it, `deep` down.
+    /// [`Home::taken`], of the directory `at`, open in both where the other has it, `deep` down:
+    /// `between` says what is answered otherwise.
     fn taken_in(
         &self,
-        other: &Home,
+        between: &Between<'_>,
         at: &str,
         here: &OwnedFd,
         there: Option<&OwnedFd>,
@@ -1200,18 +1231,12 @@ impl Home {
         }
         names.sort();
         names.dedup();
-        let answers = &other.options.answered;
         for name in names {
             let below = match at {
                 "" => from_os(&name),
                 at => format!("{at}/{}", from_os(&name)),
             };
-            if self.spec.gives(&below)
-                || !self
-                    .options
-                    .answered
-                    .apart_at(answers, &self.whence(&below))
-            {
+            if !between.may_be(&below) {
                 continue;
             }
             let mine = reach::seen(here, &name)?;
@@ -1222,7 +1247,7 @@ impl Home {
             let directory = |one: &Option<crate::beneath::Stat>| {
                 one.as_ref().is_some_and(crate::beneath::Stat::is_dir)
             };
-            let apart = self.apart(answers, &below);
+            let apart = between.apart(&below);
             if directory(&mine) && (directory(&theirs) || !apart) {
                 if deep == reach::DEEPEST {
                     return Err(io::Error::other(format!("{below} is too deep")));
@@ -1242,10 +1267,8 @@ impl Home {
                     Some(there) => Some(open(there)?),
                     None => None,
                 };
-                self.taken_in(other, &below, &here, there.as_ref(), deep + 1, taken)?;
-            } else if (theirs.is_some() && (apart || mine.is_none() && directory(&theirs)))
-                || (apart && self.stands_for(&below))
-            {
+                self.taken_in(between, &below, &here, there.as_ref(), deep + 1, taken)?;
+            } else if apart || (theirs.is_some() && mine.is_none() && directory(&theirs)) {
                 if mine.is_some() {
                     crate::beneath::raze(here, &name)?;
                 }
@@ -1260,7 +1283,8 @@ impl Home {
 
     /// Is what it was and, at and beneath each path of `taken`, what `other` was built as.
     fn became(&mut self, other: Home, taken: &[String]) {
-        let taken = |at: &str| taken.iter().any(|one| own::within(at, one));
+        let all: HashSet<&str> = taken.iter().map(String::as_str).collect();
+        let taken = |at: &str| own::ways(at).any(|way| all.contains(way));
         self.owned.became(other.owned, &taken);
         self.layout.retain(|at, _| !taken(at));
         let layout = other.layout.into_iter().filter(|(at, _)| taken(at));

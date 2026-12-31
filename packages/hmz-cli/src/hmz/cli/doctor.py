@@ -83,11 +83,27 @@ def _check_packages() -> Check:
 
 
 def _check_connectors() -> Check:
+    """Whether there is an `hmz-connector` to run; one not fetched yet is, as it is needed."""
+    from . import programs
+
     if (binary := frontend.connector()) is not None:
         return Check(
             "connectors", "ok", f"hmz-connector found at {binary} (stdio, tcp, p2p)"
         )
-    return Check("connectors", "warn", "hmz-connector binary not found on PATH")
+    if (of := programs.release()) is None:
+        return Check(
+            "connectors",
+            "warn",
+            "no hmz-connector is built here",
+            hint="build it in the checkout: cargo build --locked -p hmz-connector",
+        )
+    return Check(
+        "connectors",
+        "warn",
+        f"the hmz-connector of {of.version} is not here yet",
+        "looked for among the programs of this release, and on PATH",
+        "the first command that needs it fetches it, as `hmz update --programs` does",
+    )
 
 
 def _unmakable(at: Path) -> str:

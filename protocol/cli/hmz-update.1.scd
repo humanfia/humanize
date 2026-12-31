@@ -27,9 +27,9 @@ installed from a URL or local directory, or was installed by *uv* or *pipx* not
 found on *PATH*.
 
 After an update, and where *hmz* already is the newest release, it fetches the
-programs of the installed release (*hmz-daemon* and the *coganchor* builds it
-uses) from that release on GitHub where they are not there, checked against the
-SHA-256 that *hmz* was released with.
+programs of the installed release (*hmz-daemon*, *hmz-connector* and the
+*coganchor* builds they use) from that release on GitHub where they are not
+there, checked against the SHA-256 that *hmz-sdk* was released with.
 
 It stops, restarts and signals no *hmz* process and starts no controller other
 than the local one it queries. A running controller, running connectors, and
@@ -93,6 +93,10 @@ _MDIR_/daemon.sock
 _DATA_/programs/_VERSION_/
 	The programs of a release. An archive of the release unpacked here is used as
 	it is.
+
+_~/.local/bin/hmz-daemon_, _~/.local/bin/hmz-connector_
+	Links to the programs of the installed release. Whatever else is there by
+	one of these names is left as it is.
 
 # EXAMPLES
 

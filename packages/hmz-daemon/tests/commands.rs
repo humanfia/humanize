@@ -576,6 +576,9 @@ fn req_daemon_080_a_daemon_that_runs_already() {
         let connector = Double::named(&env, Double::LISTENS);
         let mut theirs = env.spawn_foreground();
         let first = i64::from(theirs.0.id());
+        // It listens a moment before it writes down that it does, and one that serves meanwhile
+        // takes it for none, and starts one that says why it ends.
+        eventually("it is recorded", 30, || recorded(&env) == first);
         let listen = ["--listen", "p2p", if quiet { "-q" } else { "-v" }];
         let mut serving = Serving::new(&env, &listen);
         connector.comes_up(1);

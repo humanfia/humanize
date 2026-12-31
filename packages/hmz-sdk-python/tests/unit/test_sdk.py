@@ -15,6 +15,7 @@ import hmz.sdk.epics
 import hmz.sdk.flows
 import hmz.sdk.harnessdrivers
 import hmz.sdk.nous
+import hmz.sdk.programs
 import hmz.sdk.running
 import hmz.sdk.runtimes
 
@@ -37,16 +38,24 @@ import hmz.sdk.runtimes
         ("Runtimes", hmz.sdk.runtimes),
         ("EnvDrivers", hmz.sdk.envdrivers),
         ("HarnessDrivers", hmz.sdk.harnessdrivers),
+        ("Channel", hmz.sdk.programs),
+        ("Programs", hmz.sdk.programs),
+        ("ProvisionError", hmz.sdk.programs),
+        ("Unfetched", hmz.sdk.programs),
+        ("Unreachable", hmz.sdk.programs),
+        ("Unsupported", hmz.sdk.programs),
+        ("Untrusted", hmz.sdk.programs),
     ],
 )
 def test_each_name_is_the_object_its_layer_holds(name: str, layer: object) -> None:
     assert getattr(hmz.sdk, name) is getattr(layer, name)
 
 
-def test_all_is_exactly_the_sixteen_names() -> None:
+def test_all_is_exactly_the_names_of_the_contract() -> None:
     assert hmz.sdk.__all__ == [
         "Accounts",
         "Ask",
+        "Channel",
         "Client",
         "EnvDrivers",
         "Epics",
@@ -56,11 +65,17 @@ def test_all_is_exactly_the_sixteen_names() -> None:
         "Hmz",
         "Machines",
         "NousBook",
+        "Programs",
+        "ProvisionError",
         "Refused",
         "Remotes",
         "Route",
         "Run",
         "Runtimes",
+        "Unfetched",
+        "Unreachable",
+        "Unsupported",
+        "Untrusted",
     ]
 
 

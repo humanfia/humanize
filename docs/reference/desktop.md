@@ -44,7 +44,7 @@ humanize.exe run.hmzepic                                                    # Wi
 | What | Version | When | Where it goes |
 | --- | --- | --- | --- |
 | `hmz` | The app's version (app `0.5.0-rc.1` installs hmz `0.5.0rc1`) | Windows only, at launch, when WSL has no `hmz` or one of another version | WSL, as a uv tool |
-| `hmz-daemon` and the `coganchor` builds it uses | The version of `hmz` | Windows only, at launch, when WSL does not have them | `~/.local/share/hmz/programs/<version>/` in WSL |
+| `hmz-daemon`, `hmz-connector` and the `coganchor` builds they use | The version of `hmz` | Windows only, at launch, when WSL does not have them | `~/.local/share/hmz/programs/<version>/` in WSL |
 | `uv` | `0.13.17` | Windows only, when WSL has no `uv` on `PATH`, in `~/.local/bin` or in `~/.cargo/bin` | `~/.local/bin/uv` in WSL |
 | The app's own update | Newer than the running version | 5 seconds after launch, then every 6 hours | Replaces the app |
 
@@ -54,7 +54,7 @@ On Windows, the app runs this command in the WSL home directory to install `hmz`
 uv tool install --force --python '>=3.13' --refresh-package hmz hmz[<extras>]==<version>
 ```
 
-It then runs `hmz update --programs`, which downloads `hmz-daemon` and `coganchor` from the GitHub release if they are missing.
+It then runs `hmz update --programs`, which downloads `hmz-daemon`, `hmz-connector` and `coganchor` from the GitHub release if they are missing.
 
 The app checks each `uv` download against a pinned SHA-256 hash. It accepts an app update only if signed with the updater's key, and offers a beta only to alpha and beta builds, and an alpha only to alpha builds. It never replaces `hmz` in WSL while the WSL daemon is running, unless you choose **Update now** on the launch screen.
 
