@@ -61,7 +61,7 @@ const LOOKS: usize = 3;
 const STRANGERS: usize = 2;
 
 /// Why the target does not say which file one is, that of another may tell.
-const UNTOLD: [i32; 10] = [
+const UNTOLD: [i32; 8] = [
     libc::ENOENT,
     libc::EACCES,
     libc::EPERM,
@@ -69,10 +69,12 @@ const UNTOLD: [i32; 10] = [
     libc::ENOTDIR,
     libc::ELOOP,
     libc::ENAMETOOLONG,
-    libc::ESTALE,
     libc::EINVAL,
-    libc::EIO,
 ];
+
+/// Why the target fails to say it, which another may tell, but which is no word of there being
+/// none: where none is told of, nothing is known of the directory.
+const FAILED: [i32; 2] = [libc::ESTALE, libc::EIO];
 
 /// What a fetch is written to beside its file before it is moved over it (`_FETCH_SUFFIX`).
 pub const FETCH_SUFFIX: &str = ".hmz-fetch";
@@ -727,11 +729,17 @@ impl ShadowTree {
             return Ok(());
         }
         let (mut same, mut others) = (0, 0);
+        let mut failed = None;
         for entry in entries.iter().filter(|entry| entry.kind == "file") {
-            match self.is_the_targets(&join(local, &entry.name))? {
-                Some(true) => same += 1,
-                Some(false) => others += 1,
-                None => continue,
+            match self.is_the_targets(&join(local, &entry.name)) {
+                Ok(Some(true)) => same += 1,
+                Ok(Some(false)) => others += 1,
+                Ok(None) => continue,
+                Err(why) if FAILED.contains(&why.errno) => {
+                    failed = Some(why);
+                    continue;
+                }
+                Err(why) => return Err(why),
             }
             if same == ENOUGH {
                 break;
@@ -742,6 +750,9 @@ impl ShadowTree {
             }
         }
         if same + others == 0 {
+            if let Some(why) = failed {
+                return Err(why);
+            }
             same = self.unlisted(local, entries)?;
         }
         if same == 0 || same < others {

@@ -396,25 +396,43 @@ fn a_file_the_target_has_but_did_not_list_is_left() {
 fn a_file_of_which_nothing_is_told_keeps_no_directory_from_being_listed() {
     let m = Mirror::new();
     fs::write(m.path("a.txt"), "was").unwrap();
-    for errno in [libc::EISDIR, libc::EIO, libc::ENOENT] {
+    for errno in [libc::EISDIR, libc::ENOENT] {
         let told = &m.target.untold;
         told.lock().unwrap().insert("/w/a.txt".into(), errno);
         m.tree.invalidate();
         m.tree.ensure_directory(&m.path("")).unwrap();
     }
     assert_eq!(fs::metadata(m.path("a.txt")).unwrap().len(), 5);
+}
 
-    // But a target that is lost says nothing of any.
-    fs::write(m.path("a.txt"), "mine").unwrap();
-    let untold = &m.target.untold;
-    untold
-        .lock()
-        .unwrap()
-        .insert("/w/a.txt".into(), libc::EPIPE);
-    m.tree.invalidate();
-    let why = m.tree.ensure_directory(&m.path("")).unwrap_err();
-    assert_eq!(why.errno, libc::EPIPE);
-    assert_eq!(fs::read(m.path("a.txt")).unwrap(), b"mine");
+#[test]
+fn a_directory_of_which_the_target_fails_to_tell_is_left() {
+    for errno in [libc::EPIPE, libc::EIO, libc::ESTALE] {
+        let m = Mirror::new();
+        fs::create_dir(m.path("sub")).unwrap();
+        fs::write(m.path("sub/deep.txt"), "mine").unwrap();
+        let told = &m.target.untold;
+        told.lock().unwrap().insert("/w/sub/deep.txt".into(), errno);
+
+        let why = m.tree.ensure_directory(&m.path("sub")).unwrap_err();
+
+        assert_eq!(why.errno, errno);
+        assert_eq!(fs::read(m.path("sub/deep.txt")).unwrap(), b"mine");
+    }
+}
+
+#[test]
+fn a_file_the_target_fails_to_tell_of_is_told_by_another() {
+    let m = Mirror::new();
+    for name in ["a.txt", "empty"] {
+        fs::write(m.path(name), "was").unwrap();
+    }
+    let told = &m.target.untold;
+    told.lock().unwrap().insert("/w/a.txt".into(), libc::EIO);
+
+    m.tree.ensure_directory(&m.path("")).unwrap();
+
+    assert_eq!(fs::metadata(m.path("a.txt")).unwrap().len(), 5);
 }
 
 #[test]
