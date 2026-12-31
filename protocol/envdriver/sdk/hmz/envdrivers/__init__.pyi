@@ -135,8 +135,7 @@ class OpenRequest(pydantic.BaseModel):
     """What a role asks of the machine `EnvDriver.open` brings up for it; frozen.
 
     `name`: unique to the role of the run, what `open` is idempotent by. `machine`: the
-    machine's name (also accepts the legacy `runtime` input alias during construction and
-    validation, always serializing as `machine`). `role`: the flow's role, "" for the run's
+    machine's name. `role`: the flow's role, "" for the run's
     workspace. `workdir`: absolute or `~/...` on the machine. `cpu_count`, `memory` (bytes),
     `gpu_count`, `gpu_memory` (bytes per GPU): `>= 0`, 0 for not asked, which is no limit
     rather than a limit of 0. `image`: "" for the machine's own. `needs`: words of `NEEDS`;

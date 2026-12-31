@@ -17,11 +17,10 @@ import asyncio
 import contextlib
 import shlex
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.drivers._internal import settings
 from hmz.drivers.envdriving import loaded, user
 from hmz.drivers.envdriving.finding import named
 from hmz.drivers.envdriving.hosting import hosted
@@ -215,15 +214,6 @@ def _prefix(tmp_path: Path) -> Path:
     )
     prefix.chmod(0o755)
     return prefix
-
-
-def _saved(**runtimes: dict[str, Any]) -> None:
-    """Writes the driver's runtimes down, by name."""
-
-    def change(kept: dict[str, Any]) -> None:
-        kept.setdefault("machines", {})["fake"] = runtimes
-
-    settings.changes(change)
 
 
 async def test_a_driver_whose_module_is_imported_from_elsewhere_is_refused(

@@ -251,7 +251,7 @@ def _asked(**said: Any) -> OpenRequest:
     return OpenRequest.model_validate(
         {
             "name": "hmz-gpubox-trainer-0badc0de",
-            "runtime": "gpubox",
+            "machine": "gpubox",
             "role": "trainer",
             "workdir": "/srv/x",
             **said,
@@ -316,7 +316,7 @@ async def test_a_container_given_no_limit_has_what_it_sees(
     daemon: type[_Made],
 ) -> None:
     box = await DockerDriver().open(
-        DockerConfig(), _asked(runtime="", role="box", needs=frozenset())
+        DockerConfig(), _asked(machine="", role="box", needs=frozenset())
     )
 
     (made,) = daemon.made

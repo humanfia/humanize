@@ -375,8 +375,6 @@ Requires `host` or `alias`.
 | --- | --- | --- |
 | `partition`, `account`, `qos`, `constraint` | string | `""` |
 | `time` | string | `""`. Minutes, `MM:SS`, `HH:MM:SS`, `D-HH[:MM[:SS]]`, `UNLIMITED`, or `INFINITE`. |
-| `via` | `srun` or `tcp` | `srun`. Accepted and ignored. |
-| `python` | string | `""`. Accepted and ignored. |
 | `run_args` | list of strings | `[]` |
 | `cpus` | number | `0` |
 | `memory`, `max_jobs` | integer | `0` |

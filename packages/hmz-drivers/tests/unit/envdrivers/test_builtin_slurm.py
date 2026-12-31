@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 import socket
@@ -139,19 +140,49 @@ def test_it_is_an_env_driver_whose_config_reads_a_runtime_as_it_was_written() ->
         {"partition": "a b"},
         {"time": "soon"},
         {"constraint": "-x"},
-        {"via": "ssh"},
-        {"python": "py3"},
         {"run_args": ["a\nb"]},
         {"cpus": -1},
         {"max_jobs": True},
         {"memory": "1G"},
         {"made": "imported"},
         {"host": "x"},
+        {"pyton": "/opt/py"},
     ],
 )
 def test_a_runtime_sbatch_would_refuse_is_refused(said: dict[str, Any]) -> None:
     with pytest.raises(pydantic.ValidationError):
         ClusterConfig.model_validate({"name": "c", **said})
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"python": "/usr/bin/python3", "via": "tcp"},
+        {"python": "", "via": "srun"},
+        {"python": "py3"},
+        {"via": 7},
+        {"via": None, "python": ["a\nb"]},
+    ],
+)
+def test_a_runtime_saved_with_the_python_or_the_way_it_once_named_is_read_without_them(
+    said: dict[str, Any],
+) -> None:
+    saved: dict[str, Any] = {"name": "c", "partition": "gpu", "cpus": 8.0}
+
+    read = ClusterConfig.model_validate({**saved, **said})
+
+    assert read == ClusterConfig.model_validate(saved)
+    assert not {"python", "via"} & read.model_dump().keys()
+    assert (
+        not {"python", "via"} & ClusterConfig.model_json_schema()["properties"].keys()
+    )
+    assert ClusterConfig.model_validate_json(json.dumps({**saved, **said})) == read
+
+
+def test_a_runtime_saying_what_none_ever_had_is_refused_naming_it_alone() -> None:
+    with pytest.raises(pydantic.ValidationError) as raised:
+        ClusterConfig.model_validate({"name": "c", "python": "/p", "pyton": "/p"})
+    assert [one["loc"] for one in raised.value.errors()] == [("pyton",)]
 
 
 # ------------------------------------------------------------------------ bringing one up
@@ -168,8 +199,6 @@ async def test_a_job_is_submitted_with_its_share_labelled_and_reached_where_it_r
         qos="high",
         time="4:00:00",
         constraint="a100",
-        python="/opt/py",
-        via="tcp",
         max_wait=600,
         run_args=("--exclusive",),
     )
@@ -199,7 +228,7 @@ async def test_a_job_is_submitted_with_its_share_labelled_and_reached_where_it_r
     assert (labels[HOST], labels[PID]) == (socket.gethostname(), str(os.getpid()))
     assert made["name"].startswith("humanize-c-worker-")
     assert labels[NAME] == "hmz-c-worker-1"
-    assert (box.target, box.workdir) == ("slurm://77?python=/opt/py", "/srv/x")
+    assert (box.target, box.workdir) == ("slurm://77", "/srv/x")
     assert box.handle == f"77:{made['name']}"
     assert box.resources.model_fields_set == {"cpu_count", "memory", "gpu_count"}
     assert (box.resources.cpu_count, box.resources.memory, box.resources.gpu_count) == (

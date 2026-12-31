@@ -45,7 +45,7 @@ ALLOCATIONS = apple_container_driver.allocations
 
 def _asked(**said: Any) -> OpenRequest:
     return OpenRequest.model_validate(
-        {"name": "hmz-mac-builder-1", "runtime": "mac", "workdir": WORK, **said}
+        {"name": "hmz-mac-builder-1", "machine": "mac", "workdir": WORK, **said}
     )
 
 

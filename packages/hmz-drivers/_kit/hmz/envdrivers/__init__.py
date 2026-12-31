@@ -60,7 +60,6 @@ from collections.abc import (
 from typing import Literal, Protocol, TypeAlias, runtime_checkable
 
 from pydantic import (
-    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -218,9 +217,7 @@ class OpenRequest(BaseModel):
     Attributes:
       name: The machine's own name, unique to this role of this run: what `open` is
         idempotent by -- asked again under one name, it answers with the same machine.
-      machine: The machine it is brought up from, as :attr:`Config.name` says it (also
-        accepts the legacy `runtime` input alias during construction and validation,
-        serializing as `machine`).
+      machine: The machine it is brought up from, as :attr:`Config.name` says it.
       role: The flow's role it is for, or "" for the run's own workspace.
       workdir: The directory on the machine the environment works in, as the user wrote it
         after the machine: absolute, or `~/…` for under the home of whoever the machine
@@ -238,10 +235,10 @@ class OpenRequest(BaseModel):
         nobody listening. Called on the thread the driver is called on.
     """
 
-    model_config = ConfigDict(frozen=True, populate_by_name=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str
-    machine: str = Field(validation_alias=AliasChoices("machine", "runtime"))
+    machine: str
     role: str = ""
     workdir: str = ""
     cpu_count: int = Field(default=0, ge=0)

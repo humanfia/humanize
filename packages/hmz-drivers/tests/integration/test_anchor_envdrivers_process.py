@@ -359,21 +359,40 @@ def test_a_sandbox_is_answered_as_the_driver_said_it(toy: Toy, owner: Owner) -> 
     ]
 
 
-def test_a_request_names_its_machine_either_way(toy: Toy, owner: Owner) -> None:
+def test_a_request_names_its_machine(toy: Toy, owner: Owner) -> None:
     rng = random.Random()  # noqa: S311
     names: list[str] = []
     for at in range(100):
-        machine = "".join(rng.choices("ab-_.é ", k=rng.randint(0, 9)))
-        asked = request(f"box-{at}", machine=machine)
-        if at % 2:
-            asked["runtime"] = asked.pop("machine")
-        elif at % 4:
-            asked["runtime"] = "older"
-        names.append(machine)
-        box = owner.call("env.open", config={**HERE, "way": "unmanaged"}, request=asked)
-        assert "runtime" not in box
+        names.append("".join(rng.choices("ab-_.é ", k=rng.randint(0, 9))))
+        asked = request(f"box-{at}", machine=names[-1])
+        owner.call("env.open", config={**HERE, "way": "unmanaged"}, request=asked)
 
     assert [one[2] for one in toy.did("open")] == names
+
+
+@pytest.mark.parametrize("beside", [True, False], ids=["with it", "without it"])
+def test_a_request_that_names_a_runtime_is_refused(
+    toy: Toy, owner: Owner, beside: bool
+) -> None:
+    asked = request("box", machine="m")
+    asked["runtime"] = "m" if beside else asked.pop("machine")
+    said = {"config": HERE, "request": asked}
+    refused = owner.asks_anyhow("env.open", said).refusal()
+
+    assert refused.code == -32602
+    assert "runtime" in refused.message
+    assert toy.did("open") == []
+
+
+def test_a_request_without_a_machine_is_refused(toy: Toy, owner: Owner) -> None:
+    asked = request("box")
+    del asked["machine"]
+    said = {"config": HERE, "request": asked}
+    refused = owner.asks_anyhow("env.open", said).refusal()
+
+    assert refused.code == -32602
+    assert "machine" in refused.message
+    assert toy.did("open") == []
 
 
 def test_calls_are_served_while_an_open_waits_and_progress_ends_with_it(

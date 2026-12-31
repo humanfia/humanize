@@ -339,7 +339,7 @@ def _work(tmp_path: Path) -> str:
         ("apple-container", {"image", "cpus", "memory"}, ["sweep"]),
         ("docker", {"endpoint", "container", "gpus"}, ["sweep"]),
         ("local", set[str](), []),
-        ("slurm", {"partition", "max_wait", "via"}, ["sweep"]),
+        ("slurm", {"partition", "max_wait"}, ["sweep"]),
         ("ssh", {"host", "port", "identity_file"}, ["discover", "address"]),
         ("swarm", {"endpoint", "nodes", "gpu_resource"}, ["sweep"]),
     ],
@@ -363,6 +363,19 @@ def test_each_is_served(
     assert all("label" in form[one] and "order" in form[one] for one in fields)
     assert refused.kind == "EnvUnavailable"
     assert "colour" in refused.message
+
+
+def test_a_cluster_saved_with_what_it_once_named_is_taken(starts: Starts) -> None:
+    saved = {"name": "hpc", "partition": "gpu", "python": "/usr/bin/py", "via": "tcp"}
+    with starts("slurm") as owner:
+        form = owner.call("driver.info")["config_schema"]["properties"]
+        assert owner.call("env.validate", config=saved) == {}
+        assert owner.call("env.unfenced", config=saved) == {"unfenced": None}
+        refused = owner.refused("env.validate", config={**saved, "pyton": "/p"})
+
+    assert not {"python", "via"} & form.keys()
+    assert refused.kind == "EnvUnavailable"
+    assert "pyton" in refused.message
 
 
 def test_this_machine_is_opened_as_itself(starts: Starts) -> None:

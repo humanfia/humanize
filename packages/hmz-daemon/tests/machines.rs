@@ -170,6 +170,49 @@ affinity = \"y\"
     }
 }
 
+/// `python` and `via` say nothing any more to Humanize's own slurm driver, and a machine holding
+/// them is shown without them; they are settings like any other of a driver somebody added in its
+/// place.
+#[test]
+fn a_slurm_machine_is_shown_without_what_says_nothing_any_more() {
+    let hand = "\
+[machines.slurm.hpc]
+partition = \"gpu\"
+python = \"/usr/bin/python3\"
+via = \"tcp\"
+fallback = [\"ssh:lab\"]
+
+[machines.ssh.lab]
+host = \"h\"
+python = \"/p\"
+via = \"v\"
+";
+    let mut lab = lab(hand);
+    let listed = lab.client.does("machines.list", json!({}));
+    assert_eq!(names(&listed, "machines"), ["slurm:hpc", "ssh:lab"]);
+    let (hpc, other) = (&listed["machines"][0], &listed["machines"][1]);
+    assert_eq!(hpc["config"], json!({ "partition": "gpu" }));
+    assert_eq!(hpc["fallback"], json!(["ssh:lab"]));
+    let whole = json!({ "host": "h", "python": "/p", "via": "v" });
+    assert_eq!(other["config"], whole);
+    // Looking at it writes nothing.
+    assert_eq!(lab.kept(), hand);
+
+    let theirs = lab.env.env_driver("slurm").join("env_driver.py");
+    let program = std::fs::read_to_string(&theirs).unwrap();
+    let fields = program.replace("\"made\"}", "\"made\", \"python\", \"via\"}");
+    assert_ne!(fields, program);
+    std::fs::write(&theirs, fields).unwrap();
+    let config = json!({ "host": "h", "python": "/p", "via": "v" });
+    let sent = json!({ "driver": "slurm", "name": "hpc", "config": config, "replace": true });
+    let set = lab.client.does("machines.set", sent);
+    assert_eq!(set["machines"][0]["config"], config);
+    let kept = lab.kept();
+    let hpc = kept.split("[machines.slurm.hpc]").nth(1).unwrap();
+    let hpc = hpc.split("\n[").next().unwrap();
+    assert!(hpc.contains("python = \"/p\"\nvia = \"v\"\n"), "{kept}");
+}
+
 /// What is no machine is refused, saying why, and nothing is written.
 #[test]
 fn what_is_no_machine_is_refused() {
