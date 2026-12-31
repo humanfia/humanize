@@ -1,4 +1,5 @@
-//! The Python interpreter flows and drivers run on (REQ-DAEMON-018).
+//! The Python interpreter drivers run on, and flows are asked on what they declare
+//! (REQ-DAEMON-018).
 
 use std::env;
 use std::os::unix::fs::MetadataExt;
@@ -201,7 +202,41 @@ fn beside(program: &Path) -> Option<PathBuf> {
     python.is_file().then_some(python)
 }
 
-fn asked(program: &Path) -> Result<Python, Unstarted> {
+/// What an interpreter answered [`ASKS`].
+pub(super) struct Said(Value);
+
+impl Said {
+    fn text(&self, name: &str) -> Option<String> {
+        self.0[name].as_str().map(str::to_owned)
+    }
+
+    /// Where a package of its own is, by the name of what is to be installed for it.
+    fn at(&self, name: &str, package: &str) -> Result<PathBuf, String> {
+        let at = self.text(name).map(PathBuf::from);
+        at.ok_or_else(|| format!("it has no {package}"))
+    }
+
+    pub(super) fn flows(&self) -> Result<PathBuf, String> {
+        self.at("hmz.flows", "hmz-flowrt")
+    }
+
+    pub(super) fn path(&self) -> Vec<PathBuf> {
+        let path = self.0["path"].as_array().into_iter().flatten();
+        path.filter_map(Value::as_str).map(PathBuf::from).collect()
+    }
+
+    fn which(&self, name: &str) -> Result<String, String> {
+        self.text(name)
+            .ok_or_else(|| format!("it did not say its {name}"))
+    }
+
+    pub(super) fn version(&self) -> Result<String, String> {
+        self.which("version")
+    }
+}
+
+/// Starts an interpreter to ask what it has, and which it is.
+pub(super) fn says(program: &Path) -> Result<Said, Unstarted> {
     if !program.is_absolute() {
         return Err("not an absolute path".to_owned().into());
     }
@@ -225,25 +260,23 @@ fn asked(program: &Path) -> Result<Python, Unstarted> {
         std::thread::sleep(Duration::from_millis(5));
     }
     let said = child.wait_with_output().map_err(|why| why.to_string())?;
-    let answer: Value = serde_json::from_slice(&said.stdout)
+    let answer = serde_json::from_slice(&said.stdout)
         .map_err(|_| format!("it ended with {} and said nothing", said.status))?;
-    let text = |name: &str| answer[name].as_str().map(str::to_owned);
-    let at = |name: &str, package: &str| {
-        let at = text(name).map(PathBuf::from);
-        at.ok_or_else(|| format!("it has no {package}"))
-    };
-    let flows = at("hmz.flows", "hmz-flowrt")?;
-    at("hmz.drivers", "hmz-drivers")?;
-    let which = |name: &str| text(name).ok_or_else(|| format!("it did not say its {name}"));
-    let path = answer["path"].as_array().into_iter().flatten();
+    Ok(Said(answer))
+}
+
+fn asked(program: &Path) -> Result<Python, Unstarted> {
+    let said = says(program)?;
+    let flows = said.flows()?;
+    said.at("hmz.drivers", "hmz-drivers")?;
     Ok(Python {
         program: program.to_owned(),
         flows,
-        path: path.filter_map(Value::as_str).map(PathBuf::from).collect(),
-        harnessdrivers: at("hmz.harnessdrivers", "hmz-drivers")?,
-        envdrivers: at("hmz.envdrivers", "hmz-drivers")?,
-        version: which("version")?,
-        implementation: which("implementation")?,
-        platform: which("platform")?,
+        path: said.path(),
+        harnessdrivers: said.at("hmz.harnessdrivers", "hmz-drivers")?,
+        envdrivers: said.at("hmz.envdrivers", "hmz-drivers")?,
+        version: said.version()?,
+        implementation: said.which("implementation")?,
+        platform: said.which("platform")?,
     })
 }

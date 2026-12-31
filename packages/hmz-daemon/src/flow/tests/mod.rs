@@ -23,6 +23,7 @@ mod leaving;
 mod lines;
 mod moments;
 mod moving;
+mod nearby;
 mod opening;
 mod people;
 mod profiled;

@@ -46,6 +46,8 @@ pub struct Bench {
     pub kept: Mutex<Vec<Box<dyn Any + Send + Sync>>>,
     /// Whether such a worker goes before its epic starts.
     pub leaves: std::sync::atomic::AtomicBool,
+    /// Whether the epic each such worker was asked for was to run here.
+    pub here: Mutex<Vec<bool>>,
     /// How often the price list was waited for, and how often it was only asked for.
     pub fetched: [AtomicUsize; 2],
 }
@@ -109,8 +111,9 @@ impl Declares for Bench {
         &self,
         flow: &Found,
         given: Map<String, Value>,
-        printed: &Arc<Printed>,
+        (printed, is_here): (&Arc<Printed>, bool),
     ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
+        lock(&self.here).push(is_here);
         printed.prints("loaded");
         let both = self.both(flow, given).await?;
         let (ready, asked) = Ready::new();

@@ -1,5 +1,6 @@
 //! The flow workers this process started, so that none of them is left as it goes.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::wire::flow::ErrorKind;
@@ -10,6 +11,7 @@ use super::spare::{After, Ahead};
 use crate::api::{DaemonApp, Part};
 use crate::going::{Going, Held};
 use crate::seam::Failure;
+use crate::seam::reach::Controller;
 
 /// Whose the sockets of the daemon's own workers are, which no runner's are named by.
 pub const DAEMON: &str = "daemon";
@@ -19,9 +21,12 @@ pub const DAEMON: &str = "daemon";
 pub struct Workers {
     there: Going,
     over: CancellationToken,
-    /// What the sockets they call back on are named by, so that those of a process that was killed
+    /// What the sockets of those started here are named by, so that those of a daemon that was killed
     /// are known for its own.
     pub whose: String,
+    /// What starts them, of the runner of epics: those of the daemon, which runs none, are started
+    /// here.
+    pub(super) controller: Option<Arc<dyn Controller>>,
     /// Those started before anybody asked anything of one, which are none of `there`.
     pub(super) ahead: Ahead,
 }
@@ -38,6 +43,19 @@ impl Workers {
             whose: whose.to_owned(),
             ..Self::default()
         }
+    }
+
+    /// Those of a runner, which the coganchor controller starts.
+    pub fn through(controller: Arc<dyn Controller>) -> Self {
+        Self {
+            controller: Some(controller),
+            ..Self::default()
+        }
+    }
+
+    /// Whether epics are run in them.
+    pub(super) fn run_epics(&self) -> bool {
+        self.controller.is_some()
     }
 
     /// The same, which start the next one ahead after something.

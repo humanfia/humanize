@@ -125,7 +125,7 @@ impl FakeController {
     }
 
     /// Keeps the answers of a method to itself from now on, though what is asked is done: each is
-    /// said for one permit that is added.
+    /// said for one permit that is added. Of `session.hello`, every session that is opened.
     pub fn keeps(&self, method: &str) -> Arc<Semaphore> {
         let kept = Arc::new(Semaphore::new(0));
         lock(&self.keeping).insert(method.to_owned(), kept.clone());
@@ -171,6 +171,12 @@ impl FakeController {
 #[async_trait]
 impl Controller for FakeController {
     async fn open(&self) -> Result<Arc<dyn ControllerSession>, Failure> {
+        let hello = "session.hello";
+        lock(&self.calls).push((hello.to_owned(), Value::Null));
+        let kept = lock(&self.keeping).get(hello).cloned();
+        if let Some(kept) = kept {
+            kept.acquire().await.expect("never closed").forget();
+        }
         let far = self.me.upgrade().expect("held by whoever asks it");
         let session = Arc::new(FakeSession::of(far));
         lock(&self.sessions).push(Arc::downgrade(&session));

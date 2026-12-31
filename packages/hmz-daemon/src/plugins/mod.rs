@@ -3,6 +3,7 @@
 mod driven;
 pub mod drivers;
 pub mod finding;
+pub mod for_flows;
 pub mod installing;
 mod process;
 mod programs;

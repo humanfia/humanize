@@ -68,11 +68,9 @@ use crate::seam::Failure;
 use crate::seam::reach::{Controller, ControllerSession};
 
 /// The protocol spoken to it: the least that has all that is needed here, so that a controller
-/// an older Humanize left running is used.
-pub const PROTOCOL: &str = "2.5.0";
-/// The one that has `homes.*`, `turns.hold` and `tree` of `turns.signal`, which the programs of a
-/// harness driver need.
-const KEEPING: &str = "2.7.0";
+/// an older Humanize left running is used. One before it cannot start the flow of an epic on this
+/// machine, or does not say that all a worker started is gone.
+pub const PROTOCOL: &str = "2.7.0";
 
 /// The most bytes of a file, or of what is typed at a command, one call carries.
 pub const CHUNK: usize = 1 << 20;
@@ -98,7 +96,6 @@ impl Kind {
 pub struct CogAnchorClient {
     places: Places,
     kind: Kind,
-    protocol: &'static str,
     shared: OnceLock<Arc<dyn ControllerSession>>,
 }
 
@@ -112,17 +109,7 @@ impl CogAnchorClient {
         Self {
             places,
             kind,
-            protocol: PROTOCOL,
             shared: OnceLock::new(),
-        }
-    }
-
-    /// As it is, but that a controller is refused that does not hold what a turn writes, kill it
-    /// with all it started and keep a virtual home between two of them.
-    pub fn keeping(self) -> Self {
-        Self {
-            protocol: KEEPING,
-            ..self
         }
     }
 
@@ -133,11 +120,7 @@ impl CogAnchorClient {
     }
 
     fn session(&self) -> Arc<session::Session> {
-        Arc::new(session::Session::new(
-            self.places.clone(),
-            self.kind,
-            self.protocol,
-        ))
+        Arc::new(session::Session::new(self.places.clone(), self.kind))
     }
 }
 

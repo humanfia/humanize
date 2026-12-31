@@ -10,7 +10,7 @@ mod common;
 use std::fs;
 use std::io::Read;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -551,19 +551,24 @@ fn req_daemon_068_no_home_at_all() {
 /// and an agent's own processes among it.
 #[test]
 fn req_daemon_069_everything_started_has_the_home_that_was_found() {
-    let system = System::new();
-    let env = &system.env;
-    let said = system.at("coganchor.home");
-    let program = system.at("bin/coganchor");
-    let notes = format!("echo \"$1 HOME=$HOME\" >> '{}'\nexit 1", said.display());
-    script(&program, &notes);
-    let mut settings = fs::read_to_string(env.settings_toml()).unwrap();
-    settings += &format!("coganchor = {program:?}\n[runtimes.double.one]\n");
-    fs::write(env.settings_toml(), settings).unwrap();
-    // A profile may take away what the shell was given.
-    script(&system.at("bin/bash"), "shift; unset HOME\neval \"$@\"");
+    // Each in a machine of its own: the controller of the one would be there for the other.
     for home in [None, Some("")] {
-        let _ = fs::remove_file(&said);
+        let system = System::new();
+        let env = &system.env;
+        let said = system.at("coganchor.home");
+        let program = system.at("bin/coganchor");
+        let built = Path::new(common::daemon_bin()).with_file_name("coganchor");
+        let notes = format!(
+            "echo \"$1 HOME=$HOME\" >> '{}'\nexec '{}' \"$@\"",
+            said.display(),
+            built.display()
+        );
+        script(&program, &notes);
+        let mut settings = fs::read_to_string(env.settings_toml()).unwrap();
+        settings += &format!("coganchor = {program:?}\n[runtimes.double.one]\n");
+        fs::write(env.settings_toml(), settings).unwrap();
+        // A profile may take away what the shell was given.
+        script(&system.at("bin/bash"), "shift; unset HOME\neval \"$@\"");
         let mut command = system.hers(&["HOME", "SHELL"]);
         command.envs(home.map(|home| ("HOME", home)));
         let _daemon = env.spawns(command);

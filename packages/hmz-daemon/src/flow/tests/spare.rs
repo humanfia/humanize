@@ -10,7 +10,7 @@ use super::declares::gone;
 use super::ending::until;
 use crate::flow::Workers;
 use crate::flow::worker::Launch;
-use crate::plugins::Python;
+use crate::plugins::for_flows::FlowPython;
 
 /// What the worker of a bench is started with, as Humanize's own.
 fn launch(bench: &Bench) -> Launch {
@@ -22,15 +22,10 @@ fn launch(bench: &Bench) -> Launch {
         program: "/bin/sh".into(),
         args: ["-c", STANDS].map(str::to_owned).into(),
         cwd: Some(bench.launch.flow.at.clone()),
-        ours: Some(Python {
+        ours: Some(FlowPython {
             program: "/bin/sh".into(),
             flows,
             path: vec![site],
-            harnessdrivers: "/nowhere".into(),
-            envdrivers: "/nowhere".into(),
-            version: String::new(),
-            implementation: String::new(),
-            platform: String::new(),
         }),
     }
 }

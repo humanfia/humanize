@@ -8,31 +8,27 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::wire::flow::ErrorKind;
-use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::runtime::Handle;
-use tokio::sync::{Mutex, OnceCell, watch};
+use tokio::sync::{Mutex, OnceCell};
 use tokio_util::sync::CancellationToken;
 
 use super::failing::failure;
 use super::provisioning::{MAKES, PROVISIONING, Provision, SWEEPS, random};
-use super::talk::{Dispatch, Speaker, Talk};
-use super::there::{Opened, There, followed, opens};
-use super::worker::{PYTHON, Prints, STARTING, Worker, command, unstarted};
+use super::talk::{Dispatch, Talk};
+use super::there::Start;
+use super::worker::{PYTHON, Prints, Worker, command, unstarted};
 use super::workers::Workers;
 use crate::seam::Failure;
 use crate::seam::env::{Command, EnvDriver};
 use crate::seam::flow::Found;
-use crate::seam::reach::{Answers, Asked, Clock, Controller};
+use crate::seam::reach::{Clock, Controller};
 use crate::walking::{unwalkable, walk};
 
 /// How long copying a few files there may take.
 const COPYING: Duration = Duration::from_secs(120);
-/// How long an answer takes to reach the machine of a worker, as far as anybody here can tell.
-const RELAYING: Duration = Duration::from_millis(100);
 /// How much of files goes in one command: what a system takes as one argument is 128 KiB.
 const PIECE: usize = 60 * 1024;
 
@@ -313,43 +309,13 @@ impl Packed {
     }
 }
 
-/// Answers the lines of one worker. The node holds its token, and has greeted it already.
-struct Answering {
-    talk: Arc<Talk>,
-    dispatch: Arc<dyn Dispatch>,
-}
-
-#[async_trait]
-impl Answers for Answering {
-    async fn answer(&self, asked: Asked) -> Result<Option<String>, Failure> {
-        let speaker = Speaker::default();
-        let answered = tokio::select! {
-            biased;
-            said = self.talk.answer(asked.line.as_bytes(), &speaker, &*self.dispatch) => said,
-            () = asked.cancelled.cancelled() => {
-                self.talk.hung_up(&speaker).await;
-                None
-            }
-        };
-        if speaker.is_holding() {
-            // Nothing says here when the answer was written there: what is told once it was goes
-            // the same way, a while after it.
-            tokio::spawn(async move {
-                tokio::time::sleep(RELAYING).await;
-                speaker.written();
-            });
-        }
-        Ok(answered.map(|line| String::from_utf8_lossy(&line).trim_end().to_owned()))
-    }
-}
-
 impl Worker {
     /// Starts the worker of a flow on another machine, its directory there `at`.
     pub async fn far(
         far: &Far,
         (flow, at): (&Found, &str),
         (controller, clock): (Arc<dyn Controller>, Arc<dyn Clock>),
-        (talk, dispatch): (Arc<Talk>, Arc<dyn Dispatch>),
+        serves: (Arc<Talk>, Arc<dyn Dispatch>),
         prints: Prints,
         workers: &Workers,
     ) -> Result<Self, Failure> {
@@ -373,52 +339,21 @@ impl Worker {
             }
             (argv, at.to_owned())
         };
-        let answering = Answering {
-            talk: talk.clone(),
-            dispatch,
-        };
-        let started = async {
-            let mut opened = Opened {
-                session: opens(controller).await?,
-                kept: false,
-            };
-            let session = opened.session.clone();
-            let callbacks = session.answers(Arc::new(answering)).await?;
-            let mut said = json!({
-                "target": target, "argv": argv, "fence": {}, "callbacks": callbacks,
-            });
+        let start = Start {
+            target,
+            argv,
             // A directory under the home of whoever is signed in there is none a node takes.
-            if cwd.starts_with('/') {
-                said["cwd"] = json!(cwd);
-            }
-            let said = session.call("flows.start", said).await?;
-            let named = |name: &str| said[name].as_str().map(str::to_owned);
-            let both = named("flow").zip(named("sub"));
-            let both = both.ok_or_else(|| Failure::new("InternalError", "it was given no handle"));
-            let both = both?;
-            opened.kept = true;
-            Ok::<_, Failure>((session, callbacks, both))
+            cwd: Some(cwd).filter(|cwd| cwd.starts_with('/')),
+            env: None,
         };
+        let started = Self::through(controller, start, clock, serves, prints, (None, held));
         let started = tokio::select! {
             biased;
             started = started => started,
             () = far.stopping.cancelled() => {
                 Err(failure(ErrorKind::FlowCancelled, "the run was stopped"))
-            },
-            () = clock.sleep(STARTING) => {
-                let why = format!("nothing answered within {} s", STARTING.as_secs());
-                Err(failure(ErrorKind::FlowRuntimeError, why))
             }
         };
-        let (session, callbacks, (flow, sub)) = started
-            .map_err(|why| unstarted(format!("remote flow_env worker launch failed: {why}")))?;
-        let (tells, went) = watch::channel(false);
-        tokio::spawn(followed(session.follow(&sub), talk.clone(), prints, tells));
-        let there = There {
-            session,
-            flow,
-            callbacks,
-        };
-        Ok(Self::there(there, went, talk, clock, held))
+        started.map_err(|why| unstarted(format!("remote flow_env worker launch failed: {why}")))
     }
 }

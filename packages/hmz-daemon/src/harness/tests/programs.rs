@@ -678,6 +678,43 @@ async fn a_home_is_free_only_once_a_start_given_up_is_over() {
     }
 }
 
+/// Nothing is started for one that was given up, or whose driver is gone, before the controller was
+/// asked for it.
+#[tokio::test]
+async fn one_given_up_before_it_is_asked_for_is_not_started() {
+    for method in ["process.start", "process.run"] {
+        for gone in [false, true] {
+            let pair = Pair::new(Some(true), Takes::AtOnce, echoes);
+            let kept = pair.far.keeps("session.hello");
+            let mut given_up = pair.driver.request(method, program()).unwrap();
+            waited("its session", || pair.far.called("session.hello") == 1).await;
+            if gone {
+                // Ahead of the calls it had made being given up.
+                pair.owning.closed();
+                kept.add_permits(2);
+                let mut over = pair.owning.over();
+                let over = over.wait_for(|over| *over);
+                let over = tokio::time::timeout(Duration::from_secs(20), over).await;
+                over.expect("it is waited for").unwrap();
+            } else {
+                given_up.cancel();
+                let Err(CallError::Refused(why)) = given_up.wait().await else {
+                    panic!("{method} goes on");
+                };
+                assert_eq!(why.kind(), "Cancelled");
+                kept.add_permits(2);
+                // One that is asked for after it is, and would come after it.
+                pair.starts().await;
+            }
+            assert_eq!(
+                pair.far.called("turns.start"),
+                usize::from(!gone),
+                "{method}, gone: {gone}"
+            );
+        }
+    }
+}
+
 /// What the controller refuses as another turn is in the home is that home being in use.
 #[tokio::test]
 async fn a_home_the_controller_has_in_use_is_in_use() {

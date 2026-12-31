@@ -26,7 +26,7 @@ pub struct Reaches {
     flow: PathBuf,
     socket: PathBuf,
     called: Mutex<Vec<(String, Value)>>,
-    answers: Mutex<Option<Arc<dyn Answers>>>,
+    answers: Arc<Mutex<Option<Arc<dyn Answers>>>>,
     follows: Mutex<Option<mpsc::UnboundedSender<(String, Value)>>>,
     heard: Mutex<Option<mpsc::UnboundedReceiver<(String, Value)>>>,
     refuses: Option<&'static str>,
@@ -46,7 +46,7 @@ impl Reaches {
             flow: bench.launch.flow.at.clone(),
             socket: bench.home.path().join("far.sock"),
             called: Mutex::default(),
-            answers: Mutex::default(),
+            answers: Arc::default(),
             follows: Mutex::new(Some(follows)),
             heard: Mutex::new(Some(heard)),
             refuses,
@@ -81,49 +81,6 @@ impl Reaches {
         }
     }
 
-    async fn serves(self: Arc<Self>, stream: UnixStream) {
-        let (from, mut to) = stream.into_split();
-        let mut lines = BufReader::new(from).lines();
-        let hello = lines.next_line().await.unwrap().unwrap_or_default();
-        assert!(hello.contains("callback.hello") && hello.contains("far-token"));
-        loop {
-            let line = tokio::select! {
-                () = self.closed.cancelled() => return,
-                line = lines.next_line() => line,
-            };
-            let Ok(Some(line)) = line else { return };
-            let cancelled = CancellationToken::new();
-            let gone = cancelled.clone();
-            let _gone = cancelled.clone().drop_guard();
-            let Some(answers) = lock(&self.answers).clone() else {
-                return;
-            };
-            let asked = Asked {
-                of: "f1".into(),
-                kind: "flow".into(),
-                line,
-                cancelled,
-            };
-            let answering = answers.answer(asked);
-            tokio::pin!(answering);
-            let answered = tokio::select! {
-                () = self.closed.cancelled() => return,
-                said = &mut answering => said.unwrap(),
-                _ = lines.next_line() => {
-                    // It hung up on what it asked, which nobody waits for now.
-                    gone.cancel();
-                    let _ = answering.await;
-                    return;
-                }
-            };
-            if let Some(said) = answered
-                && to.write_all(format!("{said}\n").as_bytes()).await.is_err()
-            {
-                return;
-            }
-        }
-    }
-
     fn starts(self: &Arc<Self>) {
         let _ = std::fs::remove_file(&self.socket);
         let listener = UnixListener::bind(&self.socket).unwrap();
@@ -133,7 +90,8 @@ impl Reaches {
                 tokio::select! {
                     () = me.closed.cancelled() => return,
                     taken = listener.accept() => {
-                        tokio::spawn(me.clone().serves(taken.unwrap().0));
+                        let of = ("far-token".to_owned(), me.closed.clone());
+                        tokio::spawn(serves(taken.unwrap().0, of, me.answers.clone()));
                     }
                 }
             }
@@ -159,6 +117,55 @@ impl Reaches {
         let cb = format!("far-token:{}", self.socket.display());
         std::fs::write(self.flow.join("said"), cb).unwrap();
         std::fs::rename(self.flow.join("said"), self.flow.join("cb")).unwrap();
+    }
+}
+
+/// Serves one connection of a worker by its `token`, until it hangs up or the session is over.
+/// Once nobody answers any more, the next line it sends ends it.
+pub async fn serves(
+    stream: UnixStream,
+    (token, closed): (String, CancellationToken),
+    answers: Arc<Mutex<Option<Arc<dyn Answers>>>>,
+) {
+    let (from, mut to) = stream.into_split();
+    let mut lines = BufReader::new(from).lines();
+    let hello = lines.next_line().await.unwrap().unwrap_or_default();
+    assert!(hello.contains("callback.hello") && hello.contains(&token));
+    loop {
+        let line = tokio::select! {
+            () = closed.cancelled() => return,
+            line = lines.next_line() => line,
+        };
+        let Ok(Some(line)) = line else { return };
+        let cancelled = CancellationToken::new();
+        let gone = cancelled.clone();
+        let _gone = cancelled.clone().drop_guard();
+        let Some(answering) = lock(&answers).clone() else {
+            return;
+        };
+        let asked = Asked {
+            of: "f1".into(),
+            kind: "flow".into(),
+            line,
+            cancelled,
+        };
+        let answering = answering.answer(asked);
+        tokio::pin!(answering);
+        let answered = tokio::select! {
+            () = closed.cancelled() => return,
+            said = &mut answering => said.unwrap(),
+            _ = lines.next_line() => {
+                // It hung up on what it asked, which nobody waits for now.
+                gone.cancel();
+                let _ = answering.await;
+                return;
+            }
+        };
+        if let Some(said) = answered
+            && to.write_all(format!("{said}\n").as_bytes()).await.is_err()
+        {
+            return;
+        }
     }
 }
 

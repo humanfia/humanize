@@ -216,7 +216,7 @@ impl Scripted {
         assert_eq!(hello["method"], "session.hello");
         wire.answers(
             &hello,
-            json!({ "version": "coganchor 1", "protocol": "2.5.0", "pid": 7 }),
+            json!({ "version": "coganchor 1", "protocol": "2.7.0", "pid": 7 }),
         )
         .await;
         wire

@@ -155,7 +155,10 @@ impl Workers {
             let Some(launch) = lock(&me.ahead.wanted).take() else {
                 return;
             };
-            if let Err(why) = me.readies(launch, &places, clock).await {
+            // One given up as all of them end is nothing that anybody could mend.
+            if let Err(why) = me.readies(launch, &places, clock).await
+                && !me.is_over()
+            {
                 logs(format_args!("no flow worker was started ahead: {why}"));
             }
         });
@@ -196,8 +199,9 @@ impl Workers {
             (places, clock.clone()),
             (talk.clone(), hands.clone()),
             Arc::new(move |line: &str| prints.prints(line)),
-            (&self.whose, held),
-        )?;
+            (self, held),
+        )
+        .await?;
         let (ready, asked) = Ready::new();
         *lock(&self.ahead.waits) = Some(Spare {
             launch,
