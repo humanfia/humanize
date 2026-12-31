@@ -42,6 +42,7 @@ class Scripted:
       files: What `work.read` answers, by the path it is asked: the bytes, or why it is refused,
         in words or as what is raised.
       homes: Each home open, by what the owner calls it.
+      opened: What each home was asked for with, as `home.open` has it.
       written: The text of each file written into a home, by its path in there, the last one's.
       user: The user's own home of the CLI, whose files a home is given a copy of.
     """
@@ -51,6 +52,7 @@ class Scripted:
         self.asked: list[dict[str, Any]] = []
         self.files: dict[str, bytes | str | Refused] = {}
         self.homes: dict[str, Path] = {}
+        self.opened: list[Mapping[str, Any]] = []
         self.written: dict[str, str] = {}
         self._made = 0
 
@@ -120,6 +122,7 @@ class Scripted:
         return _NOTHING
 
     def _opens(self, asked: Mapping[str, Any]) -> dict[str, Any]:
+        self.opened.append(asked)
         self._made += 1
         id_ = f"h{self._made}"
         at = self.homes[id_] = self.at / "homes" / id_

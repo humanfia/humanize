@@ -259,6 +259,7 @@ def test_the_type_of_a_process_is_none() -> None:
         ("omp", {"clouds", "pi"}),
         ("opencode", {"clouds", "opencode"}),
         ("pi", {"clouds", "pi"}),
+        ("qwen", set[str]()),
         ("grok", {"grokbuild"}),
     ],
 )

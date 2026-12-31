@@ -1261,19 +1261,22 @@ def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
 
 
 @pytest.mark.parametrize(
-    ("envs", "refused"),
+    ("harness", "envs", "refused"),
     [
         # Elsewhere, its harness supervised from here, which cannot wall it in.
-        ({"there": "ssh@[nowhere.invalid]/x"}, True),
+        ("mcode", {"there": "ssh@[nowhere.invalid]/x"}, True),
         # There at `/`, where its fence holds nothing.
-        ({"there": "ssh@[nowhere.invalid]/"}, False),
+        ("mcode", {"there": "ssh@[nowhere.invalid]/"}, False),
         # Here at `/`, whatever the other environment is.
-        ({"files": "local/", "there": "ssh@[nowhere.invalid]/x"}, False),
+        ("mcode", {"files": "local/", "there": "ssh@[nowhere.invalid]/x"}, False),
+        # One whose CLI the daemon starts says that it must stay here as a session is placed.
+        ("qwen", {"there": "ssh@[nowhere.invalid]/x"}, False),
     ],
 )
 def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
     tmp_path: Path,
     project: Path,
+    harness: str,
     envs: dict[str, str],
     refused: bool,
 ) -> None:
@@ -1285,7 +1288,7 @@ def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
     run = Hmz(project).run(
         flow,
         "work",
-        agents={"worker": "qwen/qwen3-coder-plus"},
+        agents={"worker": f"{harness}/a-model"},
         envs=envs,
         budget={"cost": 1},
     )

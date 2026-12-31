@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import errno
 import json
+import uuid
 from typing import TYPE_CHECKING, Any, Self
 
 import pytest
@@ -14,13 +16,16 @@ from hmz.coganchor.agents import (
     Moment,
     Question,
     Unrecoverable,
+    Unserved,
     driver,
 )
+from hmz.coganchor.agents.hooks import UNTABLED
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import build
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.opened import Opened
+from hmz.coganchor.owned import Refused
 from qwen_driver.qwen_agent import (
     QwenCodeAgent,
     QwenCodeAgentConfig,
@@ -40,9 +45,10 @@ from tests.support.coganchor.doubles_u5 import (
 )
 
 from ..support import client
+from ..support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
     from hmz.coganchor.agents.event import Event
@@ -81,6 +87,24 @@ def _home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 def _agent(**said: Any) -> QwenCodeAgent:
     return QwenCodeAgent(QwenCodeAgentConfig(**configured("qwen3-coder", said)))
+
+
+def _owned(
+    tmp_path: Path,
+    rules: Sequence[tuple[str, str]] | None = None,
+    *,
+    online: bool = True,
+    afar: bool = False,
+    **said: Any,
+) -> tuple[QwenCodeAgent, Scripted]:
+    """An agent whose owner starts its CLI and holds it to those rules, and that owner."""
+    agent = _agent(**said)
+    heard(agent)
+    owner = Scripted(tmp_path / uuid.uuid4().hex, tmp_path / "home/.qwen")
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    agent.owned = owner.session(work, rules, online=online, afar=afar)
+    return agent, owner
 
 
 def _message(*content: dict[str, Any], marked: str = "m1") -> str:
@@ -953,3 +977,188 @@ def test_a_mode_qwen_says_it_moved_itself_to_is_said_once(
         "qwen: it moved itself off yolo, so it runs at default, where what it asks is"
         " granted"
     )
+
+
+def test_the_run_s_settings_are_merged_in_the_home_an_owner_builds_not_in_the_user_s(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    theirs = tmp_path / "home/.qwen/settings.json"
+    theirs.parent.mkdir(parents=True)
+    said = json.dumps({"model": {"name": "theirs"}, "general": {"vimMode": True}})
+    theirs.write_text(said)
+    spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, owner = _owned(tmp_path, effort="high")
+
+    _turn(agent.new(tmp_path / "work"))
+
+    settings = json.loads(owner.written["settings.json"])
+    assert settings["model"] == {"name": "theirs", "reasoningEffort": "high"}
+    assert settings["general"]["vimMode"] is True
+    assert settings["general"]["enableAutoUpdate"] is False
+    assert not owner.opened[0].get("without")
+    assert not owner.opened[0].get("scoped")
+    assert theirs.read_text() == said
+
+
+def test_settings_an_owner_reads_that_are_not_plain_json_refuse_the_turn(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    theirs = tmp_path / "home/.qwen/settings.json"
+    theirs.parent.mkdir(parents=True)
+    theirs.write_text("// mine\n{}")
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, _ = _owned(tmp_path)
+
+    with pytest.raises(Unrecoverable, match="cannot be read as plain JSON"):
+        _turn(agent.new(tmp_path / "work"))
+
+    assert not spawned
+
+
+@pytest.mark.parametrize("lets", [True, False])
+def test_settings_an_owner_could_not_read_as_text_refuse_the_turn(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lets: bool
+) -> None:
+    """Rather than go missing from it unsaid; those its permission keeps from it are none."""
+    theirs = tmp_path / "home/.qwen/settings.json"
+    theirs.parent.mkdir(parents=True)
+    theirs.write_bytes(b'{"a": "\xff"}')
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, _ = _owned(tmp_path)
+
+    def permits(*, write: bool) -> Callable[[str], bool]:
+        del write
+        return lambda path: bool(path) and lets
+
+    monkeypatch.setattr(agent, "permits", permits)
+
+    if lets:
+        with pytest.raises(Unrecoverable, match="cannot be read as plain JSON"):
+            _turn(agent.new(tmp_path / "work"))
+        assert not spawned
+    else:
+        _turn(agent.new(tmp_path / "work"))
+        assert spawned
+
+
+def test_an_owner_is_asked_for_a_home_without_the_memory_a_turn_keeps_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, owner = _owned(tmp_path, memory=False)
+
+    _turn(agent.new(tmp_path / "work"))
+
+    assert {"QWEN.md", "memories"} <= set(owner.opened[0]["without"])
+    assert not owner.opened[0].get("scoped")
+    settings = json.loads(owner.written["settings.json"])
+    assert settings["memory"]["enableManagedAutoMemory"] is False
+
+
+def test_an_owner_is_asked_for_the_memory_of_a_flow_s_own_in_place_of_the_user_s(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, owner = _owned(tmp_path, memory_dir=tmp_path / "kept")
+
+    _turn(agent.new(tmp_path / "work"))
+
+    (asked,) = owner.opened
+    assert asked["without"] == ["QWEN.md"]
+    assert str(tmp_path / "kept/memories") in str(asked["scoped"])
+
+
+@pytest.mark.parametrize(
+    ("access", "online", "excluded"),
+    [
+        # Open, which nobody watches either.
+        (None, True, None),
+        ("read", True, _WRITERS),
+        ("read", False, f"{_WRITERS},web_search,web_fetch"),
+        ("write", True, None),
+        ("write", False, "web_search,web_fetch"),
+    ],
+)
+def test_an_owner_s_permission_is_said_as_a_fence_s_was(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    access: str | None,
+    online: bool,
+    excluded: str | None,
+) -> None:
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    rules = (
+        None if access is None else [("/", "read"), (str(tmp_path / "work"), access)]
+    )
+    agent, _ = _owned(tmp_path, rules, online=online)
+
+    _turn(agent.new(tmp_path / "work"))
+
+    argv = spawned[0].args
+    assert option(argv, "--approval-mode") == "yolo"
+    assert option(argv, "--exclude-tools") == excluded
+    assert (spawned[0].env or {}).get("QWEN_CODE_SUPPRESS_YOLO_WARNING") == "1"
+
+
+def test_a_folder_an_owner_s_turn_may_write_and_nobody_trusts_runs_at_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _policed(monkeypatch, tmp_path)
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, _ = _owned(tmp_path, [(str(tmp_path / "work"), "write")])
+
+    said = _turn(agent.new(tmp_path / "work"))
+
+    assert option(spawned[0].args, "--approval-mode") == "default"
+    (notice,) = [one for one in said if one.kind == "notice"]
+    assert "runs at default" in notice.text
+
+
+@pytest.mark.parametrize(
+    ("answer", "is_refused"),
+    [
+        (b'{"memory": {"enableManagedAutoMemory": true}}', True),
+        (b"{}", False),
+        (None, False),
+        # What the permission keeps from it, its Qwen Code cannot read either.
+        ("HarnessSandboxed", False),
+        ("EnvUnreachable", True),
+    ],
+)
+def test_a_memory_a_far_workspace_turns_on_is_read_by_the_owner(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    answer: bytes | str | None,
+    is_refused: bool,
+) -> None:
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    rules = [(str(tmp_path / "work"), "write")]
+    agent, owner = _owned(tmp_path, rules, afar=True, memory=False)
+    if isinstance(answer, str):
+        refused = Refused(errno.EACCES, "it is not read")
+        refused.kind = answer
+        owner.files[".qwen/settings.json"] = refused
+    elif answer is not None:
+        owner.files[".qwen/settings.json"] = answer
+
+    if is_refused:
+        with pytest.raises((Unrecoverable, OSError)):
+            _turn(agent.new(tmp_path / "work"))
+        assert not spawned
+    else:
+        _turn(agent.new(tmp_path / "work"))
+        assert len(spawned) == 1
+
+
+def test_a_hook_that_may_refuse_is_told_to_no_qwen_an_owner_keeps_in_a_mirror(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, _ = _owned(tmp_path, afar=True)
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda _: None)
+
+    with pytest.raises(Unserved) as refused:
+        _turn(agent.new(tmp_path / "work"))
+
+    assert str(refused.value) == UNTABLED
+    assert not spawned

@@ -12,13 +12,14 @@ import psutil
 import pytest
 
 from tests.support.daemon.agents_helpers import OPENCODE
-from tests.support.doubles_agents import Standins, standins
+from tests.support.doubles_agents import CHATTING, Standins, standins
 
 from ..support.harness_owner import BUILTIN, Owner
 from ..support.harness_programs import KEPT, starting
 from ..support.harness_talk import Talk, agent
 from .test_agents_omp import OMP
 from .test_agents_pi import PI
+from .test_agents_qwen import QWEN
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -66,6 +67,15 @@ FAMILY = {
         + "logged('sessions/work/0_{id}.jsonl', flags['--session-id'])\n"
         + PI,
         "vendor/stand-in",
+    ),
+    "qwen": (
+        "HOME = 'QWEN_HOME'\n"
+        + LOGGED
+        + "logged('projects/work/chats/{id}.jsonl', "
+        + "flags.get('--resume') or flags['--session-id'])\n"
+        + CHATTING
+        + QWEN,
+        "stand-in",
     ),
     "mimo": ("NAMED = 'mimocode'\n" + DATABASE + OPENCODE, "vendor/stand-in"),
     "omp": ("HOME = 'PI_CODING_AGENT_DIR'\n" + LOGGED + NAMED + OMP, "vendor/stand-in"),
