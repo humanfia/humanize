@@ -117,7 +117,7 @@ fn the_input_of_a_program_under_bwrap_is_its_alone() {
     let machine = Machine::new();
     let work = machine.directory("work");
     let fence = raw(&["/"], &[]).to_string();
-    let script = "read -r line; echo \"$line\"; exec </dev/null; echo closed; exec sleep 60";
+    let script = "read -r line; echo \"$line\"; exec <&-; echo closed; exec sleep 60";
     let mut held = under(&machine, &fence, &work, &["/bin/sh", "-c", script])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

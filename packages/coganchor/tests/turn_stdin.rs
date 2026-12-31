@@ -103,7 +103,9 @@ fn ways(machine: &Machine) -> Vec<(&'static str, Value)> {
         ("native", native(machine, json!({}))),
     ];
     if fences() {
-        let mut fence = json!({"fence": machine.fence(&[&work(machine)], &[])});
+        // A device is one inside bubblewrap only where the fence grants it, as each drawn one does.
+        let written = [&work(machine), Path::new("/dev/null")];
+        let mut fence = json!({"fence": machine.fence(&written, &[])});
         ways.push(("fenced", fence.clone()));
         // One on a target is drawn there again, from its rules.
         let at = work(machine).to_str().unwrap().to_owned();
