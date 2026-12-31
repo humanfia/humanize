@@ -1,6 +1,6 @@
 //! The mergers a virtual home names: each folds what a driver manages into the copy of a CLI's
 //! configuration in the home just built. Ports of the `@merger` functions in the built-in
-//! harness drivers of agy, codex, grok, mcode, pi and qwen, under `hmz.harnessdrivers`.
+//! harness drivers of agy, codex, mcode, pi and qwen, under `hmz.harnessdrivers`.
 //! [Unit 14]
 //!
 //! A merger is known on either side by one name, `<harness's id>:<what it merges>`, which
@@ -10,7 +10,6 @@
 
 mod agy;
 mod codex;
-mod grok;
 mod mcode;
 mod pi;
 pub(crate) mod pyjson;
@@ -22,10 +21,9 @@ use std::path::Path;
 use serde_json::Value;
 
 /// Every merger's name, as `homes.named_merger` registers it.
-pub const NAMES: [&str; 7] = [
+pub const NAMES: [&str; 6] = [
     "agy:agents",
     "codex:rules",
-    "grok:model",
     "mcode:servers",
     "mcode:state",
     "pi:provider",
@@ -58,7 +56,6 @@ pub fn merge(
     match name {
         "agy:agents" => none(agy::agents(home, &may)),
         "codex:rules" => none(codex::ruled(home, said, &may)),
-        "grok:model" => none(grok::entered(home, said, &may)),
         "mcode:servers" => none(mcode::plugged(home, said, &may)),
         "mcode:state" => mcode::unlinked(home, said, &may),
         "pi:provider" => none(pi::declare(home, said, &may)),

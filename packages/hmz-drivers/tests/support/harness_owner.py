@@ -36,7 +36,7 @@ LONGEST = 16_777_216
 #: The packages of Humanize's own harness drivers, and of its env drivers.
 BUILTIN = ROOT / "packages" / "hmz-drivers"
 #: Those of them whose owner starts their CLIs, which `driver.hello` says, by their directories.
-OWNED = frozenset({"acp", "claude", "cursor_agent"})
+OWNED = frozenset({"acp", "claude", "cursor_agent", "grok"})
 #: A harness that does what its prompt says, step by step.
 SCRIPTED = ROOT / "tests" / "support" / "harnessdrivers" / "scripted"
 

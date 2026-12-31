@@ -253,6 +253,10 @@ def _world(root: Path, id_: str, command: str) -> dict[str, str]:
     }
 
 
+#: What says it that a driver takes for one of its own words, and refuses any other.
+_SAYS = {"GROK_GATEWAY_API_BACKEND": ""}
+
+
 def _account(
     root: Path, profile: dict[str, Any], kind: str
 ) -> tuple[dict[str, Any] | None, str]:
@@ -284,7 +288,9 @@ def _account(
             return None, f"it has no way in by a {kind}"
         way, names, sets = found[0]
         env = {
-            name: "https://gateway.example:8443/v1" if name.endswith("URL") else "one"
+            name: "https://gateway.example:8443/v1"
+            if name.endswith("URL")
+            else _SAYS.get(name, "one")
             for name in names
         }
         env.update(sets)
@@ -641,7 +647,7 @@ def _records(id_: str, root: Path) -> dict[str, Any]:
     for name in sorted(driver.profile.accounts()):
         url = name.endswith(("URL", "BASE", "HOST"))
         # A switch is on by a word of its own.
-        said = "1" if "_USE_" in name else "ambient"
+        said = _SAYS.get(name, "1" if "_USE_" in name else "ambient")
         os.environ[name] = "https://ambient.example/v1" if url else said
     base = dict(os.environ)
     found = statepaths.resolve([command])
