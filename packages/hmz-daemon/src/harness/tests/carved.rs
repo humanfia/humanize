@@ -12,7 +12,7 @@ use super::*;
 use crate::coganchor::fake::Does;
 use crate::harness::composing::Place;
 use crate::harness::composing::session::Opened;
-use crate::wire::harness::GivenSkill;
+use crate::seam::agent::Skill;
 
 /// Has it be mirrored here from another machine.
 fn mirrored(world: &World, opened: &mut Opened) {
@@ -20,6 +20,16 @@ fn mirrored(world: &World, opened: &mut Opened) {
     let mirror = world.at("mirror");
     fs::create_dir_all(&mirror).unwrap();
     opened.put.far.shadow = Some(mirror);
+}
+
+/// A skill at `<flow>/skills/note`, found in that flow.
+fn noted(at: &str) -> Skill {
+    let root = Path::new(at).ancestors().nth(2).unwrap();
+    Skill {
+        name: "note".into(),
+        at: at.into(),
+        root: root.into(),
+    }
 }
 
 /// REQ-DAEMON-099, REQ-HRNDRV-052: a fence that is put up here is told of all that Humanize keeps
@@ -75,10 +85,7 @@ async fn req_daemon_099_req_hrndrv_052_a_skill_replaced_by_a_link_grants_nothing
             }
             fs::create_dir_all(world.at("work/.hmz/flows/x/more")).unwrap();
             fs::write(world.at("home/.ssh/id"), "secret").unwrap();
-            opened.skills = vec![GivenSkill {
-                name: "note".into(),
-                at: world.at(skill),
-            }];
+            opened.skills = vec![noted(&world.at(skill))];
             let kept = json!([{"path": world.at("home/.ssh"), "access": "none"}]);
             opened.permission.granular = serde_json::from_value(kept).unwrap();
         })
@@ -113,10 +120,7 @@ async fn req_daemon_099_req_hrndrv_052_a_skill_replaced_by_a_link_grants_nothing
         }
         fs::write(world.at("home/.ssh/id"), "secret").unwrap();
         symlink(world.at("home/.ssh"), world.at(skill)).unwrap();
-        opened.skills = vec![GivenSkill {
-            name: "note".into(),
-            at: world.at(skill),
-        }];
+        opened.skills = vec![noted(&world.at(skill))];
         let kept = json!([{"path": world.at("home/.ssh"), "access": "none"}]);
         opened.permission.granular = serde_json::from_value(kept).unwrap();
     });
@@ -129,22 +133,88 @@ async fn req_daemon_099_req_hrndrv_052_a_skill_replaced_by_a_link_grants_nothing
     }
 }
 
-/// REQ-DAEMON-099: what Humanize itself fetched or installed is still read, though it keeps that.
+/// REQ-DAEMON-099: what Humanize itself fetched, unpacked or installed is still read, though it
+/// keeps that, and so is a flow of the project where that is the user's home: whatever directory
+/// the session works in, and with its work mirrored. That flow alone, and not what else is kept
+/// there.
 #[tokio::test]
 async fn req_daemon_099_a_skill_of_a_fetched_repository_is_read() {
-    for at in [
-        "run/hmz/skills/one/skills/note",
-        "data/hmz/flows/x/skills/note",
-    ] {
+    const NAME: &str = "req_daemon_099_a_skill_of_a_fetched_repository_is_read";
+    // Run again by itself, in a home that is another's.
+    let Some(home) = std::env::var_os("SKILLS_HOME") else {
+        let target = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target");
+        let home = tempfile::tempdir_in(target).unwrap();
+        let home = home.path().canonicalize().unwrap();
+        let mut again = std::process::Command::new(std::env::current_exe().unwrap());
+        again.args(["--exact", &format!("harness::tests::carved::{NAME}")]);
+        again.env("SKILLS_HOME", &home).env("HOME", &home);
+        let done = again.output().unwrap();
+        fs::remove_dir_all(home).unwrap();
+        let said = String::from_utf8_lossy(&done.stdout);
+        assert!(done.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    };
+    let home = Path::new(&home).join(".hmz");
+    fs::create_dir_all(home.join("providers")).unwrap();
+    let starts = async |at: &str, is_mirrored: bool, led: Option<&str>| {
+        let named = |world: &World| match at.strip_prefix("~/.hmz/") {
+            Some(rest) => home.join(rest).to_str().unwrap().to_owned(),
+            None => world.at(at),
+        };
         let one = One::of(written(), |world, opened| {
-            fs::create_dir_all(world.at(at)).unwrap();
-            opened.skills = vec![GivenSkill {
-                name: "note".into(),
-                at: world.at(at),
-            }];
+            let at = named(world);
+            let _ = fs::remove_dir_all(&at);
+            match led {
+                None => fs::create_dir_all(&at).unwrap(),
+                Some(led) => {
+                    fs::create_dir_all(world.at(led)).unwrap();
+                    let flow = Path::new(&at).parent().unwrap();
+                    fs::create_dir_all(flow).unwrap();
+                    symlink(world.at(led), &at).unwrap();
+                }
+            }
+            opened.skills = vec![noted(&at)];
+            if is_mirrored {
+                mirrored(world, opened);
+            }
         });
-        let turn = one.starts(json!({})).await.unwrap();
-        assert!(listed(&policy(&turn), "read").contains(&one.at(at)), "{at}");
+        let turn = one.starts(json!({})).await;
+        turn.map(|turn| {
+            let at = named(&one.side.composer.get().unwrap().0);
+            assert!(listed(&policy(&turn), "read").contains(&at), "{at}");
+        })
+    };
+    let theirs = [
+        "run/hmz/skills/one/skills/note",
+        "run/hmz/pinned/one/two/x/skills/note",
+        "cache/hmz/archives/one/x/skills/note",
+        "data/hmz/flows/x/skills/note",
+        "~/.hmz/flows/x/skills/note",
+    ];
+    for is_mirrored in [false, true] {
+        for at in theirs {
+            let read = starts(at, is_mirrored, None).await;
+            assert_eq!(read, Ok(()), "{at} {is_mirrored}");
+            for led in [
+                "data/hmz/providers/x/other",
+                "run/hmz/pinned/one/other",
+                "data/hmz",
+            ] {
+                let led = starts(at, is_mirrored, Some(led)).await;
+                assert_eq!(led.unwrap_err(), "HarnessSandboxed", "{at} {is_mirrored}");
+            }
+        }
+        for at in [
+            "run/hmz/skills/note",
+            "cache/hmz/skills/note",
+            "data/hmz/skills/note",
+            "data/hmz/providers/x/skills/note",
+            "~/.hmz/skills/note",
+            "~/.hmz/providers/skills/note",
+        ] {
+            let kept = starts(at, is_mirrored, None).await;
+            assert_eq!(kept.unwrap_err(), "HarnessSandboxed", "{at} {is_mirrored}");
+        }
     }
 }
 

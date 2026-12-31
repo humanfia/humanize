@@ -21,9 +21,10 @@ use super::Rooms;
 use super::clearing::cleared;
 use crate::lifecycle::logs;
 use crate::places::{ensure_own_dir, temporary};
+use crate::seam::agent::Skill;
 use crate::session::lock;
 use crate::wire::Fault;
-use crate::wire::harness::{ErrorKind, GivenSkill};
+use crate::wire::harness::ErrorKind;
 
 const NAMED: &str = "hmz.";
 /// The same of a temporary one: a name of these alone, as the engine of a driver has others there
@@ -147,7 +148,7 @@ fn makes(under: &Path, named: &str) -> io::Result<Own> {
 
 impl Lodging {
     /// Makes those of a session, in the machine directory of this process.
-    pub fn new(machine: &Path, skills: &[GivenSkill]) -> Result<Self, Fault> {
+    pub fn new(machine: &Path, skills: &[Skill]) -> Result<Self, Fault> {
         let failed = |why: String| {
             let why = format!("The session has no directory of its own: {why}");
             ErrorKind::HarnessUnrecoverable.fault(why)
@@ -206,10 +207,11 @@ mod tests {
 
     use super::*;
 
-    fn given(name: &str, at: &str) -> GivenSkill {
-        GivenSkill {
+    fn given(name: &str, at: &str) -> Skill {
+        Skill {
             name: name.to_owned(),
-            at: at.to_owned(),
+            at: at.into(),
+            root: at.into(),
         }
     }
 

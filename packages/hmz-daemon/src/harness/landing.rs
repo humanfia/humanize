@@ -148,7 +148,7 @@ impl Seat {
         let places = harnesses.places.clone();
         let harness = plan.harness.clone();
         let (account, permission) = (agent.account.clone(), permission.clone());
-        let skills = given(&talk.opening);
+        let skills = talk.opening.skills.clone();
         let kept = kept.map(|one| one.join(&harness));
         let memory = agent
             .memory_dir

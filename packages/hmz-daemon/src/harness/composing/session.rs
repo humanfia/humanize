@@ -1,5 +1,6 @@
 //! What one session's programs and homes are composed by, for as long as it is placed so.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -24,10 +25,11 @@ use crate::harness::placing::{Machines, Put};
 use crate::harness::programs::OURS;
 use crate::harness::site::Site;
 use crate::places::Places;
+use crate::seam::agent::Skill;
 use crate::seam::reach::Controller;
 use crate::wire::Fault;
 use crate::wire::harness::{
-    Access, Account, ErrorKind, GivenSkill, Needs, Permission, Placement, Profile, Runs, Whither,
+    Access, Account, ErrorKind, Needs, Permission, Placement, Profile, Runs, Whither,
 };
 
 /// Where the system says what each of its processes is.
@@ -50,7 +52,7 @@ pub struct Opened<'a> {
     pub account: Option<Account>,
     pub placement: Placement,
     pub permission: Permission,
-    pub skills: Vec<GivenSkill>,
+    pub skills: Vec<Skill>,
     /// Where its conversations are kept with those of its run, where they are.
     pub kept: Option<PathBuf>,
     pub memory: Option<PathBuf>,
@@ -88,7 +90,7 @@ pub struct Composer {
     places: Places,
     accounts: PathBuf,
     at: PathBuf,
-    skills: Vec<GivenSkill>,
+    skills: Vec<Skill>,
     reads: Vec<PathBuf>,
     kept: Option<PathBuf>,
     memory: Option<PathBuf>,
@@ -260,7 +262,7 @@ impl Composer {
             anchor: crate::coganchor::program::find(settings).ok(),
             machine,
             // As they are named: a link in the way of one is whoever puts the fence up's to judge.
-            reads: skills.iter().map(|one| PathBuf::from(&one.at)).collect(),
+            reads: skills.iter().map(|one| one.at.clone()).collect(),
             skills,
             permission,
             kept,
@@ -399,8 +401,9 @@ impl Composer {
     }
 
     /// The skills it was opened with, by their names.
-    pub fn skills(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.skills.iter().map(|one| (&*one.name, &*one.at))
+    pub fn skills(&self) -> impl Iterator<Item = (&str, Cow<'_, str>)> {
+        let all = self.skills.iter();
+        all.map(|one| (&*one.name, one.at.to_string_lossy()))
     }
 
     /// The variables that move the CLI's own directories into those its account is projected to,
@@ -421,34 +424,37 @@ impl Composer {
         self.guard.refuses(what, Path::new(path), also)
     }
 
-    /// Refuses a skill that by now leads out of the flow, or the repository, it came from, or to
+    /// Refuses a skill that by now leads out of the flow, or the repository, it was found in, or to
     /// what Humanize keeps besides those: each was looked at once, as its epic began, and may be
     /// where a session writes.
-    fn loads(&self) -> Result<(), Fault> {
+    fn led(&self, one: &Skill) -> Result<(), Fault> {
+        if !real(&one.at).starts_with(&one.root) {
+            let why = format!("the skill {} leads out of {}", one.name, one.root.display());
+            return Err(ErrorKind::HarnessSandboxed.fault(why));
+        }
+        // What of Humanize's own a flow or a repository is kept in, that one alone being its own.
         let places = &self.places;
-        // What Humanize itself put there for flows to be of.
-        let mut brought = vec![
+        let brought = [
             places.machine.join("skills"),
+            places.machine.join("pinned"),
+            places.cache.join("archives"),
             places.flows_dir(),
             places.flowverses_dir(),
             places.programs_dir(),
         ];
-        // One of the project's, which in the user's home is beside what earlier releases kept.
-        let project = Path::new(".hmz/flows");
-        let theirs = self.at.join(project);
-        brought.extend((real(&theirs) == real(&self.at).join(project)).then_some(theirs));
-        for one in self.skills.iter().filter(|_| self.place.is_here()) {
-            let at = Path::new(&one.at);
-            // `skills/<name>` in it.
-            let root = at.ancestors().nth(2).or(at.parent()).unwrap_or(at);
-            if !real(at).starts_with(real(root)) {
-                let why = format!("the skill {} leads out of {}", one.name, root.display());
-                return Err(ErrorKind::HarnessSandboxed.fault(why));
-            }
-            let what = format!("the skill {}", one.name);
-            self.refuses(&what, &one.at, &brought)?;
-        }
-        Ok(())
+        // One of a project, which in the user's home is beside what earlier releases kept.
+        let mut above = one.root.ancestors();
+        let is_brought = above.any(|at| at.ends_with(".hmz/flows"))
+            || brought.iter().any(|at| one.root.starts_with(real(at)));
+        let root = is_brought.then(|| one.root.clone());
+        let what = format!("the skill {}", one.name);
+        self.guard.refuses(&what, &one.at, root.as_slice())
+    }
+
+    /// The same of each that a program here is to read.
+    pub fn loads(&self) -> Result<(), Fault> {
+        let mut read = self.skills.iter().filter(|_| self.place.is_here());
+        read.try_for_each(|one| self.led(one))
     }
 
     /// What its CLI keeps of its conversations, which is answered from where its run keeps that,

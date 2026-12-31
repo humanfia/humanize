@@ -21,9 +21,10 @@ use crate::harness::programs::MARK;
 use crate::harness::tests::callbacks::Side;
 use crate::harness::tests::programs::{Pair, Takes};
 use crate::places::Places;
+use crate::seam::agent::Skill;
 use crate::session::lock;
 use crate::wire::Fault;
-use crate::wire::harness::{Access, Account, GivenSkill, Profile};
+use crate::wire::harness::{Access, Account, Profile};
 
 /// A difference that there may be, with why it is one: what the engine said and this does not,
 /// or this and not the engine, of one part of what a program is started with.
@@ -231,9 +232,14 @@ impl Recorded {
             account,
             placement: read(&self.placement(case)),
             permission: read(&self.permission(case)),
-            skills: vec![GivenSkill {
+            skills: vec![Skill {
                 name: "note".to_owned(),
-                at: self.at(skill),
+                at: self.at(skill).into(),
+                root: Path::new(&self.at(skill))
+                    .ancestors()
+                    .nth(2)
+                    .unwrap()
+                    .into(),
             }],
             kept: (case.variant != "not kept").then_some(kept),
             memory: (case.variant == "memory").then(|| self.root.join("memory")),
