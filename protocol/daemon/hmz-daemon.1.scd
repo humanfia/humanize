@@ -274,8 +274,8 @@ _MDIR_/flow-\*.sock
 	daemon's to ask what a flow declares, or of one started ahead.
 
 _MDIR_/coganchor.sock
-	The *coganchor controller* every other machine, every fence and every flow
-	worker is reached through; started where none runs.
+	The *coganchor controller* every other machine, every fence, every flow worker
+	and every coding agent is reached through; started where none runs.
 
 _MDIR_/daemon.json, _MDIR_/daemon.lock
 	Presence record (pid, protocol) and startup exclusion lock.
