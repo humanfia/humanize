@@ -386,6 +386,33 @@ mod tests {
         }
     }
 
+    /// REQ-DAEMON-105: what is brought back is not kept twice, so that each file needs room for
+    /// itself alone, and what does not fit is said and leaves the others be.
+    #[tokio::test]
+    async fn req_daemon_105_what_is_brought_back_makes_room_for_what_comes_after_it() {
+        let at = tempfile::tempdir().unwrap();
+        let (told, kept) = (Told::at_all(at.path().join("told")), at.path().join("kept"));
+        let of = profile("");
+        let into = told.at().join("brought/a");
+        for (name, long) in [("c", 60), ("d", 60), ("e", 200)] {
+            fs::create_dir_all(into.join(name)).unwrap();
+            fs::write(into.join(name).join("db"), vec![1; long]).unwrap();
+        }
+        fs::write(into.join("c/db-wal"), "beside").unwrap();
+        let on = uuid::Uuid::new_v4().as_u64_pair().0;
+        lock(&super::super::FREE).insert(kept.clone(), (on, 100));
+        let tail = tail(&of, &kept, Some(told)).await;
+        tail.ends(tail.leaves(), std::future::pending()).await;
+        for name in ["c/db", "c/db-wal", "d/db"] {
+            assert!(kept.join("a").join(name).exists(), "{name}");
+            assert!(!into.join(name).exists(), "{name}");
+        }
+        assert!(!kept.join("a/e/db").exists());
+        let said = lock(&super::super::SAYS);
+        let mut said = said.iter().filter(|one| one.0 == kept);
+        assert!(said.any(|one| one.1.contains("200 bytes")));
+    }
+
     /// REQ-HRNDRV-064: a last copy that was stopped for a CLI that is not started, and cannot be made
     /// again as the home it was of is gone, is said not to have been made.
     #[tokio::test]

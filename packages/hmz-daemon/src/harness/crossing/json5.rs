@@ -36,22 +36,25 @@ fn stays_in(text: &str) -> bool {
     while let Some(at) = rest.find('{') {
         left.push_str(&rest[..at]);
         rest = &rest[at..];
-        let begun = FILLED.iter().find_map(|one| rest.strip_prefix(one));
-        match begun.and_then(|one| one.split_once('}')) {
-            Some((_, after)) if !left.ends_with('\\') => {
-                left.push(WRITTEN);
-                rest = after;
+        if let Some(begun) = FILLED.iter().find_map(|one| rest.strip_prefix(one)) {
+            // Each is looked for to its end but once: the first that has none ends all of it.
+            if left.ends_with('\\') {
+                return false;
             }
-            _ => {
-                left.push('{');
-                rest = &rest[1..];
-            }
+            let Some((_, after)) = begun.split_once('}') else {
+                return false;
+            };
+            left.push(WRITTEN);
+            rest = after;
+        } else {
+            left.push('{');
+            rest = &rest[1..];
         }
     }
     left.push_str(rest);
     let may_be = |after: &str, name: &str| {
         let own = after.split(WRITTEN).next().unwrap_or_default();
-        after.starts_with(name) || own.len() < after.len() && name.starts_with(own)
+        own.len() < after.len() && name.starts_with(own)
     };
     let mut after = left.split('{').skip(1);
     !after.any(|after| FILLED.iter().any(|one| may_be(after, &one[1..])))
@@ -399,6 +402,24 @@ b"]"#,
             ] {
                 assert_eq!(read(&said), None, "{said}");
             }
+        }
+    }
+
+    /// However many begin in it, a text is looked through about once.
+    #[test]
+    fn a_text_full_of_what_never_ends_is_soon_refused() {
+        for (token, end) in [("{env:", ""), ("\\{env:", "}"), ("\\{file:", "")] {
+            let said = format!(
+                "{{\"a\": \"{}{end}\"}}",
+                token.repeat((3 << 20) / token.len())
+            );
+            let began = std::time::Instant::now();
+            assert_eq!(read(&said), None, "{token}");
+            assert!(
+                began.elapsed().as_secs() < 5,
+                "{token}: {:?}",
+                began.elapsed()
+            );
         }
     }
 

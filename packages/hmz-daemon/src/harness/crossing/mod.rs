@@ -8,6 +8,7 @@
 mod json5;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 use tokio::sync::Semaphore;
@@ -23,6 +24,8 @@ use crate::wire::harness::{ErrorKind, Launcher, Placement, Runs, Whither};
 const LARGEST: usize = 8 << 20;
 /// How many files are read as what they are at once: whoever wrote them may have made that slow.
 static READING: Semaphore = Semaphore::const_new(2);
+/// How long one waits for its turn at that.
+const WAITING: Duration = Duration::from_secs(30);
 /// What a file that is not there is answered with.
 const ABSENT: [i32; 3] = [libc::ENOENT, libc::ENOTDIR, libc::EISDIR];
 /// The settings whose table turns on all of its kind that a CLI has of its own, with nothing in it.
@@ -155,7 +158,9 @@ async fn held(
     }
     let looked = {
         let (path, keys) = (path.clone(), keys.to_vec());
-        let reads = READING.acquire().await.expect("never closed");
+        let reads = tokio::time::timeout(WAITING, READING.acquire()).await;
+        let late = |_| Failure::refused(503, "the check of them did not come to its turn");
+        let reads = reads.map_err(late)?.expect("never closed");
         tokio::task::spawn_blocking(move || {
             // Until it is read, whether or not anybody waits for that.
             let _reads = reads;
@@ -214,7 +219,7 @@ fn merged(said: Value) -> Value {
                 brought => brought.into_iter().collect(),
             };
             for one in brought {
-                let more = one.as_object().cloned().into_iter().flatten();
+                let Value::Object(more) = one else { continue };
                 for (key, one) in more {
                     all.entry(key).or_insert(one);
                 }
@@ -320,11 +325,41 @@ mod tests {
         let launcher = launcher.unwrap();
         let all = READING.acquire_many(2).await.unwrap();
         let mut reads = std::pin::pin!(held(&anchor, "/work", &launcher));
-        let soon = std::time::Duration::from_millis(300);
+        let soon = Duration::from_millis(300);
         let waited = tokio::time::timeout(soon, &mut reads).await;
         assert!(waited.is_err());
         drop(all);
         assert_eq!(reads.await.unwrap(), [""; 0]);
+    }
+
+    /// REQ-DAEMON-101: where others are looked at for too long, a file is not taken to be looked at.
+    #[tokio::test(start_paused = true)]
+    async fn req_daemon_101_a_file_that_is_not_come_to_is_not_let_pass() {
+        let far = crate::coganchor::fake::FakeController::new(|_| {
+            crate::coganchor::fake::Does::ends(1, "")
+        });
+        far.puts("/work/a.json", b"{}");
+        let placement = json!({
+            "driver": "ssh", "provider": "box", "workdir": "/work",
+            "anchor": {"target": "ssh://box", "workspace": "/work"},
+        });
+        let runs = json!({
+            "where": "here", "cwd": "/work", "home": null, "kept": null, "given": null,
+            "unpacked": null, "skills": null, "answers": false, "fenced": true, "native": false,
+            "tools": ["x"], "hook": ["x"],
+        });
+        let launcher = json!({"path": "a.json", "keys": ["hooks"]});
+        let placement = serde_json::from_value(placement).unwrap();
+        let runs = serde_json::from_value(runs).unwrap();
+        let launchers = [serde_json::from_value(launcher).unwrap()];
+        let far: Arc<dyn Controller> = far;
+        let all = READING.acquire_many(2).await.unwrap();
+        let crosses = crosses(Some(&far), "acme", &launchers, (&placement, &runs));
+        let minute = Duration::from_secs(60);
+        let refused = tokio::time::timeout(minute, crosses).await;
+        drop(all);
+        let why = refused.expect("it waits").unwrap_err().message;
+        assert!(why.contains("did not come to its turn"), "{why}");
     }
 
     /// REQ-DAEMON-101: a CLI may read its settings by names of any case.
