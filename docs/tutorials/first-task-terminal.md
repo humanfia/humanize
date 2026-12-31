@@ -32,7 +32,7 @@ hmz --version
 
 ![hmz --version prints the version](/shots/tutorials-first-task-terminal-version.svg)
 
-Fetch the daemon, about 49 MB, so that it is there when you open the interface:
+Fetch the daemon so that it is there when you open the interface:
 
 ```sh
 hmz update --programs

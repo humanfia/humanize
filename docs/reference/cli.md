@@ -333,7 +333,7 @@ hmz connector p2p
 
 `ROUTE` is one of `unix:[PATH]`, `tcp://HOST:PORT`, `ssh://…`, `wsl[:DISTRO]` or `p2p`. Humanize Desktop and `ssh` and `wsl` routes run `hmz connector stdio` on the machine they reach.
 
-These run the separate `hmz-connector` program, and exit 4 where it is not installed. See [Install the connector](../user/install.md#install-the-connector).
+These run the `hmz-connector` program of the same version as `hmz`, which is fetched with [the daemon's programs](../user/install.md#programs) where it is not there, and exit 4 where there is none. See [Install the connector](../user/install.md#install-the-connector).
 
 ## hmz migrate
 
@@ -354,7 +354,7 @@ hmz update [--json]
 hmz update --programs [--json]
 ```
 
-After an update, and where `hmz` already is the newest release, it also fetches the programs of the installed release where they are not there: `hmz-daemon`, and the builds of `coganchor` it uses. They come from that release on GitHub, are checked against the SHA-256 that `hmz` was released with, and are put in `~/.local/share/hmz/programs/<version>/` (under `$XDG_DATA_HOME` where it is set). Those of every other release but the one fetched last before are removed then. An archive of the release that you unpack there yourself is used as it is.
+After an update, and where `hmz` already is the newest release, it also fetches the programs of the installed release where they are not there: `hmz-daemon`, `hmz-connector`, and the builds of `coganchor` they use. They come from that release on GitHub, are checked against the SHA-256 that `hmz` was released with, and are put in `~/.local/share/hmz/programs/<version>/` (under `$XDG_DATA_HOME` where it is set). Those of every other release are removed then, but the one fetched last before and those that a daemon, a running flow or the login service still uses. `~/.local/bin/hmz-daemon` and `~/.local/bin/hmz-connector` are made links to the ones fetched, unless something else is there by that name. An archive of the release that you unpack there yourself is used as it is.
 
 `--programs` does that alone: it updates nothing and asks no daemon.
 

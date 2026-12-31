@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
+    "certifi>=2026.10.23",
     "cryptography>=49",
     "pydantic>=2.13.5",
     "pyyaml>=6.0.3",

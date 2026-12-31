@@ -197,8 +197,9 @@ edit `ALLOWED` and this table together.
 
 Naming a layer covers every module inside it, and a module's layer is the longest one it is
 under. A distribution keeps its private helpers in `hmz.<package>._internal`, which no other
-distribution imports: where two need the same helper, such as finding the daemon, each has its
-own copy. The test also holds that:
+distribution imports: where two need the same helper, each has its own copy. What reaches a
+daemon, or finds one, is `sdk`'s alone: `cli`, `tui` and `web` take it from `hmz.sdk` and
+`hmz.sdk.frontend`. The test also holds that:
 
 - **No two layers name each other**, and no import, however lazy, closes a cycle across
   layers. Harness drivers are why there are seams: `coganchor.harnessed` declares the
@@ -256,13 +257,16 @@ writes it, and `tests/integration/test_core_wire_shapes.py` holds it to the orig
 | `hmz-sdk` | `packages/hmz-sdk-python/` | `sdk` |
 | `hmz-flowrt` | `packages/hmz-flowrt/` | `flows` |
 | `hmz-drivers` | `packages/hmz-drivers/` | `drivers`, `envdrivers`, `harnessdrivers`, `coganchor`; and it depends on `dateparser`, which the daemon reads times with on the Python that has the drivers |
-| `hmz-daemon` | `packages/hmz-daemon/` | the `hmz-daemon` program, on GitHub Releases alone: an archive for each platform, with the `coganchor` program of every platform in it, as the daemon ships one to each machine it reaches |
-| `hmz-connector` | `packages/hmz-connector/` | the `hmz-connector` program, on GitHub Releases alone |
+| `hmz-daemon` | `packages/hmz-daemon/` | the `hmz-daemon` program, on GitHub Releases alone: an archive for each platform, with the `hmz-connector` of that platform and the `coganchor` program of every platform in it, as the daemon ships one to each machine it reaches |
+| `hmz-connector` | `packages/hmz-connector/` | the `hmz-connector` program, on GitHub Releases alone: a tarball of its own for each platform, and in the archive of `hmz-daemon` |
 
 The programs of a release are in `${XDG_DATA_HOME}/hmz/programs/<version>/`, its archive of
-`hmz-daemon` unpacked. A client starts the daemon of its own version: the one there, then the one in
-the checkout's `target/`, then the one on `PATH`; `_internal/reach/daemon.py` in each of `cli`
-and `sdk`; `tui` and `web` take the SDK's. The daemon runs its flows and drivers on the Python the
+`hmz-daemon` unpacked. `hmz.sdk.Programs` puts them there, and is the one implementation of it: it
+holds an archive to the sha256 that `hmz-sdk` was released with before anything of it is unpacked,
+and keeps those that a daemon, a flow runner or the login service uses. `hmz.cli.programs` has it do
+so as a command needs them. A client starts the daemon of its own version: the one there, then the
+one in the checkout's `target/`, then the one on `PATH`; `_internal/reach/daemon.py` in `sdk`, whose
+answer `cli`, `tui` and `web` take. The daemon runs its flows and drivers on the Python the
 client that starts it runs on, where that has `hmz-flowrt` and `hmz-drivers`, or else on one it
 finds itself (`REQ-DAEMON-018`).
 
@@ -303,7 +307,7 @@ and the login service run the daemon together with the configured connectors.
 | what runs beside the agent or on its target: the controller, mirrors, the supervisor, the fence, the anchor, the links between nodes | the crate `packages/coganchor/` |
 | a slash command, a key, a menu of the terminal interface | `packages/hmz-tui/` |
 | a view of the web page, or what its server answers | `packages/hmz-web/` |
-| a carrier between a client and a daemon | `packages/hmz-connector/`, and `_internal/reach/` of `sdk` and of `cli` |
+| a carrier between a client and a daemon | `packages/hmz-connector/`, and `_internal/reach/` of `sdk` |
 | a command | `packages/hmz-cli/` |
 | the desktop app's window, pipes, installer or updater | `packages/hmz-desktop/src-tauri/` |
 

@@ -247,32 +247,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ### `protocol/cli/hmz-update.1.scd`
 
-#### The programs of a release (unit 12)
-
-```diff
- After an update, and where *hmz* already is the newest release, it fetches the
--programs of the installed release (*hmz-daemon* and the *coganchor* builds it
--uses) from that release on GitHub where they are not there, checked against the
--SHA-256 that *hmz* was released with.
-+programs of the installed release (*hmz-daemon*, *hmz-connector* and the
-+*coganchor* builds they use) from that release on GitHub where they are not
-+there, checked against the SHA-256 that *hmz-sdk* was released with.
-
- It stops, restarts and signals no *hmz* process and starts no controller other
-```
-
-#### The links to them (unit 12)
-
-```diff
- 	it is.
-
-+_~/.local/bin/hmz-daemon_, _~/.local/bin/hmz-connector_
-+	Links to the programs of the installed release. Whatever else is there by
-+	one of these names is left as it is.
-+
- # EXAMPLES
-```
-
 #### The extras (unit 16)
 <!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "An *hmz-web* installed as a tool of its own is updated by the installer that installed it." -->
@@ -290,19 +264,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ### `protocol/cli/hmz-doctor.1.scd`
 
-#### The programs looked for (unit 12)
-
-```diff
- - Installed *hmz-* packages and optional extras (*tui*, *web*, *sdk*,
-   *connector-stdio*, *connector-tcp*, *connector-p2p*) and their version lockstep.
--- Availability of the *hmz-daemon* and *coganchor* programs of this release for
--  the current platform.
-+- Availability of the *hmz-daemon*, *hmz-connector* and *coganchor* programs of
-+  this release for the current platform.
- - Storage and runtime directories (*XDG_CONFIG_HOME*, *XDG_DATA_HOME*,
-   *XDG_STATE_HOME*, *XDG_CACHE_HOME*, machine runtime directory) and
-```
-
 #### The packages looked for (unit 16)
 
 ```diff
@@ -314,25 +275,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 +  *hmz-flowrt* where they are installed) and their version lockstep.
  - Availability of the *hmz-daemon*, *hmz-connector* and *coganchor* programs of
    this release for the current platform.
-```
-
-### `protocol/cli/hmz-connector.1.scd`
-
-#### Where there is none (unit 12)
-<!-- beyond the plan; approved with pull request 1827 -->
-
-It holds until unit 16 removes the page.
-
-```diff
- Unix-only controller (*hmz ctl*), surviving controller restarts.
-
--Where the *hmz-connector* binary is not installed, *hmz connector* writes an
--actionable GitHub Release install hint to standard error and exits 4.
-+Where there is no *hmz-connector* of its version, a released *hmz* first fetches
-+the programs of its release, as *hmz update --programs* does; where that fails,
-+*hmz connector* writes an install hint to standard error and exits 4.
-
- *list*
 ```
 
 ### `protocol/cli/hmz-remote.1.scd`
@@ -449,54 +391,6 @@ It is no command of `hmz` any more. `protocol/web/hmz-web.1.scd`, which unit 9 a
 ## Outbound Effects Diff
 
 ### `protocol/cli/effects.yaml`
-
-#### Header: `{pid}` (unit 12)
-
-```diff
- # the one of its standard library.
- # {home:earlier} is each home of an earlier release: ${HOME}/.hmz, and the one ${HUMANIZE_HOME} names.
-+# {pid} is the process that a daemon.json or the record of a runner (hosts/*.json) names.
- # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
- version: 1
-```
-
-#### `read`: which programs are in use, and the links (unit 12)
-
-The files of the login service, which are read as well to keep the programs it names, are in the list already.
-
-```diff
-     - ${TMPDIR}/humanize-{uid}/nofolder/*/  # `hmz migrate`: whether one that an epic names is there
-     - ${TMPDIR}/hmz-????????/  # `hmz migrate`: the same, of an older release
-+    - /proc/{pid}/exe  # which programs the daemon or a runner that runs was started from
-+    - ${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # which runners run
-+    - ${TMPDIR}/hmz-{uid}/hosts/*.json
-+    - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # whether each is a link to the programs of a release, or something of the user's
-     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe
-     - ssh:{route:tmp}/hmz-{uid}/daemon.json
-```
-
-#### `create`: the links (unit 12)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the line of `${HOME}/.local/bin/` -->
-
-```diff
-     - "${XDG_DATA_HOME}{,/hmz}/"  # `hmz migrate`; and parent directories
-     - "${XDG_DATA_HOME}/hmz/programs/**"  # the programs of its own release, first beside where they are put
-+    - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # links to the programs of its release, where nothing but such a link is there
-+    - ${HOME}/.local/bin/  # where there is none, for those links
-     - "${XDG_DATA_HOME}/hmz/{ai,flows,flowverses,identity,providers}{,/**}"  # `hmz migrate`, each where there is none: the earlier one
-     - "${XDG_DATA_HOME}/hmz/{chats,epics}{,/**}"  # `hmz migrate`: each earlier chat and run that is not there
-```
-
-#### `delete`: the links (unit 12)
-
-```diff
-     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
-     - "${XDG_DATA_HOME}/hmz/programs/**"  # those of earlier releases, and what a fetch that did not end well left
-+    - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # such a link to the programs of another release
-     - ${XDG_STATE_HOME}/hmz/.migration.json.*.new  # `hmz migrate`, and the check for it as hmz starts: where writing it fails, or a killed one left it
-     - "${XDG_CONFIG_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`: once what is in it is in place, or could not be
-```
 
 #### The login service is another program's (unit 16)
 
@@ -734,22 +628,6 @@ The files of the login service, which are read as well to keep the programs it n
 
 ## ADDED Requirements
 
-### Requirement: REQ-CLI-020 Daemons through the SDK alone (unit 10)
-
-The CLI SHALL dial, start, provision and register daemons through the public members of `hmz.sdk` alone.
-
-<!-- The first scenario needs `hmz` to be one package: unit 16 applies it and unit 10 the rest. -->
-
-#### Scenario: Installed with the SDK alone (unit 16)
-- **GIVEN** a Python environment with `hmz`, `hmz-sdk` and what those need from elsewhere, no other package of Humanize, and a running daemon
-- **WHEN** `hmz run list` is executed
-- **THEN** it lists the epics of the workspace and exits with status `0`
-
-#### Scenario: An SDK that reaches nothing
-- **GIVEN** an `hmz.sdk` whose `Client.local` raises `OSError`, and a running daemon
-- **WHEN** `hmz run list` is executed
-- **THEN** it opens no connection to that daemon and exits with status `3`
-
 ### Requirement: REQ-CLI-021 Two commands that older callers use (unit 16)
 
 WHEN invoked as `hmz connector stdio` or `hmz serve`, the CLI SHALL become `hmz-connector stdio` or `hmz-daemon serve` of its version, as the same process and with the same arguments, but for `--no-color`, `-q`, `--quiet`, `-v` and `--verbose` of the first, which it drops.
@@ -819,20 +697,6 @@ WHEN `hmz remote runners` is executed, the CLI SHALL write each detached runner 
 - **WHEN** `hmz remote runners -t box` is executed
 - **THEN** the CLI exits with status `3`
 
-### Requirement: REQ-CLI-025 Programs by their names (unit 12)
-
-WHEN the CLI has put the programs of its release on this machine, the CLI SHALL make `hmz-daemon` and `hmz-connector` in `${HOME}/.local/bin/` links to them, but leave whatever is there by that name and is no link into `${XDG_DATA_HOME}/hmz/programs/`.
-
-#### Scenario: A later release
-- **GIVEN** those links to the programs of release A
-- **WHEN** the programs of release B are fetched
-- **THEN** both links lead to those of B
-
-#### Scenario: A program of the user's own
-- **GIVEN** a file `${HOME}/.local/bin/hmz-daemon` that is no such link
-- **WHEN** the programs are fetched
-- **THEN** that file is as it was
-
 ## MODIFIED Requirements
 
 ### Requirement: REQ-CLI-014 The commands a page names (unit 16)
@@ -859,50 +723,21 @@ The commands that `hmz` takes, and the options of each, SHALL be those that the 
 - **WHEN** the user runs `hmz run start demo`
 - **THEN** an epic of `demo` starts, and its task is empty
 
-### Requirement: REQ-CLI-017 Programs of its release (unit 12)
+### Requirement: REQ-CLI-020 Daemons through the SDK alone (unit 16)
 
-WHEN a released `hmz` is to update, or to start this machine's daemon or `hmz-connector`, and finds no such program of its version, the CLI SHALL fetch the archive for this machine from that version's GitHub release into `${XDG_DATA_HOME}/hmz/programs/<version>/`.
+The CLI SHALL dial, start, provision and register daemons through the public members of `hmz.sdk` alone.
 
-#### Scenario: Nothing there yet
-- **GIVEN** a released `hmz` and no programs
-- **WHEN** `hmz update --programs` is executed
-- **THEN** `hmz-daemon`, `hmz-connector` and four builds of `coganchor` are in that directory
-- **AND** the command exits with status `0`
+<!-- The first scenario alone is new: it needs `hmz` to be one package. -->
 
-#### Scenario: There already
-- **GIVEN** the programs are there
-- **WHEN** it is executed again
-- **THEN** nothing is fetched
-- **AND** the command exits with status `0`
+#### Scenario: Installed with the SDK alone
+- **GIVEN** a Python environment with `hmz`, `hmz-sdk` and what those need from elsewhere, no other package of Humanize, and a running daemon
+- **WHEN** `hmz run list` is executed
+- **THEN** it lists the epics of the workspace and exits with status `0`
 
-#### Scenario: A checkout
-- **GIVEN** `hmz` run from a checkout
-- **WHEN** a command needs the daemon
-- **THEN** nothing is fetched
-
-### Requirement: REQ-CLI-018 An archive that is not the release's (unit 12)
-
-IF the SHA-256 of a fetched archive is not the one the installed `hmz-sdk` states for it, THEN the CLI SHALL unpack nothing of it, leave the programs directory as it was, and exit with a non-zero status.
-
-#### Scenario: One byte changed
-- **GIVEN** an archive with one byte changed
-- **WHEN** `hmz update --programs` fetches it
-- **THEN** no directory of that version exists
-- **AND** the command exits with status `1`
-
-### Requirement: REQ-CLI-019 Programs of earlier releases (unit 12)
-
-WHEN the CLI has fetched the programs of a release, the CLI SHALL remove those of every other release but the one fetched last before it and those that REQ-SDK-021 keeps.
-
-#### Scenario: The third release
-- **GIVEN** the programs of releases A and B, fetched in that order, and no daemon, flow runner or login service that uses those of A
-- **WHEN** those of C are fetched
-- **THEN** those of B and C are there and those of A are not
-
-#### Scenario: A daemon of the first release still runs
-- **GIVEN** the programs of releases A and B, fetched in that order, and a running daemon that was started from those of A
-- **WHEN** those of C are fetched
-- **THEN** those of A, B and C are there
+#### Scenario: An SDK that reaches nothing
+- **GIVEN** an `hmz.sdk` whose `Client.local` raises `OSError`, and a running daemon
+- **WHEN** `hmz run list` is executed
+- **THEN** it opens no connection to that daemon and exits with status `3`
 
 ## REMOVED Requirements
 

@@ -80,6 +80,7 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 ├── secrets.json
 ├── programs/<version>/
 │   ├── hmz-daemon
+│   ├── hmz-connector
 │   └── bin/<platform>/coganchor
 ├── ai/<machine>/
 ├── chats/<ws>/<stamp>-<hex6>/
@@ -122,7 +123,7 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 | `<state>/sessions/hmz.<random>/` | Sessions a flow stored in its state, for an epic with no resume journal, laid out as an epic's `sessions/`. Removed when the epic ends. | `0700` | The epic cannot carry those sessions on. |
 | `<state>/asides/hmz.<random>/` | The sessions of one side question, except a fork of a session still held by its host, which is kept with that session. Removed when the side question closes. | `0700` | The side question cannot go on. |
 | `<data>/secrets.json` | The named secrets this machine's daemon accepts. See [Secrets](#secrets). | `0600` | Every secret is revoked: no client reaches the daemon over `tcp` or `p2p` until you make new ones. |
-| `<data>/programs/<version>/` | [The daemon's programs](../user/install.md#programs) of one release: `hmz-daemon` for this machine, and `coganchor` for each platform (`linux-x86_64`, `linux-aarch64`, `darwin-x86_64`, `darwin-aarch64`). `hmz` fetches them from that release on GitHub, or uses an archive of the release you unpacked here. Fetching those of a release keeps those of the release fetched before it, and removes older ones. | `0755`; for the directories, less the umask | Fetched again when `hmz` next starts the daemon. |
+| `<data>/programs/<version>/` | [The daemon's programs](../user/install.md#programs) of one release: `hmz-daemon` and `hmz-connector` for this machine, and `coganchor` for each platform (`linux-x86_64`, `linux-aarch64`, `darwin-x86_64`, `darwin-aarch64`). `hmz` fetches them from that release on GitHub, or uses an archive of the release you unpacked here. Fetching those of a release keeps those of the release fetched before it and any still in use, and removes older ones. | `0755`; for the directories, less the umask | Fetched again when `hmz` next starts the daemon. |
 | `<data>/ai/<machine>/` | Ai-chan conversations. See [Ai-chan](#ai-chan). | `0700` | Every conversation is forgotten. Each one's chat stays, as an ordinary chat. |
 | `<data>/chats/<ws>/<stamp>-<hex6>/` | One chat. See [A chat's directory](#chat-directory). | umask | The chat no longer exists. |
 | `<data>/epics/<ws>/<stamp>-<hex6>/` | One epic. See [An epic's directory](#epic-directory). | umask | The epic no longer exists. |

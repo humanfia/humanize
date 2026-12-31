@@ -11,7 +11,7 @@ import stat
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from hmz.cli._internal import atomic
+from hmz.sdk.frontend import write_whole
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
@@ -245,7 +245,7 @@ def _regular(
                         hashing.update(block)
                         yield block
 
-                atomic.writes(path, blocks(), mode=stat.S_IMODE(mode))
+                write_whole(path, blocks(), mode=stat.S_IMODE(mode))
                 digest = hashing.hexdigest()
                 _, verified = _staged(at, path.name, mode, size)
                 if verified != digest:

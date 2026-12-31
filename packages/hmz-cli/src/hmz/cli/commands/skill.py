@@ -14,6 +14,7 @@ and these write into them.
 from __future__ import annotations
 
 import contextlib
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -471,9 +472,16 @@ def _foreign(place: _Place) -> Exception:
     )
 
 
+def _made() -> int:
+    """The permissions of a file just made, as the umask has them: a skill is no secret."""
+    umask = os.umask(0o077)
+    os.umask(umask)
+    return 0o666 & ~umask
+
+
 def _add(call: Call) -> None:
-    from hmz.cli._internal import atomic
     from hmz.sdk import Refused
+    from hmz.sdk.frontend import write_whole
 
     version = _version()
     places = _once(_places(call, installed=True))
@@ -499,7 +507,7 @@ def _add(call: Call) -> None:
             at = skill / name
             if not at.is_file() or at.read_bytes() != text.encode():
                 # Whole or not at all: a harness starting now reads one or the other.
-                atomic.writes(at, text)
+                write_whole(at, text, mode=None if at.exists() else _made())
                 changed = True
         if _REFERENCE not in files and (skill / _REFERENCE).is_file():
             # What an hmz with more commands put beside it, which this one links nowhere.

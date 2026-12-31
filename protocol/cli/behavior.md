@@ -238,12 +238,12 @@ WHEN a command starts this machine's daemon, the CLI SHALL start the first `hmz-
 
 ### Requirement: REQ-CLI-017 Programs of its release
 
-WHEN a released `hmz` is to start this machine's daemon, install the login service or update, and finds no `hmz-daemon` of its version, the CLI SHALL fetch the archive for this machine from that version's GitHub release into `${XDG_DATA_HOME}/hmz/programs/<version>/`.
+WHEN a released `hmz` is to update, or to start this machine's daemon or `hmz-connector`, and finds no such program of its version, the CLI SHALL fetch the archive for this machine from that version's GitHub release into `${XDG_DATA_HOME}/hmz/programs/<version>/`.
 
 #### Scenario: Nothing there yet
 - **GIVEN** a released `hmz` and no programs
 - **WHEN** `hmz update --programs` is executed
-- **THEN** `hmz-daemon` and four builds of `coganchor` are in that directory
+- **THEN** `hmz-daemon`, `hmz-connector` and four builds of `coganchor` are in that directory
 - **AND** the command exits with status `0`
 
 #### Scenario: There already
@@ -259,7 +259,7 @@ WHEN a released `hmz` is to start this machine's daemon, install the login servi
 
 ### Requirement: REQ-CLI-018 An archive that is not the release's
 
-IF the SHA-256 of a fetched archive is not the one the installed `hmz-cli` states for it, THEN the CLI SHALL unpack nothing of it, leave the programs directory as it was, and exit with a non-zero status.
+IF the SHA-256 of a fetched archive is not the one the installed `hmz-sdk` states for it, THEN the CLI SHALL unpack nothing of it, leave the programs directory as it was, and exit with a non-zero status.
 
 #### Scenario: One byte changed
 - **GIVEN** an archive with one byte changed
@@ -269,12 +269,40 @@ IF the SHA-256 of a fetched archive is not the one the installed `hmz-cli` state
 
 ### Requirement: REQ-CLI-019 Programs of earlier releases
 
-WHEN the CLI has fetched the programs of a release, the CLI SHALL remove those of every other release but the one fetched last before it.
+WHEN the CLI has fetched the programs of a release, the CLI SHALL remove those of every other release but the one fetched last before it and those that REQ-SDK-021 keeps.
 
 #### Scenario: The third release
-- **GIVEN** the programs of releases A and B, fetched in that order
+- **GIVEN** the programs of releases A and B, fetched in that order, and no daemon, flow runner or login service that uses those of A
 - **WHEN** those of C are fetched
 - **THEN** those of B and C are there and those of A are not
+
+#### Scenario: A daemon of the first release still runs
+- **GIVEN** the programs of releases A and B, fetched in that order, and a running daemon that was started from those of A
+- **WHEN** those of C are fetched
+- **THEN** those of A, B and C are there
+
+### Requirement: REQ-CLI-020 Daemons through the SDK alone
+
+The CLI SHALL dial, start, provision and register daemons through the public members of `hmz.sdk` alone.
+
+#### Scenario: An SDK that reaches nothing
+- **GIVEN** an `hmz.sdk` whose `Client.local` raises `OSError`, and a running daemon
+- **WHEN** `hmz run list` is executed
+- **THEN** it opens no connection to that daemon and exits with status `3`
+
+### Requirement: REQ-CLI-025 Programs by their names
+
+WHEN the CLI has put the programs of its release on this machine, the CLI SHALL make `hmz-daemon` and `hmz-connector` in `${HOME}/.local/bin/` links to them, but leave whatever is there by that name and is no link into `${XDG_DATA_HOME}/hmz/programs/`.
+
+#### Scenario: A later release
+- **GIVEN** those links to the programs of release A
+- **WHEN** the programs of release B are fetched
+- **THEN** both links lead to those of B
+
+#### Scenario: A program of the user's own
+- **GIVEN** a file `${HOME}/.local/bin/hmz-daemon` that is no such link
+- **WHEN** the programs are fetched
+- **THEN** that file is as it was
 
 ## Invariants
 

@@ -16,9 +16,9 @@ from unittest import mock
 
 import pytest
 
-import hmz.cli._internal.where as _hmz_where
 import hmz.cli.output
 import hmz.cli.update
+import hmz.sdk._internal.where as _hmz_where
 import hmz.sdk.client
 from hmz.cli import main
 
@@ -110,7 +110,9 @@ class _World:
         monkeypatch.setattr(sys, "prefix", str(prefix))
         _released(monkeypatch, "0.2.0")
         monkeypatch.setattr(hmz.sdk.client.Client, "local", self.local)
-        monkeypatch.setattr(_hmz_where, "at", lambda: prefix / "daemon")
+        run = prefix / "run"
+        (run / "hmz").mkdir(mode=0o700, parents=True)
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
         monkeypatch.setattr(_hmz_where, "held", self._held)
         monkeypatch.setattr(_hmz_where, "connects", self._connects)
         monkeypatch.setattr(hmz.cli.update, "distribution", self._distribution)

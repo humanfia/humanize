@@ -14,8 +14,8 @@
 # is, its stage does not go back, and nothing is stable that was no beta; the version,
 # `X.Y.0-alpha.N`, `X.Y.0-beta.N` or `X.Y.Z`, is the next that neither a tag nor PyPI has. Then it
 # runs every check full-check.yml holds on that commit (with `post_issue: false`), builds the programs
-# for each platform -- hmz-connector, and hmz-daemon with every coganchor -- the Python packages, whose
-# hmz-cli states the SHA-256 of each archive of hmz-daemon, and the desktop app -- the macOS disk image,
+# for each platform -- hmz-connector, and hmz-daemon with it and every coganchor -- the Python packages,
+# whose hmz-sdk states the SHA-256 of each archive of hmz-daemon, and the desktop app -- the macOS disk image,
 # the Windows installer, and the signed updates the installed apps fetch through the release's
 # `latest.json` -- and assembles the release's files. Then it publishes: to PyPI (environment `pypi`),
 # every package but `hmz`; the tag and the GitHub release (environment `release`), titled with the tag's
@@ -249,12 +249,12 @@ jobs:
           if-no-files-found: error
 
   # hmz-daemon, the daemon and its runner as one program, built for each platform a daemon runs
-  # on: a tarball of the GitHub release beside hmz-connector's, which has `hmz-daemon` and, as
-  # `bin/<platform>/coganchor`, every coganchor. Linux's are static against musl, so one is for every
+  # on: a tarball of the GitHub release beside hmz-connector's, which has `hmz-daemon`, that
+  # `hmz-connector` and, as `bin/<platform>/coganchor`, every coganchor. Linux's are static against musl, so one is for every
   # distribution of an architecture; macOS's run from macOS 11, as the desktop app does.
   daemon:
     name: hmz-daemon (${{ matrix.platform }})
-    needs: [plan, suite, coganchor]
+    needs: [plan, suite, coganchor, connector]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     permissions:
@@ -301,6 +301,12 @@ jobs:
           merge-multiple: true
           path: coganchors/
 
+      # The tarball that goes into the release beside this one.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: connector-${{ matrix.platform }}
+          path: connectors/
+
       - name: Build
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -341,7 +347,7 @@ jobs:
           path: daemons/
 
       # Stamp lockstep versions across all 8 Python packages and pin first-party subpackage
-      # dependencies to `==<PEP440>`, write what hmz-cli states of the archives in daemons/, then
+      # dependencies to `==<PEP440>`, write what hmz-sdk states of the archives in daemons/, then
       # build every wheel and sdist.
       - name: Build the wheels and the sdists
         env:
@@ -352,7 +358,7 @@ jobs:
       - name: PyPI will render the description
         run: uvx twine@7.0.0 check --strict dist/*
 
-      - name: The programs are stated by hmz-cli, and are in no package
+      - name: The programs are stated by hmz-sdk, and are in no package
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: .github/scripts/release-build.sh programs-wheel
@@ -535,7 +541,7 @@ jobs:
 
       # Exactly the files a release of this version is: the 8 Python packages' wheels and sdists;
       # the standalone `hmz-connector` and `hmz-daemon` tarballs, 4 of each, the latter those that
-      # `hmz-cli` states; the disk image and the installer; and the updates, all of them or none
+      # `hmz-sdk` states; the disk image and the installer; and the updates, all of them or none
       # (none where the updater's key is not held). The Windows update goes beside the macOS one
       # in `latest.json`, which offers only this version, from this release's own files.
       - name: The release's files

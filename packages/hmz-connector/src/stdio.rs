@@ -1,8 +1,10 @@
 //! Stdio connector (`hmz-connector stdio [--route ROUTE]`).
 
 use std::cell::Cell;
-use std::os::fd::IntoRawFd;
-use std::path::Path;
+use std::fs::File;
+use std::os::fd::{AsRawFd, IntoRawFd};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -13,8 +15,9 @@ use nix::errno::Errno;
 use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::unix::pipe;
 use tokio::net::{TcpStream, UnixStream};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 use tokio::time::Instant;
 
 use crate::ingress::{PARTING, parts};
@@ -58,7 +61,14 @@ const LAST_WORDS: Duration = Duration::from_secs(3);
 const SILENCE: Duration = Duration::from_millis(500);
 /// How long what it said before that is given to be read, where this process was itself held up.
 const READING: Duration = Duration::from_millis(20);
-/// `hmz` gives the daemon 10 seconds of its own, and says so where it took longer.
+/// This machine's daemon, and the version of it this program starts: its own.
+const DAEMON: &str = "hmz-daemon";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// How long a program on `PATH` is given to say its version, which it does at once.
+const SAYING: Duration = Duration::from_secs(5);
+/// The most that is read of why a daemon did not come up, in bytes.
+const MAX_REASON: u64 = 4096;
+/// How long the daemon is given to come up.
 const DAEMON_START_TIMEOUT: Duration = Duration::from_secs(30);
 /// What a line on standard error that says why begins with, `hmz`'s own too.
 const UNREACHED: &str = "hmz: the daemon cannot be reached: ";
@@ -143,43 +153,135 @@ fn set_cloexec_inherited_fds() {
     }
 }
 
-/// Reaches this machine's daemon, which `hmz` starts as for any client where none runs: it comes
-/// up apart, goes once nobody needs it, and why it could not come up is said here. `hmz` is told
-/// `--route unix:`, by which the connector it runs in turn starts nothing.
+/// Whether there is a file there that this user may run.
+fn is_program(at: &Path) -> bool {
+    use nix::unistd::{AccessFlags, access};
+    at.is_file() && access(at, AccessFlags::X_OK).is_ok()
+}
+
+/// Whether a program says that it is the daemon of this version, which it does at once.
+async fn is_of_this_version(at: &Path) -> bool {
+    let mut asked = Command::new(at);
+    asked
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    // SAFETY: `set_cloexec_inherited_fds` is async-signal-safe.
+    unsafe {
+        asked.pre_exec(|| {
+            set_cloexec_inherited_fds();
+            Ok(())
+        });
+    }
+    let Ok(Ok(said)) = tokio::time::timeout(SAYING, asked.output()).await else {
+        return false;
+    };
+    let words = String::from_utf8_lossy(&said.stdout);
+    // And after these the protocol it speaks.
+    let is_it = words.split_whitespace().take(2).eq([DAEMON, VERSION]);
+    said.status.success() && is_it
+}
+
+/// The daemon to start: the one beside this program, links to it followed, else the one among the
+/// programs of this version, else the first of this version on `PATH`.
+async fn daemon_program() -> Option<PathBuf> {
+    let own = std::env::current_exe().and_then(|one| one.canonicalize());
+    let beside = own.ok().map(|one| one.with_file_name(DAEMON));
+    let fetched = programs().join(DAEMON);
+    let mut known = beside.into_iter().chain([fetched]);
+    if let Some(one) = known.find(|one| is_program(one)) {
+        return Some(one);
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    for directory in std::env::split_paths(&path).filter(|one| one.is_absolute()) {
+        let one = directory.join(DAEMON);
+        if is_program(&one) && is_of_this_version(&one).await {
+            return Some(one);
+        }
+    }
+    None
+}
+
+/// Where the programs of this version are put.
+fn programs() -> PathBuf {
+    paths::data_dir().join("programs").join(VERSION)
+}
+
+/// The daemon's log, in its directory, which is made where it is not there, this user's alone.
+fn daemon_log() -> anyhow::Result<File> {
+    let at = paths::machine_dir();
+    match std::fs::DirBuilder::new().mode(0o700).create(&at) {
+        Err(why) if why.kind() != std::io::ErrorKind::AlreadyExists => {
+            return Err(why).with_context(|| format!("making {}", at.display()));
+        }
+        _ => {}
+    }
+    let found = std::fs::symlink_metadata(&at)?;
+    let is_own = found.is_dir() && found.uid() == nix::unistd::geteuid().as_raw();
+    if !is_own || found.mode() & 0o022 != 0 {
+        bail!(
+            "{} is not a directory only this user can write; remove it",
+            at.display()
+        );
+    }
+    let at = at.join(paths::DAEMON_LOG);
+    let mut log = std::fs::OpenOptions::new();
+    log.append(true).create(true).mode(0o600);
+    log.open(&at)
+        .with_context(|| format!("opening {}", at.display()))
+}
+
+/// Starts a daemon apart, in a session of its own, with none of this process's descriptors but its
+/// log and a pipe, down which it says that it listens or why it does not. It has this process's
+/// environment.
+fn starts(program: &Path) -> anyhow::Result<(Child, pipe::Receiver)> {
+    let log = daemon_log()?;
+    let (hears, tells) = std::io::pipe()?;
+    let told = tells.as_raw_fd();
+    let mut command = Command::new(program);
+    command
+        .args(["daemon", "--ready-fd", &told.to_string()])
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log);
+    // SAFETY: `setsid`, `fcntl` and `set_cloexec_inherited_fds` are async-signal-safe
+    // (POSIX.1-2008), and `told` is open for as long as `tells` is.
+    unsafe {
+        command.pre_exec(move || {
+            if nix::libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            set_cloexec_inherited_fds();
+            if nix::libc::fcntl(told, nix::libc::F_SETFD, 0) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let started = command
+        .spawn()
+        .with_context(|| format!("starting it with {}", program.display()))?;
+    drop(tells);
+    Ok((started, pipe::Receiver::from_owned_fd(hears.into())?))
+}
+
+/// Reaches this machine's daemon, started where none runs: it comes up apart, goes once nobody needs
+/// it, and why it could not come up is said here.
 async fn ensure_local_daemon() -> anyhow::Result<UnixStream> {
     let sock = paths::daemon_socket_path();
     if let Ok(stream) = connect_unix(&sock).await {
         return Ok(stream);
     }
-
-    let names = |name| std::env::var_os(name).filter(|one| !one.is_empty());
-    // The user's own, else the one `hmz connector` runs on.
-    let python = names("HMZ_PYTHON").or_else(|| names("HMZ_PYTHON_FOUND"));
-    let program = python.clone().unwrap_or_else(|| "hmz".into());
-    let mut cmd = Command::new(&program);
-    if python.is_some() {
-        cmd.args(["-m", "hmz"]);
-    }
-    cmd.args(["connector", "stdio", "--route", "unix:"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    // Detach the local daemon into its own session and mark all inherited FDs >= 3 close-on-exec
-    // so it outlives this stdio connector without keeping stdio pipes open.
-    // SAFETY: `setsid` and `set_cloexec_inherited_fds` are async-signal-safe (POSIX.1-2008).
-    unsafe {
-        cmd.pre_exec(|| {
-            if nix::libc::setsid() == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            set_cloexec_inherited_fds();
-            Ok(())
-        });
-    }
-    let mut starting = cmd
-        .spawn()
-        .with_context(|| format!("starting it with {}", program.display()))?;
-    let mut stderr = starting.stderr.take().expect("a pipe");
+    let Some(program) = daemon_program().await else {
+        bail!(
+            "{DAEMON} is not installed: none is beside this program, in {}, nor, of version \
+             {VERSION}, on PATH",
+            programs().display()
+        );
+    };
+    let (mut starting, hears) = starts(&program)?;
 
     let comes = async {
         loop {
@@ -189,23 +291,31 @@ async fn ensure_local_daemon() -> anyhow::Result<UnixStream> {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     };
-    let ends = async {
+    let fails = async {
         let mut said = Vec::new();
-        let _ = stderr.read_to_end(&mut said).await;
+        let _ = hears.take(MAX_REASON).read_to_end(&mut said).await;
+        let said = String::from_utf8_lossy(&said).trim().to_owned();
+        if said == "listening" {
+            // Which is seen as it is connected to.
+            return std::future::pending().await;
+        }
         (starting.wait().await, said)
     };
     tokio::select! {
         biased;
         stream = comes => Ok(stream),
-        (status, said) = ends => {
+        (status, said) = fails => {
+            // Another started one in the same breath.
             if let Ok(stream) = connect_unix(&sock).await {
                 return Ok(stream);
             }
-            let said = String::from_utf8_lossy(&said);
-            let why = said.trim();
-            match why.strip_prefix(UNREACHED).unwrap_or(why) {
-                "" => bail!("starting it ended with {}", status?),
-                why => bail!("{why}"),
+            match (said.as_str(), status?) {
+                ("", status) if !status.success() => bail!("starting it ended with {status}"),
+                ("", _) => bail!(
+                    "it ended before it came up; {} says why",
+                    paths::machine_dir().join(paths::DAEMON_LOG).display()
+                ),
+                (why, _) => bail!("{why}"),
             }
         }
         () = tokio::time::sleep(DAEMON_START_TIMEOUT) => bail!(

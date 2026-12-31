@@ -268,11 +268,6 @@ Texts of descriptions alone.
 - `flows.backends`, `description`: replace `adding {cli: what is missing and the command that adds it}` by `adding {cli: what is missing and, where the daemon does not install it itself, how to install the CLI; never a command that changes the daemon's own Python environment}` (unit 17)
   <!-- beyond the plan; approved with pull request 1827 -->
 
-### `protocol/daemon/schemas/settings.schema.json`
-
-- `connector`, `description`: replace `Absent, or naming no file: the one on PATH.` by `` Absent, or naming no file: the one beside the program, else the one of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/`, else the first of its own version on PATH. `` (unit 12)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
 ## Outbound Effects Diff
 
 ### `protocol/daemon/effects.yaml`

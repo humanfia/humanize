@@ -22,10 +22,10 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 from hmz.cli import main
-from hmz.cli._internal.rpc import PROTOCOL
 from hmz.sdk._internal.reach import daemon as daemon_bin
+from hmz.sdk._internal.rpc import PROTOCOL
 from hmz.sdk.client import Client
-from tests.support.core.copies import copies, finds_no_daemon
+from tests.support.core.copies import finds_no_daemon
 from tests.support.core.machine import PATIENCE, Machine, until
 
 if TYPE_CHECKING:
@@ -540,22 +540,18 @@ def _opened(
     return opened, here, drawn
 
 
-#: What Python runs as it starts: every way to a daemon of the clients named raises, and each
+#: What Python runs as it starts: every way to a daemon there is of the SDK's raises, and each
 #: connection made and program started all the same is written down.
 _REACHES_NOTHING = """
-import importlib, sys
+import sys
 
 def refuses(*_, **__):
     raise OSError("no way to a daemon")
 
-for client in {clients!r}:
-    reach = f"hmz.{{client}}._internal.reach"
-    importlib.import_module(f"{{reach}}.local").attach = refuses
-    importlib.import_module(f"{{reach}}.local").start = refuses
-    importlib.import_module(f"{{reach}}.link").remote = refuses
-
 import hmz.sdk
+from hmz.sdk._internal.reach import link, local
 
+local.attach = local.start = link.remote = refuses
 hmz.sdk.Client.local = hmz.sdk.Client.named = refuses
 hmz.sdk.Remotes.client = refuses
 
@@ -580,10 +576,8 @@ def test_a_terminal_interface_reaches_a_daemon_by_the_sdk_alone(
     settings.write_text("enable_sentry = false\n")
     opened, patched = tmp_path / "opened", tmp_path / "patched"
     patched.mkdir()
-    # Whichever client opens the interface, by its own copy where it still has one.
-    clients = copies("reach/local", "cli", "tui", "sdk")
     (patched / "sitecustomize.py").write_text(
-        _REACHES_NOTHING.format(clients=clients, opened=str(opened))
+        _REACHES_NOTHING.format(opened=str(opened))
     )
 
     said = subprocess.run(

@@ -10,8 +10,9 @@ import subprocess
 import sys
 from typing import Final
 
-from hmz.cli._internal.reach import connector as connector_bin
+from hmz.sdk import frontend
 
+from . import programs
 from .parsing import HELP, Parser, asks_help
 from .tree import DONE, MISSING, REFUSED, UNREAD
 
@@ -24,13 +25,40 @@ KNOWN_CONNECTORS: Final[tuple[str, ...]] = ("stdio", "tcp", "p2p")
 _HERE: Final[tuple[list[str], ...]] = ([], ["--route", "unix:"], ["--route=unix:"])
 
 
+#: The help of each where the program that has it is still to be fetched: asked for by whoever
+#: wants to know whether this `hmz` has the command, who does not wait for a download.
+_HELP: Final = {
+    "stdio": (
+        "usage: hmz connector stdio [--route ROUTE]\n\n"
+        "Bridge stdin/stdout to a local or remote controller.\n\n"
+        "options:\n"
+        "  --route ROUTE  destination route (unix:[PATH], tcp://HOST:PORT, ssh://...,\n"
+        "                 wsl[:DISTRO], p2p)\n"
+        "  -h, --help     show this help\n"
+    ),
+    "tcp": (
+        "usage: hmz connector tcp ADDR:PORT\n\n"
+        "Accept TLS 1.3 PSK connections over TCP and bridge them to the controller.\n\n"
+        "options:\n"
+        "  -h, --help  show this help\n"
+    ),
+    "p2p": (
+        "usage: hmz connector p2p\n\n"
+        "Accept TLS 1.3 PSK connections over WebRTC and bridge them to the controller.\n\n"
+        "options:\n"
+        "  -h, --help  show this help\n"
+    ),
+}
+
 #: The options every command takes, which are this one's: the program has none of them.
 _OURS: Final = ("--no-color", "-q", "--quiet", "-v", "--verbose")
 
 
-def missing_connector(command: str, *, as_json: bool = False) -> int:
-    """Reports a missing `hmz-connector` binary and returns exit code 4."""
-    msg = f"hmz-connector is not installed; {connector_bin.RELEASE_HINT}"
+def missing_connector(
+    command: str, *, as_json: bool = False, why: programs.Unfetched | None = None
+) -> int:
+    """Reports a missing `hmz-connector`, and why it could not be fetched; returns exit code 4."""
+    msg = f"hmz-connector is not installed; {why or frontend.CONNECTOR_HINT}"
     if as_json:
         print(
             json.dumps(
@@ -60,7 +88,7 @@ def _list(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
-    binary = connector_bin.found()
+    binary = frontend.connector()
     installed = binary is not None
     binary_str = str(binary) if binary is not None else None
     items = [
@@ -82,13 +110,9 @@ def _list(argv: list[str]) -> int:
 
 def _unstarted(*, quiet: bool) -> str | None:
     """Has this machine's controller run, started where none is; why it does not, or None."""
-    from hmz.cli._internal.reach import local
-
-    from . import programs
-
     try:
         programs.brings(quiet=quiet)
-        local.start()
+        frontend.start_daemon()
     except OSError as why:
         # One of an older Humanize is there, and what it answers is between it and the client.
         if why.errno != errno.EADDRINUSE:
@@ -142,15 +166,26 @@ def connector(argv: list[str]) -> int:
         )
         return UNREAD
 
-    binary = connector_bin.found()
-    if binary is None:
-        return missing_connector(f"connector {kind}", as_json="--json" in rest)
-
     quiet = any(one in rest for one in ("-q", "--quiet"))
+    as_json = "--json" in rest
+    if (
+        any(one in HELP for one in _passed_on(rest))
+        and programs.release() is not None
+        and frontend.connector() is None
+    ):
+        print(_HELP[kind], end="")
+        return DONE
+    try:
+        binary = programs.connector(quiet=quiet or as_json)
+    except programs.Unfetched as why:
+        return missing_connector(f"connector {kind}", as_json=as_json, why=why)
+    if binary is None:
+        return missing_connector(f"connector {kind}", as_json=as_json)
+
     rest = _passed_on(rest)
     env = dict(os.environ)
-    if not env.get("HMZ_PYTHON"):
-        env["HMZ_PYTHON_FOUND"] = sys.executable
+    if not env.get("HMZ_PYTHON") and (python := frontend.daemon_python()) is not None:
+        env["HMZ_PYTHON_FOUND"] = python
     argv_exec = [str(binary), kind, *rest]
     try:
         if (

@@ -248,7 +248,7 @@ def test_a_name_a_rust_source_lists_is_found() -> None:
 def test_a_name_python_reads_by_another_name_is_found() -> None:
     python = """
 import os
-from hmz.cli._internal.reach.unix import LINK
+from hmz.sdk._internal.reach.unix import LINK
 _ONE = "ONE"
 _SOME = ("TWO", _THREE)
 _THREE = "THREE"
@@ -317,7 +317,7 @@ fn asks(env: &Env) {
     connector = {
         name for _, held in named([*sources("hmz-connector")]) for name in held.all
     }
-    assert {"HOME", "XDG_CONFIG_HOME", "HMZ_PYTHON"} <= connector
+    assert {"HOME", "XDG_CONFIG_HOME", "PATH"} <= connector
 
 
 def test_a_name_is_found_by_whatever_way_it_is_said() -> None:

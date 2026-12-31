@@ -11,20 +11,25 @@ import sys
 import time
 from typing import TYPE_CHECKING, Any
 
-from hmz.cli._internal.reach import daemon as daemon_bin
-from hmz.sdk import Refused
+from hmz.sdk import Refused, frontend
 
 from . import programs
 from .parsing import Parser
 from .tree import DONE, MISSING, REFUSED, UNREACHED, UNREAD, table
 
 if TYPE_CHECKING:
-    from hmz.sdk.client import Client
+    from hmz.sdk import Client
 
 __all__ = ["ctl", "missing_daemon"]
 
 #: How long, in seconds, a controller that runs is given to say what `status` asks of it.
 _PATIENCE = 10.0
+
+#: How long it is given to say hello, which it does once it has come up.
+_HELLO = 30.0
+
+#: The socket beside the controller's own that the network connector carries its clients to.
+_INGRESS = "ingress.sock"
 
 #: The code a call is refused with whose session ended under it.
 _ENDED = 503
@@ -40,7 +45,7 @@ def missing_daemon(
       as_json: Whether a program reads the report.
       why: Why it could not be fetched, where that was tried.
     """
-    msg = str(why) if why else f"hmz-daemon is not installed; {daemon_bin.hint()}"
+    msg = str(why) if why else f"hmz-daemon is not installed; {frontend.daemon_hint()}"
     if as_json:
         print(
             json.dumps(
@@ -85,7 +90,7 @@ def _run(argv: list[str]) -> int:
     env = dict(os.environ)
     # There is no Python beside it. Nobody's choice, and said to be none, so that what runs under
     # the daemon is not told of it.
-    if not env.get("HMZ_PYTHON") and (python := daemon_bin.python()) is not None:
+    if not env.get("HMZ_PYTHON") and (python := frontend.daemon_python()) is not None:
         env["HMZ_PYTHON_FOUND"] = python
     try:
         if os.name == "posix":
@@ -107,15 +112,12 @@ def _probed() -> dict[str, Any]:
       TimeoutError: If it is there and does not answer in time.
       PermissionError: If this machine's directory is one somebody else could write.
     """
-    from hmz.cli._internal import where
-
-    at = where.at()
-    info = where.held(at)
-    pid = info.get("pid")
+    at = frontend.machine()
+    said = frontend.controller(dial=False)
     running = False
-    if pid is not None:
+    if said.running:
         try:
-            where.connects(at, 1.0).close()
+            frontend.knock()
             running = True
         except (BlockingIOError, TimeoutError) as why:
             # Linux does not wait for one that takes no more connections: it is told at once.
@@ -124,9 +126,9 @@ def _probed() -> dict[str, Any]:
             running = False
     return {
         "running": running,
-        "pid": pid if running else None,
-        "socket": str(at / where.SOCKET),
-        "ingress": str(at / where.INGRESS),
+        "pid": said.pid if running else None,
+        "socket": str(said.socket),
+        "ingress": str(at / _INGRESS),
     }
 
 
@@ -139,14 +141,13 @@ def _told() -> dict[str, Any]:
         controller ends its session before it has said hello.
       hmz.sdk.Refused: If it refuses to say, or, with the code 503, ends its session after.
     """
-    from hmz.cli._internal.reach import dial
-    from hmz.sdk.client import Client
+    from hmz.sdk import Client
 
     state = {**_probed(), "version": None, "runners": None, "active": None}
     if not state["running"]:
         return state
     try:
-        with Client.over(dial("unix:"), kind="cli") as client:
+        with Client.local(kind="cli", start=False, seconds=_HELLO) as client:
             held = client.call("hosts.list", {}, seconds=_PATIENCE)["held"]
             going = client.call("hosts.running", {}, seconds=_PATIENCE)["running"]
             return {
@@ -177,7 +178,7 @@ def _absent() -> bool:
 
     One that runs is asked and stopped as ever, whatever has become of its program.
     """
-    if daemon_bin.found() is not None:
+    if frontend.daemon() is not None:
         return False
     try:
         return not _is_there()
@@ -325,7 +326,7 @@ def _runners(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
-    from hmz.sdk.client import Client
+    from hmz.sdk import Client
 
     def fails(status: int, code: int, message: str) -> int:
         return _fails("runners", status, code, message, as_json=args.json)
@@ -333,6 +334,8 @@ def _runners(argv: list[str]) -> int:
     if args.target in ("", "local") and _absent():
         return missing_daemon("ctl runners", as_json=args.json)
     try:
+        if args.target not in ("", "local"):
+            programs.dials(args.target, quiet=args.quiet or args.json)
         client = (
             Client.local(kind="cli")
             if args.target in ("", "local")

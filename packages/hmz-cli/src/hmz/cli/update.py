@@ -69,8 +69,9 @@ def update(argv: list[str]) -> int:
 
     from packaging.version import Version
 
+    from hmz.sdk import frontend
+
     from . import programs
-    from ._internal.reach import daemon as daemon_bin
 
     quiet = args.quiet or args.json
 
@@ -107,7 +108,7 @@ def update(argv: list[str]) -> int:
             return _fail(0, str(why))
         of = programs.release()
         assert of is not None  # noqa: S101 -- or nothing could be fetched
-        at = daemon_bin.programs()
+        at = frontend.programs()
         if args.json:
             said = {"version": of.version, "path": str(at), "fetched": fetched}
             print(json.dumps(said, ensure_ascii=False))
@@ -197,7 +198,7 @@ def _newest() -> str | OSError:
     Returns:
       The release, or "" for none newer; or why the daemon could not be asked.
     """
-    from hmz.sdk.client import Client
+    from hmz.sdk import Client
 
     try:
         with Client.local(kind="cli", newest=True) as client:
@@ -211,16 +212,10 @@ def _daemon() -> int | None:
 
     The daemon itself, whether or not it holds a host: it is what runs the old release.
     """
-    from hmz.cli._internal import where
+    from hmz.sdk.frontend import controller
 
-    try:
-        at = where.at()
-        pid = where.held(at).get("pid")
-        if pid is not None:
-            where.connects(at, 1.0).close()
-    except OSError:
-        return None
-    return pid
+    said = controller()
+    return said.pid if said.running else None
 
 
 def _how() -> tuple[str, list[str]] | str:
@@ -364,7 +359,7 @@ def _installed() -> tuple[str, str]:
     return now.strip(), mends.strip()
 
 
-#: Asked of the release that was just installed, whose programs its own `programs.json` names.
+#: Asked of the release that was just installed, whose own SDK knows its programs.
 #: How far it is goes to standard error, and why it failed to standard output.
 _FETCHES = """
 import sys

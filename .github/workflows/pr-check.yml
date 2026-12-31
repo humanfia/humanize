@@ -115,6 +115,10 @@ jobs:
               - packages/hmz-cli/tests/unit/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - protocol/cli/schemas/**
+              - tests/support/releases.py
+              - tests/support/core/constants.py
+              - tests/support/core/copies.py
+              - tests/support/core/variables.py
             unit-hmz-flowrt:
               - *unit
               - packages/hmz-flowrt/src/hmz/**
@@ -142,6 +146,10 @@ jobs:
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - packages/hmz-sdk-python/tests/unit/**
               - protocol/daemon/openrpc.json
+              - tests/support/releases.py
+              - tests/support/core/constants.py
+              - tests/support/core/copies.py
+              - tests/support/core/variables.py
             unit-hmz-tui:
               - *unit
               - packages/hmz-tui/src/hmz/tui/**
