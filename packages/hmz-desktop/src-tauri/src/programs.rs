@@ -37,6 +37,12 @@ const PATIENCE: Duration = Duration::from_secs(900);
 /// How long the server of the archive may take to answer.
 const CONNECTING: Duration = Duration::from_secs(30);
 
+/// How long nothing of it may come.
+const SILENCE: Duration = Duration::from_secs(30);
+
+/// How often what is waited for is looked at.
+const POLLING: Duration = Duration::from_millis(250);
+
 /// How large an archive may be: several times what one is.
 const LARGEST: u64 = 512 << 20;
 
@@ -361,12 +367,25 @@ impl Machine<'_> {
             })
         });
         let (mut answers, mut otherwise) = (Vec::new(), String::new());
+        // When its output is waited for no longer, and whether it said its last answer.
+        let (mut lasts, mut done): (Option<Instant>, bool) = (None, false);
         loop {
-            match hear.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            let now = Instant::now();
+            let till = lasts.unwrap_or(until).min(until);
+            let wait = till.saturating_duration_since(now).min(POLLING);
+            match hear.recv_timeout(wait) {
                 Ok(heard) => {
                     hears(&heard);
                     match heard {
-                        Heard::Answer(line) => answers.push(line),
+                        Heard::Answer(line) => {
+                            if ["end", "came"].contains(&line.as_str())
+                                || said(&line, "failed").is_some()
+                            {
+                                done = true;
+                                lasts = Some(now + child::LINGERING);
+                            }
+                            answers.push(line);
+                        }
                         Heard::Else(line) if !line.trim().is_empty() => {
                             otherwise = line.trim().to_owned();
                         }
@@ -374,6 +393,14 @@ impl Machine<'_> {
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) if lasts.is_some_and(|last| last <= now) => {
+                    break;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) if until > now => {
+                    if lasts.is_none() && !matches!(kid.try_wait(), Ok(None)) {
+                        lasts = Some(now + child::LINGERING);
+                    }
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     child::ended(&kid);
                     let late = format!("{} did not answer in time, and is let go of", self.name);
@@ -381,7 +408,14 @@ impl Machine<'_> {
                 }
             }
         }
-        let ended = kid.wait();
+        let ended = match kid.try_wait() {
+            // An `ssh` whose other end is held open there.
+            Ok(None) if done => {
+                child::ended(&kid);
+                None
+            }
+            _ => Some(kid.wait()),
+        };
         if let Some(failed) = answers.iter().find_map(|line| said(line, "failed")) {
             let (kind, why) = failed.split_once(' ').unwrap_or((failed, ""));
             return Err(match kind {
@@ -392,12 +426,13 @@ impl Machine<'_> {
             });
         }
         match ended {
-            Ok(status) if status.success() => Ok(answers),
-            Ok(status) if otherwise.is_empty() => Err(Why::Other(
+            None => Ok(answers),
+            Some(Ok(status)) if status.success() => Ok(answers),
+            Some(Ok(status)) if otherwise.is_empty() => Err(Why::Other(
                 self.unreached(&format!("what ran there: {status}")),
             )),
-            Ok(_) => Err(Why::Other(self.unreached(&otherwise))),
-            Err(why) => Err(Why::Other(self.unreached(&why.to_string()))),
+            Some(Ok(_)) => Err(Why::Other(self.unreached(&otherwise))),
+            Some(Err(why)) => Err(Why::Other(self.unreached(&why.to_string()))),
         }
     }
 
@@ -435,7 +470,8 @@ fn lines<E>(out: impl Read, mut each: impl FnMut(String) -> Result<(), E>) {
     let mut out = BufReader::new(out);
     let mut line = Vec::new();
     while matches!(out.read_until(b'\n', &mut line), Ok(1..)) {
-        let said = String::from_utf8_lossy(&line);
+        // What `wsl.exe` says of itself is UTF-16.
+        let said = String::from_utf8_lossy(&line).replace('\0', "");
         if each(said.trim_end_matches(['\r', '\n']).to_owned()).is_err() {
             break;
         }
@@ -459,11 +495,12 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// An archive, downloaded by the app over https alone, telling how much of it came in percent;
-/// `env` is the login environment.
+/// `env` is the login environment. It is given up once `over` says that nobody waits for it.
 pub fn fetched(
     env: &Env,
     url: &str,
     until: Instant,
+    over: &dyn Fn() -> bool,
     told: &dyn Fn(usize),
 ) -> Result<Vec<u8>, String> {
     // Through the proxy the login shell names, as everything run from a terminal goes. It may have
@@ -481,6 +518,7 @@ pub fn fetched(
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .https_only(true)
         .timeout_connect(Some(CONNECTING))
+        .timeout_recv_response(Some(CONNECTING))
         .timeout_global(Some(until.saturating_duration_since(Instant::now())))
         .proxy(proxy)
         // What the system trusts, a company's own authority included.
@@ -492,18 +530,57 @@ pub fn fetched(
         .build()
         .into();
     let failed = |why: &dyn Display| format!("{url} could not be fetched: {why}");
-    let mut got = agent.get(url).call().map_err(|why| failed(&why))?;
+    let got = agent.get(url).call().map_err(|why| failed(&why))?;
     let size = got.body().content_length().filter(|&size| size <= LARGEST);
-    let mut body = got.body_mut().with_config().limit(LARGEST).reader();
+    let body = got.into_body().into_with_config().limit(LARGEST).reader();
     let mut archive = Vec::with_capacity(size.unwrap_or_default() as usize);
-    let mut chunk = vec![0; 256 << 10];
-    loop {
-        match body.read(&mut chunk).map_err(|why| failed(&why))? {
-            0 => return Ok(archive),
-            n => archive.extend_from_slice(&chunk[..n]),
-        }
+    received(body, over, SILENCE, &mut |piece| {
+        archive.extend_from_slice(piece);
         if let Some(size) = size {
             told(100 * archive.len() / size.max(1) as usize);
+        }
+    })
+    .map_err(|why| failed(&why))?;
+    Ok(archive)
+}
+
+/// Reads all of `body`, handing on each piece, until `over` says that nobody waits for it, or
+/// nothing of it comes for as long as `silence`. It is read on a thread of its own, as a read that
+/// waits is ended by nothing here.
+pub fn received(
+    mut body: impl Read + Send + 'static,
+    over: &dyn Fn() -> bool,
+    silence: Duration,
+    each: &mut dyn FnMut(&[u8]),
+) -> Result<(), String> {
+    let (sends, came) = mpsc::sync_channel::<std::io::Result<Vec<u8>>>(4);
+    thread::spawn(move || {
+        let mut chunk = vec![0; 256 << 10];
+        loop {
+            let read = body.read(&mut chunk).map(|n| chunk[..n].to_owned());
+            let last = !matches!(&read, Ok(piece) if !piece.is_empty());
+            if sends.send(read).is_err() || last {
+                return;
+            }
+        }
+    });
+    let mut last = Instant::now();
+    loop {
+        if over() {
+            return Err("nobody waits for it any more".into());
+        }
+        match came.recv_timeout(POLLING) {
+            Ok(Ok(piece)) if piece.is_empty() => return Ok(()),
+            Ok(Ok(piece)) => {
+                last = Instant::now();
+                each(&piece);
+            }
+            Ok(Err(why)) => return Err(why.to_string()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err("it ended".into()),
+            Err(mpsc::RecvTimeoutError::Timeout) if last.elapsed() >= silence => {
+                return Err(format!("nothing came for {} s", silence.as_secs()));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
     }
 }

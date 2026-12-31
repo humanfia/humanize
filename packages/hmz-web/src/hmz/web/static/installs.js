@@ -1,6 +1,6 @@
 // Asking before hmz is installed on a remote daemon's machine: while a daemon is `asking`, a dialog
-// over whatever the page shows, one daemon
-// at a time. `Install` answers yes; `Not now`, Escape and a press beside it answer no; and it
+// over whatever the page shows, one daemon at a time. Humanize Desktop asks as well where another
+// release is there, which it says in the detail. `Install` answers yes; `Not now`, Escape and a press beside it answer no; and it
 // goes, unanswered, once the daemon is no longer asking.
 
 import { answer, onState } from './api.js'
@@ -8,16 +8,23 @@ import { h } from './dom.js'
 import { t } from './i18n.js'
 import { modal } from './layers.js'
 
-/** The daemons asking, in the order they began to. */
-const asking = new Set()
+/** The daemons asking, in the order they began to, and the detail each does with. */
+const asking = new Map()
 /** The dialog shown, and the daemon it asks about. */
 let shown = null
 
+/** What is asked about a daemon: with another release there, `detail` says which, and which is not. */
+function question(name, detail) {
+  const [, there, ours] = /^(hmz\b.*) is there, and not (hmz .+)\.$/.exec(detail) ?? []
+  if (!there) return t('hmz is not installed on {name}. Install it?', { name })
+  return t('{there} is on {name}, and not {ours}. Install {ours} beside it? {there} stays, and "Not now" connects through it.', { there, name, ours })
+}
+
 /** Asks about the daemon that has waited longest, where nothing is asked yet. */
 function ask() {
-  const [name] = asking
+  const [name, detail] = asking.entries().next().value ?? []
   if (shown || name === undefined) return
-  const text = t('hmz is not installed on {name}. Install it?', { name })
+  const text = question(name, detail)
   const dialog = h(
     'dialog',
     { class: 'install-dialog', 'data-hmz': 'install-dialog', 'data-daemon': name, 'aria-label': text },
@@ -41,8 +48,8 @@ function ask() {
   modal(dialog, 'away')
 }
 
-onState((name, { state }) => {
-  if (state === 'asking') asking.add(name)
+onState((name, { state, detail }) => {
+  if (state === 'asking') asking.set(name, detail)
   else if (asking.delete(name) && shown?.name === name) shown.dialog.close('away')
   ask()
 })

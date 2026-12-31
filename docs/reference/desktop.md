@@ -215,7 +215,7 @@ A connection that fails or ends gives its reason as a sentence. The most common 
 | `<route> needs the secret of the daemon it reaches.` | A `tcp` or `p2p` route was opened without a secret |
 | `hmz is not installed on this machine.` | macOS: a development build found no `hmz-connector` and no `hmz` for `unix:`, `tcp` or `p2p` |
 | `hmz is not installed on <host>.` | An `ssh` route found nothing of Humanize on the host. It is the detail of `asking`, and the reason the connection fails when the answer is no |
-| `hmz <version> is there, and not hmz <version>.` | An `ssh` route found another release on the host. It is the detail of `asking`: a no connects through that release |
+| `hmz <version> is there, and not hmz <version>.` | An `ssh` route found another release on the host. It is the detail of `asking`: a no connects through that release. An `hmz` of the app's own version is connected through without asking |
 | `<url> could not be fetched: <why>` | The programs could be downloaded neither by that machine nor by the app |
 | `<url> is not the archive this app was released with: …` | The archive that came has another SHA-256 than the release's. Nothing of it was unpacked |
 | `hmz <version> on <host> is too old to be reached: it has no daemon command.` | The `hmz` on the host has no `hmz connector stdio`, and nothing newer was put there |
@@ -230,7 +230,7 @@ A connection that fails or ends gives its reason as a sentence. The most common 
 | --- | --- |
 | Opening a connection, TLS included | 30 seconds |
 | Finding what an ssh host has | 60 seconds |
-| Putting the programs on a machine | 900 seconds, and 900 more where the app has to send them |
+| Putting the programs on a machine | 900 seconds in all, sending them from the app included |
 | Waiting for `pipe_answer` while `asking` | No limit |
 | WSL starting | 60 seconds |
 | An update check or download | 5 minutes |

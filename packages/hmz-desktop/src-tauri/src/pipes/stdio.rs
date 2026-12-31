@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::runtime::Handle;
@@ -44,6 +44,11 @@ impl Kids {
         );
         kids.push(kid.clone());
         Ok(kid)
+    }
+
+    /// Whether the pipe is closed.
+    pub fn ended(&self) -> bool {
+        lock(&self.0).is_none()
     }
 
     /// Stops every process of the pipe, interrupting each and killing what does not stop.
@@ -118,6 +123,8 @@ pub fn carried(
             {
                 continue;
             }
+            // What `wsl.exe` says of itself is UTF-16.
+            let line = line.replace('\0', "");
             log::info!("pipe: {line}");
             if !line.trim().is_empty() {
                 *lock(&said) = line.trim().to_owned();
@@ -128,22 +135,48 @@ pub fn carried(
     let (mut from, mut to) = tokio::io::split(theirs);
     let handle = Handle::current();
     let reading = handle.clone();
+    let (heard, hear) = mpsc::sync_channel(4);
     thread::spawn(move || {
         let mut chunk = vec![0; 1 << 14];
-        let first = synced(&mut stdout);
-        if let Ok(Some(first)) = &first
-            && reading.block_on(to.write_all(first)).is_ok()
-        {
-            while let Ok(n @ 1..) = stdout.read(&mut chunk) {
-                if reading.block_on(to.write_all(&chunk[..n])).is_err() {
-                    break;
+        let first = synced(&mut stdout).transpose();
+        let goes_on = matches!(first, Some(Ok(_)));
+        if first.is_some_and(|first| heard.send(first).is_err()) || !goes_on {
+            return;
+        }
+        while let Ok(n @ 1..) = stdout.read(&mut chunk) {
+            if heard.send(Ok(chunk[..n].to_owned())).is_err() {
+                break;
+            }
+        }
+    });
+    let ending = kid.clone();
+    thread::spawn(move || {
+        let mut gone: Option<Instant> = None;
+        let mut why = None;
+        loop {
+            match hear.recv_timeout(Duration::from_millis(250)) {
+                Ok(Ok(chunk)) => {
+                    if reading.block_on(to.write_all(&chunk)).is_err() {
+                        break;
+                    }
+                }
+                Ok(Err(first)) => why = Some(first),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                // What a login profile left behind may hold it open after the process.
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if gone.is_some_and(|gone| gone.elapsed() >= child::LINGERING) {
+                        break;
+                    }
+                    if gone.is_none() && !matches!(ending.try_wait(), Ok(None)) {
+                        gone = Some(Instant::now());
+                    }
                 }
             }
         }
         // Ended once what it said last on its standard error is kept -- unless something it
         // left behind holds its standard error open.
         let _ = errors.recv_timeout(Duration::from_secs(1));
-        if let Err(why) = first {
+        if let Some(why) = why {
             *lock(&failed) = why;
         }
         let _ = reading.block_on(to.shutdown());
@@ -241,8 +274,12 @@ impl Reached<'_> {
         if found.carrier != Carrier::Own && self.release.is_some() && self.asked.is_none() {
             one = PUTTING.try_lock().ok();
             if one.is_none() {
+                (self.say)("installing", &format!("hmz {}", self.version));
                 one = Some(lock(&PUTTING));
                 found = self.machine.probe(self.version)?;
+                if found.carrier == Carrier::Own {
+                    (self.say)("connecting", "");
+                }
             }
         }
         if found.carrier != Carrier::Own
@@ -291,6 +328,10 @@ impl Reached<'_> {
         };
         let name = self.machine.name;
         let goes_on = found.carrier != Carrier::None;
+        if goes_on && found.version.as_deref() == Some(self.version) {
+            // The `hmz` of this very release, which brings its programs itself.
+            return false;
+        }
         if goes_on && lock(&DECLINED).iter().any(|one| one == name) {
             return false;
         }

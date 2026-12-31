@@ -208,6 +208,7 @@
   "{name} is unavailable, {state}.": "{name} 無法使用，{state}。",
   "// installs.js: asking before hmz is installed on a remote daemon's machine.": "",
   "hmz is not installed on {name}. Install it?": "{name} 上尚未安裝 hmz。要現在安裝嗎？",
+  "{there} is on {name}, and not {ours}. Install {ours} beside it? {there} stays, and \"Not now\" connects through it.": "{name} 上有 {there}，沒有 {ours}。要在旁邊安裝 {ours} 嗎？{there} 會保留，選擇「暫不安裝」則透過它連線。",
   "Not now": "暫不安裝",
   "// hmz-sdk/*: why a daemon was not reached, or a call not made or answered -- what @humanfia/hmz-sdk itself says.": "",
   "Given up.": "已放棄。",

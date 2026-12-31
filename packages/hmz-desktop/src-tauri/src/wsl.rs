@@ -4,10 +4,12 @@
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::process::Command;
 
 /// No console window for `wsl.exe`.
+#[cfg(windows)]
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// What `/bin/sh -c` runs in WSL: says its pid on its standard error, and becomes its arguments.
@@ -28,9 +30,9 @@ pub fn command_in(
     if let Some(distro) = distro {
         command.args(["-d", distro]);
     }
-    command
-        .args(["--cd", "~", "--exec"])
-        .creation_flags(CREATE_NO_WINDOW);
+    command.args(["--cd", "~", "--exec"]);
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
     if let Some(env) = env {
         command.args(["/usr/bin/env", "-i"]);
         for (key, value) in env {

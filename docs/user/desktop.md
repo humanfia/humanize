@@ -19,7 +19,7 @@ The app bundles the page from its release. It runs no `hmz-web` server and holds
 
 The app connects to daemons on other machines without `hmz-web` in between: over ssh or wsl directly, and over `tcp` or `p2p` by running `hmz-connector stdio --route` with the secret you typed for that daemon. See [Connect to other machines](daemons.md).
 
-When an SSH machine does not have the programs of the app's version, the app installs nothing there until you agree. It asks `hmz is not installed on <name>. Install it?`: **Install** puts the programs on that machine, beside any it has, and connects; **Not now** leaves the machine untouched. If another release of Humanize is there, **Not now** connects through that one, and the app does not ask about the machine again until you restart it. Otherwise the daemon is `failed` until you click **Connect** again.
+When an SSH machine does not have the programs of the app's version, the app installs nothing there until you agree. Where the machine has nothing of Humanize, it asks `hmz is not installed on <name>. Install it?`: **Install** puts the programs there and connects, and **Not now** leaves the machine untouched and the daemon `failed` until you click **Connect** again. Where another release is there, it says which, and asks whether to install this one beside it: that release stays either way, **Not now** connects through it, and the app does not ask about the machine again until you restart it.
 
 On Windows, the app reaches an SSH daemon with the `ssh` inside the default WSL distribution. The **Host** list under **Settings → Daemons → New daemon** comes from WSL's `~/.ssh/config`, and keys, `known_hosts`, and any **Identity file** are WSL paths; the app does not read `%UserProfile%\.ssh`.
 

@@ -214,6 +214,7 @@
   "{name} is unavailable, {state}.": "{name} is unavailable, {state}.",
   "// installs.js: asking before hmz is installed on a remote daemon's machine.": "",
   "hmz is not installed on {name}. Install it?": "hmz is not installed on {name}. Install it?",
+  "{there} is on {name}, and not {ours}. Install {ours} beside it? {there} stays, and \"Not now\" connects through it.": "{there} is on {name}, and not {ours}. Install {ours} beside it? {there} stays, and \"Not now\" connects through it.",
   "Not now": "Not now",
   "// hmz-sdk/*: why a daemon was not reached, or a call not made or answered -- what @humanfia/hmz-sdk itself says.": "",
   "Given up.": "Given up.",

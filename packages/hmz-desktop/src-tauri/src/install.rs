@@ -10,8 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::child;
 use crate::pipes::place::Place;
 use crate::pipes::stdio::Kids;
-use crate::programs::{self, Carrier, Machine, Release};
-use crate::shell_env::Env;
+use crate::programs::{Carrier, Fetches, Machine, Release};
 
 /// What an install that failed says first where there is no WSL to install in: the splash shows
 /// it as such.
@@ -28,13 +27,19 @@ pub struct Failed {
     pub keep: bool,
 }
 
-/// Sees to it that WSL has the programs of the app's release, or, where the app is of none, any
+/// Sees to it that WSL has the programs of the app's `release`, or, where the app is of none, any
 /// that reach a daemon, telling how that goes. False where there are none, and nothing to put
-/// there.
-pub fn ready(version: &str, env: &Env, tell: &dyn Fn(&str)) -> Result<bool, Failed> {
+/// there. Nothing is looked for there where the user `named` a program of their own.
+pub fn ready(
+    version: &str,
+    release: Option<&Release>,
+    named: bool,
+    fetches: &Fetches,
+    tell: &dyn Fn(&str),
+) -> Result<bool, Failed> {
     let failed = |said| Failed { said, keep: false };
     wsl().map_err(|why| failed(format!("{NO_WSL}: {why}")))?;
-    if crate::config::hmz().is_some() {
+    if named {
         return Ok(true);
     }
     let machine = Machine {
@@ -46,13 +51,12 @@ pub fn ready(version: &str, env: &Env, tell: &dyn Fn(&str)) -> Result<bool, Fail
     if found.carrier == Carrier::Own {
         return Ok(true);
     }
-    let Some(release) = Release::of(version) else {
+    let Some(release) = release else {
         return Ok(found.carrier != Carrier::None);
     };
     log::info!("putting the programs of hmz {version} in WSL");
-    let fetches = |url: &str, until, told: &dyn Fn(usize)| programs::fetched(env, url, until, told);
     machine
-        .provision(&release, &found, &fetches, tell)
+        .provision(release, &found, fetches, tell)
         .map(|()| true)
         .map_err(|said| {
             log::warn!("the programs of hmz {version} are not in WSL: {said}");

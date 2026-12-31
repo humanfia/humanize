@@ -14,7 +14,7 @@ pub enum Place {
     #[cfg(unix)]
     Here(Env),
     /// WSL, in the distribution named, or the default one.
-    #[cfg(windows)]
+    #[cfg_attr(not(windows), allow(dead_code))]
     Wsl(Option<String>),
     Ssh(Ssh),
 }
@@ -33,7 +33,6 @@ impl Place {
                     .current_dir(crate::shell_env::home(env));
                 command
             }
-            #[cfg(windows)]
             Place::Wsl(distro) => {
                 let mut command = crate::wsl::command_in(distro.as_deref(), "/bin/sh", None);
                 command.args(["-c", crate::wsl::SAYS_ITS_PID, "sh"]);
@@ -48,7 +47,6 @@ impl Place {
     /// kept then, to have it stopped there: `id` is the pid of its `wsl.exe`.
     pub fn is_its_pid(&self, id: u32, said: &str) -> bool {
         match self {
-            #[cfg(windows)]
             Place::Wsl(distro) => crate::child::inside(id, distro.as_deref(), said),
             _ => {
                 let _ = (id, said);

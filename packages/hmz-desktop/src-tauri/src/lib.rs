@@ -20,7 +20,7 @@ mod pipes;
 mod programs;
 mod shell_env;
 mod update;
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 mod wsl;
 
 use std::borrow::Cow;
@@ -227,8 +227,13 @@ fn start(app: AppHandle) {
                 .status
                 .send_replace(Status::Installing(step.to_owned()));
         };
+        let release = programs::Release::of(&version);
+        let named = config::hmz().is_some();
+        let fetches = |url: &str, until, told: &dyn Fn(usize)| {
+            programs::fetched(env, url, until, &|| false, told)
+        };
         // The window is on the splash already: it opens on it, and only it retries.
-        let failed = match install::ready(&version, env, &tell) {
+        let failed = match install::ready(&version, release.as_ref(), named, &fetches, &tell) {
             Ok(true) => return shown(&app),
             Ok(false) => Status::Missing,
             Err(failed) => Status::InstallFailed(failed),

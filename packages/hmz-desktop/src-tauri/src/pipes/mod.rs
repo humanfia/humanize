@@ -385,7 +385,9 @@ impl Carried {
                 host: &host,
                 version: &context.version,
                 release: context.release.as_ref(),
-                fetches: &|url, until, told| programs::fetched(&context.env, url, until, told),
+                fetches: &|url, until, told| {
+                    programs::fetched(&context.env, url, until, &|| kids.ended(), told)
+                },
                 say: &say,
                 asked: if far { Some(&asked) } else { None },
             }
