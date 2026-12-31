@@ -26,6 +26,14 @@ if TYPE_CHECKING:
 _NOTHING: dict[str, Any] = {}
 
 
+def _text(file: Path) -> str | None:
+    """What a file says, None for one that is not text, as an owner answers it."""
+    try:
+        return file.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 class Scripted:
     """One, of this machine.
 
@@ -34,6 +42,7 @@ class Scripted:
       files: What `work.read` answers, by the path it is asked: the bytes, or why it is refused,
         in words or as what is raised.
       homes: Each home open, by what the owner calls it.
+      written: The text of each file written into a home, by its path in there, the last one's.
       user: The user's own home of the CLI, whose files a home is given a copy of.
     """
 
@@ -42,6 +51,7 @@ class Scripted:
         self.asked: list[dict[str, Any]] = []
         self.files: dict[str, bytes | str | Refused] = {}
         self.homes: dict[str, Path] = {}
+        self.written: dict[str, str] = {}
         self._made = 0
 
     def session(
@@ -96,6 +106,9 @@ class Scripted:
         del given_up
         if method == "home.open":
             return self._opens(params)
+        if method == "home.write":
+            files = params.get("files", ())
+            self.written = {one["path"]: one["text"] for one in files}
         if method == "work.read":
             said = self.files.get(params["path"])
             if isinstance(said, Refused):
@@ -118,7 +131,7 @@ class Scripted:
         )
         for one in held:
             shutil.copy(one, at)
-        texts = {one.name: one.read_text(encoding="utf-8") for one in held}
+        texts = {one.name: _text(one) for one in held}
         files = {name: texts.get(name) for name in asked.get("reads", ())}
         return {"home": id_, "at": str(at), "files": files}
 

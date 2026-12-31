@@ -17,6 +17,7 @@ from tests.support.doubles_agents import Standins, standins
 from ..support.harness_owner import BUILTIN, Owner
 from ..support.harness_programs import KEPT, starting
 from ..support.harness_talk import Talk, agent
+from .test_agents_pi import PI
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -35,8 +36,24 @@ with contextlib.closing(sqlite3.connect(kept)) as rows, rows:
                  (flags.get("--session", "ses_stand_in"),))
 """
 
+#: Put before one that logs each conversation in a file of its home: the log of the one it is in.
+LOGGED = r"""
+def logged(at, id):
+    kept = pathlib.Path(os.environ[HOME], at.format(id=id))
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.touch()
+
+"""
+
 #: By harness, its stand-in and the model it is asked for.
 FAMILY = {
+    "pi": (
+        "HOME = 'PI_CODING_AGENT_DIR'\n"
+        + LOGGED
+        + "logged('sessions/work/0_{id}.jsonl', flags['--session-id'])\n"
+        + PI,
+        "vendor/stand-in",
+    ),
     "mimo": ("NAMED = 'mimocode'\n" + DATABASE + OPENCODE, "vendor/stand-in"),
     "opencode": ("NAMED = 'opencode'\n" + DATABASE + OPENCODE, "vendor/stand-in"),
 }

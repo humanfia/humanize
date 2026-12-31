@@ -28,20 +28,30 @@ import contextlib
 import hashlib
 import json
 import os
+import shutil
 import subprocess
-import tempfile
 import threading
-import urllib.parse
 import uuid
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.host import named_merger, places
+from hmz.harnessdrivers._shared.clouds import place
+from hmz.harnessdrivers._shared.host import places
+from hmz.harnessdrivers._shared.placed import (
+    is_online,
+    ported,
+    signed,
+    starts_in,
+    users_own,
+    users_said,
+    writes,
+)
 from hmz.harnessdrivers.engine import (
     AgentBase,
     AgentConfig,
+    Edits,
     Event,
     Failed,
     NativeCommand,
@@ -52,7 +62,6 @@ from hmz.harnessdrivers.engine import (
     arriving,
     ended,  # pyright: ignore[reportPrivateUsage] -- exported by the driver engine
     loaded,
-    merged,
     popen,
 )
 
@@ -61,7 +70,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.harnessdrivers.engine import Fence, SessionBase
+    from hmz.harnessdrivers.engine import SessionBase
 
 #: What each kind of thing pi says a turn did reads as. A message is a list of parts and pi
 #: says each of them three times -- as it starts, once per fragment, and once with the whole
@@ -169,6 +178,9 @@ _AZURE_BEFORE = "azure-openai-responses"
 #: What every provider Humanize declares in pi's `models.json` is called, before its hash.
 _DECLARED = "humanize-"
 
+#: The file pi declares its providers in, under its home.
+_MODELS = "models.json"
+
 #: What the command asking a new process for its commands is sent under, so that its answer
 #: is told from an answer to anything else.
 _LISTING = "hmz-commands"
@@ -270,40 +282,32 @@ def _gateway(said: Mapping[str, str]) -> tuple[str, dict[str, Any]] | None:
     return f"{_DECLARED}{hashlib.sha256(spelled).hexdigest()[:12]}", declared
 
 
-@named_merger("pi:provider")
-def _declare(
-    home: Path,
-    given: dict[str, Any],
-    readable: Callable[[str], bool],
-    writable: Callable[[str], bool],
-) -> None:
-    """Adds one provider to a virtual home's copy of pi's `models.json`, and nothing else.
+def _declare(given: Mapping[str, Any], reads: Callable[[], str | None]) -> str:
+    """Adds one provider to what pi's `models.json` says, and nothing else.
 
     Everything the file already holds is kept: it is where whoever uses pi here declares their
-    own endpoints, and what is added is one more provider beside them. The copy is the
-    process's own (:meth:`PiSession._merges`), so the user's file is never written.
+    own endpoints, and what is added is one more provider beside them. What comes of it is a
+    process's own (:meth:`PiSession._edits`), so the user's file is never written.
 
     Args:
-      home: The virtual home, whose copy is not there for a user with no file of their own.
       given: `named`, what the provider is called, and `declared`, what it is.
-      readable: What the agent may read, which this merge has no need to ask.
-      writable: What it may write, which it has no need to ask either.
+      reads: What reads the user's file, None for a user with none of their own.
+
+    Returns:
+      The file the process is to have.
 
     Raises:
       ValueError: If the file is there but is not JSON this can read -- pi takes comments in
         it, which this cannot keep -- or holds something other than providers by name.
         Refused rather than run against half of somebody's own configuration.
-      OSError: If it cannot be read, or written.
     """
-    del readable, writable
-    at, named, declared = home / "models.json", given["named"], given["declared"]
+    named, declared = given["named"], given["declared"]
     try:
-        said: object = json.loads(at.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        said = {}
+        text = reads()
+        said: object = {} if text is None else json.loads(text)
     except ValueError as unread:
         msg = (
-            f"{at.name} is not JSON Humanize can read (pi takes comments, which Humanize "
+            f"{_MODELS} is not JSON Humanize can read (pi takes comments, which Humanize "
             f"cannot keep), so the gateway {declared['baseUrl']} cannot be added to a copy "
             f"of it: add {json.dumps({named: declared})} under its providers by hand"
         )
@@ -311,27 +315,14 @@ def _declare(
     held = cast("dict[str, Any]", said) if isinstance(said, dict) else None
     providers = held.setdefault("providers", {}) if held is not None else None
     if held is None or not isinstance(providers, dict):
-        msg = f"{at.name} holds no providers by name to add the gateway to"
+        msg = f"{_MODELS} holds no providers by name to add the gateway to"
         raise ValueError(msg)
     cast("dict[str, Any]", providers)[named] = declared
-    at.write_text(json.dumps(held, indent=2) + "\n", encoding="utf-8")
+    return json.dumps(held, indent=2) + "\n"
 
 
-def _host(url: str) -> str:
-    """The host a `baseUrl` names, as the fence's allow-list writes one.
-
-    Returns:
-      The hostname, with `:port` after it where the URL names a port -- in brackets first, for
-      an IPv6 address -- or "" for one that names no host.
-    """
-    try:
-        split = urllib.parse.urlsplit(url.strip())
-        host, port = (split.hostname or "").rstrip("."), split.port
-    except ValueError:
-        return ""
-    if not host or port is None:
-        return host
-    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+#: The same, for a driver that starts its CLI itself.
+_MERGES = ported("pi:provider", _MODELS, _declare)
 
 
 def _about(called: dict[str, Any]) -> str:
@@ -502,9 +493,9 @@ class PiSession(StreamSessionBase):
         self._deferred = ""
         self._gate = threading.Lock()
         self._waiting: deque[str] | None = None
-        #: The model and fence are fixed when the process starts.
+        #: The model and what holds the process are fixed when it starts.
         self._model: str | None = None
-        self._inside: Fence | None = None
+        self._inside: object = None
         #: Set once pi has answered an `abort`, which is once the run it was told to stop has,
         #: and the thread that would read that answer.
         self._aborted = threading.Event()
@@ -526,7 +517,7 @@ class PiSession(StreamSessionBase):
         #: lists them once, as pi loads it, so a flow offering others is a pi started again.
         self._telling: tuple[str, ...] = ()
         #: The directory the extension :meth:`_extension` writes is in, made with the first.
-        self._extending: tempfile.TemporaryDirectory[str] | None = None
+        self._extending: Path | None = None
         #: The provider an account on a gateway is declared as for the process about to
         #: start, as :func:`_gateway` names it, or None for an account on none.
         self._declaring: tuple[str, dict[str, Any]] | None = None
@@ -573,7 +564,7 @@ class PiSession(StreamSessionBase):
         said = dict(self._agent.environment())
         if (gateway := _gateway(said)) is not None:
             # An account on a gateway is one provider of pi's own, declared in the copy of
-            # its `models.json` in the virtual home the process starts in (:meth:`_merges`),
+            # its `models.json` in the virtual home the process starts in (:meth:`_edits`),
             # and the turn is held to it: pi given
             # `--provider` takes the model as an id of that provider's -- the gateway's own
             # spelling, bare, or with the provider in front -- and one the file does not list
@@ -583,7 +574,7 @@ class PiSession(StreamSessionBase):
             # refused here, saying why, rather than started to refuse a provider it has never
             # heard of in words that would send somebody looking at the wrong machine.
             named, _ = gateway
-            if self._agent.anchor is not None:
+            if self._agent.works_afar:
                 msg = (
                     f"pi: the {config.provider} account is a gateway, which pi "
                     "reads only from models.json on the machine it runs on, and this turn "
@@ -593,8 +584,7 @@ class PiSession(StreamSessionBase):
                 raise ValueError(msg)
             argv += ["--provider", named]
         self._declaring = gateway
-        fence = config.fence
-        if fence is not None and not fence.writes:
+        if writes(self._agent) is False:
             # Not a mode it is put in but tools it is not given: an agent without the ones
             # that write files, its shell kept and the fence refusing whatever that writes.
             argv += ["--exclude-tools", ",".join(_WRITING)]
@@ -610,9 +600,7 @@ class PiSession(StreamSessionBase):
         # only be refused: not needed for a turn in 1.9.0, whose print and RPC modes do none,
         # but the grep and find tools fetch `rg` and `fd` from GitHub where this machine has
         # neither, and offline they say so at once rather than retrying into a wall.
-        if getattr(config, "offline", False) or (
-            fence is not None and not fence.online
-        ):
+        if getattr(config, "offline", False) or not is_online(self._agent):
             argv.append("--offline")
         self._thinking(argv)
         argv += ["--session-id", pinned]
@@ -654,7 +642,6 @@ class PiSession(StreamSessionBase):
         """Ask the same CLI and model without the conversation's recorded override."""
         # A one-shot command has its own lifetime. Never publish it as the conversation
         # process: it must take neither a steer nor an RPC abort.
-        where = self._workspace()
         launch, env, home = self._spawning(argv)
         with contextlib.ExitStack() as stack:
             if home is not None:
@@ -668,7 +655,7 @@ class PiSession(StreamSessionBase):
                     encoding="utf-8",
                     errors="replace",
                     env=env,
-                    cwd=None if self._agent.anchor is not None else where,
+                    cwd=starts_in(self),
                 )
             )
             self._underway = proc
@@ -718,7 +705,7 @@ class PiSession(StreamSessionBase):
         chosen = added.get(_COMPILED) or os.environ.get(_COMPILED)
         if (
             not chosen
-            and self._agent.anchor is None
+            and not self._agent.works_afar
             and getattr(self._turn_config, "compiled", True)
         ):
             # A machine directory that is not this user's alone is a cache unmade, not a turn
@@ -730,24 +717,27 @@ class PiSession(StreamSessionBase):
     def _extension(self) -> Path:
         """The extension registering the flow's callbacks, written for the process to start.
 
-        In a directory of this session's own, removed with it: the bridge's argv is written
-        into it, so that nothing but the file pi is told to load says what to run. Made among
-        what is given the agent's CLI to load (`AgentBase.given`), which only this agent's
-        processes read and none of them changes.
+        In a directory of this session's own, taken away with all that is given its CLI
+        (`AgentBase.given`), which the CLI reads and no program of the agent's changes. The
+        bridge's argv is written into it, so that nothing but the file pi is told to load says
+        what to run; and what registers the tools is copied beside, being a file of Humanize's
+        program, which no permission of the agent's is asked to read.
         """
-        if self._extending is None:
-            self._extending = tempfile.TemporaryDirectory(
-                prefix="hmz.", dir=self._agent.given(), ignore_cleanup_errors=True
-            )
-        at = Path(self._extending.name) / "tools.cjs"
-        at.write_text(
+        given = Path(self._agent.given())
+        if self._extending is None or self._extending.parent != given:
+            at = given / f"tools-{uuid.uuid4().hex}"
+            at.mkdir(mode=0o700)
+            shutil.copyfile(_TOOLS, at / _TOOLS.name)
+            self._extending = at
+        extension = self._extending / "tools.cjs"
+        extension.write_text(
             _EXTENSION.format(
-                tools=json.dumps(str(_TOOLS)),
+                tools=json.dumps(str(self._extending / _TOOLS.name)),
                 argv=json.dumps(self._agent.toolbox.command()),
             ),
             encoding="utf-8",
         )
-        return at
+        return extension
 
     def _merges(self) -> tuple[tuple[str, str], ...]:
         """The provider :meth:`_command` held the turn to, for the home's `models.json`.
@@ -757,10 +747,32 @@ class PiSession(StreamSessionBase):
         theirs -- and the provider is added to that copy (:func:`_declare`), which goes with
         the process: the user's own is never written. Nothing for a turn no gateway holds.
         """
+        given = self._gated()
+        return () if given is None else _MERGES(given)
+
+    def _edits(self) -> Edits | None:
+        """The same, of a home the owner builds."""
+        given = self._gated()
+        if given is None:
+            return None
+        return Edits(
+            reads=(_MODELS,),
+            files=lambda read: {
+                _MODELS: _declare(given, lambda: users_said(self._agent, read, _MODELS))
+            },
+        )
+
+    def _gated(self) -> dict[str, Any] | None:
+        """What :func:`_declare` is given, or None for a turn no gateway holds."""
         if self._declaring is None:
-            return ()
+            return None
         named, declared = self._declaring
-        return (merged(_declare, {"named": named, "declared": declared}),)
+        return {"named": named, "declared": declared}
+
+    def _starts(self) -> Mapping[str, Any]:
+        """What each process of it reaches beyond the session's permission: its model's host."""
+        hosts = cast("PiAgent", self._agent).hosts(self._workspace())
+        return {"needs": {"hosts": hosts}} if hosts else {}
 
     #: The command a process is asked for its commands with, or "" for a fork that says them
     #: unasked.
@@ -963,12 +975,16 @@ class PiSession(StreamSessionBase):
     def _startup_changed(self) -> bool:
         """Restart on a model or fence change, or when no reset level can be sent."""
         config = self._turn_config
-        changed = self._model != config.model or self._inside != config.fence
+        changed = self._model != config.model or self._inside != self._held()
         return self._model is not None and (changed or self._level is None)
+
+    def _held(self) -> object:
+        """What holds a process started now, to be told from what holds the one that is up."""
+        return self._turn_config.fence, self._agent.permit
 
     def _restarted(self) -> None:
         """Forgets the turn the last process was in the middle of, which this one is not."""
-        self._model, self._inside = self._turn_config.model, self._turn_config.fence
+        self._model, self._inside = self._turn_config.model, self._held()
         self._said, self._failed, self._spent, self._costing = "", None, 0, Usage()
         self._stop, self._halting = "", False
         self._reaching, self._calling = set(), {}
@@ -1392,12 +1408,20 @@ class PiAgent(AgentBase):
     #: is counted inside the output rather than beside it, so it is not a kind of its own.
     counts: ClassVar[frozenset[str]] = frozenset(_KINDS)
 
-    def fenced(self) -> Fence | None:
-        """The fence, with the model APIs this machine's `models.json` points pi at let through.
+    def fenced(self) -> Any:
+        """The fence of a CLI this process starts, with :meth:`hosts` let through."""
+        fence = super().fenced()
+        if fence is None:
+            return None
+        hosts = self.hosts()
+        return fence.granting(hosts=hosts) if hosts else fence
+
+    def hosts(self, work: str = "") -> list[str]:
+        """The model APIs this machine's `models.json` points pi at.
 
         pi has no sandbox -- no mode, no flag, nothing its security notes will call one -- so
-        every rule of the fence is held from outside, and :meth:`natively` is left as it is.
-        What this adds is the one thing the fence cannot read off the backend's table: pi takes
+        every rule of a permission is held from outside, and :meth:`natively` is left as it is.
+        The one thing whoever holds it cannot read off the backend's table is this: pi takes
         providers of its own from `models.json` in its home, each at a `baseUrl` written there
         and in no variable, and a turn on one of them talks to that host and no other. So a
         machine whose pi runs on a gateway declared there would have its every turn cut at
@@ -1408,19 +1432,17 @@ class PiAgent(AgentBase):
         are the backend's own. A model named without a provider is one pi matches across all
         of them, so every one declared is let through.
 
-        Returns:
-          The fence, or None for an agent nobody said one for.
+        Args:
+          work: Where the turn works, whose files are not the user's own to open a host by.
         """
-        fence = super().fenced()
-        if fence is None:
-            return None
         from hmz.harnessdrivers.engine import backends
 
         profile = backends.named(self.backend)
         if profile is None:
-            return fence
+            return []
+        home = profile.directory(signed(self))
         try:
-            said = self._declared(profile.directory(self._environ()))
+            said = self._declared(lambda name: users_own(home / name, work))
             declared = cast("dict[str, dict[str, Any]]", said["providers"])
             named, _, rest = self.config.model.partition("/")
             if not rest:
@@ -1434,31 +1456,30 @@ class PiAgent(AgentBase):
                     one.get("baseUrl"),
                     *(model.get("baseUrl") for model in one.get("models") or ()),
                 )
-                if isinstance(url, str)
+                if isinstance(url, str) and "://" in url
             ]
         # A file that is not there, or not what pi reads, is one pi falls back from too.
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            return fence
-        hosts = [host for url in urls if (host := _host(url))]
-        return fence.granting(hosts=hosts) if hosts else fence
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return []
+        return [host for host in dict.fromkeys(place(url) for url in urls) if host]
 
-    def _declared(self, home: Path) -> Any:
+    def _declared(self, read: Callable[[str], str | None]) -> Any:
         """What this machine's pi declares of its own providers, read out of `models.json`.
 
-        Apart from :meth:`fenced` because it is the one part of it a fork keeping its
+        Apart from :meth:`hosts` because it is the one part of it a fork keeping its
         providers in a file of another name or format answers differently.
 
         Args:
-          home: pi's home, as a turn will find it.
+          read: The text of a file of the user's in pi's home, by its name, or None for none.
 
         Returns:
-          The file, as read.
+          The file, as read, or None where there is none.
 
         Raises:
-          OSError: If it cannot be read.
           ValueError: If it is not JSON.
         """
-        return json.loads((home / "models.json").read_text(encoding="utf-8"))
+        text = read(_MODELS)
+        return None if text is None else json.loads(text)
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> PiSession:
         """Opens a new pi session, in the directory it is given or in this one."""

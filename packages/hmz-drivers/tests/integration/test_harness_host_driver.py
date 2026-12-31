@@ -264,16 +264,17 @@ def test_an_agent_is_checked_with_no_cli_started(
 
 
 def test_a_grant_nothing_here_could_hold(work: Path) -> None:
+    """Of a driver that starts its CLI itself: an owner that does knows it by itself."""
     grant = {"preset": "workspace-write", "network": False}
-    pi = agent(harness="pi", model="m", effort="")
-    asked = checking(agent=pi, permission=grant, dirs=[str(work)], probe=True)
-    with Owner(BUILTIN / "pi") as owner:
+    kimi = agent(harness="kimi", model="m", effort="")
+    asked = checking(agent=kimi, permission=grant, dirs=[str(work)], probe=True)
+    with Owner(BUILTIN / "kimi") as owner:
         assert owner.call("agent.check", **asked)["unheld"] == ""
     unfenced = (
         "from hmz.coganchor.agents import AgentBase\n"
         "AgentBase.unenforceable = lambda *_: 'nothing here fences'"
     )
-    with Owner(BUILTIN / "pi", before=unfenced) as owner:
+    with Owner(BUILTIN / "kimi", before=unfenced) as owner:
         said = owner.call("agent.check", **asked)
         assert "nothing here fences" in said["unheld"]
         unasked = {**asked, "probe": False}

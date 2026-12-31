@@ -17,6 +17,7 @@ from hmz.coganchor.agents.hooks import UNTABLED
 
 if TYPE_CHECKING:
     import os
+    from collections.abc import Callable, Mapping
 
     from hmz.harnessdrivers.engine import AgentBase, Permit
 
@@ -26,12 +27,14 @@ __all__ = [
     "is_here",
     "is_mirrored",
     "is_online",
+    "ported",
     "reach",
     "reads_of_home",
     "refuses_gate",
     "signed",
     "starts_in",
     "users_own",
+    "users_said",
     "work_of",
     "writes",
 ]
@@ -163,6 +166,67 @@ def reads_of_home(agent: AgentBase, name: str) -> bool:
         return fence is None or fence.allows(Path.home() / name)
     permit = agent.permit
     return not permit.fenced or permit.reads(f"{_users_home(agent)}/{name}")
+
+
+def ported(
+    name: str,
+    file: str,
+    says: Callable[[Mapping[str, Any], Callable[[], str | None]], str],
+) -> Callable[[Mapping[str, Any]], tuple[tuple[str, str], ...]]:
+    """What a driver that starts its CLI itself merges into one file of a virtual home.
+
+    Args:
+      name: What the cog, which has a port of it, knows it by.
+      file: The file.
+      says: The text of it, of what is to be merged and what reads what the user's own says,
+        None for none. That raises OSError or ValueError for one that cannot be read as text.
+
+    Returns:
+      What makes a session's `_merges` of what is to be merged.
+    """
+    from hmz.harnessdrivers._shared.host import named_merger
+    from hmz.harnessdrivers.engine import merged
+
+    @named_merger(name)
+    def merging(
+        home: Path,
+        given: dict[str, Any],
+        readable: Callable[[str], bool],
+        writable: Callable[[str], bool],
+    ) -> None:
+        del readable, writable
+        at = home / file
+
+        def theirs() -> str | None:
+            return at.read_text(encoding="utf-8") if at.exists() else None
+
+        at.write_text(says(given, theirs), encoding="utf-8")
+
+    return lambda given: (merged(merging, given),)
+
+
+def users_said(
+    agent: AgentBase, read: Mapping[str, str | None], name: str
+) -> str | None:
+    """What a file of the user's says that a home is made from, or None for none.
+
+    None too for one that its permission keeps from the CLI.
+
+    Args:
+      agent: The agent whose owner builds the home.
+      read: What the owner read of the user's own home.
+      name: The file, relative to that.
+
+    Raises:
+      ValueError: If it is there, on this machine, and the owner could not read it as text: what
+        it says would go missing from the turn unsaid.
+    """
+    said, runs = read.get(name), agent.runs
+    if said is None and runs is not None and runs.home and is_here(agent):
+        at = f"{runs.home}/{name}"
+        if Path(at).is_file() and agent.permits(write=False)(at):
+            raise ValueError(f"{at} is not text that can be read")
+    return said
 
 
 def signed(agent: AgentBase) -> dict[str, str]:

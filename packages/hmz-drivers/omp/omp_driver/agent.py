@@ -44,7 +44,7 @@ from hmz.harnessdrivers.engine import AgentConfig, Event, serve
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
 #: The command omp is installed as.
 _COMMAND = "omp"
@@ -503,31 +503,27 @@ class OhMyPiAgent(PiAgent):
     #: on this machine that an omp on another one cannot read.
     forgets_afar: ClassVar[bool] = False
 
-    def _declared(self, home: Path) -> Any:
+    def _declared(self, read: Callable[[str], str | None]) -> Any:
         """What this machine's omp declares of its own providers, read out of `models.yml`.
 
         Args:
-          home: omp's home, as a turn will find it.
+          read: The text of a file of the user's in omp's home, by its name, or None for none.
 
         Returns:
-          The file, as read.
+          The file, as read, or None where there is neither spelling of it.
 
         Raises:
-          OSError: If there is neither spelling of it, or it cannot be read.
           ValueError: If it is not YAML.
         """
         import yaml
 
-        for name in _MODELS:
-            try:
-                text = (home / name).read_text(encoding="utf-8")
-            except FileNotFoundError:
-                continue
-            try:
-                return yaml.safe_load(text)
-            except yaml.YAMLError as unread:
-                raise ValueError(str(unread)) from unread
-        raise FileNotFoundError(home / _MODELS[0])
+        text = next(
+            (said for name in _MODELS if (said := read(name)) is not None), None
+        )
+        try:
+            return None if text is None else yaml.safe_load(text)
+        except yaml.YAMLError as unread:
+            raise ValueError(str(unread)) from unread
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> OhMyPiSession:
         """Opens a new omp session, in the directory it is given or in this one."""

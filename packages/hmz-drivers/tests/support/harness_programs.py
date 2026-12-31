@@ -72,6 +72,7 @@ KEPT = {
     ),
     "mimo": Kept(".local/share/mimocode", "XDG_DATA_HOME", ".", within="mimocode"),
     "opencode": Kept(".local/share/opencode", "XDG_DATA_HOME", ".", within="opencode"),
+    "pi": Kept(".pi/agent", "PI_CODING_AGENT_DIR", "sessions"),
 }
 
 
