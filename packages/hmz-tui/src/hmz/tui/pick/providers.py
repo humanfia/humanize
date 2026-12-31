@@ -11,8 +11,8 @@ from textual import work
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.tui._internal.model.accounts import asks as unanswered
-from hmz.tui._internal.words import t
+from hmz.sdk.frontend import unanswered
+from hmz.tui.words import t
 
 from .accounts import (
     _CORRECTS,
@@ -23,6 +23,7 @@ from .accounts import (
     Signing,
     _account_of,
     _elsewhere,
+    _held_by,
     _sets,
     asks,
     kept,
@@ -41,23 +42,26 @@ if TYPE_CHECKING:
 
     from textual.app import App
 
-    from hmz.tui._internal.model.accounts import Provider
+    from hmz.sdk.frontend import Provider
 
 __all__ = ["Account", "Providers"]
+
+
+#: The key of `settings.toml` the CLIs somebody added are kept under.
+_CLIS = "clis"
 
 
 def _remember_cli(command: Sequence[str]) -> str:
     """Writes down an ACP CLI in `settings.toml` (`clis`), refusing built-in harnesses."""
     from pathlib import PurePath
 
-    from hmz.tui._internal import settings
-    from hmz.tui._internal.model.kinds import HarnessKind
+    from hmz.sdk.frontend import HarnessKind, change_settings, read_settings
 
     argv = [str(one) for one in command if str(one).strip()]
     if not argv:
         raise ValueError(t("an added CLI needs a command to start it with"))
     runs = PurePath(argv[0]).name
-    held_clis = settings.read().get(settings.CLIS)
+    held_clis = (read_settings() or {}).get(_CLIS)
     added: set[str] = (
         set(cast("dict[str, object]", held_clis))
         if isinstance(held_clis, dict)
@@ -79,7 +83,7 @@ def _remember_cli(command: Sequence[str]) -> str:
         raise ValueError(t("{runs} is already a backend Humanize drives", runs=runs))
 
     def change(settled: dict[str, Any]) -> None:
-        held = settled.get(settings.CLIS)
+        held = settled.get(_CLIS)
         entries = (
             dict(cast("dict[str, object]", held)) if isinstance(held, dict) else {}
         )
@@ -99,9 +103,10 @@ def _remember_cli(command: Sequence[str]) -> str:
             entries[runs] = {"command": list(argv), "hosts": hosts, "state": state}
         else:
             entries[runs] = list(argv)
-        settled[settings.CLIS] = entries
+        settled[_CLIS] = entries
 
-    settings.changes(change)
+    # Where no lock is to be had it is written all the same: a CLI is added once, by hand.
+    change_settings(change, alone=False)
     return runs
 
 
@@ -468,7 +473,7 @@ class Providers(Pages):
             )
             self._fill()
             return
-        if way.argv:
+        if way.terminal:
             self._again(one, asking=True)
             return
         showing = cast(
@@ -476,7 +481,7 @@ class Providers(Pages):
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
         signs = await showing.push_screen_wait(
-            Signing(held, one.cli, way, one.name, dict(one.env))
+            Signing(held, one.cli, way, one.name, _held_by(one))
         )
         if signs is None:
             return  # walked out, which corrects nothing
@@ -683,7 +688,7 @@ class Providers(Pages):
             return
         one = held.find(one.cli, one.name) or one
         way = held.way(one.cli, one.way)
-        if way is None or not way.argv:
+        if way is None or not way.terminal:
             self._said = t(
                 "{name} was made by {way}, which runs no command "
                 "to sign in; edit it instead",
@@ -700,9 +705,9 @@ class Providers(Pages):
         # key the CLI keeps in its own store is not among them -- it was never kept here -- so
         # it is asked for again.
         answers: dict[str, str] = {}
-        if asking or unanswered(way, dict(one.env)):
+        if asking or unanswered(way, _held_by(one)):
             signs = await showing.push_screen_wait(
-                Signing(held, one.cli, way, one.name, dict(one.env), copies=False)
+                Signing(held, one.cli, way, one.name, _held_by(one), copies=False)
             )
             if signs is None:
                 return  # walked out, which signs nothing in and changes nothing
@@ -798,7 +803,7 @@ class Providers(Pages):
           LookupError, OSError, RuntimeError, ValueError: If it was not written, saying why.
         """
         said = {key: value for key, value in answers.items() if value != _KEPT}
-        if one.way == _OWN and said == dict(answers) and set(one.env) - set(said):
+        if one.way == _OWN and said == dict(answers) and set(one.sets) - set(said):
             named = {"cli": one.cli, "name": one.name}
             _rpc(self._target, "accounts.remove", named, writes=True)
             _rpc(

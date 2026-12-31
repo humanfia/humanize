@@ -28,15 +28,15 @@ from rich.text import Text
 from textual.filter import NoColor
 from textual.theme import Theme
 
+from hmz.sdk.frontend import Runs
+from hmz.sdk.frontend import notice_preferences as preferences
+from hmz.sdk.frontend import runs_read as read_back
 from hmz.tui import humanfia, own
-from hmz.tui._internal.model.agents import Runs, read_back
-from hmz.tui._internal.model.figures import short
-from hmz.tui._internal.model.notices import preferences
-from hmz.tui._internal.words import speak, t
 from hmz.tui.closing import Stage
 from hmz.tui.envs.reach import Reach
 from hmz.tui.followed import Followed
 from hmz.tui.history import History
+from hmz.tui.model.figures import short
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.agents import Held, opens_on, settled
 from hmz.tui.pick.calls import LOCAL_DAEMON, agents_here, kept_here
@@ -44,6 +44,7 @@ from hmz.tui.pick.flowsetup import budget_from, declaration, declared_of, params
 from hmz.tui.pick.runtimes import opened_in
 from hmz.tui.selecting import Transcript
 from hmz.tui.shell import Shell
+from hmz.tui.words import speak, t
 
 from .requests import Asked, Requests
 
@@ -52,16 +53,13 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.tui._internal.model.accounts import Model
-    from hmz.tui._internal.model.agents import NativeCommand
-    from hmz.tui._internal.model.btw import Btw
-    from hmz.tui._internal.model.budget import Budget
-    from hmz.tui._internal.model.chat import Prefer
-    from hmz.tui._internal.model.flows import Declaration
-    from hmz.tui._internal.model.watching import Figures
-    from hmz.tui._internal.reach.link import Link
+    from hmz.sdk.frontend import Budget, Link, Model, NativeCommand
     from hmz.tui.asking import Asks
     from hmz.tui.followed import Opened
+    from hmz.tui.model.btw import Btw
+    from hmz.tui.model.chat import Prefer
+    from hmz.tui.model.flows import Declaration
+    from hmz.tui.model.watching import Figures
     from hmz.tui.monitoring.model import BoardSeen
     from hmz.tui.noticing import Noticed
     from hmz.tui.pick.aichan import AiAsked

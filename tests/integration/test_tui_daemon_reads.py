@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.sdk._internal import where
+from hmz.sdk._internal.rpc import PROTOCOL, Peer
+from hmz.sdk._internal.rpc.pipe import SocketPipe
 from hmz.sdk.client import Client
 from hmz.tui import Humanize
-from hmz.tui._internal import where
-from hmz.tui._internal.rpc import PROTOCOL, Peer
-from hmz.tui._internal.rpc.pipe import SocketPipe
 from tests.support.doubles_tui import (
     MODEL,
     SIZE,

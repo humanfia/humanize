@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 from unittest import mock
 
@@ -201,18 +202,16 @@ def test_a_conversation_is_made_with_only_what_its_scope_takes(
 def test_aichan_calls_reach_this_machine_s_daemon_and_writes_carry_an_idem() -> None:
     peer = mock.MagicMock()
     peer.call.return_value = {"conversations": []}
-    with (
-        mock.patch("hmz.tui._internal.reach.local.start"),
-        mock.patch("hmz.tui._internal.reach.link.dialed", return_value=(peer, None)),
-    ):
+    with mock.patch("hmz.sdk.Client.local", return_value=contextlib.nullcontext(peer)):
         assert ai_chan("list") == {"conversations": []}
         ai_chan("forget", id=3)
         peer.call.return_value = {"nous": [{"name": "fast"}, {"name": "slow"}]}
         assert nous_named() == ["fast", "slow"]
 
     listed, forgot, nous = peer.call.call_args_list
-    assert nous.args[:2] == ("nous.list", {})
+    assert nous.args[:1] == ("nous.list",)
     assert listed.args[:2] == ("aichan.list", {})
+    assert listed.kwargs["idem"] is None
     assert forgot.args[0] == "aichan.forget"
-    assert forgot.args[1]["id"] == 3
-    assert forgot.args[1]["idem"]
+    assert forgot.args[1] == {"id": 3}
+    assert forgot.kwargs["idem"]

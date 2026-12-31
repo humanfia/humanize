@@ -19,20 +19,20 @@ from typing import TYPE_CHECKING, NamedTuple
 from rich.markup import escape
 
 from hmz.tui import humanfia
-from hmz.tui._internal.model.board import ANYONE
-from hmz.tui._internal.model.figures import lasting, money, short, thousands
-from hmz.tui._internal.words import t
+from hmz.tui.model.board import ANYONE
+from hmz.tui.model.figures import lasting, money, short, thousands
 from hmz.tui.pick.agents import _IDLE, _WORKING
 from hmz.tui.pick.flowsetup import named_as
 from hmz.tui.pick.marks import _DOT, _HERE, _INDENT
+from hmz.tui.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping, Sequence
     from typing import Any
 
-    from hmz.tui._internal.model.budget import Usage
-    from hmz.tui._internal.model.flows import EnvRole
-    from hmz.tui._internal.model.watching import Counted, Shape, Under
+    from hmz.sdk.frontend import Usage
+    from hmz.tui.model.flows import EnvRole
+    from hmz.tui.model.watching import Counted, Shape, Under
 
 __all__ = [
     "OUTWORLDER",
@@ -994,7 +994,7 @@ def _meters(
       API-equivalent. Nothing for an epic with no limit, which is what a conversation's
       infinite cost is.
     """
-    from hmz.tui._internal.model.budget import Budget, Usage
+    from hmz.sdk.frontend import Budget, Usage
 
     spent = dict(epic.get("usage") or {})
     if spent and epic.get("api_equivalent") is not None:

@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING
 import pytest
 from textual.widgets import OptionList
 
+from hmz.sdk._internal import settings
+from hmz.sdk._internal.reach import local
 from hmz.tui import Humanize
-from hmz.tui._internal import settings
-from hmz.tui._internal.reach import local
 from hmz.tui.pick.epics import Epics
 from hmz.tui.settings import Adjusts
 from tests.support.doubles_tui import (

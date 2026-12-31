@@ -30,7 +30,6 @@ from unittest import mock
 import pytest
 
 from hmz.cli import main, programs
-from tests.support.core.copies import copies
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -48,8 +47,8 @@ BUILDS = [
 ]
 PROGRAMS = ["hmz-daemon", *BUILDS]
 
-#: What finds the daemon for each client there is: the one that starts it is not always `hmz`'s.
-CLIENTS = [f"hmz.{one}._internal.reach.daemon" for one in copies("reach/daemon")]
+#: What finds the daemon, for every client there is.
+CLIENTS = ["hmz.sdk._internal.reach.daemon"]
 
 MACHINE = {"amd64": "x86_64", "arm64": "aarch64"}.get(
     platform.machine().lower(), platform.machine().lower()

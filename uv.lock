@@ -1046,34 +1046,24 @@ name = "hmz-tui"
 version = "0.0.0"
 source = { editable = "packages/hmz-tui" }
 dependencies = [
-    { name = "cryptography" },
     { name = "hmz-sdk" },
     { name = "pydantic" },
     { name = "pyfiglet" },
     { name = "pyte" },
-    { name = "pyyaml" },
     { name = "rich" },
     { name = "semver" },
-    { name = "sentry-sdk" },
     { name = "textual", extra = ["syntax"] },
-    { name = "tomlkit" },
-    { name = "typing-extensions" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", specifier = ">=49" },
     { name = "hmz-sdk", editable = "packages/hmz-sdk-python" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pyfiglet", specifier = ">=1.0" },
     { name = "pyte", specifier = ">=0.8.2" },
-    { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "rich", specifier = ">=15" },
     { name = "semver", specifier = ">=3.0.4" },
-    { name = "sentry-sdk", specifier = ">=2.71.0" },
     { name = "textual", extras = ["syntax"], specifier = ">=8.2.8" },
-    { name = "tomlkit", specifier = ">=0.15.1" },
-    { name = "typing-extensions", specifier = ">=4.13" },
 ]
 
 [[package]]

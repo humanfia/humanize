@@ -74,7 +74,7 @@ if TYPE_CHECKING:
     from hmz.sdk._internal.model.verses import kept_at as verse_kept_at
     from hmz.sdk._internal.model.verses import renamed as flow_renamed
     from hmz.sdk._internal.model.verses import split as flow_split
-    from hmz.sdk._internal.places import machine, private_directory
+    from hmz.sdk._internal.places import machine, private_directory, scratch
     from hmz.sdk._internal.reach.connector import RELEASE_HINT as CONNECTOR_HINT
     from hmz.sdk._internal.reach.daemon import hint as daemon_hint
     from hmz.sdk._internal.reach.daemon import python as daemon_python
@@ -88,6 +88,7 @@ if TYPE_CHECKING:
     from hmz.sdk._internal.settings import from_yaml as settings_from_yaml
     from hmz.sdk._internal.settings import locked as settings_locked
     from hmz.sdk._internal.telemetry import about, answered
+    from hmz.sdk.client import Client, Remotes
     from hmz.sdk.families.accounts import Account as Provider
     from hmz.sdk.families.accounts import Ask as Asked
     from hmz.sdk.families.accounts import Way
@@ -178,12 +179,14 @@ __all__ = [
     "plain",
     "private_directory",
     "programs",
+    "reached",
     "read_line",
     "read_settings",
     "release",
     "remote",
     "runs_read",
     "runs_written",
+    "scratch",
     "secret",
     "service_unit",
     "settings_file",
@@ -277,6 +280,7 @@ _WRITTEN = {
     "remote": "hmz.sdk._internal.reach.link",
     "runs_read": "hmz.sdk._internal.model.agents",
     "runs_written": "hmz.sdk._internal.model.agents",
+    "scratch": "hmz.sdk._internal.places",
     "secret": "hmz.sdk._internal.reach.daemons",
     "settings_from_yaml": "hmz.sdk._internal.settings",
     "settings_locked": "hmz.sdk._internal.settings",
@@ -444,6 +448,23 @@ _LOOKING = 1.0
 _CHECKOUT = "0.0.0"
 
 
+def reached(remotes: Remotes, name: str) -> Client:
+    """A client of a registered daemon, as `remotes.client` answers one, but for an install.
+
+    Args:
+      remotes: The daemons of other machines, as they are reached here.
+      name: Which, by name.
+
+    Raises:
+      LookupError: If no daemon is written down by that name.
+      RuntimeError: If it is not up within 30 seconds, is `asking`, or failed; or as soon as
+        it is `installing`, which takes minutes.
+    """
+    from hmz.sdk.client import Client
+
+    return remotes._reached.client(name, Client)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+
 def chat_slot() -> str:
     """The slot of a new chat, never one given before."""
     from hmz.sdk._internal import where
@@ -579,22 +600,27 @@ def read_settings() -> dict[str, Any] | None:
     return settings.reading()
 
 
-def change_settings(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+def change_settings(
+    change: Callable[[dict[str, Any]], None], *, alone: bool = True
+) -> dict[str, Any]:
     """Makes one change to what `settings.toml` holds, under its lock, and to nothing else.
 
     Args:
       change: What to do to a reading of the file, in place. A key it sets to None is removed.
+      alone: Whether it is refused where the lock was not had. Else it is made all the same,
+        for somebody at an interface whom a lock that cannot be made is not to keep from it.
 
     Returns:
       What the file holds then.
 
     Raises:
-      OSError: If it cannot be read or written, or its lock was not had in 30 seconds.
+      OSError: If it cannot be read or written; or, `alone`, its lock was not had in 30
+        seconds.
       ValueError: If the change left a value TOML cannot hold.
     """
     from hmz.sdk._internal import settings
 
-    return settings.changes(change, alone=True)
+    return settings.changes(change, alone=alone)
 
 
 # The registry and its accounts

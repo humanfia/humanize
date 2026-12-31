@@ -17,10 +17,9 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from rich.markup import escape
 from textual.widgets import Label
 
-from hmz.tui._internal.model.accounts import Asked, Model, Provider, Way, name_refused
-from hmz.tui._internal.model.accounts import asks as unanswered
-from hmz.tui._internal.model.accounts import env as variables_of
-from hmz.tui._internal.words import t
+from hmz.sdk.frontend import Asked, Model, Provider, Way, name_refused, unanswered
+from hmz.sdk.frontend import variables as variables_of
+from hmz.tui.words import t
 
 from .calls import _ASKING, _UNREACHED, LOCAL_DAEMON, _rpc, _session
 from .form import _STEPS, Form, Question
@@ -46,6 +45,7 @@ __all__ = [
     "_account_of",
     "_asked_models",
     "_elsewhere",
+    "_held_by",
     "_sets",
     "asks",
     "catalogued",
@@ -80,33 +80,35 @@ def _account_of(said: Mapping[str, Any]) -> Provider:
     Args:
       said: The account, as the daemon answered it; what this does not know is left alone.
 
-    Returns:
-      It, each variable it sets held as :data:`_KEPT`.
     """
     return Provider(
         cli=str(said.get("cli") or ""),
         name=str(said.get("name") or ""),
-        way=str(said.get("way") or "env"),
-        env=dict.fromkeys((str(one) for one in said.get("sets") or ()), _KEPT),
+        way=str(said.get("way") or _OWN),
+        sets=tuple(str(one) for one in said.get("sets") or ()),
         made=str(said.get("made") or ""),
+        models=tuple(str(one) for one in said.get("models") or ()),
+        asked=str(said.get("asked") or ""),
+        serves=tuple(str(one) for one in said.get("serves") or ()),
+        usable=said.get("usable") is not False,
     )
+
+
+def _held_by(one: Provider) -> dict[str, str]:
+    """What an account holds, as its form is opened on it: each variable as :data:`_KEPT`."""
+    return dict.fromkeys(one.sets, _KEPT)
 
 
 def _way_of(said: Mapping[str, Any]) -> Way:
     """One way in as `accounts.list` answers it.
 
-    A way that runs the CLI's own sign-in is one whose command is the daemon's to say, by
-    `accounts.login`, when it is run: so it stands for it here by its own name, which is what
-    tells it from a way that is answers alone.
-
     Args:
       said: The way, as the daemon answered it.
     """
-    name = str(said.get("name") or "")
     return Way(
-        name=name,
+        name=str(said.get("name") or ""),
         about=str(said.get("about") or ""),
-        argv=(name,) if said.get("terminal") else (),
+        terminal=bool(said.get("terminal")),
         asks=tuple(
             Asked(
                 env=str(one.get("env") or ""),
@@ -230,7 +232,7 @@ def _sets(provider: Provider) -> str:
       The line, with the variables named and never a value in it -- this is drawn where
       somebody can read it, and a key on a screen is a key in a photograph.
     """
-    variables = ", ".join(sorted(provider.env))
+    variables = ", ".join(sorted(provider.sets))
     made = t("made by {way}", way=provider.way)
     return f"{made}{_DOT}{variables}" if variables else made
 
@@ -344,13 +346,15 @@ async def signed(host: App[None], held: Kept, signs: Signs, *, daemon: str) -> M
                 "{way} is not a sign-in method for {cli}.", way=signs.way, cli=signs.cli
             )
         )
-    one = Provider(
-        cli=signs.cli,
-        name=signs.name,
-        way=signs.way,
-        env=dict.fromkeys(signs.answers, _KEPT),
+    one = _account_of(
+        {
+            "cli": signs.cli,
+            "name": signs.name,
+            "way": signs.way,
+            "sets": list(signs.answers),
+        }
     )
-    if way.argv:
+    if way.terminal:
         if daemon != LOCAL_DAEMON:
             return Made(why=t(_LOCAL_ONLY, what=signs.way))
         # A login is a browser opened, a code read out, a token exchanged: it owns the screen
@@ -771,7 +775,7 @@ class Signing(Form[Signs]):
         if not self._copies or way is None:
             return []
         names: tuple[str, ...] = ()
-        if not way.asks and not way.argv:
+        if not way.asks and not way.terminal:
             try:
                 typed = variables_of(self._typed_in.get(_TYPED, ""))
             except ValueError:
@@ -847,7 +851,7 @@ class Signing(Form[Signs]):
                     and not keeps,
                 )
             )
-        if not way.asks and not way.argv:
+        if not way.asks and not way.terminal:
             # A way that asks nothing in particular is asked for everything at once: the way
             # every backend has is variables of its own, and which ones they are is the
             # answer rather than the question.
@@ -924,7 +928,7 @@ class Signing(Form[Signs]):
             ]
         else:
             said = [t("signs the account {account} in again", account=named)]
-        if way is not None and way.argv:
+        if way is not None and way.terminal:
             said.append(t("runs the CLI's own sign-in in the terminal"))
         elsewhere = [other for other in self._among() if self._also(other)]
         if elsewhere:
@@ -937,7 +941,7 @@ class Signing(Form[Signs]):
         if not self._making or not cli or cli in self._here:
             return ""
         way = self._way()
-        if way is not None and way.argv:
+        if way is not None and way.terminal:
             return t(
                 "{cli} is not installed, and this method has to run its own sign-in",
                 cli=escape(cli),
@@ -1013,7 +1017,7 @@ class Signing(Form[Signs]):
         }
         # Only for the way that asks for them: what was typed there before the way was
         # stepped on is on no row of the form now, and nothing on no row is written down.
-        typed = not way.asks and not way.argv
+        typed = not way.asks and not way.terminal
         try:
             if typed and (said := self._typed_in.get(_TYPED, "").strip()):
                 # Read here rather than where the account is made, so that a line that is not
@@ -1038,7 +1042,7 @@ class Signing(Form[Signs]):
             self._wrong = t("{what} still has to be filled in.", what=still[0])
             self._fill()
             return
-        if not answers and not way.argv:
+        if not answers and not way.terminal:
             self._wrong = t("There are no credentials yet; fill them in to sign in.")
             self._fill()
             return

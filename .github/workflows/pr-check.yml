@@ -115,9 +115,6 @@ jobs:
               - packages/hmz-cli/tests/unit/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - protocol/cli/schemas/**
-              - tests/support/core/constants.py
-              - tests/support/core/copies.py
-              - tests/support/core/variables.py
             unit-hmz-flowrt:
               - *unit
               - packages/hmz-flowrt/src/hmz/**

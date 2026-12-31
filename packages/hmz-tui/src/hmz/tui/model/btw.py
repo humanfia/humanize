@@ -20,12 +20,12 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
-from hmz.tui._internal.model.figures import money
+from hmz.tui.model.figures import money
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-    from hmz.tui._internal.model.watching import Counted, Shape, Spend
+    from hmz.tui.model.watching import Counted, Shape, Spend
 
 __all__ = [
     "AgentProgress",

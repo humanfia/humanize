@@ -429,10 +429,9 @@ def _humanize_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{tmp_path / 'no-github'}/.insteadOf")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
-    for mod_name in ("hmz.sdk._internal.telemetry", "hmz.tui._internal.telemetry"):
-        mod = sys.modules.get(mod_name)
-        if mod is not None and hasattr(mod, "again"):
-            mod.again()
+    mod = sys.modules.get("hmz.sdk._internal.telemetry")
+    if mod is not None and hasattr(mod, "again"):
+        mod.again()
 
 
 @pytest.fixture(autouse=True)

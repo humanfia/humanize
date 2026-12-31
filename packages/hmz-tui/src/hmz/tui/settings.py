@@ -50,11 +50,14 @@ from textual.message import Message
 from textual.widgets import Input, Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.tui._internal.model.agents import Runs, read_back, written
-from hmz.tui._internal.model.look import APPEARANCES
-from hmz.tui._internal.model.notices import KINDS, preferences
-from hmz.tui._internal.model.reports import KEPT, SENT
-from hmz.tui._internal.words import LANGUAGES, speak, t
+from hmz.sdk.frontend import NOTICES as KINDS
+from hmz.sdk.frontend import Runs
+from hmz.sdk.frontend import notice_preferences as preferences
+from hmz.sdk.frontend import runs_read as read_back
+from hmz.sdk.frontend import runs_written as written
+from hmz.tui.model.look import APPEARANCES
+from hmz.tui.model.reports import KEPT, SENT
+from hmz.tui.words import LANGUAGES, speak, t
 
 from . import humanfia, own
 from .chats import Archived
@@ -107,7 +110,7 @@ if TYPE_CHECKING:
     from textual.app import App
     from textual.await_complete import AwaitComplete
 
-    from hmz.tui._internal.model.accounts import Model
+    from hmz.sdk.frontend import Model
 
     from .app import Humanize
 
