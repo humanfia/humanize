@@ -239,7 +239,7 @@ mod tests {
     /// repository. Looked for by a process of its own, which stands in one that has such programs.
     #[test]
     fn a_program_is_not_looked_for_where_this_process_stands() {
-        const HOME: &str = "HMZ_TEST_STANDS_BESIDE";
+        const HOME: &str = "STANDS_BESIDE";
         if let Some(home) = std::env::var_os(HOME) {
             let nowhere = "/nonexistent".to_owned();
             let at = |command: &str| found(command, Path::new("/"), Some(&nowhere));
