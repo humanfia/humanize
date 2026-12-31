@@ -68,10 +68,10 @@ const SSH: &str = r#"#!/bin/sh
 for told; do host=$there there=$told; done
 if [ -e "$host/../lasts" ]; then
   # As `sshd` does, for as long as anything there may write to the session.
-  /usr/bin/env -i HOME="$host" SHELL=/bin/sh PATH="$host/../bin" /bin/sh -c "$told" | cat
+  /usr/bin/env -i HOME="$host" SHELL="$host/../bin/login" PATH="$host/../bin" /bin/sh -c "$told" | cat
   exit
 fi
-exec /usr/bin/env -i HOME="$host" SHELL=/bin/sh PATH="$host/../bin" /bin/sh -c "$told"
+exec /usr/bin/env -i HOME="$host" SHELL="$host/../bin/login" PATH="$host/../bin" /bin/sh -c "$told"
 "#;
 
 /// Where `wsl.exe` leads: its distribution is a directory, as the host of `SSH` is, and the
@@ -84,7 +84,16 @@ while [ "$1" != --exec ]; do
 done
 shift
 [ -d "$there" ] || { printf 'N\0o\0n\0e\0.\0\r\0\n\0'; exit 255; }
-exec /usr/bin/env -i HOME="$there" SHELL=/bin/sh PATH="$there/../bin" TMPDIR="$there/../tmp" "$@"
+exec /usr/bin/env -i HOME="$there" SHELL="$there/../bin/login" PATH="$there/../bin" TMPDIR="$there/../tmp" "$@"
+"#;
+
+/// The login shell of each machine, run as `login -lc COMMAND`: it reads the user's profile, and not
+/// that of the machine these tests run on. A Mac's puts `/usr/bin` first, with a `curl` that asks
+/// GitHub.
+const LOGIN: &str = r#"#!/bin/sh
+[ "$1" = -lc ] || exit 2
+[ ! -f "$HOME/.profile" ] || . "$HOME/.profile"
+eval "$2"
 "#;
 
 /// Held while a pipe is opened on the user's own machine, but by the test of several at once.
@@ -137,8 +146,8 @@ impl World {
                     continue;
                 }
                 if *tool == "shasum" {
-                    // On a Mac it runs the one of a version of Perl that is beside it, by the path
-                    // it was itself run by.
+                    // By its own path: a Mac's may look beside itself for that of a version of
+                    // Perl.
                     let runs = format!("#!/bin/sh\nexec {} \"$@\"\n", real.display());
                     program(&bin.join(tool), &runs);
                 } else {
@@ -147,6 +156,7 @@ impl World {
                 break;
             }
         }
+        program(&bin.join("login"), LOGIN);
         if fetches {
             program(&bin.join("curl"), CURL);
         }
@@ -199,7 +209,7 @@ impl World {
         Place::Here(HashMap::from([
             set("HOME", self.home().into()),
             set("PATH", self.at.path().join("bin").into()),
-            set("SHELL", "/bin/sh".into()),
+            set("SHELL", self.at.path().join("bin/login").into()),
         ]))
     }
 
