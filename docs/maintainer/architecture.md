@@ -91,8 +91,8 @@ three capabilities on a single persistent per-machine, per-user daemon:
 
 | Link | Between | Carried over | Speaks |
 | --- | --- | --- | --- |
-| client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `callbacks.*`, `turns.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`, `flows.*`); the controller calls `callbacks.call` of a client back |
-| control (bounded) | the controller and each node it reaches | the standard input and output of `coganchor attach` spliced to the shared node socket, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | Bounded JSON-RPC 2.0 control channel only, one message a line (`node.*`, `link.*`, `scope.*`, `turn.*`, `state.*`, `flow.*`) — strictly small control-plane messages, never bulk file payloads |
+| client | the daemon side and the controller | a Unix-domain socket on this machine, and nothing else: the controller is never reached from another machine | JSON-RPC 2.0, one message a line (`session.hello`, `targets.check`, `fence.able`, `procs.run`, `callbacks.*`, `turns.*`, `homes.*`, `anchors.*`, `fs.*`, `exec.*`, `tunnel.*`, `sessions.migrate`, `flows.*`); the controller calls `callbacks.call` of a client back |
+| control (bounded) | the controller and each node it reaches | the standard input and output of `coganchor attach` spliced to the shared node socket, down the road to its machine: local, `ssh`, `docker exec`, `container exec`, `srun` | Bounded JSON-RPC 2.0 control channel only, one message a line (`node.*`, `link.*`, `scope.*`, `turn.*`, `home.*`, `state.*`, `flow.*`) — strictly small control-plane messages, never bulk file payloads |
 | data edge | two nodes (any pair of `work`, `harness`, `flow` nodes) | direct TCP under TLS 1.3 with a pre-shared key, else a WebRTC data channel whose offer and answer the controller relays, else a relay node splicing two carriers, the TLS still end to end | HTTP/2: gRPC (`coganchor.v1`) for metadata, commands and tunnels; S3 for bulk file content and artifact transfer |
 
 A node is `coganchor cog` or `coganchor anchor`, shipped to its machine once per build (named by
@@ -162,6 +162,13 @@ by the turn's own directory alone, never by `cog.sock`. A turn of the target's o
 where the cog is not, so the cog runs `coganchor internal relay` on the target beside it: it makes
 the turn's directory there with a socket in it, and carries each connection to that socket over
 its own streams to the cog, which serves it as one made to a turn's socket here.
+
+A turn's virtual home (`--home`) is built, written back and taken away by its cog, outside the
+fence the turn's program is held to, and by what that fence lets the program reach: each path is
+judged where its links lead and then acted on in the directory it is in, held open, through no
+link (`src/cog/homes/reach.rs`). The home itself is let through that fence and no other. One home
+serves several turns where a session opens a directory for it (`homes.open`): one turn at a time,
+each held to the same fence, until `homes.close` or the end of the session.
 
 ## The layers of `hmz`
 

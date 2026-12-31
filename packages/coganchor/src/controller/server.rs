@@ -23,7 +23,7 @@ use tokio::sync::{mpsc, watch};
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 use tokio_util::sync::CancellationToken;
 
-use super::{PROTOCOL, flows, nodes, proxy, turns};
+use super::{PROTOCOL, flows, homes, nodes, proxy, turns};
 use crate::net::lines::CANCEL;
 use crate::proto::RemoteError;
 
@@ -40,6 +40,10 @@ const CAUGHT_UP: usize = BEHIND / 2;
 
 /// How long an ending controller gives the nodes it started to go of themselves.
 const CLOSING: Duration = Duration::from_millis(500);
+
+/// How long an ending controller waits for the virtual homes its sessions had: a turn that does
+/// not end is given up on before that, and then its home is taken away.
+const LEAVING: Duration = Duration::from_secs(8);
 
 /// The kinds of client `session.hello` accepts.
 pub const KINDS: [&str; 3] = ["daemon", "worker", "cli"];
@@ -73,6 +77,8 @@ pub struct Controller {
     pub pool: nodes::Pool,
     /// The edges between them, each kept for the idle time once no turn holds it.
     pub edges: super::edges::Shared,
+    /// What goes on once the session it is for has closed: its virtual homes being closed.
+    leaving: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 /// How many sessions are open, and since when that count is what it is.
@@ -98,6 +104,7 @@ impl Controller {
             callbacks: Mutex::new(HashMap::new()),
             pool: nodes::Pool::new(idle),
             edges: super::edges::Shared::new(idle),
+            leaving: Mutex::new(Vec::new()),
         })
     }
 
@@ -117,6 +124,13 @@ impl Controller {
     /// The ICE servers the controller was started with, for `node.configure`.
     pub fn ice_servers(&self) -> &[Value] {
         &self.ice_servers
+    }
+
+    /// Runs `work`, which goes on once its session has closed: this controller ends no sooner.
+    pub fn leaving(&self, work: impl Future<Output = ()> + Send + 'static) {
+        let mut leaving = locked(&self.leaving);
+        leaving.retain(|one| !one.is_finished());
+        leaving.push(tokio::spawn(work));
     }
 
     /// Whether no session has been open for the idle time.
@@ -145,7 +159,16 @@ impl Controller {
     async fn close_all(&self) {
         let sessions: Vec<_> = locked(&self.sessions).drain(..).collect();
         for session in sessions.iter().filter_map(Weak::upgrade) {
-            session.close(true);
+            session.close();
+        }
+        let leaving: Vec<_> = locked(&self.leaving).drain(..).collect();
+        let left = async {
+            for one in leaving {
+                let _ = one.await;
+            }
+        };
+        if tokio::time::timeout(LEAVING, left).await.is_err() {
+            tracing::warn!("a virtual home was not taken away");
         }
         tokio::time::sleep(CLOSING).await;
     }
@@ -237,6 +260,7 @@ async fn run(stream: UnixStream, controller: Arc<Controller>) {
         turns: Mutex::new(HashMap::new()),
         flows: Mutex::new(HashMap::new()),
         procs: Mutex::new(HashSet::new()),
+        homes: Mutex::new(HashMap::new()),
         anchors: Mutex::new(HashMap::new()),
         execs: Mutex::new(HashMap::new()),
         tunnels: Mutex::new(HashMap::new()),
@@ -273,7 +297,7 @@ async fn run(stream: UnixStream, controller: Arc<Controller>) {
             }
         }
     }
-    session.close(false);
+    session.close();
     controller.closed();
     drop(session);
     let _ = writer.await;
@@ -541,6 +565,8 @@ pub struct Session {
     pub flows: Mutex<HashMap<String, Arc<flows::RunningFlow>>>,
     /// The process groups of `procs.run`s still running.
     pub procs: Mutex<HashSet<i32>>,
+    /// The home handles it opened.
+    pub homes: Mutex<HashMap<String, Arc<homes::Kept>>>,
     pub anchors: Mutex<HashMap<String, Arc<proxy::Anchor>>>,
     pub execs: Mutex<HashMap<String, Arc<proxy::Flow>>>,
     pub tunnels: Mutex<HashMap<String, Arc<proxy::Flow>>>,
@@ -552,13 +578,14 @@ pub struct Session {
 
 /// Calls carried out as they are read, so that those naming one turn, command or tunnel are
 /// carried out in the order sent.
-const IN_ORDER: [&str; 11] = [
+const IN_ORDER: [&str; 12] = [
     "session.hello",
     "callbacks.open",
     "callbacks.close",
     "turns.stdin",
     "turns.signal",
     "turns.resize",
+    "turns.hold",
     "exec.stdin",
     "exec.signal",
     "exec.resize",
@@ -567,13 +594,15 @@ const IN_ORDER: [&str; 11] = [
 ];
 
 /// Every other call.
-const APART: [&str; 26] = [
+const APART: [&str; 28] = [
     "targets.check",
     "fence.able",
     "turns.start",
     "flows.start",
     "flows.stop",
     "flows.grant_scope",
+    "homes.open",
+    "homes.close",
     "procs.run",
     "anchors.open",
     "anchors.close",
@@ -724,6 +753,20 @@ impl Session {
             );
         }
         let params = Params::new(&method, params);
+        if method == "turns.hold" {
+            // Carried out in order, and answered once the cog has done it.
+            match turns::hold(self, &params) {
+                Err(fault) => self.reply(id, Err(fault)),
+                Ok(done) => {
+                    let session = Arc::clone(self);
+                    tokio::spawn(async move {
+                        let _ = done.await;
+                        session.reply(id, Ok(Value::Object(Map::new())));
+                    });
+                }
+            }
+            return;
+        }
         if IN_ORDER.contains(&method.as_str()) {
             let outcome = self.in_order(&params);
             return self.reply(id, outcome);
@@ -847,6 +890,8 @@ impl Session {
             "anchors.close" => nodes::close(self, p).await,
             "fence.able" => turns::able(p).await,
             "turns.start" => turns::start(self, p).await,
+            "homes.open" => homes::open(self, p).await,
+            "homes.close" => homes::close(self, p).await,
             "flows.start" => flows::start(self, p).await,
             "flows.stop" => flows::stop(self, p).await,
             "flows.grant_scope" => flows::grant_scope(self, p).await,
@@ -892,14 +937,14 @@ impl Session {
         }))
     }
 
-    /// Ends what this session started: its turns, commands, tunnels and anchors. `now` kills
-    /// at once, for a controller that is itself ending.
-    pub fn close(&self, now: bool) {
+    /// Ends what this session started, at once: its turns, commands, tunnels and anchors.
+    pub fn close(&self) {
         self.closed.store(true, Ordering::SeqCst);
         let turns: Vec<_> = locked(&self.turns).drain().map(|(_, t)| t).collect();
         for turn in turns {
-            turn.stop(now);
+            turn.stop_with(self);
         }
+        homes::close_all(self);
         let running_flows: Vec<_> = locked(&self.flows).drain().map(|(_, f)| f).collect();
         for flow in running_flows {
             flow.stop();

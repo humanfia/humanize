@@ -17,6 +17,7 @@ use crate::cli::CogMode;
 use crate::client::RemoteClient;
 use crate::cog::config::{AnchorConfig, os_said};
 use crate::cog::drive::Signals;
+use crate::cog::homes::Lodgings;
 use crate::exit;
 use crate::fence::seat::Seat;
 
@@ -128,12 +129,13 @@ pub(crate) fn usage(said: &str) -> i32 {
 pub struct Interrupted;
 
 /// Runs a turn with a target: the agent, against the target `client` reaches, in `seat`, sent
-/// `signals`; returns its own status.
+/// `signals`, its virtual home one of `homes`; returns its own status.
 pub fn turn(
     config: &AnchorConfig,
     client: Arc<RemoteClient>,
     seat: &Seat,
     signals: &Signals,
+    homes: &Lodgings,
 ) -> anyhow::Result<i32> {
     let stdio = seat
         .stdio
@@ -154,7 +156,7 @@ pub fn turn(
         // The controller starts a harness on another machine there, as a cog of its own.
         anyhow::bail!("the harness must be local here: the controller places a harness elsewhere")
     } else {
-        supervise(config, client, seat)
+        supervise(config, client, seat, homes)
     };
     match ran {
         Err(why) if is_interrupted(&why) => Ok(exit::INTERRUPTED),
@@ -175,7 +177,12 @@ fn is_interrupted(why: &anyhow::Error) -> bool {
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 )))]
-fn supervise(_: &AnchorConfig, _: Arc<RemoteClient>, _: &Seat) -> anyhow::Result<i32> {
+fn supervise(
+    _: &AnchorConfig,
+    _: Arc<RemoteClient>,
+    _: &Seat,
+    _: &Lodgings,
+) -> anyhow::Result<i32> {
     anyhow::bail!(UNSUPERVISABLE)
 }
 
@@ -185,17 +192,43 @@ fn supervise(_: &AnchorConfig, _: Arc<RemoteClient>, _: &Seat) -> anyhow::Result
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-fn supervise(config: &AnchorConfig, client: Arc<RemoteClient>, seat: &Seat) -> anyhow::Result<i32> {
-    use crate::cog::homes;
-
-    let home = match &config.home {
-        Some(spec) => Some(homes::build(spec, homes::homing()?)?),
-        None => None,
+fn supervise(
+    config: &AnchorConfig,
+    client: Arc<RemoteClient>,
+    seat: &Seat,
+    homes: &Lodgings,
+) -> anyhow::Result<i32> {
+    let Some(spec) = &config.home else {
+        return supervised::supervised(config, None, client, seat);
     };
-    let ran = supervised::supervised(config, home.as_ref(), client, seat);
-    if let Some(home) = home
-        && let Err(why) = home.drop_home()
+    // Judged as it is walled in here, the mirror drawn as the workspace is.
+    let (_, mirror) = supervised::mirror(config)?;
+    let (home, fence) = homes
+        .lodge(
+            spec,
+            config.fence.as_ref().filter(|fence| !fence.open()),
+            |fence| {
+                fence
+                    .beside(&mirror, &crate::fence::wrap::home())
+                    .landlocked()
+                    .map_err(|why| crate::fence::policy::spelled(&why))
+            },
+            crate::cog::homes::Answers::of(config.maps.clone(), config.redirects.clone()),
+        )
+        .map_err(|why| anyhow::anyhow!("{why}"))?;
+    let mut config = config.clone();
+    config.fence = fence.or(config.fence);
+    (config.maps, config.redirects) = home.answers();
+    let ran = if seat
+        .started
+        .as_ref()
+        .is_some_and(|started| started.is_ended())
     {
+        Err(Interrupted.into())
+    } else {
+        supervised::supervised(&config, Some(&home), client, seat)
+    };
+    if let Err(why) = home.leave() {
         if ran.is_ok() {
             return Err(why.into());
         }
@@ -218,7 +251,7 @@ mod supervised {
     use super::{UNMIRRORED, os_said};
     use crate::client::RemoteClient;
     use crate::cog::config::{AnchorConfig, abspath};
-    use crate::cog::homes::Home;
+    use crate::cog::homes::Lodged;
     use crate::cog::lending;
     use crate::cog::netproxy::NetProxy;
     use crate::cog::policy::head;
@@ -226,14 +259,25 @@ mod supervised {
     use crate::cog::shadow::{Root, ShadowTree, prepare_shadow_root};
     use crate::cog::statepaths;
     use crate::cog::supervisor::{Launch, Options, Supervisor};
-    use crate::cog::walls::{Walls, overlay, told};
-    use crate::fence::seat::Seat;
+    use crate::cog::walls::{Walls, told};
+    use crate::fence::seat::{Seat, overlay};
     use crate::proto::path_within;
+
+    /// The mirror of the workspace: the name it was given, and the one the kernel has for it.
+    ///
+    /// The latter is what it goes by: where a process is, is read back as that name, and a
+    /// command started in a mirror named otherwise would land outside it. The name it was given
+    /// is the other name it answers to.
+    pub fn mirror(config: &AnchorConfig) -> io::Result<(String, String)> {
+        let named = abspath(config.shadow.as_deref().unwrap_or(&config.workspace))?;
+        let real = realpath(&named);
+        Ok((named, real))
+    }
 
     /// `_supervised` (anchor.py:599-750): the agent here, supervised.
     pub fn supervised(
         config: &AnchorConfig,
-        home: Option<&Home>,
+        home: Option<&Lodged>,
         client: Arc<RemoteClient>,
         seat: &Seat,
     ) -> anyhow::Result<i32> {
@@ -243,17 +287,13 @@ mod supervised {
             anyhow::bail!("no agent given");
         };
         let mut line: Vec<OsString> = vec![program.clone()];
-        line.extend(home.map(Home::argv).unwrap_or_default());
+        line.extend_from_slice(home.map(Lodged::argv).unwrap_or_default());
         line.extend_from_slice(arguments);
         let agent = statepaths::resolve(&line)?;
         let kept: Vec<String> = home
             .map(|home| vec![home.dir().to_string_lossy().into_owned()])
             .unwrap_or_default();
-        // By the name the kernel has for it: where a process is, is read back as that name,
-        // and a command started in a mirror named otherwise would land outside it. The name
-        // it was given is the other name it answers to.
-        let named = abspath(config.shadow.as_deref().unwrap_or(workspace))?;
-        let shadow_root = realpath(&named);
+        let (named, shadow_root) = mirror(config)?;
         let started_in = started_in(config, &shadow_root)?;
         let absolute = |pairs: &[(String, String)]| {
             pairs
@@ -342,7 +382,7 @@ mod supervised {
     fn turn(
         config: &AnchorConfig,
         agent: &statepaths::Resolved,
-        home: Option<&Home>,
+        home: Option<&Lodged>,
         client: &Arc<RemoteClient>,
         router: Arc<Router>,
         root: Root,
@@ -365,9 +405,7 @@ mod supervised {
         let entered = shadow.make_directory(Path::new(started_in))?;
         let mut env: Vec<(OsString, OsString)> = seat.environ();
         if let Some(home) = home {
-            for (name, value) in home.environ() {
-                overlay(&mut env, name, value);
-            }
+            home.over(&mut env);
         }
         for (name, value) in [
             ("HUMANIZE", env!("CARGO_PKG_VERSION").to_owned()),

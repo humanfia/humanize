@@ -17,9 +17,9 @@ use std::fs::File;
 use std::io::{Read as _, Write as _};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, mpsc};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use serde_json::{Map, Value, json};
@@ -33,6 +33,8 @@ use crate::cog::drive::Signals;
 use crate::fence::seat::{Ended, Seat, Started};
 use crate::node::control::{Context, Notify, Ops, Refusal, refuse};
 use crate::node::edges::{BoxFuture, Delivered, Scopes, Side, is_edge_name};
+use crate::node::queue::Queue;
+use crate::processes::Tree;
 
 type Answer = Result<Value, Refusal>;
 
@@ -42,14 +44,12 @@ const CHUNK: usize = 64 * 1024;
 /// How often `turn.start` looks whether its program has been forked yet.
 const FORKING: Duration = Duration::from_millis(5);
 
-/// How long a turn's output is waited for once its program has ended: what a program it left
-/// behind writes on its streams after that is not the turn's.
+/// How long a turn's output is waited for once its program has ended, or the turn was let go
+/// after that: what a program it left behind writes on its streams after that is not the turn's.
 const DRAINING: Duration = Duration::from_secs(5);
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The directories a turn's program keeps its state in under `--native`, as the exports S3
@@ -106,6 +106,135 @@ pub fn serve_state(edge: Delivered, state: Scopes) -> BoxFuture<()> {
     })
 }
 
+/// Whether what a turn's program writes is read and told, and how far the reading of it is.
+struct Output {
+    state: Mutex<Reading>,
+    changed: Condvar,
+    /// How many wait for `state` who are to have it before the next piece is read: whoever reads
+    /// has it nearly always while a program writes without end.
+    asking: AtomicUsize,
+    /// Its program has ended: what is left of its output is all there will be.
+    ending: AtomicBool,
+}
+
+/// What [`Output`] knows, told and read under one lock: whoever holds it hears of nothing the
+/// turn says meanwhile.
+struct Reading {
+    /// The turn is held: nothing more is read, and its end is not told.
+    held: bool,
+    /// The turn is ended, and so held by nobody any more.
+    given_up: bool,
+    /// When it was let go last.
+    let_go: Option<Instant>,
+    /// How many of its streams are not read to their end.
+    open: usize,
+    /// Until when they are read, once its program has ended.
+    until: Option<Instant>,
+    /// Its end has been told, after which nothing more of it is.
+    over: bool,
+}
+
+impl Output {
+    fn of(streams: usize) -> Arc<Output> {
+        Arc::new(Output {
+            state: Mutex::new(Reading {
+                held: false,
+                given_up: false,
+                let_go: None,
+                open: streams,
+                until: None,
+                over: false,
+            }),
+            changed: Condvar::new(),
+            asking: AtomicUsize::new(0),
+            ending: AtomicBool::new(false),
+        })
+    }
+
+    /// Changes what is known, before another piece is read.
+    fn change<T>(&self, change: impl FnOnce(&mut Reading) -> T) -> T {
+        self.asking.fetch_add(1, Ordering::SeqCst);
+        let mut state = locked(&self.state);
+        self.asking.fetch_sub(1, Ordering::SeqCst);
+        let done = change(&mut state);
+        drop(state);
+        self.changed.notify_all();
+        done
+    }
+
+    /// Holds the turn, or lets it go: once this returns from the first, nothing is told of its
+    /// output until the second.
+    fn hold(&self, held: bool) {
+        self.change(|state| {
+            if state.held && !held {
+                state.let_go = Some(Instant::now());
+            }
+            state.held = held;
+        });
+    }
+
+    /// Lets the turn go for good, as it is ended.
+    fn give_up(&self) {
+        self.change(|state| state.given_up = true);
+    }
+
+    /// One of its streams was read to its end.
+    fn read_out(&self) {
+        self.change(|state| state.open -= 1);
+    }
+
+    /// Waits while the turn is held, or somebody is to know or change something first.
+    fn flowing(&self) -> MutexGuard<'_, Reading> {
+        self.changed
+            .wait_while(locked(&self.state), |state| {
+                state.is_held() || self.asking.load(Ordering::SeqCst) > 0
+            })
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits until the turn, whose program has ended, is not held, and its streams are read to
+    /// their end or were for long enough; and then has `ending` tell its end, before it can be
+    /// held again.
+    fn end(&self, ending: impl FnOnce()) {
+        let ended = Instant::now();
+        self.ending.store(true, Ordering::SeqCst);
+        let mut state = locked(&self.state);
+        loop {
+            if state.is_held() {
+                state = self
+                    .changed
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
+                continue;
+            }
+            let until = state.let_go.map_or(ended, |at| at.max(ended)) + DRAINING;
+            state.until = Some(until);
+            let left = until.saturating_duration_since(Instant::now());
+            if state.open == 0 || left.is_zero() {
+                break;
+            }
+            state = self
+                .changed
+                .wait_timeout(state, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        state.over = true;
+        ending();
+    }
+}
+
+impl Reading {
+    fn is_held(&self) -> bool {
+        self.held && !self.given_up
+    }
+
+    /// Whether nothing more of the turn's output is told.
+    fn is_over(&self) -> bool {
+        self.over || self.until.is_some_and(|until| Instant::now() >= until)
+    }
+}
+
 /// A turn while it runs.
 struct Running {
     /// Where `turn.stdin` goes, in order, on a thread of its own: `None` closes it.
@@ -118,6 +247,10 @@ struct Running {
     signals: Signals,
     /// Whether its program runs on this machine, and so is forked here.
     here: bool,
+    /// The variable its program finds its callbacks by, where it has any.
+    marked: Option<(String, OsString)>,
+    /// What reads its output.
+    output: Arc<Output>,
     /// Set once it has ended.
     over: Arc<AtomicBool>,
 }
@@ -136,10 +269,56 @@ impl Running {
         }
     }
 
-    /// Ends the turn: its program killed, now or as soon as it is forked; or, where it is not
-    /// this machine's, given up -- twice over, once for its CLI and once for the turn.
+    /// Every process of the turn, `None` where its program is not forked yet, or not this
+    /// machine's.
+    fn tree(&self) -> Option<Tree> {
+        let group = self.started.told();
+        if !self.here || group <= 0 {
+            return None;
+        }
+        let marked = self.marked.clone();
+        Some(match self.started.pid() {
+            // Waited for. Its group is still its own while anybody is left in it, and may be
+            // another's once a process has that number again.
+            0 => Tree {
+                group: if crate::processes::runs(group) {
+                    0
+                } else {
+                    group
+                },
+                marked,
+                ..Tree::default()
+            },
+            pid => Tree {
+                roots: vec![pid, group],
+                group,
+                marked,
+                session: None,
+            },
+        })
+    }
+
+    /// Sends `sig` to every process of the turn, or, where they are not told here, as
+    /// [`Running::signal`] does.
+    fn signal_tree(&self, sig: i32) {
+        match self.tree() {
+            Some(_) if self.over.load(Ordering::SeqCst) => {}
+            Some(tree) => tree.signal(sig),
+            None => self.signal(sig),
+        }
+    }
+
+    /// Ends the turn: every process of it killed, now or as soon as its program is forked; or,
+    /// where it is not this machine's, given up -- twice over, once for its CLI and once for the
+    /// turn.
     fn end(&self) {
+        self.output.give_up();
         if self.here {
+            if let Some(tree) = self.tree()
+                && !self.over.load(Ordering::SeqCst)
+            {
+                tree.kill();
+            }
             self.started.end();
         } else {
             self.signals.heard(libc::SIGINT);
@@ -158,6 +337,8 @@ pub struct CogOps {
     /// named, by its scope.
     state: Scopes,
     turns: Mutex<HashMap<String, Arc<Running>>>,
+    /// The virtual homes that its turns share, one after another.
+    homes: crate::cog::homes::Lodgings,
     /// Set once the channel has ended: no turn starts any more.
     ended: AtomicBool,
 }
@@ -246,6 +427,29 @@ impl CogOps {
                 .await
                 .map(|files| json!({"files": files}))
                 .map_err(|error| crate::node::ops::failed(&error))
+        })
+    }
+
+    /// `home.close {at}` -> `{}`: the virtual home that turns of this channel had at `at`
+    /// written back and taken away.
+    fn close_home(self: &Arc<Self>, params: &Map<String, Value>) -> BoxFuture<Answer> {
+        if let Some(other) = params.keys().find(|key| *key != "at") {
+            let refused = refuse(-32602, format!("home.close takes no {other}."));
+            return Box::pin(async { Err(refused) });
+        }
+        let Some(Value::String(at)) = params.get("at") else {
+            return Box::pin(async { Err(refuse(-32602, "home.close takes at as a path.")) });
+        };
+        let (channel, at) = (Arc::clone(self), at.clone());
+        Box::pin(async move {
+            let closed = tokio::task::spawn_blocking(move || channel.homes.close(&at)).await;
+            match closed
+                .map_err(std::io::Error::other)
+                .and_then(|closed| closed)
+            {
+                Ok(()) => Ok(json!({})),
+                Err(why) => Err(refuse(-32603, format!("Something went wrong here: {why}"))),
+            }
         })
     }
 
@@ -512,6 +716,12 @@ impl CogOps {
                 )
             };
         drop(making);
+        let output = Output::of(reading.len());
+        let marked = given.as_ref().and(env.as_ref()).and_then(|env| {
+            env.iter()
+                .find(|(name, _)| name == crate::cog::callbacks::VARIABLE)
+                .map(|(_, value)| (crate::cog::callbacks::VARIABLE.to_owned(), value.clone()))
+        });
         let running = Arc::new(Running {
             stdin: {
                 let (stdin, inputs) = mpsc::channel::<Option<Vec<u8>>>();
@@ -534,6 +744,8 @@ impl CogOps {
             started: Started::new(),
             signals: Signals::handed(),
             here,
+            marked,
+            output: Arc::clone(&output),
             over: Arc::new(AtomicBool::new(false)),
         });
         if holding {
@@ -550,35 +762,32 @@ impl CogOps {
             turns.insert(name.clone(), Arc::clone(&running));
         }
         let refused = Arc::new(Mutex::new(None));
-        // Set once the turn has said its end, after which nothing more of its output is said.
-        let gate = Arc::new(Mutex::new(false));
         // What fenced its program, or the commands it ran, on another machine: said as the
         // target says it, before anything the program writes after, while its end is not yet
         // said.
         {
-            let (notify, turn, gate) = (notify.clone(), name.clone(), Arc::clone(&gate));
+            let (notify, turn, output) = (notify.clone(), name.clone(), Arc::clone(&output));
             running.started.listen(move |backend, command| {
-                let over = locked(&gate);
-                if !*over {
-                    notify(
-                        "turn.fenced",
-                        json!({"turn": turn, "backend": backend, "command": command}),
-                    );
-                }
+                output.change(|state| {
+                    if !state.over {
+                        notify(
+                            "turn.fenced",
+                            json!({"turn": turn, "backend": backend, "command": command}),
+                        );
+                    }
+                });
             });
         }
-        let (pumped, pumping) = mpsc::channel::<()>();
-        let pumps = reading.len();
         for (stream, from) in reading {
             let said = Said {
                 notify: notify.clone(),
                 turn: name.clone(),
-                gate: Arc::clone(&gate),
+                output: Arc::clone(&output),
                 started: Arc::clone(&running.started),
+                queue: Arc::clone(&context.queue),
             };
-            pump(said, stream, from, pumped.clone());
+            pump(said, stream, from);
         }
-        drop(pumped);
         let mut seat = Seat::turn(
             [
                 theirs[0].as_raw_fd(),
@@ -602,7 +811,7 @@ impl CogOps {
                     // Ended before it could start: never started.
                     Ended::Signal(libc::SIGKILL)
                 } else {
-                    how.run(&seat, &held.signals, &told)
+                    how.run(&seat, &held.signals, &channel.homes, &told)
                 };
                 // Nothing more will say what fenced it: what is held back goes on.
                 held.started.release();
@@ -613,26 +822,20 @@ impl CogOps {
                 // copies are gone too -- however long one it left behind holds on to it.
                 drop(seat);
                 drop(theirs);
-                let until = std::time::Instant::now() + DRAINING;
-                for _ in 0..pumps {
-                    let left = until.saturating_duration_since(std::time::Instant::now());
-                    if pumping.recv_timeout(left).is_err() {
-                        break;
+                output.end(|| {
+                    locked(&channel.turns).remove(&name);
+                    held.over.store(true, Ordering::SeqCst);
+                    if locked(&told).is_some() {
+                        // Never started: `turn.start` says why, and there is no turn to end.
+                        return;
                     }
-                }
-                *locked(&gate) = true;
-                locked(&channel.turns).remove(&name);
-                held.over.store(true, Ordering::SeqCst);
-                if locked(&told).is_some() {
-                    // Never started: `turn.start` says why, and there is no turn to end.
-                    return;
-                }
-                let mut said = json!({"turn": name});
-                match ended {
-                    Ended::Code(code) => said["exit_code"] = Value::from(code),
-                    Ended::Signal(signal) => said["signal"] = Value::from(signal),
-                }
-                notify("turn.exited", said);
+                    let mut said = json!({"turn": name});
+                    match ended {
+                        Ended::Code(code) => said["exit_code"] = Value::from(code),
+                        Ended::Signal(signal) => said["signal"] = Value::from(signal),
+                    }
+                    notify("turn.exited", said);
+                });
             });
         if let Err(why) = spawned {
             running.over.store(true, Ordering::SeqCst);
@@ -653,7 +856,7 @@ impl CogOps {
         }
     }
 
-    /// `turn.stdin`, `turn.signal` and `turn.resize`, carried out as they are read, answered
+    /// `turn.stdin`, `turn.signal`, `turn.hold`, `turn.stop` and `turn.resize`, carried out as they are read, answered
     /// `{}` whether or not the turn still runs.
     fn handed_on(&self, method: &str, params: &Map<String, Value>) -> Option<Answer> {
         let answer = (|| {
@@ -684,8 +887,30 @@ impl CogOps {
                         .and_then(|sig| i32::try_from(sig).ok())
                         .filter(|sig| *sig > 0)
                         .ok_or_else(|| refuse(-32602, "turn.signal takes sig as a signal."))?;
+                    let tree = match params.get("tree") {
+                        None => false,
+                        Some(Value::Bool(tree)) => *tree,
+                        Some(_) => {
+                            return Err(refuse(-32602, "turn.signal takes tree as a boolean."));
+                        }
+                    };
+                    match running {
+                        Some(running) if tree => running.signal_tree(sig),
+                        Some(running) => running.signal(sig),
+                        None => {}
+                    }
+                }
+                "turn.hold" => {
+                    if let Some(other) = params.keys().find(|key| *key != "turn" && *key != "held")
+                    {
+                        return Err(refuse(-32602, format!("turn.hold takes no {other}.")));
+                    }
+                    let running = self.named(method, params)?;
+                    let Some(Value::Bool(held)) = params.get("held") else {
+                        return Err(refuse(-32602, "turn.hold takes held as a boolean."));
+                    };
                     if let Some(running) = running {
-                        running.signal(sig);
+                        running.output.hold(*held);
                     }
                 }
                 "turn.stop" => {
@@ -741,10 +966,11 @@ impl How {
         self,
         seat: &Seat,
         signals: &Signals,
+        homes: &crate::cog::homes::Lodgings,
         refused: &Mutex<Option<crate::proto::RemoteError>>,
     ) -> Ended {
         match self {
-            How::Plain(plain) => {
+            How::Plain(plain) => crate::cog::plain::housed(*plain, seat, homes, |plain, seat| {
                 if plain.fence.is_none() && !plain.answers() {
                     let ended = match crate::cog::plain::spawned(&plain.command, seat) {
                         Ok(ended) => ended,
@@ -761,12 +987,12 @@ impl How {
                     left_behind(seat);
                     return ended;
                 }
-                let ended = crate::cog::plain::run_seated(&plain, seat);
+                let ended = crate::cog::plain::run_seated(plain, seat);
                 left_behind(seat);
                 ended
-            }
+            }),
             How::Targeted(config, client) => {
-                let ran = crate::cog::run::turn(&config, Arc::clone(&client), seat, signals);
+                let ran = crate::cog::run::turn(&config, Arc::clone(&client), seat, signals, homes);
                 client.close();
                 match ran {
                     Ok(status) => Ended::Code(status),
@@ -852,41 +1078,69 @@ fn winsize(params: &Map<String, Value>) -> Result<nix::pty::Winsize, Refusal> {
 struct Said {
     notify: Notify,
     turn: String,
-    /// True once the turn's end has been said.
-    gate: Arc<Mutex<bool>>,
+    /// Whether it is read, and whether the turn's end has been said.
+    output: Arc<Output>,
     /// What holds its output back until what fenced it is told ([`Started::hold`]).
     started: Arc<Started>,
+    /// The lines its channel has still to write.
+    queue: Arc<Queue>,
+}
+
+/// Waits until there is something to read on `from`, or it has ended, without reading it: no
+/// longer than `long` milliseconds, or for as long as it takes with -1. Says whether there is.
+fn readable(from: &File, long: libc::c_int) -> bool {
+    let mut waited = libc::pollfd {
+        fd: from.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    loop {
+        // SAFETY: one pollfd, of a descriptor `from` holds open.
+        match unsafe { libc::poll(&raw mut waited, 1, long) } {
+            0 => return false,
+            -1 if nix::errno::Errno::last() == nix::errno::Errno::EINTR => {}
+            // Where it cannot be waited for, the read after this waits, or fails.
+            _ => return true,
+        }
+    }
 }
 
 /// Reads one of the program's streams to its end, a `turn.output` per piece while the turn's
-/// end is not yet said; says so on `done` once read to its end.
-fn pump(said: Said, stream: u8, from: OwnedFd, done: mpsc::Sender<()>) {
+/// end is not yet said, and nothing while the turn is held.
+fn pump(said: Said, stream: u8, from: OwnedFd) {
     std::thread::spawn(move || {
         let mut from = File::from(from);
         let mut buffer = vec![0u8; CHUNK];
+        let mut over = false;
         loop {
+            readable(&from, -1);
+            said.started.released();
+            // No faster than the channel carries it, but for the little that is left as it ends.
+            said.queue
+                .room_unless(|| said.output.ending.load(Ordering::SeqCst));
+            let state = (!over).then(|| said.output.flowing());
+            over = over || state.as_ref().is_some_and(|state| state.is_over());
+            // Another reader of a terminal, or of a pipe of the program's, may have had it.
+            if state.is_some() && !readable(&from, 0) {
+                continue;
+            }
             // A terminal whose last writer is gone reads as an error on Linux: its end.
             match from.read(&mut buffer) {
+                Err(why) if why.kind() == std::io::ErrorKind::Interrupted => {}
                 Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    said.started.released();
-                    let over = locked(&said.gate);
-                    if *over {
-                        continue;
-                    }
-                    (said.notify)(
-                        "turn.output",
-                        json!({
-                            "turn": said.turn,
-                            "stream": stream,
-                            "data": base64::engine::general_purpose::STANDARD.encode(&buffer[..n]),
-                        }),
-                    );
-                    drop(over);
-                }
+                // Read all the same: whoever writes it is not to wait for that.
+                Ok(_) if over => {}
+                Ok(n) => (said.notify)(
+                    "turn.output",
+                    json!({
+                        "turn": said.turn,
+                        "stream": stream,
+                        "data": base64::engine::general_purpose::STANDARD.encode(&buffer[..n]),
+                    }),
+                ),
             }
         }
-        let _ = done.send(());
+        said.output.read_out();
     });
 }
 
@@ -903,6 +1157,7 @@ impl Ops for Arc<CogOps> {
             "state.pull" => return self.pull(&params),
             "state.offer" => self.offer(&params),
             "state.withdraw" => self.withdraw(&params),
+            "home.close" => return self.close_home(&params),
             _ => self
                 .handed_on(method, &params)
                 .unwrap_or_else(|| Err(refuse(-32601, format!("There is no method {method}.")))),
@@ -923,5 +1178,7 @@ impl Ops for Arc<CogOps> {
         for turn in running {
             turn.end();
         }
+        // Each home that no turn runs in now, or once the one that does is over.
+        self.homes.end();
     }
 }

@@ -16,7 +16,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use nix::errno::Errno;
-use nix::fcntl::{AtFlags, OFlag, open, openat, readlinkat};
+use nix::fcntl::{AtFlags, OFlag, open, openat, readlinkat, renameat};
 use nix::sys::stat::{FileStat, Mode, fstatat, mkdirat};
 use nix::unistd::{UnlinkatFlags, unlinkat};
 
@@ -493,6 +493,100 @@ pub(crate) fn empty(dir: &OwnedFd) -> io::Result<()> {
     Ok(())
 }
 
+/// Removes the entry `name` of the directory open at `at` as [`remove_in`] does, whatever modes
+/// the directories in it have and however deep they are: no more is open at once than two of
+/// them, each that is found being moved up to where all of them are.
+///
+/// For what nobody uses any more: what cannot be removed is not where it was. All else goes, and
+/// what failed first is said.
+pub(crate) fn raze(at: &OwnedFd, name: &OsStr) -> io::Result<()> {
+    let info = Stat(fstatat(at, name, AtFlags::AT_SYMLINK_NOFOLLOW)?);
+    if !info.is_dir() {
+        return Ok(unlinkat(at, name, UnlinkatFlags::NoRemoveDir)?);
+    }
+    let top = opened_up(at, name)?;
+    let mut failed = None;
+    let mut failing = |why: io::Error| {
+        failed.get_or_insert(why);
+    };
+    // The files directly in it first, and then what is in each directory.
+    let mut pending: VecDeque<OsString> = cleared(&top, &mut failing).into();
+    let mut next = 0_u64;
+    while let Some(name) = pending.pop_front() {
+        let inner = match opened_up(&top, &name) {
+            Ok(inner) => inner,
+            // An empty one that another was moved over.
+            Err(why) if why.kind() == io::ErrorKind::NotFound => continue,
+            Err(why) => {
+                failing(why);
+                continue;
+            }
+        };
+        for name in cleared(&inner, &mut failing) {
+            // To move a directory is to write what it says is above it.
+            let _ = opened_up(&inner, &name);
+            loop {
+                let up = OsString::from(next.to_string());
+                next += 1;
+                match renameat(&inner, name.as_os_str(), &top, up.as_os_str()) {
+                    Ok(()) => pending.push_back(up),
+                    Err(Errno::EEXIST | Errno::ENOTEMPTY | Errno::ENOTDIR) => continue,
+                    Err(why) => failing(why.into()),
+                }
+                break;
+            }
+        }
+        if let Err(why) = unlinkat(&top, name.as_os_str(), UnlinkatFlags::RemoveDir) {
+            failing(why.into());
+        }
+    }
+    let gone = unlinkat(at, name, UnlinkatFlags::RemoveDir);
+    match failed {
+        Some(why) if gone.is_err() => Err(why),
+        _ => Ok(gone?),
+    }
+}
+
+/// Removes everything in the directory open at `dir` but the directories in it: which they are.
+/// Each failure is told to `failing`.
+fn cleared(dir: &OwnedFd, failing: &mut dyn FnMut(io::Error)) -> Vec<OsString> {
+    let names: Vec<_> = match entries(dir) {
+        Ok(names) => names.collect(),
+        Err(why) => {
+            failing(why);
+            return Vec::new();
+        }
+    };
+    let mut directories = Vec::new();
+    for name in names {
+        let gone = name.and_then(|name| {
+            let info = Stat(fstatat(
+                dir,
+                name.as_os_str(),
+                AtFlags::AT_SYMLINK_NOFOLLOW,
+            )?);
+            if info.is_dir() {
+                directories.push(name);
+                return Ok(());
+            }
+            Ok(unlinkat(dir, name.as_os_str(), UnlinkatFlags::NoRemoveDir)?)
+        });
+        if let Err(why) = gone {
+            failing(why);
+        }
+    }
+    directories
+}
+
+/// The directory `name` in the one open at `at`, no link, opened with every right this user can
+/// have on it.
+fn opened_up(at: &OwnedFd, name: &OsStr) -> io::Result<OwnedFd> {
+    let how = nix::sys::stat::FchmodatFlags::NoFollowSymlink;
+    // One that is not to be given them may have what it takes.
+    let _ = nix::sys::stat::fchmodat(at, name, Mode::S_IRWXU, how);
+    Ok(openat(at, name, passing(), Mode::empty())?)
+}
+
 /// The names in the directory open at `dir`, but `.` and `..`.
 pub(crate) fn entries(dir: &OwnedFd) -> io::Result<Stream> {
     let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC;
@@ -535,6 +629,38 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
+
+    /// Removing a tree takes no more descriptors than its depth says, nor stops at a name one of
+    /// those it moves would have, a mode or a link.
+    #[test]
+    fn a_tree_is_razed_however_deep_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = fs::canonicalize(dir.path()).unwrap();
+        let outer = unlinked(&at, &|_, _| false).unwrap();
+        mkdirat(&outer, "t", Mode::S_IRWXU).unwrap();
+        symlink(&at, at.join("l")).unwrap();
+        let mut held = openat(&outer, "t", passing(), Mode::empty()).unwrap();
+        for deep in 0..3000 {
+            for name in ["0", "1", "d"] {
+                mkdirat(&held, name, Mode::S_IRWXU).unwrap();
+            }
+            nix::unistd::symlinkat(&at, &held, "2").unwrap();
+            let inner = openat(&held, "d", passing(), Mode::empty()).unwrap();
+            if deep % 7 == 0 {
+                let one = openat(&held, "1", passing(), Mode::empty()).unwrap();
+                mkdirat(&one, "in", Mode::S_IRWXU).unwrap();
+                let how = nix::sys::stat::FchmodatFlags::NoFollowSymlink;
+                nix::sys::stat::fchmodat(&held, "1", Mode::empty(), how).unwrap();
+            }
+            held = inner;
+        }
+        raze(&outer, OsStr::new("t")).unwrap();
+        assert!(!at.join("t").exists());
+        assert!(at.join("l").symlink_metadata().is_ok());
+        assert!(raze(&outer, OsStr::new("t")).is_err());
+        raze(&outer, OsStr::new("l")).unwrap();
+        assert!(at.exists());
+    }
 
     /// The walk of `path`, below the root, as `last` says: its errno where it fails.
     fn walked(root: &Root, path: &str, last: Last) -> Result<Option<String>, i32> {

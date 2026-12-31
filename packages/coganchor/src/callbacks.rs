@@ -422,7 +422,7 @@ fn parent(pid: u32) -> Option<u32> {
 }
 
 #[cfg(target_os = "linux")]
-fn environ_of(pid: u32) -> Option<Vec<u8>> {
+pub(crate) fn environ_of(pid: u32) -> Option<Vec<u8>> {
     std::fs::read(format!("/proc/{pid}/environ")).ok()
 }
 
@@ -444,7 +444,7 @@ fn parent(pid: u32) -> Option<u32> {
 }
 
 #[cfg(target_os = "macos")]
-fn environ_of(pid: u32) -> Option<Vec<u8>> {
+pub(crate) fn environ_of(pid: u32) -> Option<Vec<u8>> {
     let mut name = [
         libc::CTL_KERN,
         libc::KERN_PROCARGS2,
@@ -499,7 +499,7 @@ fn parent(_: u32) -> Option<u32> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn environ_of(_: u32) -> Option<Vec<u8>> {
+pub(crate) fn environ_of(_: u32) -> Option<Vec<u8>> {
     None
 }
 

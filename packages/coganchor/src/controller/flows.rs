@@ -5,8 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
-use tokio::sync::Notify;
-use tokio::task::JoinHandle;
+use tokio::sync::{Notify, watch};
 
 use super::edges::Lent;
 use super::link::Callee;
@@ -15,9 +14,9 @@ use super::server::{Fault, Params, Session, locked};
 use crate::node::flow::FLOW_CALLBACK_MAX_BYTES;
 use crate::transport::Target;
 
-/// How long the node is given, once it has killed a flow worker, to say that it exited: what
-/// left the worker's process group may hold its output open for as long as it runs.
-const EXITING: Duration = Duration::from_secs(5);
+/// How long the node is given to say that a flow it stops is over: longer than it waits itself
+/// for the processes it killed, and so short that the call is answered within 6 seconds.
+const STOPPING: Duration = Duration::from_millis(5900);
 
 /// A running flow worker owned by a controller session.
 pub struct RunningFlow {
@@ -26,8 +25,8 @@ pub struct RunningFlow {
     pub node: Held,
     /// Data edges (`NodeFlow <-> NodeWork`) granted to this flow; dropped on `flows.stop`.
     grants: Mutex<Vec<Lent>>,
-    /// What tells the session of it, which ends once it told of its exit.
-    telling: Mutex<Option<JoinHandle<()>>>,
+    /// Set to true once the session was told of its exit, or is told of nothing any more.
+    over: watch::Sender<bool>,
     /// The node has not said in time that it exited.
     overdue: Notify,
 }
@@ -181,7 +180,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         node_flow: node_flow.clone(),
         node: node.again(),
         grants: Mutex::new(Vec::new()),
-        telling: Mutex::new(None),
+        over: watch::channel(false).0,
         overdue: Notify::new(),
     });
     locked(&session.flows).insert(flow_handle.clone(), Arc::clone(&running));
@@ -198,7 +197,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     let flow_id = flow_handle.clone();
     let node_ref = node.again();
     let flow = Arc::clone(&running);
-    let telling = tokio::spawn(async move {
+    tokio::spawn(async move {
         loop {
             let said = tokio::select! {
                 // First, however much is still written by what the worker left.
@@ -241,8 +240,8 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         }
         node_ref.unanswering(&format!("flow:{node_flow}"));
         node_ref.forget(&format!("flow:{node_flow}"));
+        flow.over.send_replace(true);
     });
-    *locked(&running.telling) = Some(telling);
 
     let mut result = json!({
         "flow": flow_handle,
@@ -260,31 +259,41 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
 }
 
 /// `flows.stop`: stop a running flow worker and revoke its callback socket and data-edge grants.
-/// Answered once `flows.exited` was sent of it.
+/// Answered once `flows.exited` was sent of it, with how many of its processes are `left`.
 pub async fn stop(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&["flow"])?;
     let handle = p.text("flow")?;
     let running = locked(&session.flows)
-        .remove(&handle)
+        .get(&handle)
+        .cloned()
         .ok_or_else(|| Fault::missing(format!("There is no flow {handle}.")))?;
     locked(&running.grants).clear();
     running
         .node
         .unanswering(&format!("flow:{}", running.node_flow));
-    if !running.node.is_ended() {
-        let _ = running
-            .node
-            .call("flow.stop", json!({"flow": running.node_flow}))
-            .await;
-    }
-    let telling = locked(&running.telling).take();
-    if let Some(mut telling) = telling
-        && tokio::time::timeout(EXITING, &mut telling).await.is_err()
-    {
-        running.overdue.notify_one();
-        let _ = telling.await;
-    }
-    Ok(json!({}))
+    let mut over = running.over.subscribe();
+    let stopped = tokio::time::timeout(STOPPING, async {
+        let asked = json!({"flow": running.node_flow});
+        let stopped = running.node.call("flow.stop", asked).await;
+        // Its end came before that answer, or, where the node has ended, comes with that.
+        let _ = over.wait_for(|over| *over).await;
+        stopped
+    })
+    .await;
+    let said = match stopped {
+        Ok(Ok(said)) => said,
+        // It ended meanwhile, or with its node: what was told says so.
+        Ok(Err(_)) => return Ok(json!({})),
+        Err(_) => {
+            running.overdue.notify_one();
+            let _ = over.wait_for(|over| *over).await;
+            return Err(Fault::internal(
+                "the flow's node does not say that its processes are gone",
+            ));
+        }
+    };
+    let left = said.get("left").and_then(Value::as_u64);
+    Ok(left.map_or_else(|| json!({}), |left| json!({"left": left})))
 }
 
 /// `flows.grant_scope`: broker a direct `NodeFlow <-> NodeWork` TLS 1.3 PSK / WebRTC / Relay

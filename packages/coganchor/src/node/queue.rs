@@ -6,11 +6,15 @@
 //! Everything else is queued at once.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use serde_json::Value;
 
 /// The most lines that wait before one of no known end does. A command's are 87 KiB at most.
 const MOST: usize = 32;
+
+/// How often one that waits looks whether it still has to.
+const LOOKING: Duration = Duration::from_millis(100);
 
 /// How many lines wait to be written.
 #[derive(Default)]
@@ -42,6 +46,15 @@ impl Queue {
         let lines = self.lines();
         let waited = self.fewer.wait_while(lines, |lines| *lines >= MOST);
         drop(waited.unwrap_or_else(PoisonError::into_inner));
+    }
+
+    /// [`Queue::room`], or until `hurried` says that what is to be said has an end after all.
+    pub fn room_unless(&self, hurried: impl Fn() -> bool) {
+        let mut lines = self.lines();
+        while *lines >= MOST && !hurried() {
+            let waited = self.fewer.wait_timeout(lines, LOOKING);
+            lines = waited.unwrap_or_else(PoisonError::into_inner).0;
+        }
     }
 }
 

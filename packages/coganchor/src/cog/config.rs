@@ -229,9 +229,13 @@ pub fn refused(config: &AnchorConfig, harness: &Target, net: &str) -> Result<(),
         && !fence.open()
     {
         fenceable(fence, &harness.scheme, config.net_remote || net == "remote")?;
-        if config.home.is_some() && !config.native {
-            return Err(HOMED_AND_FENCED.into());
-        }
+    }
+    if config.native && config.home.as_ref().is_some_and(Virtual::has_own) {
+        return Err(
+            "a virtual home with at, own, copies, scoped or files is built on this machine, so \
+             it is not taken with --native"
+                .into(),
+        );
     }
     for dir in &config.paths {
         if !dir.starts_with('/') || dir.contains(':') {
@@ -274,12 +278,6 @@ pub fn refused(config: &AnchorConfig, harness: &Target, net: &str) -> Result<(),
     }
     Ok(())
 }
-
-/// What a supervised turn given both a virtual home and a fence is refused with: its home is
-/// built and written back on this machine outside the fence, which could not judge it there.
-/// A native turn's, built on the target, is held to the fence the CLI is.
-pub const HOMED_AND_FENCED: &str = "a supervised turn's virtual home is built and written back \
-     outside its fence, so --home and --fence are not taken together";
 
 /// `AnchorConfig._fenceable` (anchor.py:348-371): a fence this session could not hold.
 fn fenceable(fence: &Fence, harness: &str, net_remote: bool) -> Result<(), String> {
@@ -776,7 +774,8 @@ mod tests {
         ] {
             AnchorConfig::from_args(&args(&[bad, "claude"])).unwrap_err();
         }
-        // A supervised turn takes a virtual home or a fence, never both; a native one both.
+        // A turn takes a virtual home and a fence, wherever its CLI runs; one that runs on the
+        // target takes no home with what only this machine can give it.
         let fence = Fence::of(
             &[
                 ("/".to_owned(), "read".to_owned()),
@@ -794,16 +793,14 @@ mod tests {
         .dumps();
         let home = r#"--home={"variable":"X","default":".x","rewrites":[],"outside":[],"lodges":"","secures":"","private":[],"made":[],"kept":[],"skills":[]}"#;
         let fenced = format!("--fence={fence}");
-        let both = AnchorConfig::from_args(&args(&[home, &fenced, "claude"]));
-        assert_eq!(both.unwrap_err(), HOMED_AND_FENCED);
-        AnchorConfig::from_args(&args(&[
-            "--target=ssh://box",
-            "--native",
-            home,
-            &fenced,
-            "claude",
-        ]))
-        .unwrap();
+        for native in [&[][..], &["--target=ssh://box", "--native"]] {
+            let both = [native, &[home, &fenced, "claude"]].concat();
+            AnchorConfig::from_args(&args(&both)).unwrap();
+            let own = home.replace("}", r#","own":[["s",""]]}"#);
+            let own = [native, &[&own, &fenced, "claude"]].concat();
+            let taken = AnchorConfig::from_args(&args(&own));
+            assert_eq!(taken.is_ok(), native.is_empty(), "{taken:?}");
+        }
         AnchorConfig::from_args(&args(&[home, "claude"])).unwrap();
         let with_target_paths = AnchorConfig::from_args(&args(&[
             "--target=ssh://box",

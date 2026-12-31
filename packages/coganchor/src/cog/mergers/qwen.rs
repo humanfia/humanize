@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use super::pyjson::{self, Layout};
-use super::{refused, said_field};
+use super::{May, refused, said_field};
 
 /// The user-level settings file under its home (`qwen._SETTINGS`).
 const SETTINGS: &str = "settings.json";
@@ -19,13 +19,13 @@ const COMMAND: &str = "qwen";
 /// `_merged(home, given)`: `given` holds `managed`, what the run says, and `headless`,
 /// whether to say what an unwatched turn defaults to (`qwen._HEADLESS`) where the user's
 /// file says nothing of it.
-pub fn merged(home: &Path, given: &Value) -> io::Result<()> {
+pub fn merged(home: &Path, given: &Value, may: &May<'_>) -> io::Result<()> {
     let at = home.join(SETTINGS);
     let managed = said_field(given, "managed")?
         .as_object()
         .ok_or_else(|| refused("qwen: `managed` is not an object"))?;
     let headless = pyjson::truthy(said_field(given, "headless")?);
-    let raw: Value = match fs::read(&at) {
+    let raw: Value = match may.read(&at) {
         Ok(bytes) => {
             let text = String::from_utf8(bytes).map_err(|error| unread(&error))?;
             serde_json::from_str(&text).map_err(|error| unread(&error))?
@@ -82,7 +82,7 @@ pub fn merged(home: &Path, given: &Value) -> io::Result<()> {
         fs::create_dir_all(parent)?;
     }
     let text = pyjson::dumps(&Value::Object(held), Layout::Indent(2)) + "\n";
-    fs::write(&at, text)
+    may.write(&at, text)
 }
 
 /// Python's `left | right`: left's keys in their order, right's values over them, right's

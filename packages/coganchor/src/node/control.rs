@@ -48,7 +48,7 @@ use crate::node::queue::{Line, Queue};
 use crate::node::relay;
 
 /// The node protocol.
-pub const PROTOCOL: &str = "3.7.0";
+pub const PROTOCOL: &str = "3.8.0";
 
 /// The longest line read.
 const MAX_LINE: usize = 32 * 1024 * 1024;
@@ -113,7 +113,7 @@ pub struct Context {
     /// What calls the controller on the channel the operation came on.
     pub call: Option<Caller>,
     /// The lines that channel has still to write.
-    pub(super) queue: Arc<Queue>,
+    pub(crate) queue: Arc<Queue>,
 }
 
 /// The operations served on a control channel beside the node's own methods: an anchor's
@@ -667,7 +667,10 @@ impl Node {
             {
                 return caps.iter().any(|c| c == "work");
             }
-            if method.starts_with("turn.") || method.starts_with("state.") {
+            if ["turn.", "state.", "home."]
+                .iter()
+                .any(|one| method.starts_with(one))
+            {
                 return caps.iter().any(|c| c == "harness");
             }
             if method.starts_with("flow.") {
@@ -679,7 +682,9 @@ impl Node {
             Role::Anchor => ["scope.", "fs.", "exec.", "tunnel."]
                 .iter()
                 .any(|prefix| method.starts_with(prefix)),
-            Role::Cog => method.starts_with("turn.") || method.starts_with("state."),
+            Role::Cog => ["turn.", "state.", "home."]
+                .iter()
+                .any(|one| method.starts_with(one)),
             Role::Relay => false,
         }
     }

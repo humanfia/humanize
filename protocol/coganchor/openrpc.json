@@ -2,8 +2,8 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "coganchor controller",
-    "version": "2.6.0",
-    "description": "The methods `coganchor controller` serves on the Unix-domain stream socket its `--socket` names (mode 0600; a connection whose peer the system reports as another user id, or as none, is closed, and a client of the controller's refuses at once, with nothing written to it, a listener there that the system reports as another user's or as none; nothing else is listened on). `info.version` is the controller protocol. Framing: every byte of the stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 with no white space between tokens, followed by a line feed. A reader accepts lines of up to 33554432 bytes; a longer line, a batch, or a line that is not JSON closes the connection. `params` is always an object (by-name). A call's `id` is a string or an integer not in use by another unanswered call of that side; every call is answered exactly once, in any order. A side ignores a notification it does not know and members of results and notifications it does not know. Bytes are carried as base64 (RFC 4648). A path is a JSON string in which a byte 0xXX that is not valid UTF-8 is the lone surrogate \\udcXX. Errors carry `code`, `message` (one sentence) and, where stated, `data`. Server-to-client notifications, which OpenRPC has no object for, are listed under the root extension `x-notifications`; a client-to-server notification is a method with `x-notification: true` and no result. Sessions: one connection is one session. The client sends calls and the notification `session.cancel`; the controller sends responses, notifications, and the one call `callbacks.call`, listed under the root extension `x-calls`, which the client answers. The first call is `session.hello`. A call of one session never delays another session, and a call naming one turn, anchor, exec or tunnel never delays one naming another. When a session closes, every turn, anchor handle, callbacks handle, exec, tunnel, subscription and pending write it opened ends, and every `callbacks.call` it has not answered is taken as answered with an error. A session with more than 67108864 bytes of lines waiting to be sent to it is closed. Every target is named by a target spelling. Target spellings: `local[:DIR]`; `ssh://[USER@]HOST[:PORT][?KEYWORD=VALUE&...]`; `docker://CONTAINER[?user=UID[:GID]&env=NAME=VALUE&exec=WORD...][@ENDPOINT]`; `apple-container://CONTAINER`; `slurm://JOBID[?python=PATH]`; `exec://NAME[?argv=WORD&...][&cache=DIR][&mirrors=DIR][&quote=1][&owned=1]`; and `tcp://HOST:PORT`. An `exec://` target is reached by running, on this machine, its `argv` words in order followed by the command, or followed by one string, `exec` and the command's words shell-quoted, where it says `quote=1`; `NAME` (non-empty, without `/`, `?`, `#` or `@`) names the machine, so two spellings of one `NAME` are one machine whatever reaches it; `cache` is an absolute directory there holding coganchor, by default `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` as the far side expands it; `mirrors`, an absolute directory, is taken and has no effect; `owned=1` refuses a `cache` that is not the far side's user's alone; with no `argv` a command is run on this machine as it is, coganchor being this controller's own program, and the target is otherwise one reached through a prefix. Values are URL-quoted; any other option, a value holding a line break or NUL, an empty `argv`, a `cache` or `mirrors` that is relative or holds `$`, a backquote, `\"` or `\\`, a `quote` or `owned` other than `1`, a `quote` before any `argv`, or any but `argv` given twice is refused. A `tcp://` target is reached with the secret given as `token`, which the controller never puts on a command line or in an environment.",
+    "version": "2.7.0",
+    "description": "The methods `coganchor controller` serves on the Unix-domain stream socket its `--socket` names (mode 0600; a connection whose peer the system reports as another user id, or as none, is closed, and a client of the controller's refuses at once, with nothing written to it, a listener there that the system reports as another user's or as none; nothing else is listened on). `info.version` is the controller protocol. Framing: every byte of the stream belongs to a line, one JSON-RPC 2.0 request, notification or response in UTF-8 with no white space between tokens, followed by a line feed. A reader accepts lines of up to 33554432 bytes; a longer line, a batch, or a line that is not JSON closes the connection. `params` is always an object (by-name). A call's `id` is a string or an integer not in use by another unanswered call of that side; every call is answered exactly once, in any order. A side ignores a notification it does not know and members of results and notifications it does not know. Bytes are carried as base64 (RFC 4648). A path is a JSON string in which a byte 0xXX that is not valid UTF-8 is the lone surrogate \\udcXX. Errors carry `code`, `message` (one sentence) and, where stated, `data`. Server-to-client notifications, which OpenRPC has no object for, are listed under the root extension `x-notifications`; a client-to-server notification is a method with `x-notification: true` and no result. Sessions: one connection is one session. The client sends calls and the notification `session.cancel`; the controller sends responses, notifications, and the one call `callbacks.call`, listed under the root extension `x-calls`, which the client answers. The first call is `session.hello`. A call of one session never delays another session, and a call naming one turn, anchor, exec or tunnel never delays one naming another. When a session closes, every turn, flow, anchor handle, callbacks handle, home, exec, tunnel, subscription and pending write it opened ends, and every `callbacks.call` it has not answered is taken as answered with an error. A session with more than 67108864 bytes of lines waiting to be sent to it is closed. Every target is named by a target spelling. Target spellings: `local[:DIR]`; `ssh://[USER@]HOST[:PORT][?KEYWORD=VALUE&...]`; `docker://CONTAINER[?user=UID[:GID]&env=NAME=VALUE&exec=WORD...][@ENDPOINT]`; `apple-container://CONTAINER`; `slurm://JOBID[?python=PATH]`; `exec://NAME[?argv=WORD&...][&cache=DIR][&mirrors=DIR][&quote=1][&owned=1]`; and `tcp://HOST:PORT`. An `exec://` target is reached by running, on this machine, its `argv` words in order followed by the command, or followed by one string, `exec` and the command's words shell-quoted, where it says `quote=1`; `NAME` (non-empty, without `/`, `?`, `#` or `@`) names the machine, so two spellings of one `NAME` are one machine whatever reaches it; `cache` is an absolute directory there holding coganchor, by default `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` as the far side expands it; `mirrors`, an absolute directory, is taken and has no effect; `owned=1` refuses a `cache` that is not the far side's user's alone; with no `argv` a command is run on this machine as it is, coganchor being this controller's own program, and the target is otherwise one reached through a prefix. Values are URL-quoted; any other option, a value holding a line break or NUL, an empty `argv`, a `cache` or `mirrors` that is relative or holds `$`, a backquote, `\"` or `\\`, a `quote` or `owned` other than `1`, a `quote` before any `argv`, or any but `argv` given twice is refused. A `tcp://` target is reached with the secret given as `token`, which the controller never puts on a command line or in an environment.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -630,6 +630,91 @@
       "description": "Ends the handle: a callback of a turn started with it is refused from then on, and its connection closed. A handle that is not this session's is 404 `There is no callbacks <callbacks>.`"
     },
     {
+      "name": "homes.open",
+      "summary": "Open a home handle: a directory that turns build one virtual home in.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": {
+        "name": "open",
+        "schema": {
+          "type": "object",
+          "required": [
+            "home",
+            "at"
+          ],
+          "properties": {
+            "home": {
+              "$ref": "#/components/schemas/Handle"
+            },
+            "at": {
+              "type": "string",
+              "pattern": "^/"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        }
+      ],
+      "description": "Answers a handle, the session's until `homes.close` or the session's end, and `at`, a directory of this machine for the key `at` of a turn's virtual home (coganchor.1, *--home*): the home is built there for the first turn that names it, and is the same for each later one. As the session ends, its turns are ended first and then each of its homes is closed as `homes.close` does."
+    },
+    {
+      "name": "homes.close",
+      "summary": "End a home handle.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "home",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        }
+      ],
+      "result": {
+        "name": "close",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        }
+      ],
+      "description": "Has the home built at the handle's `at` written back and removed, and is answered once it is. A handle that is not this session's is 404 `There is no home <home>.`; one where a turn still runs is 409 `The turn <turn> still runs.`, and that home stays."
+    },
+    {
       "name": "turns.start",
       "summary": "Run a program, beside a cog where one is asked for; its output comes as turns.output.",
       "paramStructure": "by-name",
@@ -692,6 +777,14 @@
           "schema": {
             "$ref": "#/components/schemas/Wrap"
           }
+        },
+        {
+          "name": "home",
+          "required": false,
+          "schema": {
+            "type": "object"
+          },
+          "description": "Without `cog`: the turn option `home` (coganchor.1, *--home*), as an object. Refused with -32602 beside a non-empty `cog`, whose `home` says it."
         },
         {
           "name": "tty",
@@ -803,7 +896,7 @@
           "$ref": "#/components/errors/Unavailable"
         }
       ],
-      "description": "Runs `argv` once and answers when it runs, as a turn of the user's shared cog of its harness machine (coganchor.1, `cog --listen`), reached through `coganchor attach cog` on the one control channel the controller keeps to that cog, which carries every turn of the controller's on it; the cog runs every other turn beside it, and stopping the turn, or closing its session, ends the turn and not the cog nor the channel. A channel no turn or session has held for the controller's `--idle` time is ended, and opened again by the next turn that needs it; a channel that ends under its turns ends each of them with `exit_code` 255. With a non-empty `cog`, the harness machine is the one `cog.harness` names, and the program runs once the edge from that cog to the target's anchor is up, in a scope of the turn's own on the anchor serving the turn's workspace alone: the one edge between the two channels carries every turn between them, kept while any holds it and closed once none has for the controller's `--idle` time; an edge that cannot be brought up again ends every turn on it with `exit_code` 255; `fence` and `cred` being the turn's own: `fence.policy` its `fence` option (`fence.sandbox` unused but refused with 400 where it is `bwrap`), refused with -32602 where `cog` holds `fence` too, and `cred` as for `procs.run`, refused with 400 where the harness is another machine. Without, the turn is a plain one on this machine's cog, and `cred` and `fence` are as `procs.run`. A turn whose harness is this machine runs with `env` as its whole environment and in `cwd`, or with the controller's own where not given. With `tty` the program runs on a terminal of `winsize` [rows, cols]. Output comes as `turns.output` in the order written, what fenced its program or its commands on its target as `turns.fenced`, and, last, `turns.exited`. A cog that cannot start, or a target that cannot be reached, is 503; a program that cannot be started is 409 with its errno. `callbacks` that is no open handle is 404 `There is no callbacks <callbacks>.`; `clis` or `preload` without `callbacks`, and `cog` holding `callbacks`, `cli` or `preload`, are -32602. A callback of a turn whose handle has ended, or whose `callbacks.call` is answered with an error, closes that callback connection."
+      "description": "Runs `argv` once and answers when it runs, as a turn of the user's shared cog of its harness machine (coganchor.1, `cog --listen`), reached through `coganchor attach cog` on the one control channel the controller keeps to that cog, which carries every turn of the controller's on it; the cog runs every other turn beside it, and stopping the turn, or closing its session, ends the turn and not the cog nor the channel. A channel no turn or session has held for the controller's `--idle` time is ended, and opened again by the next turn that needs it; a channel that ends under its turns ends each of them with `exit_code` 255. With a non-empty `cog`, the harness machine is the one `cog.harness` names, and the program runs once the edge from that cog to the target's anchor is up, in a scope of the turn's own on the anchor serving the turn's workspace alone: the one edge between the two channels carries every turn between them, kept while any holds it and closed once none has for the controller's `--idle` time; an edge that cannot be brought up again ends every turn on it with `exit_code` 255; `fence` and `cred` being the turn's own: `fence.policy` its `fence` option (`fence.sandbox` unused but refused with 400 where it is `bwrap`), refused with -32602 where `cog` holds `fence` too, and `cred` as for `procs.run`, refused with 400 where the harness is another machine. Without, the turn is a plain one on this machine's cog, `cred` and `fence` are as `procs.run`, and `home` is built for the program and taken away as the turn ends or, where it holds `at`, as `homes.close` is called or the session ends; a file `cred` answers is copied into it from, and written back to, what answers it. A turn whose harness is this machine runs with `env` as its whole environment and in `cwd`, or with the controller's own where not given. With `tty` the program runs on a terminal of `winsize` [rows, cols]. Output comes as `turns.output` in the order written, what fenced its program or its commands on its target as `turns.fenced`, and, last, `turns.exited`. A cog that cannot start, or a target that cannot be reached, is 503; a program that cannot be started is 409 with its errno. `callbacks` that is no open handle is 404 `There is no callbacks <callbacks>.`; `clis` or `preload` without `callbacks`, and `cog` holding `callbacks`, `cli` or `preload`, are -32602. A callback of a turn whose handle has ended, or whose `callbacks.call` is answered with an error, closes that callback connection. Where the turn's virtual home holds `at`: a directory `homes.open` did not answer to this session, or one closed since, is 404 `There is no home at <at>.`; one where a turn still runs is 409 `The turn <turn> still runs.`; and a turn whose program runs on another machine takes no `at` and is refused with 400."
     },
     {
       "name": "turns.stdin",
@@ -881,6 +974,14 @@
           "schema": {
             "type": "integer"
           }
+        },
+        {
+          "name": "tree",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          }
         }
       ],
       "result": {
@@ -912,7 +1013,7 @@
           "$ref": "#/components/errors/NotFound"
         }
       ],
-      "description": "Sends `sig` to the turn's program. Answered `{}` whether or not it still runs; an unknown `turn` is 404."
+      "description": "Sends `sig` to the turn's program or, with `tree` true, to it, its process group and every process that descends from it or whose environment holds the turn's `HMZ_CALLBACK`, whatever session they are in. Answered `{}` whether or not it still runs; an unknown `turn` is 404."
     },
     {
       "name": "turns.resize",
@@ -971,6 +1072,57 @@
         }
       ],
       "description": "Sets the window of the turn's terminal. Answered `{}` whether or not it still runs; an unknown `turn` is 404."
+    },
+    {
+      "name": "turns.hold",
+      "summary": "Stop, or resume, reading what a turn's program writes.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "turn",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Handle"
+          }
+        },
+        {
+          "name": "held",
+          "required": true,
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "result": {
+        "name": "hold",
+        "schema": {
+          "type": "object",
+          "required": [],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "description": "`held` true stops reading what the turn's program writes, so that it blocks once its pipe or terminal is full, until `held` false; answered once no more `turns.output` of the turn follows. `turns.exited` waits for `held` false. A turn already so is left as it is. Answered `{}` whether or not the program still runs; an unknown `turn` is 404 `There is no turn <turn>.`"
     },
     {
       "name": "anchors.open",
@@ -2670,14 +2822,14 @@
     {
       "name": "flows.start",
       "summary": "Start a fenced flow worker on a target node with `--cap flow`.",
-      "description": "Routes `flow.start` over the pooled `node` control channel for the flows of `(machine_id, uid)` of `target` without exposing any network endpoint on `hmz daemon`. Returns `{flow, sub, machine_id, uid, pid?, backend?}`. Output comes as `flows.output`, fence info as `flows.fenced`, and exit as `flows.exited`.",
+      "description": "Routes `flow.start` over the pooled `node` control channel for the flows of `(machine_id, uid)` of `target` without exposing any network endpoint on `hmz daemon`. Returns `{flow, sub, machine_id, uid, pid?, backend?}`. Output comes as `flows.output`, fence info as `flows.fenced`, and exit as `flows.exited`. `env`, where given, is the whole environment of the worker but for `HMZ_FLOW_CALLBACK`; otherwise it is the node's. A `fence` of `{}` holds nothing. `target` may be `local`.",
       "paramStructure": "by-name",
       "params": [
         {
           "name": "target",
           "required": true,
           "schema": {
-            "$ref": "#/components/schemas/Target"
+            "type": "string"
           }
         },
         {
@@ -2789,7 +2941,7 @@
           "$ref": "#/components/errors/Forbidden"
         },
         {
-          "$ref": "#/components/errors/BadRequest"
+          "$ref": "#/components/errors/Refused"
         },
         {
           "$ref": "#/components/errors/Unavailable"
@@ -2814,8 +2966,13 @@
         "schema": {
           "type": "object",
           "required": [],
-          "properties": {},
-          "additionalProperties": false
+          "properties": {
+            "left": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": true
         }
       },
       "errors": [
@@ -2837,7 +2994,8 @@
         {
           "$ref": "#/components/errors/NotFound"
         }
-      ]
+      ],
+      "description": "Kills the worker, its process group and, within its session, what descends from it or holds its `HMZ_FLOW_CALLBACK`; takes away its callback socket and its grants; sends the rest of `flows.output`, then `flows.exited`; and then answers. `left`: how many of those processes were still there 5 seconds after they were killed, absent where none was. A flow whose `flows.exited` was sent is 404."
     },
     {
       "name": "flows.grant_scope",

@@ -18,6 +18,9 @@
 //!   copy. Walled in by the same supervisor where a fence Landlock holds is given too; where
 //!   bubblewrap puts the fence up, the supervision is a plain cog of its own inside it.
 //!
+//! A turn's program is given a virtual home (`--home`) the cog builds outside the fence and lets
+//! through it ([`housed`]).
+//!
 //! Everything the program started goes with it: what is still running when it ends is killed,
 //! whatever session it put itself in -- a supervised process cannot outlive its supervisor.
 //! Its status is the program's own, or 128 plus the signal that ended it; 126 where the fence
@@ -31,6 +34,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use crate::cli::{CogArgs, CogMode};
+use crate::cog::homes::{Answers, Homeless, Lodgings, Virtual};
 use crate::exit;
 use crate::fence::seat::{Ended, Seat};
 use crate::fence::{Fence, Sandbox};
@@ -79,6 +83,8 @@ pub struct Plain {
     pub redirects: Vec<(String, String)>,
     /// `--stage DIR`: where copies of what `--map` answers are kept, walled in by nothing.
     pub stage: Option<PathBuf>,
+    /// `--home`: the virtual home a turn's program runs with ([`housed`]).
+    pub home: Option<Virtual>,
     pub command: Vec<OsString>,
 }
 
@@ -106,14 +112,13 @@ impl Plain {
             || !args.projects.is_empty()
             || !args.brings.is_empty()
             || !args.tell.is_empty()
-            || args.home.is_some()
             || !args.installs.is_empty()
             || !args.paths.is_empty()
             || !args.target_paths.is_empty();
         if held_elsewhere {
             return Err(usage(
                 "a plain cog runs its program here as it is: it takes --fence, --sandbox, --map, \
-                 --redirect and --stage alone"
+                 --redirect, --stage and --home alone"
                     .into(),
             ));
         }
@@ -137,6 +142,13 @@ impl Plain {
                 )));
             }
         };
+        let home = args
+            .home
+            .as_deref()
+            .filter(|home| !home.is_empty())
+            .map(Virtual::loads)
+            .transpose()
+            .map_err(usage)?;
         // An open fence holds nothing, so it needs nothing to put it up: it is as none.
         let fence = args
             .fence
@@ -161,6 +173,7 @@ impl Plain {
             maps,
             redirects,
             stage,
+            home,
             command,
         })
     }
@@ -188,12 +201,12 @@ impl Plain {
     }
 }
 
-/// Each `FROM=TO` of `--key`, split at the first `=`, both absolute.
+/// Each `FROM=TO` of `--key`, split at the first `=` with an absolute path after it.
 fn pairs(key: &str, said: &[String]) -> Result<Vec<(String, String)>, String> {
     said.iter()
-        .map(|one| match one.split_once('=') {
-            Some((named, instead)) if named.starts_with('/') && instead.starts_with('/') => {
-                Ok((named.to_owned(), instead.to_owned()))
+        .map(|one| match one.find("=/").map(|at| one.split_at(at)) {
+            Some((named, instead)) if named.starts_with('/') => {
+                Ok((named.to_owned(), instead[1..].to_owned()))
             }
             _ => Err(format!(
                 "unsupported {key} '{one}'; expected FROM=TO, two absolute paths"
@@ -297,6 +310,60 @@ pub fn run_seated(plain: &Plain, seat: &Seat) -> Ended {
         (Some(fence), false) => fenced(fence, plain.sandbox, &plain.command, seat),
         (_, true) => answered(plain, seat),
     }
+}
+
+/// Runs the program by `run`, as `plain` holds it and in `seat`, with the virtual home it is given
+/// where it is given one: built by what its fence lets it reach, let through that fence, and
+/// written back or left for the next turn once the program has ended. It does not run without.
+pub fn housed(
+    mut plain: Plain,
+    seat: &Seat,
+    homes: &Lodgings,
+    run: impl FnOnce(&Plain, &Seat) -> Ended,
+) -> Ended {
+    let Some(spec) = plain.home.take() else {
+        return run(&plain, seat);
+    };
+    let sandbox = plain.sandbox;
+    let lodged = homes.lodge(
+        &spec,
+        plain.fence.as_ref(),
+        |fence| fence.prepared(sandbox).map(|(_, held, _)| held),
+        Answers::of(plain.maps.clone(), plain.redirects.clone()),
+    );
+    let (lodged, fence) = match lodged {
+        Ok(lodged) => lodged,
+        Err(why) => {
+            said(seat, &format!("coganchor cog: {why}"));
+            return Ended::Code(match why {
+                Homeless::Unfenced(_) => exit::UNFENCED,
+                Homeless::Unbuilt(_) => exit::FAILED,
+            });
+        }
+    };
+    plain.fence = fence;
+    (plain.maps, plain.redirects) = lodged.answers();
+    plain.command.splice(1..1, lodged.argv().iter().cloned());
+    let mut env = seat.environ();
+    lodged.over(&mut env);
+    let seat = Seat {
+        env: Some(env),
+        ..seat.clone()
+    };
+    let ended = if seat
+        .started
+        .as_ref()
+        .is_some_and(|started| started.is_ended())
+    {
+        // Ended while its home was built: never started.
+        Ended::Signal(libc::SIGKILL)
+    } else {
+        run(&plain, &seat)
+    };
+    if let Err(why) = lodged.leave() {
+        tracing::warn!("cannot take the virtual home away: {why}");
+    }
+    ended
 }
 
 /// The program unheld, in `seat`, waited for; why it could not be started.
@@ -625,6 +692,23 @@ mod tests {
             said.starts_with("y\nhmz: cannot run /no/such/program: [Errno 2]"),
             "{said}"
         );
+    }
+
+    /// Both sides of a pair are absolute, and so a name in the first may have an `=`.
+    #[test]
+    fn a_pair_is_parted_where_both_its_sides_are_absolute() {
+        for (said, wanted) in [
+            ("/h/a=/p/a", Some(("/h/a", "/p/a"))),
+            ("/h/a=b=/p/a=b", Some(("/h/a=b", "/p/a=b"))),
+            ("/h/a=/p/a=/b", Some(("/h/a", "/p/a=/b"))),
+            ("/h/a=b", None),
+            ("h=/p", None),
+            ("/h", None),
+        ] {
+            let found = pairs("map", &[said.to_owned()]).ok();
+            let wanted = wanted.map(|(one, two)| vec![(one.to_owned(), two.to_owned())]);
+            assert_eq!(found, wanted, "{said}");
+        }
     }
 
     #[test]

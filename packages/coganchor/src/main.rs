@@ -36,8 +36,10 @@ fn main() {
         Mode::Internal(Internal::Cli(args)) => coganchor::callbacks::cli(args),
         Mode::Internal(Internal::Relay(args)) => coganchor::callbacks::relay(&args),
         Mode::Internal(Internal::Session) => coganchor::cog::drive::session_here(),
+        Mode::Internal(Internal::Records) => coganchor::cog::homes::respeller::main(),
     };
     coganchor::killing::finish();
+    coganchor::cog::homes::finish();
     std::process::exit(status);
 }
 

@@ -31,7 +31,7 @@ pub fn head(target: &str) -> String {
 ///
 /// Python compiles the pattern into a regular expression, each `*` becoming `.*`; `.` does
 /// not match a newline there, so neither does a wildcard here.
-fn matches(name: &str, pattern: &str) -> bool {
+pub(crate) fn matches(name: &str, pattern: &str) -> bool {
     if !pattern.contains(WILDCARD) {
         return name == pattern;
     }
