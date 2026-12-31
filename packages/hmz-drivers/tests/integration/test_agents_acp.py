@@ -28,7 +28,13 @@ from hmz.coganchor.agents import (
     driver,
 )
 from hmz.coganchor.agents.acp import AcpConnection
+from hmz.coganchor.agents.watchdog import WATCHDOG
+from hmz.coganchor.beneath import Resolved
 from tests.support.doubles_agents import MCP, Standins, kinds, standins
+from tests.support.homes import setting
+
+from ..support.harness_programs import fault
+from ..support.owner_here import Here
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -89,6 +95,14 @@ for line in sys.stdin:
         elif said == "crash":
             print("my-agent: something broke", file=sys.stderr, flush=True)
             sys.exit(3)
+        elif said == "busy":
+            import time
+            until = time.monotonic() + 7
+            while time.monotonic() < until:
+                pass
+            update(session, sessionUpdate="agent_message_chunk",
+                   content={"type": "text", "text": "done"})
+            answer(at, {"stopReason": "end_turn"})
         elif said == "wait":
             while (back := json.loads(sys.stdin.readline())).get("method") != "session/cancel":
                 pass
@@ -103,6 +117,12 @@ for line in sys.stdin:
         elif said.startswith("read "):
             back = ask("fs/read_text_file", {"sessionId": session, "path": said[5:]})
             say(session, json.dumps(back.get("result") or back.get("error")))
+            answer(at, {"stopReason": "end_turn"})
+        elif said.startswith("write "):
+            _, path, content = said.split(" ", 2)
+            back = ask("fs/write_text_file",
+                       {"sessionId": session, "path": path, "content": content})
+            say(session, json.dumps(back.get("error")))
             answer(at, {"stopReason": "end_turn"})
         elif said.startswith("run "):
             made = ask("terminal/create", {"sessionId": session, "command": "sh",
@@ -407,3 +427,179 @@ def test_an_agent_that_goes_in_a_turn_is_reported_in_its_words(
 ) -> None:
     with pytest.raises(Failed, match="something broke"):
         session("crash")
+
+
+class _Asked:
+    """An agent that asks its client for all three, whose CLI and what that asks its owner has."""
+
+    def __init__(self, at: Path) -> None:
+        self.here = Here(at, "acp")
+        self.agent = _agent(reads_files=True, writes_files=True, terminals=True)
+
+    def opens(self, **over: Any) -> AcpSession:
+        self.agent.owned = self.here.session(**over)
+        return self.agent.new(self.agent.owned.runs.cwd)
+
+    def written(self) -> list[dict[str, Any]]:
+        return self.here.of("process.run")
+
+
+@pytest.fixture
+def asked(
+    acp: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[_Asked]:
+    """One whose own process opens no file and starts no program for the agent."""
+
+    def opens(*_: object, **__: object) -> None:
+        raise AssertionError("opened by the process that drives the agent")
+
+    monkeypatch.setattr(Resolved, "of", opens)
+    held = _Asked(tmp_path)
+    yield held
+    held.here.programs.ends()
+
+
+def test_what_an_agent_asks_its_client_is_done_by_the_owner_of_its_session(
+    asked: _Asked, tmp_path: Path
+) -> None:
+    work = tmp_path / "work"
+    (work / "-deep").mkdir()
+    (work / "notes.txt").write_bytes(b"one\r\ntwo\n")
+    session = asked.opens(rules=(("/", "read"), (str(work), "write")))
+    try:
+        read = json.loads(session(f"read {work}/notes.txt"))
+        # Whatever a shell would make of it.
+        said = "$(id) `id` 'a' \"b\"\n" + "x" * 200_000
+        wrote = session(f"write {work}/-deep/$(id).txt {said}")
+        assert session(f"write {work}/notes.txt new") == "null"
+        ran = session("run echo ran; exit 4")
+    finally:
+        session.close()
+
+    assert read == {"content": "one\ntwo\n"}
+    assert (wrote, ran) == ("null", "ran exit 4")
+    assert (work / "-deep" / "$(id).txt").read_text() == said
+    assert (work / "notes.txt").read_text() == "new"
+    here = asked.here
+    assert here.of("work.read") == [{"session_id": "s1", "path": f"{work}/notes.txt"}]
+    # Each as a program of the session that is not its CLI, held to its permission alone.
+    cli, terminal = here.of("process.start")
+    assert "callbacks" not in cli
+    for one in (terminal, *asked.written()):
+        assert (one["session_id"], one["callbacks"]) == ("s1", False)
+        assert not {"needs", "home", "native", "account"} & set(one)
+
+
+def test_an_agent_that_ended_between_two_turns_is_started_again_with_what_was_said(
+    asked: _Asked, acp: Standins
+) -> None:
+    session = asked.opens()
+    try:
+        assert session("one") == "one"
+        asked.here.loses()
+        # Which the turn that finds it gone says, as of any agent that goes.
+        with pytest.raises(Failed, match="the agent is no longer listening"):
+            session("two")
+        assert session("three") == "three"
+    finally:
+        session.close()
+
+    assert len(asked.here.of("process.start")) == 2
+    (loaded,) = _told(acp, "session/load")
+    assert loaded["sessionId"] == "ses-acp-1"
+
+
+def test_an_agent_that_works_is_seen_to_and_one_that_does_not_is_stopped(
+    asked: _Asked,
+) -> None:
+    """Though its process is its owner's, and says nothing meanwhile."""
+    # Half a second of a processor is work in a window: one that a busy machine leaves it.
+    setting(WATCHDOG, value=3)
+    session = asked.opens()
+    try:
+        assert session("busy") == "done"
+        with pytest.raises(Failed, match="my-agent is idle and has said nothing"):
+            session("wait")
+    finally:
+        session.close()
+
+
+def test_a_file_named_by_no_directory_is_written_where_the_agent_works(
+    asked: _Asked, tmp_path: Path
+) -> None:
+    """Which the protocol has no agent do, that is to say every path from the root."""
+    session = asked.opens(rules=(("/", "write"),))
+    try:
+        assert session("write bare.txt here") == "null"
+    finally:
+        session.close()
+    assert (tmp_path / "work" / "bare.txt").read_text() == "here"
+
+
+def test_what_keeps_an_agent_from_a_file_is_said_in_the_same_words(
+    asked: _Asked, tmp_path: Path
+) -> None:
+    work, kept = tmp_path / "work", tmp_path / "kept"
+    kept.mkdir()
+    (kept / "key").write_text("not the agent's")
+    (work / "led").symlink_to(kept / "key")
+    session = asked.opens(
+        rules=(("/", "read"), (str(work), "write"), (str(kept), "none"))
+    )
+
+    def says(prompt: str) -> str:
+        return json.loads(session(prompt))["message"]
+
+    try:
+        for named in (kept / "key", work / "led"):
+            assert says(f"read {named}").endswith("outside what this agent may read")
+            why = says(f"write {named} mine")
+            assert why.endswith("outside what this agent may write")
+        # Nor is its owner asked for what is known to be kept from it.
+        assert not asked.here.of("work.read")
+        assert not asked.written()
+        assert says("write /usr/beside mine").endswith("may write")
+
+        for prompt in (f"read {work}", f"write {work} mine"):
+            assert says(prompt).endswith("not a regular file")
+        assert "No such file" in says(f"read {work}/missing")
+        # Made by no program of the driver's, which may start none that makes one.
+        assert "missing/in" in says(f"write {work}/missing/in mine")
+        assert not (work / "missing").exists()
+        (work / "bytes").write_bytes(b"\xff\xfe")
+        assert "utf-8" in says(f"read {work}/bytes")
+
+        # The owner has the last word: what it withholds is as if it was known to be.
+        refusal = fault("HarnessSandboxed", "kept")
+        asked.here.on["work.read"] = lambda _params: refusal
+        assert says(f"read {work}/bytes").endswith("outside what this agent may read")
+        (work / "notes.txt").write_text("")
+        (work / "notes.txt").chmod(0o400)
+        assert "notes.txt" in says(f"write {work}/notes.txt/in mine")
+    finally:
+        session.close()
+    assert (kept / "key").read_text() == "not the agent's"
+
+
+def test_an_agent_is_let_past_its_fence_what_was_declared_for_it_alone(
+    acp: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    entry = {
+        "command": ["my-agent", "--acp"],
+        "hosts": ["https://api.example.com/v1"],
+        "state": ["~/.mine", "of-no-place"],
+    }
+    setting("clis", "my-agent", value=entry)
+    asked = _Asked(tmp_path)
+    session = asked.opens(rules=(("/", "read"),))
+    try:
+        session("run true")
+    finally:
+        session.close()
+    cli, terminal = asked.here.of("process.start")
+    assert cli["needs"] == {
+        "hosts": ["api.example.com"],
+        "write": [str(tmp_path / ".mine")],
+    }
+    assert "needs" not in terminal

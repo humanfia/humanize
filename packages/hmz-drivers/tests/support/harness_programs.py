@@ -39,7 +39,7 @@ class Kept:
     """Where a CLI keeps what is its user's, and what an owner tells it of a home of its own.
 
     Attributes:
-      home: Its directory in the user's home.
+      home: Its directory in the user's home, or "" for one of which none is known.
       variable: The variable that says it is another one.
       sessions: Its conversations, in that directory.
       copied: What of it is copied into a home and not linked.
@@ -61,6 +61,7 @@ class Kept:
 #: By harness, each whose owner starts its CLI.
 KEPT = {
     "switched": Kept(".switched", "SWITCHED_HOME", "sessions", ("config.json",)),
+    "acp": Kept("", "", ""),
     "claude": Kept(
         ".claude",
         "CLAUDE_CONFIG_DIR",
@@ -264,7 +265,10 @@ class Programs:
             kept = asked.get("sessions") or was.get("sessions")
             at = home if kept is None else Path(kept) / self.harness
             where = asked["placement"]["workdir"]
-            said = runs(self.at, id_, cwd=where, home=str(home), kept=str(at))
+            keeps = {"home": str(home), "kept": str(at)}
+            if not self.keeps.home:
+                keeps = dict.fromkeys(keeps)
+            said = runs(self.at, id_, cwd=where, **keeps)
             asked = {**asked, "runs": said}
         self.opened[id_] = {**self.opened.get(id_, {}), **asked}
         return asked
@@ -519,6 +523,8 @@ class Programs:
     def _reads(self, asked: dict[str, Any]) -> dict[str, Any]:
         opened = self.opened.get(asked["session_id"], {})
         at = Path(opened.get("runs", {}).get("cwd", self.at / "work")) / asked["path"]
+        if at.exists() and not at.is_file():
+            return fault("InvalidParams", f"{at} is no file.", -32602)
         if not at.is_file():
             return {"data": None}
         return {"data": base64.b64encode(at.read_bytes()).decode()}

@@ -60,6 +60,12 @@ class Here:
         )
         return Owned(owner=self.owner, session=name, runs=Runs(**said), permit=permit)
 
+    def loses(self) -> None:
+        """Kills the program started last, and waits until the engine has heard that it ended."""
+        last = self.programs.last()
+        last.ran.kill()
+        assert last.told.wait(30)
+
     def of(self, method: str) -> list[dict[str, Any]]:
         return [params for name, params in self.asked if name == method]
 
