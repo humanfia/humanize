@@ -223,10 +223,20 @@ pub fn rules(permission: &Permission) -> Result<Vec<(String, Access)>, Fault> {
     preset.chain(own).collect()
 }
 
+/// The rules that a later one does not take away wherever a session works and whatever its user's
+/// home is: one of everything, or one at or above the same path said from the same place.
+fn standing(rules: &[(String, Access)]) -> impl Iterator<Item = &(String, Access)> {
+    rules.iter().enumerate().filter_map(|(at, one)| {
+        let mut later = rules[at + 1..].iter();
+        let is_gone = later.any(|(over, _)| over == EVERYWHERE || under(&one.0, over));
+        (!is_gone).then_some(one)
+    })
+}
+
 /// Whether what these rules come to holds nothing on any machine, whoever its user is there.
 pub fn holds_nothing(rules: &[(String, Access)], online: bool) -> bool {
     let writes = |one: &(String, Access)| one.1 == Access::Write;
-    online && rules.iter().all(writes) && rules.iter().any(|one| one.0 == EVERYWHERE)
+    online && standing(rules).all(writes) && standing(rules).any(|one| one.0 == EVERYWHERE)
 }
 
 /// Whether rules of a session that works at `/` come to nothing on any machine.
@@ -451,6 +461,35 @@ fn developer() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// REQ-HRNDRV-050, REQ-HRNDRV-051: what a later rule takes away holds nothing, where it does so
+    /// on every machine.
+    #[test]
+    fn a_permission_holds_nothing_by_the_rules_that_stand() {
+        use Access::{None as Never, Read, Write};
+        type Rules<'a> = &'a [(&'a str, Access)];
+        let table: [(Rules, bool); 12] = [
+            (&[("/", Write)], true),
+            (&[("/", Read), ("/", Write)], true),
+            (&[("/", Read), (".", Write), ("/", Write)], true),
+            (&[("/", Write), ("~/.ssh", Never), ("/", Write)], true),
+            (&[("/", Write), ("/srv/a", Never), ("/srv", Write)], true),
+            (&[("/", Write), ("~/.ssh", Never), ("~", Write)], true),
+            (&[("/", Write), ("~/.ssh", Never)], false),
+            // Where the home is, and where it works, is not known.
+            (&[("/", Write), ("~/.ssh", Never), ("/home", Write)], false),
+            (&[("/", Write), ("./a", Never), ("~", Write)], false),
+            (&[("/", Write), ("/srv", Never), ("/srv/a", Write)], false),
+            (&[("/", Read), (".", Write)], false),
+            (&[(".", Write)], false),
+        ];
+        for (rules, is_free) in table {
+            let rules = rules.iter().map(|one| (one.0.to_owned(), one.1));
+            let rules: Vec<_> = rules.collect();
+            assert_eq!(holds_nothing(&rules, true), is_free, "{rules:?}");
+            assert!(!holds_nothing(&rules, false));
+        }
+    }
 
     /// REQ-HRNDRV-051: where no home of the user's is known, what a permission says of one is
     /// refused and never drawn anywhere else. One that says nothing of it is held as ever.

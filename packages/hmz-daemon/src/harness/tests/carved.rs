@@ -281,3 +281,19 @@ async fn req_hrndrv_062_what_is_composed_as_its_session_closes_is_not_started() 
     assert_eq!(turns(&one.pair.far).len(), 0);
 }
 
+/// REQ-HRNDRV-050, REQ-HRNDRV-051: a permission that writes everything by its last word is one that
+/// holds nothing, wherever its CLI is.
+#[tokio::test]
+async fn req_hrndrv_051_a_permission_whose_last_word_is_everything_holds_nothing() {
+    let all = json!({
+        "preset": "workspace-write", "network": true,
+        "granular": [{"path": "~/.ssh", "access": "none"}, {"path": "/", "access": "write"}],
+    });
+    let one = One::of(all, |_, opened| {
+        elsewhere(opened, "ssh://box", Place::Apart);
+        opened.put.far.harness = Some("ssh://third".to_owned());
+    });
+    let turn = one.starts(json!({})).await.unwrap();
+    assert_eq!(turn["cog"]["fence"], Value::Null);
+}
+

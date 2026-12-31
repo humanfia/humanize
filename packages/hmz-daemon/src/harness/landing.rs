@@ -49,6 +49,12 @@ pub(super) fn ran(composer: &Composer) -> Option<HarnessRan> {
     })
 }
 
+/// Whether a permission that holds something elsewhere holds nothing where the work is all of its
+/// machine.
+fn is_everywhere(permission: &Permission, workdir: &str) -> bool {
+    fence::rooted(workdir) && !fence::holds(permission, Some(workdir))
+}
+
 /// Refuses the hooks that are hung by now where they would gate the tools of a CLI that is on the
 /// machine of its work.
 pub(super) fn gates(plan: &Plan, talk: &Talk, composer: &Composer) -> Result<(), Failure> {
@@ -103,7 +109,7 @@ impl Seat {
             program: &program,
             profile: &profile,
             placement: at,
-            is_held: fence::holds(permission, Some(&at.workdir)),
+            is_held: is_confined && !is_everywhere(permission, &at.workdir),
             is_confined,
             online: permission.network,
             hung: &hung,
@@ -172,5 +178,40 @@ impl Seat {
         });
         let composed = composed.await.map_err(|why| Failure::unanswered(&why))??;
         Ok(Arc::new(composed))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// REQ-HRNDRV-051: a machine is asked whether it can hold a CLI just where its programs would
+    /// be refused if it cannot.
+    #[test]
+    fn a_permission_holds_a_cli_where_it_holds_its_programs() {
+        let is_held = |granular: &[(&str, &str)], workdir: &str| {
+            let granular = granular.iter();
+            let granular = granular.map(|one| json!({"path": one.0, "access": one.1}));
+            let granular: Vec<_> = granular.collect();
+            let said = json!({
+                "preset": "workspace-write", "network": true, "granular": granular,
+            });
+            let said: Permission = serde_json::from_value(said).unwrap();
+            let is_confined = !holds_nothing(&rules(&said).unwrap(), said.network);
+            is_confined && !is_everywhere(&said, workdir)
+        };
+        let ssh = ("~/.ssh", "none");
+        for (granular, workdir, held) in [
+            (&[][..], "/work", true),
+            (&[], "/", false),
+            (&[ssh], "/", true),
+            (&[("/", "write")], "/work", false),
+            (&[ssh, ("/", "write")], "/work", false),
+            (&[("/", "write"), ssh], "/work", true),
+        ] {
+            assert_eq!(is_held(granular, workdir), held, "{granular:?} {workdir}");
+        }
     }
 }
