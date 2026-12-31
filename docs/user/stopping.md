@@ -89,7 +89,7 @@ Sending a signal to `hmz chat` does not stop the turn. The command detaches from
 ```bash
 hmz run stop                        # the epic of this directory
 hmz run stop --force                # also close turns that are still open
-hmz ctl runners --running           # find the workspace and slot of another epic
+hmz remote runners --running        # find the workspace and slot of another epic
 hmz run stop -w ~/work/app --slot exec:1f2e
 ```
 

@@ -1,4 +1,4 @@
-"""`hmz web` serves the machine, as the daemon does: every workspace's epics, started anywhere.
+"""`hmz-web` serves the machine, as the daemon does: every workspace's epics, started anywhere.
 
 The interface is started in one project and asked about another, as a browser on it would: the
 epics of both are listed, each under its own workspace, an epic is started in either, and a

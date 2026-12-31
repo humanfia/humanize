@@ -75,7 +75,7 @@ def test_an_epic_is_started_answered_and_runs_to_its_end(
         "the thing",
     )
     assert status["pending"][0]["role"] == "planner"
-    (host,) = _json(capsys, "ctl", "runners", "--running")["runners"]
+    (host,) = _json(capsys, "remote", "runners", "--running")["runners"]
     assert (host["workspace"], host["asking"]) == (started["workspace"], ["1:q1"])
 
     assert cli.main(["run", "answer", "plan A"]) == 0
@@ -171,13 +171,13 @@ def test_a_role_another_frontend_claims_is_released_and_then_answered(
 def test_a_host_is_listed_while_it_is_held_and_closed_by_name(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert _json(capsys, "ctl", "runners") == {"runners": []}
+    assert _json(capsys, "remote", "runners") == {"runners": []}
     assert cli.main(["run", "status"]) == 1
     assert "no runs are held in" in capsys.readouterr().err
 
     started = _json(capsys, "run", "start", "./waits", "wait", *BUDGET)
     assert until(lambda: _json(capsys, "run", "status").get("state") == "running")
-    (host,) = _json(capsys, "ctl", "runners")["runners"]
+    (host,) = _json(capsys, "remote", "runners")["runners"]
     assert (host["workspace"], host["slot"], host["kind"], host["flow"]) == (
         started["workspace"],
         "",
@@ -186,7 +186,7 @@ def test_a_host_is_listed_while_it_is_held_and_closed_by_name(
     )
 
     assert cli.main(["run", "quit"]) == 0
-    assert until(lambda: _json(capsys, "ctl", "runners") == {"runners": []})
+    assert until(lambda: _json(capsys, "remote", "runners") == {"runners": []})
     assert cli.main(["run", "quit"]) == 1
 
 
@@ -196,7 +196,7 @@ def test_what_cannot_start_is_refused_in_the_daemons_words(
     # No host is held yet, and steering one does not start it.
     assert cli.main(["run", "stop"]) == 1
     assert "no runs are held in" in capsys.readouterr().err
-    assert _json(capsys, "ctl", "runners") == {"runners": []}
+    assert _json(capsys, "remote", "runners") == {"runners": []}
 
     assert cli.main(["run", "start", "./waits", "wait", "--away"]) == 1
     assert "requires a budget" in capsys.readouterr().err

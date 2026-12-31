@@ -1,11 +1,11 @@
 ---
 title: The browser page
-description: "Serve Humanize to a browser with hmz web, and find your way around the page: its sidebar, shortcuts, dialogs, menus and panels."
+description: "Serve Humanize to a browser with hmz-web, and find your way around the page: its sidebar, shortcuts, dialogs, menus and panels."
 ---
 
 # The browser page
 
-`hmz web` serves Humanize in your browser, showing every chat and epic in every folder on this machine. [Installing `hmz[web]`](install.md#install-the-cli) installs it. [Humanize Desktop](desktop.md) shows the same page in its own window, so everything here applies to the desktop app too.
+`hmz-web` serves Humanize in your browser, showing every chat and epic in every folder on this machine. It is a program of its own, which [`uv tool install hmz-web`](install.md#install-the-browser-page) installs, and needs no `hmz`. [Humanize Desktop](desktop.md) shows the same page in its own window, so everything here applies to the desktop app too.
 
 ![The page in a browser: the sidebar on the left lists the chats and epics of the shop folder, and a chat is open beside it](/shots/user-web-page.svg)
 
@@ -14,42 +14,42 @@ description: "Serve Humanize to a browser with hmz web, and find your way around
 Run this command in a terminal:
 
 ```sh
-hmz web
+hmz-web
 ```
 
-This starts the daemon if none is running, prints the page address, and opens it in your browser. Press <kbd>ctrl+c</kbd>, or close the terminal, to stop serving the page. Stopping `hmz web` does not stop any chats or epics.
+This starts the daemon if none is running, prints the page address, and opens it in your browser. Press <kbd>ctrl+c</kbd>, or close the terminal, to stop serving the page. Stopping `hmz-web` does not stop any chats or epics.
 
-`hmz-web` is the same command as a program of its own, with the same options. It does not download `hmz-daemon`, as `hmz web` does the first time: where that program is missing, `hmz-web` says where to get it.
+The first time, it fetches [the daemon's programs](install.md#programs) of its own version, where they are not there yet.
 
-![hmz web --port 8420 --no-open prints the address of the page, which ends in a key](/shots/user-web-serve.svg)
+![hmz-web --port 8420 --no-open prints the address of the page, which ends in a key](/shots/user-web-serve.svg)
 
 | Option | What it does |
 | --- | --- |
 | `--host ADDR` | IP address (or `localhost`) to listen on, such as `127.0.0.1`, `::1`, `0.0.0.0`, `::`, or a LAN/VPN interface IP. Defaults to loopback (`127.0.0.1` and `::1`). Binding a non-loopback address relaxes loopback-only client IP enforcement and prints a security warning to standard error. |
-| `--port PORT` | Listen on this port. `0` picks any free port. Without this option, `hmz web` reuses the last port, or picks a free one the first time or if that port is taken. |
+| `--port PORT` | Listen on this port. `0` picks any free port. Without this option, `hmz-web` reuses the last port, or picks a free one the first time or if that port is taken. |
 | `--origin ORIGIN` | Public origin (`http://HOST[:PORT]` or `https://HOST[:PORT]`) of a reverse proxy that rewrites `Host`. Prints a security warning to standard error. |
 | `--allow-host HOST` | Allowed `Host` header (`HOST` or `HOST:PORT`, or `[IPV6][:PORT]`). Repeatable. When set, requests with any other `Host` header are refused with 403. Prints a security warning to standard error. |
 | `--no-open` | Print the address without opening a browser. |
-| `--attached` | Also stop when standard input closes. Use this when a program starts `hmz web` and must not leave it running. |
+| `--attached` | Also stop when standard input closes. Use this when a program starts `hmz-web` and must not leave it running. |
 
-`hmz web` opens a browser only on macOS or on Linux with a desktop. Over SSH, it only prints the address.
+`hmz-web` opens a browser only on macOS or on Linux with a desktop. Over SSH, it only prints the address.
 
-The folder where you run `hmz web` is the folder offered first for new chats and epics.
+The folder where you run `hmz-web` is the folder offered first for new chats and epics.
 
 ### Sign in with the key
 
 Unless you pass `--host`, the page listens on the local machine only (`127.0.0.1` and `::1`), at an address ending in a secret key. Open the full address once to set a browser cookie. After that, the plain address, such as `http://127.0.0.1:8420/`, works in that browser until you quit it.
 
-![The browser opens the address with its key and is handed a cookie; hmz web passes everything you do to the daemon, which holds the chats and epics](/diagrams/user-web-1.svg)
+![The browser opens the address with its key and is handed a cookie; hmz-web passes everything you do to the daemon, which holds the chats and epics](/diagrams/user-web-1.svg)
 
 A browser without the cookie shows an access message instead of the page:
 
 ![A browser that did not open the address with the key is told: This browser is not let in.](/shots/user-web-not-let-in.svg)
 
-`hmz web` generates a new key each time it starts. After a restart, open the newly printed address.
+`hmz-web` generates a new key each time it starts. After a restart, open the newly printed address.
 
 ::: warning
-Anyone with the keyed address can use the page while `hmz web` runs. Do not share it where others can read it.
+Anyone with the keyed address can use the page while `hmz-web` runs. Do not share it where others can read it.
 :::
 
 ## Navigate the layout
@@ -199,26 +199,26 @@ Each browser (and Humanize Desktop) stores its own interface state locally, sepa
 - Other daemons you added (see [Connect to other machines](daemons.md)).
 - What it last showed of your recent chats, epics, and Ai-chan conversations, so that reopening one is instant.
 
-`hmz web` reuses the same port each time so your browser keeps this state. Clearing site data in the browser resets these preferences without affecting your chats, epics, or daemon settings. A browser that cannot store anything works the same and forgets them.
+`hmz-web` reuses the same port each time so your browser keeps this state. Clearing site data in the browser resets these preferences without affecting your chats, epics, or daemon settings. A browser that cannot store anything works the same and forgets them.
 
 ## Behind a reverse proxy
 
-`hmz web` can sit behind an HTTP or HTTPS reverse proxy such as nginx or Caddy. By default `hmz web` listens on loopback (`127.0.0.1` and `::1`) and answers loopback connections only, so a proxy on the same machine (or reaching it through an SSH port forward) works out of the box. If the proxy runs on another host or you want to bind another interface (for example a LAN or VPN interface), pass `--host <ADDR>` (such as `--host 0.0.0.0` or `--host 100.64.0.1`). The proxy must also pass WebSocket upgrades for `/rpc` and `/dial`.
+`hmz-web` can sit behind an HTTP or HTTPS reverse proxy such as nginx or Caddy. By default `hmz-web` listens on loopback (`127.0.0.1` and `::1`) and answers loopback connections only, so a proxy on the same machine (or reaching it through an SSH port forward) works out of the box. If the proxy runs on another host or you want to bind another interface (for example a LAN or VPN interface), pass `--host <ADDR>` (such as `--host 0.0.0.0` or `--host 100.64.0.1`). The proxy must also pass WebSocket upgrades for `/rpc` and `/dial`.
 
 - **The proxy keeps `Host`.** Nothing else is needed when listening on loopback. To restrict which `Host` headers are accepted (recommended when binding a non-loopback interface), pass `--allow-host hmz.example.com` (repeatable, accepts `HOST` or `HOST:PORT`). The page's requests are accepted when the browser's `Origin` is `http` or `https` and names the same host and port as `Host` (or matches an `--allow-host` entry); a missing port counts as 443 for `https` and 80 for `http`. In nginx this is `proxy_set_header Host $http_host;`. Caddy keeps `Host` by default.
-- **The proxy rewrites `Host`.** Tell `hmz web` the public origin: `hmz web --origin https://hmz.example.com`. Requests whose `Origin` is exactly that origin are accepted too. Without `--origin` (or `--allow-host`) the page loads but its connection to the daemon is refused with 403.
+- **The proxy rewrites `Host`.** Tell `hmz-web` the public origin: `hmz-web --origin https://hmz.example.com`. Requests whose `Origin` is exactly that origin are accepted too. Without `--origin` (or `--allow-host`) the page loads but its connection to the daemon is refused with 403.
 
 Open the printed address with the proxy's origin in place of `http://<host>:<port>`, keeping `/?key=<key>`, for example `https://hmz.example.com/?key=<key>`. The key lets that browser in under that name.
 
 ::: warning
-Whenever `--host` is set to a non-loopback address, or `--allow-host` or `--origin` is passed, `hmz web` prints a security warning to standard error. Anyone who can reach the server and has the key acts as you on this machine. Securing access (TLS, authentication, firewall rules, and reverse-proxy configuration) is your responsibility; proceed at your own risk.
+Whenever `--host` is set to a non-loopback address, or `--allow-host` or `--origin` is passed, `hmz-web` prints a security warning to standard error. Anyone who can reach the server and has the key acts as you on this machine. Securing access (TLS, authentication, firewall rules, and reverse-proxy configuration) is your responsibility; proceed at your own risk.
 :::
 
-A request from any other site is still refused, and `hmz web` never reads `X-Forwarded-Host`, `X-Forwarded-Proto` or `Forwarded`.
+A request from any other site is still refused, and `hmz-web` never reads `X-Forwarded-Host`, `X-Forwarded-Proto` or `Forwarded`.
 
 ## Good to know
 
-- By default `hmz web` accepts connections from the local machine only. To reach it from another computer without binding a network interface, forward the port over SSH (for example, `ssh -L 8420:127.0.0.1:8420 you@server`) and open the printed address locally. To bind another interface or serve it under a name of your own over HTTPS, see [Behind a reverse proxy](#behind-a-reverse-proxy). For phones or machines without SSH, see [Use Humanize from a browser and your phone](../tutorials/browser-and-phone.md).
-- If the port passed to `--port` is taken, `hmz web` exits with `hmz web: the web interface cannot be served:` and the reason. It also exits with a message if a daemon from an older, incompatible Humanize is running on this machine.
-- Scripts can read the address from standard output: `hmz web --no-open` prints a single line, `hmz web: <address>`. See [CLI](../reference/cli.md).
+- By default `hmz-web` accepts connections from the local machine only. To reach it from another computer without binding a network interface, forward the port over SSH (for example, `ssh -L 8420:127.0.0.1:8420 you@server`) and open the printed address locally. To bind another interface or serve it under a name of your own over HTTPS, see [Behind a reverse proxy](#behind-a-reverse-proxy). For phones or machines without SSH, see [Use Humanize from a browser and your phone](../tutorials/browser-and-phone.md).
+- If the port passed to `--port` is taken, `hmz-web` exits with `hmz-web: the web interface cannot be served:` and the reason. It also exits with a message if a daemon from an older, incompatible Humanize is running on this machine.
+- Scripts can read the address from standard output: `hmz-web --no-open` prints a single line, `hmz-web: <address>`. See [CLI](../reference/cli.md).
 - The browser tab title is `Humanize · ` followed by the machine's name.

@@ -18,29 +18,22 @@ hmz - run AI coding agents on your own machines, as chats and as epics that run 
 
 # DESCRIPTION
 
-With an empty command line, *hmz* writes its concise help and an overview of
-installed plugins and extras to standard output and exits 0. It does not start
-the terminal interface (use *hmz tui* for that) and starts no controller.
+With an empty command line, *hmz* writes its concise help to standard output and
+exits 0. It does not start the terminal interface (use *hmz tui* for that) and
+starts no controller.
 
 *hmz --version* and *hmz -V* write *hmz* _VERSION_ and a line feed to standard
 output.
 
-*hmz* dispatches _COMMAND_ to the package that registers it through the
-*hmz.commands* entry-point group (and delegates *connector* subcommands to the
-standalone *hmz-connector* binary).
-Any unknown command is a usage error (exit 2); no legacy command aliases are
-accepted. Where a known optional command's package or extra is not installed
-(for example *tui*, *web*, or a network connector), *hmz* writes an actionable
-install hint to standard error (or an error document under *--json*) and exits
-4.
+*hmz* runs _COMMAND_ itself; no other package adds one. An unknown command is a
+usage error (exit 2). What earlier releases had, and this one has not, is under
+*Commands that moved*.
 
 _COMMAND_ is one of:
 
-- *Meta and launcher* (*packages/hmz*): *help*, *version*, *doctor*, *update*,
-  *serve*, *service*
-- *Interactive frontends*: *tui*, *web*
-- *Control plane and connectors*: *ctl*, *connector*
-- *Domain resources* (*packages/hmz-cli*): *run*, *chat*, *workspace*, *env*,
+- *Meta and launcher*: *help*, *version*, *doctor*, *update*
+- *Interactive frontends*: *tui*
+- *Domain resources*: *run*, *chat*, *workspace*, *env*,
   *notice*, *ai*, *flow*, *driver*, *skill*, *backup*, *config*, *machine*,
   *runtime* (deprecated compatibility alias for *machine*), *account*, *agent*,
   *secret*, *remote*
@@ -74,12 +67,12 @@ warning level and goes on.
   same as data.
 - Under *--json*, a non-streaming command writes exactly one JSON document and
   a line feed to standard output, and nothing to standard error unless its page
-  says otherwise. On failure (refusal, target unreachable/timeout, missing
-  plugin, or post-parse usage error), that document conforms to
+  says otherwise. On failure (refusal, target unreachable/timeout, or
+  post-parse usage error), that document conforms to
   *protocol/cli/schemas/error.schema.json*: _code_ is the controller's error code
   where it answered one, *503* where the target cannot be reached, *504* where
-  it did not answer in time, *501* where a required plugin/extra is not
-  installed, *400* for a usage error, and *0* where the command itself refused.
+  it did not answer in time, *400* for a usage error, and *0* where the command
+  itself refused.
   For a multi-target write given *-t*/*--target* more than once, the document
   conforms to *protocol/cli/schemas/targets.schema.json*.
 - Without *--json*, a failure is written to standard error as
@@ -103,6 +96,27 @@ warning level and goes on.
   the same call in the order named, standard input read once; under *--json*
   the document is *protocol/cli/schemas/targets.schema.json*; the exit status is
   the highest status any target's outcome has.
+
+## Commands that moved
+
+Named by one of these, *hmz* starts nothing, writes the line that does the same
+now to standard error, and exits 2:
+
+- *hmz web*: *hmz-web*
+- *hmz ctl run*, *status*, *stop*: *hmz-daemon run*, *status*, *stop*
+- *hmz ctl runners*: *hmz remote runners*
+- *hmz service*: *hmz-daemon service*
+- *hmz connector tcp*, *p2p*: *hmz-connector tcp*, *p2p*
+- *hmz connector list*: *hmz doctor*
+
+*hmz connector stdio* and *hmz serve* go on for this minor release alone: clients
+of earlier releases run the first over *ssh* and in WSL, and login services they
+installed run the second. *hmz* says on standard error what to run in its place,
+fetches the programs of its release where they are not there, and becomes
+*hmz-connector stdio* or *hmz-daemon serve* with the same arguments, but for
+*--no-color*, *-q*, *--quiet*, *-v* and *--verbose* of the first, which it drops.
+The exit status is that program's, or 4 where there is none. No help lists the
+two.
 
 # OPTIONS
 
@@ -156,8 +170,8 @@ explicitly assigns an additional code):
 	Target unreachable, timed out, or disconnected during a call.
 
 *4*
-	Required plugin or optional extra is not installed; standard error carries
-	an actionable install hint.
+	*hmz connector stdio* and *hmz serve* alone: the program of this release that
+	they run is not there and could not be fetched.
 
 *130*
 	Interrupted (*SIGINT*).
@@ -173,14 +187,14 @@ explicitly assigns an additional code):
 # FILES
 
 _MDIR_/daemon.sock
-	The Unix socket of this machine's controller (*hmz ctl*).
+	The Unix socket of this machine's controller (see *hmz-daemon*(1)).
 
 _CONFIG_/settings.toml
 	User settings and remote target registry.
 
 # EXAMPLES
 
-Show concise help and installed plugins:
+Show concise help:
 
 ```
 hmz
@@ -193,9 +207,8 @@ hmz version
 hmz doctor
 ```
 
-Open the terminal interface or web interface explicitly:
+Open the terminal interface:
 
 ```
 hmz tui
-hmz web
 ```

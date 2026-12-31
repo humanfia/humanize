@@ -187,10 +187,10 @@ def test_an_origin_that_is_not_one_is_refused_before_anything_listens(
 def test_hmz_web_refuses_an_origin_that_is_not_one_as_a_usage_error(
     argv: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from hmz.cli.web import web
+    from hmz.web import run
 
     with pytest.raises(SystemExit) as refused:
-        web(argv)
+        run(argv)
 
     assert refused.value.code == 2
     assert "public.example is not an origin" in capsys.readouterr().err

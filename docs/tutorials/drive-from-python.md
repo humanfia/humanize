@@ -184,7 +184,7 @@ Read `run.usage` during or after the run to get `output_tokens`, `cost` in US do
 
 ![The script now ends with two more lines: spent 202 output tokens in 2s, and the epic's name](/shots/tutorials-drive-from-python-spent.svg)
 
-Open Humanize Desktop or run `hmz web` to see this epic in the sidebar, under its folder `shop`, with the same output tokens.
+Open Humanize Desktop or run `hmz-web` to see this epic in the sidebar, under its folder `shop`, with the same output tokens.
 
 ![Humanize Desktop shows the epic the script ran: the task, the flow ship, its agent and its output tokens](/shots/tutorials-drive-from-python-app.svg)
 

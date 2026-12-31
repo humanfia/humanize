@@ -1,8 +1,8 @@
 """`serve` where one before it was ended by force, with the real daemon and connector.
 
-systemd ends `hmz serve`, or `hmz-daemon serve`, alone and starts another in its place, so that
+systemd ends `hmz-daemon serve` alone and starts another in its place, so that
 running epics go on (REQ-DAEMON-025). What a killed one leaves behind is that other's to look after:
-hmz-serve(1) and hmz-daemon(1) have it see that a daemon runs, and its listeners open.
+hmz-daemon(1) has it see that a daemon runs, and its listeners open.
 """
 
 from __future__ import annotations
@@ -38,10 +38,9 @@ def _listens(port: int) -> bool:
     return False
 
 
-@pytest.fixture(params=["hmz", "hmz-daemon"])
-def machine(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Machine]:
+@pytest.fixture
+def machine(tmp_path: Path) -> Iterator[Machine]:
     made = Machine(tmp_path)
-    made.serving = request.param
     try:
         yield made
     finally:
@@ -94,7 +93,7 @@ def test_two_that_see_one_daemon_end_go_on_beside_one_other(machine: Machine) ->
 def test_the_connectors_of_one_killed_leave_their_ports_to_the_next(
     machine: Machine,
 ) -> None:
-    """REQ-CLI-012, REQ-DAEMON-082."""
+    """REQ-DAEMON-082."""
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]

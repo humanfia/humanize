@@ -10,7 +10,6 @@ import os
 import pty
 import random
 import re
-import socket
 import subprocess
 import sys
 import threading
@@ -22,11 +21,12 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 from hmz.cli import main
+from hmz.sdk._internal.reach import connector as connector_bin
 from hmz.sdk._internal.reach import daemon as daemon_bin
 from hmz.sdk._internal.rpc import PROTOCOL
 from hmz.sdk.client import Client
 from tests.support.core.copies import finds_no_daemon
-from tests.support.core.machine import PATIENCE, Machine, until
+from tests.support.core.machine import PATIENCE, Machine, answering, until
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -52,13 +52,17 @@ OWN: dict[str, list[list[str]]] = {
     "doctor": [[], ["--json"]],
     "update": [],
     "migrate": [[]],
-    "serve": [],
-    "service": [["status"], ["status", "--json"]],
     "tui": [["-t", "gone"]],
-    "web": [],
-    "ctl": [["status"], ["status", "--json"]],
-    "connector": [["list"], ["list", "--json"]],
 }
+
+#: What was a command of `hmz`, and is now another line's: none of them starts anything.
+MOVED = [
+    *(["web"], ["web", "--port", "8080"], ["ctl"], ["ctl", "run"], ["ctl", "status"]),
+    *(["ctl", "stop"], ["ctl", "runners", "-t", "gone"], ["service"]),
+    *(["service", "install"], ["service", "status"], ["service", "uninstall"]),
+    *(["connector"], ["connector", "list"], ["connector", "tcp", "127.0.0.1:1"]),
+    ["connector", "p2p"],
+]
 
 
 class Said(NamedTuple):
@@ -207,15 +211,15 @@ def test_what_json_asks_for_is_one_document_as_its_schema_states(
     assert 503 in refused
 
     # Those a frontend or this machine answers by itself, one of them with a refusal.
-    for line in ("version", "doctor", "connector list", "ctl status", "service status"):
-        said = runs(*line.split(), "--json")
+    for line in ("version", "doctor"):
+        said = runs(line, "--json")
         assert isinstance(json.loads(said.out), dict), (line, said)
         assert (said.out.count("\n"), said.err) == (1, ""), (line, said)
-    # `doctor` may have started a controller to probe it, which the first of these ends.
-    runs("ctl", "stop", "--json")
-    said = runs("ctl", "stop", "--json")
-    conforms(json.loads(said.out), "error")
-    assert (said.status > 0, said.err) == (True, ""), said
+    for line in MOVED:
+        said = runs(*line, "--json")
+        conforms(json.loads(said.out), "error")
+        assert (said.out.count("\n"), said.err) == (1, ""), (line, said)
+        assert (said.status, json.loads(said.out)["error"]["code"]) == (2, 400), said
 
     # A write to several is a document of each, and ends as the worst of them.
     said = runs("config", "set", "details", "on", "-t", "gone", "-t", "lost", "--json")
@@ -258,7 +262,7 @@ def _at_a_terminal(*argv: str, **given: str) -> str:
         ["run", "--help"],
         ["run"],
         ["nosuch"],
-        ["web", "--help"],
+        ["web", "--port", "8080"],
         ["chat", "list", "-x"],
     ],
     ids=" ".join,
@@ -275,9 +279,9 @@ def test_no_escape_is_written_where_no_color_is_asked_for(line: list[str]) -> No
     assert "\x1b[" in _at_a_terminal("--help", NO_COLOR="")
 
 
-def _documented(command: str) -> set[int]:
-    """The statuses the page of a command says it ends with."""
-    page = (CLI / f"hmz-{command}.1.scd").read_text()
+def _documented(command: str = "") -> set[int]:
+    """The statuses the page of a command, or of `hmz` itself, says it ends with."""
+    page = (CLI / f"hmz{command and '-'}{command}.1.scd").read_text()
     stated = page.split("# EXIT STATUS\n", 1)[1].split("\n# ", 1)[0]
     return {
         int(one)
@@ -333,14 +337,104 @@ def test_every_line_ends_as_its_page_says_it_may(
     assert {0, 1, 2, 3} <= ended
 
 
-def test_a_plugin_not_installed_ends_with_4_before_any_controller(
-    monkeypatch: pytest.MonkeyPatch, runs: Runs
+def test_a_command_that_moved_says_so_on_standard_error_and_starts_nothing(
+    runs: Runs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-TUI-001, where `hmz-tui` is not installed."""
-    monkeypatch.setitem(sys.modules, "hmz.tui", None)
-    said = runs("tui", "-t", "gone")
-    assert (said.status, said.out) == (4, "")
-    assert "hmz[tui]" in said.err
+    """REQ-CLI-023, INV-CLI-002 and INV-CLI-003: 100 lines, of options and values drawn."""
+
+    def starts(*_: object, **__: object) -> None:
+        raise AssertionError
+
+    monkeypatch.setattr("subprocess.Popen", starts)
+    monkeypatch.setattr("os.execve", starts)
+    draw = random.Random(20261590)  # noqa: S311 -- the same lines each time
+    more = ["-q", "-v", "--no-color", "--help", "-t", "gone", "-w", "x", "--", "nosuch"]
+    lines = [*MOVED]
+    while len(lines) < 100:
+        drawn = draw.sample(more, draw.randrange(4))
+        lines.append([*draw.choice(MOVED), *drawn])
+    assert 2 in _documented()
+    for line in lines:
+        said = runs(*line)
+        assert (said.status, said.out) == (2, ""), (line, said)
+        first, *_ = said.err.splitlines()
+        assert first.startswith(f"hmz {line[0]}"), (line, said)
+        assert re.search(r": (\S*/)?(hmz|hmz-web|hmz-daemon|hmz-connector)( |$)", first)
+
+
+@pytest.mark.skipif(connector_bin.found() is None, reason="needs hmz-connector built")
+@pytest.mark.parametrize(
+    "line",
+    [
+        ["connector", "stdio"],
+        ["connector", "stdio", "--route", "unix:"],
+        ["connector", "stdio", "--no-color", "-q", "--route", "unix:"],
+    ],
+    ids=" ".join,
+)
+def test_the_connector_of_earlier_clients_is_passed_on(
+    machine: Machine, line: list[str]
+) -> None:
+    """REQ-CLI-021, REQ-CLI-022 and INV-CLI-003: a client of an earlier release over ssh."""
+    machine.controls()
+    machine.daemon()
+    bridge = subprocess.Popen(
+        [sys.executable, "-m", "hmz", *line],
+        env=machine.env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    machine.started.append(bridge)
+    assert bridge.stdin is not None
+    assert bridge.stdout is not None
+    assert bridge.stderr is not None
+
+    assert bridge.stdout.readline() == b'{"hmz":"stdio/1"}\n'
+    told = bridge.stderr.readline().decode()
+    assert "`hmz-connector stdio`" in told
+    assert "next minor release" in told
+    # The session goes on after it.
+    hello = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "session.hello",
+        "params": {"protocol": PROTOCOL, "client": {"name": "old", "kind": "cli"}},
+    }
+    bridge.stdin.write(json.dumps(hello).encode() + b"\n")
+    bridge.stdin.flush()
+    answered = json.loads(bridge.stdout.readline())
+    assert answered["id"] == 1
+    assert "result" in answered, answered
+
+
+@pytest.mark.skipif(daemon_bin.found() is None, reason="needs hmz-daemon built")
+def test_the_login_service_of_an_earlier_release_is_passed_on(
+    machine: Machine, tmp_path: Path
+) -> None:
+    """REQ-CLI-021 and REQ-CLI-022: `hmz-daemon serve` has the process that `hmz serve` had."""
+    wrote = tmp_path / "stderr"
+    with wrote.open("wb") as err:
+        served = subprocess.Popen(
+            [sys.executable, "-m", "hmz", "serve"],
+            env=machine.env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=err,
+            start_new_session=True,
+        )
+    machine.started.append(served)
+
+    # It keeps a controller going, from the process whose ID a login service holds.
+    machine.daemon()
+    assert served.poll() is None
+    named = ["ps", "-o", "args=", "-p", str(served.pid)]
+    runs = subprocess.run(named, capture_output=True, text=True, check=True).stdout
+    assert runs.split() == [str(daemon_bin.found()), "serve"]
+    first = wrote.read_text().splitlines()[0]
+    assert "`hmz-daemon serve`" in first
+    assert "next minor release" in first
 
 
 def test_a_terminal_interface_whose_controller_is_not_reached_ends_with_3(
@@ -356,121 +450,14 @@ def test_a_terminal_interface_whose_controller_is_not_reached_ends_with_3(
     assert runs("tui", "--unknown-flag").status == 2
 
 
-def test_a_run_and_a_page_whose_controller_is_not_reached_end_with_3(
+def test_a_run_whose_controller_is_not_reached_ends_with_3(
     runs: Runs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """INV-CLI-002, for hmz-run(1) and hmz-web(1)."""
+    """INV-CLI-002, for hmz-run(1)."""
     monkeypatch.setattr("hmz.sdk._internal.reach.daemon.found", lambda: None)
-    for line in (["run", "-f", "x", "-p", "budget.cost=1", "do"], ["web", "--no-open"]):
-        said = runs(*line)
-        assert said.status == 3, (line, said)
-        assert "cannot be reached: " in said.err, (line, said)
-        assert said.out == ""
-
-
-def test_a_page_is_offered_the_workspace_named_and_no_other_controller(
-    tmp_path: Path, runs: Runs, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """hmz-web(1): `-w` is offered first, and no controller stands in for another."""
-    here: list[Path] = []
-
-    def serves(**_: object) -> None:
-        here.append(Path.cwd())
-
-    monkeypatch.setattr("hmz.web.serve", serves)
-    asked = tmp_path / "asked"
-    asked.mkdir()
-    assert runs("web", "--no-open", "-w", "asked", "-t", "local").status == 0
-    assert here == [asked]
-
-    said = runs("web", "--no-open", "-w", str(tmp_path / "nosuch"))
-    assert (said.status, said.out) == (1, "")
-    assert "nosuch" in said.err
-    for name in ("gone", "nosuch"):
-        said = runs("web", "--no-open", "-t", name)
-        assert (said.status, said.out) == (1, ""), said
-        assert name in said.err
-    assert here == [asked]
-
-
-def test_a_controller_that_does_not_stop_is_not_said_to_have(
-    machine: Machine, monkeypatch: pytest.MonkeyPatch, runs: Runs
-) -> None:
-    """hmz-ctl(1), EXIT STATUS: 3 for `stop`, where the controller does not answer in time."""
-    at = machine.run / "hmz"
-    at.mkdir(mode=0o700, parents=True, exist_ok=True)
-    stubborn = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import signal, socket, sys, time\n"
-                "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-                "held = socket.socket(socket.AF_UNIX)\n"
-                "held.bind(sys.argv[1])\n"
-                "held.listen(64)\n"
-                "print(flush=True)\n"
-                "time.sleep(600)\n"
-            ),
-            str(at / "daemon.sock"),
-        ],
-        stdout=subprocess.PIPE,
-        start_new_session=True,
-    )
-    machine.started.append(stubborn)
-    assert stubborn.stdout is not None
-    stubborn.stdout.readline()
-    (at / "daemon.json").write_text(json.dumps({"pid": stubborn.pid}))
-
-    said = runs("ctl", "stop", "--json")
-    assert said.status == 3, said
-    assert json.loads(said.out)["error"]["code"] == 504
-    assert stubborn.poll() is None
-
-
-def _controls(at: Path, answers: Callable[[str], dict[str, Any]]) -> socket.socket:
-    """A controller at a socket, which answers each call as `answers` says."""
-    listening = socket.socket(socket.AF_UNIX)
-    listening.bind(str(at))
-    listening.listen()
-
-    def speaks(client: socket.socket) -> None:
-        with contextlib.suppress(OSError), client, client.makefile("rwb") as lines:
-            for line in lines:
-                call = json.loads(line)
-                if "id" not in call:
-                    continue
-                said = {"jsonrpc": "2.0", "id": call["id"], **answers(call["method"])}
-                lines.write(json.dumps(said).encode() + b"\n")
-                lines.flush()
-
-    def takes() -> None:
-        with contextlib.suppress(OSError):
-            while True:
-                client, _ = listening.accept()
-                threading.Thread(target=speaks, args=(client,), daemon=True).start()
-
-    threading.Thread(target=takes, daemon=True).start()
-    return listening
-
-
-def test_a_page_whose_controller_speaks_another_protocol_ends_with_1(
-    machine: Machine, runs: Runs
-) -> None:
-    """hmz-web(1), EXIT STATUS: 1 for an incompatible controller protocol version."""
-
-    def answers(_called: str) -> dict[str, Any]:
-        return {"error": {"code": 426, "message": "This daemon speaks protocol 9.9.9."}}
-
-    at = machine.run / "hmz"
-    at.mkdir(mode=0o700, parents=True, exist_ok=True)
-    (at / "daemon.json").write_text(json.dumps({"pid": os.getpid()}))
-    with _controls(at / "daemon.sock", answers):
-        said = runs("web", "--no-open")
-    (at / "daemon.json").unlink()
-    assert (said.status, said.out) == (1, ""), said
-    assert said.err.startswith("hmz web: "), said
-    assert said.err.count("\n") == 1, said
+    said = runs("run", "-f", "x", "-p", "budget.cost=1", "do")
+    assert (said.status, said.out) == (3, ""), said
+    assert "cannot be reached: " in said.err, said
 
 
 @pytest.mark.parametrize(
@@ -495,7 +482,7 @@ def test_a_terminal_interface_tells_a_refusal_from_a_controller_not_reached(
     # Where a socket's path is short enough on any machine.
     at = machine.run / "far.sock"
     assert runs("remote", "add", "far", f"unix:{at}").status == 0
-    with _controls(at, answers):
+    with answering(at, answers):
         said = runs("tui", "-t", "far", "-w", "/nosuch")
     reached = "" if status == 1 else "the controller cannot be reached: "
     assert (said.status, said.err) == (status, f"hmz tui: {reached}{message}\n")

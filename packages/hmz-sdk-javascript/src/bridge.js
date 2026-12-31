@@ -1,4 +1,4 @@
-// The pipe provider of `hmz web`: the WebSocket `/rpc` to
+// The pipe provider of `hmz-web`: the WebSocket `/rpc` to
 // the daemon of the server's machine for the route `unix:`, and `/dial?route=…` for the routes
 // the server opens for the page, told first `{secret}` in text for an untrusted route, which tells
 // the page `{state, detail}` in text until the carrier is up, and is told `{install}` in text where

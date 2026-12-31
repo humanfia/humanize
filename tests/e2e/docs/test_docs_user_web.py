@@ -1,6 +1,6 @@
-"""The pictures of `docs/user/web.md`: the page a browser is served by `hmz web`.
+"""The pictures of `docs/user/web.md`: the page a browser is served by `hmz-web`.
 
-`hmz web` as it says where it serves; the page in a browser's window; a browser that was not
+`hmz-web` as it says where it serves; the page in a browser's window; a browser that was not
 let in; the sidebar's list arranged by `Group and sort`; a folder's menu; Search opened over
 the view by its shortcut; a button that asks, where it stands, before it does what cannot be
 undone; and the page at a phone's width, its sidebar a drawer.
@@ -74,9 +74,9 @@ def _ready(page: Page) -> Locator:
 
 
 def _interrupted(told: str, after: float = 1.5) -> threading.Thread:
-    """Interrupts the `hmz` started from here whose command line holds `told`, once it serves.
+    """Interrupts the `hmz-web` started from here whose command line holds `told`, once it serves.
 
-    `hmz web` serves until it is stopped, and a picture is of a command that ended: it is
+    `hmz-web` serves until it is stopped, and a picture is of a command that ended: it is
     stopped as ctrl+c stops it, a moment after it has said where it listens.
     """
 
@@ -101,7 +101,7 @@ def _interrupted(told: str, after: float = 1.5) -> threading.Thread:
 def test_hmz_web_says_where_it_serves(world: World) -> None:
     stopping = _interrupted("--no-open")
     shots.cli(
-        ["hmz", "web", "--port", str(_PORT), "--no-open"], f"{_PAGE}-serve", columns=72
+        ["hmz-web", "--port", str(_PORT), "--no-open"], f"{_PAGE}-serve", columns=72
     )
     stopping.join(10)
 

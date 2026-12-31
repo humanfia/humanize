@@ -1,11 +1,11 @@
 ---
 title: Page addresses and shortcuts
-description: Look up every address, shortcut and stored key of the page, the bridge a face talks through, and the endpoints hmz web serves.
+description: Look up every address, shortcut and stored key of the page, the bridge a face talks through, and the endpoints hmz-web serves.
 ---
 
 # Page addresses and shortcuts
 
-Use this reference for the page that `hmz web` serves and that Humanize Desktop shows: its addresses, keyboard shortcuts, browser storage keys, the face bridge, and the four endpoints behind it. To learn how to use the page, see [The browser page](../user/web.md).
+Use this reference for the page that `hmz-web` serves and that Humanize Desktop shows: its addresses, keyboard shortcuts, browser storage keys, the face bridge, and the four endpoints behind it. To learn how to use the page, see [The browser page](../user/web.md).
 
 ## Addresses
 
@@ -68,7 +68,7 @@ View-specific keys (for the graph, editor, trace viewer, lists, and menus) are l
 
 ## Browser storage
 
-The page stores its layout, appearance, and remote daemons in the browser, never in a daemon. Because storage belongs to the origin, another browser, device, or port starts empty. `hmz web` reuses its last port to preserve your settings. A browser with storage disabled still works but forgets these choices, and clearing site data resets them.
+The page stores its layout, appearance, and remote daemons in the browser, never in a daemon. Because storage belongs to the origin, another browser, device, or port starts empty. `hmz-web` reuses its last port to preserve your settings. A browser with storage disabled still works but forgets these choices, and clearing site data resets them.
 
 ### localStorage
 
@@ -151,16 +151,16 @@ The page enforces these rules on a face:
 
 ## Endpoints
 
-`hmz web` serves the page's static files and four endpoints: `/here`, `/rpc`, `/dial` and `/artifacts/`. The page does everything else with a daemon through the two WebSockets. `hmz-web` is the same server as a program of its own, with the same options, and says its own name in place of `hmz web`. See the [CLI reference](cli.md) for the command flags.
+`hmz-web` serves the page's static files and four endpoints: `/here`, `/rpc`, `/dial` and `/artifacts/`. The page does everything else with a daemon through the two WebSockets. See the [CLI reference](cli.md) for the command flags.
 
 ![The page reaches the local daemon through /rpc and a remote daemon through /dial](/diagrams/reference-web-2.svg)
 
 ### Admission
 
-`hmz web` answers only loopback connections from this machine, unless `--host` gives it another address to listen on, and prints its entry address on startup:
+`hmz-web` answers only loopback connections from this machine, unless `--host` gives it another address to listen on, and prints its entry address on startup:
 
 ```text
-hmz web: http://127.0.0.1:<port>/?key=<key>
+hmz-web: http://127.0.0.1:<port>/?key=<key>
 ```
 
 | Request | Answer |
@@ -169,11 +169,11 @@ hmz web: http://127.0.0.1:<port>/?key=<key>
 | The page's files | Served without the cookie. They hold nothing of your runs. |
 | `/here`, `/rpc`, `/dial`, `/artifacts/` | Need the cookie, and a request made by the server's own page. |
 
-`hmz web` generates a new key on every start. It refuses invalid requests with `{"error": "<one sentence>"}`, checking in this order:
+`hmz-web` generates a new key on every start. It refuses invalid requests with `{"error": "<one sentence>"}`, checking in this order:
 
 | Status | When | `error` |
 | --- | --- | --- |
-| `403` | The connection is not from a loopback address, while `hmz web` listens on loopback. | `Open the address hmz-web printed, on the machine it runs on.` |
+| `403` | The connection is not from a loopback address, while `hmz-web` listens on loopback. | `Open the address hmz-web printed, on the machine it runs on.` |
 | `403` | `--allow-host` was given and `Host` matches none of the hosts it names. | `This Host header is not allowed by hmz-web.` |
 | `403` | `GET /?key=` with a wrong key. | `That key is not this server's: open the address hmz-web printed.` |
 | `401` | An endpoint asked without the cookie. The page then shows `This browser is not let in.` | `Open the address hmz-web printed to let this browser in.` |
@@ -181,13 +181,13 @@ hmz web: http://127.0.0.1:<port>/?key=<key>
 | `405` | Any method other than `GET`. | `Only the page's own files are here.` |
 | `400` | `/rpc` or `/dial` asked without a WebSocket upgrade. | `Open this as a WebSocket.` |
 | `404` | A path that is not one of the page's files. | `There is nothing here by that name.` |
-| `500` | Anything else. The traceback goes to the standard error of `hmz web`. | `Something went wrong here: <why>` |
+| `500` | Anything else. The traceback goes to the standard error of `hmz-web`. | `Something went wrong here: <why>` |
 
 Idle HTTP connections close after 60 seconds. Open WebSockets never close for being idle.
 
 ### `/here`
 
-`GET /here` returns `{"here": "<directory>"}` with `Cache-Control: no-store`, giving the directory where `hmz web` started. The page offers this directory first as the folder on Local.
+`GET /here` returns `{"here": "<directory>"}` with `Cache-Control: no-store`, giving the directory where `hmz-web` started. The page offers this directory first as the folder on Local.
 
 ### `/rpc`
 
@@ -241,7 +241,7 @@ While the state is `asking`, answer with one JSON text message:
 | `1000` | What the route said as it ended, or `The daemon closed.` | The far end closed. |
 | `1000` | none | The page closed, sent a text message other than the secret or `{"install": <boolean>}` before `up`, sent any text message after `up`, or sent bytes before `up`. |
 
-Close reasons are truncated to 120 bytes. Closing a `/dial` socket stops any helper process it started for its route. Stopping `hmz web` closes every open `/dial` socket without stopping any runs.
+Close reasons are truncated to 120 bytes. Closing a `/dial` socket stops any helper process it started for its route. Stopping `hmz-web` closes every open `/dial` socket without stopping any runs.
 
 ### `/artifacts/`
 

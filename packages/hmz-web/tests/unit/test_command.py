@@ -52,6 +52,23 @@ def test_what_the_line_says_is_what_it_serves_by(serve: mock.Mock) -> None:
     assert said["origin"] == "https://hmz.example.com"
 
 
+def test_the_workspace_named_is_where_it_serves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, serve: mock.Mock
+) -> None:
+    """hmz-web(1): `-w` is offered first for a new epic."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "asked").mkdir()
+    here: list[str] = []
+
+    def looks(**_: object) -> None:
+        here.append(os.getcwd())  # noqa: PTH109
+
+    serve.side_effect = looks
+
+    assert run(["--no-open", "-w", "asked", "-t", "local"]) == 0
+    assert here == [str((tmp_path / "asked").resolve())]
+
+
 @pytest.mark.parametrize("bad_host", ["", "not-an-ip", "http://127.0.0.1"])
 def test_it_rejects_invalid_host_as_usage_error(
     bad_host: str,
@@ -113,25 +130,6 @@ def test_it_tells_a_controller_not_reached_from_a_page_not_served(
 
     assert run(["--no-open"]) == status
     assert capsys.readouterr().err == f"hmz-web: {said}\n"
-
-
-def test_what_brings_the_controller_there_is_asked_before_anything_is_served(
-    serve: mock.Mock, capsys: pytest.CaptureFixture[str]
-) -> None:
-    brings = mock.Mock(side_effect=ConnectionError("nothing to fetch"))
-
-    assert run(["--no-open", "-q"], prog="hmz web", brings=brings) == 3
-
-    brings.assert_called_once_with(True)
-    serve.assert_not_called()
-    assert capsys.readouterr().err == (
-        "hmz web: the controller cannot be reached: nothing to fetch\n"
-    )
-    # Never for a line that is refused.
-    with pytest.raises(SystemExit):
-        run(["--host", "nowhere"], brings=brings)
-    assert run(["-t", "nosuch"], brings=brings) == 1
-    brings.assert_called_once()
 
 
 def test_an_address_nobody_reads_is_no_controller_that_cannot_be_reached(

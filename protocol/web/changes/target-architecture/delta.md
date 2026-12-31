@@ -13,35 +13,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ## Inbound Contract Diff
 
-### `protocol/web/hmz-web.1.scd`
-
-#### The programs of its release (unit 16)
-
-```diff
-@@
- *hmz-web* is a program of its own, installed from the package of that name (such
--as with *uv tool install hmz-web*), and needs no *hmz*.
-+as with *uv tool install hmz-web*), and needs no *hmz*. Where there is no
-+*hmz-daemon* of its release, it fetches the programs of that release as
-+*hmz update --programs* does.
-
- Before anything else, it sets its core size limit as *hmz*(1) does.
-@@
- *3*
--	This machine's controller could not be reached or started.
-+	This machine's controller could not be reached or started, as where there is
-+	no *hmz-daemon* of this release and it could not be fetched.
-
- *130*
-@@
- 	The page a browser is opened on while serving.
-
-+_DATA_/programs/_VERSION_/
-+	The programs of its release.
-+
- # EXAMPLES
-```
-
 ### `protocol/web/openapi.yaml`
 
 #### What `/dial` runs and installs (unit 22)
@@ -68,94 +39,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 ## Outbound Effects Diff
 
 ### `protocol/web/effects.yaml`
-
-#### Header: `{proxy:url}`, `{tls:ca}` and `{pid}` (unit 16)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: `{proxy:url}` and `{tls:ca}` -->
-
-```diff
- # (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp). A p2p route is dialled by
- # hmz-connector, whose effects are in protocol/connector/effects.yaml.
-+# {proxy:url} is the proxy a proxy variable or, on macOS, the system's settings name; {tls:ca}
-+# certifi's certificates, or those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names.
- # {python:hmz} is each directory Humanize's own Python packages are imported from, {python:site}
- # the one the packages of the Python this process runs on are installed in, and {python:stdlib}
- # the one of its standard library.
-+# {pid} is the process that a daemon.json or the record of a runner (hosts/*.json) names.
- # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
- version: 1
-```
-
-#### `read`, `create` and `delete`: the programs of its release (unit 16)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: `{tls:ca}` -->
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the line of `${HOME}/.local/bin/` -->
-
-```diff
-@@
-     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `ssh_reuse` and `connector` alone
-     - ${XDG_STATE_HOME}/hmz/web-port
--    - ${XDG_DATA_HOME}/hmz/programs/*/hmz-daemon
-+    - ${XDG_DATA_HOME}/hmz/programs/**
-     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
-     - ${TMPDIR}/hmz-{uid}/daemon.json
-@@
-     - ssh:{route:tmp}/hmz-{uid}/daemon.json
-     - ssh:{route:tmp}/humanize-{uid}/daemon.json
-+    - "{tls:ca}"  # to fetch the programs of its release
-+    - /proc/{pid}/exe  # which programs the daemon or a runner that runs was started from
-+    - ${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # which runners run
-+    - ${TMPDIR}/hmz-{uid}/hosts/*.json
-+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # which programs the login service names
-+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
-+    - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # whether each is a link to the programs of a release, or something of the user's
-   write:
-     - ${XDG_STATE_HOME}/hmz/web-port
-@@
-   create:
-     - ${XDG_STATE_HOME}/hmz/
-+    - "${XDG_DATA_HOME}{,/hmz}/"
-+    - "${XDG_DATA_HOME}/hmz/programs/**"  # the programs of its own release, first beside where they are put
-+    - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # links to the programs of its release, where nothing but such a link is there
-+    - ${HOME}/.local/bin/  # where there is none, for those links
-     - ${XDG_RUNTIME_DIR}/hmz/
-     - ${TMPDIR}/hmz-{uid}/
-@@
-     - ${XDG_RUNTIME_DIR}/hmz/web-*.html
-     - ${TMPDIR}/hmz-{uid}/web-*.html
-+    - "${XDG_DATA_HOME}/hmz/programs/**"  # those of earlier releases, and what a fetch that did not end well left
-+    - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # such a link to the programs of another release
-   tmpdir: true  # the effective temporary directory, where an ssh control directory may go
-```
-
-#### `outbound` and `env`: the archive, and the proxy to it (unit 16)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the lines of `{proxy:url}`, of the proxy variables and of the certificates -->
-
-```diff
-@@
-     - ssh://{route:host}:*
-     - https://astral.sh:443/uv/0.13.17/install.sh  # fetched by the ssh host, installing hmz there
--    - https://github.com:443/humanfia/humanize/releases/download/*  # fetched by the ssh host, installing hmz there
-+    - https://github.com:443/humanfia/humanize/releases/download/*  # the programs of its own release, and where GitHub redirects them; also fetched by the ssh host, installing hmz there
-+    - "https://{proxy:url}"  # to fetch the programs of its release
-+    - "http://{proxy:url}"
-   listen:
-     - tcp://127.0.0.1:{arg:port}  # HTTP/1.1 and WebSocket, no TLS; else the kept port, else any
-@@
-     - WEBSOCKETS_USER_AGENT
-     - WEBSOCKETS_SERVER
-+    - HTTP_PROXY  # by Python's urllib, to fetch the programs of its release: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
-+    - HTTPS_PROXY
-+    - ALL_PROXY
-+    - NO_PROXY
-+    - REQUEST_METHOD  # by Python's urllib, beside those
-+    - SSL_CERT_FILE  # to fetch the programs of its release
-+    - REQUESTS_CA_BUNDLE  # the same, where SSL_CERT_FILE is not set
-   write:
-     - TMPDIR  # on the daemon it starts
-```
 
 #### `read`, `create` and `delete` on a machine it provisions (unit 22)
 <!-- beyond the plan; approved with pull request 1827 -->
@@ -285,22 +168,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 -    - HMZ_PYTHON_FOUND  # where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
      - PATH  # on an ssh host or in a WSL distribution, for the probe, the install and the carrier: ~/.local/bin first
 ```
-
-## ADDED Requirements
-
-### Requirement: REQ-WEB-010 Programs of its release (unit 16)
-
-WHEN a released `hmz-web` is to start this machine's daemon and finds no `hmz-daemon` of its version, `hmz-web` SHALL fetch the archive for this machine from that version's GitHub release into `${XDG_DATA_HOME}/hmz/programs/<version>/`.
-
-#### Scenario: Installed without hmz
-- **GIVEN** a released `hmz-web`, no `hmz`, no programs, and no daemon running
-- **WHEN** `hmz-web --no-open` is executed
-- **THEN** the `hmz-daemon` of its version runs, and the page is served
-
-#### Scenario: It cannot be fetched
-- **GIVEN** the same, and no way to GitHub
-- **WHEN** `hmz-web --no-open` is executed
-- **THEN** nothing is served, and it exits with status `3`
 
 ## REMOVED Requirements
 

@@ -304,7 +304,7 @@ def test_the_core_topic_runs_when_pytest_is_configured_anywhere() -> None:
         *("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini"),
         *("pyproject.toml", "tox.ini", "setup.cfg"),
     )
-    places = ("", "packages/", "packages/hmz-cli/", "docs/deeper/")
+    places = ("", "packages/", "packages/hmz/", "docs/deeper/")
     added = [f"{place}{name}" for place in places for name in names]
 
     assert [one for one in added if not any(f.fullmatch(one) for f in filters)] == []
@@ -1195,7 +1195,7 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
         for t in tasks:
             if t == "hmz-web-py":
                 out.add("hmz-web")
-            elif t.startswith("hmz-"):
+            elif t == "hmz" or t.startswith("hmz-"):
                 out.add(t)
         return out
 

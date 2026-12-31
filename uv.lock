@@ -10,11 +10,9 @@ resolution-markers = [
 [manifest]
 members = [
     "hmz",
-    "hmz-cli",
     "hmz-drivers",
     "hmz-flowrt",
     "hmz-sdk",
-    "hmz-tui",
     "hmz-web",
 ]
 
@@ -885,16 +883,24 @@ name = "hmz"
 version = "0.0.0"
 source = { editable = "packages/hmz" }
 dependencies = [
-    { name = "hmz-cli" },
     { name = "hmz-drivers" },
     { name = "hmz-flowrt" },
+    { name = "hmz-sdk" },
+    { name = "packaging" },
+    { name = "pydantic" },
+    { name = "pyfiglet" },
+    { name = "pyte" },
+    { name = "pyyaml" },
+    { name = "rich" },
+    { name = "semver" },
+    { name = "textual" },
 ]
 
 [package.optional-dependencies]
 all = [
     { name = "hmz-drivers", extra = ["dsh", "kimi", "litellm"] },
-    { name = "hmz-tui" },
     { name = "hmz-web" },
+    { name = "textual", extra = ["syntax"] },
 ]
 dsh = [
     { name = "hmz-drivers", extra = ["dsh"] },
@@ -906,7 +912,7 @@ litellm = [
     { name = "hmz-drivers", extra = ["litellm"] },
 ]
 tui = [
-    { name = "hmz-tui" },
+    { name = "textual", extra = ["syntax"] },
 ]
 web = [
     { name = "hmz-web" },
@@ -915,39 +921,24 @@ web = [
 [package.metadata]
 requires-dist = [
     { name = "hmz", extras = ["tui", "web", "dsh", "kimi", "litellm"], marker = "extra == 'all'", editable = "packages/hmz" },
-    { name = "hmz-cli", editable = "packages/hmz-cli" },
     { name = "hmz-drivers", editable = "packages/hmz-drivers" },
     { name = "hmz-drivers", extras = ["dsh"], marker = "extra == 'dsh'", editable = "packages/hmz-drivers" },
     { name = "hmz-drivers", extras = ["kimi"], marker = "extra == 'kimi'", editable = "packages/hmz-drivers" },
     { name = "hmz-drivers", extras = ["litellm"], marker = "extra == 'litellm'", editable = "packages/hmz-drivers" },
     { name = "hmz-flowrt", editable = "packages/hmz-flowrt" },
-    { name = "hmz-tui", marker = "extra == 'tui'", editable = "packages/hmz-tui" },
-    { name = "hmz-web", marker = "extra == 'web'", editable = "packages/hmz-web" },
-]
-provides-extras = ["tui", "web", "dsh", "kimi", "litellm", "all"]
-
-[[package]]
-name = "hmz-cli"
-version = "0.0.0"
-source = { editable = "packages/hmz-cli" }
-dependencies = [
-    { name = "hmz-sdk" },
-    { name = "packaging" },
-    { name = "pydantic" },
-    { name = "pyyaml" },
-    { name = "rich" },
-    { name = "semver" },
-]
-
-[package.metadata]
-requires-dist = [
     { name = "hmz-sdk", editable = "packages/hmz-sdk-python" },
+    { name = "hmz-web", marker = "extra == 'web'", editable = "packages/hmz-web" },
     { name = "packaging", specifier = ">=26.2" },
     { name = "pydantic", specifier = ">=2.13.5" },
+    { name = "pyfiglet", specifier = ">=1.0" },
+    { name = "pyte", specifier = ">=0.8.2" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "rich", specifier = ">=15" },
     { name = "semver", specifier = ">=3.0.4" },
+    { name = "textual", specifier = ">=8.2.8" },
+    { name = "textual", extras = ["syntax"], marker = "extra == 'tui'", specifier = ">=8.2.8" },
 ]
+provides-extras = ["tui", "web", "dsh", "kimi", "litellm", "all"]
 
 [[package]]
 name = "hmz-drivers"
@@ -1039,31 +1030,6 @@ requires-dist = [
     { name = "sentry-sdk", specifier = ">=2.71.0" },
     { name = "tomlkit", specifier = ">=0.15.1" },
     { name = "typing-extensions", specifier = ">=4.13" },
-]
-
-[[package]]
-name = "hmz-tui"
-version = "0.0.0"
-source = { editable = "packages/hmz-tui" }
-dependencies = [
-    { name = "hmz-sdk" },
-    { name = "pydantic" },
-    { name = "pyfiglet" },
-    { name = "pyte" },
-    { name = "rich" },
-    { name = "semver" },
-    { name = "textual", extra = ["syntax"] },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "hmz-sdk", editable = "packages/hmz-sdk-python" },
-    { name = "pydantic", specifier = ">=2.13.5" },
-    { name = "pyfiglet", specifier = ">=1.0" },
-    { name = "pyte", specifier = ">=0.8.2" },
-    { name = "rich", specifier = ">=15" },
-    { name = "semver", specifier = ">=3.0.4" },
-    { name = "textual", extras = ["syntax"], specifier = ">=8.2.8" },
 ]
 
 [[package]]

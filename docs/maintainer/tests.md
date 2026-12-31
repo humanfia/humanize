@@ -70,7 +70,7 @@ directory. The directory decides when a test runs; there is no marker to write.
   daemon. For the same reason no package or subdirectory has a pytest configuration of its own
   (`[tool.pytest]`, `pytest.ini`, `pytest.toml`, `tox.ini`, `setup.cfg`), which
   `tests/integration/test_core_suite.py` holds.
-- The TCP fixtures use `doubles_daemon.serve_tcp` to run `hmz ctl run` with a standalone TCP
+- The TCP fixtures use `doubles_daemon.serve_tcp` to run `hmz-daemon serve` with a standalone TCP
   connector (`hmz-connector tcp`) without a controlling terminal and with a stand-in login shell.
   The daemon environment test supplies a profile of its own and checks its exports.
 - The simulated SSH host's default account shell resets `PATH` at login. Agent doubles it

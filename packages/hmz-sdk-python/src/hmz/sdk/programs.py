@@ -590,7 +590,8 @@ def _words(said: str, at: Path) -> Iterator[str]:
     for one in re.findall(word, said):
         if one.startswith('"'):
             try:
-                one = json.loads(one)  # noqa: PLW2901 -- as `hmz service install` quotes one
+                # As `hmz service install` of 0.5 quotes one.
+                one = json.loads(one)  # noqa: PLW2901
             except ValueError as why:
                 raise ValueError(f"what {at} runs cannot be made out") from why
         elif one.startswith("'"):

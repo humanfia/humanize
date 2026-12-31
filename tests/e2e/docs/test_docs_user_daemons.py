@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from tests.e2e.docs import shots
 from tests.e2e.docs.conftest import MODEL, keeps_quiet
 from tests.e2e.web.doubles_browser import go, holds
@@ -61,7 +62,7 @@ Host build-server
 
 @dataclasses.dataclass(frozen=True)
 class _Devbox:
-    """`hmz serve` on a machine called `devbox`, under a home of its own."""
+    """`hmz-daemon serve` on a machine called `devbox`, under a home of its own."""
 
     env: dict[str, str]
     port: int
@@ -93,12 +94,11 @@ def _devbox(world: World, port: int = _LISTENS) -> Generator[_Devbox]:
         PYTHONPATH=str(site),
         TMPDIR=short,
         XDG_RUNTIME_DIR=short,
+        HMZ_PYTHON_FOUND=sys.executable,
     )
     serving = subprocess.Popen(
         [
-            sys.executable,
-            "-m",
-            "hmz",
+            str(daemon_bin.found()),
             "serve",
             "--listen",
             f"tcp://127.0.0.1:{port}",

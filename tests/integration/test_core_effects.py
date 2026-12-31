@@ -34,20 +34,22 @@ ROOT = Path(__file__).resolve().parents[2]
 #: The packages, with the units whose manifests they are held to.
 PACKAGES = {
     "coganchor": ("coganchor",),
-    "hmz-cli": ("cli", "tui", "web"),
+    "hmz": ("cli", "tui"),
     "hmz-connector": ("connector",),
     "hmz-daemon": ("daemon",),
     "hmz-desktop": ("desktop",),
     "hmz-drivers": ("envdriver", "harnessdriver"),
     "hmz-flowrt": ("flow",),
     "hmz-sdk-python": ("sdk",),
-    "hmz-tui": ("tui",),
     "hmz-web": ("web",),
 }
 
 #: The parts of a package held to other units than the rest of it: `hmz.coganchor` starts the
-#: program `coganchor` and speaks to it.
-PARTS = {"packages/hmz-drivers/_kit/hmz/coganchor/": ("coganchor",)}
+#: program `coganchor` and speaks to it, and `hmz.tui` is what `hmz tui` opens.
+PARTS = {
+    "packages/hmz-drivers/_kit/hmz/coganchor/": ("coganchor",),
+    "packages/hmz/src/hmz/tui/": ("tui",),
+}
 
 #: The modules of a package that run in a program of another's, by the units that judge them.
 #: `hmz.coganchor.litellm_params` answers for the litellm harness driver, in its process; nothing
@@ -105,7 +107,7 @@ _DROPPED = "left out of what is handed on, by its name, and neither read nor set
 
 #: What no manifest declares by its name, and why that is so. An entry that is so no more fails.
 KNOWN = {
-    "packages/hmz-cli/src/hmz/cli/commands/account.py": {
+    "packages/hmz/src/hmz/cli/commands/account.py": {
         "<held>": "the variable `--env` names: `{arg:var}` of protocol/cli/effects.yaml",
     },
     "packages/hmz-drivers/grok/grok_driver/agent.py": {
@@ -615,9 +617,8 @@ def test_a_module_that_runs_in_a_program_of_another_package_runs_in_none_of_its_
 
 def test_a_function_of_a_copied_module_is_seen_where_it_is_called() -> None:
     former = COPIED["places"]["HUMANIZE_HOME"]
-    assert _calls("hmz-cli", "places", former) == {
-        "packages/hmz-cli/src/hmz/cli/_internal/migration/__init__.py",
-        "packages/hmz-cli/src/hmz/cli/service.py",
+    assert _calls("hmz", "places", former) == {
+        "packages/hmz/src/hmz/cli/_internal/migration/__init__.py"
     }
     assert _calls("hmz-sdk-python", "unix", COPIED["unix"]["HUMANIZE_AICHAN_LINK"]) == {
         "packages/hmz-sdk-python/src/hmz/sdk/client.py"

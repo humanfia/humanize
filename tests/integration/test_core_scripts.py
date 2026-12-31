@@ -422,12 +422,7 @@ _DRIVERS = "packages/hmz-drivers/_kit/hmz"
 
 #: The units whose `effects.yaml` names what their scripts start.
 UNITS = {
-    "cli": Unit(
-        "INV-CLI-005",
-        _reaching("cli"),
-        # The login service is `hmz serve`, whose words follow the script.
-        {**_REACH, "$0": "hmz", "{command}": ""},
-    ),
+    "cli": Unit("INV-CLI-005", _reaching("cli"), _REACH),
     "tui": Unit("INV-TUI-002", _reaching("tui"), _REACH),
     "web": Unit("INV-WEB-003", _reaching("web"), _REACH),
     "sdk": Unit("INV-SDK-001", _reaching("sdk"), _REACH),

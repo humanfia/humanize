@@ -99,7 +99,7 @@ async function lists(answer) {
 const row = (name, there) => ({ name, path: `/w/${name}`, ...(there === undefined ? {} : { there }) })
 
 test('the workspace offered first is never one whose directory is gone', () => {
-  // Where `hmz web` started, while it is there; a daemon that says nothing of `there` means it is.
+  // Where `hmz-web` started, while it is there; a daemon that says nothing of `there` means it is.
   assert.equal(firstOf({ here: '/w/here', workspaces: [row('here'), row('app')] }), '/w/here')
   assert.equal(firstOf({ here: '/w/here', workspaces: [row('app')] }), '/w/here')
   // Gone, it is passed over for the first listed that is there.

@@ -1,4 +1,4 @@
-"""`hmz web`'s notifications: the system's own, and the sidebar's marks; none the page draws.
+"""`hmz-web`'s notifications: the system's own, and the sidebar's marks; none the page draws.
 
 The page follows the notices of every daemon it reaches: here Local's are told on its wire, as
 Local tells them over the notices subscription the page opened. So the page is tested alone: no

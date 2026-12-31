@@ -46,10 +46,10 @@ HOLD = {
         )
     },
     "packages/hmz-sdk-python/src/hmz/sdk/frontend.py": "says it, in `settings_file`",
-    "packages/hmz-cli/src/hmz/cli/_internal/migration/__init__.py": (
+    "packages/hmz/src/hmz/cli/_internal/migration/__init__.py": (
         "puts converted settings in place, under the lock: `test_core_migration.py`"
     ),
-    "packages/hmz-cli/src/hmz/cli/doctor.py": "names it in what it says",
+    "packages/hmz/src/hmz/cli/doctor.py": "names it in what it says",
     **dict.fromkeys(
         (
             "packages/hmz-drivers/_kit/hmz/coganchor/agents/acp.py",
