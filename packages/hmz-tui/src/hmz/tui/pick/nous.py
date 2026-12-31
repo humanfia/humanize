@@ -18,20 +18,20 @@ from textual import on, work
 from textual.widgets import Input, Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.tui._internal.model.accounts import AUTO
-from hmz.tui._internal.model.agents import parted
-from hmz.tui._internal.model.nous import (
-    DEFAULT,
+from hmz.sdk.frontend import (
+    AUTO,
     Graph,
     Node,
     Nous,
     graph_of,
-    loops,
-    names_of,
+    graph_shown,
+    nous_spec,
+    parted,
 )
-from hmz.tui._internal.model.nous import shown as graph_shown
-from hmz.tui._internal.model.nous import spec as nous_spec
-from hmz.tui._internal.words import t
+from hmz.sdk.frontend import DEFAULT_POLICY as DEFAULT
+from hmz.sdk.frontend import nous_loops as loops
+from hmz.sdk.frontend import nous_named as names_of
+from hmz.tui.words import t
 
 from .agents import _EFFORT
 from .calls import _UNREACHED, _rpc

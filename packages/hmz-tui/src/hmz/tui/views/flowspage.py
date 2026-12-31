@@ -29,13 +29,13 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
-from hmz.tui._internal.words import t
 from hmz.tui.closing import Closes
 from hmz.tui.flows import menu, questions, shelf, wording
 from hmz.tui.pick.calls import LOCAL_DAEMON
 from hmz.tui.pick.flowsetup import declaration, declared_of, forget_declared, why_not
 from hmz.tui.pick.marks import bad, iffy
 from hmz.tui.shell import Hints, View
+from hmz.tui.words import t
 
 from . import newepic
 
@@ -107,17 +107,16 @@ def _fetched(one: Flowverse) -> str:
     """
     from pathlib import Path
 
-    from hmz.tui._internal.model.verses import fetched_at
-    from hmz.tui._internal.places import data
+    from hmz.sdk.frontend import directories, verse_fetched_at
 
     source = one.source or shelf.source_of(one.url)
     if source not in (shelf.GIT, shelf.ARCHIVE):
         return ""
     try:
-        relative = fetched_at(one.name, one.url, resolve=Path.resolve)
+        relative = verse_fetched_at(one.name, one.url, resolve=Path.resolve)
     except ValueError:
         return ""
-    kept = data() / relative
+    kept = directories().data / relative
     if source == shelf.GIT:
         stamped = [kept / ".git" / "FETCH_HEAD", kept / ".git" / "HEAD"]
     else:
@@ -744,7 +743,7 @@ class FlowsPage(Closes[None]):
         held = self._shelf.installs().get((verse, flow))
         if (held is not None and held.version == version) or self._refused():
             return
-        from hmz.tui._internal.model.verses import called
+        from hmz.sdk.frontend import flow_called as called
 
         self._does(
             t(
@@ -758,7 +757,7 @@ class FlowsPage(Closes[None]):
     @work
     async def _takes_away(self) -> None:
         """Uninstalls a flow or removes a flowverse, once asked whether to, by name."""
-        from hmz.tui._internal.model.verses import called
+        from hmz.sdk.frontend import flow_called as called
 
         if self._page == VERSES:
             one = self._flowverse(self._row())
@@ -794,7 +793,7 @@ class FlowsPage(Closes[None]):
     @work
     async def _adds(self) -> None:
         """Asks where a flowverse is and what to call it here, and fetches it."""
-        from hmz.tui._internal.model.verses import plain
+        from hmz.sdk.frontend import plain
 
         said = await self._interface().push_screen_wait(questions.Fetches())
         if said is None:
@@ -839,7 +838,7 @@ class FlowsPage(Closes[None]):
 
     async def _done(self, how: Callable[[], str]) -> None:
         """Waits for what :meth:`_does` started, and says what came of it."""
-        from hmz.tui._internal.model.verses import plain
+        from hmz.sdk.frontend import plain
 
         app = self._interface()
         try:

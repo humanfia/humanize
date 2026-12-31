@@ -15,14 +15,13 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from hmz.tui._internal.model.accounts import Model
-from hmz.tui._internal.words import t
+from hmz.sdk import Client, Hmz, Refused, Remotes
+from hmz.sdk.frontend import Model
+from hmz.tui.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
     from typing import Any
-
-    from hmz.tui._internal.reach.daemons import Daemons as Registry
 
 __all__ = [
     "LOCAL_DAEMON",
@@ -57,8 +56,13 @@ _INSTALLS: dict[str, str] = {}
 _UNINSTALLED: set[str] = set()
 
 
-#: What a daemon that was not reached, or that refused what it was asked, raises.
+#: What a daemon that was not reached, or that refused what it was asked, raises: a
+#: :class:`hmz.sdk.Refused`, which is a `ValueError`, where it refused.
 _UNREACHED = (LookupError, OSError, RuntimeError, ValueError)
+
+#: The code of a :class:`hmz.sdk.Refused` where what was asked cannot be reached now, the
+#: session having ended among them.
+_UNAVAILABLE = 503
 
 
 def _rpc(
@@ -135,73 +139,33 @@ def _idem(*, writes: bool) -> str | None:
     return secrets.token_urlsafe(12) if writes else None
 
 
-class _Here:
-    """A session with this machine's daemon over its socket, called as another's is."""
-
-    def __init__(self, peer: Any) -> None:
-        """Holds the session.
-
-        Args:
-          peer: The session, hello said.
-        """
-        self._peer = peer
-
-    def call(
-        self,
-        method: str,
-        params: Mapping[str, Any] | None = None,
-        *,
-        idem: str | None = None,
-        seconds: float | None = None,
-    ) -> Any:
-        """One call, answered.
-
-        Raises:
-          OSError: If the daemon refused it or went away, saying why.
-        """
-        from hmz.tui._internal.rpc import Closed, RpcError
-
-        try:
-            return self._peer.call(
-                method,
-                {**(params or {}), **({"idem": idem} if idem else {})},
-                timeout=seconds,
-            )
-        except RpcError as why:
-            raise OSError(why.message) from why
-        except Closed as why:
-            raise OSError(
-                t("This machine's daemon went away while it was asked.")
-            ) from why
-
-
 @contextlib.contextmanager
-def _session(daemon: str) -> Generator[Any]:
+def _session(daemon: str) -> Generator[Client]:
     """One session with a daemon, for calls that go together: a handle is its session's.
 
     This machine's over its socket, started where it is not up; another's over the session
-    it is reached by. Either is called as `call(method, params, idem=, seconds=)`.
+    it is reached by.
 
     Args:
       daemon: The daemon, by name.
 
     Raises:
-      LookupError, OSError, RuntimeError, ValueError: If it was not reached, saying why.
+      LookupError, OSError, RuntimeError, ValueError: If it was not reached, saying why; an
+        `OSError` where this machine's went away while it was asked.
     """
     if daemon != LOCAL_DAEMON:
         with remotes().client(daemon) as client:
             yield client
         return
-    from hmz.tui._internal import where
-    from hmz.tui._internal.reach.link import dialed
-    from hmz.tui._internal.reach.local import start
-
-    start()
-    peer, _ = dialed(where.at(), kind="tui")
-    try:
-        yield _Here(peer)
-    finally:
-        peer.close()
+    with Client.local(kind="tui") as client:
+        try:
+            yield client
+        except Refused as why:
+            if why.code == _UNAVAILABLE and client.wait(0):
+                raise OSError(
+                    t("This machine's daemon went away while it was asked.")
+                ) from why
+            raise
 
 
 def _machine_wide(daemon: str) -> dict[str, str]:
@@ -372,9 +336,26 @@ def sets_up_here(workspace: str, flow: str, **said: Any) -> None:
 #: This machine's daemon, which `/epics` lists the epics of until another is picked.
 LOCAL_DAEMON = "local"
 
+
+class _Reach(Remotes):
+    """The daemons of other machines, none of them waited for while hmz is installed there."""
+
+    def client(self, name: str) -> Client:
+        """A client of the session to one, as :meth:`hmz.sdk.Remotes.client` answers it.
+
+        Raises:
+          LookupError: If no daemon is written down by that name.
+          RuntimeError: If it is not reached, saying how it stands: at once while hmz is being
+            installed there, which takes minutes that a list or a line typed is not kept for.
+        """
+        from hmz.sdk.frontend import reached
+
+        return reached(self, name)
+
+
 #: The daemons of other machines, reached as each is first asked for: one reach for the
 #: whole interface, let go of as it closes (:func:`let_go`).
-_REACH: list[Any] = []
+_REACH: list[_Reach] = []
 _REACHING = threading.Lock()
 
 #: The calls that open an environment or an agent, answered once that is open: an image is
@@ -390,13 +371,13 @@ _ASKING = 120.0
 _READING = 86400.0
 
 
-def remotes() -> Any:
+def remotes() -> Remotes:
     """Every daemon of another machine, as this interface reaches each."""
     # Asked from the screen's thread and from workers alike: one reach, however many ask.
     with _REACHING:
         if not _REACH:
             # Asked of whoever is at this interface where a machine has no hmz.
-            _REACH.append(_registered().remotes(install=None, kind="tui"))
+            _REACH.append(_Reach(install=None, kind="tui"))
         return _REACH[0]
 
 
@@ -426,11 +407,9 @@ def let_go() -> None:
         _REACH.pop().close()
 
 
-def _registered() -> Registry:
+def _registered() -> Any:
     """The daemons of other machines written down here: this interface's, not a daemon's."""
-    from hmz.tui._internal.reach.daemons import Daemons as Registry
-
-    return Registry()
+    return Hmz().daemons
 
 
 def daemon_names() -> list[str]:

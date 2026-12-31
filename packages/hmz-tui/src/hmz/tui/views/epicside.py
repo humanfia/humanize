@@ -43,9 +43,8 @@ from textual.widgets import Label, OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
-from hmz.tui._internal.model.board import FLOW
-from hmz.tui._internal.words import t
 from hmz.tui.dropdown import Value
+from hmz.tui.model.board import FLOW
 from hmz.tui.monitoring.sheets import Entry, details
 from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
 from hmz.tui.pick.form import _STEPS, Form, Question
@@ -53,6 +52,7 @@ from hmz.tui.pick.marks import _APART_MARK, Drop
 from hmz.tui.pick.runs import chatting
 from hmz.tui.pick.sheet import Action, Popup, _popup
 from hmz.tui.shell import View, hinting
+from hmz.tui.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -102,10 +102,10 @@ def _face_file(html: str) -> Path:
     No more than hexadecimal is ever put in the path, whatever the host said, and the
     directory is this process's own, so that nobody else's file is written through.
     """
-    from hmz.tui._internal.places import cache, scratch
+    from hmz.sdk.frontend import directories, scratch
 
     global _faces  # noqa: PLW0603 -- one directory a process, made once
-    held = cache() / _FACES
+    held = directories().cache / _FACES
     if _faces is None or _faces.parent != held or not _faces.is_dir():
         _faces = scratch(held)
     at = _faces / f"{hashlib.sha256(html.encode()).hexdigest()}.html"
@@ -990,7 +990,7 @@ def _made(app: App[None]) -> Side:
     """
     if len(app.screen_stack) > 1:
         raise SkipAction
-    from hmz.tui._internal.model.watching import tallied
+    from hmz.tui.model.watching import tallied
 
     host = cast("Humanize", app)
 

@@ -11,7 +11,7 @@ import pydantic
 import pytest
 from pydantic.json_schema import GenerateJsonSchema
 
-from hmz.tui._internal.model.flows import AgentRole, Declaration, EnvRole, params_model
+from hmz.tui.model.flows import AgentRole, Declaration, EnvRole, params_model
 
 
 class _Authored(GenerateJsonSchema):

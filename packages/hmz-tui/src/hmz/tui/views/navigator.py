@@ -32,12 +32,12 @@ from textual.containers import Vertical
 from textual.content import Content
 from textual.widgets import OptionList, Static
 
+from hmz.sdk.frontend import directories
 from hmz.tui import humanfia
-from hmz.tui._internal.places import state
-from hmz.tui._internal.words import t
 from hmz.tui.chats import Deletes, Renames
 from hmz.tui.pick.sheet import Action, Acts, Popup, _popup
 from hmz.tui.shell import View
+from hmz.tui.words import t
 
 from . import _rows, newchat, newepic
 from ._rows import CHAT, EPIC, HARNESS, Asks, Row
@@ -127,7 +127,7 @@ class Kept:
         Args:
           at: The file, defaulting to `navigator.json` of the state directory.
         """
-        self._at = at if at is not None else state() / "navigator.json"
+        self._at = at if at is not None else directories().state / "navigator.json"
         self._group: str = GROUPS[0]
         self._lists: dict[str, list[str]] = {}
         self.reads()

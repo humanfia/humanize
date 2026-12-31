@@ -76,13 +76,3 @@ class Remotes:
 
     def close(self) -> None:
         return None
-
-
-@dataclass
-class Daemons:
-    """`hmz.reach.daemons.Daemons`, whose reach is the one double."""
-
-    reach: Remotes = field(default_factory=Remotes)
-
-    def remotes(self, **_: object) -> Remotes:
-        return self.reach

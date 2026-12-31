@@ -48,14 +48,14 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.widgets import OptionList, Static
 
+from hmz.sdk import Client
+from hmz.sdk.frontend import about, answered
+from hmz.sdk.frontend import notice_preferences as preferences
 from hmz.tui import humanfia, own
-from hmz.tui._internal import telemetry
-from hmz.tui._internal.model.chat import resolve
-from hmz.tui._internal.model.notices import preferences
-from hmz.tui._internal.words import t
 from hmz.tui.complete import flow_names
 from hmz.tui.flows.menu import VERSES
 from hmz.tui.keyboard import reads_long_reports
+from hmz.tui.model.chat import resolve
 from hmz.tui.monitoring.model import Drawn, Placed, declared_places, needs, place_key
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.noticing import Noticed, local
@@ -81,6 +81,7 @@ from hmz.tui.settings import PAGES as _PAGES
 from hmz.tui.shell import Hints, Zone, bindings
 from hmz.tui.views import aichan as ai_kept
 from hmz.tui.views.navigator import told as lists_told
+from hmz.tui.words import t
 
 from .interface.chats import _PATIENCE, _prefer_of
 from .interface.flows import _Flows
@@ -564,7 +565,7 @@ class Humanize(_Flows):
 
             return {cli: own(held) for cli, held in clis.items()}
 
-        from hmz.tui._internal.model.accounts import overdue
+        from hmz.sdk.frontend import overdue
 
         try:
             due = [
@@ -1254,10 +1255,10 @@ class Humanize(_Flows):
         The answer is this machine's daemon's to keep (`reports` of `settings.*`); what this
         process reports is its own, started or stopped here on what the daemon keeps.
         """
-        telemetry.about("machine", _machine)
+        about("machine", _machine)
         answer: object = self._opened_on.get("reports")
         if isinstance(answer, bool):
-            telemetry.answered(enable_sentry=answer)
+            answered(enable_sentry=answer)
             return
         if "reports" not in self._opened_on:
             # A daemon not reached says nothing of what was answered: not a question to put.
@@ -1270,7 +1271,7 @@ class Humanize(_Flows):
         except (LookupError, OSError, RuntimeError, ValueError) as why:
             self.show(f"hmz: {escape(str(why))}", "red")
             return  # not written down, so asked again next time
-        telemetry.answered(enable_sentry=said == "on")
+        answered(enable_sentry=said == "on")
         told = (
             t("Error reporting is enabled, and `/settings` turns it off.")
             if said == "on"
@@ -1348,7 +1349,7 @@ class Humanize(_Flows):
         if said.enable_sentry is not None:
             # Written down by the menu, on the daemon; reporting from this process starts or
             # stops now rather than at the next start.
-            telemetry.answered(enable_sentry=said.enable_sentry)
+            answered(enable_sentry=said.enable_sentry)
             told = (
                 t("Error reporting is enabled.")
                 if said.enable_sentry
@@ -1669,30 +1670,27 @@ def _glances(*methods: str) -> dict[str, dict[str, Any]]:
     Returns:
       Each answer, by its method.
     """
-    from hmz.tui._internal import where
-    from hmz.tui._internal.reach.link import dialed
-
-    answered: dict[str, dict[str, Any]] = {}
+    said_of: dict[str, dict[str, Any]] = {}
     until = time.monotonic() + _GLANCE
     try:
-        peer, _ = dialed(where.at(), kind="tui", seconds=_GLANCE)
+        client = Client.local(kind="tui", start=False, seconds=_GLANCE)
     except Exception:  # noqa: BLE001 -- no daemon to ask is a report without its answers
-        return answered
+        return said_of
     try:
         for method in methods:
             left = until - time.monotonic()
             if left <= 0:
                 break
             try:
-                said: object = peer.call(method, {}, timeout=left)
+                said: object = client.call(method, seconds=left)
             except Exception:  # noqa: BLE001, S112 -- one it would not answer is left out
                 continue
             if isinstance(said, dict):
-                answered[method] = cast("dict[str, Any]", said)
+                said_of[method] = cast("dict[str, Any]", said)
     finally:
         with contextlib.suppress(Exception):
-            peer.close()
-    return answered
+            client.close()
+    return said_of
 
 
 def _newer() -> str:
@@ -1700,16 +1698,11 @@ def _newer() -> str:
 
     The daemon this interface reached as it opened, which is not started again for this.
     """
-    from hmz.tui._internal import where
-    from hmz.tui._internal.reach.link import dialed
-
     try:
-        peer, said = dialed(where.at(), kind="tui")
+        with Client.local(kind="tui", start=False) as client:
+            return client.newer
     except _UNREACHED:
         return ""
-    with contextlib.suppress(Exception):
-        peer.close()
-    return str(said.get("newer") or "")
 
 
 def commands() -> tuple[Command, ...]:

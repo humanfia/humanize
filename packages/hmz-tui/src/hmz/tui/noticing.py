@@ -15,7 +15,7 @@ import queue
 import threading
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
-from hmz.tui._internal.model.notices import KINDS
+from hmz.sdk.frontend import NOTICES as KINDS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -241,46 +241,6 @@ class Noticed:
                 self._told(name, notice)
 
 
-class _Local:
-    """A session of this interface's own with this machine's daemon, over its socket."""
-
-    def __init__(self) -> None:
-        from hmz.tui._internal import where
-        from hmz.tui._internal.reach.link import dialed
-
-        self._listener: Callable[[str, dict[str, Any]], None] | None = None
-        self._peer, _ = dialed(
-            where.at(), kind="tui", serve=self._serves, seconds=_ASKING
-        )
-
-    def _serves(self, call: Any) -> None:
-        listener = self._listener
-        if listener is not None:
-            listener(str(call.method), dict(call.params or {}))
-
-    def call(
-        self,
-        method: str,
-        params: Mapping[str, Any] | None = None,
-        *,
-        idem: str | None = None,
-        seconds: float | None = None,
-    ) -> Any:
-        given = dict(params or {})
-        if idem is not None:
-            given["idem"] = idem
-        return self._peer.call(method, given, timeout=seconds)
-
-    def heard(self, listener: Callable[[str, dict[str, Any]], None]) -> None:
-        self._listener = listener
-
-    def wait(self, timeout: float | None = None) -> bool:
-        return self._peer.wait(timeout)
-
-    def close(self) -> None:
-        self._peer.close()
-
-
 def local() -> Client:
     """A session with this machine's daemon for its notices, only where one runs.
 
@@ -290,7 +250,9 @@ def local() -> Client:
     Raises:
       OSError: If none is listening.
     """
-    return _Local()
+    from hmz.sdk import Client as Session
+
+    return Session.local(kind="tui", start=False, seconds=_ASKING)
 
 
 def _ends(client: Client, sub: str) -> None:

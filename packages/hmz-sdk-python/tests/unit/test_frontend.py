@@ -9,13 +9,18 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pytest
 
 import hmz.sdk._internal.reach as _hmz_reach
 import hmz.sdk._internal.reach.local as _hmz_reach_local
-from hmz.sdk import Route, frontend
+from hmz.sdk import Remotes, Route, frontend
 from hmz.sdk._internal import settings, where
 from hmz.sdk._internal.reach import connector as _connector
 from hmz.sdk._internal.reach import daemon as _daemon
@@ -23,7 +28,6 @@ from hmz.sdk._internal.reach.link import Link
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
-    from pathlib import Path
 
 _SECRET = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
 
@@ -202,7 +206,7 @@ def test_one_change_of_the_settings_keeps_the_rest(home: Path) -> None:
 def test_the_settings_are_not_changed_beside_another_writer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The registry's own write goes ahead once it has waited; this says it could not."""
+    """What is not to be done alone goes ahead once it has waited; this says it could not."""
     at = frontend.settings_file()
     at.parent.mkdir(parents=True)
     monkeypatch.setattr(settings, "_PATIENCE", 0.05)
@@ -211,8 +215,11 @@ def test_the_settings_are_not_changed_beside_another_writer(
         with pytest.raises(OSError, match="could not be locked"):
             frontend.change_settings(lambda said: said.update(theme="dark"))
         assert not at.exists()
-        settings.changes(lambda said: said.update(theme="dark"))
-    assert at.exists()
+        said = frontend.change_settings(
+            lambda said: said.update(theme="dark"), alone=False
+        )
+    assert said == frontend.read_settings()
+    assert said["theme"] == "dark"
 
 
 def test_the_settings_are_not_changed_where_no_lock_is_to_be_had() -> None:
@@ -225,6 +232,51 @@ def test_the_settings_are_not_changed_where_no_lock_is_to_be_had() -> None:
     with pytest.raises(OSError, match="could not be locked"):
         frontend.change_settings(lambda said: said.update(theme="dark"))
     assert not at.exists()
+    frontend.change_settings(lambda said: said.update(theme="dark"), alone=False)
+    assert (frontend.read_settings() or {})["theme"] == "dark"
+
+
+def test_a_scratch_directory_is_its_maker_s_alone(tmp_path: Path) -> None:
+    at = tmp_path / "not" / "there"
+    one, other = frontend.scratch(at), frontend.scratch(at)
+    assert one != other
+    assert (one.parent, one.name[:4]) == (at, "hmz.")
+    assert [path.stat().st_mode & 0o777 for path in (at, one)] == [0o700, 0o700]
+    assert list(one.iterdir()) == []
+
+    temporary = frontend.scratch()
+    assert temporary.parent == Path(tempfile.gettempdir())
+    temporary.rmdir()
+
+    (tmp_path / "file").touch()
+    with pytest.raises(OSError, match="file"):
+        frontend.scratch(tmp_path / "file")
+
+
+def test_a_daemon_is_not_waited_for_once_hmz_is_being_installed_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Not only where it is as it is asked for: also where that begins while it is reached."""
+    remotes = Remotes()
+    reaching = remotes._reached  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    held = mock.Mock(state="connecting", detail="", status=0)
+
+    def installs() -> None:
+        with reaching._changed:  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            held.state, held.detail = "installing", "Installing hmz there."
+            reaching._changed.notify_all()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    monkeypatch.setattr(reaching, "_starts", mock.Mock(return_value=held))
+    later = threading.Timer(0.1, installs)
+    later.start()
+    began = time.monotonic()
+    try:
+        with pytest.raises(RuntimeError, match="Installing hmz there"):
+            frontend.reached(remotes, "box")
+        assert time.monotonic() - began < 15
+    finally:
+        later.join()
+        remotes.close()
 
 
 def test_the_hosts_of_the_ssh_config(home: Path) -> None:

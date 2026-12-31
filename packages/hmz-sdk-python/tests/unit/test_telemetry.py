@@ -180,6 +180,7 @@ def test_answering_no_stops_what_was_reporting(
 ) -> None:
     _settings(monkeypatch, {"enable_sentry": True})
     assert telemetry.start() is True
+    telemetry.crash(RuntimeError("before"))
 
     telemetry.answered(enable_sentry=False)
 
@@ -187,7 +188,7 @@ def test_answering_no_stops_what_was_reporting(
     assert len(sent.inits) == 1
     assert sent.clients == [None]
     telemetry.crash(RuntimeError("after"))
-    assert sent.exceptions == []
+    assert [str(why) for why in sent.exceptions] == ["before"]
 
 
 def test_an_answer_kept_elsewhere_is_taken_without_reading_or_writing_anything(
@@ -200,6 +201,7 @@ def test_an_answer_kept_elsewhere_is_taken_without_reading_or_writing_anything(
     assert held == {"enable_sentry": False}
     assert telemetry.enabled() is True
     assert len(sent.inits) == 1
+    assert sent.inits[0]["dsn"]
 
     telemetry.answered(enable_sentry=None)
 

@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from unittest import mock
 
 import pytest
 from textual import events
 from textual.widgets import OptionList
 
+from hmz.sdk import Client
+from hmz.sdk._internal.places import state
 from hmz.tui import Humanize
-from hmz.tui._internal.places import state
-from hmz.tui._internal.reach import link
 from hmz.tui.interface.prompt import Editor
 from tests.support.doubles_tui import (
     RUNS,
@@ -209,12 +209,7 @@ async def test_a_newer_release_is_said_as_it_opens(
 
     # As a daemon of an earlier release says it: this checkout's own is of none, and so never
     # behind one.
-    def behind(*given: Any, **options: Any) -> tuple[Any, dict[str, Any]]:
-        peer, said = dialed(*given, **options)
-        return peer, said | {"newer": "99.0.0"}
-
-    dialed = link.dialed
-    monkeypatch.setattr(link, "dialed", behind)
+    monkeypatch.setattr(Client, "newer", "99.0.0")
     async with Humanize().run_test(size=SIZE) as pilot:
         await shows(pilot, "hmz 99.0.0 is out; run `hmz update` to update.")
 

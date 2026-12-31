@@ -255,7 +255,7 @@ writes it, and `tests/integration/test_core_wire_shapes.py` holds it to the orig
 The programs of a release are in `${XDG_DATA_HOME}/hmz/programs/<version>/`, its archive of
 `hmz-daemon` unpacked. A client starts the daemon of its own version: the one there, then the one in
 the checkout's `target/`, then the one on `PATH`; `_internal/reach/daemon.py` in each of `cli`,
-`sdk`, `tui` and `web`. The daemon runs its flows and drivers on the Python the client that starts it
+`sdk` and `web`; `tui` takes the SDK's. The daemon runs its flows and drivers on the Python the client that starts it
 runs on, where that has `hmz-flowrt` and `hmz-drivers`, or else on one it finds itself
 (`REQ-DAEMON-018`).
 

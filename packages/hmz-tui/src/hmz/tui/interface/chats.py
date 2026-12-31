@@ -16,13 +16,14 @@ from typing import TYPE_CHECKING, cast
 from rich.markup import escape
 from textual import work
 
-from hmz.tui._internal.model.agents import read_back
-from hmz.tui._internal.words import t
+from hmz.sdk import Client
+from hmz.sdk.frontend import runs_read as read_back
 from hmz.tui.chats import Resumes
 from hmz.tui.pick.aichan import AI_NEW, AiChanNew, AiChans, ai_chan, nous_named
 from hmz.tui.pick.calls import _OPENS, _UNREACHED, LOCAL_DAEMON, _rpc, remotes
 from hmz.tui.pick.runs import ran_of
 from hmz.tui.selecting import Transcript
+from hmz.tui.words import t
 
 from .hosts import _Hosts
 from .prompt import _PREFERS, _SAID, _clipped
@@ -31,8 +32,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from typing import Any
 
-    from hmz.tui._internal.model.chat import Prefer
-    from hmz.tui._internal.model.epics import Ran
+    from hmz.sdk.frontend import Ran
+    from hmz.tui.model.chat import Prefer
     from hmz.tui.pick.aichan import AiAsked
 
 __all__ = ["_PATIENCE", "_Chats", "_prefer_of"]
@@ -92,38 +93,16 @@ def _chats(
       What it answered.
 
     Raises:
-      Refused: Where it was refused, saying why.
-      OSError: Where the daemon could not be reached.
+      Refused: Where it was refused, or the daemon went away meanwhile, saying why.
+      LookupError, OSError, RuntimeError: Where the daemon could not be reached.
     """
     import secrets
 
-    from hmz.tui._internal.model import Refused
-
     idem = None if method in _CHAT_READS else secrets.token_urlsafe(12)
     patience = None if method in _OPENS else _PATIENCE * 3
-    if afar is not None:
-        with remotes().client(afar[0]) as client:
-            answered: Any = client.call(method, params, idem=idem, seconds=patience)
-        return dict(answered or {})
-    from hmz.tui._internal import where
-    from hmz.tui._internal.reach.link import dialed
-    from hmz.tui._internal.reach.local import start
-    from hmz.tui._internal.rpc import Closed, RpcError
-
-    start()
-    peer, _ = dialed(where.at(), kind="tui")
-    try:
-        answered = peer.call(
-            method,
-            {**params, **({"idem": idem} if idem else {})},
-            timeout=patience,
-        )
-    except RpcError as why:
-        raise Refused(why.message) from why
-    except Closed as why:
-        raise OSError("the daemon went away") from why
-    finally:
-        peer.close()
+    reached = Client.local(kind="tui") if afar is None else remotes().client(afar[0])
+    with reached as client:
+        answered: Any = client.call(method, params, idem=idem, seconds=patience)
     return dict(answered or {})
 
 
@@ -235,7 +214,7 @@ class _Chats(_Hosts):
           worktree: Whether it works in a worktree of its own.
           env: The environment it works in, as `-e` spells one; the folder itself for None.
         """
-        from hmz.tui._internal import where
+        from hmz.sdk.frontend import chat_slot
 
         self._flow_shown = False
         self._chat_slot = self._chat_id = ""
@@ -243,7 +222,7 @@ class _Chats(_Hosts):
         self._forgets_prefer()
         if (runs := read_back(agent)) is not None:
             self._chat_runs = runs
-        self._moves(where.chat(), None)
+        self._moves(chat_slot(), None)
         self._said_by_you(task)
         self._opens_chat(
             task,
@@ -319,12 +298,12 @@ class _Chats(_Hosts):
             self._forgets_prefer(kept)
             self._chat_runs = self._chat_agent(kept)
             if self._epic_as or self._slot.startswith("chat:"):
-                from hmz.tui._internal import where
+                from hmz.sdk.frontend import chat_slot
 
                 # Off a chat's host though it has told nothing yet: it may be on its way there
                 # still, and be put back on the last one's where it is not reached.
                 # Which clears the screen, and opens it as it opens.
-                self._relinks(where.chat())
+                self._relinks(chat_slot())
                 self._draw()
                 return
         kept = self._keeping(self._attached)
@@ -553,7 +532,7 @@ class _Chats(_Hosts):
           lost: The slot of a host just not reached, and why: said where that one still holds
             the chat, rather than gone to again.
         """
-        from hmz.tui._internal import where
+        from hmz.sdk.frontend import chat_slot
 
         whole: dict[str, Any] | None = None
         with contextlib.suppress(*_UNREACHED):
@@ -578,7 +557,7 @@ class _Chats(_Hosts):
         if (prefer := whole.get("prefer")) in _PREFERS:
             # Its own, as the chat records it, which carrying it on keeps.
             self._prefer, self._prefer_from = prefer, "chat"
-        self._moves(where.chat(), None)
+        self._moves(chat_slot(), None)
         self._continuing = chat
         self._chat_slot, self._chat_id = "", chat
         ran = ran_of(whole)
@@ -651,7 +630,7 @@ class _Chats(_Hosts):
         Args:
           argv: Whatever was typed after the command, which is nothing.
         """
-        from hmz.tui._internal import where
+        from hmz.sdk.frontend import chat_slot
 
         if argv:
             self.show(f"hmz: {t('`/chat` takes no arguments.')}", "red")
@@ -663,7 +642,7 @@ class _Chats(_Hosts):
             self._continues(self._chat_id)
         else:
             self._flow_shown = False
-            self._moves(where.chat(), None)
+            self._moves(chat_slot(), None)
         self._draw()
 
     def action_prefer(self, argv: Sequence[str] = ()) -> None:
@@ -777,13 +756,13 @@ class _Chats(_Hosts):
         Args:
           chat: The chat, by its id.
         """
-        from hmz.tui._internal import where
+        from hmz.sdk.frontend import chat_slot
 
         held = await asyncio.to_thread(self._holding, chat)
         if held is None:
             if self._afar is None:
                 # On a host of its own: the one this is on, or is on its way to, had a chat.
-                self._relinks(where.chat())
+                self._relinks(chat_slot())
             self._continuing = chat
             # The line carries it on, which reading it again is not to undo.
             self._chat_opens += 1

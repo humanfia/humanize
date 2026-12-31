@@ -10,7 +10,7 @@ from unittest import mock
 import pytest
 from textual.app import SuspendNotSupported
 
-from hmz.tui._internal.model.accounts import Provider
+from hmz.sdk.frontend import Provider
 from hmz.tui.pick import accounts
 
 if TYPE_CHECKING:
@@ -70,10 +70,15 @@ class _Daemon:
     )
 
     def call(
-        self, method: str, params: dict[str, Any], timeout: float | None = None
+        self,
+        method: str,
+        params: dict[str, Any] | None = None,
+        *,
+        idem: str | None = None,
+        seconds: float | None = None,
     ) -> Any:
-        del timeout
-        said = {key: value for key, value in params.items() if key != "idem"}
+        del idem, seconds
+        said = dict(params or {})
         self.calls.append((method, said))
         answer = self.answers.get(method, {})
         if isinstance(answer, Exception):
@@ -92,11 +97,7 @@ class _Daemon:
 @pytest.fixture
 def daemon() -> Generator[_Daemon]:
     peer = _Daemon({"accounts.list": _LISTED, "flows.backends": _BACKENDS})
-    with (
-        mock.patch("hmz.tui._internal.reach.local.start"),
-        mock.patch("hmz.tui._internal.where.at"),
-        mock.patch("hmz.tui._internal.reach.link.dialed", return_value=(peer, None)),
-    ):
+    with mock.patch("hmz.sdk.Client.local", return_value=contextlib.nullcontext(peer)):
         yield peer
 
 
@@ -127,8 +128,19 @@ def _signs(way: str, also: tuple[str, ...] = ()) -> accounts.Signs:
     return accounts.Signs("home", {"KEY": "k"}, "claude", way, also)
 
 
-def _home(way: str) -> Provider:
-    return Provider(cli="claude", name="home", way=way, env={"KEY": "\0"})
+def _kept(name: str, way: str, made: str = "") -> Provider:
+    """An account of claude's that sets `KEY`, as the daemon says one."""
+    return Provider(
+        cli="claude",
+        name=name,
+        way=way,
+        sets=("KEY",),
+        made=made,
+        models=(),
+        asked="",
+        serves=(),
+        usable=True,
+    )
 
 
 async def _made(host: _Host) -> accounts.Made:
@@ -144,13 +156,17 @@ def test_what_a_daemon_keeps_is_read_once_and_read_back_without_values(
     assert held.here == frozenset({"claude"})
     assert held.clis() == ["claude", "codex"]
     assert [one.name for one in held.accounts("claude")] == ["work", ""]
-    assert held.find("claude", "work") == Provider(
-        cli="claude", name="work", way="key", env={"KEY": "\0"}, made="m"
-    )
+    assert held.find("claude", "work") == _kept("work", "key", "m")
     key, login = held.ways("claude")
-    assert (key.name, key.argv, [one.env for one in key.asks]) == ("key", (), ["KEY"])
+    assert (key.name, key.terminal, [one.env for one in key.asks]) == (
+        "key",
+        False,
+        ["KEY"],
+    )
     assert key.asks[0].secret
-    assert login.argv  # it runs a command of its own, which the daemon says when asked
+    assert (
+        login.terminal
+    )  # it runs a command of its own, which the daemon says when asked
     assert held.way("claude", "nope") is None
 
 
@@ -198,7 +214,7 @@ async def test_made_has_a_way_that_runs_nothing_written_down_and_copied(
 
     made = await _made(host)
 
-    assert made == accounts.Made(provider=_home("key"), copied=("opencode",))
+    assert made == accounts.Made(provider=_kept("home", "key"), copied=("opencode",))
     assert "suspended" not in host.held
     assert (
         "accounts.create",
@@ -223,7 +239,7 @@ async def test_made_signs_in_here_with_the_terminal_handed_over(
         made = await _made(host)
 
     assert made == accounts.Made(
-        provider=_home("login"), status=status, way_runs=True, copied=copied
+        provider=_kept("home", "login"), status=status, way_runs=True, copied=copied
     )
     assert host.held == ["Signing", "suspended", "resumed"]
     assert daemon.calls[2] == (
@@ -243,7 +259,10 @@ async def test_made_says_a_way_whose_command_is_missing(daemon: _Daemon) -> None
         made = await _made(_Host(_signs("login")))
 
     assert made == accounts.Made(
-        provider=_home("login"), status=127, why="claude: not found", way_runs=True
+        provider=_kept("home", "login"),
+        status=127,
+        why="claude: not found",
+        way_runs=True,
     )
 
 

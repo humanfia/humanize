@@ -22,13 +22,11 @@ from rich.markup import escape
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.tui._internal.model.agents import (
-    Runs,  # noqa: TC001 -- Chosen's annotations, resolved at run time
-)
-from hmz.tui._internal.model.budget import Budget, Graceful
-from hmz.tui._internal.model.figures import money, thousands
-from hmz.tui._internal.words import t
+from hmz.sdk import Refused
+from hmz.sdk.frontend import Budget, Graceful, Runs
 from hmz.tui.dropdown import Value
+from hmz.tui.model.figures import money, thousands
+from hmz.tui.words import t
 
 from .calls import _UNREACHED, LOCAL_DAEMON, _machine_wide, _rpc
 from .form import Drafts
@@ -42,7 +40,7 @@ if TYPE_CHECKING:
     from pydantic.fields import FieldInfo
     from textual import events
 
-    from hmz.tui._internal.model.flows import AgentRole, Declaration, EnvRole
+    from hmz.tui.model.flows import AgentRole, Declaration, EnvRole
 
 __all__ = [
     "Chosen",
@@ -60,6 +58,11 @@ __all__ = [
     "setting",
     "spent",
 ]
+
+
+#: The codes of a :class:`hmz.sdk.Refused` that are the flow's own: a value it does not take,
+#: and a flow that is not there or will not load.
+_NO_VALUE, _NOT_FOUND = 400, 404
 
 
 class Chosen(NamedTuple):
@@ -172,14 +175,12 @@ def declaration(flow: str, daemon: str | None = None) -> Declaration | str:
     held = _DECLARED.get(key)
     if held is not None:
         return held
-    from hmz.tui._internal.model.flows import Declaration
-    from hmz.tui._internal.rpc import Code, RpcError
+    from hmz.tui.model.flows import Declaration
 
     try:
         said = _rpc(daemon, "flows.get", {**within, "name": flow})
     except _UNREACHED as why:
-        refused = why.__cause__
-        if not isinstance(refused, RpcError) or refused.code != Code.NOT_FOUND:
+        if not isinstance(why, Refused) or why.code != _NOT_FOUND:
             # Not a refusal of the flow, but of this call: asked again next time.
             return str(why)
         held = str(why).removeprefix(f"{flow} cannot be set up: ")
@@ -239,7 +240,7 @@ def declared_of(flow: str, daemon: str | None = None) -> Declared | None:
       Its roles, params and marks, and None where the daemon would not say -- which is a flow
       to report rather than a reason for a menu not to draw.
     """
-    from hmz.tui._internal.model.flows import params_model as modelled
+    from hmz.tui.model.flows import params_model as modelled
 
     said = declaration(flow, daemon)
     if isinstance(said, str):
@@ -339,8 +340,6 @@ def params_refused(
       The refusal in the flow's words, or "" -- for params it takes, and for a daemon that
       could not be asked, where the start says what it would have.
     """
-    from hmz.tui._internal.rpc import Code, RpcError
-
     daemon = daemon or LOCAL_DAEMON
     try:
         _rpc(
@@ -349,9 +348,8 @@ def params_refused(
             {**_machine_wide(daemon), "flow": flow, "params": dict(params)},
         )
     except _UNREACHED as why:
-        refused = why.__cause__
-        if isinstance(refused, RpcError) and refused.code == Code.REFUSED:
-            return refused.message
+        if isinstance(why, Refused) and why.code == _NO_VALUE:
+            return str(why)
     return ""
 
 
@@ -498,7 +496,7 @@ class Budgeted(BaseModel):
     @classmethod
     def _reads(cls, said: str) -> str:
         """Refuses a duration that is not one, where it is typed."""
-        from hmz.tui._internal.model import parse_duration
+        from hmz.sdk.frontend import parse_duration
 
         if said.strip():
             parse_duration(said)
@@ -536,7 +534,7 @@ class Budgeted(BaseModel):
 
     def budget(self) -> Budget:
         """What the sheet was answered with, as a run's budget."""
-        from hmz.tui._internal.model import parse_duration
+        from hmz.sdk.frontend import parse_duration
 
         return Budget(
             duration=parse_duration(self.duration) if self.duration else None,

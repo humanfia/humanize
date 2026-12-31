@@ -16,14 +16,14 @@ import time
 from collections import deque
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from hmz.tui._internal.model.btw import (
+from hmz.tui.model.btw import (
     FlowSnapshot,
     Observation,
     compact,
     observed,
     snapshot,
 )
-from hmz.tui._internal.model.watching import Figures
+from hmz.tui.model.watching import Figures
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
