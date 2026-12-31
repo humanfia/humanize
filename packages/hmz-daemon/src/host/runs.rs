@@ -21,7 +21,7 @@ use crate::run::ending::{End, ending};
 use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Opened, Said, Watch};
 use crate::seam::env::Placement;
-use crate::seam::run::{Chatting, EpicSpec, Running, Told, mono};
+use crate::seam::run::{Chatting, EpicSpec, Others, Running, Told, mono};
 use crate::session::lock;
 
 #[derive(Clone)]
@@ -86,6 +86,18 @@ impl Run {
     pub fn seat(&mut self, session: &Arc<dyn AgentSession>) -> Option<&mut Seat> {
         let mut seats = self.seats.iter_mut();
         seats.find(|one| Arc::ptr_eq(&one.session, session))
+    }
+
+    /// The epic or chat it is, as a person reads it: by its record, where that is in place.
+    pub fn of(&self) -> String {
+        let run = self.driven.running();
+        let kind = if self.is_chat() { "chat" } else { "epic" };
+        let named = self.driven.named(run.kind());
+        match (named.as_str(), run.flow()) {
+            ("", "") => format!("another {kind}"),
+            ("", flow) => format!("an epic of {flow}"),
+            (name, _) => format!("the {kind} {name}"),
+        }
     }
 
     pub fn is_chat(&self) -> bool {
@@ -635,6 +647,7 @@ impl Watch for Telling {
     }
 }
 
+#[async_trait]
 impl Told for Telling {
     fn began(&self, _at: &Path) {
         let mut state = lock(&self.host.state);
@@ -664,5 +677,9 @@ impl Told for Telling {
         }
         drop(state);
         self.host.lists_envs();
+    }
+
+    async fn rewinds(&self, at: &Placement) -> Result<Others, Failure> {
+        self.host.rewinds(self.run, at).await
     }
 }

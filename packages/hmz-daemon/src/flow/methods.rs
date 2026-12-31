@@ -23,6 +23,7 @@ use super::budget;
 use super::epic::{Agent, Epic};
 use super::failing::fault;
 use super::mixins;
+use super::rewinding::rewinds;
 use super::rpc::{read, written};
 use super::talk::{Dispatch, Speaker};
 use crate::seam::Failure;
@@ -267,7 +268,8 @@ impl Epic {
                 let said: EnvRewindParams = read(said)?;
                 let env = self.granted(&said.env, mixins::GIT, "rewind");
                 let env = env.map_err(fault)?;
-                let rewound = env.view.place.driver.rewind(&said.r#ref, true);
+                let driver = &env.view.place.driver;
+                let rewound = rewinds(self.told.get(), driver, &said.r#ref);
                 rewound.await.map_err(fault)?;
                 written(NOTHING)
             }
