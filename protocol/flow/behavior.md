@@ -220,7 +220,7 @@ IF a `hmz.toml` with `type = "flow"` fails validation against `protocol/flow/sch
 WHEN the daemon describes or runs a flow, it SHALL do so through a flow worker process that speaks `protocol/flow/openrpc.json` only over the socket named by `HMZ_FLOW_CALLBACK`: hmz's Python worker for `format = "0"`, `[exec].command` for `format = "1"`.
 
 #### Scenario: Format 0 flow
-- **GIVEN** an installed format 0 flow that worked with hmz at 3c92922b0 and imports, beyond the standard library, only `hmz.flows` and what its `dependencies` name
+- **GIVEN** an installed format 0 flow that imports, beyond the standard library, only `hmz.flows` and what its `dependencies` name
 - **WHEN** an epic of it starts
 - **THEN** `python -Pm hmz.flows.worker` is started, takes `flow.run`, and no module of the flow is imported by the daemon
 
@@ -780,6 +780,21 @@ IF a flow loads another whose `dependencies` hold an entry that the manifest of 
 - **GIVEN** a flow without `dependencies` that loads one with `dependencies = ["httpx>=0.28"]`
 - **WHEN** `load` is called
 - **THEN** `FlowDefinitionError` is raised, naming `httpx>=0.28` and saying to list it in the caller's `hmz.toml`, and no module of the loaded flow is imported
+
+### Requirement: REQ-FLOW-040 Earlier names of a role's grants
+
+IF an agent role of a flow sets `_permission` or `_skills`, THEN the flow API SHALL refuse the flow with `FlowDefinitionError` that names the role, that attribute, and `permission` or `skills` as what to write in its place.
+
+#### Scenario: A flow written for 0.3
+- **GIVEN** a flow whose role `coder` sets `_permission = Permission()` and no `permission`
+- **WHEN** the flow is loaded
+- **THEN** `FlowDefinitionError` is raised, and its message holds `coder`, `_permission` and `permission`
+- **AND** no epic of it starts
+
+#### Scenario: Both names
+- **GIVEN** a flow whose role sets `skills` and `_skills`
+- **WHEN** the flow is loaded
+- **THEN** it is refused in the same way
 
 ## Invariants
 

@@ -360,7 +360,7 @@
   },
   "data/hmz/flowverses/theirs/clones/<hex 3>/flows/inner/roles.py": {
    "mode": "0o644",
-   "text": "class A:\n    _skills = ('file://<root>/srv/acme/skills#none',)\n"
+   "text": "from hmz.flows import Agent\n\n\nclass A(Agent):\n    skills = ('file://<root>/srv/acme/skills#none',)\n"
   },
   "data/hmz/flowverses/theirs/clones/<hex 3>/flows/inner/version": {
    "mode": "0o644",

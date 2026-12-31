@@ -142,7 +142,8 @@ fn flow(at: &Path, id: &str, skills: &[String]) {
     );
     put(&at.join("hmz.toml"), &text);
     let named = serde_json::to_string(skills).unwrap();
-    let text = format!("class Worker:\n    _skills = {named}\n");
+    let text =
+        format!("from hmz.flows import Agent\n\n\nclass Worker(Agent):\n    skills = {named}\n");
     put(&at.join("roles.py"), &text);
 }
 
@@ -725,11 +726,11 @@ fn req_daemon_047_a_skill_over_a_connection_nothing_protects_is_refused() {
     assert!(!mark.exists());
 }
 
-/// REQ-DAEMON-047 (A skill over plain http): the skills a role type sets under the name the contract
-/// gives them, or the one they had before, are fetched as the flow is installed or refused then; what
-/// the flow's parameters call so is no skill of a role.
+/// REQ-DAEMON-047 (A skill over plain http), REQ-FLOW-040: the skills a role type sets are fetched as
+/// the flow is installed, or refused then; what the flow's parameters call so is no skill of a role,
+/// and what a role sets by the name before is told in the log, with the name to write.
 #[test]
-fn req_daemon_047_skills_are_read_under_both_their_names_as_a_flow_is_installed() {
+fn req_daemon_047_the_skills_of_roles_alone_are_fetched_as_a_flow_is_installed() {
     let home = Home::new();
     let url = |name: &str| {
         let at = home.skills(&format!("srv/{name}"));
@@ -738,7 +739,9 @@ fn req_daemon_047_skills_are_read_under_both_their_names_as_a_flow_is_installed(
     };
     let [one, two, three, other] = ["one", "two", "three", "others/one"].map(url);
     let whole = one.strip_suffix("#one").unwrap().to_owned();
-    let (_daemon, mut client) = home.starts();
+    let log = home.at("log");
+    let to = std::fs::File::create(&log).unwrap();
+    let (_daemon, mut client) = home.starts_saying(home.env.cmd(), to.into());
     // The flowverse is added with the first flow of it.
     home.installs(&mut client, "first", &[]);
     let mut installs = |id: &str, source: &str| {
@@ -761,15 +764,15 @@ fn req_daemon_047_skills_are_read_under_both_their_names_as_a_flow_is_installed(
         ),
         (
             "before",
-            format!("class A(Agent):\n    _skills = ('{one}',)\n"),
-            vec![(&one, "one")],
+            format!("class A(Agent):\n    _skills = ('{one}',)\n    _permission = None\n"),
+            vec![],
         ),
         (
             "inherited",
             format!(
                 "class Base:\n    skills = ('{one}',)\nclass A(Base, Agent):\n    pass\n\
-                 class B(A):\n    skills = ('{two}',)\n    _skills = ('{two}',)\n\
-                 class C(Agent):\n    _skills = ('{three}',)\n"
+                 class B(A):\n    skills = ('{two}',)\n\
+                 class C(Agent):\n    skills = ('{three}',)\n"
             ),
             vec![(&one, "one"), (&two, "two"), (&three, "three")],
         ),
@@ -807,6 +810,16 @@ fn req_daemon_047_skills_are_read_under_both_their_names_as_a_flow_is_installed(
             assert_eq!(says, format!("srv/{name}"), "{id}: {url}");
         }
     }
+    let told = std::fs::read_to_string(&log).unwrap();
+    let told: Vec<&str> = told.lines().filter(|line| line.contains("read:")).collect();
+    let says = |old: &str, new: &str| {
+        format!(
+            "hmz-daemon: @theirs/before current: '__init__.py' sets {old}, which is no longer \
+             read: name it {new}"
+        )
+    };
+    let expected = [says("_skills", "skills"), says("_permission", "permission")];
+    assert_eq!(told, expected);
     let source = "class A(Agent):\n    skills = ('http://host.example/skills#one',)\n";
     let said = installs("refused", &format!("{head}{source}"));
     assert_eq!(said["error"]["code"], 400, "{said}");

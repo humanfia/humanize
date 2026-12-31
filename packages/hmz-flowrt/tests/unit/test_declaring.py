@@ -99,8 +99,8 @@ class Goal(Agent, GoalCommandAgentMixin): ...
 
 
 class Offline(Agent):
-    _permission = Permission(network=False)
-    _skills = ("https://example.com/s#one",)
+    permission = Permission(network=False)
+    skills = ("https://example.com/s#one",)
 
 
 class Team(AgentCollection):
@@ -214,7 +214,7 @@ class OutworlderWithMixin(AgentCollection):
 
 
 class BadPermission(Agent):
-    _permission = "all"  # pyright: ignore[reportAssignmentType]
+    permission = "all"  # pyright: ignore[reportAssignmentType]
 
 
 class WithBadPermission(AgentCollection):
@@ -222,7 +222,7 @@ class WithBadPermission(AgentCollection):
 
 
 class BadSkills(Agent):
-    _skills = ("ok", "")
+    skills = ("ok", "")
 
 
 class WithBadSkills(AgentCollection):
@@ -230,7 +230,7 @@ class WithBadSkills(AgentCollection):
 
 
 class SkillsNotATuple(Agent):
-    _skills = "one"  # pyright: ignore[reportAssignmentType]
+    skills = "one"  # pyright: ignore[reportAssignmentType]
 
 
 class WithSkillsNotATuple(AgentCollection):
@@ -411,9 +411,9 @@ class WithOlderClis(AgentCollection):
         (TwoHarnesses, "no agent is both"),
         (AgentWithEnvMixin, "environment's mixins"),
         (OutworlderWithMixin, "has no harness or mixins"),
-        (WithBadPermission, "_permission is not a Permission"),
-        (WithBadSkills, "_skills is not a tuple"),
-        (WithSkillsNotATuple, "_skills is not a tuple"),
+        (WithBadPermission, r"\.permission is not a Permission"),
+        (WithBadSkills, r"\.skills is not a tuple"),
+        (WithSkillsNotATuple, r"\.skills is not a tuple"),
         (EnvAsAgent, "is not an Agent"),
         (WithToolsNotReflectiveTools, "tools is not a tuple of ReflectiveTool"),
         (WithToolNamedTwice, "tools names one tool twice"),
@@ -435,6 +435,61 @@ class WithOlderClis(AgentCollection):
 def test_agent_roles_refuse(collection: type, says: str) -> None:
     with pytest.raises(FlowDefinitionError, match=says):
         roles_of(collection)
+
+
+class OldPermission(Agent):
+    _permission = Permission()
+
+
+class OldSkills(Agent):
+    _skills = ("plot",)
+
+
+class Grants:
+    _skills = ("plot",)
+
+
+class OfOldBase(Grants, Agent): ...
+
+
+class BothNames(Agent):
+    skills = ("plot",)
+    _skills = ("plot",)
+
+
+class OldOutworlder(Outworlder):
+    _permission = Permission()
+
+
+class OldAndOfTwoHarnesses(CodexAgent, ClaudeCodeAgent):
+    _permission = Permission()
+
+
+@pytest.mark.parametrize(
+    ("declared", "old", "new"),
+    [
+        (OldPermission, "_permission", "permission"),
+        (OldSkills, "_skills", "skills"),
+        (OfOldBase, "_skills", "skills"),
+        (BothNames, "_skills", "skills"),
+        (OldOutworlder, "_permission", "permission"),
+        (OldAndOfTwoHarnesses, "_permission", "permission"),
+        (tuple[OldSkills, ...], "_skills", "skills"),
+    ],
+)
+def test_req_flow_040_a_role_that_sets_an_earlier_name_is_refused(
+    declared: Any, old: str, new: str
+) -> None:
+    """REQ-FLOW-040: the role, what it sets and what to write are named.
+
+    So it is on a base, and beside another fault.
+    """
+    team = type("Team", (AgentCollection,), {"__annotations__": {"coder": declared}})
+    with pytest.raises(FlowDefinitionError) as why:
+        roles_of(team)
+    said = str(why.value)
+    assert "coder" in said
+    assert f".{old} is no longer read: name it {new}" in said
 
 
 # ------------------------------------------------------------------------ env roles

@@ -273,40 +273,54 @@ def test_a_collection_is_read_only() -> None:
     assert repr(places) == "Places({'box': 1})"
 
 
-def test_fields_are_read_under_either_name_and_refused_where_they_differ() -> None:
+def test_fields_of_a_machine_are_read_under_either_name_and_refused_where_they_differ() -> (
+    None
+):
     class New(Coder):
         permission = Permission(network=False)
         skills = ("plot",)
 
-    class Old(Coder):
-        _permission = Permission(network=False)
-
-    class Both(Coder):
-        skills = ("a",)
-        _skills = ("b",)
-
     class Big(Box, CPUEnvMixin):
         cpu_count = 4
 
+    class Old(Box, CPUEnvMixin):
+        _cpu_count = 4
+
+    class Both(Box, CPUEnvMixin):
+        cpu_count = 4
+        _cpu_count = 2
+
     @flow
-    async def made(
-        task: str, new: New, old: Old, big: Big, both: Both | None = None
-    ) -> None:
+    async def made(task: str, new: New, both: Both) -> None:
         return None
 
     @flow
-    async def fine(task: str, new: New, old: Old, big: Big) -> None:
+    async def fine(task: str, new: New, big: Big, old: Old) -> None:
         return None
 
     agents = {one.name: one for one in _described(fine).agents}
-    assert (
-        agents["new"].type.permission
-        == agents["old"].type.permission
-        == Permission(network=False)
-    )
+    assert agents["new"].type.permission == Permission(network=False)
     assert agents["new"].type.skills == ("plot",)
-    assert _described(fine).envs[0].type.amounts == {"cpu_count": 4}
+    assert [one.type.amounts for one in _described(fine).envs] == [{"cpu_count": 4}] * 2
     with pytest.raises(FlowDefinitionError, match="different things"):
+        _described(made)
+
+
+def test_req_flow_040_a_flow_that_sets_an_earlier_name_is_refused_as_it_is_loaded() -> (
+    None
+):
+    """REQ-FLOW-040, A flow written for 0.3: of roles that are the function's parameters too."""
+
+    class Old(Coder):
+        _permission = Permission()
+
+    @flow
+    async def made(task: str, coder: Old) -> None:
+        return None
+
+    with pytest.raises(
+        FlowDefinitionError, match=r"coder.*\._permission .*name it permission$"
+    ):
         _described(made)
 
 

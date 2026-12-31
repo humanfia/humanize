@@ -88,11 +88,17 @@ _AGENT_TYPES: dict[type, AgentType] = {}
 _ENV_TYPES: dict[type, EnvType] = {}
 
 
-def agent_type(declared: type) -> AgentType:
-    """What one agent type asks for, read off its bases and class attributes."""
+def agent_type(declared: type, role: str) -> AgentType:
+    """What one agent type asks for, read off its bases and class attributes.
+
+    Args:
+      declared: The type.
+      role: The role it is asked for, which a field under a name no longer read is said of.
+    """
     known = _AGENT_TYPES.get(declared)
     if known is not None:
         return known
+    _gone(declared, role)
     where = declared.__qualname__
     capabilities = capabilities_of(declared)
     if capabilities - AGENT_CAPABILITIES:
@@ -110,7 +116,6 @@ def agent_type(declared: type) -> AgentType:
             f"{where}: an Outworlder is whoever is outside the run, and has no harness "
             "or mixins"
         )
-    _gone(declared, where)
     _known(declared, where)
     permission, said = _field(declared, "permission", Permission(), where)
     if not isinstance(permission, Permission):
@@ -454,16 +459,18 @@ def _ours(klass: type) -> bool:
     )
 
 
-#: The fields a role type once set its tools in, and what to write instead.
+#: The names a role type once set its fields by, and what to write instead.
 _GONE = {
+    "_permission": "name it permission",
+    "_skills": "name it skills",
     "_tools": "name it tools, each tool a ReflectiveTool",
     "clis": "put each command line in tools, as a ReflectiveTool(mode='cli')",
     "_clis": "put each command line in tools, as a ReflectiveTool(mode='cli')",
 }
 
 
-def _gone(declared: type, where: str) -> None:
-    """Refuses a role type setting its tools under a name no longer read.
+def _gone(declared: type, role: str) -> None:
+    """Refuses a role type setting a field under a name no longer read.
 
     Raises:
       FlowDefinitionError: For one, saying what to write instead.
@@ -474,7 +481,7 @@ def _gone(declared: type, where: str) -> None:
         for name, instead in _GONE.items():
             if name in vars(klass):
                 raise FlowDefinitionError(
-                    f"{where}.{name} is no longer read: {instead}"
+                    f"{role}: {klass.__qualname__}.{name} is no longer read: {instead}"
                 )
 
 

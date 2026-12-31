@@ -247,8 +247,8 @@ Class attributes set on a role:
 
 | Attribute | Meaning |
 | --- | --- |
-| `permission` | Access required by the role. The supplied agent must grant at least this, and sessions run with this exact permission. |
-| `skills` | Skills given to the role's sessions: a skill name in the flow's `skills/` directory, or a git URL, which gives every skill of the repository, or the one named after `#<skill>`. |
+| `permission` | Access required by the role. The supplied agent must grant at least this, and sessions run with this exact permission. Setting `_permission`, a name no longer read, raises `FlowDefinitionError`. |
+| `skills` | Skills given to the role's sessions: a skill name in the flow's `skills/` directory, or a git URL, which gives every skill of the repository, or the one named after `#<skill>`. Setting `_skills`, a name no longer read, raises `FlowDefinitionError`. |
 | `tools` | Flow functions the agent reaches (`ReflectiveTool`), each named once: `mcp`-mode ones offered as tools, `cli`-mode ones placed on the agent's PATH. Every mode must be in `REFLECTIVE_MODES` for the harness filling the role. Setting `clis`, `_clis` or `_tools`, names no longer read, raises `FlowDefinitionError`. |
 | `default_agent` | The agent the flow suggests for the role, as `-a` takes it. A start that gives none for a required role is refused, and is told this one. |
 

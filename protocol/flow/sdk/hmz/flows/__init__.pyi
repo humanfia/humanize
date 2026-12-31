@@ -272,8 +272,8 @@ def flow(fn: Callable[..., Coroutine[Any, Any, Any]], /) -> Flow:
             (and the reverse), an `Outworlder` with a harness or mixin, an invalid
             `permission`, `skills` or `tools`, a `tools` holding a mode its harness
             protocol's harness does not take (`REFLECTIVE_MODES`) or held by an
-            `Outworlder`, a role setting `_tools`, `clis` or `_clis` (names no longer
-            read), a negative or `bool` resource,
+            `Outworlder`, a role setting `_permission`, `_skills`, `_tools`, `clis` or
+            `_clis` (names no longer read), a negative or `bool` resource,
             an `image` with whitespace, a pool `E` that is `LocalEnv` or bound to
             another driver, a role named `get`, `items`, `keys` or `values`, an
             environment and a pool role of one name, or a class attribute that no
@@ -553,9 +553,8 @@ class Agent(Protocol):
     """An agent of a flow: a model behind a harness, filling one role.
 
     A role type sets `permission` (default `Permission()`), `skills` and `tools`
-    (default empty) as class attributes, `permission` and `skills` also under their
-    earlier names with a leading `_`; the first non-`hmz.flows` class of the MRO that
-    sets either name wins. Every session of the agent runs under exactly that permission
+    (default empty) as class attributes; the first non-`hmz.flows` class of the MRO that
+    sets one wins. Every session of the agent runs under exactly that permission
     and those skills, offers exactly the `mcp`-mode tools of `tools` and puts exactly its
     `cli`-mode tools on `PATH`. No two of `tools` share a name. A role filled by a
     harness whose `REFLECTIVE_MODES` lacks a mode of its tools is refused before the
@@ -579,8 +578,6 @@ class Agent(Protocol):
     skills: ClassVar[tuple[str, ...]] = ()
     tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
     default_agent: ClassVar[str | None] = None
-    _permission: ClassVar[Permission] = ...
-    _skills: ClassVar[tuple[str, ...]] = ()
     @property
     def effort(self) -> str:
         """The effort in the harness's own words; `""` where none or `auto` was given."""

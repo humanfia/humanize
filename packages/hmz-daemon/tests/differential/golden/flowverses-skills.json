@@ -209,7 +209,7 @@
   },
   "data/hmz/flowverses/theirs/installed/a/roles.py": {
    "mode": "0o644",
-   "text": "class A:\n    _skills = ('own', 'file://<root>/srv/acme/skills#x')\n"
+   "text": "from hmz.flows import Agent\n\n\nclass A(Agent):\n    skills = ('own', 'file://<root>/srv/acme/skills#x')\n"
   },
   "data/hmz/flowverses/theirs/installed/a/skills/own/SKILL.md": {
    "mode": "0o644",

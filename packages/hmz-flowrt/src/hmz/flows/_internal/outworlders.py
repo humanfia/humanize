@@ -116,8 +116,6 @@ class OutworlderView:
     permission: ClassVar[Permission] = Permission()
     skills: ClassVar[tuple[str, ...]] = ()
     tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
-    _permission: ClassVar[Permission] = Permission()
-    _skills: ClassVar[tuple[str, ...]] = ()
 
     __slots__ = ("_role", "id", "made", "node")
 
@@ -180,9 +178,9 @@ class OutworlderView:
         if permission is not None:
             if not isinstance(permission, Permission):  # pyright: ignore[reportUnnecessaryIsInstance] -- a flow's value
                 raise TypeError(f"permission={permission!r} is not a Permission")
-            if not self._permission.covers(permission):
+            if not self.permission.covers(permission):
                 raise CapabilityNotGranted(
-                    f"{self._role}: {permission} is wider than the {self._permission} an "
+                    f"{self._role}: {permission} is wider than the {self.permission} an "
                     "outworlder is granted"
                 )
         if skills:

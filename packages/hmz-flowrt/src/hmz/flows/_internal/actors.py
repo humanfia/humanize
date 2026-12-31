@@ -91,8 +91,6 @@ class AgentView:
     permission: ClassVar[Permission] = Permission()
     skills: ClassVar[tuple[str, ...]] = ()
     tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
-    _permission: ClassVar[Permission] = Permission()
-    _skills: ClassVar[tuple[str, ...]] = ()
 
     __slots__ = ("_capabilities", "_given", "_line", "id", "node", "said")
 

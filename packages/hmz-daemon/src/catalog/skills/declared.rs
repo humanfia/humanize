@@ -1,5 +1,4 @@
-//! The skills a role names in Python source: the texts given to `skills`, or to `_skills`, its name
-//! before, in the body of a class.
+//! The skills a role names in Python source: the texts given to `skills` in the body of a class.
 //!
 //! The source is read as words alone, and nothing of it is run. One worked out as the flow runs is
 //! not seen here, and is fetched when it is.
@@ -70,11 +69,30 @@ impl<'a> Path<'a> {
     }
 }
 
-/// A text given to one of the two names in the body of a class.
+/// The names a role type set its fields by before, which the flow API refuses, and those of now.
+const GONE: [(&str, &str); 2] = [("_permission", "permission"), ("_skills", "skills")];
+
+/// What the body of a class sets.
 struct Given {
     of: usize,
-    is_old: bool,
-    text: String,
+    what: What,
+}
+
+enum What {
+    /// A text of its `skills`.
+    Skill(String),
+    /// A field by one of the names before: in which file, and which of [`GONE`].
+    Gone(usize, usize),
+}
+
+/// What the role types of a flow say of themselves in its source.
+#[derive(Debug, Default, PartialEq)]
+pub struct Said {
+    /// Every text their skills are given by, in the order they are written.
+    pub skills: Vec<String>,
+    /// The first file that sets each field by a name no longer read, as a place in what was read,
+    /// with that name and the one to write.
+    pub gone: Vec<(usize, &'static str, &'static str)>,
 }
 
 /// The classes of a flow, and what each is made of.
@@ -89,13 +107,12 @@ struct Classes {
     given: Vec<Given>,
 }
 
-/// Every text the classes of a flow give their skills by, in the order they are written: `skills`
-/// in a role type and in what one is made of, and `_skills`, its name before, in any class. That
-/// name nothing else has, while `skills` may be a field of the flow's parameters as well.
+/// What a flow says by `skills`, in a role type and in what one is made of: the flow's parameters
+/// may have a field of that name as well. With it, what is set there by a name no longer read.
 ///
 /// What a class is made of is told by the names its file imports. A role type of which that cannot
-/// be told has its skills fetched as the flow runs.
-pub fn skills(sources: &[Source]) -> Vec<String> {
+/// be told has its skills fetched as the flow runs, and is refused then.
+pub fn said(sources: &[Source]) -> Said {
     let mut classes = Classes::default();
     for (file, source) in sources.iter().enumerate() {
         classes.read(file, source);
@@ -103,9 +120,19 @@ pub fn skills(sources: &[Source]) -> Vec<String> {
     let types = reached(classes.agents, &classes.below);
     let types = types.iter().enumerate().filter(|(_, is_one)| **is_one);
     let roles = reached(types.map(|(at, _)| at).collect(), &classes.above);
-    let named = classes.given.into_iter();
-    let named = named.filter(|one| one.is_old || roles[one.of]);
-    named.map(|one| one.text).collect()
+    let mut said = Said::default();
+    for one in classes.given.into_iter().filter(|one| roles[one.of]) {
+        match one.what {
+            What::Skill(text) => said.skills.push(text),
+            What::Gone(file, which) => {
+                let (old, new) = GONE[which];
+                if said.gone.iter().all(|one| one.1 != old) {
+                    said.gone.push((file, old, new));
+                }
+            }
+        }
+    }
+    said
 }
 
 impl Classes {
@@ -147,6 +174,8 @@ impl Classes {
         let module = name.cloned().unwrap_or_default();
         // What each name imported stands for.
         let mut imported: HashMap<&str, Path> = HashMap::new();
+        // Whether the names of the flow API are all imported, by none being named.
+        let mut is_whole = false;
         // The blocks a line stands in: how far each is indented, and the class whose body it is.
         let mut blocks: Vec<(usize, Option<usize>)> = vec![(0, None)];
         let mut opens = None;
@@ -167,8 +196,13 @@ impl Classes {
                 self.made(shown, of);
                 for base in bases(head) {
                     if let [base] = base[..] {
-                        let base = self.at(Known::Here(file, base.to_owned()));
-                        self.made(of, base);
+                        let next = self.above.len();
+                        let at = self.at(Known::Here(file, base.to_owned()));
+                        // One the file has said nothing of so far is that of the flow API.
+                        if at == next && is_whole && is_agent(base) {
+                            self.agents.push(at);
+                        }
+                        self.made(of, at);
                     } else if let Some(path) = imported.get(base[0]) {
                         let path = base[1..].iter().fold(*path, |path, name| path.then(name));
                         self.made_by_path(of, path);
@@ -176,9 +210,10 @@ impl Classes {
                 }
                 opens = Some(of);
                 // What follows on its own line is its body as well.
-                self.take(of, rest);
+                self.take(file, of, rest);
                 continue;
             }
+            is_whole |= is_all_of_ours(&line.words);
             for (name, path) in imports(&line.words, package) {
                 let one = self.at(Known::Here(file, name.to_owned()));
                 let shown = self.at(Known::In(module.clone(), name.to_owned()));
@@ -187,17 +222,21 @@ impl Classes {
                 imported.insert(name, path);
             }
             if let Some((_, Some(of))) = blocks.last() {
-                self.take(*of, &line.words);
+                self.take(file, *of, &line.words);
             }
         }
     }
 
-    fn take(&mut self, of: usize, words: &[Word]) {
-        for (name, is_old) in [("skills", false), ("_skills", true)] {
-            let mut said = Vec::new();
-            given(words, name, &mut said);
-            let said = said.into_iter().map(|text| Given { of, is_old, text });
-            self.given.extend(said);
+    fn take(&mut self, file: usize, of: usize, words: &[Word]) {
+        let mut texts = Vec::new();
+        given(words, "skills", &mut texts);
+        let texts = texts.into_iter().map(What::Skill);
+        self.given.extend(texts.map(|what| Given { of, what }));
+        for (which, (old, _)) in GONE.iter().enumerate() {
+            if given(words, old, &mut Vec::new()) {
+                let what = What::Gone(file, which);
+                self.given.push(Given { of, what });
+            }
         }
     }
 }
@@ -206,6 +245,15 @@ impl Classes {
 /// `Outworlder`.
 fn is_agent(name: &str) -> bool {
     name.ends_with("Agent") || name == "Outworlder"
+}
+
+/// Whether a line is `from hmz.flows import *`.
+fn is_all_of_ours(words: &[Word]) -> bool {
+    let [from, hmz, Word::Mark('.'), flows, import, Word::Mark('*')] = words else {
+        return false;
+    };
+    let names = [from, hmz, flows, import].map(Word::name);
+    names == [Some("from"), Some("hmz"), Some("flows"), Some("import")]
 }
 
 /// Which of all are reached from some of them, these included.
@@ -324,8 +372,10 @@ fn depth(word: &Word) -> i32 {
     }
 }
 
-/// Takes the texts of each statement of a line that gives this name something.
-fn given(words: &[Word], name: &str, found: &mut Vec<String>) {
+/// Takes the texts of each statement of a line that gives this name something, and says whether one
+/// does.
+fn given(words: &[Word], name: &str, found: &mut Vec<String>) -> bool {
+    let mut is_given = false;
     for statement in words.split(|word| *word == Word::Mark(';')) {
         let mut parts: Vec<Vec<&Word>> = vec![Vec::new()];
         let mut deep = 0;
@@ -343,9 +393,11 @@ fn given(words: &[Word], name: &str, found: &mut Vec<String>) {
             own && (part.len() == 1 || part.get(1) == Some(&&Word::Mark(':')))
         };
         if parts.iter().any(named) {
+            is_given = true;
             texts(&value, found);
         }
     }
+    is_given
 }
 
 /// The texts of a value, those written side by side being one.
@@ -518,49 +570,50 @@ fn escaped(all: &[char], at: usize, said: &mut String) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::Source;
+    use super::{Said, Source};
 
-    fn of(sources: &[(&str, &str)]) -> Vec<String> {
+    fn of(sources: &[(&str, &str)]) -> Said {
         let source = |&(module, text): &(&str, &str)| Source {
             module: module.split('/').map(str::to_owned).collect(),
             text: text.to_owned(),
         };
-        super::skills(&sources.iter().map(source).collect::<Vec<_>>())
+        super::said(&sources.iter().map(source).collect::<Vec<_>>())
     }
 
     fn skills(source: &str) -> Vec<String> {
-        of(&[("__init__", source)])
+        of(&[("__init__", source)]).skills
     }
 
     #[test]
     fn a_class_gives_its_own_skills_and_nothing_else_does() {
         let source = r##"
-"""_skills = ("no://doc",)"""
-_skills = ("no://module",)
+"""skills = ("no://doc",)"""
+skills = ("no://module",)
+from hmz.flows import Agent
 @agent
 class Coder(Agent, metaclass=Meta("no:x")):
     '''class X:
-        _skills = "no://text"
+        skills = "no://text"
     '''
     other = ("no://other",)
-    _skills: tuple[str, ...] = (  # "no://comment"
+    skills: tuple[str, ...] = (  # "no://comment"
         "https://h/a#x",
         'https://h/' 'b',
         r"git\d#c", b"no://bytes", f"no://{x}",
         "own", *("\x68ttps://h/d",),
     )
-    if _skills == ("no://compared",):
-        _skills = "no://inner"
+    if skills == ("no://compared",):
+        skills = "no://inner"
 
     def run(self):
-        _skills = "no://method"
+        skills = "no://method"
 
-    both = _skills = \
+    both = skills = \
         "https://h/e"
-    _skills += "no://added"
-class Short(Agent): x = 1; _skills = ["https://h/f"]
-class After:
-	_skills = {"https://h/g": lambda _skills="no://default": 1}
+    skills += "no://added"
+class Short(Agent): x = 1; skills = ["https://h/f"]
+class After(Agent):
+	skills = {"https://h/g": lambda skills="no://default": 1}
 "##;
         assert_eq!(
             skills(source),
@@ -580,7 +633,7 @@ class After:
 
     /// A `skills` is read where a role type has it, and one of anything else is no skill.
     #[test]
-    fn the_name_of_now_is_read_in_a_role_type_and_what_it_is_made_of() {
+    fn skills_are_read_in_a_role_type_and_what_it_is_made_of() {
         let own = r#"
 from hmz.flows import (Agent as Actor, FlowParams, Outworlder)
 from hmz import flows
@@ -592,20 +645,19 @@ from elsewhere import BaseAgent
 skills = ("no://module",)
 class Coder(Coder, Mixed):
     skills: ClassVar[tuple[str, ...]] = ("a://1",)
-    _skills = ("a://2",)
     def run(self, skills="no://default"):
         skills = "no://method"
-class Mixed: skills = ["a://3"]
+class Mixed: skills = ["a://2"]
 class Params(FlowParams):
     skills: str = Field("no://field", description="no://said")
 class More(Common): skills = "no://more"
-class Site: skills = "no://plain"; _skills = "a://4"
-class Typed[T: BaseModel](flows.CodexAgent, Shared[T], metaclass=Site): skills = "a://5"
-class Who(Outworlder): skills = "a://6"
-class Whole(hmz.flows.Agent): skills = "a://7"
-class Named(api.Agent): skills = "a://8"
-class Theirs(theirs.Coder): skills = "a://9"
-class Deep(Actor): skills = "a://10"
+class Site: skills = "no://plain"
+class Typed[T: BaseModel](flows.CodexAgent, Shared[T], metaclass=Site): skills = "a://3"
+class Who(Outworlder): skills = "a://4"
+class Whole(hmz.flows.Agent): skills = "a://5"
+class Named(api.Agent): skills = "a://6"
+class Theirs(theirs.Coder): skills = "a://7"
+class Deep(Actor): skills = "a://8"
 class Report(Shared[Actor], made(Actor), of=Actor): skills = "no://report"
 class TravelAgent(BaseModel): skills = "no://travel"
 class Trip(TravelAgent): skills = "no://trip"
@@ -618,20 +670,56 @@ from . import Shared
 from ..models import Agent as Model
 class Common(FlowParams): skills = "no://common"
 class Coder(Agent, Shared):
-    skills = "a://11"
+    skills = "a://9"
 class Modelled(Model): skills = "no://modelled"
 "#;
-        let package = "class Shared: skills = 'a://12'";
+        let package = "class Shared: skills = 'a://10'";
         let models = "class Agent(BaseModel): skills = 'no://model'\n\
                       class Common(Agent): skills = 'no://another'\n";
-        let expected: Vec<String> = (1..=12).map(|one| format!("a://{one}")).collect();
+        let expected: Vec<String> = (1..=10).map(|one| format!("a://{one}")).collect();
         let sources = [
             ("__init__", own),
             ("parts/roles", roles),
             ("parts/__init__", package),
             ("models", models),
         ];
-        assert_eq!(of(&sources), expected);
+        assert_eq!(of(&sources).skills, expected);
+    }
+
+    /// Every name of the flow API is one a file has that imports them all, unless it is the file's.
+    #[test]
+    fn a_role_type_is_told_where_the_whole_flow_api_is_imported() {
+        let source = "class TravelAgent: ...\n\
+                      from hmz.flows import *\n\
+                      class A(Agent): skills = 'a://1'\n\
+                      class B(Agent): skills = 'a://2'\n\
+                      class C(CodexAgent): skills = 'a://3'\n\
+                      class Trip(TravelAgent): skills = 'no://trip'\n\
+                      class Params(FlowParams): skills = 'no://params'\n";
+        assert_eq!(skills(source), ["a://1", "a://2", "a://3"]);
+        let other = source.replace("hmz.flows", "elsewhere.flows");
+        assert_eq!(skills(&other), [""; 0]);
+    }
+
+    /// REQ-FLOW-040: what a role type sets by a name before is told with the name of now, once for
+    /// each, and gives it nothing.
+    #[test]
+    fn a_name_no_longer_read_is_told_with_the_one_to_write() {
+        let base = "class Grants:\n    _permission: Permission\n    _skills = ('no://base',)\n";
+        let own = "from hmz.flows import Agent, FlowParams\n\
+                   from .base import Grants\n\
+                   class Coder(Grants, Agent): ...\n\
+                   class Other(Agent): _permission = Permission(); _skills = ('no://own',)\n\
+                   class Params(FlowParams): _skills = 'no://params'\n\
+                   class Plain: _permission = 1\n";
+        let said = of(&[("base", base), ("roles", own)]);
+        let gone = vec![(0, "_skills", "skills"), (1, "_permission", "permission")];
+        let skills = Vec::new();
+        assert_eq!(said, Said { skills, gone });
+        assert_eq!(
+            of(&[("roles", "class A:\n    _skills = 'no://a'\n")]),
+            Said::default()
+        );
     }
 
     /// A flow is anybody's, and what it holds is read in a time that goes by its length alone.
@@ -653,7 +741,7 @@ class Modelled(Model): skills = "no://modelled"
     #[test]
     fn what_is_no_python_is_read_to_its_end() {
         for source in [
-            "class X:\n  _skills = 'a",
+            "class X:\n  skills = 'a",
             "'''",
             "\\",
             "(((",

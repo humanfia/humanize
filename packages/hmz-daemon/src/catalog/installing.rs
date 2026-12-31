@@ -208,10 +208,10 @@ impl Catalog {
             setup(&held, &flow)?;
         }
         // Fetched now, so that a run reads every skill it works by out of the flow itself.
-        let skills = self.packed(&held).map_err(|why| {
-            let version = &chosen.version;
-            format!("@{verse}/{id} {version} names a skill that cannot be fetched: {why}")
-        })?;
+        let called = format!("@{verse}/{id} {}", chosen.version);
+        let skills = self.packed(&held, &called);
+        let skills = skills
+            .map_err(|why| format!("{called} names a skill that cannot be fetched: {why}"))?;
         let record = Installed {
             verse,
             id,
