@@ -41,7 +41,7 @@ Every external surface MUST use the mainstream industry standard for its categor
 - **Not a clause:** mechanisms, timings, retries, orders of clean-up, mended faults, names of files nobody else reads. They belong to the code and its ordinary tests, and need no approval. A longer description in a schema is no place for them either.
 - **Not a clause:** that a program is what its interface files say, or keeps to `effects.yaml`. Those files bind by themselves.
 - **No clause at all** is what a unit has whose interface files say everything. `## Requirements` then says so in a sentence.
-- **Ids stay.** A clause keeps its id for good, and the id of a clause that was removed is never given to another.
+- **Ids stay.** A clause keeps its id for good, and the id of a clause that was removed is never given to another: `git log -S<id> -- protocol` says whether one was ever taken.
 
 ### Required Sections
 1. `## Purpose`: Concise external responsibility (zero internal architecture references).

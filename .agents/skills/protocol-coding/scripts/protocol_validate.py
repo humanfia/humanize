@@ -47,6 +47,8 @@ SCENARIO_HEADER_RE = re.compile(r"^####\s+Scenario:\s*(.+?)\s*$")
 BAD_SCENARIO_HEADER_RE = re.compile(r"^(#{1,3}|#{5,6})\s+Scenario:\s*(.+?)\s*$")
 
 NAMED_UNIT_RE = re.compile(r"(?:`[^`]+`|[A-Z]\w+) (?:SHALL|MUST)\b")
+#: What a section of a delta says that has nothing to say.
+NOTHING = ("", "none", "none.", "n/a", "none required", "none required.")
 NORMATIVE_RE = re.compile(r"\b(SHALL NOT|SHALL|MUST NOT|MUST)\b")
 WEAK_KEYWORD_RE = re.compile(r"\b(SHOULD NOT|SHOULD|MAY)\b")
 VAGUE_TERMS_RE = re.compile(
@@ -625,6 +627,7 @@ def _validate_requirement_blocks(
     *,
     seen_ids: set[str],
     collected: dict[str, str],
+    none_allowed: bool = False,
 ) -> None:
     blocks: list[tuple[int, str, list[tuple[int, str]]]] = []
     current: tuple[int, str, list[tuple[int, str]]] | None = None
@@ -646,18 +649,18 @@ def _validate_requirement_blocks(
     if not blocks:
         # A unit whose interface files say everything has no clause, and says so in words.
         for lineno, line in lines:
-            if line.startswith("#") or ANY_TRACE_ID_RE.search(line):
+            if line.startswith("#") or ANY_TRACE_ID_RE.search(line) or NORMATIVE_RE.search(line):
                 report.error(
                     "BEHAVIOR_REQ_HEADER",
                     rel_path,
                     f"Malformed requirement `{line.strip()}` (expected `### Requirement: REQ-<DOMAIN>-<NNN> <Title>`).",
                     lineno,
                 )
-        if not any(line.strip() for _, line in lines):
+        if not none_allowed or not any(line.strip() for _, line in lines):
             report.error(
                 "BEHAVIOR_NO_REQUIREMENTS",
                 rel_path,
-                "Requirements section must hold a clause, or a sentence that the unit has none.",
+                "Requirements section must hold a clause, or, in `behavior.md`, a sentence that the unit has none.",
             )
         return
 
@@ -968,7 +971,7 @@ def validate_behavior(behavior_path: Path, report: ValidationReport) -> None:
     seen_ids: set[str] = set()
     if "Requirements" in by_title:
         _, lines = by_title["Requirements"]
-        _validate_requirement_blocks(lines, rel, report, seen_ids=seen_ids, collected=report.requirements)
+        _validate_requirement_blocks(lines, rel, report, seen_ids=seen_ids, collected=report.requirements, none_allowed=True)
 
     if "Invariants" in by_title:
         _, lines = by_title["Invariants"]
@@ -1016,7 +1019,7 @@ def validate_delta(
                 start,
             )
         elif level == "breaking":
-            if not migration or migration.lower() in ("none", "none.", "n/a", "none required", "none required."):
+            if not migration or migration.lower() in NOTHING:
                 report.error(
                     "DELTA_BREAKING_MIGRATION",
                     rel,
@@ -1056,7 +1059,7 @@ def validate_delta(
                         f"ADDED requirement `{req_id}` already exists in `protocol/behavior.md`; use `MODIFIED Requirements`.",
                         start,
                     )
-                if op == "MODIFIED Requirements" and base_reqs and req_id not in base_reqs:
+                if op == "MODIFIED Requirements" and req_id not in base_reqs:
                     report.error(
                         "DELTA_MODIFIED_MISSING",
                         rel,
@@ -1076,7 +1079,7 @@ def validate_delta(
                         f"ADDED invariant `{inv_id}` already exists in `protocol/behavior.md`.",
                         start,
                     )
-                if op == "MODIFIED Invariants" and base_invs and inv_id not in base_invs:
+                if op == "MODIFIED Invariants" and inv_id not in base_invs:
                     report.error(
                         "DELTA_MODIFIED_MISSING",
                         rel,
@@ -1105,7 +1108,7 @@ def validate_delta(
                     report.error("DELTA_REMOVED_HEADER", rel, f"Malformed removed heading `{hdr_txt}`.", hdr_ln)
                     continue
                 item_id = m.group(1)
-                if base_map and item_id not in base_map:
+                if item_id not in base_map:
                     report.error(
                         "DELTA_REMOVED_MISSING",
                         rel,
@@ -1146,7 +1149,7 @@ def validate_delta(
                             f"RENAMED entry must keep the same ID (got FROM `{fid}` vs TO `{tid}`).",
                             fln,
                         )
-                    if base_reqs and fid not in base_reqs:
+                    if fid not in base_reqs:
                         report.error(
                             "DELTA_RENAMED_MISSING",
                             rel,
@@ -1156,7 +1159,7 @@ def validate_delta(
 
     # One that changes an interface or an effect may change no clause.
     active_ops += sum(
-        any(line.strip() for _, line in by_title[diff][1])
+        any(line.strip(" \t-*").lower() not in NOTHING for _, line in by_title[diff][1])
         for diff in ("Inbound Contract Diff", "Outbound Effects Diff")
         if diff in by_title
     )
