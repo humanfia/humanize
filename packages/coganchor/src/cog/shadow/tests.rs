@@ -71,6 +71,8 @@ struct Target {
     write_fails: Mutex<BTreeMap<String, RemoteError>>,
     /// The inodes of its files where they are asked for, by path: one no file here has for the rest.
     numbers: Mutex<BTreeMap<String, u64>>,
+    /// Why it does not say the inode of a file.
+    untold: Mutex<BTreeMap<String, i32>>,
     /// The files whose inode was asked for.
     numbered: Mutex<Vec<String>>,
 }
@@ -143,6 +145,9 @@ impl Remote for Target {
 
     fn number(&self, path: &str) -> Result<u64, RemoteError> {
         self.numbered.lock().unwrap().push(path.into());
+        if let Some(errno) = self.untold.lock().unwrap().get(path) {
+            return Err(RemoteError::errno(*errno));
+        }
         let numbers = self.numbers.lock().unwrap();
         Ok(numbers.get(path).copied().unwrap_or(u64::MAX))
     }
@@ -332,7 +337,8 @@ fn a_directory_of_the_targets_own_files_is_left_as_it_is() {
 #[test]
 fn files_numbered_alike_on_two_file_systems_are_told_apart_by_another() {
     let m = Mirror::new();
-    for name in ["a.txt", "empty"] {
+    m.target.put("/w/last", Entry::file(b""));
+    for name in ["a.txt", "empty", "last"] {
         fs::write(m.path(name), "was").unwrap();
     }
     number(&m, "a.txt");
@@ -342,11 +348,104 @@ fn files_numbered_alike_on_two_file_systems_are_told_apart_by_another() {
 
     assert_eq!(fs::metadata(m.path("a.txt")).unwrap().len(), 5);
     assert_eq!(fs::metadata(m.path("empty")).unwrap().len(), 0);
-    // Asked until one is found to be another, and of that file system never again.
+    // Asked until enough are found to be others, and of that file system never again.
     m.tree.invalidate();
     m.tree.ensure_directory(&m.path("sub")).unwrap();
     let numbered = m.target.numbered.lock().unwrap().clone();
-    assert_eq!(numbered, listed(&["/w/a.txt", "/w/empty"]));
+    assert_eq!(numbered, listed(&["/w/a.txt", "/w/empty", "/w/last"]));
+}
+
+#[test]
+fn one_file_that_is_another_says_nothing_of_the_rest() {
+    let m = Mirror::new();
+    fs::create_dir(m.path("sub")).unwrap();
+    for name in ["a.txt", "sub/deep.txt"] {
+        fs::write(m.path(name), "mine").unwrap();
+    }
+    number(&m, "sub/deep.txt");
+
+    m.tree.ensure_directory(&m.path("")).unwrap();
+    let why = m.tree.ensure_directory(&m.path("sub")).unwrap_err();
+
+    assert_eq!(why.errno, libc::EBUSY);
+    assert_eq!(fs::read(m.path("sub/deep.txt")).unwrap(), b"mine");
+}
+
+#[test]
+fn a_file_the_target_has_but_did_not_list_is_left() {
+    let m = Mirror::new();
+    m.target.put("/w/bare", Entry::dir());
+    fs::create_dir(m.path("bare")).unwrap();
+    for name in ["bare/new", "bare/gone"] {
+        fs::write(m.path(name), "mine").unwrap();
+    }
+    m.target
+        .untold
+        .lock()
+        .unwrap()
+        .insert("/w/bare/gone".into(), libc::ENOENT);
+    number(&m, "bare/new");
+
+    let why = m.tree.ensure_directory(&m.path("bare")).unwrap_err();
+
+    assert_eq!(why.errno, libc::EBUSY);
+    assert_eq!(names(&m.path("bare")), ["gone", "new"]);
+}
+
+#[test]
+fn a_file_of_which_nothing_is_told_keeps_no_directory_from_being_listed() {
+    let m = Mirror::new();
+    fs::write(m.path("a.txt"), "was").unwrap();
+    for errno in [libc::EISDIR, libc::EIO, libc::ENOENT] {
+        let told = &m.target.untold;
+        told.lock().unwrap().insert("/w/a.txt".into(), errno);
+        m.tree.invalidate();
+        m.tree.ensure_directory(&m.path("")).unwrap();
+    }
+    assert_eq!(fs::metadata(m.path("a.txt")).unwrap().len(), 5);
+
+    // But a target that is lost says nothing of any.
+    fs::write(m.path("a.txt"), "mine").unwrap();
+    let untold = &m.target.untold;
+    untold
+        .lock()
+        .unwrap()
+        .insert("/w/a.txt".into(), libc::EPIPE);
+    m.tree.invalidate();
+    let why = m.tree.ensure_directory(&m.path("")).unwrap_err();
+    assert_eq!(why.errno, libc::EPIPE);
+    assert_eq!(fs::read(m.path("a.txt")).unwrap(), b"mine");
+}
+
+#[test]
+fn a_socket_the_target_has_too_is_left_as_it_is() {
+    let m = Mirror::new();
+    let mut entry = Entry::file(b"");
+    entry.kind = "other";
+    m.target.put("/w/sock", entry);
+    let _held = std::os::unix::net::UnixListener::bind(m.path("sock")).unwrap();
+    let ino = || fs::symlink_metadata(m.path("sock")).unwrap().ino();
+    let was = ino();
+
+    m.tree.ensure_directory(&m.path("")).unwrap();
+
+    assert_eq!(ino(), was);
+}
+
+#[test]
+fn a_mirror_that_is_forced_is_used_whatever_it_is() {
+    let m = Mirror::new();
+    fs::write(m.path("a.txt"), "mine").unwrap();
+    number(&m, "a.txt");
+    let tree = ShadowTree {
+        is_forced: true,
+        ..m.turn(false)
+    };
+
+    tree.check().unwrap();
+    tree.ensure_directory(&m.path("")).unwrap();
+
+    assert_eq!(fs::metadata(m.path("a.txt")).unwrap().len(), 5);
 }
 
 #[test]

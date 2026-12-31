@@ -43,21 +43,36 @@ use crate::proto::{Meta, Op, RemoteError};
 pub use crate::beneath::Root;
 pub use registry::{REGISTRY_DIR, UNMIRRORED};
 
-use crate::beneath::{Last, escapes};
+use crate::beneath::{Last, Stat, escapes};
 use ledger::Ledger;
 
 /// Why a mirror is refused that would be made over the target's own files.
 const TARGETS_OWN: &str = "it is the target's own directory, whose files it would replace";
 
-/// How many files of a directory are to be the target's own for it to be taken for that: more
-/// than one, where there are more, since two file systems may number a file alike.
+/// How many files of a directory are to be the target's own for the rest not to be asked for:
+/// more than one, where there are more, since two file systems may number a file alike.
 const ENOUGH: usize = 4;
 
 /// How many times a file that is replaced as it is looked at is looked at.
 const LOOKS: usize = 3;
 
+/// How many files of a directory are to be others than the target's for its file system to be
+/// taken for another: one may be replaced, there or here, just as it is asked for.
+const STRANGERS: usize = 2;
+
 /// Why the target does not say which file one is, that of another may tell.
-const UNTOLD: [i32; 3] = [libc::ENOENT, libc::EACCES, libc::EPERM];
+const UNTOLD: [i32; 10] = [
+    libc::ENOENT,
+    libc::EACCES,
+    libc::EPERM,
+    libc::EISDIR,
+    libc::ENOTDIR,
+    libc::ELOOP,
+    libc::ENAMETOOLONG,
+    libc::ESTALE,
+    libc::EINVAL,
+    libc::EIO,
+];
 
 /// What a fetch is written to beside its file before it is moved over it (`_FETCH_SUFFIX`).
 pub const FETCH_SUFFIX: &str = ".hmz-fetch";
@@ -232,6 +247,8 @@ pub struct ShadowTree {
     router: Arc<Router>,
     /// The mirror's root, which everything the tree does here is done beneath.
     root: Root,
+    /// Whether it is used even where it is the target's own directory (`--force`).
+    is_forced: bool,
     state: Mutex<State>,
 }
 
@@ -239,10 +256,16 @@ impl ShadowTree {
     /// The mirror `root` holds, as [`prepare_shadow_root`] kept it, joining its ledger. A
     /// ledger that cannot be opened is said and done without: the tree then keeps what it knows
     /// to itself.
-    pub fn new(client: Arc<RemoteClient>, router: Arc<Router>, root: Root) -> ShadowTree {
+    pub fn new(
+        client: Arc<RemoteClient>,
+        router: Arc<Router>,
+        root: Root,
+        is_forced: bool,
+    ) -> ShadowTree {
         let mirror = root.named().to_path_buf();
         let entry = registry::registry_entry(&registry::registry_dir(), &mirror);
-        ShadowTree::build(client, router, root, Some((&entry, &mirror)))
+        let tree = ShadowTree::build(client, router, root, Some((&entry, &mirror)));
+        ShadowTree { is_forced, ..tree }
     }
 
     /// A tree over any target and mapping, working beneath `root`; with `ledger`, sharing the
@@ -269,6 +292,7 @@ impl ShadowTree {
             remote,
             router,
             root,
+            is_forced: false,
             state: Mutex::new(State {
                 dirs: HashMap::new(),
                 files: HashMap::new(),
@@ -686,60 +710,94 @@ impl ShadowTree {
 
     /// Refuses, with `EBUSY`, a directory whose files are the target's very own: as a mirror's
     /// they would be replaced, there too, by placeholders of what they hold. Asked of the target
-    /// until one file of a file system here is found to be another than the target's.
+    /// until enough of a file system here are found to be others than the target's.
     fn check_apart(
         &self,
         s: &mut State,
         local: &str,
         entries: &[Listed],
     ) -> Result<(), RemoteError> {
-        let mut same = 0;
+        if self.is_forced {
+            return Ok(());
+        }
+        let Ok(device) = self.root.lstat(local).map(|info| info.dev()) else {
+            return Ok(()); // it is not there, nor is anything of anybody's in it
+        };
+        if s.apart.contains(&device) {
+            return Ok(());
+        }
+        let (mut same, mut others) = (0, 0);
         for entry in entries.iter().filter(|entry| entry.kind == "file") {
-            let path = join(local, &entry.name);
-            if !self.router.is_remote_path(&path) {
-                continue;
-            }
-            let Some(virtual_path) = self.router.to_virtual(&path) else {
-                continue;
-            };
-            // Looked at again where it was replaced meanwhile, which tells nothing.
-            for _ in 0..LOOKS {
-                let Ok(info) = self.root.seen(&path) else {
-                    break;
-                };
-                if !info.is_file() {
-                    break;
-                }
-                if s.apart.contains(&info.dev()) {
-                    return Ok(());
-                }
-                let number = match self.remote.number(&virtual_path) {
-                    Ok(number) => number,
-                    Err(why) if UNTOLD.contains(&why.errno) => break,
-                    Err(why) => return Err(why),
-                };
-                if number == info.ino() {
-                    same += 1;
-                    break;
-                }
-                if self
-                    .root
-                    .seen(&path)
-                    .is_ok_and(|now| now.ino() == info.ino())
-                {
-                    s.apart.insert(info.dev());
-                    return Ok(());
-                }
+            match self.is_the_targets(&join(local, &entry.name))? {
+                Some(true) => same += 1,
+                Some(false) => others += 1,
+                None => continue,
             }
             if same == ENOUGH {
                 break;
             }
+            if others > same && others >= STRANGERS {
+                s.apart.insert(device);
+                return Ok(());
+            }
         }
-        if same == 0 {
+        if same + others == 0 {
+            same = self.unlisted(local, entries)?;
+        }
+        if same == 0 || same < others {
             return Ok(());
         }
         tracing::error!("{local} is left as it is: {TARGETS_OWN}");
         Err(RemoteError::new(libc::EBUSY, TARGETS_OWN).with_filename(local))
+    }
+
+    /// How many files of a directory here the target has too, though it did not list them: it
+    /// was asked before they came to be, or said what it knew of the directory before.
+    fn unlisted(&self, local: &str, entries: &[Listed]) -> Result<usize, RemoteError> {
+        let names = self.root.names(local);
+        let names = names.map_err(|why| local_error(&why, local))?;
+        let listed: HashSet<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        let is_file = |path: &String| self.root.lstat(path).is_ok_and(|info| info.is_file());
+        let files = names
+            .iter()
+            .filter(|name| !listed.contains(name.as_str()))
+            .map(|name| join(local, name))
+            .filter(is_file);
+        let mut same = 0;
+        for path in files.take(ENOUGH) {
+            same += usize::from(self.is_the_targets(&path)? == Some(true));
+        }
+        Ok(same)
+    }
+
+    /// Whether the file at `path` is the very one the target has there; None where that cannot be
+    /// told, as where either has none.
+    fn is_the_targets(&self, path: &str) -> Result<Option<bool>, RemoteError> {
+        if !self.router.is_remote_path(path) {
+            return Ok(None);
+        }
+        let Some(virtual_path) = self.router.to_virtual(path) else {
+            return Ok(None);
+        };
+        // Looked at again where it was replaced meanwhile, which tells nothing.
+        for _ in 0..LOOKS {
+            let Some(info) = self.root.seen(path).ok().filter(Stat::is_file) else {
+                return Ok(None);
+            };
+            let number = match self.remote.number(&virtual_path) {
+                Ok(number) => number,
+                Err(why) if UNTOLD.contains(&why.errno) => return Ok(None),
+                Err(why) => return Err(why),
+            };
+            if number == info.ino() {
+                return Ok(Some(true));
+            }
+            let now = self.root.seen(path);
+            if now.is_ok_and(|now| now.ino() == info.ino()) {
+                return Ok(Some(false));
+            }
+        }
+        Ok(None)
     }
 
     fn apply_listing(&self, s: &mut State, local: &str, listing: &Meta) -> Result<(), RemoteError> {
@@ -812,6 +870,13 @@ impl ShadowTree {
             .get(path)
             .is_some_and(|record| record.matches_remote(entry) && self.is_intact(path, record))
         {
+            return Ok(());
+        }
+        // Never made here, so it is no mirror's to replace: a socket of the target's own, say.
+        if entry.kind != "file" && self.root.lstat(path).is_ok_and(|info| info.is_special()) {
+            let mut left = FileRecord::new(&entry.kind, entry.mode, entry.size, entry.mtime_ns);
+            self.record_local_state(path, &mut left);
+            keep(s, path, left);
             return Ok(());
         }
         // Replace the existing entry, including a read-only placeholder.

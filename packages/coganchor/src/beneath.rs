@@ -444,6 +444,11 @@ impl Stat {
         self.kind() == libc::S_IFLNK
     }
 
+    /// Whether it is a socket, a pipe or a device.
+    pub(crate) fn is_special(&self) -> bool {
+        !self.is_dir() && !self.is_file() && !self.is_link()
+    }
+
     pub(crate) fn size(&self) -> i64 {
         self.0.st_size as i64
     }

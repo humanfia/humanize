@@ -50,8 +50,8 @@ impl Root {
         let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
         match openat(&at, name.as_os_str(), flags, Mode::empty()) {
             Ok(fd) => Ok(Stat(fstat(&fd)?)),
-            Err(Errno::EACCES) => self.lstat(path),
-            Err(errno) => Err(errno.into()),
+            // One that may not be read, or not now, as where another holds a lease on it.
+            Err(_) => self.lstat(path),
         }
     }
 
