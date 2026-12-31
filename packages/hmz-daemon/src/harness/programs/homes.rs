@@ -294,6 +294,7 @@ pub(super) fn checked_for(asked: &HomeOpenParams, profile: &Profile, of: &Of) ->
         let why = "A home of a session has the account of that, and `account` says another.";
         return Err(wrong(why));
     }
+    of.composer.starts()?;
     for (_, to) in asked.scoped.iter().flatten() {
         of.composer.refuses("scoped", to, &[])?;
     }

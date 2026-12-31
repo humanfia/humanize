@@ -48,6 +48,7 @@ pub(super) struct Holding {
 impl Asked {
     /// Refuses what a session of this one's does not take.
     fn fits(&self, composer: &Composer) -> Result<(), Fault> {
+        composer.starts()?;
         if self.account.is_some() {
             let why = "A program of a session has the account of that, and `account` says another.";
             return Err(ErrorKind::InvalidParams.fault(why));

@@ -140,3 +140,27 @@ async fn req_daemon_099_a_skill_of_a_fetched_repository_is_read() {
     }
 }
 
+/// REQ-HRNDRV-050, REQ-HRNDRV-051: a CLI that is said to start nothing, whose session works on
+/// another machine, is not started here: no directory of this machine is the one of its rules.
+#[tokio::test]
+async fn req_hrndrv_051_nothing_is_started_here_for_work_elsewhere_that_needs_no_machine() {
+    let offline = json!({"preset": "workspace-write", "network": false});
+    for permission in [written(), offline] {
+        let one = One::of(permission.clone(), |_, opened| {
+            elsewhere(opened, "ssh://box", Place::Here);
+        });
+        for method in ["process.start", "process.run"] {
+            let asked = json!({"session_id": "s", "argv": ["sh"], "callbacks": false});
+            let refused = one.pair.asks(method, asked).await;
+            assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{permission}");
+        }
+        let refused = one.pair.asks("home.open", json!({"session_id": "s"})).await;
+        assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{permission}");
+        assert_eq!(turns(&one.pair.far).len(), 0);
+    }
+    let one = One::of(free(), |_, opened| {
+        elsewhere(opened, "ssh://box", Place::Here);
+    });
+    one.starts(json!({})).await.unwrap();
+}
+

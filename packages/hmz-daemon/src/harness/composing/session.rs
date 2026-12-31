@@ -312,6 +312,20 @@ impl Composer {
         self.held().is_free()
     }
 
+    /// Refuses to start or to make anything for a CLI that was to start nothing here, as its work
+    /// is on another machine: no directory of this one is any that its permission speaks of.
+    pub fn starts(&self) -> Result<(), Fault> {
+        if self.place != Place::Here || self.placement.anchor.is_none() || self.is_free() {
+            return Ok(());
+        }
+        let why = format!(
+            "{} was to start nothing on this machine for work on another: nothing here would hold \
+             it to its permission",
+            self.profile.name
+        );
+        Err(ErrorKind::HarnessSandboxed.fault(why))
+    }
+
     /// The way to the machine of its work.
     pub fn target(&self) -> &str {
         &self.put.far.target
