@@ -14,6 +14,7 @@ use super::bench::{Bench, Wire, agent, env, spec};
 use crate::flow::journal::{Journal, Past, RESUME};
 use crate::seam::record::{Ending, Record, SessionLine};
 use crate::session::lock;
+use crate::worked::worked;
 
 fn begins(parent: &Value, digest: &str) -> Value {
     let part = json!({"ref": "local/part:SUB", "name": "part", "resumable": true});
@@ -189,21 +190,6 @@ fn a_journal_slow_to_be_read_holds_up_nothing_else() {
     drop(pipe);
     runtime.block_on(loads).unwrap().unwrap();
     goes_on.expect("the worker is free while the journal is read");
-}
-
-/// How long this thread has had a processor for, which no other work on this machine adds to.
-fn worked() -> Duration {
-    let mut time = std::mem::MaybeUninit::<libc::timespec>::uninit();
-    // SAFETY: it writes one timespec where it is told to, and is asked whether it did.
-    let time = unsafe {
-        let done = libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, time.as_mut_ptr());
-        assert_eq!(done, 0);
-        time.assume_init()
-    };
-    Duration::new(
-        time.tv_sec.try_into().unwrap(),
-        time.tv_nsec.try_into().unwrap(),
-    )
 }
 
 /// A flow may keep something of each of many items, and let go of each once it is done with.
