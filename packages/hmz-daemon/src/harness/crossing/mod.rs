@@ -10,6 +10,7 @@ mod json5;
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
+use tokio::sync::Semaphore;
 
 use crate::coganchor::anchor::Anchor;
 use crate::coganchor::failure::{errno, is_gone};
@@ -19,9 +20,13 @@ use crate::seam::reach::{Controller, ControllerSession};
 use crate::wire::harness::{ErrorKind, Launcher, Placement, Runs, Whither};
 
 /// The largest file of settings that is read. One larger is said to be unreadable.
-const LARGEST: usize = 1 << 20;
+const LARGEST: usize = 8 << 20;
+/// How many files are read as what they are at once: whoever wrote them may have made that slow.
+static READING: Semaphore = Semaphore::const_new(2);
 /// What a file that is not there is answered with.
 const ABSENT: [i32; 3] = [libc::ENOENT, libc::ENOTDIR, libc::EISDIR];
+/// The settings whose table turns on all of its kind that a CLI has of its own, with nothing in it.
+const TURNS_ON: [&str; 2] = ["formatter", "lsp"];
 /// What the directory of a session is called where nothing but the machine knows its whole path.
 const WORKSPACE: &str = "/workspace";
 
@@ -150,8 +155,10 @@ async fn held(
     }
     let looked = {
         let (path, keys) = (path.clone(), keys.to_vec());
-        // Whoever wrote it may have made it slow to be read.
+        let reads = READING.acquire().await.expect("never closed");
         tokio::task::spawn_blocking(move || {
+            // Until it is read, whether or not anybody waits for that.
+            let _reads = reads;
             let parsed = parsed(&path, content)?;
             let held = keys.iter().filter(|key| holds(&parsed, key));
             Some(held.map(|key| format!("{path}: {key}")).collect())
@@ -244,16 +251,17 @@ fn holds(parsed: &Value, key: &str) -> bool {
             })
             .collect();
     }
-    level.into_iter().any(says)
+    let turns_on = |value: &Value| TURNS_ON.contains(&key) && value.is_object();
+    level.into_iter().any(|one| says(one) || turns_on(one))
 }
 
-/// Whether a setting says anything: not null or false, nor an empty text or list. A table does with
-/// nothing in it: one may turn on all of its kind a CLI has of its own.
+/// Whether a setting says anything: not null or false, nor an empty text, list or table.
 fn says(value: &Value) -> bool {
     match value {
         Value::Null | Value::Bool(false) => false,
         Value::String(one) => !one.is_empty(),
         Value::Array(all) => !all.is_empty(),
+        Value::Object(all) => !all.is_empty(),
         _ => true,
     }
 }
@@ -275,22 +283,48 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-101: a table sets something though nothing is in it, as one that turns on all a
-    /// CLI has of its own does; an empty list, `false` and `null` do not.
+    /// REQ-DAEMON-101: what is found in a file, and which cannot be read, is what the engine in
+    /// Python finds, whose tests have these cases too.
     #[test]
-    fn req_daemon_101_an_empty_table_is_set() {
-        for (said, want) in [
-            (json!({"lsp": {}}), true),
-            (json!({"lsp": true}), true),
-            (json!({"lsp": []}), false),
-            (json!({"lsp": false}), false),
-            (json!({"lsp": null}), false),
-            (json!({"lsp": ""}), false),
-            (json!({}), false),
-        ] {
-            assert_eq!(holds(&said, "lsp"), want, "{said}");
+    fn req_daemon_101_a_file_is_read_as_every_cli_would() {
+        let cases: Value = serde_json::from_str(include_str!("cases.json")).unwrap();
+        let keys: Vec<String> = serde_json::from_value(cases["keys"].clone()).unwrap();
+        for case in cases["cases"].as_array().unwrap() {
+            let path = case["path"].as_str().unwrap();
+            let content = case["content"].as_str().unwrap();
+            let found = match parsed(path, content.into()) {
+                Some(parsed) => {
+                    let held = keys.iter().filter(|key| holds(&parsed, key));
+                    held.map(|key| format!("{path}: {key}")).collect()
+                }
+                None => vec![format!("{path} (unreadable)")],
+            };
+            assert_eq!(json!(found), case["expected"], "{content:?}");
         }
-        assert!(!holds(&json!({"mcpServers": {}}), "mcpServers.*.command"));
+    }
+
+    /// Files that are slow to be read do not take all there is of this machine, however many they
+    /// are.
+    #[tokio::test]
+    async fn no_more_files_are_read_at_once_than_a_few() {
+        let far = crate::coganchor::fake::FakeController::new(|_| {
+            crate::coganchor::fake::Does::ends(1, "")
+        });
+        far.puts("/work/a.json", b"{}");
+        let session = Controller::open(&*far).await.unwrap();
+        let exports = [("/work", "/work")];
+        let anchor = Anchor::open(&session, "ssh://box", &exports, None)
+            .await
+            .unwrap();
+        let launcher = serde_json::from_value(json!({"path": "a.json", "keys": ["hooks"]}));
+        let launcher = launcher.unwrap();
+        let all = READING.acquire_many(2).await.unwrap();
+        let mut reads = std::pin::pin!(held(&anchor, "/work", &launcher));
+        let soon = std::time::Duration::from_millis(300);
+        let waited = tokio::time::timeout(soon, &mut reads).await;
+        assert!(waited.is_err());
+        drop(all);
+        assert_eq!(reads.await.unwrap(), [""; 0]);
     }
 
     /// REQ-DAEMON-101: a CLI may read its settings by names of any case.

@@ -542,7 +542,6 @@ async fn req_daemon_101_each_file_and_setting_that_would_act_elsewhere_is_named(
     named.sort_unstable();
     let want = [
         ".acme/plugins/",
-        ".acme/settings.json: env",
         ".acme/settings.json: hooks",
         "acme.toml: mcp.*.command",
         "acme.yaml: mcp.*.command",
@@ -557,8 +556,12 @@ async fn settings_that_act_where_the_work_is_or_say_nothing_are_let_be() {
     let hooks = r#"{"hooks": {"a": [1]}}"#;
     let files = [("/work/repo/.acme/settings.json", hooks)];
     crossed(&files, Whither::There).await.unwrap();
-    let nothing = r#"{"hooks": [], "env": null, "model": "x"}"#;
+    let nothing = r#"{"hooks": {}, "env": null, "model": "x"}"#;
     let files = [("/work/repo/.acme/settings.json", nothing)];
     crossed(&files, Whither::Here).await.unwrap();
     crossed(&[], Whither::Apart).await.unwrap();
+    // Some keep much that is no setting in the same file.
+    let long = format!(r#"{{"history": "{}"}}"#, "x".repeat(6 << 20));
+    let files = [("/work/repo/.acme/settings.json", &*long)];
+    crossed(&files, Whither::Here).await.unwrap();
 }
