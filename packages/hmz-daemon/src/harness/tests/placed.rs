@@ -217,6 +217,36 @@ async fn req_daemon_105_what_a_cli_keeps_elsewhere_is_known_by_where_it_runs() {
     }
 }
 
+/// A CLI of this machine whose run keeps none of its conversations has them in its own home, where
+/// its driver is told that they are; one that writes none down has them nowhere.
+#[tokio::test]
+async fn what_a_run_does_not_keep_is_in_the_home_of_its_cli() {
+    for (logs, is_written) in [
+        (json!(["sessions/{ident}.jsonl"]), true),
+        (json!([]), false),
+    ] {
+        let far = FakeController::new(has);
+        let bench = owned(&[], &far);
+        let at = bench.package("double").join("profile.json");
+        std::fs::write(at, json!({ "logs": logs, "sessions": [] }).to_string()).unwrap();
+        let agent = bench.agent("double/m").await;
+        let opening = Opening {
+            sessions: PathBuf::new(),
+            ..bench.opening()
+        };
+        agent.open(opening).await.unwrap();
+        let asked = bench.asked("double", "session.open").pop().unwrap();
+        let runs = &asked["runs"];
+        assert!(runs["home"].is_string(), "{runs}");
+        let kept = if is_written {
+            &runs["home"]
+        } else {
+            &Value::Null
+        };
+        assert_eq!(&runs["kept"], kept);
+    }
+}
+
 /// REQ-HRNDRV-065: an agent that neither a fence nor its CLI's own sandbox can hold is refused
 /// before anything is opened for it, with why; one that holds itself, or is held to nothing, is not.
 #[tokio::test]

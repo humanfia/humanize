@@ -223,6 +223,10 @@ impl Composer {
             }
             _ => None,
         };
+        // Where its run keeps none of them, a CLI of this machine has them in its own home, and its
+        // driver goes on from there.
+        let logs = profile.sessions.iter().flatten().chain(&profile.logs);
+        let theirs = home.clone().filter(|_| is_here && logs.count() > 0);
         let runs = Runs {
             whither: match put.place {
                 Place::Here | Place::Mirror => Whither::Here,
@@ -231,7 +235,7 @@ impl Composer {
             },
             cwd,
             home,
-            kept: kept.as_deref().map(text),
+            kept: kept.as_deref().map(text).or(theirs),
             given: is_here.then(|| text(&lodging.rooms.given)),
             unpacked: is_here.then(|| text(&lodging.rooms.unpacked)),
             skills: is_here.then(|| text(&lodging.skills)),
@@ -285,6 +289,11 @@ impl Composer {
             placed,
             machines,
         })
+    }
+
+    /// Where its run keeps its conversations, where it does.
+    pub fn kept(&self) -> Option<&Path> {
+        self.kept.as_deref()
     }
 
     fn held(&self) -> Held<'_> {
