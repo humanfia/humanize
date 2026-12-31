@@ -184,6 +184,67 @@ async fn nothing_is_started_that_cannot_be_held() {
     assert_eq!(turns(&there.pair.far).len(), 0);
 }
 
+/// What the fence of a session takes away is said once of it, by the machine of its CLI and by the
+/// one of its work, whatever is started for it; and nothing is said of one that is free.
+#[tokio::test]
+async fn what_a_fence_takes_away_is_said_once() {
+    let here = json!({"fs": true, "net": true, "readonly": {"/here": "/here/x"}});
+    let there = json!({
+        "hostname": "far", "platform": "linux", "pid": 1, "machine_id": "far", "uid": 1000,
+        "exports": [], "fence": {"fs": true, "net": true}, "terminals": false,
+    });
+    for (place, words) in [
+        (Place::Here, &["/here"][..]),
+        (Place::Mirror, &["/here", "pseudo-terminals"][..]),
+        (Place::There, &["pseudo-terminals"][..]),
+    ] {
+        for is_free in [false, true] {
+            let permission = if is_free { free() } else { written() };
+            let one = One::of(permission, |world, opened| {
+                if place != Place::Here {
+                    elsewhere(opened, "ssh://box", place);
+                }
+                if place == Place::Mirror {
+                    let mirror = world.at("mirror");
+                    std::fs::create_dir(&mirror).unwrap();
+                    opened.put.far.shadow = Some(mirror);
+                }
+            });
+            one.pair.far.says("fence.able", here.clone());
+            one.pair.far.says("targets.check", there.clone());
+            // One that is no CLI of its is asked for before there is any.
+            let asked = json!({"session_id": "s", "argv": ["sh"]});
+            one.pair.asks("process.run", asked).await.unwrap();
+            assert!(lock(&one.side.warned).is_empty(), "{place:?}");
+            for _ in 0..2 {
+                one.starts(json!({})).await.unwrap();
+            }
+            let told = lock(&one.side.warned).clone();
+            let words = if is_free { &[] } else { words };
+            assert_eq!(told.len(), words.len(), "{place:?} {told:?}");
+            for (one, word) in told.iter().zip(words) {
+                assert!(one.contains(word), "{place:?} {told:?}");
+            }
+        }
+    }
+}
+
+/// No CLI is started for work on a machine that says it cannot put up the fence of it.
+#[tokio::test]
+async fn nothing_is_started_that_the_machine_of_its_work_cannot_fence() {
+    let one = One::of(written(), |_, opened| {
+        elsewhere(opened, "ssh://box", Place::There);
+    });
+    let checked = json!({
+        "hostname": "far", "platform": "linux", "pid": 1, "machine_id": "far", "uid": 1000,
+        "exports": [], "fence": {"fs": true, "net": true}, "unheld": "no such rule",
+    });
+    one.pair.far.says("targets.check", checked);
+    let refused = one.starts(json!({})).await;
+    assert_eq!(refused.unwrap_err(), "HarnessSandboxed");
+    assert_eq!(turns(&one.pair.far).len(), 0);
+}
+
 /// One that was started with nothing around it after all is killed.
 #[tokio::test]
 async fn what_turns_out_to_be_held_by_nothing_is_killed() {

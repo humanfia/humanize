@@ -164,6 +164,31 @@ async fn programs_follow_the_session_as_it_moves() {
     );
 }
 
+/// What holds a conversation is written down by who started its CLI, once it is known and not again
+/// while it is the same; a driver that has it started knows nothing of it.
+#[tokio::test]
+async fn what_holds_a_cli_is_written_down_by_who_started_it() {
+    let far = FakeController::new(has);
+    let bench = owned(&[], &far);
+    let session = bench.session().await;
+    let starts = json!([
+        {"owner": "process.start", "params": {"argv": ["cat"], "callbacks": false}},
+    ]);
+    let turn = does(starts);
+    for _ in 0..2 {
+        bench.turn(&session, &turn).await.unwrap();
+    }
+    let holders = || {
+        let kept = bench.record.sessions().into_iter();
+        kept.map(|one| one.holder).collect::<Vec<_>>()
+    };
+    // The double names its conversation before it has anything started.
+    let [None, Some(holder)] = &holders()[..] else {
+        panic!("{:?}", holders())
+    };
+    assert_eq!(holder["kind"], "fence");
+}
+
 /// A conversation goes on where its CLI ran, once its driver's process is lost.
 #[tokio::test]
 async fn a_conversation_goes_on_where_its_cli_ran() {

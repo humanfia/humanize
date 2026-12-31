@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::Value;
 
@@ -19,6 +20,7 @@ use super::serving::{Served, served};
 use super::wrapping::{Beside, Wrapped};
 use super::{Environment, Held, Made, Place};
 use crate::accounts::profile::{credentials, directory};
+use crate::coganchor::fence as anchor;
 use crate::envs::paths;
 use crate::harness::fence::{holds, runtime};
 use crate::harness::placing::{Machines, Put};
@@ -104,6 +106,8 @@ pub struct Composer {
     placed: BTreeMap<String, Option<String>>,
     guard: Guard,
     machines: Arc<Machines>,
+    /// Whether what its fence takes away was asked for.
+    is_warned: AtomicBool,
 }
 
 /// What one program of it is started with, before who holds it.
@@ -292,6 +296,7 @@ impl Composer {
             signed,
             placed,
             machines,
+            is_warned: AtomicBool::new(false),
         })
     }
 
@@ -382,17 +387,43 @@ impl Composer {
         self.put.far.harness.as_deref()
     }
 
+    /// Whether what its fence takes away is still to be said: true once.
+    pub fn warns(&self) -> bool {
+        !self.is_warned.swap(true, Ordering::Relaxed)
+    }
+
+    /// Whether the machine of the work holds anything of it to its permission.
+    pub fn is_fenced_there(&self) -> bool {
+        // Of a directory that may only be `/`, it is held as of any other.
+        let is_all = paths::normal(&self.site.root(self.there.as_deref())) == "/";
+        let is_free = self.is_free() || is_all && !holds(&self.permission, Some("/"));
+        !is_free && matches!(self.place, Place::Mirror | Place::There)
+    }
+
+    /// The fence that the machine of the work is to put up, which draws it on its own paths.
+    pub fn fence_there(&self) -> anchor::Fence {
+        let rules = self.rules.iter().map(|(path, access)| {
+            let access = match access {
+                Access::None => anchor::Access::None,
+                Access::Read => anchor::Access::Read,
+                Access::Write => anchor::Access::Write,
+            };
+            (path.clone(), access)
+        });
+        anchor::Fence {
+            rules: rules.collect(),
+            online: self.permission.network,
+            hosts: Vec::new(),
+        }
+    }
+
     /// Refuses where the machine of the work cannot hold it to its permission there.
     pub async fn is_held_there(
         &self,
         controller: Option<&Arc<dyn Controller>>,
     ) -> Result<(), Fault> {
         let at = &self.placement;
-        let root = self.site.root(self.there.as_deref());
-        // Of a directory that may only be `/`, it is held as of any other.
-        let is_all = paths::normal(&root) == "/";
-        let is_free = self.is_free() || is_all && !holds(&self.permission, Some("/"));
-        if is_free || !matches!(self.place, Place::Mirror | Place::There) {
+        if !self.is_fenced_there() {
             return Ok(());
         }
         let named = runtime(&at.driver, &at.provider);

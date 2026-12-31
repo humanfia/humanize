@@ -195,6 +195,18 @@ impl Talk {
         self.tells("notice", text);
     }
 
+    /// Whether what a fence of it takes away was not said yet, which it is from now on.
+    fn is_news(&self, text: &str) -> bool {
+        lock(&self.state).fenced.insert(text.to_owned())
+    }
+
+    /// Says what a fence of it takes away, once.
+    pub fn warns(&self, text: String) {
+        if self.is_news(&text) {
+            self.narrates(text);
+        }
+    }
+
     /// Says that the round going was cut off, once: a driver on Humanize's own Python engine has
     /// said so by itself.
     pub fn cut_off(&self, why: &str) {
@@ -314,8 +326,7 @@ impl Talk {
         }
         if event.kind == EventKind::Notice {
             self.reasoned(&mut event.text);
-            let fenced = event.text.starts_with(FENCED);
-            if fenced && !lock(&self.state).fenced.insert(event.text.clone()) {
+            if event.text.starts_with(FENCED) && !self.is_news(&event.text) {
                 return;
             }
         } else {

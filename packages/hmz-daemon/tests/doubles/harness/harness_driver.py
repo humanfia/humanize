@@ -623,7 +623,9 @@ def names(session_id: str, conversation: str) -> None:
     """Says what the conversation of a session is called, and keeps it."""
     session = sessions[session_id]
     holder = session.get("holder") or {"kind": "none", "limitations": []}
-    named = {"conversation": conversation, "holder": holder}
+    # Whoever starts it knows, and is told nothing.
+    starts = Path(__file__).with_name("starts").exists()
+    named = {"conversation": conversation, "holder": None if starts else holder}
     if session.get("ran"):
         named["harness"] = session["ran"]
     session |= {"conversation": conversation, "told": True}

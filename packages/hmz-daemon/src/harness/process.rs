@@ -26,7 +26,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use super::composing::session::Composer;
-use super::programs::{self, Programs};
+use super::programs::{self, HeldBy, Programs};
 use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Process};
@@ -66,6 +66,10 @@ pub trait Route: Send + Sync {
     async fn crosses(&self) -> Result<(), Failure>;
     /// What composes its programs, None where its driver starts them by itself.
     fn composes(&self) -> Option<Arc<Composer>>;
+    /// Takes in what holds its CLI, as that was started for it.
+    fn holds(&self, by: HeldBy);
+    /// Says what the fence of its CLI takes away to hold it.
+    fn warns(&self, said: Vec<String>);
 }
 
 /// What a session was opened with that a program of its CLI may call.
