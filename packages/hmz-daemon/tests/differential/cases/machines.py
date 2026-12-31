@@ -1,4 +1,4 @@
-"""`machines.*` and `runtimes.*`: what the env drivers say of machines, through their hosts."""
+"""`machines.*`: what the env drivers say of machines, through their hosts."""
 
 from __future__ import annotations
 
@@ -62,21 +62,12 @@ def reached(on: Side) -> None:
     on.says("ssh", [json.loads(one) for one in lines])
 
 
-def drivers(on: Side, of: str) -> None:
-    ready(on)
-    client = on.start()
-    client.call(f"{of}.drivers")
-    client.call(f"{of}.drivers", workspace=str(on.project))
-
-
 @case(drives=True)
 def driven(on: Side) -> None:
-    drivers(on, "machines")
-
-
-@case(drives=True)
-def runtimes_driven(on: Side) -> None:
-    drivers(on, "runtimes")
+    ready(on)
+    client = on.start()
+    client.call("machines.drivers")
+    client.call("machines.drivers", workspace=str(on.project))
 
 
 #: Machines as somebody may set or try one.
@@ -97,52 +88,34 @@ GIVEN: tuple[dict[str, Any], ...] = (
 )  # fmt: skip
 
 
-def tried(on: Side, of: str, **also: Any) -> None:
+@case(drives=True)
+def checked(on: Side) -> None:
     ready(on)
     client = on.start()
     where = {"driver": "ssh", "workspace": str(on.project)}
-    client.call(f"{of}.check", **where, name="lab")
-    client.call(f"{of}.check", **where, name="nobody")
+    client.call("machines.check", **where, name="lab")
+    client.call("machines.check", **where, name="nobody")
     for said in GIVEN:
-        client.call(f"{of}.check", **where, **said)
-        client.call(f"{of}.set", **where, **said)
-        client.call(f"{of}.set", **where, **said, **also)
+        client.call("machines.check", **where, **said)
+        client.call("machines.set", **where, **said)
+        client.call("machines.set", **where, **said, replace=True, auto=True)
     for name in ("far", "away", "odd"):
-        client.call(f"{of}.check", driver="ssh", name=name)
-    client.call(f"{of}.list")
-    client.call(f"{of}.remove", driver="ssh", name="far")
-    client.call(f"{of}.list")
-    reached(on)
-
-
-@case(drives=True)
-def checked(on: Side) -> None:
-    tried(on, "machines", replace=True, auto=True)
-
-
-@case(drives=True)
-def runtimes_checked(on: Side) -> None:
-    tried(on, "runtimes", replace=True)
-
-
-def discovers(on: Side, of: str) -> None:
-    ready(on)
-    client = on.start()
-    where = {"workspace": str(on.project)}
-    client.call(f"{of}.discover", driver="ssh")
-    client.call(f"{of}.discover", driver="ssh", **where)
-    for source in (str(on.project / "own"), "~/.ssh/more", "~nobody/x", "/nowhere"):
-        client.call(f"{of}.discover", driver="ssh", source=source, **where)
-    for driver in ("docker", "local", "nope", ""):
-        client.call(f"{of}.discover", driver=driver, **where)
+        client.call("machines.check", driver="ssh", name=name)
+    client.call("machines.list")
+    client.call("machines.remove", driver="ssh", name="far")
+    client.call("machines.list")
     reached(on)
 
 
 @case(drives=True)
 def discovered(on: Side) -> None:
-    discovers(on, "machines")
-
-
-@case(drives=True)
-def runtimes_discovered(on: Side) -> None:
-    discovers(on, "runtimes")
+    ready(on)
+    client = on.start()
+    where = {"workspace": str(on.project)}
+    client.call("machines.discover", driver="ssh")
+    client.call("machines.discover", driver="ssh", **where)
+    for source in (str(on.project / "own"), "~/.ssh/more", "~nobody/x", "/nowhere"):
+        client.call("machines.discover", driver="ssh", source=source, **where)
+    for driver in ("docker", "local", "nope", ""):
+        client.call("machines.discover", driver=driver, **where)
+    reached(on)

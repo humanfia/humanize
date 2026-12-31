@@ -150,6 +150,7 @@ def test_a_client_that_is_no_runner_is_refused_runners_hello(
         "pid": os.getpid(),
         "started": "t",
         "protocol": PROTOCOL,
+        "version": "9999.0",
     }
     with _bare() as one:
         _, refused = _said(

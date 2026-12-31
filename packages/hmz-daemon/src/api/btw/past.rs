@@ -69,7 +69,7 @@ impl Past {
     pub fn opening(&self, key: &str) -> Result<Map<String, Value>, RpcError> {
         let (had, name) = (&self.had, self.had.name());
         if historical(&had.at) {
-            let why = format!("{name} was copied as history by hmz migrate.");
+            let why = format!("{name} was copied as history from an earlier release.");
             return Err(RpcError::conflict(why));
         }
         let (agent, number) = key.rsplit_once('/').unwrap_or((key, ""));

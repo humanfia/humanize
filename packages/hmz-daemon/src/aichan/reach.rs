@@ -92,9 +92,7 @@ fn writes(method: &str, params: &Params) -> bool {
         }
         // A machine reached as it is described runs what it says, as an ssh option or a docker
         // image, which only a write could have saved for it to be reached by.
-        "machines.check" | "runtimes.check" => {
-            params.get("config").is_some_and(|one| !one.is_null())
-        }
+        "machines.check" => params.get("config").is_some_and(|one| !one.is_null()),
         "flows.get" => imports(text("name")),
         "flows.check" | "flows.params" => imports(text("flow")),
         _ => false,

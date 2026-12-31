@@ -75,6 +75,7 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
             _around('pub const PROTOCOL_VERSION: &str = "', '";', line=True),
         ),
         (
+            Stated("packages/hmz-daemon/src/main.rs", _around('" (protocol ', ')"')),
             Stated(
                 "packages/hmz-sdk-python/src/hmz/sdk/_internal/rpc/hello.py",
                 _around('PROTOCOL = "', '"', line=True),

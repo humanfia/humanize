@@ -1,5 +1,4 @@
 //! `machines.*`: the machines environments may be put on, and what their drivers say of them.
-//! `runtimes.*` is the same under its earlier name, which has no `auto`.
 
 mod asking;
 mod known;
@@ -51,20 +50,14 @@ async fn in_time<T>(
 }
 
 pub async fn list(ask: Ask) -> RpcResult {
-    Ok(listed(&ask.app, ask.method.starts_with("runtimes.")))
+    Ok(listed(&ask.app))
 }
 
 /// Every machine saved, and this one, which is none of them.
-fn listed(app: &DaemonApp, earlier: bool) -> Value {
+fn listed(app: &DaemonApp) -> Value {
     let held = settings::read(&app.places.settings_toml());
-    let mut saved: Vec<Value> = machines::all(&held).iter().map(Machine::held).collect();
-    if !earlier {
-        return json!({ "local": local(), "machines": saved });
-    }
-    for one in saved.iter_mut().filter_map(Value::as_object_mut) {
-        one.shift_remove("auto");
-    }
-    json!({ "local": local(), "runtimes": saved })
+    let saved: Vec<Value> = machines::all(&held).iter().map(Machine::held).collect();
+    json!({ "local": local(), "machines": saved })
 }
 
 fn local() -> Value {
@@ -214,7 +207,7 @@ pub async fn set(ask: Ask) -> RpcResult {
     let one = described_by(&ask, &workspace).await?;
     let (settings, replace) = (ask.app.places.settings_toml(), ask.flag("replace"));
     machines::write(&settings, one, replace).await?;
-    Ok(listed(&ask.app, ask.method.starts_with("runtimes.")))
+    Ok(listed(&ask.app))
 }
 
 pub async fn remove(ask: Ask) -> RpcResult {
@@ -223,7 +216,7 @@ pub async fn remove(ask: Ask) -> RpcResult {
     settings::read_settings_json(&settings)?;
     let one = saved(&ask)?;
     machines::remove(&settings, one).await?;
-    Ok(listed(&ask.app, ask.method.starts_with("runtimes.")))
+    Ok(listed(&ask.app))
 }
 
 pub async fn check(ask: Ask) -> RpcResult {

@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -27,14 +27,14 @@
      "kind": "cli",
      "name": "x"
     },
-    "protocol": "4.0.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -47,14 +47,14 @@
      "kind": "cli",
      "name": "x"
     },
-    "protocol": "4.16.9"
+    "protocol": "5.0.9"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -64,7 +64,7 @@
    "error": {
     "code": 426,
     "data": {
-     "protocol": "4.16.0"
+     "protocol": "5.0.0"
     },
     "message": "held for frontends by a newer Humanize; `hmz` of it reads it"
    },
@@ -74,7 +74,7 @@
      "kind": "cli",
      "name": "x"
     },
-    "protocol": "3.99.0"
+    "protocol": "4.16.0"
    },
    "session": "v2"
   },
@@ -104,7 +104,7 @@
      "kind": "cli",
      "name": "x"
     },
-    "protocol": "4.16"
+    "protocol": "5.0"
    },
    "session": "v4"
   },
@@ -130,7 +130,7 @@
    },
    "method": "session.hello",
    "params": {
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "session": "odd"
   },
@@ -142,7 +142,7 @@
    "method": "session.hello",
    "params": {
     "client": "x",
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "session": "odd"
   },
@@ -157,7 +157,7 @@
      "kind": "cli",
      "name": 1
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "session": "odd"
   },
@@ -172,7 +172,7 @@
      "kind": "cli",
      "name": "x"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "session": "odd"
   },
@@ -187,7 +187,7 @@
      "kind": "ai-chan",
      "name": "x"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "session": "ai"
   },
@@ -198,14 +198,14 @@
      "kind": "cli",
      "name": "twice"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -222,7 +222,7 @@
      "kind": "cli",
      "name": "y"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "session": "twice"
   }

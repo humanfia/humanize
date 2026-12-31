@@ -9,7 +9,7 @@ use super::admission::{Grounds, check, conflict};
 use super::remembering::{Setup, remembers};
 use super::setting::Settings;
 use super::specs::parse_env;
-use super::{budget, drivers::Machines, parts};
+use super::{drivers::Machines, parts};
 use crate::api::Ask;
 use crate::rpc::{RpcError, RpcResult};
 use crate::session::lock;
@@ -76,13 +76,6 @@ pub async fn start(ask: Ask) -> RpcResult {
     } else {
         Some(ask.app.hosts.handing(&hosted.workspace, &attempt, &sub)?)
     };
-    let settings = Settings::read(places);
-    let asked = said.get("budget").and_then(Value::as_object);
-    let asked = asked.and_then(|said| budget::read(said).ok());
-    // Where it cannot be known, a runner that could hold no limit strictly takes no start.
-    let known = settings.strict(&asked.unwrap_or_default()).is_ok();
-    let strict = json!({"strict_cost_caps": true});
-    hosted.starts_epics(if known { &settings.held } else { &strict })?;
     let grounds = parts::checking(&ask.app, workspace);
     let checked = said.clone();
     said.insert("do".into(), json!("start"));

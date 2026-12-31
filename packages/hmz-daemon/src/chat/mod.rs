@@ -289,7 +289,7 @@ pub fn preferred(places: &Places) -> String {
 
 /// Why a chat an earlier release left in its own storage cannot be gone on from.
 fn migrated(name: &str) -> String {
-    format!("{name} worked in an earlier directory left in place by hmz migrate")
+    format!("{name} worked in a directory of an earlier release, left in place")
 }
 
 /// Has a new chat of a workspace talk to an agent, from now on.

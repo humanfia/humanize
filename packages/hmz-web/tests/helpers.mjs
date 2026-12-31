@@ -4,7 +4,7 @@
 
 import { after } from 'node:test'
 
-import { Peer, Pipe, RpcError, toBase64 } from '../src/hmz/web/static/hmz-sdk/index.js'
+import { Peer, Pipe, PROTOCOL, RpcError, toBase64 } from '../src/hmz/web/static/hmz-sdk/index.js'
 
 /** Two pipes, each carrying to the other, as a carrier would: asynchronously and in order. */
 export function duplex() {
@@ -78,8 +78,8 @@ export function daemon({ machine = 'here', methods = {} } = {}) {
       const session = { peer: /** @type {Peer} */ (/** @type {unknown} */ (null)), subs }
       const own = {
         'session.hello': (params) => {
-          if (params.protocol.split('.')[0] !== '4') throw new RpcError(426, 'held for frontends by a newer Humanize; `hmz` of it reads it', { protocol: '3.0.0' })
-          return { version: '0.0.0', protocol: '4.0.0', machine: state.machine, wsl: null, newer: '', device: 'local' }
+          if (params.protocol.split('.')[0] !== PROTOCOL.split('.')[0]) throw new RpcError(426, 'held for frontends by a newer Humanize; `hmz` of it reads it', { protocol: '3.0.0' })
+          return { version: '0.0.0', protocol: PROTOCOL, machine: state.machine, wsl: null, newer: '', device: 'local' }
         },
         echo: (params) => params,
         'epic.attach': (params, peer) => {

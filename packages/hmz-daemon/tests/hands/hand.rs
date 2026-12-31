@@ -100,7 +100,7 @@ impl Hand {
         self.past
             .extend(std::mem::take(&mut self.views).into_values());
         let client = json!({"name": self.name, "kind": "cli"});
-        let said = json!({"protocol": "4.16.0", "client": client});
+        let said = json!({"protocol": "5.0.0", "client": client});
         loop {
             self.wire = Wire::new(&self.at);
             let id = self.sends("session.hello", &said);

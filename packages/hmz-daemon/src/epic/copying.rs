@@ -37,7 +37,7 @@ pub fn forked(chat: &Path) -> Result<PathBuf, String> {
     let name = name_of(chat);
     if historical(chat) {
         return Err(format!(
-            "{name} worked in an earlier directory left in place by hmz migrate"
+            "{name} worked in a directory of an earlier release, left in place"
         ));
     }
     let ran = read_chat_some(chat).ok_or_else(|| format!("{name} is not a chat"))?;
