@@ -7,7 +7,7 @@
  * - {@link Peer}: bidirectional JSON-RPC 2.0 session with cancellation and error mapping
  * - {@link Client} / {@link connect} / {@link reach}: route racing, reconnect backoff,
  *   idempotent write retries ({@link WRITES}), and resumable subscriptions
- * - {@link bridge} / {@link tauri}: pipe providers for `hmz web` WebSockets and Tauri desktop IPC
+ * - {@link bridge} / {@link tauri}: pipe providers for `hmz-web` WebSockets and Tauri desktop IPC
  * - {@link local} / {@link registry} / {@link migrated}: local entry and IndexedDB daemon registry
  *
  * @packageDocumentation
@@ -83,7 +83,7 @@ export interface ClientInfo {
 export interface ProviderOpenOptions {
   /** Reports intermediate carrier states (`connecting`, `asking`, `installing`). */
   state: (state: ClientStateKind, detail: string) => void;
-  /** Resolves with whether to install `hmz` on a remote host after reporting `asking`. */
+  /** Resolves with whether to put the programs of Humanize on a remote host after reporting `asking`. */
   asked: () => Promise<boolean>;
   /** Aborts opening and closes the carrier. */
   signal: AbortSignal;
@@ -140,7 +140,7 @@ export interface ReachOptions {
 /** Options for {@link connect} and {@link Client}. */
 export interface ConnectOptions {
   client?: ClientInfo;
-  /** If `true`, automatically answers `asking` routes to install `hmz` without prompting. */
+  /** If `true`, automatically answers `asking` routes to put the programs of Humanize there without prompting. */
   install?: boolean;
 }
 
@@ -427,7 +427,7 @@ export class Client {
     params?: { after?: number },
   ): Promise<Subscription>;
   /**
-   * Answers pending `asking` routes on whether to install `hmz` on the remote host.
+   * Answers pending `asking` routes on whether to put the programs of Humanize on the remote host.
    * Returns `true` if the client was asking.
    */
   answer(install: boolean): boolean;
@@ -456,7 +456,7 @@ export function connect(
 ): Client;
 
 /**
- * Creates a {@link Provider} for `hmz web` WebSockets (`/rpc` for `unix:`, `/dial` for
+ * Creates a {@link Provider} for `hmz-web` WebSockets (`/rpc` for `unix:`, `/dial` for
  * `ssh`, `wsl`, `tcp`, and `p2p`).
  */
 export function bridge(options?: BridgeOptions): Provider;
@@ -484,6 +484,27 @@ export function routeKind(route: string): RouteKind | null;
 
 /** Returns whether `route` uses an inherently trusted carrier (`unix`, `ssh`, `wsl`). */
 export function trusted(route: string): boolean;
+
+/**
+ * Has every message this package makes from now on said by `fn`, in place of English.
+ *
+ * `fn` is given the English text, `{name}` where a value goes and, after `@@`, a note that tells
+ * two equal texts apart and is not to be shown; and the values by name. What it returns is used
+ * as it is. What a daemon or a carrier says is not given to it. A later call replaces `fn`.
+ */
+export function translated(
+  fn: (key: string, vars?: Record<string, unknown>) => string,
+): void;
+
+/** Encodes bytes as base64 with padding (RFC 4648, section 4). */
+export function toBase64(bytes: Uint8Array): string;
+
+/**
+ * Decodes base64 or base64url, with or without padding.
+ *
+ * @throws When `text` is neither.
+ */
+export function fromBase64(text: string): Uint8Array;
 
 /**
  * Races `attempt` across `routes` staggered 250 ms apart (or immediately when all started

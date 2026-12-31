@@ -61,7 +61,8 @@ node epics.mjs "$XDG_RUNTIME_DIR/hmz/daemon.sock"
 
 Two providers come with the package: `bridge()` for a page that `hmz web` serves, and `tauri()` for
 the desktop application. The [daemon reference](https://humanfia.ai/humanize/reference/daemon) says
-what can be called, and `index.d.ts` documents everything the package exports.
+what can be called. The package says its own messages in English, unless `translated(fn)` is given a
+function that says them in other words. `index.d.ts` documents everything the package exports.
 
 ## Contributing
 

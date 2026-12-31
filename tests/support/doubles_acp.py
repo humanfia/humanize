@@ -11,7 +11,7 @@ import json
 import sys
 from typing import TYPE_CHECKING
 
-from hmz.coganchor import backends
+from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -61,7 +61,7 @@ def install_plain(binaries: Path) -> None:
     program = binaries / "plain"
     program.write_text(f"#!{sys.executable}\n{_PLAIN}")
     program.chmod(0o755)
-    backends.remember("plain", ["plain", "--acp"])
+    setting("clis", "plain", value=["plain", "--acp"])
 
 
 def plainly(workspace: Path) -> tuple[int, list[str]]:

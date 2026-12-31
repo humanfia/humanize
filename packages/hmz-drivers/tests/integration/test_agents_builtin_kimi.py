@@ -30,6 +30,8 @@ from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
 from hmz.harnessdrivers.builtin.kimi.kimi_driver import PROFILE, KimiDriver
 from tests.support import standing
 
+from ..support import client
+
 
 @pytest.fixture(autouse=True)
 def _alone(
@@ -40,7 +42,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 #: Where the package is, as Humanize ships it.

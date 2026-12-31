@@ -8,6 +8,8 @@
 // choice and opening the page again (Settings > App > Language), which is why a table made as
 // a module loads may call `t` at once, and why only those two catalogs are fetched.
 
+import { translated } from './hmz-sdk/index.js'
+
 /** Every language the page is written in, and its catalog: what each English text is in it, once fetched. */
 export const CATALOGS = { en: {}, 'zh-Hans': {}, 'zh-Hant': {} }
 
@@ -74,6 +76,9 @@ function filled(text, vars = {}) {
 export function t(key, vars) {
   return filled(said(key, vars), vars).join('')
 }
+
+// What the client of the daemons says itself is of the page too, and in its catalogs.
+translated(t)
 
 /**
  * The same, as the pieces of a sentence that holds an element: strings, and each thing given

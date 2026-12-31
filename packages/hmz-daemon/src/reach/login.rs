@@ -30,7 +30,7 @@ const MARK: &str = "__HMZ_ENV__";
 
 /// Where the daemon keeps what it does, which is as whoever started it says and not as a
 /// profile: each stays as it was, or unset.
-const PLACES: [&str; 6] = [
+pub(crate) const PLACES: [&str; 6] = [
     "HUMANIZE_HOME",
     "XDG_RUNTIME_DIR",
     "XDG_CONFIG_HOME",

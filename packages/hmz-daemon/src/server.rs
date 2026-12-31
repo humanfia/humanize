@@ -173,12 +173,15 @@ async fn alone(places: &Places) -> anyhow::Result<FileLock> {
         // Elsewhere than on Linux its record is all there is.
         let pid = match cfg!(target_os = "linux") {
             true => FileLock::owner(&at),
-            false => recorded(places).filter(|pid| is_there(*pid)),
+            false => recorded(places)
+                .map(|one| one.pid)
+                .filter(|pid| is_there(*pid)),
         };
         let is_over = match pid {
             Some(one) => {
                 owned = Instant::now();
-                let serves = recorded(places) == Some(one) && is_served(places).await;
+                let is_it = recorded(places).is_some_and(|who| who.pid == one);
+                let serves = is_it && is_served(places).await;
                 serves || since.elapsed() > GOING
             }
             None => owned.elapsed() > LEFT,
@@ -191,10 +194,21 @@ async fn alone(places: &Places) -> anyhow::Result<FileLock> {
     }
 }
 
+/// A daemon as its record has it. One given the pid of another before it started at another time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recorded {
+    pub pid: i32,
+    started: String,
+}
+
 /// Who the last daemon that wrote its record was.
-fn recorded(places: &Places) -> Option<i32> {
-    let pid = hosts::recorded(&places.daemon_json())["pid"].as_i64()?;
-    i32::try_from(pid).ok().filter(|pid| *pid > 0)
+pub fn recorded(places: &Places) -> Option<Recorded> {
+    let said = hosts::recorded(&places.daemon_json());
+    let pid = i32::try_from(said["pid"].as_i64()?).ok();
+    Some(Recorded {
+        pid: pid.filter(|pid| *pid > 0)?,
+        started: said["started"].as_str().unwrap_or("").to_owned(),
+    })
 }
 
 fn is_there(pid: i32) -> bool {
@@ -202,12 +216,15 @@ fn is_there(pid: i32) -> bool {
     asked != Err(nix::errno::Errno::ESRCH)
 }
 
-/// Whether anybody listens where a client looks for the daemon.
+/// Connects to whoever listens where a client looks for the daemon.
+pub async fn connects(places: &Places) -> std::io::Result<UnixStream> {
+    let at = reached(&places.daemon_sock())?;
+    UnixStream::connect(&at.at).await
+}
+
+/// Whether anybody listens there.
 async fn is_served(places: &Places) -> bool {
-    let Ok(at) = reached(&places.daemon_sock()) else {
-        return false;
-    };
-    match UnixStream::connect(&at.at).await {
+    match connects(places).await {
         Ok(_) => true,
         // One with more clients than it has taken in yet refuses in another way.
         Err(why) => !matches!(

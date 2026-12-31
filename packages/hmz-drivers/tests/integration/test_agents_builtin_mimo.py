@@ -24,6 +24,8 @@ from hmz.harnessdrivers.engine import Failed, Fence
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Spawner, fenceable
 
+from ..support import client
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -37,7 +39,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 _MODEL = "xiaomi/mimo-v2"

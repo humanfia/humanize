@@ -11,7 +11,8 @@ import pytest
 from hmz.coganchor import AnchorConfig, backends, crossing
 from hmz.coganchor._internal.rpc.errors import Code, RpcError
 from hmz.coganchor.backends import Launcher
-from tests.support.coganchor.doubles_controller import Far, controlled
+
+from ...support.doubles_controller import Far, controlled
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

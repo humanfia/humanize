@@ -1,8 +1,8 @@
-"""`hmz serve` where one before it was ended by force, with the real daemon and connector.
+"""`serve` where one before it was ended by force, with the real daemon and connector.
 
-systemd ends `hmz serve` alone and starts another in its place, so that running epics go on
-(REQ-DAEMON-025). What a killed one leaves behind is that other's to look after: hmz-serve(1)
-has it see that a controller runs, and its listeners open.
+systemd ends `hmz serve`, or `hmz-daemon serve`, alone and starts another in its place, so that
+running epics go on (REQ-DAEMON-025). What a killed one leaves behind is that other's to look after:
+hmz-serve(1) and hmz-daemon(1) have it see that a daemon runs, and its listeners open.
 """
 
 from __future__ import annotations
@@ -38,9 +38,10 @@ def _listens(port: int) -> bool:
     return False
 
 
-@pytest.fixture
-def machine(tmp_path: Path) -> Iterator[Machine]:
+@pytest.fixture(params=["hmz", "hmz-daemon"])
+def machine(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Machine]:
     made = Machine(tmp_path)
+    made.serving = request.param
     try:
         yield made
     finally:
@@ -50,13 +51,14 @@ def machine(tmp_path: Path) -> Iterator[Machine]:
 def test_the_next_one_starts_a_daemon_where_the_one_left_behind_ends(
     machine: Machine,
 ) -> None:
-    first = machine.starts("serve")
+    """REQ-DAEMON-080."""
+    first = machine.serves()
     left = machine.daemon()
     first.kill()
     first.wait()
     assert runs(left), "the daemon goes on"
 
-    second = machine.starts("serve")
+    second = machine.serves()
     time.sleep(2.0)
     assert second.poll() is None
     assert machine.daemon() == left, "and is let be while it does"
@@ -74,7 +76,7 @@ def test_two_that_see_one_daemon_end_go_on_beside_one_other(machine: Machine) ->
     # Ended by force, and reaped by nobody while this waits, as where process 1 reaps none.
     left = machine.controls()
     assert machine.daemon() == left.pid
-    both = [machine.starts("serve") for _ in range(2)]
+    both = [machine.serves() for _ in range(2)]
     time.sleep(2.0)
     os.kill(left.pid, signal.SIGKILL)
 
@@ -92,12 +94,12 @@ def test_two_that_see_one_daemon_end_go_on_beside_one_other(machine: Machine) ->
 def test_the_connectors_of_one_killed_leave_their_ports_to_the_next(
     machine: Machine,
 ) -> None:
-    """REQ-CLI-012."""
+    """REQ-CLI-012, REQ-DAEMON-082."""
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
-    listen = ("serve", "--listen", f"tcp://127.0.0.1:{port}")
-    first = machine.starts(*listen)
+    listen = ("--listen", f"tcp://127.0.0.1:{port}")
+    first = machine.serves(*listen)
     machine.daemon()
     # A listener opens only while there is a secret.
     assert machine.starts("secret", "create", "phone").wait(PATIENCE) == 0
@@ -107,7 +109,7 @@ def test_the_connectors_of_one_killed_leave_their_ports_to_the_next(
     first.wait()
     until(lambda: None if _listens(port) else True, "its connector to end")
 
-    second = machine.starts(*listen)
+    second = machine.serves(*listen)
     until(lambda: _listens(port) or None, "the listener of the next")
     second.terminate()
     assert second.wait(PATIENCE) == 0

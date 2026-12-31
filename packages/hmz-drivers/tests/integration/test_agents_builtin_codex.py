@@ -41,7 +41,6 @@ from hmz.harnessdrivers.builtin.codex.agent import (
 )
 from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 from tests.support import standing
-from tests.support.coganchor.doubles_controller import controlled
 from tests.support.coganchor.doubles_u4 import Process, Spawner, fenceable, offering
 from tests.support.daemon.agents_helpers import (
     CodexServer as _Server,
@@ -63,6 +62,9 @@ from tests.support.daemon.agents_helpers import (
 )
 from tests.support.homes import setting
 
+from ..support import client
+from ..support.doubles_controller import controlled
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
@@ -78,7 +80,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 #: What every agent here is made with unless a test says otherwise.

@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _is_unit_test(path: Path) -> bool:
+def is_unit_test(path: Path) -> bool:
     """Whether `path` lives inside a `tests/unit/` tree."""
     parts = path.parts
     return any(
@@ -34,11 +34,10 @@ def _offline(
 ) -> None:
     """A unit test reaches nothing outside its own process: :func:`tests.support.standing.offline`.
 
-    No build of `coganchor` it depends on, no asking it whether this machine can fence -- a
-    test about a machine that cannot says so itself -- no controller reached, its turns
-    spawned through whatever is where `subprocess.Popen` was by then, and no env driver
-    loaded, every machine opened as this one.
+    No build of `coganchor` it depends on, and no env driver loaded, every machine opened as
+    this one. What the Python client of `coganchor` reaches stands in beside these
+    (`packages/hmz-drivers/tests/support/client.py`).
     """
-    if not _is_unit_test(request.path):
+    if not is_unit_test(request.path):
         return
     standing.offline(_coganchor_stand_in, monkeypatch)

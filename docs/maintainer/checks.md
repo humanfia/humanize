@@ -21,7 +21,7 @@ changed:
 | `packages/hmz-daemon/` | the same three with `-p hmz-daemon` |
 | `packages/hmz-connector/` | the same three with `-p hmz-connector` |
 | `packages/hmz-desktop/` | the first two with `-p hmz-desktop`, which has no unit tests; then in `packages/hmz-desktop/`: `pnpm install` and `pnpm tauri build --debug --bundles app` and, for its disk image, `uv run --locked scripts/build-dmg.py --app <Humanize Desktop.app> --output <file>.dmg` (`--bundles nsis` alone on Windows) |
-| `packages/hmz-sdk-javascript/` | `node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'` |
+| `packages/hmz-sdk-javascript/` | `node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'`; after a change of `src/`, `node vendor/sdk.mjs` in `packages/hmz-web/`, and commit what it wrote to `packages/hmz-web/src/hmz/web/static/hmz-sdk/` |
 | `packages/hmz-web/` | `node --test 'packages/hmz-web/tests/*.test.mjs'`, and the files of `tests/e2e/web/` that cover it |
 | `packages/hmz-web/vendor/` or `packages/hmz-web/package.json` | in `packages/hmz-web/`: `pnpm install && pnpm build`, and commit what it wrote to `packages/hmz-web/src/hmz/web/static/vendor/` |
 | `docs/` | in it: `pnpm check:pictures && pnpm check:words && pnpm build && pnpm check:anchors && pnpm check:phone` |

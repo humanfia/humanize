@@ -37,6 +37,7 @@ use brought::{Bringing, Brought};
 use driver::Env;
 use drivers::{Drivers, Host};
 use here::Here;
+pub(crate) use here::is_program;
 use machine::{Machine, Shared};
 pub use spec::read as read_env;
 use spec::{Chosen, Spec, choose, machine};

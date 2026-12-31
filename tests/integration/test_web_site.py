@@ -23,6 +23,9 @@ from hmz.web._internal.places import state
 from tests.support.doubles_daemon import WAITS, written
 from tests.support.doubles_web import PATIENCE, Browser, served
 
+#: The repository.
+ROOT = Path(__file__).resolve().parents[2]
+
 #: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon")
 
@@ -218,7 +221,7 @@ def test_the_page_is_its_own_files_and_nothing_beside_them(project: Path) -> Non
             ("x-frame-options", "DENY"),
         ):
             assert page.headers[header] == value
-        script = browser.get("/rpc/client.js")
+        script = browser.get("/hmz-sdk/client.js")
         assert script.headers["content-type"].startswith("text/javascript")
         assert (
             browser.get("/app.js", **{"If-None-Match": script.headers["etag"]}).status
@@ -226,7 +229,7 @@ def test_the_page_is_its_own_files_and_nothing_beside_them(project: Path) -> Non
         )
         assert (
             browser.get(
-                "/rpc/client.js", **{"If-None-Match": script.headers["etag"]}
+                "/hmz-sdk/client.js", **{"If-None-Match": script.headers["etag"]}
             ).status
             == 304
         )
@@ -401,6 +404,30 @@ def test_a_face_is_framed_by_the_page_alone_and_reaches_nothing(
         )
         assert script.status == 304
         assert "access-control-allow-origin" not in script.headers
+
+
+def test_the_client_of_the_daemons_is_served_as_it_is_to_the_page_alone(
+    project: Path,
+) -> None:
+    """REQ-SDKJS-008: each module as the package has it, and none a flow's face may import."""
+    del project
+    package = ROOT / "packages/hmz-sdk-javascript/src"
+    modules = sorted(package.rglob("*.js"))
+    assert package / "index.js" in modules
+    with served() as site:
+        browser = Browser(site)
+        for module in modules:
+            path = f"/hmz-sdk/{module.relative_to(package).as_posix()}"
+            script = browser.get(path)
+            assert script.status == 200, path
+            assert script.headers["content-type"].startswith("text/javascript"), path
+            assert script.body == module.read_bytes(), path
+            # A face asks from an opaque origin, and a browser refuses a module it is
+            # answered without this header.
+            for asked in ({}, {"If-None-Match": script.headers["etag"]}):
+                face = browser.get(path, Origin="null", **asked)
+                assert face.status == (304 if asked else 200), path
+                assert "access-control-allow-origin" not in face.headers, path
 
 
 def test_what_another_site_left_in_the_cookie_jar_is_not_this_ones_business(

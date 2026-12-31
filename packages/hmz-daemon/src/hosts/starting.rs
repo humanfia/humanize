@@ -539,7 +539,7 @@ impl Hosts {
 
 /// This program, to be started again. The path of one replaced or removed since it was started, as
 /// an upgrade does, names it no more; what runs is still to be had from `/proc`.
-fn myself() -> std::io::Result<Command> {
+pub(crate) fn myself() -> std::io::Result<Command> {
     let said = std::env::current_exe()?;
     let running = Path::new("/proc/self/exe");
     if said.is_file() || !running.exists() {

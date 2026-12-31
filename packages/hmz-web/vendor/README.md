@@ -17,7 +17,13 @@ None of it compiles code at run time, as the page's policy (`script-src 'self'`)
 compiler, which the interpreter replaces, and d3-dsv's row constructor), and the build fails if
 an upgrade moves the text it rewrites.
 
-Each output is one minified file, so its name passes the server's rules for the page's files
+`sdk.mjs`, which `build.mjs` runs first, copies [`@humanfia/hmz-sdk`](../../hmz-sdk-javascript/)
+as it is into `../src/hmz/web/static/hmz-sdk/`: the page reaches its daemons through it, and
+imports `hmz-sdk/index.js`. It is not under `/vendor/`, whose files the server lets the frame of a
+flow's face import. After changing the package, `node vendor/sdk.mjs` alone brings the copy up to
+date, with nothing installed; `tests/hmz_sdk.test.mjs` fails while the two differ.
+
+Each output of the bundles is one minified file, so its name passes the server's rules for the page's files
 (letters, digits, `_` and `-`, then one extension), and each starts with the licences of every
 package bundled into it.
 
@@ -32,8 +38,8 @@ pnpm install --frozen-lockfile   # `pnpm install` after editing package.json
 pnpm build
 ```
 
-Commit what it wrote under `src/hmz/web/static/vendor/`. CI's `hmz-web` task builds it again
-from the lockfile and fails if the committed files differ. pre-commit leaves that folder
+Commit what it wrote under `src/hmz/web/static/vendor/` and `src/hmz/web/static/hmz-sdk/`. CI's `hmz-web` task builds it again
+from the lockfile and fails if the committed files differ. pre-commit leaves `vendor/`
 alone, as its whitespace can be inside strings.
 
 Dependabot (`.github/dependabot.yml`) proposes no version update for these packages, as one

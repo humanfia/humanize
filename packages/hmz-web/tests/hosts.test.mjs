@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 
 import { daemon, provider } from './helpers.mjs'
-import { RpcError } from '../src/hmz/web/static/rpc/index.js'
+import { RpcError, WRITES } from '../src/hmz/web/static/hmz-sdk/index.js'
 import { page } from './page.mjs'
 
 page()
@@ -30,7 +30,6 @@ const served = daemon({
 const api = await import('../src/hmz/web/static/api.js')
 api.providers.splice(0, api.providers.length, provider(served))
 const { clientsOf, heldIn, holding, hostsOf, letGo, stopHosts } = await import('../src/hmz/web/static/hosts.js')
-const { WRITES } = await import('../src/hmz/web/static/rpc/writes.js')
 
 after(async () => (await api.client('local')).close())
 

@@ -1,7 +1,7 @@
 // Routes: the text naming one carrier to one daemon, which of
 // them are trusted, and racing several routes to one daemon.
 
-import { t } from '../i18n.js'
+import { t } from './i18n.js'
 
 const UNRESERVED = "[A-Za-z0-9._~-]"
 const PCT = '%[0-9A-Fa-f]{2}'

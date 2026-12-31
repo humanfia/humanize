@@ -2,7 +2,7 @@
 // each its name, its routes in order and, for its `tcp` and `p2p` routes, the secret of the
 // daemon they reach.
 
-import { t } from '../i18n.js'
+import { t } from './i18n.js'
 import { routeKind, trusted } from './routes.js'
 
 /** A daemon's name. */
