@@ -111,8 +111,10 @@ def main() -> None:
         keeps("children", subprocess.Popen(["sleep", "600"]).pid)
     if (HERE / "crowds").exists():
         subprocess.Popen([sys.executable, "-c", CROWDS])
+    # Looked for before it is counted: a test may have the next one hang as soon as this one is.
+    hangs = (HERE / "hangs").exists()
     keeps("workers", os.getpid())
-    if (HERE / "hangs").exists():
+    if hangs:
         time.sleep(600)
 
     token, _, at = os.environ["HMZ_FLOW_CALLBACK"].partition(":")

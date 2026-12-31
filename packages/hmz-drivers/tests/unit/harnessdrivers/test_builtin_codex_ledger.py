@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.harnessdrivers.builtin.codex.codex_driver.ledger import Ledger
+from codex_driver.ledger import Ledger
 
 if TYPE_CHECKING:
     from pathlib import Path

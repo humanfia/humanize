@@ -80,11 +80,10 @@ jobs:
               - tests/support/due.tsv
             kernel: &kernel
               - packages/hmz-daemon/src/**
-              - packages/hmz-drivers/src/hmz/drivers/**
-              - packages/hmz-drivers/src/hmz/envdrivers/**
+              - packages/hmz-drivers/_kit/**
+              - packages/hmz-drivers/*/hmz.toml
+              - packages/hmz-drivers/*/*_driver/**
               - packages/hmz-flowrt/src/hmz/flows/**
-              - packages/hmz-drivers/src/hmz/coganchor/**
-              - packages/hmz-drivers/src/hmz/harnessdrivers/**
             # What every topic runs whatever it is about: the daemon, and what the tests start
             # it, stand in for its agents and read its files with.
             blackbox: &blackbox
@@ -130,7 +129,9 @@ jobs:
               - docs/**/*.md
             unit-hmz-drivers:
               - *unit
-              - packages/hmz-drivers/src/hmz/**
+              - packages/hmz-drivers/_kit/**
+              - packages/hmz-drivers/*/hmz.toml
+              - packages/hmz-drivers/*/*_driver/**
               - packages/hmz-flowrt/src/hmz/**
               - packages/coganchor/ci/**
               - packages/hmz-drivers/tests/unit/**
@@ -170,7 +171,9 @@ jobs:
             pkg-hmz-drivers:
               - *shared
               - packages/hmz-daemon/**
-              - packages/hmz-drivers/src/hmz/**
+              - packages/hmz-drivers/_kit/**
+              - packages/hmz-drivers/*/hmz.toml
+              - packages/hmz-drivers/*/*_driver/**
               - packages/hmz-drivers/tests/integration/**
               - packages/hmz-drivers/tests/support/**
               - packages/hmz/src/hmz/cli/**
@@ -342,7 +345,7 @@ jobs:
               - protocol/sdk-js/**
             rust-coganchor:
               - packages/coganchor/**
-              - packages/hmz-drivers/src/hmz/coganchor/**
+              - packages/hmz-drivers/_kit/hmz/coganchor/**
               - Cargo.toml
               - Cargo.lock
               - protocol/coganchor/**
@@ -351,6 +354,10 @@ jobs:
               - .github/scripts/limited.py
               - .github/scripts/side_by_side.py
               - packages/hmz-daemon/**
+              # Built with what each driver says of itself, and tested with those that host one.
+              - packages/hmz-drivers/_kit/**
+              - packages/hmz-drivers/*/hmz.toml
+              - packages/hmz-drivers/*/*_driver/**
               - packages/hmz-flowrt/src/**
               - protocol/envdriver/**
               - protocol/flow/**
@@ -439,7 +446,7 @@ jobs:
             target/debug/coganchor
             target/debug/hmz-connector
             target/debug/hmz-daemon
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/src/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-sdk-python/src/hmz/sdk/programs.sh', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'protocol/*/openrpc.json') }}
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/_kit/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-sdk-python/src/hmz/sdk/programs.sh', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/build.rs', 'packages/hmz-daemon/src/**', 'packages/hmz-drivers/*/hmz.toml', 'protocol/*/openrpc.json') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -536,7 +543,7 @@ jobs:
             target/debug/coganchor
             target/debug/hmz-connector
             target/debug/hmz-daemon
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/src/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-sdk-python/src/hmz/sdk/programs.sh', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'protocol/*/openrpc.json') }}
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/_kit/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-sdk-python/src/hmz/sdk/programs.sh', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/build.rs', 'packages/hmz-daemon/src/**', 'packages/hmz-drivers/*/hmz.toml', 'protocol/*/openrpc.json') }}
 
       - name: Build static musl debug binaries (fallback)
         if: ${{ matrix.needs_debug_bins && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -548,7 +555,7 @@ jobs:
         if: ${{ matrix.needs_coganchor }}
         with:
           path: target/debug/coganchor
-          key: coganchor-debug-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/src/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**') }}
+          key: coganchor-debug-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/_kit/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**') }}
 
       - name: Build the coganchor that the daemon's tests run
         if: ${{ matrix.needs_coganchor && steps.coganchor-native.outputs.cache-hit != 'true' }}

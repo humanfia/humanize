@@ -62,14 +62,10 @@ program of its own, `hmz-web`, which needs no `hmz`:
 uv tool install --python '>=3.13' hmz-web
 ```
 
-Install optional extras of `hmz` for Python-packaged agent backends, or for the colours of code:
-
-- Agent backends: `[dsh]` for DeepSeek Harness, `[kimi]` for Kimi Code, `[litellm]` for litellm.
-- `[tui]` for syntax highlighting where the terminal interface edits a file.
-- `[all]` for every extra there is.
+Install its `[tui]` extra for syntax highlighting where the terminal interface edits a file:
 
 ```sh
-uv tool install --python '>=3.13' 'hmz[all]'
+uv tool install --python '>=3.13' 'hmz[tui]'
 ```
 
 `hmz update` moves it to the newest release, with that release's programs, keeping the extras it

@@ -15,8 +15,8 @@
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # {route:tmpdir} is TMPDIR or /tmp on the destination of the ssh or WSL stdio carrier
 # in asyncapi.yaml. Its csh login file is unlinked before any exports are written.
-# {python} is the Python interpreter of hmz-daemon(1), "FINDING PYTHON", and {python:site} the
-# directory its packages are in; {env:argv} a command a flow or a person runs in a `local` env.
+# {python} is the Python of the environment for driver hosts, "PYTHON" in hmz-daemon(1), and {python:base}
+# the one it is made on; {env:argv} a command a flow or a person runs in a `local` env.
 # This process and its runners load no driver and no flow. Those run in processes of their own,
 # whose effects are in the manifests of their units: protocol/envdriver/effects.yaml,
 # protocol/harnessdriver/effects.yaml and protocol/flow/effects.yaml. What reaches another
@@ -27,6 +27,8 @@
 # {harness:env} a variable it sets there. {client:sig} is the signal it asks for by process.signal, and
 # {home:made} what `makes` of its home.write names, a path under {harness:home}.
 # {python:flows} is the Python a flow worker runs on.
+# {checkout} is, for a build of version 0.0.0, the checkout its program lies in the `target` of or, where there is none,
+# the one it was built in.
 # {harness:state} is each directory a harness keeps its state in.
 version: 1
 unit: daemon
@@ -68,10 +70,10 @@ filesystem:
     - "{ref:url}/**"  # a flow, an env driver or a harness driver, or an archive of one, a ref names by its path
     - "{import:archive}"  # a .hmzepic a client uploads
     - bin/*/coganchor  # the builds beside this program
-    - "{python:site}/hmz/{envdrivers,harnessdrivers}/builtin/*/hmz.toml"  # the manifests of Humanize's own drivers, in the package hmz-drivers
+    - "{checkout}/packages/hmz-drivers/**"  # Humanize's own drivers, for a build of version 0.0.0; a release's are under ${XDG_DATA_HOME}/hmz/drivers/
     - /etc/machine-id  # which machine this is: the name of its directory under ${XDG_DATA_HOME}/hmz/ai/
     - /dev/tty  # whether `run` has a terminal; opened, never read
-    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, making the environment of a flow worker, on its machine, through coganchor where that is another
+    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, making the environment of the driver hosts, here, or of a flow worker, on its machine, through coganchor where that is another
     - ${XDG_CONFIG_HOME}/pip/pip.conf  # by `pip`, the same where there is no `uv`
     - ${HOME}/.pip/pip.conf  # the same
     - ${HOME}/Library/Application Support/pip/pip.conf  # the same, on a Mac
@@ -171,6 +173,8 @@ network:
     - https://o4511914126344192.ingest.us.sentry.io:443
     - git+https://github.com:443/humanfia/flowverse  # the official flowverse: git ls-remote, clone, fetch
     - https://github.com:443/{owner}/{repo}  # a flow's repository
+    - git+https://github.com:443/humanfia/humanize  # Humanize's own drivers, at the tag of this release: a shallow fetch, by git
+    - https://codeload.github.com:443/humanfia/humanize/tar.gz/refs/tags/*  # the same, where git cannot
     - "https://{role:skill}"  # by git: a skill a role names, cloned shallow, fetched
     - "ssh://{role:skill}"
     - "git+https://{flowverse:url}"  # git+<repository> (ls-remote, shallow clone, fetch) or an https:// archive, downloaded through no proxy
@@ -187,7 +191,7 @@ network:
     - "git+https://{harness-driver:source}"  # the same, for `harnessdrivers.install`
     - "git+ssh://{harness-driver:source}"
     - "https://{harness-driver:source}"
-    - https://pypi.org:443/simple/**  # by `uv` or `pip`, for the environment of a flow worker
+    - https://pypi.org:443/simple/**  # by `uv` or `pip`, for the environment of the driver hosts and of a flow worker
     - https://files.pythonhosted.org:443/**  # the same
     - https://github.com:443/astral-sh/python-build-standalone/releases/download/**  # by `uv`, where the machine of such an environment lacks that Python
     - "https://{uv:index}"  # by `uv` or `pip`: an index its own configuration names
@@ -230,7 +234,7 @@ env:
     - WSL_DISTRO_NAME
     - GIT_SSH_COMMAND
     - GIT_SSH
-    - HMZ_PYTHON  # the interpreter flows and drivers run on, as the user names it
+    - HMZ_PYTHON  # the Python the user names: the driver hosts' environment is made on it, and flows here run on it where it has hmz-flowrt
     - HMZ_PYTHON_FOUND  # the same, as the client that starts this daemon, or this daemon for a runner, fills it in
     - UV_INDEX_URL  # by `uv`
     # dynamic env var pattern: PIP_{option} # by `pip`: an option of its own configuration
@@ -328,8 +332,9 @@ subprocess:
     - rm  # unlink that file on its destination; by a script: its temporary files, a temporary clone no longer wanted, and what a person removes in its panels
     - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination; by a script, _NPROCESSORS_ONLN: how many processors another machine has, where it has no nproc
     - hmz-daemon  # itself: the detached daemon, each `runner`, in a session of its own, and `run` under `serve`
-    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; and `-Pc` or `-BPc`, asking the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
+    - "{python}"  # `-EPm hmz.drivers`, the host of a format 0 driver; and `-Pc` or `-BPc`, asking the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
     - "{python:flows}"  # through the coganchor controller, on the machine of the worker: `-Pm hmz.flows.worker`, for an epic, to ask what a flow declares, or ahead of either (REQ-DAEMON-072); and, of HMZ_PYTHON, `-BPc`, whether it has hmz-flowrt
+    - "{python:base}"  # asked its version; and `-m venv` and its pip with `--no-cache-dir`, where there is no `uv`
     - "{plugin:exec}"  # the [exec].command of a format 1 env driver, harness driver or flow
     - "{plugin:setup}"  # the [exec].setup of a format 1 package, as it is installed, in the copy that is installed
     - "{env:argv}"  # in a `local` env: what a flow or a person runs there
@@ -341,7 +346,7 @@ subprocess:
     - git
     - ssh  # by `git`, for a repository or backup target reached over ssh
     - "{git:helper}"  # by git: what the user's own configuration names: a credential helper, a filter such as git-lfs, and for a backup a hook, never one held in the tree that is backed up
-    - uv  # `uv venv` and `uv pip install`, for a flow worker, on its machine, through coganchor where that is another
+    - uv  # `uv venv` and `uv pip install`, for the driver hosts, here, and for a flow worker, on its machine, through coganchor where that is another
     - python3  # `-m venv` and its pip with `--no-cache-dir`, the same where that machine has no uv
     - nvidia-smi  # this machine's GPUs, where an environment here is asked for them; and by a script, another machine's
     - wslpath  # a Windows path given to runs.import inside WSL

@@ -241,7 +241,11 @@ def kept_unread(on: Side) -> None:
     """The files of settings, accounts and secrets cannot be read, though replaced they could be."""
     client, shut = _kept(on), Shut(on)
     files = [on.config / "hmz/settings.toml"]
-    files += [one for one in (on.data / "hmz").rglob("*") if one.is_file()]
+    files += [
+        one
+        for one in (on.data / "hmz").rglob("*")
+        if one.is_file() and not one.is_relative_to(on.hosted)
+    ]
     keeping(on, client, lambda: shut.at(*files, mode=0))
 
 
@@ -349,6 +353,8 @@ def bare(on: Side) -> None:
 
     for one in (on.config, on.data):
         (one / "hmz").mkdir(mode=0o700, exist_ok=True)
+    # But for what drivers are hosted on, which is made as one is first asked anything.
+    quietly(on, client, "accounts.list")
     with shut.at(on.config / "hmz", on.data / "hmz"):
         asks()
     beside(on)

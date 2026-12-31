@@ -32,7 +32,13 @@ NAMED = re.compile(r"(test_\w+)( \([^()]*\))?")
 DEFINED = re.compile(r"\b(?:def|fn) (\w+)")
 
 #: Where the tests of today are.
-PLACES = ("packages/*/src/**/*", "packages/*/tests/**/*", "tests/**/*")
+PLACES = (
+    "packages/*/src/**/*",
+    "packages/hmz-drivers/_kit/**/*",
+    "packages/hmz-drivers/*/*_driver/**/*",
+    "packages/*/tests/**/*",
+    "tests/**/*",
+)
 
 
 class Which(NamedTuple):

@@ -342,7 +342,7 @@ def _refusal(why: BaseException) -> dict[str, Any]:
     at: BaseException | None = why
     while at is not None and not own:
         raised = traceback.extract_tb(at.__traceback__)[-1].filename
-        own = "/harnessdrivers/" in raised
+        own = "/harnessdrivers/" in raised or "_driver/" in raised
         at = at.__cause__
     return {"refused": {"kind": kind, "by": "driver" if own else "engine"}}
 
@@ -485,13 +485,11 @@ class _Host:
     """One driver's package, served here, with sessions opened on it."""
 
     def __init__(self, id_: str) -> None:
-        import hmz.harnessdrivers.builtin
         from hmz.drivers._internal.hello import Plugin
         from hmz.drivers.harnessdriving.asking import Machines
         from hmz.drivers.harnessdriving.served import Served
 
-        packages = Path(next(iter(hmz.harnessdrivers.builtin.__path__)))
-        root = packages / id_.replace("-", "_")
+        root = _REPOSITORY / "packages/hmz-drivers" / id_.replace("-", "_")
         self.served = Served(Plugin(id=id_, root=root, format="0", object="x:y"))
         self.served.registers()
         self.machines = Machines()

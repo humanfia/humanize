@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{DiscoveredPlugin, Kind, launch};
 use crate::lifecycle::groups;
+use crate::places::Places;
 use crate::trace::own::{self, Own};
 
 /// How long what one that ended still had to say is waited for.
@@ -81,28 +82,35 @@ impl Process {
     /// machines it opened running.
     pub const ENDING: Duration = Duration::from_secs(20);
 
-    /// Starts the process of a driver, `serve` carrying out what it asks. Nothing is said yet.
-    pub fn start(plugin: &DiscoveredPlugin, serve: Arc<dyn Serve>) -> Result<Self, Unstarted> {
-        Self::starts(plugin, serve, None)
+    /// Starts the process of a driver, `serve` carrying out what it asks. Nothing is said yet. What
+    /// it is started by may be brought first, which whoever gives it up does not wait for.
+    pub async fn start(
+        places: &Places,
+        plugin: &DiscoveredPlugin,
+        serve: Arc<dyn Serve>,
+    ) -> Result<Self, Unstarted> {
+        Self::starts(places, plugin, serve, None).await
     }
 
     /// As [`Self::start`], of one that has `serve` start programs for it. They are ended with it,
     /// and `over` is set once nothing is left of them: only then has it ended.
-    pub fn start_until(
+    pub async fn start_until(
+        places: &Places,
         plugin: &DiscoveredPlugin,
         serve: Arc<dyn Serve>,
         over: watch::Receiver<bool>,
     ) -> Result<Self, Unstarted> {
-        Self::starts(plugin, serve, Some(over))
+        Self::starts(places, plugin, serve, Some(over)).await
     }
 
-    fn starts(
+    async fn starts(
+        places: &Places,
         plugin: &DiscoveredPlugin,
         serve: Arc<dyn Serve>,
         over: Option<watch::Receiver<bool>>,
     ) -> Result<Self, Unstarted> {
         let id = plugin.manifest.id.clone();
-        let launch = launch(plugin)?;
+        let launch = launch(places, plugin).await?;
         let mut command = Command::new(&launch.program);
         command
             .args(&launch.args)
@@ -295,7 +303,7 @@ mod tests {
     }
 
     /// A driver that is a script, which starts in the directory it is in.
-    fn driver(at: &Path, kind: Kind, script: &str) -> Process {
+    async fn driver(at: &Path, kind: Kind, script: &str) -> Process {
         std::fs::write(at.join("driver.sh"), script).unwrap();
         let said = format!(
             "format = \"1\"\ntype = \"{}\"\nid = \"double\"\nname = \"Double\"\n\
@@ -308,7 +316,9 @@ mod tests {
             origin: String::new(),
             root: at.to_owned(),
         };
-        Process::start(&plugin, Arc::new(Nothing)).unwrap()
+        let places = Places::nowhere();
+        let started = Process::start(&places, &plugin, Arc::new(Nothing));
+        started.await.unwrap()
     }
 
     fn waits(until: impl Fn() -> bool) -> bool {
@@ -326,7 +336,7 @@ mod tests {
         for (kind, ends) in [(Kind::Env, true), (Kind::Harness, false)] {
             let at = tempfile::tempdir().unwrap();
             let slow = "cat > /dev/null; sleep 1; touch done";
-            let process = driver(at.path(), kind, slow);
+            let process = driver(at.path(), kind, slow).await;
             // Its time is over at once, on the clock of this test.
             process.close().await;
             assert_eq!(at.path().join("done").exists(), ends);
@@ -340,7 +350,7 @@ mod tests {
     #[tokio::test]
     async fn req_daemon_056_the_time_one_has_counts_from_the_end_of_its_input() {
         let at = tempfile::tempdir().unwrap();
-        let process = driver(at.path(), Kind::Harness, "trap '' TERM; exec sleep 600");
+        let process = driver(at.path(), Kind::Harness, "trap '' TERM; exec sleep 600").await;
         process.peer.close();
         while process.closed.get().is_none() {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -360,7 +370,7 @@ mod tests {
     async fn req_daemon_016_what_a_killed_driver_started_goes_with_it() {
         let at = tempfile::tempdir().unwrap();
         let script = "sh -c 'sleep 600 & echo $! > child; echo $$ > cli; wait' &\ncat";
-        let process = driver(at.path(), Kind::Harness, script);
+        let process = driver(at.path(), Kind::Harness, script).await;
         let pid = |name: &str| std::fs::read_to_string(at.path().join(name)).unwrap_or_default();
         assert!(waits(|| pid("cli").ends_with('\n')));
         let started = ["child", "cli"].map(|one| pid(one).trim().parse::<i32>().unwrap());

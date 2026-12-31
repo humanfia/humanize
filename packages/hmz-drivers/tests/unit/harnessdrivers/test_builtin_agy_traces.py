@@ -1,4 +1,4 @@
-"""`builtin.agy.agy_driver.agy_traces`: Antigravity's conversations read into a trace."""
+"""`agy_driver.agy_traces`: Antigravity's conversations read into a trace."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from hmz.harnessdrivers.builtin.agy.agy_driver import agy_traces as agy
+from agy_driver import agy_traces as agy
 
 from .logs import ALL, field, stamp, varint
 

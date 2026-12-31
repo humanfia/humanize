@@ -17,7 +17,7 @@ fn holds(first: u32, only: &str) {
         .arg(scripts)
         .args(["--jobs", "2", "--sequences", "80", "--only", only])
         .args(["--from", &first.to_string()])
-        .env("HMZ_DAEMON", common::daemon_bin())
+        .env("HMZ_DAEMON", common::built())
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .output()
         .unwrap();

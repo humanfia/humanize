@@ -37,7 +37,7 @@ use async_trait::async_trait;
 
 use crate::places::Places;
 use crate::plugins::drivers::{Drivers, Using};
-use crate::plugins::{self, DiscoveredPlugin, Kind, Unusable, Wanted, finding, lacks};
+use crate::plugins::{self, DiscoveredPlugin, Hosting, Kind, Unusable, Wanted, finding, waited};
 use crate::seam::Failure;
 use crate::seam::agent::AgentDriver;
 use crate::seam::reach::{
@@ -69,7 +69,7 @@ fn named<'a>(
         return Ok(Some((driver, None, driver.id().to_owned())));
     }
     let Some(command) = added::added(places, name)? else {
-        return lacks(Kind::Harness, name).map_or(Ok(None), Err);
+        return Ok(None);
     };
     let none = || format!("no harness driver named {} runs {name}", added::DRIVER);
     let driver = found.find(added::DRIVER).ok_or_else(none)?;
@@ -78,7 +78,7 @@ fn named<'a>(
 
 /// The harness a name or an alias is of, by the nearest package that drives it.
 pub fn finds(places: &Places, name: &str) -> Result<Option<Found<DiscoveredPlugin>>, String> {
-    let (found, _) = plugins::found(places, Kind::Harness);
+    let found = waited(|| finding::drivers(places, Kind::Harness));
     let one = named(places, &found, name)?;
     Ok(one.map(|(driver, command, harness)| (driver.plugin.clone(), command, harness)))
 }
@@ -153,13 +153,14 @@ impl Harnesses {
         name: &str,
         wanted: Wanted,
     ) -> Result<Option<Found<DiscoveredPlugin>>, Failure> {
-        let (found, python) = plugins::found(&self.places, Kind::Harness);
+        let found = waited(|| finding::drivers(&self.places, Kind::Harness));
         let one = named(&self.places, &found, name).map_err(bad)?;
         let Some((nearest, command, harness)) = one else {
             return Ok(None);
         };
-        let behind = found.behind(nearest);
         let places = &self.places;
+        let behind: Vec<_> = found.behind(nearest).collect();
+        let python = Hosting::Brought(places.clone());
         let driven = self.drivers.first(places, nearest, behind, &python, wanted);
         let (driver, said) = driven.await;
         if let Err(Unusable::Uninstalled(why)) = said {
@@ -170,10 +171,13 @@ impl Harnesses {
 
     /// Whether what the driver of a harness depends on is still to be installed, which whoever
     /// drives it does first.
-    pub fn is_unprepared(&self, name: &str) -> bool {
-        let (found, python) = plugins::found(&self.places, Kind::Harness);
-        let one = named(&self.places, &found, name).ok().flatten();
-        one.is_some_and(|(driver, ..)| plugins::is_unprepared(&self.places, driver, &python))
+    pub async fn is_unprepared(&self, name: &str) -> bool {
+        let found = plugins::waited(|| finding::drivers(&self.places, Kind::Harness));
+        let Some((driver, ..)) = named(&self.places, &found, name).ok().flatten() else {
+            return false;
+        };
+        let python = Hosting::Brought(self.places.clone()).python(driver).await;
+        plugins::is_unprepared(&self.places, driver, &python)
     }
 
     /// The package a harness is driven by; None for one that was added, or for none.

@@ -79,6 +79,13 @@ _LOOPLESS = re.compile(
 #: has it left out, and it is matched by nothing.
 _TOP = re.compile(r'("parent":0,"digest":")[0-9a-f]*(")')
 
+#: The interpreter of the environment that drivers are hosted in, which is the one it is made on.
+_HOSTED = re.compile(
+    r"<root>/data/hmz/python/[0-9a-f]{24}/hosts/[0-9a-f]{12}/bin/python"
+)
+#: Which pydantic says what a value is refused for: another with each lock file.
+_PYDANTIC = re.compile(r"(?<=errors\.pydantic\.dev/)\d+\.\d+(?=/)")
+
 
 @functools.cache
 def _version(python: Path) -> str:
@@ -144,6 +151,7 @@ class _Settles:
     def text(self, said: str) -> str:
         for own, called in self._own:
             said = said.replace(own, called)
+        said = _PYDANTIC.sub("<version>", _HOSTED.sub("<python>", said))
         if self._version:
             said = re.sub(
                 rf"(?<![\w.]){re.escape(self._version)}(?![\w.])", "<version>", said

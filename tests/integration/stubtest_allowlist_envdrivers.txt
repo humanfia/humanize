@@ -4,9 +4,6 @@ hmz\.envdrivers\.(EnvDriver|CanSweep|CanDiscover|CanAddress|CanDeclareUnfenced)\
 # The bridge is a program run as `python -m`, not a module a driver imports: its
 # interface is hmz-envdriver-bridge(1), beside the stubs.
 hmz\.envdrivers\.bridge(\..*)?
-# Humanize's own drivers are packages imported as any other driver is: their interface is
-# the driver API they implement, and the runtimes they read.
-hmz\.envdrivers\.builtin(\..*)?
 # What more than one of humanize's own drivers uses is private to them: no other driver is
 # handed it, and no interface of it is stated.
 hmz\.envdrivers\._shared(\..*)?

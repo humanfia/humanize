@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use common::pythons::script;
+use common::pythons::{hosting, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 fn local(env: &IsolatedEnv) -> RpcClient {
@@ -23,15 +23,20 @@ fn local(env: &IsolatedEnv) -> RpcClient {
 }
 
 /// A daemon whose Python says it is none once the pipe given with it is let go of, and so
-/// `machines.drivers` is answered no sooner. It is started as often as it is looked for.
+/// `machines.drivers`, which asks a driver of format 0 on it, is answered no sooner. It is started as often as it is looked for.
 fn slow(env: &IsolatedEnv) -> (Slow, PathBuf) {
     let (python, waits) = (env.tmp.path().join("python3"), env.tmp.path().join("waits"));
     nix::unistd::mkfifo(&waits, nix::sys::stat::Mode::S_IRWXU).unwrap();
     let text = format!("read -r _ < '{}'\nexit 1", waits.display());
     script(&python, &text);
+    let old = env.data.join("hmz/envdrivers/old");
+    std::fs::create_dir_all(&old).unwrap();
+    let manifest = "format = \"0\"\ntype = \"env-driver\"\nid = \"old\"\nname = \"Old\"\n\
+                    [driver]\nobject = \"old:Old\"\n";
+    std::fs::write(old.join("hmz.toml"), manifest).unwrap();
     let child: Command = {
-        let mut command = env.cmd();
-        command.arg("run").env("HMZ_PYTHON", &python);
+        let mut command = hosting(env, &python);
+        command.arg("run");
         command.stdout(Stdio::null()).stderr(Stdio::null());
         command
     };

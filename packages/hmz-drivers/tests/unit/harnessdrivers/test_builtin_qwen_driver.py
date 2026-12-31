@@ -1,10 +1,11 @@
-"""`hmz.harnessdrivers.builtin.qwen.qwen_driver`: Qwen Code as a harness driver of hmz's own."""
+"""`qwen_driver`: Qwen Code as a harness driver of hmz's own."""
 
 from __future__ import annotations
 
 import tomllib
 from pathlib import Path
 
+import qwen_driver
 from hmz.harnessdrivers import (
     CanAccount,
     CanAdopt,
@@ -16,9 +17,8 @@ from hmz.harnessdrivers import (
     CanTally,
     HarnessDriver,
 )
-from hmz.harnessdrivers.builtin.qwen import qwen_driver
-from hmz.harnessdrivers.builtin.qwen.qwen_driver import PROFILE, QwenDriver
-from hmz.harnessdrivers.builtin.qwen.qwen_driver.qwen_agent import (
+from qwen_driver import PROFILE, QwenDriver
+from qwen_driver.qwen_agent import (
     QwenCodeAgent,
     QwenCodeAgentConfig,
 )
@@ -38,9 +38,7 @@ def test_it_is_a_driver_answering_every_name_its_manifest_gives() -> None:
     )
     assert PROFILE.name == MANIFEST["id"] == "qwen"
     assert set(PROFILE.aliases) == {MANIFEST["id"], *MANIFEST["driver"]["aliases"]}
-    assert MANIFEST["driver"]["object"] == (
-        "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver"
-    )
+    assert MANIFEST["driver"]["object"] == ("qwen_driver:QwenDriver")
 
 
 def test_it_has_the_capabilities_its_tables_had_and_no_others() -> None:

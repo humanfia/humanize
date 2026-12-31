@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use common::drivers::{Driver, settings};
 use common::flows::tasked;
-use common::pythons::script;
+use common::pythons::{answer, checked_out, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double, processes};
 
 /// One chat with the double, in a home of its own.
@@ -427,14 +427,8 @@ fn uninstallable_at(
     refused: &[&str],
 ) -> (IsolatedEnv, DaemonGuard, RpcClient) {
     let root = env.tmp.path().canonicalize().unwrap();
-    let own = |name: &str| root.join("own").join(name);
-    let said = json!({
-        "hmz.flows": own("flows"), "hmz.drivers": own("drivers"),
-        "hmz.harnessdrivers": own("harnessdrivers"), "hmz.envdrivers": own("envdrivers"),
-        "version": "3.12.7", "implementation": "cpython", "platform": "linux-x86_64",
-    });
     let asked = root.join("answers.json");
-    std::fs::write(&asked, said.to_string()).unwrap();
+    std::fs::write(&asked, answer(&json!({})).to_string()).unwrap();
     let host = double("driver").join("driver.py");
     let text = format!(
         "case \"$1\" in\n-*Pc) cat '{}' ;;\n*) exec python3 '{}' ;;\nesac",
@@ -466,6 +460,8 @@ fn uninstallable_at(
         .collect();
     std::fs::write(at.join("says.json"), Value::from(says).to_string()).unwrap();
     home_of(env, |command| {
+        // A checkout of its own, whose lock file that Python has all of.
+        *command = checked_out(&root.join("checkout"), command).0;
         command.env("HMZ_PYTHON", &python);
     })
 }
@@ -564,7 +560,7 @@ fn req_daemon_016_an_install_that_fails_is_tried_once() {
 fn req_daemon_016_one_of_humanizes_own_goes_without_what_cannot_be_installed() {
     let env = IsolatedEnv::new();
     let root = env.tmp.path().canonicalize().unwrap();
-    let at = root.join("own/harnessdrivers/builtin/needs");
+    let at = root.join("checkout/packages/hmz-drivers/needs");
     let (env, daemon, client) = uninstallable_at(env, "needs", &at, &["driver.prepare"]);
     let says = at.join("says.json");
     let mut said: Value = serde_json::from_slice(&std::fs::read(&says).unwrap()).unwrap();

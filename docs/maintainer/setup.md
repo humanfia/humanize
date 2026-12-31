@@ -25,7 +25,11 @@ uv run pre-commit install
   `pytest` says so over its run where it finds no `coganchor`.
 - To run Python flows with what you built, `export HMZ_PYTHON="$PWD/.venv/bin/python"`. Without
   it, the daemon makes an environment for each flow with the `hmz-flowrt` of its own version, and
-  no package index has that of a checkout, `0.0.0`. The tests set it themselves.
+  no package index has that of a checkout, `0.0.0`. The tests set it themselves. A daemon built
+  here runs the drivers in `packages/hmz-drivers/` as they stand, and fetches none; it hosts them
+  on that Python too, which has all they need.
+- `packages/hmz-drivers/_kit/requirements.lock` is what the Python of the drivers is made from, out
+  of `uv.lock`. Write it again whenever `uv.lock` changes, by the command at its head.
 - `pre-commit install` runs the hooks on each commit.
 
 Run tools through `uv run`, not `uvx`, so that you get the versions `uv.lock` pins. Check the

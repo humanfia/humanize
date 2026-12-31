@@ -6,8 +6,8 @@ import json
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
-from hmz.harnessdrivers.builtin.mcode.mcode_driver.mcode_agent import (
+from codex_driver.config import CodexAgentConfig
+from mcode_driver.mcode_agent import (
     MiniMaxCodeAgentConfig,
 )
 from tests.support.coganchor.doubles_u4 import Process, Spawner
