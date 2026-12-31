@@ -24,7 +24,7 @@ from hmz.sdk.frontend import plain
 from hmz.tui.words import t
 
 from .dropdown import Dropdown, Value
-from .pick.calls import LOCAL_DAEMON, _rpc
+from .pick.calls import LOCAL_DAEMON, _rpc, to_the_end
 from .pick.marks import _DOT, bad
 from .pick.runs import _asked_for, _homed, _when
 from .pick.sheet import _ACT_AGAIN, Action, Key, Sheet, _act
@@ -405,15 +405,13 @@ class Stored(Sheet[tuple[str, ...]]):
     @work(group="pull")
     async def _pulls(self, one: Held) -> None:
         """Downloads one epic off the event loop, one at a time, and says where it landed."""
-        import asyncio
-
         if self.opening():
             return
         target = self._target
         try:
             self._said = escape(t("Downloading {name}…", name=one.epic))
             self._fill()
-            said = await asyncio.to_thread(pull, target, one)
+            said = await to_the_end(pull, target, one)
         except (OSError, ValueError) as why:
             self._said = bad(escape(plain(str(why))))
             self._fill()

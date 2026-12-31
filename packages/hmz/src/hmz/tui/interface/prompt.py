@@ -646,6 +646,7 @@ class _Prompt(_State):
         """
         if not self.is_running:
             return
+        self._sends_held()
         # First, since the keys drawn below are read off whether anything is offered.
         self._reconsiders()
         # Left, first match wins, as opencode's status line resolves it: what is running if
@@ -656,7 +657,7 @@ class _Prompt(_State):
         chat = self.chatting()
         waits = self._waits_on() if self._run is not None and not working else ""
         bar = _SPINNER[int(time.monotonic() / _REFRESH) % len(_SPINNER)]
-        if self._starting:
+        if self._starting or self._unsent is not None:
             # Asked to start and not yet started: a host may be coming up and a flow being
             # imported, and a line that still read as idle would be a line typed into nothing.
             left = f"[$secondary]{bar}[/] {t('Starting…')}"
@@ -666,7 +667,11 @@ class _Prompt(_State):
             # No chat going here yet, or none any more: the agent the next line talks to,
             # and the directory it would talk to it in.
             agent = (
-                self._chat_runs.spec if self._chat_runs is not None else t("No agent")
+                self._chat_runs.spec
+                if self._chat_runs is not None
+                else t("No agent")
+                if self._agents_known
+                else t("Reading…")
             )
             left = (
                 f"[$secondary]◉[/] {escape(agent)}"

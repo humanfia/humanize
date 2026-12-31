@@ -18,7 +18,15 @@ from textual.widgets.option_list import Option
 from hmz.tui.dropdown import Value
 from hmz.tui.words import t
 
-from .calls import _ASKING, _UNREACHED, LOCAL_DAEMON, _machine_wide, _rpc, _session
+from .calls import (
+    _ASKING,
+    _UNREACHED,
+    LOCAL_DAEMON,
+    _machine_wide,
+    _rpc,
+    _session,
+    to_the_end,
+)
 from .marks import _DOT, _DROPS, Drop, _chip, _worded, bad, iffy
 from .remote import _switching
 from .runs import (
@@ -800,14 +808,12 @@ class Epics(Sheet[Doing]):
           ran: The epic, as `runs.get` says it whole.
           to: Where the archive goes, as :class:`hmz.tui.pick.runs.Exporting` answered.
         """
-        import asyncio
-
         from hmz.tui.model.figures import sized
 
         self._said = t("Exporting…")
         self._fill()
         try:
-            at, size = await asyncio.to_thread(exported, self._daemon, ran.name, to)
+            at, size = await to_the_end(exported, self._daemon, ran.name, to)
         except (LookupError, OSError, RuntimeError, ValueError) as why:
             self._said = bad(escape(str(why)))
             self._fill()
@@ -877,7 +883,7 @@ class Epics(Sheet[Doing]):
         self._said = t("Importing…")
         self._fill()
         try:
-            got = await asyncio.to_thread(imported, self._daemon, source)
+            got = await to_the_end(imported, self._daemon, source)
         except (LookupError, OSError, RuntimeError, ValueError) as why:
             self._said = bad(escape(str(why)))
             # What the daemon says of an epic it has already: gone to rather than looked for.
