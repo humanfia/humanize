@@ -294,7 +294,7 @@ references. The data directory itself may be a symlink. Reinstall after editing
 the source and restart processes that already loaded the old copy.
 
 `hmz driver env install` installs `dependencies` with `uv pip install --target` for the Python
-Humanize runs on, into `~/.cache/hmz/envdrivers/<id>/<digest>/site/`, where `<digest>` is of the
+Humanize runs drivers on, into `~/.cache/hmz/envdrivers/<id>/<digest>/site/`, where `<digest>` is of the
 requirements and that Python. They are installed before the driver is copied into place; if
 that fails, nothing is installed. Where the daemon's `PATH` has no `uv`, `pip install --target` of
 that Python installs them; with neither, the driver is refused. A driver of format `"1"`
@@ -338,7 +338,7 @@ environment = true
 
 | Key | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `object` | string | format `"0"` | `<module>:<object>`, the module a dotted path from the driver's root (Humanize's own: from Humanize's, `hmz.harnessdrivers.builtin.<pkg>.<pkg>_driver:<Name>Driver`, `<pkg>` the id with `-` written `_`); each part a Python identifier that is not a keyword. The object implements `hmz.harnessdrivers.HarnessDriver`, or is a class whose instance made with no arguments does; its profile's `name` is the `id` and its `aliases` hold every name of the driver's. |
+| `object` | string | format `"0"` | `<module>:<object>`, the module a dotted path from the driver's root; each part a Python identifier that is not a keyword. The object implements `hmz.harnessdrivers.HarnessDriver`, or is a class whose instance made with no arguments does; its profile's `name` is the `id` and its `aliases` hold every name of the driver's. |
 | `aliases` | array of strings | no | The other names `-a` may call it by, each matching `[a-z][a-z0-9-]*`, none twice and not the `id`. Default `[]`. |
 | `agent-mixins` | array of strings | no | The agent mixins of `hmz.flows` its agents serve, none twice: `fork-in-place`, `fork`, `blocking-pre-tool-use-hook`, `goal-command`, `loop-command`, `memory`, `steering`, `permission-request-hook`, `subagent-start-hook`, `subagent-stop-hook`, `ask-user-hook` -- each mixin's class name in kebab case without `AgentMixin`. A `HarnessAgent` role bound to the driver may declare these alone. Default `[]`. |
 | `reflective` | array of strings | no | The modes of a `ReflectiveTool` it takes: `mcp`, `cli`. Default `["cli", "mcp"]`, and `["mcp"]` where `environment = false`, which may not name `cli`. |
@@ -367,8 +367,7 @@ instead; one that will not load hides nothing, the next of its id being driven i
 `hmz driver harness install` installs `dependencies` as an env driver's are, into
 `~/.cache/hmz/harnessdrivers/<id>/<digest>/site/`, which goes last on the module path of the
 driver's process. Those of a driver built into Humanize are installed there the first time an
-agent of it is driven, unless that Python has them already, as Humanize's extra of its id
-(`hmz[dsh]`) installs them.
+agent of it is driven.
 
 ## Where each type is taken
 

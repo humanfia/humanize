@@ -18,8 +18,9 @@ use self::asking::Asking;
 use self::known::Known;
 use super::workspace;
 use super::{Ask, DaemonApp};
+use crate::places::Places;
 use crate::plugins::finding::project;
-use crate::plugins::{DiscoveredPlugin, Kind, discover_plugins, lacks, missing_envs};
+use crate::plugins::{DiscoveredPlugin, Kind, brings, discover_plugins};
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::machines::{self, Machine, is_own};
 use crate::store::settings;
@@ -105,45 +106,23 @@ fn found(app: &DaemonApp) -> BTreeMap<String, DiscoveredPlugin> {
 pub async fn drivers(ask: Ask) -> RpcResult {
     within(&ask)?;
     let found = found(&ask.app);
-    let (names, why) = missing_envs().unwrap_or_default();
-    let missing = names
-        .iter()
-        .filter(|id| **id != "local" && !found.contains_key(**id));
-    let mut said: Vec<Value> = missing.map(|id| unread(id, &why)).collect();
     let known = ask.app.part::<Known>();
-    let all = found.into_values().map(|one| described(&known, one));
-    said.extend(futures_util::future::join_all(all).await);
-    said.sort_by(|one, other| one["id"].as_str().cmp(&other["id"].as_str()));
+    let places = &ask.app.places;
+    let all = found.into_values();
+    let all = all.map(|one| described(places, &known, one));
+    let said = futures_util::future::join_all(all).await;
     Ok(json!({ "env_drivers": said }))
 }
 
-/// One of Humanize's own drivers where there is no Python with its `hmz.toml`: that it is, and
-/// why nothing more is known of it.
-fn unread(id: &str, why: &str) -> Value {
-    json!({
-        "id": id,
-        "name": id,
-        "description": "",
-        "source": "builtin",
-        "env_mixins": [],
-        "pool": "none",
-        "here_default": false,
-        "schema": null,
-        "discovers": false,
-        "addresses": false,
-        "error": why,
-    })
-}
-
 /// One driver: what its `hmz.toml` says, and what it says of its settings, or why it did not.
-async fn described(known: &Known, plugin: DiscoveredPlugin) -> Value {
+async fn described(places: &Places, known: &Known, plugin: DiscoveredPlugin) -> Value {
     let info = async {
-        let asking = Asking::start(&plugin).await?;
+        let asking = Asking::start(places, &plugin).await?;
         asking
             .call::<DriverInfo>(method::DRIVER_INFO, json!({}))
             .await
     };
-    let info = known.info(&plugin, in_time(ANSWERING, info)).await;
+    let info = known.info(places, &plugin, in_time(ANSWERING, info)).await;
     let can = |one: Capability| {
         info.as_ref()
             .is_ok_and(|info| info.capabilities.contains(&one))
@@ -167,18 +146,24 @@ async fn described(known: &Known, plugin: DiscoveredPlugin) -> Value {
     })
 }
 
-/// Starts the driver of an id, or says there is none, or how one in the workspace is installed.
-async fn driving(app: &DaemonApp, workspace: &Path, driver: &str) -> Result<Asking, String> {
+/// Asks the driver of an id, or says there is none, or how one in the workspace is installed. What
+/// it is started by is brought first, which is no part of the time it has to answer.
+async fn driving<T>(
+    app: &DaemonApp,
+    workspace: &Path,
+    driver: &str,
+    asks: impl AsyncFnOnce(Asking) -> Result<T, String>,
+) -> Result<T, String> {
     let found = discover_plugins(&app.places, Kind::Env).remove(driver);
     let plugin = found.ok_or_else(|| {
         let none = || format!("there is no env driver {driver}");
         let sources = || project(workspace, Kind::Env, Some(driver));
         let source = || Some(sources().into_iter().next()?.why);
-        lacks(Kind::Env, driver)
-            .or_else(source)
-            .unwrap_or_else(none)
+        source().unwrap_or_else(none)
     })?;
-    Asking::start(&plugin).await
+    brings(&app.places, &plugin).await?;
+    let asked = async { asks(Asking::start(&app.places, &plugin).await?).await };
+    in_time(ANSWERING + PAST, asked).await
 }
 
 /// The machine a call describes, which its driver takes, and which is written nowhere.
@@ -207,13 +192,11 @@ async fn described_by(ask: &Ask, workspace: &Path) -> Result<Machine, RpcError> 
         }
     }
     let made = Machine::new(driver, name, fields).map_err(RpcError::bad_request)?;
-    let taken = async {
-        let asking = driving(&ask.app, workspace, driver).await?;
-        let config = json!({ "config": made.settings() });
+    let config = json!({ "config": made.settings() });
+    let taken = driving(&ask.app, workspace, driver, async move |asking| {
         asking.call::<Value>(method::ENV_VALIDATE, config).await
-    };
-    let taken = in_time(ANSWERING + PAST, taken).await;
-    taken.map_err(RpcError::bad_request)?;
+    });
+    taken.await.map_err(RpcError::bad_request)?;
     // Kept as it was given: the driver may spell a field otherwise than it reads one.
     Ok(made)
 }
@@ -249,12 +232,11 @@ pub async fn check(ask: Ask) -> RpcResult {
         None => saved(&ask)?,
         Some(_) => described_by(&ask, &workspace).await?,
     };
-    let asked = async {
-        let asking = driving(&ask.app, &workspace, &one.driver).await?;
-        let config = json!({ "config": one.settings() });
+    let config = json!({ "config": one.settings() });
+    let asked = driving(&ask.app, &workspace, &one.driver, async move |asking| {
         asking.call::<Check>(method::ENV_CHECK, config).await
-    };
-    Ok(match in_time(ANSWERING + PAST, asked).await {
+    });
+    Ok(match asked.await {
         Ok(said) => checked(said),
         Err(why) => {
             let mut said = checked(Check::default());
@@ -311,17 +293,16 @@ struct Found {
 pub async fn discover(ask: Ask) -> RpcResult {
     let workspace = within(&ask)?;
     let driver = ask.text("driver");
-    let looked = async {
-        let asking = driving(&ask.app, &workspace, driver).await?;
+    let source = json!({ "source": ask.text("source") });
+    let looked = driving(&ask.app, &workspace, driver, async move |asking| {
         let info: DriverInfo = asking.call(method::DRIVER_INFO, json!({})).await?;
         if !info.capabilities.contains(&Capability::Discover) {
             return Ok(Vec::new());
         }
-        let source = json!({ "source": ask.text("source") });
         let found: Found = asking.call(method::ENV_DISCOVER, source).await?;
         Ok(found.machines)
-    };
-    let looked = in_time(ANSWERING + PAST, looked)
+    });
+    let looked = looked
         .await
         .map_err(|why| RpcError::new(503, format!("The {driver} driver could not look: {why}")))?;
     let held = settings::read(&ask.app.places.settings_toml());

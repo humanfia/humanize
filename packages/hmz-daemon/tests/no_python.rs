@@ -1,5 +1,6 @@
-//! Black-box tests of a daemon that finds no Python with Humanize's own packages: what needs a
-//! driver of that says so, and is not taken for a name nobody knows.
+//! Black-box tests of a daemon that finds no Python to host a driver of format 0 on, as all of
+//! Humanize's own are: what needs one says so, is not taken for a name nobody knows, and nothing else
+//! is refused.
 
 mod common;
 
@@ -10,14 +11,14 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use common::flows::{leaves, tasked};
-use common::pythons::{self, script};
-use common::{DaemonGuard, IsolatedEnv, RpcClient};
+use common::pythons::{self, answer, script, started_as};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, built, double};
 
 struct Home {
     client: RpcClient,
     _daemon: DaemonGuard,
     env: IsolatedEnv,
-    /// The one interpreter there is, which has neither package.
+    /// The one Python there is, which is too old.
     python: PathBuf,
 }
 
@@ -27,7 +28,8 @@ impl Home {
         std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
         std::fs::write(env.settings_toml(), settings).unwrap();
         let python = env.workspace.join("bare-python");
-        script(&python, "exec python3 -I -S \"$@\"");
+        let old = answer(&json!({ "version": "3.12.9", "met": false }));
+        script(&python, &format!("echo '{old}'"));
         // One of format 0, which is found by its manifest and runs on that Python.
         let old = env.data.join("hmz/harnessdrivers/old");
         std::fs::create_dir_all(&old).unwrap();
@@ -40,7 +42,7 @@ impl Home {
         let manifest = "format = \"1\"\ntype = \"harness-driver\"\nid = \"broken\"\n\
                         name = \"broken\"\n[exec]\ncommand = [\"/nonexistent/driver\"]\n[driver]\n";
         std::fs::write(broken.join("hmz.toml"), manifest).unwrap();
-        let mut command = env.cmd();
+        let mut command = started_as(built().as_ref(), &env.cmd());
         command.env("HMZ_PYTHON", &python);
         let _daemon = env.spawns(command);
         let mut client = RpcClient::connect(&env.sock());
@@ -62,14 +64,19 @@ impl Home {
         (error["code"].as_i64().unwrap(), why)
     }
 
+    /// What is said of the Pythons there are.
+    fn tried(&self) -> String {
+        format!(
+            "There is no Python of 3.13 or later that drivers can be hosted on; tried {} (it is \
+             Python 3.12.9, and not 3.13 or later).",
+            self.python.display()
+        )
+    }
+
     /// Holds a call to be refused for the Python there is none of.
     fn lacks(&mut self, method: &str, given: &Value) {
         let (code, why) = self.refused(method, given);
-        let tried = format!(
-            "There is no Python with hmz-flowrt and hmz-drivers; tried {} (it has no hmz-flowrt).",
-            self.python.display()
-        );
-        assert!(why.contains(&tried), "{method} {given}: {why}");
+        assert!(why.contains(&self.tried()), "{method} {given}: {why}");
         assert!(!why.contains("unknown CLI"), "{method} {given}: {why}");
         assert_eq!(code, refusing(method), "{method} {given}: {why}");
     }
@@ -86,21 +93,24 @@ const SETTINGS: &str = "[nous.through]\ngraph = \"claude/m:high\"\n\
 
 /// Every way an agent is named that comes to a harness of Humanize's own: by its id, by an alias,
 /// as an account, and by a nous that comes to one.
-const NAMED: [&str; 7] = [
+const NAMED: [&str; 6] = [
     "claude/m",
     "claude-code/m:high",
     "claude@work/m",
     "cursor-agent/m",
     "through",
     "round",
-    "mixed",
 ];
 
 /// REQ-DAEMON-018: an agent whose harness needs a Python there is none of is refused saying which
-/// interpreters were tried, wherever it is named, and one nobody knows as it ever is.
+/// were tried, wherever it is named, and one nobody knows as it ever is.
 #[test]
 fn req_daemon_018_an_agent_that_needs_a_python_says_which_were_tried() {
     let mut home = Home::new(SETTINGS);
+    // An account that was saved while there was a Python.
+    let saved = home.env.data.join("hmz/providers/claude/work");
+    std::fs::create_dir_all(&saved).unwrap();
+    std::fs::write(saved.join("provider.json"), r#"{"way": "key"}"#).unwrap();
     let here = json!(home.env.workspace);
     let sub = home.client.does("epic.attach", json!({"workspace": here}))["sub"].clone();
     let starts = tasked(&home.env, &sub, "return");
@@ -132,8 +142,10 @@ fn req_daemon_018_an_agent_that_needs_a_python_says_which_were_tried() {
     away["env"] = json!("ssh@[somewhere]/w");
     home.lacks("chat.start", &away);
     let bare = home.refused("chat.start", &chats("claude")).1;
-    assert!(bare.contains("tried"), "{bare}");
-    // One that needs no Python is driven all the same.
+    // Its name is known all the same, so that this says what it lacks.
+    assert!(bare.contains("missing model"), "{bare}");
+    // One that needs no Python is driven all the same, and so is a nous that has another to go to.
+    home.client.does("flows.check", with(&checks, "mixed"));
     home.client.does("epic.start", starts);
     common::flows::hears(&mut home.client, "ended");
     // A chat refused by its host leaves that waiting for another.
@@ -158,29 +170,68 @@ fn a_driver_that_cannot_be_started_is_not_an_unknown_one() {
     assert!(why.contains("broken"), "{why}");
 }
 
-/// REQ-DAEMON-018: what is made for such a harness, an account, a nous or the agent of a
-/// workspace's chats, is refused so too.
+/// REQ-DAEMON-088: what is asked of such a harness says so, and what only names it is taken: an
+/// account of it is forgotten, and it is written into a nous or as the agent of a workspace's chats.
 #[test]
-fn req_daemon_018_what_is_made_for_a_harness_says_so_too() {
+fn req_daemon_088_only_what_needs_a_driver_is_refused() {
     let mut home = Home::new(SETTINGS);
     let here = json!(home.env.workspace);
     let account = json!({"cli": "claude", "name": "work", "way": "key", "answers": {}});
     home.lacks("accounts.create", &account);
-    home.lacks("accounts.remove", &json!({"cli": "claude", "name": "work"}));
-    home.lacks("accounts.models", &json!({"cli": "claude", "name": "work"}));
-    home.lacks("nous.set", &json!({"name": "claude/m", "then": "broken/m"}));
-    home.lacks("nous.set", &json!({"name": "v", "graph": "claude/m"}));
+    let (_, why) = home.refused("accounts.remove", &json!({"cli": "claude", "name": "work"}));
+    assert!(why.contains("claude has no account called work"), "{why}");
+    let names = json!({"name": "claude/m", "then": "broken/m"});
+    home.client.does("nous.set", names);
+    home.client
+        .does("nous.set", json!({"name": "v", "graph": "claude/m"}));
     let (_, why) = home.refused("nous.set", &json!({"name": "claud/m", "tries": 1}));
     assert!(why.contains("claud/m is not a nous"), "{why}");
     for of in ["chat", "ai_chan"] {
-        home.lacks("settings.set", &json!({"workspace": here, of: "claude/m"}));
-        let (_, why) = home.refused("settings.set", &json!({"workspace": here, of: "claud/m"}));
-        assert!(!why.contains("tried"), "{why}");
+        home.client
+            .does("settings.set", json!({"workspace": here, of: "claude/m"}));
+        home.refused("settings.set", &json!({"workspace": here, of: "claud/m"}));
     }
 }
 
-/// REQ-DAEMON-018 (No usable interpreter): a client is served, and told of each driver Humanize
-/// brings and of each of format 0 that it cannot say what it is, and which interpreters were tried.
+/// REQ-DAEMON-088 (A format 1 driver): a driver that is a program loads all the same.
+#[test]
+fn req_daemon_088_a_format_1_driver_loads_all_the_same() {
+    let mut home = Home::new("");
+    let source = json!({ "source": double("harness") });
+    home.client.does("harnessdrivers.install", source);
+    let said = home.client.does("harnessdrivers.list", json!({}));
+    let all = said["harness_drivers"].as_array().unwrap();
+    let of = |id: &str| all.iter().find(|one| one["id"] == id).unwrap();
+    assert_eq!(of("double")["loads"], true);
+    let claude = of("claude");
+    assert_eq!(
+        (&claude["origin"], &claude["loads"]),
+        (&json!("builtin"), &json!(false))
+    );
+    assert!(
+        claude["error"].as_str().unwrap().contains(&home.tried()),
+        "{claude}"
+    );
+}
+
+/// REQ-DAEMON-091 (It fails): a fetch says which were tried too.
+#[test]
+fn req_daemon_091_a_fetch_that_fails_says_why() {
+    let home = Home::new("");
+    let mut command = started_as(built().as_ref(), &home.env.cmd());
+    command.env("HMZ_PYTHON", &home.python).arg("fetch");
+    let ran = command.output().unwrap();
+    let why = String::from_utf8(ran.stderr).unwrap();
+    assert_eq!(ran.status.code(), Some(1), "{why}");
+    assert!(
+        why.contains(&home.tried()) && ran.stdout.is_empty(),
+        "{why}"
+    );
+}
+
+/// REQ-DAEMON-018 (No usable Python), REQ-DAEMON-088 (No network): a client is served, and told of
+/// each driver Humanize brings and of each of format 0 that it cannot say what it is, and which
+/// Pythons were tried.
 #[test]
 fn req_daemon_018_the_drivers_that_need_a_python_are_listed_with_which_were_tried() {
     let mut home = Home::new("");
@@ -196,7 +247,7 @@ fn req_daemon_018_the_drivers_that_need_a_python_are_listed_with_which_were_trie
         );
         std::fs::write(kept.join(id).join("hmz.toml"), manifest).unwrap();
     }
-    let tried = format!("tried {} (it has no hmz-flowrt)", home.python.display());
+    let tried = home.tried();
     for method in ["machines.drivers", "runtimes.drivers"] {
         let said = home.client.does(method, json!({}));
         let all = said["env_drivers"].as_array().unwrap();
@@ -209,11 +260,11 @@ fn req_daemon_018_the_drivers_that_need_a_python_are_listed_with_which_were_trie
         };
         let rows: Vec<_> = all.iter().map(row).collect();
         let wanted = [
-            ("apple-container", "builtin", "apple-container"),
-            ("docker", "builtin", "docker"),
+            ("apple-container", "builtin", "Apple container"),
+            ("docker", "builtin", "Docker"),
             ("old", "user", "Mine old"),
-            ("slurm", "builtin", "slurm"),
-            ("ssh", "builtin", "ssh"),
+            ("slurm", "builtin", "Slurm"),
+            ("ssh", "builtin", "SSH"),
             ("swarm", "user", "Mine swarm"),
         ];
         assert_eq!(
@@ -232,7 +283,7 @@ fn req_daemon_018_the_drivers_that_need_a_python_are_listed_with_which_were_trie
     }
 }
 
-/// A daemon whose one interpreter, a link as that of a virtual environment is, takes 2 seconds to say
+/// A daemon whose one Python, a link as that of a virtual environment is, takes 2 seconds to say
 /// nothing until it is mended.
 struct Slow {
     _daemon: DaemonGuard,
@@ -254,7 +305,7 @@ impl Slow {
         script(&at("base/python3"), &does);
         std::fs::create_dir(at("bin")).unwrap();
         symlink(at("base/python3"), at("bin/python3")).unwrap();
-        let mut command = env.cmd();
+        let mut command = started_as(built().as_ref(), &env.cmd());
         command.env("HMZ_PYTHON", at("bin/python3"));
         let _daemon = env.spawns(command);
         Self { _daemon, env }
@@ -264,7 +315,7 @@ impl Slow {
         self.env.tmp.path().join(name)
     }
 
-    /// Has the interpreter have both packages from now on, with nothing of its own file changed.
+    /// Has the interpreter have all that hosts need from now on, with nothing of its own file changed.
     fn mends(&self) {
         pythons::python(&self.at("other"));
         std::fs::write(self.at("mended"), "").unwrap();
@@ -288,16 +339,18 @@ impl Slow {
         let said = client.does("machines.drivers", json!({}));
         let all = said["env_drivers"].as_array().unwrap();
         let tried = format!("tried {}", self.at("bin/python3").display());
+        let mut finds = Vec::new();
         for one in all {
+            // The stand-in hosts none of them.
             assert_eq!(one["schema"], Value::Null, "{one}");
-            assert!(one["error"].as_str().unwrap().contains(&tried), "{one}");
+            finds.push(!one["error"].as_str().unwrap().contains(&tried));
         }
-        // The stand-in that has both packages brings no drivers.
-        all.is_empty()
+        assert!(!finds.is_empty() && finds.iter().all(|one| *one == finds[0]));
+        finds[0]
     }
 }
 
-/// REQ-DAEMON-018 (No usable interpreter): however many ask at once, an interpreter that is slow to
+/// REQ-DAEMON-018 (No usable Python): however many ask at once, an interpreter that is slow to
 /// say nothing is waited out once, and each is answered with it.
 #[test]
 fn req_daemon_018_an_interpreter_that_says_nothing_is_waited_out_once() {
@@ -314,7 +367,7 @@ fn req_daemon_018_an_interpreter_that_says_nothing_is_waited_out_once() {
     assert!(took < Duration::from_secs(6), "{took:?}");
 }
 
-/// REQ-DAEMON-018: an interpreter put in the place of one that has neither package is found by the
+/// REQ-DAEMON-018: an interpreter put in the place of one that hosts none is found by the
 /// next call.
 #[test]
 fn req_daemon_018_an_interpreter_that_is_replaced_is_found_at_once() {
@@ -337,7 +390,7 @@ fn req_daemon_018_an_interpreter_that_is_linked_anew_is_found_at_once() {
     assert!(slow.finds(&mut client));
 }
 
-/// REQ-DAEMON-018: so is one that has both packages later, as they are installed for it, with
+/// REQ-DAEMON-018: so is one that has what hosts need later, as it is installed for it, with
 /// nothing of its own file changed.
 #[test]
 fn req_daemon_018_an_interpreter_that_is_mended_where_it_is_is_found_soon() {

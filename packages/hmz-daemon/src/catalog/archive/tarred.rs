@@ -190,3 +190,60 @@ pub fn unpacked(path: &Path, into: &Path) -> Result<(), Fault> {
         Ok(true)
     })
 }
+
+/// Unpacks what an archive has in the directory `within` of the one it holds. A member that is not
+/// in there may be anything, and one that is may be no more than a file or a directory.
+pub fn directory(path: &Path, within: &str, without: &[&str], into: &Path) -> Result<(), Fault> {
+    let refused = |why: String| Err(Fault::Refused(why));
+    fs::create_dir(into)?;
+    let (mut total, mut found) = (0_u64, false);
+    walk(path, |at, entry| {
+        if at >= MOST_MEMBERS {
+            return refused(format!("holds more than {MOST_MEMBERS} files"));
+        }
+        let name = entry.path_bytes();
+        let name = std::str::from_utf8(&name).ok();
+        let inside = name.and_then(|name| {
+            let (_, name) = name.split_once('/')?;
+            let name = name.strip_prefix(within)?.strip_prefix('/')?;
+            Some(name.trim_end_matches('/').to_owned())
+        });
+        let Some(name) = inside else { return Ok(true) };
+        let is_left = |one: &&str| {
+            let rest = name.strip_prefix(*one);
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        };
+        if name.is_empty()
+            || without
+                .iter()
+                .any(|one| is_left(&one.trim_end_matches('/')))
+        {
+            return Ok(true);
+        }
+        let mut parts = name.split('/');
+        if parts.any(|part| matches!(part, "" | "." | "..")) || name.contains('\\') {
+            return refused(format!("holds {}, which is outside it", quoted(&name)));
+        }
+        let kind = entry.header().entry_type();
+        if kind.is_dir() {
+            fs::create_dir_all(into.join(name))?;
+            return Ok(true);
+        }
+        if !(kind.is_file() || kind.is_contiguous()) {
+            return refused(format!("holds {}, which is no plain file", quoted(&name)));
+        }
+        total = total.saturating_add(entry.size());
+        if total > MOST_BYTES {
+            return Err(too_much());
+        }
+        found = true;
+        let size = entry.size();
+        let program = entry.header().mode().is_ok_and(|mode| mode & 0o100 != 0);
+        written(into, Path::new(&name), entry, size, program)?;
+        Ok(true)
+    })?;
+    match found {
+        true => Ok(()),
+        false => Err(Fault::Refused(format!("holds no {within}"))),
+    }
+}

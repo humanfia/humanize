@@ -6,7 +6,7 @@ import { EFFORTS, effortName, harnessName, learnHarnesses, modelName, modelRoute
 import { BUILTIN_DRIVERS } from './harnesses.mjs'
 
 test('every harness the daemon names is named as its driver names the product, by any of its names', () => {
-  // hmz's own harness drivers (hmz/src/hmz/harnessdrivers/builtin/), as harnessdrivers.list says them.
+  // hmz's own harness drivers (packages/hmz-drivers/), as harnessdrivers.list says them.
   const named = { claude: 'Claude Code', codex: 'Codex', 'cursor-agent': 'Cursor CLI', agy: 'Antigravity', grok: 'Grok Build', kimi: 'Kimi Code', qwen: 'Qwen Code', opencode: 'OpenCode', mimo: 'MiMo Code', mcode: 'MiniMax Code', pi: 'Pi', omp: 'Oh My Pi', dsh: 'DeepSeek Harness', devin: 'Devin CLI', litellm: 'LiteLLM', acp: 'Agent Client Protocol' }
   assert.deepEqual(Object.fromEntries(BUILTIN_DRIVERS.map((one) => [one.id, one.name])), named)
   for (const [id, name] of Object.entries(named)) assert.equal(harnessName(id), name)

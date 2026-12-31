@@ -996,7 +996,7 @@
   {
    "error": {
     "code": 400,
-    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nport\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='many', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/int_parsing"
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nport\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='many', input_type=str]\n    For further information visit https://errors.pydantic.dev/<version>/v/int_parsing"
    },
    "method": "machines.check",
    "params": {
@@ -1013,7 +1013,7 @@
   {
    "error": {
     "code": 400,
-    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nport\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='many', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/int_parsing"
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nport\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='many', input_type=str]\n    For further information visit https://errors.pydantic.dev/<version>/v/int_parsing"
    },
    "method": "machines.set",
    "params": {
@@ -1030,7 +1030,7 @@
   {
    "error": {
     "code": 400,
-    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nport\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='many', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/int_parsing"
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nport\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='many', input_type=str]\n    For further information visit https://errors.pydantic.dev/<version>/v/int_parsing"
    },
    "method": "machines.set",
    "params": {
@@ -1049,7 +1049,7 @@
   {
    "error": {
     "code": 400,
-    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nnothing\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden"
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nnothing\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/<version>/v/extra_forbidden"
    },
    "method": "machines.check",
    "params": {
@@ -1065,7 +1065,7 @@
   {
    "error": {
     "code": 400,
-    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nnothing\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden"
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nnothing\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/<version>/v/extra_forbidden"
    },
    "method": "machines.set",
    "params": {
@@ -1081,7 +1081,7 @@
   {
    "error": {
     "code": 400,
-    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nnothing\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden"
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nnothing\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/<version>/v/extra_forbidden"
    },
    "method": "machines.set",
    "params": {
@@ -1099,7 +1099,7 @@
   {
    "error": {
     "code": 400,
-    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\n  Value error, an ssh host requires a hostname or an alias [type=value_error, input_value={'name': 'a'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\n  Value error, an ssh host requires a hostname or an alias [type=value_error, input_value={'name': 'a'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/<version>/v/value_error"
    },
    "method": "machines.check",
    "params": {
@@ -1113,7 +1113,7 @@
   {
    "error": {
     "code": 400,
-    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\n  Value error, an ssh host requires a hostname or an alias [type=value_error, input_value={'name': 'a'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\n  Value error, an ssh host requires a hostname or an alias [type=value_error, input_value={'name': 'a'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/<version>/v/value_error"
    },
    "method": "machines.set",
    "params": {
@@ -1127,7 +1127,7 @@
   {
    "error": {
     "code": 400,
-    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\n  Value error, an ssh host requires a hostname or an alias [type=value_error, input_value={'name': 'a'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\n  Value error, an ssh host requires a hostname or an alias [type=value_error, input_value={'name': 'a'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/<version>/v/value_error"
    },
    "method": "machines.set",
    "params": {

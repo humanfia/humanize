@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::python;
+use super::for_flows;
 
 /// The worker of `hmz-flowrt`, by the name of its script.
 const WORKER: &str = "hmz-flowrt-worker";
@@ -33,7 +33,7 @@ pub fn started(home: &Path, command: &[String]) -> Result<(PathBuf, Vec<String>)
     }
     let works = WORKS.map(str::to_owned).into_iter();
     Ok((
-        python::find()?.program,
+        for_flows::find()?.program,
         works.chain(args.iter().cloned()).collect(),
     ))
 }

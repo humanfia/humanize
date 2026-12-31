@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-import hmz.harnessdrivers.builtin
 from hmz.coganchor import harnessed
 from hmz.drivers import harnessdriving
 from hmz.drivers._internal.places import cache, data
@@ -302,7 +301,7 @@ def test_what_one_of_humanizes_own_depends_on_is_what_the_extra_of_its_id_brings
     """REQ-HRNDRV-008: so that where the extra is, nothing is installed for it."""
     project = Path(__file__).parents[3] / "pyproject.toml"
     extras = tomllib.loads(project.read_text())["project"]["optional-dependencies"]
-    said = read(Path(hmz.harnessdrivers.builtin.__file__).parent / id_)
+    said = read(project.parent / id_)
     assert isinstance(said, HarnessDriver)
     assert list(said.dependencies) == extras[id_]
 

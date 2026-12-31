@@ -19,7 +19,7 @@ use crate::api::{DaemonApp, Part};
 use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::drivers::Drivers as Pool;
-use crate::plugins::{Kind, discover_plugins, found};
+use crate::plugins::{Hosting, Kind, discover_plugins, finding, waited};
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -114,7 +114,8 @@ impl Reading {
         method: &'static str,
         params: &impl Serialize,
     ) -> Result<T, Failure> {
-        let (found, python) = found(&self.places, Kind::Harness);
+        let found = waited(|| finding::drivers(&self.places, Kind::Harness));
+        let python = Hosting::Brought(self.places.clone());
         let driven = self.pool.driven(&self.places, &found, harness, &python);
         let none = || Failure::new("HarnessMissing", format!("There is no harness {harness}."));
         let (driver, _) = driven.await.ok_or_else(none)?;
@@ -135,7 +136,8 @@ impl Logs for Reading {
     }
 
     async fn info(&self, harness: &str) -> Option<DriverInfo> {
-        let (found, python) = found(&self.places, Kind::Harness);
+        let found = waited(|| finding::drivers(&self.places, Kind::Harness));
+        let python = Hosting::Brought(self.places.clone());
         let driven = self.pool.driven(&self.places, &found, harness, &python);
         let (driver, said) = driven.await?;
         // One edited where it is since may not load any more.

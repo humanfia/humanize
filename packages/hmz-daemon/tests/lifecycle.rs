@@ -17,7 +17,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use common::flows::{offered, tasked};
-use common::pythons::{python_with, script};
+use common::pythons::{answer, python_with, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient, processes};
 
 fn local(env: &IsolatedEnv) -> RpcClient {
@@ -833,13 +833,10 @@ fn req_daemon_027_it_waits_for_its_first_client() {
     local(&other).does("hosts.list", json!({}));
 }
 
-/// A Python that has both packages.
+/// A Python that has Humanize's packages.
 fn python(env: &IsolatedEnv) -> PathBuf {
     let at = env.tmp.path().join("python3");
-    let answer = json!({
-        "hmz.flows": "/x", "hmz.drivers": "/x", "hmz.harnessdrivers": "/x", "hmz.envdrivers": "/x",
-        "version": "3.12.0", "implementation": "cpython", "platform": "linux-x86_64",
-    });
+    let answer = answer(&json!({ "hmz.flows": "/x" }));
     script(&at, &format!("echo '{answer}'"));
     at
 }

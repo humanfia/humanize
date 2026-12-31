@@ -26,11 +26,11 @@ from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
 )
-from hmz.harnessdrivers.builtin.mimo.mimo_driver.mimo_agent import (
+from hmz.harnessdrivers.engine import Unrecoverable
+from mimo_driver.mimo_agent import (
     MimoCodeAgent,
     MimoCodeAgentConfig,
 )
-from hmz.harnessdrivers.engine import Unrecoverable
 from tests.support.doubles_agents import (
     Standins,
     kinds,

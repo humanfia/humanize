@@ -8,6 +8,7 @@ use crate::wire::peer::Nothing;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Process};
 
 /// How long a process is given to say hello.
@@ -22,14 +23,14 @@ pub struct Asking {
 
 impl Asking {
     /// Starts the process of a driver, and says hello to it.
-    pub async fn start(plugin: &DiscoveredPlugin) -> Result<Self, String> {
+    pub async fn start(places: &Places, plugin: &DiscoveredPlugin) -> Result<Self, String> {
         static STARTED: LazyLock<String> = LazyLock::new(|| {
             let mut now = crate::epic::now();
             now.replace_range(now.len() - ".000Z".len().., "Z");
             now
         });
         let mut asking = Self {
-            process: Some(Process::start(plugin, Arc::new(Nothing))?),
+            process: Some(Process::start(places, plugin, Arc::new(Nothing)).await?),
             greeted: false,
         };
         let of = serde_json::from_value(Process::plugin(plugin)).map_err(|why| why.to_string())?;
@@ -150,7 +151,7 @@ mod tests {
     #[tokio::test]
     async fn one_asked_something_is_let_finish() {
         let (held, plugin) = double(&["closing"]);
-        let asking = Asking::start(&plugin).await.unwrap();
+        let asking = Asking::start(&Places::nowhere(), &plugin).await.unwrap();
 
         drop(asking);
 
@@ -170,7 +171,7 @@ mod tests {
         let (held, plugin) = double(&["silent"]);
         let heard = || std::fs::read_to_string(held.path().join("heard.jsonl")).unwrap_or_default();
         let known = Known::default();
-        let told = tokio::spawn(async move { described(&known, plugin).await });
+        let told = tokio::spawn(async move { described(&Places::nowhere(), &known, plugin).await });
         until("it was not asked", || heard().contains("driver.info")).await;
 
         passes(Duration::from_secs(28)).await;
@@ -189,8 +190,9 @@ mod tests {
     async fn one_that_says_no_hello_is_ended() {
         let (held, plugin) = double(&["mute", "closing"]);
         let heard = || std::fs::read_to_string(held.path().join("heard.jsonl")).unwrap_or_default();
+        let nowhere = Places::nowhere();
         tokio::select! {
-            _ = Asking::start(&plugin) => panic!("it said hello"),
+            _ = Asking::start(&nowhere, &plugin) => panic!("it said hello"),
             () = until("it was not started", || heard().ends_with('\n')) => {}
         }
         let said: Value = serde_json::from_str(heard().lines().next().unwrap()).unwrap();

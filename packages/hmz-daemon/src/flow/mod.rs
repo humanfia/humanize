@@ -51,6 +51,7 @@ pub use declares::Declaring;
 pub use loading::Epics;
 pub use ready::{Printed, Ready};
 pub use spare::After;
+pub use worker::prepared;
 pub use workers::Workers;
 
 #[cfg(test)]

@@ -35,19 +35,23 @@ PROGRAMS = {
         "sdk",
     ),
     # What drivers run on, ahead of the package it is in.
-    ROOT / "packages" / "hmz-drivers" / "src" / "hmz" / "coganchor": (
+    ROOT / "packages" / "hmz-drivers" / "_kit" / "hmz" / "coganchor": (
         "coganchor",
         "daemon",
         "harnessdriver",
     ),
     # The library and the driver host still hold code that only the daemon ran, such as
     # fetching the price list, which its manifest states.
-    ROOT / "packages" / "hmz-drivers" / "src": (
+    ROOT / "packages" / "hmz-drivers" / "_kit": (
         "daemon",
         "envdriver",
         "harnessdriver",
         "coganchor",
     ),
+    **{
+        at.parent: ("daemon", "envdriver", "harnessdriver", "coganchor")
+        for at in sorted((ROOT / "packages" / "hmz-drivers").glob("*/hmz.toml"))
+    },
     ROOT / "packages" / "hmz-connector" / "src": ("connector",),
     ROOT / "packages" / "hmz" / "src" / "hmz" / "cli": ("cli", "daemon", "connector"),
     ROOT / "packages" / "hmz" / "src" / "hmz" / "tui": (

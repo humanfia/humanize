@@ -14,6 +14,14 @@ from typing import Any
 
 import pytest
 
+from codex_driver import (
+    ASKING_FEATURE,
+    UNTRUSTED,
+    CodexDriver,
+)
+from codex_driver.agent import CodexAgent
+from codex_driver.config import CodexAgentConfig
+from codex_driver.profile import PROFILE
 from hmz.drivers._internal.model.accounts import Model
 from hmz.harnessdrivers import (
     CanAdopt,
@@ -24,14 +32,6 @@ from hmz.harnessdrivers import (
     CanTally,
     HarnessDriver,
 )
-from hmz.harnessdrivers.builtin.codex.codex_driver import (
-    ASKING_FEATURE,
-    UNTRUSTED,
-    CodexDriver,
-)
-from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
-from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
-from hmz.harnessdrivers.builtin.codex.codex_driver.profile import PROFILE
 
 DRIVER = CodexDriver()
 

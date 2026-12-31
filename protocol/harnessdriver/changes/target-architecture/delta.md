@@ -17,39 +17,9 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ### `protocol/harnessdriver/openrpc.json`
 
-- `components.schemas.Plugin.properties.object.description` (unit 17)
-
-  ```diff
-  - as hmz.toml says it: a module under root, or for one of Humanize's own drivers a module of hmz named whole. Sent for format 0 alone.
-  + as hmz.toml says it: a module under root. Sent for format 0 alone.
-  ```
-
 ### `protocol/harnessdriver/asyncapi.yaml`
 
-- `servers.stdio.description` (unit 17)
-
-  ```diff
-  - the package's directory; for a format 0 package, and for each of Humanize's own drivers,
-  -       `<python> -Pm hmz.drivers`, <python> being the interpreter hmz-drivers is installed for,
-  -       started in its owner's working directory.
-  + the package's directory; for a format 0 package, `<python> -Pm hmz.drivers`, <python>
-  +       being the one the daemon keeps for driver hosts, started in its owner's working directory.
-  ```
-
 ### `protocol/harnessdriver/schemas/harness-driver.schema.json`
-
-- `id`, `description` (unit 17)
-
-  ```diff
-  - over hmz's own (hmz.harnessdrivers.builtin).
-  + over hmz's own.
-  ```
-
-- `[driver] object`, `description`, delete (unit 17)
-
-  ```diff
-  -  (hmz's own: from hmz's, as hmz.harnessdrivers.builtin.<pkg>.<pkg>_driver:<Name>Driver, <pkg> the id with - written _)
-  ```
 
 ### `protocol/harnessdriver/sdk/hmz/harnessdrivers/engine.pyi`
 
@@ -295,13 +265,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 ## Outbound Effects Diff
 
 ### `protocol/harnessdriver/effects.yaml`
-
-- The comment at the head of the file (unit 17)
-
-  ```diff
-  - or hmz's own harnessdrivers/builtin)
-  + or ${XDG_DATA_HOME}/hmz/drivers/<version>/<id>)
-  ```
 
 - The comment at the head of the file (unit 20)
 
@@ -570,7 +533,7 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 - `subprocess.exec`, replace (unit 29)
 
   ```diff
-  - - "{python}"  # used by hmz's built-in dsh driver, through the engine: `-Pm hmz.coganchor.launch`, which the SDK starts in place of the runtime and which has the controller start it; its relay, which the SDK starts in place of the runtime and which has the owner start it; and `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv`
+  - - "{python}"  # used by hmz's built-in dsh driver, through the engine: `-EPm hmz.coganchor.launch`, which the SDK starts in place of the runtime and which has the controller start it; its relay, which the SDK starts in place of the runtime and which has the owner start it; and `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv`
   + - "{python}"  # `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv`; used by hmz's built-in dsh driver: its relay, which the SDK starts in place of the runtime and which has the owner start it
   ```
 
@@ -752,14 +715,6 @@ WHEN a driver calls `home.open` without `bare` true, the owner SHALL build a hom
 #### Scenario: Two sessions at once
 - **WHEN** two sessions open a home of one CLI
 - **THEN** each is answered another `home`, and what is written into one is not in the other
-
-## MODIFIED Invariants
-
-### Invariant: INV-HRNDRV-006 Where compiled modules are left (unit 17)
-- **Category:** `security`
-- **Verification:** `contract`
-
-The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver, what a driver depends on, or a flow.
 
 ## REMOVED Invariants
 

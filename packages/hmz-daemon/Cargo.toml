@@ -53,6 +53,9 @@ walkdir = "3"
 yaml_serde = "0.10"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+[build-dependencies]
+sha2 = "0.11"
+
 [dev-dependencies]
 jsonschema = { version = "0.67", default-features = false }
 proptest = { version = "1", default-features = false, features = ["std"] }

@@ -22,8 +22,8 @@ from hmz.harnessdrivers import (
     CanTally,
     HarnessDriver,
 )
-from hmz.harnessdrivers.builtin.kimi.kimi_driver import PROFILE, KimiDriver
-from hmz.harnessdrivers.builtin.kimi.kimi_driver.kimi_agent import (
+from kimi_driver import PROFILE, KimiDriver
+from kimi_driver.kimi_agent import (
     KimiCodeCLIAgent,
     KimiCodeCLIAgentConfig,
 )
@@ -46,7 +46,7 @@ def _alone(
 
 #: Where the package is, as Humanize ships it.
 assert hmz.harnessdrivers.__file__ is not None
-PACKAGE = Path(hmz.harnessdrivers.__file__).parent / "builtin" / "kimi"
+PACKAGE = Path(__file__).parents[2] / "kimi"
 
 
 def test_its_manifest_says_what_kimi_code_always_could_do() -> None:
@@ -58,7 +58,7 @@ def test_its_manifest_says_what_kimi_code_always_could_do() -> None:
         "Kimi Code",
     )
     assert said["driver"] == {
-        "object": "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver",
+        "object": "kimi_driver:KimiDriver",
         "aliases": ["kimi-code"],
         "agent-mixins": [
             "fork",

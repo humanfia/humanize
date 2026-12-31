@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from hmz.harnessdrivers.builtin.dsh.dsh_driver import traces as dsh
+from dsh_driver import traces as dsh
 
 from .logs import ALL, jsonl
 

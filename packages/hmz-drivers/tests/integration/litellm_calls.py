@@ -11,11 +11,11 @@ from typing import TYPE_CHECKING
 import httpx
 
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
+from hmz.harnessdrivers.engine import backends, providers
+from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )
-from hmz.harnessdrivers.engine import backends, providers
 
 if TYPE_CHECKING:
     import pytest

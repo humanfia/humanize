@@ -42,4 +42,6 @@ pub mod users;
 mod walking;
 pub mod watch;
 pub mod wire;
+#[cfg(test)]
+mod worked;
 mod yaml;
