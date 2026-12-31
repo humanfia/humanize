@@ -55,6 +55,7 @@ class Here:
             "hook": ("hook",),
             **over,
         }
+        self.programs.opened[name] = {"runs": said}
         permit = Permit(
             rules=tuple(rules), cwd=said["cwd"], online=True, fenced=bool(rules)
         )

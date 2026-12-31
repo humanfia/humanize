@@ -9,15 +9,17 @@ drivers, and go with the last driver that starts its own.
 
 from __future__ import annotations
 
+import os
+import stat
 import tempfile
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.agents.hooks import UNTABLED
+from hmz.coganchor.beneath import brought, copied, unlinked
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from hmz.harnessdrivers.engine import AgentBase, Permit
 
 __all__ = [
@@ -29,6 +31,8 @@ __all__ = [
     "refuses_gate",
     "starts_in",
     "stays",
+    "straight",
+    "takes_in",
     "work_of",
     "writes",
 ]
@@ -64,6 +68,40 @@ def stays(agent: AgentBase) -> None:
             f"{agent.backend} is driven only where it runs on this machine: leave where the "
             "harness runs unsaid, or have it run here"
         )
+
+
+def straight(path: str) -> int:
+    """A descriptor of a directory of this machine that is reached through no link, to be closed.
+
+    Raises:
+      OSError: It is not there, or a name on the way to it is a link or no directory.
+    """
+    return unlinked(path)
+
+
+def takes_in(agent: AgentBase, source: str, home: str, name: str) -> None:
+    """Copies what an agent may read of this machine into a home that its owner made.
+
+    Reached through no link, with its times, and there whole or not at all, as what is changed
+    in a home may go back to where it came from. Of a directory, what the agent may not read is
+    left out.
+
+    Args:
+      agent: The agent.
+      source: The file or the directory, which is no link itself.
+      home: The home, where its CLI has not been started.
+      name: What it is to be in there, where nothing is yet.
+
+    Raises:
+      OSError: It could not be.
+    """
+    readable = agent.permits(write=False)
+    beside = Path(home, ".hmz-taken")
+    if stat.S_ISDIR(os.lstat(source).st_mode):
+        copied(source, beside, readable)
+    else:
+        brought(source, beside, readable, lambda at: at == os.path.realpath(beside))
+    beside.rename(Path(home, name))
 
 
 def is_mirrored(agent: AgentBase) -> bool:

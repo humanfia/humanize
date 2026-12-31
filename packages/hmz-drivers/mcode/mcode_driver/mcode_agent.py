@@ -63,8 +63,14 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import yaml
 
-from hmz.coganchor.types import accounts
-from hmz.harnessdrivers._shared.host import named_merger
+from hmz.harnessdrivers._shared.alone import (
+    answers,
+    explicit,
+    migrating,
+    rewriting,
+)
+from hmz.harnessdrivers._shared.placed import stays, straight, takes_in, writes
+from hmz.harnessdrivers._shared.ways import AUTO
 from hmz.harnessdrivers._shared.yamlcore import CoreLoader
 from hmz.harnessdrivers.engine import (
     EVERYWHERE,
@@ -72,27 +78,25 @@ from hmz.harnessdrivers.engine import (
     AgentBase,
     AgentConfig,
     CommandSessionBase,
+    Edits,
     Event,
     Failed,
     Moment,
     Unrecoverable,
     Unserved,
     Usage,
-    copied,
-    merged,
     models,
     opened,
     program,
     strict,
-    unlinked,
 )
 
 from .mcode_profile import PROFILE
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Iterable, Iterator, Mapping
 
-    from hmz.harnessdrivers.engine import Fence, Home, Loaded, Virtual
+    from hmz.harnessdrivers.engine import Loaded
 
 #: What the CLI is installed as.
 _COMMAND = "mcode"
@@ -145,7 +149,7 @@ _SETTINGS = "config.yaml"
 #: the defaults of 0.8.8, and each said here, since one said alone leaves the others as they
 #: were: V2 off is the older memory on, and that memory off is V2 left on recalling nothing.
 #: Merged into the home's copy of :data:`_SETTINGS` for an agent that keeps the CLI's memory out
-#: (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`); MiniMax Code reads no layer over
+#: (`AgentConfig.memory`); MiniMax Code reads no layer over
 #: that file.
 _FORGETTING: dict[str, Any] = {
     "enabled": False,
@@ -162,6 +166,9 @@ _STATE = "v2"
 _MIGRATED = "migration"
 _SESSIONS = "sessions"
 
+#: What under :data:`_MIGRATED` holds a file for each migration that is done.
+_RECEIPTS = "manifests"
+
 #: What under :data:`_STATE` it reaches only through its database, and so through a link: the
 #: databases a session is resumed out of. Made where the link leads where it is not there yet,
 #: so that the first turn's lands there rather than in a home that goes with the turn.
@@ -170,6 +177,9 @@ _DATABASES = "sqlite"
 #: What its migration lock is called, and what it names the lock taken to reclaim a stale one:
 #: taken in the home a turn starts in and let go as it ends, so never copied into it.
 _LOCKS = ("migration.lock", "migration.lock.reclaim")
+
+#: What it notes of the layout of its databases, which it neither reads nor writes through a link.
+_LAYOUT = f"{_STATE}/{_MIGRATED}/layout-receipt.json"
 
 #: The status a tool call is stated at once it has finished, as the CLI numbers them: `2` for
 #: one that succeeded and `3` for one that failed. The earlier ones are the call being written,
@@ -264,7 +274,7 @@ def taken(model: str, effort: str, account: str) -> None:
       Unserved: If the catalogue lists the model and not at that rung. A model listed at no
         rung at all is one MiniMax Code refuses any `--effort` for, which is most of its own.
     """
-    if not effort or effort == accounts.AUTO or not model:
+    if not effort or effort == AUTO or not model:
         return
     rungs = _offered(model, account)
     if rungs is None or effort in rungs:
@@ -281,109 +291,13 @@ def _folder(ident: str) -> str:
     return f"session_{encoded}"
 
 
-def _subdirectories(at: Path) -> list[Path]:
-    """The directories directly in `at`, by name: each a directory there, never a link to one."""
-    return sorted(one for one in at.iterdir() if one.is_dir(follow_symlinks=False))
+def _refused(said: str) -> Unrecoverable:
+    """What no turn is started over, however often it is tried."""
+    return Unrecoverable(1, [_COMMAND], "", f"{_COMMAND}: {said}")
 
 
-@named_merger("mcode:state")
-def _unlinked(
-    home: Path,
-    given: dict[str, Any],
-    readable: Callable[[str], bool],
-    writable: Callable[[str], bool],
-) -> tuple[str, ...]:
-    """Makes the runtime's state in a virtual home a directory of that home's own.
-
-    MiniMax Code refuses to start on a data directory whose `v2` is a link, and to write a
-    record of a migration or anything of a session along a path with a link on it -- checked
-    against 0.7.9 and 0.8.7, which stop a turn with `Unsafe migration lock symlink path`. So
-    the link the virtual home was built with is made a directory: what it reaches only through
-    its database is linked, as the rest of the home is; what it has migrated is copied in, the
-    lock it takes there being the turn's own; and its sessions are a directory a day of the
-    home's own, every session in it a link but the one this turn carries on, which is copied in
-    whole. What it writes there is written back as the home is dropped: a file at a time, each
-    new or changed one, to where the link led -- the user's home, or where this agent's
-    sessions are kept.
-
-    This runs outside the agent's fence, on state its CLI changes: so only where the agent may
-    read where the link leads, and what is copied in is reached and copied through no link, a
-    file of it only where the agent may read it (:func:`~hmz.harnessdrivers.engine.copied`);
-    the directory a day is listed only where it is one, never through a link, so a day, month
-    or year that is a link is left out; and the directory of databases, where nothing is there
-    yet, is made where the link leads only where the agent may write, through no link
-    (:func:`~hmz.harnessdrivers.engine.unlinked`).
-
-    Args:
-      home: The virtual home, built moments ago and not yet started in.
-      given: `session`, the session the turn carries on, or None for one opening a new one.
-      readable: What the agent may read, judging a path where its links lead.
-      writable: What it may write, judged the same way.
-
-    Returns:
-      `v2`, whose files are still the user's, where it was a link; nothing otherwise.
-
-    Raises:
-      Unrecoverable: Where the agent may not read where the link leads or a directory to be
-        copied in, the directory of databases is not there and may not be made, or anything
-        could not be copied -- which is no home to start the CLI in, however often it is tried.
-    """
-    state = home / _STATE
-    if not state.is_symlink():
-        return ()
-    theirs = state.resolve()
-    try:
-        if not readable(str(theirs)):
-            raise PermissionError(f"the agent may not read {theirs}")
-        databases = theirs / _DATABASES
-        if not databases.exists(follow_symlinks=False):
-            made = str(databases)
-            if not writable(made):
-                raise PermissionError(f"the agent may not make {made}")
-            os.close(unlinked(made, make=lambda at: at == made and writable(at)))
-        state.unlink()
-        state.mkdir()
-        for entry in sorted(theirs.iterdir()):
-            if entry.name not in (_MIGRATED, _SESSIONS):
-                (state / entry.name).symlink_to(entry)
-        if (theirs / _MIGRATED).is_dir():
-            copied(str((theirs / _MIGRATED).resolve()), state / _MIGRATED, readable)
-            for lock in _LOCKS:
-                (state / _MIGRATED / lock).unlink(missing_ok=True)
-        kept = theirs / _SESSIONS
-        session = given.get("session")
-        carried = f"-{_folder(str(session))}" if session else None
-        if not kept.is_dir(follow_symlinks=False):
-            return (_STATE,)
-        for year in _subdirectories(kept):
-            for month in _subdirectories(year):
-                for day in _subdirectories(month):
-                    into = state / _SESSIONS / year.name / month.name / day.name
-                    into.mkdir(parents=True)
-                    for one in sorted(day.iterdir()):
-                        if carried is not None and one.name.endswith(carried):
-                            copied(str(one.resolve()), into / one.name, readable)
-                        else:
-                            (into / one.name).symlink_to(one)
-    except OSError as refused:
-        # Before anything was started, and the same however often it is tried: never a CLI
-        # that is not installed, as a spawn that raised would be taken for.
-        said = (
-            f"{_COMMAND}: the state its home links to cannot be taken in as the agent may "
-            f"read and write it ({refused})"
-        )
-        raise Unrecoverable(1, [_COMMAND], "", said) from refused
-    return (_STATE,)
-
-
-@named_merger("mcode:servers")
-def _plugged(
-    home: Path,
-    given: dict[str, Any],
-    readable: Callable[[str], bool],
-    writable: Callable[[str], bool],
-) -> None:
-    """Merges the flow's callbacks into a virtual home's copy of the user's `mcp.json`.
+def _plugged(theirs: str | bytes | None, servers: Mapping[str, Any]) -> str:
+    """The user's `mcp.json` with the flow's callbacks in it, as a home has it.
 
     The server wins for its own name and nothing of the user's is dropped: their servers stay
     beside it, and so does anything else their file says. Checked against the bundle of
@@ -392,11 +306,8 @@ def _plugged(
     `command`, merged under a workspace's `.mcp.json` and the servers an ACP client sends.
 
     Args:
-      home: The virtual home, whose copy is not there for a user with no file of their own.
-      given: `servers`, the entries :meth:`~hmz.harnessdrivers.engine.Toolbox.config`
-        makes.
-      readable: What the agent may read, which this merge has no need to ask.
-      writable: What it may write, which it has no need to ask either.
+      theirs: What the user's says, or None for a user with no file of their own.
+      servers: The entries :meth:`~hmz.harnessdrivers.engine.Toolbox.config` makes.
 
     Raises:
       Unrecoverable: If the user's file is there and is not a JSON object whose
@@ -404,29 +315,22 @@ def _plugged(
         none of the servers in it, and a turn run without the tools a flow offered is a
         flow that does not do what it says.
     """
-    del readable, writable
-    at = home / _SERVERS
     try:
-        raw: object = json.loads(at.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raw = {}
-    except (OSError, UnicodeError, ValueError) as unread:
-        said = (
-            f"{_COMMAND}: the user's {_SERVERS} cannot be read as JSON ({unread}), so the "
+        raw: object = {} if theirs is None else json.loads(theirs)
+    except ValueError as unread:
+        raise _refused(
+            f"the user's {_SERVERS} cannot be read as JSON ({unread}), so the "
             "flow's own tools cannot be added to a copy of it"
-        )
-        raise Unrecoverable(1, [_COMMAND], "", said) from unread
+        ) from unread
     held = cast("dict[str, Any]", raw) if isinstance(raw, dict) else None
-    theirs: object = {} if held is None else held.get("mcpServers") or {}
-    if held is None or not isinstance(theirs, dict):
-        said = (
-            f"{_COMMAND}: the user's {_SERVERS} is not a JSON object with an object of "
+    named: object = {} if held is None else held.get("mcpServers") or {}
+    if held is None or not isinstance(named, dict):
+        raise _refused(
+            f"the user's {_SERVERS} is not a JSON object with an object of "
             "mcpServers, so the flow's own tools cannot be added to a copy of it"
         )
-        raise Unrecoverable(1, [_COMMAND], "", said)
-    servers = cast("dict[str, Any]", given["servers"])
-    held["mcpServers"] = {**cast("dict[str, Any]", theirs), **servers}
-    at.write_text(json.dumps(held, indent=2), encoding="utf-8")
+    held["mcpServers"] = {**cast("dict[str, Any]", named), **servers}
+    return json.dumps(held, indent=2)
 
 
 class _Settings(CoreLoader):
@@ -451,14 +355,8 @@ _Settings.yaml_implicit_resolvers.setdefault("<", []).append(
 _Settings.add_constructor("tag:yaml.org,2002:map", _mapping)
 
 
-@named_merger("mcode:memory")
-def _forgotten(
-    home: Path,
-    given: object,
-    readable: Callable[[str], bool],
-    writable: Callable[[str], bool],
-) -> None:
-    """Says its memory off in a virtual home's copy of the user's `config.yaml`.
+def _forgotten(theirs: str | bytes | None) -> str:
+    """The user's `config.yaml` with its memory said off, as a home has it.
 
     Over what their file says of memory rather than in place of it: only :data:`_FORGETTING`'s
     keys are the run's, and the rest of their file says what it said, read as MiniMax Code
@@ -466,37 +364,39 @@ def _forgotten(
     one, written back quoted, and what a `<<` merged in is written out where it was merged.
 
     Args:
-      home: The virtual home, whose copy is not there for a user with no file of their own.
-      given: Nothing.
-      readable: What the agent may read, which this merge has no need to ask.
-      writable: What it may write, which it has no need to ask either.
+      theirs: What the user's says, or None for a user with no file of their own.
 
     Raises:
       Unrecoverable: If the user's file is there and is not a YAML mapping, whose memory a
         copy could not say off -- refused rather than written over.
     """
-    del given, readable, writable
-    at = home / _SETTINGS
     try:
-        loaded: object = yaml.load(at.read_text(encoding="utf-8"), Loader=_Settings)  # noqa: S506 -- SafeLoader with YAML 1.2's scalars
+        said = theirs.decode() if isinstance(theirs, bytes) else theirs or ""
+        loaded: object = yaml.load(said, Loader=_Settings)  # noqa: S506 -- SafeLoader with YAML 1.2's scalars
         raw: object = {} if loaded is None else loaded
-    except FileNotFoundError:
-        raw = {}
-    except (OSError, UnicodeError, yaml.YAMLError):
+    except (UnicodeError, yaml.YAMLError):
         raw = None
     if not isinstance(raw, dict):
-        said = (
-            f"{_COMMAND}: the user's {_SETTINGS} is not a YAML mapping, so its memory "
+        raise _refused(
+            f"the user's {_SETTINGS} is not a YAML mapping, so its memory "
             "cannot be said off in a copy of it; fix that file"
         )
-        raise Unrecoverable(1, [_COMMAND], "", said)
     held = cast("dict[str, Any]", raw)
-    theirs: object = held.get("memory")
-    memory = cast("dict[str, Any]", theirs) if isinstance(theirs, dict) else {}
+    named: object = held.get("memory")
+    memory = cast("dict[str, Any]", named) if isinstance(named, dict) else {}
     v2: object = memory.get("v2")
     nested = cast("dict[str, Any]", v2) if isinstance(v2, dict) else {}
     held["memory"] = memory | _FORGETTING | {"v2": nested | _FORGETTING["v2"]}
-    at.write_text(yaml.safe_dump(held, sort_keys=False), encoding="utf-8")
+    return yaml.safe_dump(held, sort_keys=False)
+
+
+#: The same of a copy of this driver, which has the engine build its CLI's home.
+_plugs = rewriting(
+    "mcode:servers", _SERVERS, lambda text, given, _at: _plugged(text, given["servers"])
+)
+_forgets = rewriting(
+    "mcode:memory", _SETTINGS, lambda text, _given, _at: _forgotten(text)
+)
 
 
 def _registration() -> Path | None:
@@ -520,13 +420,13 @@ def _registration() -> Path | None:
             return None
         # Make the first registration directory as privately as mcode would, holding
         # the prefix throughout. Never grant a link or create a missing installation.
-        parent = unlinked(str(prefix))
+        parent = straight(str(prefix))
         try:
             with contextlib.suppress(FileExistsError):
                 os.mkdir(active.name, mode=0o700, dir_fd=parent)
         finally:
             os.close(parent)
-        os.close(unlinked(str(active)))
+        os.close(straight(str(active)))
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as why:
@@ -534,20 +434,6 @@ def _registration() -> Path | None:
             1, [_COMMAND], "", f"mcode: unsafe {active}: {why}"
         ) from why
     return active
-
-
-@named_merger("mcode:config")
-def _explicit(
-    home: Path,
-    given: object,
-    readable: Callable[[str], bool],
-    writable: Callable[[str], bool],
-) -> None:
-    """An explicit config must exist, even for an account with no config.yaml yet."""
-    del given, readable, writable
-    settings = home / _SETTINGS
-    if not settings.exists():
-        settings.write_text("{}\n", encoding="utf-8")
 
 
 class MiniMaxCodeSession(CommandSessionBase):
@@ -624,7 +510,7 @@ class MiniMaxCodeSession(CommandSessionBase):
             # path is one this machine may not have at all.
             "--cwd",
             self._workspace(),
-            *(_GRANTED if configured.fence is not None else ()),
+            *(_GRANTED if writes(self._agent) is not None else ()),
         ]
         if configured.model:
             argv += ["--model", configured.model]
@@ -641,69 +527,235 @@ class MiniMaxCodeSession(CommandSessionBase):
             argv += ["--session", self._id]
         return argv, prompt
 
-    def _spawning(
-        self, argv: list[str]
-    ) -> tuple[Any, dict[str, str] | None, Home | None]:
-        """Keep a local Mac sign-in at its native path; move only the turn's config.
+    def _spawning(self, argv: list[str]) -> tuple[Any, dict[str, str] | None, Any]:
+        """One turn, in a home of its own: on a Mac with a sign-in, in the user's.
 
         0.9.2 rejects a linked auth directory and keys its Keychain account by that
-        directory's path. A copy would lose both the account and the refresh lock.
-        On macOS the CLI already owns its sessions locally, without a supervisor.
+        directory's path. A copy would lose both the account and the refresh lock. So there
+        only the turn's config is moved, and named to it; the CLI already owns its sessions
+        locally, without a supervisor.
         """
-        if sys.platform != "darwin" or self._agent.config.machine is not None:
-            return super()._spawning(argv)
-        environ = self._environ()
-        auth = PROFILE.directory(environ) / "auth"
-        try:
-            os.close(unlinked(str(auth)))
-        except FileNotFoundError:
-            return super()._spawning(argv)
-        except OSError as why:
-            raise Unrecoverable(
-                1, [_COMMAND], "", f"mcode: unsafe {auth}: {why}"
-            ) from why
-        if self._agent.toolbox.offered() or self._carrying():
+        auth = self._signed()
+        if auth is not None and (self._agent.toolbox.offered() or self._carrying()):
             # Neither mcp.json nor skills can be moved with --config. Never silently
             # omit a flow's tools or install them into the user's own account.
-            raise Unrecoverable(
-                1,
-                [_COMMAND],
-                "",
-                "mcode: a local macOS sign-in cannot isolate flow tools or skills; "
-                "use an API-key account in a separate data directory",
+            raise _refused(
+                "a local macOS sign-in cannot isolate flow tools or skills; "
+                "use an API-key account in a separate data directory"
             )
-        merges = [merged(_explicit)]
+        if self._agent.owned is None:
+            return self._spawns(argv, auth)
+        home = self._agent.housed(self._edits() if auth is None else self._configured())
+        assert home is not None  # noqa: S101 -- something is asked of it
+        try:
+            environ = self._environ()
+            if auth is not None:
+                argv = [*argv, "--config", f"{home.at}/{_SETTINGS}"]
+                # Said though it is the home the CLI has anyway, so an inherited profile
+                # cannot select a different account after the directory was checked.
+                environ = {
+                    **(os.environ if environ is None else environ),
+                    PROFILE.home_var: str(auth.parent),
+                }
+            elif not self._answers():
+                self._brings(home)
+            launch = self._agent.spawned(argv, home=home, **self._starts_in(home.at))
+        except BaseException:
+            with contextlib.suppress(OSError):
+                home.drop()
+            raise
+        return launch, environ, home
+
+    def _spawns(
+        self, argv: list[str], auth: Path | None
+    ) -> tuple[Any, dict[str, str] | None, Any]:
+        """The same of a copy of this driver, which starts its CLI itself."""
+        if auth is None:
+            return super()._spawning(argv)
+        merges = [explicit()]
         if not self._agent.config.memory:
-            merges.append(merged(_forgotten))
-        home = self._agent.homed((), merges)
+            merges.append(_forgets(None))
+        home: Any = self._agent.homed((), merges)
         assert home is not None  # noqa: S101 -- local, with an explicit config
         try:
-            # Keep the same home variable as other turns, so an inherited profile
-            # cannot select a different account after the directory was checked.
             home = replace(home, sets=((PROFILE.home_var, str(home.real)),))
             command = [*argv, "--config", str(home.at / _SETTINGS)]
             launch = self._agent.spawned(command, self.cwd, home)
-            return launch, home.environ(environ), home
+            return launch, home.environ(self._environ()), home
         except BaseException:
             home.drop()
             raise
 
-    def _merges(self) -> tuple[tuple[str, str], ...]:
-        """What each turn merges into the virtual home it is started in.
+    def _signed(self) -> Path | None:
+        """The directory of a sign-in that is to stay where it is, or None where none is.
 
-        Its runtime state made the home's own (:func:`_unlinked`), with the session the turn
-        carries on copied in; the flow's callbacks, for the home's copy of `mcp.json`,
-        where any are offered -- asked of the agent's toolbox as each turn is started, so a
-        turn after the flow changed what it offers is told what it offers now, and no file is
-        written while it offers nothing; and its memory said off, for an agent that keeps the
-        CLI's memory out (:func:`_forgotten`).
+        Raises:
+          Unrecoverable: It is a link, or is reached through one.
         """
-        merges = [merged(_unlinked, {"session": self._id})]
+        if sys.platform != "darwin" or self._agent.works_afar:
+            return None
+        auth = Path(self._home()) / "auth"
+        try:
+            os.close(straight(str(auth)))
+        except FileNotFoundError:
+            return None
+        except OSError as why:
+            raise _refused(f"unsafe {auth}: {why}") from why
+        return auth
+
+    def _home(self) -> str:
+        """The user's own data directory, or the account's where that has one."""
+        runs = self._agent.runs
+        if runs is None or runs.home is None:
+            return str(PROFILE.directory(self._environ()))
+        return runs.home
+
+    def _is_kept(self) -> bool:
+        """Whether the run keeps its sessions, whose paths are then answered from there."""
+        runs = self._agent.runs
+        return runs is not None and runs.answers and runs.kept != runs.home
+
+    def _answers(self) -> bool:
+        """Whether a path that its CLI opens can be answered with another."""
+        runs = self._agent.runs
+        return runs is not None and runs.answers
+
+    def _brings(self, home: Any) -> None:
+        """Has what no link may lead to copied into the home of a turn, as the agent may read it.
+
+        What is copied into a home as that is built does not go back. So this is beside that:
+        the note of the layout, and the directory of the session that the turn carries on. Of
+        what the turn then changes all goes back, and nothing of what it did not.
+
+        Raises:
+          Unrecoverable: It could not all be.
+        """
+        whence = Path(self._home())
+        found = [whence / _LAYOUT]
+        if self._id is not None:
+            found += whence.glob(f"{_STATE}/{_SESSIONS}/*/*/*/*-{_folder(self._id)}")
+        for one in found:
+            name = str(one.relative_to(whence))
+            try:
+                if one.exists() and not os.path.lexists(f"{home.at}/{name}"):
+                    takes_in(self._agent, str(one), home.at, name)
+            except OSError as why:
+                said = f"{name} cannot be taken in as the agent may read it: {why}"
+                raise _refused(said) from why
+
+    def _edits(self) -> Edits:
+        """What is asked of the home each turn is started in.
+
+        MiniMax Code refuses to start on a data directory whose `v2` is a link, and to write a
+        record of a migration or anything of a session along a path with a link on it -- checked
+        against 0.7.9 and 0.8.7, which stop a turn with `Unsafe migration lock symlink path`. So
+        `v2` is a directory of the home's own: what the CLI reaches only through its database is
+        linked, as the rest of the home is; the records of what it has migrated are, in a
+        directory of the home's own with none of the locks, each turn taking its own; and the
+        sessions are a directory a day of the home's own. What is new or changed there goes back
+        as the home closes, so that nothing is migrated twice.
+
+        Where a path can be answered with another, the sessions are where they are kept all the
+        same (:meth:`_starts_in`). Where none can, each is a link but the one the turn carries
+        on, which is left out: :meth:`_brings` copies it in.
+
+        Beside that, the flow's callbacks, where any are offered -- asked of the agent's toolbox
+        as each turn is started, so a turn after the flow changed what it offers is told what it
+        offers now -- and its memory said off, for an agent that keeps the CLI's memory out.
+        """
+        agent = self._agent
+        box = agent.toolbox
+        servers: dict[str, Any] = {}
+        reads: tuple[str, ...] = ()
+        if box.offered():
+            servers, reads = box.config()["mcpServers"], (_SERVERS,)
+        if not agent.config.memory:
+            reads = (*reads, _SETTINGS)
+        sessions, migrated = f"{_STATE}/{_SESSIONS}", f"{_STATE}/{_MIGRATED}"
+        own = [_STATE, sessions, migrated, f"{migrated}/{_RECEIPTS}"]
+        without = [f"{migrated}/{lock}" for lock in _LOCKS]
+        if not self._answers():
+            days = [f"{sessions}{'/*' * deep}" for deep in (1, 2, 3)]
+            own += days
+            without.append(_LAYOUT)
+            if self._id is not None:
+                without.append(f"{days[-1]}/*-{_folder(self._id)}")
+
+        def files(read: Mapping[str, str | None]) -> dict[str, str]:
+            says: dict[str, str] = {}
+            if _SERVERS in read:
+                says[_SERVERS] = _plugged(read[_SERVERS], servers)
+            if _SETTINGS in read:
+                says[_SETTINGS] = _forgotten(read[_SETTINGS])
+            return says
+
+        return Edits(
+            reads=reads,
+            files=files,
+            without=tuple(without),
+            own=tuple((path, True) for path in own),
+            makes=(migrated, *(() if self._is_kept() else (f"{_STATE}/{_DATABASES}",))),
+        )
+
+    def _configured(self) -> Edits:
+        """What is asked of a home that is a `config.yaml` alone, which must be there."""
+        forgets = not self._agent.config.memory
+
+        def files(read: Mapping[str, str | None]) -> dict[str, str]:
+            theirs = read[_SETTINGS]
+            if forgets:
+                return {_SETTINGS: _forgotten(theirs)}
+            return {_SETTINGS: "{}\n"} if theirs is None else {}
+
+        return Edits(bare=True, reads=(_SETTINGS,), rewrites=(_SETTINGS,), files=files)
+
+    def _starts_in(self, at: str | None) -> dict[str, Any]:
+        """What else a turn is started with, in the home at `at`.
+
+        MiniMax Code locks its whole data directory as it starts, by making a directory of the
+        same name with `.lock` on the end -- beside the home rather than inside it, which is a
+        directory of the user's home and not one a fence lets be written unless the whole home
+        may be. So for a fenced turn the lock is answered: beside where the run keeps the
+        sessions, or in that home where it keeps none, for all such turns to take the same one --
+        unless nothing can be answered here, where it is left to the CLI.
+
+        And a managed installation on a Mac registers each process of it, in a directory of the
+        installation that its fence lets be written.
+        """
+        agent, runs, permit = self._agent, self._agent.runs, self._agent.permit
+        assert runs is not None  # noqa: S101 -- an owner says both
+        assert permit is not None  # noqa: S101
+        over: dict[str, Any] = {}
+        answered: list[tuple[str, str]] = []
+        if runs.answers and runs.home is not None:
+            if at is not None:
+                answered.append((f"{at}/{_LAYOUT}", f"{runs.home}/{_LAYOUT}"))
+            if at is not None and not self._is_kept():
+                # Its own sessions, along a path with no link on it.
+                sessions = f"{_STATE}/{_SESSIONS}"
+                answered.append((f"{at}/{sessions}", f"{runs.home}/{sessions}"))
+            if permit.fenced:
+                instead = runs.kept if self._is_kept() else runs.home
+                name = f"{Path(runs.home).name}.lock"
+                answered += (
+                    (f"{one}.lock", f"{instead}/{name}")
+                    for one in sorted({runs.home, os.path.realpath(runs.home)})
+                )
+        if answered:
+            over["answered"] = tuple(answered)
+        if sys.platform == "darwin" and permit.fenced and not agent.works_afar:
+            if (active := _registration()) is not None:
+                over["needs"] = {"write": [str(active)]}
+        return over
+
+    def _merges(self) -> tuple[tuple[str, str], ...]:
+        """What a copy of this driver merges into the home of each turn: as :meth:`_edits`."""
+        merges = [migrating({"session": self._id})]
         box = self._agent.toolbox
         if box.offered():
-            merges.append(merged(_plugged, {"servers": box.config()["mcpServers"]}))
+            merges.append(_plugs({"servers": box.config()["mcpServers"]}))
         if not self._agent.config.memory:
-            merges.append(merged(_forgotten))
+            merges.append(_forgets(None))
         return tuple(merges)
 
     def _reads(self, line: str, *, error: bool) -> Iterator[Event]:
@@ -900,7 +952,13 @@ class MiniMaxCodeAgentConfig(AgentConfig):
 
 
 class MiniMaxCodeAgent(AgentBase):
-    """MiniMax Code, driven through its own command line, one run per turn."""
+    """MiniMax Code, driven through its own command line, one run per turn.
+
+    Held from outside alone, on every machine: `native` is asked of no owner, as the CLI has no
+    sandbox (see the module). Each turn is started in a home of its own that is given directories
+    and copies, which none on another machine can be, so its owner is to run it on this one: a
+    session whose CLI is to run on another is refused as it opens.
+    """
 
     #: What the `usage` on the line a turn ends on counts: the input, the output, and the cache
     #: read and written to -- four figures, the input already net of the other two.
@@ -927,7 +985,7 @@ class MiniMaxCodeAgent(AgentBase):
         super()._serves(config)
         taken(config.model, config.effort, config.provider)
 
-    def refuses(self, fence: Fence) -> str:
+    def refuses(self, fence: Any) -> str:
         """Every fence that cuts the network, wherever MiniMax Code would run.
 
         Asked of the fence as it was written, because the hosts a cut network still lets
@@ -952,10 +1010,10 @@ class MiniMaxCodeAgent(AgentBase):
         self,
         skills: Iterable[Loaded] | None = None,
         merges: Iterable[tuple[str, str]] = (),
-    ) -> Virtual | None:
+    ) -> Any:
         """A config-only home has no credential links, session copies or writeback."""
-        spec = super().virtual(skills, merges)
-        if spec is None or merged(_explicit) not in spec.merges:
+        spec: Any = super().virtual(skills, merges)
+        if spec is None or explicit() not in spec.merges:
             return spec
         return replace(spec, private=("*",), made=(), lodges="", rewrites=(_SETTINGS,))
 
@@ -973,13 +1031,13 @@ class MiniMaxCodeAgent(AgentBase):
             return places.machine() / _COMMAND
         return keeps / _COMMAND
 
-    def fenced(self) -> Fence | None:
+    def fenced(self) -> Any:
         """The fence, with the directory a fenced turn takes its lock in to write.
 
         Returns:
           The fence, or None for an agent nobody said one for.
         """
-        fence = super().fenced()
+        fence: Any = super().fenced()
         if fence is None:
             return fence
         if self.keeps is None:
@@ -1012,9 +1070,9 @@ class MiniMaxCodeAgent(AgentBase):
         fence = self._config.fence
         if fence is None or fence.open:
             return kept
-        from hmz.harnessdrivers.engine import named, supervises
+        from hmz.harnessdrivers.engine import named
 
-        if not kept and self._config.machine is None and not supervises():
+        if not kept and self._config.machine is None and not answers():
             return kept
         profile = named(self.backend)
         assert profile is not None  # noqa: S101 -- mcode's profile is always there
@@ -1029,5 +1087,10 @@ class MiniMaxCodeAgent(AgentBase):
         return any(at.glob(f"v2/sessions/*/*/*/*-{_folder(session_id)}"))
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> MiniMaxCodeSession:
-        """Opens a new MiniMax Code session, in the directory it is given or in this one."""
+        """Opens a new MiniMax Code session, in the directory it is given or in this one.
+
+        Raises:
+          NotImplementedError: Its owner runs the CLI on another machine than this.
+        """
+        stays(self)
         return MiniMaxCodeSession(self, cwd)

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from hmz.coganchor.types import Asked, Way
 from hmz.harnessdrivers import Launcher, Profile, Sign
+from hmz.harnessdrivers._shared.ways import Asked, Way
 
 __all__ = ["EFFORTS", "PROFILE"]
 
