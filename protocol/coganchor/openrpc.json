@@ -954,7 +954,7 @@
           "$ref": "#/components/errors/NotFound"
         }
       ],
-      "description": "Writes `data` to the turn's standard input, then closes it where `eof`. Answered `{}` whether or not the program still runs; an unknown `turn` is 404 `There is no turn <turn>.`"
+      "description": "Writes `data` to the turn's standard input, then closes it where `eof`. Answered `{}` once the program's pipe took all of `data`, or the program has ended; an unknown `turn` is 404 `There is no turn <turn>.`"
     },
     {
       "name": "turns.signal",

@@ -50,6 +50,11 @@ use crate::node::relay;
 /// The node protocol.
 pub const PROTOCOL: &str = "3.8.0";
 
+/// The minor version from which on a controller has what a call hands on answered once it is
+/// taken. One of before hands a turn one call after another, each once the last is answered: to it
+/// each is answered as it is read, for a signal not to wait behind input nobody reads.
+const WAITING: u64 = 8;
+
 /// The longest line read.
 const MAX_LINE: usize = 32 * 1024 * 1024;
 
@@ -79,7 +84,7 @@ pub fn refuse(code: i64, message: impl Into<String>) -> Refusal {
     }
 }
 
-type Answer = Result<Value, Refusal>;
+pub(crate) type Answer = Result<Value, Refusal>;
 
 /// Sends one notification on the control channel: its method and params.
 pub type Notify = Arc<dyn Fn(&str, Value) + Send + Sync>;
@@ -116,6 +121,15 @@ pub struct Context {
     pub(crate) queue: Arc<Queue>,
 }
 
+/// What became of a call that hands something on to a running command, tunnel or turn, which is
+/// carried out in the order sent whenever it is answered.
+pub enum Handed {
+    /// Its answer.
+    Now(Answer),
+    /// What its answer is waited for with, apart from every other call.
+    Later(BoxFuture<Answer>),
+}
+
 /// The operations served on a control channel beside the node's own methods: an anchor's
 /// `fs.*`, `exec.*` and `tunnel.*`, a cog's `turn.*`.
 pub trait Ops: Send + Sync {
@@ -127,9 +141,9 @@ pub trait Ops: Send + Sync {
         notify: Notify,
         context: Context,
     ) -> BoxFuture<Answer>;
-    /// Answers at once, as it is read, a call that hands something on to a running command,
+    /// Carries out at once, as it is read, a call that hands something on to a running command,
     /// tunnel or turn, so that those are carried out in the order sent; `None` for any other.
-    fn at_once(&self, _method: &str, _params: &Map<String, Value>) -> Option<Answer> {
+    fn at_once(&self, _method: &str, _params: &Map<String, Value>) -> Option<Handed> {
         None
     }
     /// The control channel has ended: end every program and tunnel it started.
@@ -163,6 +177,8 @@ pub struct Node {
     /// The scopes open on this channel.
     scopes: Scopes,
     stage: AtomicU8,
+    /// Whether the controller has what is handed on answered once it is taken ([`WAITING`]).
+    waiting: AtomicBool,
     /// Set once the control channel has ended: nothing more is begun or brought up.
     over: AtomicBool,
     inner: Mutex<Inner>,
@@ -410,6 +426,7 @@ where
         edges: Edges::default(),
         scopes,
         stage: AtomicU8::new(NEW),
+        waiting: AtomicBool::new(false),
         over: AtomicBool::new(false),
         inner: Mutex::default(),
         calls: Mutex::default(),
@@ -545,9 +562,16 @@ impl Node {
             (_, CONFIGURED) => {
                 if self.served(&method)
                     && let Some(ops) = &self.start.ops
-                    && let Some(answer) = ops.at_once(&method, &params)
+                    && let Some(handed) = ops.at_once(&method, &params)
                 {
-                    self.answer(id, answer);
+                    match handed {
+                        Handed::Now(answer) => self.answer(id, answer),
+                        Handed::Later(answer) if self.waiting.load(Ordering::SeqCst) => {
+                            let node = self.clone();
+                            tokio::spawn(async move { node.answer(id, answer.await) });
+                        }
+                        Handed::Later(_) => self.answer(id, Ok(json!({}))),
+                    }
                     return true;
                 }
                 let node = self.clone();
@@ -735,6 +759,7 @@ impl Node {
                 data: Some(json!({"protocol": PROTOCOL})),
             });
         }
+        self.waiting.store(minor >= WAITING, Ordering::SeqCst);
         let _ = self
             .stage
             .compare_exchange(NEW, GREETED, Ordering::SeqCst, Ordering::SeqCst);

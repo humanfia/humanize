@@ -48,7 +48,12 @@ impl Machine {
     }
 
     /// [`Machine::attach`], `coganchor` run by `command`.
-    fn attached(&self, mut command: Command, idle: &str) -> Channel {
+    fn attached(&self, command: Command, idle: &str) -> Channel {
+        self.greeted(command, idle, coganchor::node::control::PROTOCOL)
+    }
+
+    /// [`Machine::attached`], the controller one that says it speaks `protocol`.
+    fn greeted(&self, mut command: Command, idle: &str, protocol: &str) -> Channel {
         let mut child = command
             .args(["attach", "cog", "--idle", idle])
             .env("XDG_RUNTIME_DIR", &self.runtime)
@@ -67,10 +72,7 @@ impl Machine {
             heard: Vec::new(),
             hello: Value::Null,
         };
-        channel.hello = channel.ok(
-            "node.hello",
-            json!({"protocol": coganchor::node::control::PROTOCOL}),
-        );
+        channel.hello = channel.ok("node.hello", json!({"protocol": protocol}));
         channel.ok("node.configure", json!({"role": "cog"}));
         channel
     }
@@ -841,4 +843,31 @@ fn a_connection_that_is_no_control_channel_is_closed() {
     let read = BufReader::new(&stranger).read_line(&mut said).unwrap();
     assert_eq!(read, 0, "{said}");
     a.close();
+}
+
+/// `turn.stdin`: answered once the program's pipe took it, whatever else the channel is told of
+/// the turn meanwhile; but at once to a controller of the minor version before, which hands a turn
+/// one call after another and would wait with the next.
+#[test]
+fn input_is_answered_as_the_controller_waits_for_it() {
+    let machine = Machine::new();
+    let lots = base64::engine::general_purpose::STANDARD.encode(vec![b'x'; 1 << 20]);
+    for (protocol, waits) in [
+        (coganchor::node::control::PROTOCOL, true),
+        ("3.7.0", false),
+        ("3.0.0", false),
+    ] {
+        let mut channel = machine.greeted(Command::new(BIN), "600", protocol);
+        channel.plain("t", &["/bin/sleep", "60"], json!({}));
+        let typed = channel.send("turn.stdin", json!({"turn": "t", "data": lots}));
+        for held in [true, false] {
+            channel.ok("turn.hold", json!({"turn": "t", "held": held}));
+        }
+        let first = channel.heard.iter().any(|said| said["id"] == typed);
+        assert_eq!(first, !waits, "{protocol}");
+        channel.ok("turn.signal", json!({"turn": "t", "sig": 15}));
+        assert_eq!(channel.answer(typed)["result"], json!({}));
+        assert_eq!(channel.ended("t").1["signal"], 15);
+        channel.close();
+    }
 }
