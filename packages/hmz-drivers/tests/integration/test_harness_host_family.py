@@ -37,11 +37,12 @@ with contextlib.closing(sqlite3.connect(kept)) as rows, rows:
 
 #: By harness, its stand-in and the model it is asked for.
 FAMILY = {
+    "mimo": ("NAMED = 'mimocode'\n" + DATABASE + OPENCODE, "vendor/stand-in"),
     "opencode": ("NAMED = 'opencode'\n" + DATABASE + OPENCODE, "vendor/stand-in"),
 }
 
 #: Those that keep their conversations in a database.
-DATABASED = ("opencode",)
+DATABASED = ("mimo", "opencode")
 
 
 @pytest.fixture(params=FAMILY)
@@ -66,7 +67,8 @@ def owner(held: Standins, harness: str, tmp_path: Path) -> Iterator[Owner]:
 
 def talks(owner: Owner, tmp_path: Path, **over: Any) -> Talk:
     named = owner.plugin["id"]
-    asked = agent(harness=named, model=FAMILY[named][1], effort="")
+    # Mimocode's own memory is kept out of a turn only where a run keeps its sessions.
+    asked = agent(harness=named, model=FAMILY[named][1], effort="", memory=True)
     return Talk(owner, tmp_path / "work", agent=asked, **over)
 
 

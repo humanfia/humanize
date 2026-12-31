@@ -27,6 +27,7 @@ __all__ = [
     "is_mirrored",
     "is_online",
     "reach",
+    "reads_of_home",
     "refuses_gate",
     "signed",
     "starts_in",
@@ -153,6 +154,15 @@ def _users_home(agent: AgentBase) -> str:
     profile, at = named(agent.backend), agent.runs.home
     under = f"/{profile.home_dir}" if profile is not None and profile.home_dir else ""
     return at.removesuffix(under) if at and under and at.endswith(under) else ""
+
+
+def reads_of_home(agent: AgentBase, name: str) -> bool:
+    """Whether what holds its CLI lets it read a file of its user's home, or nothing holds it."""
+    if agent.permit is None:
+        fence = agent.config.fence
+        return fence is None or fence.allows(Path.home() / name)
+    permit = agent.permit
+    return not permit.fenced or permit.reads(f"{_users_home(agent)}/{name}")
 
 
 def signed(agent: AgentBase) -> dict[str, str]:

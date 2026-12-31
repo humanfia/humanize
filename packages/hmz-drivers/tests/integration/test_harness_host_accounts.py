@@ -67,12 +67,6 @@ KEYS = (
     *LED,
 )
 
-#: Those that read an account's own file only where a supervisor answers for it, and what each says
-#: where there is none, where its driver starts it: an owner refuses that itself.
-SUPERVISED = {
-    "mimo": "nothing could supervise it",
-}
-
 
 def _asked(
     tmp_path: Path,
@@ -160,15 +154,8 @@ def test_an_account_s_key_is_led_to_no_other_address(
     way: str,
     key: str,
     without: str,
-    supervises: bool,
 ) -> None:
-    """Led to none at all where nothing supervises what reads it so."""
     account = {"way": way, "env": {key: "sk-of-the-account"}}
-    if harness in SUPERVISED and not supervises:
-        calls, why = _asked(tmp_path, monkeypatch, harness, model, account)
-        assert SUPERVISED[harness] in why
-        assert not calls
-        return
     env = _started(tmp_path, monkeypatch, harness, model, account)
 
     assert env[key] == "sk-of-the-account"

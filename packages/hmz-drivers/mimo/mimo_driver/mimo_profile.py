@@ -7,9 +7,9 @@ ways an account of it is made.
 
 from __future__ import annotations
 
-from hmz.coganchor.types import Asked, Way
 from hmz.harnessdrivers import Launcher, Profile, Sign
 from hmz.harnessdrivers._shared.opencode import VARIANTS, opencoded
+from hmz.harnessdrivers._shared.ways import Asked, Way
 
 __all__ = ["DATABASE", "PROFILE"]
 

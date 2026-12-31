@@ -70,6 +70,7 @@ KEPT = {
         ("remote-settings.json",),
         "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     ),
+    "mimo": Kept(".local/share/mimocode", "XDG_DATA_HOME", ".", within="mimocode"),
     "opencode": Kept(".local/share/opencode", "XDG_DATA_HOME", ".", within="opencode"),
 }
 
