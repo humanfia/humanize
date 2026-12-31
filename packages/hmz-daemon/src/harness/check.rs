@@ -51,15 +51,16 @@ impl Harnesses {
             strictness: asked.strictness,
             offered: None,
         };
+        let driving = self.driving(&plugin).await?;
         let params = AgentCheckParams {
             agent,
             permission: asked.permission,
             dirs: asked.dirs,
             elsewhere: asked.elsewhere,
             fenceless: asked.fenceless,
-            probe: asked.probe,
+            // What its owner starts is held by that, which the driver knows nothing of.
+            probe: asked.probe && !driving.starts(),
         };
-        let driving = self.driving(&plugin).await?;
         driving.call(method::AGENT_CHECK, &params).await
     }
 }

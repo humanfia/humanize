@@ -346,6 +346,7 @@ mod tests {
             argv,
             began: started as f64,
             threads: vec![(pid, 0.5)],
+            cpu: 0.5,
             ended: line.is_empty(),
         };
         (Running { pid, ppid, started }, about)

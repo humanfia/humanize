@@ -418,6 +418,65 @@ fn verdicts() -> [Value; 7] {
     ]
 }
 
+fn runs() -> Value {
+    json!({
+        "where": "here",
+        "cwd": "/w",
+        "home": "/home/a/.acme",
+        "kept": "/run/sessions/acme",
+        "given": "/run/given",
+        "unpacked": "/run/unpacked",
+        "skills": "/run/skills",
+        "answers": true,
+        "fenced": true,
+        "native": false,
+        "tools": ["coganchor", "internal", "tools"],
+        "hook": ["coganchor", "internal", "hook"],
+    })
+}
+
+fn bare_runs() -> Value {
+    json!({
+        "where": "there",
+        "cwd": "/w",
+        "home": null,
+        "kept": null,
+        "given": null,
+        "unpacked": null,
+        "skills": null,
+        "answers": false,
+        "fenced": false,
+        "native": true,
+        "tools": ["tools"],
+        "hook": ["hook"],
+    })
+}
+
+fn needs() -> Value {
+    json!({"read": ["/a"], "write": ["/b"], "listen": [8080], "hosts": ["api.acme.test"]})
+}
+
+/// What `process.start` and `process.run` share, all of it said, and `more`.
+fn starts(more: Value) -> Value {
+    let mut said = json!({
+        "session_id": "s",
+        "account": account(),
+        "argv": ["acme", "--fast"],
+        "cwd": "/w",
+        "env": {"A": "1"},
+        "unset": ["B"],
+        "home": "h",
+        "needs": needs(),
+        "answered": [["/a", "/b"]],
+        "native": true,
+        "callbacks": false,
+    });
+    for (name, value) in more.as_object().unwrap() {
+        said[name] = value.clone();
+    }
+    said
+}
+
 fn samples() -> Vec<Sample> {
     let blob = json!({"$blob": {"id": "b", "size": 3, "sha256": HASH}});
     let session = json!({"session_id": "s"});
@@ -547,6 +606,10 @@ fn samples() -> Vec<Sample> {
             }),
         ),
         sample::<DriverHelloResult>(Answer(method::DRIVER_HELLO), json!({"protocol": PROTOCOL})),
+        sample::<DriverHelloResult>(
+            Answer(method::DRIVER_HELLO),
+            json!({"protocol": PROTOCOL, "starts": "owner"}),
+        ),
         sample::<Nothing>(Params(method::DRIVER_PREPARE), json!({})),
         sample::<Nothing>(Answer(method::DRIVER_PREPARE), json!({})),
         sample::<Nothing>(Params(method::DRIVER_INFO), json!({})),
@@ -683,6 +746,7 @@ fn samples() -> Vec<Sample> {
                 "prices": {},
                 "carry_on": kept(),
                 "regain": true,
+                "runs": runs(),
             }),
         ),
         sample::<SessionOpenParams>(
@@ -704,6 +768,10 @@ fn samples() -> Vec<Sample> {
         sample::<SessionMoveParams>(
             Params(method::SESSION_MOVE),
             json!({"session_id": "s", "placement": placement()}),
+        ),
+        sample::<SessionMoveParams>(
+            Params(method::SESSION_MOVE),
+            json!({"session_id": "s", "placement": placement(), "runs": bare_runs()}),
         ),
         sample::<SessionMoveResult>(Answer(method::SESSION_MOVE), json!({"renamed": true})),
         sample::<SessionKeepParams>(
@@ -795,6 +863,151 @@ fn samples() -> Vec<Sample> {
             json!({"session_id": "s", "conversation": "c1", "holder": null, "harness": "local"}),
         ),
         sample::<Nothing>(Answer(method::SESSION_RECORD), json!({})),
+        // What a driver has its owner start.
+        sample::<Runs>(Schema("Runs"), runs()),
+        sample::<Runs>(Schema("Runs"), bare_runs()),
+        sample::<Needs>(Schema("Needs"), needs()),
+        sample::<Needs>(Schema("Needs"), json!({})),
+        sample::<HomeOpenParams>(
+            Params(method::HOME_OPEN),
+            json!({
+                "session_id": "s",
+                "account": account(),
+                "reads": ["config.toml"],
+                "rewrites": ["a.json"],
+                "without": ["*.db"],
+                "scoped": [["given", "/run/given"]],
+                "bare": true,
+                "lodges": false,
+            }),
+        ),
+        sample::<HomeOpenParams>(Params(method::HOME_OPEN), json!({"account": null})),
+        sample::<HomeOpenParams>(Params(method::HOME_OPEN), json!({})),
+        sample::<HomeOpenResult>(
+            Answer(method::HOME_OPEN),
+            json!({"home": "h", "at": "/h", "files": {"config.toml": "a = 1", "b": null}}),
+        ),
+        sample::<HomeOpenResult>(
+            Answer(method::HOME_OPEN),
+            json!({"home": "h", "at": null, "files": {}}),
+        ),
+        sample::<HomeWriteParams>(
+            Params(method::HOME_WRITE),
+            json!({
+                "home": "h",
+                "files": [{"path": "mcp.json", "text": "{}"}],
+                "own": [{"path": "v2/sessions", "back": true}, {"path": "v3"}],
+                "copies": [{"path": "agents", "less": ["agents/a"]}, {"path": "rules"}],
+                "makes": ["v2/sqlite"],
+            }),
+        ),
+        sample::<HomeWriteParams>(Params(method::HOME_WRITE), json!({"home": "h"})),
+        sample::<Nothing>(Answer(method::HOME_WRITE), json!({})),
+        sample::<HomeCloseParams>(Params(method::HOME_CLOSE), json!({"home": "h"})),
+        sample::<Nothing>(Answer(method::HOME_CLOSE), json!({})),
+        sample::<ProcessStartParams>(
+            Params(method::PROCESS_START),
+            starts(json!({"input": false})),
+        ),
+        sample::<ProcessStartParams>(
+            Params(method::PROCESS_START),
+            json!({"account": null, "argv": ["acme"]}),
+        ),
+        sample::<ProcessStartParams>(Params(method::PROCESS_START), json!({"argv": ["acme"]})),
+        sample::<ProcessStartResult>(
+            Answer(method::PROCESS_START),
+            json!({"process": "p", "pid": 7, "holder": holder()}),
+        ),
+        sample::<ProcessStartResult>(
+            Answer(method::PROCESS_START),
+            json!({"process": "p", "pid": null, "holder": null}),
+        ),
+        sample::<ProcessRunParams>(
+            Params(method::PROCESS_RUN),
+            starts(json!({"stdin": "AAA=", "timeout_ms": 1000})),
+        ),
+        sample::<ProcessRunParams>(
+            Params(method::PROCESS_RUN),
+            json!({"account": null, "argv": ["acme"]}),
+        ),
+        sample::<ProcessRunParams>(Params(method::PROCESS_RUN), json!({"argv": ["acme"]})),
+        sample::<ProcessRunResult>(
+            Answer(method::PROCESS_RUN),
+            json!({"code": 1, "signal": null, "out": "AAA=", "err": "", "timed_out": false}),
+        ),
+        sample::<ProcessRunResult>(
+            Answer(method::PROCESS_RUN),
+            json!({"code": null, "signal": 9, "out": "", "err": "", "timed_out": true}),
+        ),
+        sample::<ProcessWriteParams>(
+            Params(method::PROCESS_WRITE),
+            json!({"process": "p", "data": "AAA=", "eof": true}),
+        ),
+        sample::<ProcessWriteParams>(Params(method::PROCESS_WRITE), json!({"process": "p"})),
+        sample::<ProcessWriteResult>(Answer(method::PROCESS_WRITE), json!({"open": true})),
+        sample::<ProcessSignalParams>(
+            Params(method::PROCESS_SIGNAL),
+            json!({"process": "p", "signal": 2, "to": "tree", "pids": [7]}),
+        ),
+        sample::<ProcessSignalParams>(
+            Params(method::PROCESS_SIGNAL),
+            json!({"process": "p", "signal": 64, "to": "program"}),
+        ),
+        sample::<ProcessSignalParams>(
+            Params(method::PROCESS_SIGNAL),
+            json!({"process": "p", "signal": 1}),
+        ),
+        sample::<Nothing>(Answer(method::PROCESS_SIGNAL), json!({})),
+        sample::<ProcessStopParams>(
+            Params(method::PROCESS_STOP),
+            json!({"process": "p", "grace_ms": 15_000}),
+        ),
+        sample::<ProcessStopParams>(Params(method::PROCESS_STOP), json!({"process": "p"})),
+        sample::<ProcessStopResult>(
+            Answer(method::PROCESS_STOP),
+            json!({"code": null, "signal": 15}),
+        ),
+        sample::<ProcessStopResult>(
+            Answer(method::PROCESS_STOP),
+            json!({"code": 0, "signal": null}),
+        ),
+        sample::<ProcessLookParams>(Params(method::PROCESS_LOOK), json!({"process": "p"})),
+        sample::<ProcessLookResult>(
+            Answer(method::PROCESS_LOOK),
+            json!({
+                "running": true,
+                "waiting": 1,
+                "tree": [{"pid": 7, "parent": 1, "started": 1.5, "cpu_ms": 20}],
+            }),
+        ),
+        sample::<ProcessLookResult>(
+            Answer(method::PROCESS_LOOK),
+            json!({"running": false, "waiting": 0, "tree": null}),
+        ),
+        sample::<WorkReadParams>(
+            Params(method::WORK_READ),
+            json!({"session_id": "s", "path": ".claude/settings.json"}),
+        ),
+        sample::<WorkReadResult>(Answer(method::WORK_READ), json!({"data": "AAA="})),
+        sample::<WorkReadResult>(Answer(method::WORK_READ), json!({"data": null})),
+        sample::<ProcessOutputParams>(
+            Params(method::PROCESS_OUTPUT),
+            json!({"process": "p", "stream": "stderr", "data": "AAA="}),
+        ),
+        sample::<ProcessOutputParams>(
+            Params(method::PROCESS_OUTPUT),
+            json!({"process": "p", "stream": "stdout", "data": "AAA="}),
+        ),
+        sample::<Nothing>(Answer(method::PROCESS_OUTPUT), json!({})),
+        sample::<ProcessExitedParams>(
+            Params(method::PROCESS_EXITED),
+            json!({"process": "p", "code": 7, "signal": null}),
+        ),
+        sample::<ProcessExitedParams>(
+            Params(method::PROCESS_EXITED),
+            json!({"process": "p", "code": null, "signal": 9}),
+        ),
+        sample::<Nothing>(Answer(method::PROCESS_EXITED), json!({})),
         // Blobs.
         sample::<BlobCreateParams>(
             Params(method::BLOB_CREATE),
@@ -851,9 +1064,21 @@ const METHODS: &[&str] = &[
     method::SESSION_CLOSE,
     method::TURN_START,
     method::TURN_STEER,
+    method::PROCESS_OUTPUT,
+    method::PROCESS_EXITED,
     method::HOOK_INVOKE,
     method::TOOL_INVOKE,
     method::SESSION_RECORD,
+    method::HOME_OPEN,
+    method::HOME_WRITE,
+    method::HOME_CLOSE,
+    method::PROCESS_START,
+    method::PROCESS_RUN,
+    method::PROCESS_WRITE,
+    method::PROCESS_SIGNAL,
+    method::PROCESS_STOP,
+    method::PROCESS_LOOK,
+    method::WORK_READ,
     method::BLOB_CREATE,
     method::BLOB_WRITE,
     method::BLOB_READ,
@@ -902,6 +1127,8 @@ const SCHEMAS: &[&str] = &[
     "Adoptable",
     "TallyEntry",
     "Prediction",
+    "Runs",
+    "Needs",
     "Printed",
 ];
 
@@ -929,9 +1156,17 @@ fn everything_the_document_names_has_a_counterpart() {
     assert_eq!(set(METHODS), names("methods"));
     assert_eq!(set(NOTIFICATIONS), names("x-notifications"));
     for name in METHODS {
-        let to_owner = ["hook.", "tool.", "blob.", "session.record"]
-            .iter()
-            .any(|one| name.starts_with(one));
+        let to_owner = [
+            "hook.",
+            "tool.",
+            "blob.",
+            "home.",
+            "work.",
+            "session.record",
+        ];
+        let to_owner = to_owner.iter().any(|one| name.starts_with(one))
+            || name.starts_with("process.")
+                && ![method::PROCESS_OUTPUT, method::PROCESS_EXITED].contains(name);
         let way = ["owner-to-driver", "driver-to-owner"][usize::from(to_owner)];
         assert_eq!(called(name)["x-direction"], way, "{name}");
     }
@@ -1320,7 +1555,7 @@ fn the_words_are_the_documents() {
     let typed: BTreeMap<Vec<&str>, &str> = of![
         ErrorKind Trouble Refusal Format Seam Ways FenceBackend Strictness HarnessAt Preset Access
         HookKind Counting Billing EventKind Sigil How HolderKind Limit Side Whose Category Predicted
-        HarnessRan
+        HarnessRan Starts Whither Reach Written
     ]
     .into_iter()
     .collect();
