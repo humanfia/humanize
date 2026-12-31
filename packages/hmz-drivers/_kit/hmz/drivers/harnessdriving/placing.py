@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
     from . import params
 
-__all__ = ["Placement", "apart", "native", "placed", "runs_at", "spelled"]
+__all__ = ["Placement", "apart", "native", "placed", "runs_at", "spelled", "unmirrored"]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -152,6 +152,16 @@ def runs_at(machine: MachineConfig | None) -> tuple[bool, str]:
     if not isinstance(machine, AnchoredConfig):
         return False, ""
     return machine.anchor.native, machine.anchor.harness
+
+
+def unmirrored(machine: MachineConfig | None) -> MachineConfig | None:
+    """A machine without where the work on it is mirrored here."""
+    from hmz.coganchor.machines import AnchoredConfig
+
+    if not isinstance(machine, AnchoredConfig):
+        return machine
+    anchor = dataclasses.replace(machine.anchor, shadow=None)
+    return dataclasses.replace(machine, anchor=anchor)
 
 
 def native(machine: AnchoredConfig) -> AnchoredConfig:
