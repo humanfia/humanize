@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::wire::harness::{
-    AgentCheckParams, AgentCheckResult, ErrorKind, Permission, TurnResult, TurnStartParams, method,
+    AgentCheckParams, AgentCheckResult, ErrorKind, Permission, TurnResult, TurnStartParams,
 };
 use serde_json::{Map, Value, json};
 
