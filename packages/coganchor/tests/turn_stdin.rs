@@ -113,14 +113,12 @@ fn ways(machine: &Machine) -> Vec<(&'static str, Value)> {
             [("/", "read"), (&at, "write")].map(|(at, how)| (at.to_owned(), how.to_owned()));
         let ruled = Fence::of(&rules, true, &at, &at, "", &[], &[], &[]).unwrap();
         let policy: Value = serde_json::from_str(&ruled.dumps()).unwrap();
-        let mut drawn = json!({"fence": {"policy": policy}});
-        ways.push(("native, fenced", native(machine, drawn.clone())));
+        let drawn = json!({"fence": {"policy": policy}});
+        ways.push(("native, fenced", native(machine, drawn)));
+        // A turn on a target is not to name its backend.
         if bubblewrapped() {
-            for one in [&mut fence, &mut drawn] {
-                one["fence"]["sandbox"] = json!("bwrap");
-            }
+            fence["fence"]["sandbox"] = json!("bwrap");
             ways.push(("bubblewrapped", fence));
-            ways.push(("native, bubblewrapped", native(machine, drawn)));
         }
     }
     ways
@@ -196,7 +194,7 @@ fn what_the_pipe_takes_is_answered_while_its_output_is_held() {
     for (which, way) in ways(&machine) {
         let [go, full] = ["go", "full"].map(|name| work(&machine).join(format!("{name} {which}")));
         let script = format!(
-            "echo up; {}; head -c {LOTS} /dev/zero | tr '\\0' x; : > '{}'; wc -c",
+            "echo up; {}; printf '%0{LOTS}d\\n' 0; : > '{}'; wc -c",
             until(&go),
             full.display()
         );
