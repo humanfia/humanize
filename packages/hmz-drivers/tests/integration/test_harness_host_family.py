@@ -1,0 +1,148 @@
+"""OpenCode and its kin over the wire, each started by the owner of its driver's process.
+
+What holds of every one of them: stand-ins on PATH, started for real.
+"""
+
+from __future__ import annotations
+
+import shutil
+from typing import TYPE_CHECKING, Any
+
+import psutil
+import pytest
+
+from tests.support.daemon.agents_helpers import OPENCODE
+from tests.support.doubles_agents import Standins, standins
+
+from ..support.harness_owner import BUILTIN, Owner
+from ..support.harness_programs import KEPT, starting
+from ..support.harness_talk import Talk, agent
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+#: Put before a stand-in of OpenCode's: its database, which knows each conversation it was in.
+DATABASE = r"""
+import contextlib, sqlite3
+
+data = os.environ.get("XDG_DATA_HOME") or os.path.join(os.environ["HOME"], ".local/share")
+kept = pathlib.Path(data, NAMED, NAMED + ".db")
+kept.parent.mkdir(parents=True, exist_ok=True)
+with contextlib.closing(sqlite3.connect(kept)) as rows, rows:
+    rows.execute("create table if not exists session (id primary key, time_created)")
+    rows.execute("insert or ignore into session values (?, 0)",
+                 (flags.get("--session", "ses_stand_in"),))
+"""
+
+#: By harness, its stand-in and the model it is asked for.
+FAMILY = {
+    "opencode": ("NAMED = 'opencode'\n" + DATABASE + OPENCODE, "vendor/stand-in"),
+}
+
+#: Those that keep their conversations in a database.
+DATABASED = ("opencode",)
+
+
+@pytest.fixture(params=FAMILY)
+def harness(request: pytest.FixtureRequest) -> str:
+    return request.param
+
+
+@pytest.fixture
+def held(harness: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
+    (tmp_path / "work").mkdir()
+    made = standins(tmp_path, monkeypatch)
+    made.install(harness, FAMILY[harness][0])
+    return made
+
+
+@pytest.fixture
+def owner(held: Standins, harness: str, tmp_path: Path) -> Iterator[Owner]:
+    del held
+    with starting(Owner(BUILTIN / harness), tmp_path) as one:
+        yield one
+
+
+def talks(owner: Owner, tmp_path: Path, **over: Any) -> Talk:
+    named = owner.plugin["id"]
+    asked = agent(harness=named, model=FAMILY[named][1], effort="")
+    return Talk(owner, tmp_path / "work", agent=asked, **over)
+
+
+def running(pid: int) -> bool:
+    try:
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
+
+
+def test_turn_after_turn_is_one_conversation(
+    owner: Owner, held: Standins, tmp_path: Path
+) -> None:
+    talk = talks(owner, tmp_path)
+    assert talk.turn(prompt="one")["text"] == "one"
+    assert talk.turn(prompt="two")["text"] == "two"
+    assert held.said() == ["one", "two"]
+    assert {one.cwd for one in held.calls()} == {str(tmp_path / "work")}
+    assert len({one["conversation"] for one in owner.of("session.record")}) == 1
+    # Each turn is billed its own.
+    spent = [owner.of("turn.usage", turn_id=f"s1-t{n}")[-1] for n in (1, 2)]
+    assert spent[0]["models"] == spent[1]["models"]
+
+
+def test_a_cli_that_dies_in_its_turn_fails_that_turn_alone(
+    owner: Owner, held: Standins, tmp_path: Path
+) -> None:
+    talk = talks(owner, tmp_path)
+    talk.turn(prompt="one")
+    why = talk.start(prompt="crash").refused()
+    assert why.data["returncode"] == 3
+    assert "something broke" in why.message
+    assert talk.turn(prompt="two")["text"] == "two"
+    assert held.said() == ["one", "crash", "two"]
+    assert len({one["conversation"] for one in owner.of("session.record")}) == 1
+
+
+def test_a_turn_given_up_ends_its_cli_and_the_next_is_taken(
+    owner: Owner, held: Standins, tmp_path: Path
+) -> None:
+    talk = talks(owner, tmp_path)
+    going = talk.start(prompt="hang")
+    owner.waits(lambda: "hang" in held.said())
+    pid = held.calls()[-1].pid
+    assert running(pid)
+    going.cancel()
+    assert going.refused().kind == "Cancelled"
+    owner.waits(lambda: not running(pid), 30)
+    assert talk.turn(prompt="two")["text"] == "two"
+
+
+def test_the_conversation_of_a_lost_driver_goes_on_in_another(
+    held: Standins, harness: str, tmp_path: Path
+) -> None:
+    sessions = tmp_path / "run"
+    owner = starting(Owner(BUILTIN / harness), tmp_path)
+    talk = talks(owner, tmp_path, sessions=str(sessions))
+    talk.turn(prompt="one")
+    talk.start(prompt="hang")
+    owner.waits(lambda: "hang" in held.said())
+    owner.process.kill()
+    owner.process.wait()
+    owner.lets_go()
+    (id_,) = {one["conversation"] for one in owner.of("session.record")}
+
+    at = sessions / harness
+    if harness in DATABASED:
+        # The daemon has the CLI's own directory answered with the run's; this owner holds a
+        # program to nothing, so its database is where the user's is.
+        shutil.copytree(
+            KEPT[harness].of_user(tmp_path / "home"), at, dirs_exist_ok=True
+        )
+
+    kept = {"harness": harness, "id": id_, "at": str(at)}
+    with starting(Owner(BUILTIN / harness), tmp_path) as another:
+        over = {"sessions": str(sessions), "carry_on": kept, "regain": True}
+        assert talks(another, tmp_path, **over).turn(prompt="two")["text"] == "two"
+        assert {one["conversation"] for one in another.of("session.record")} == {id_}
+    assert held.said() == ["one", "hang", "two"]

@@ -9,21 +9,28 @@ drivers, and go with the last driver that starts its own.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.agents.hooks import UNTABLED
 
 if TYPE_CHECKING:
+    import os
+
     from hmz.harnessdrivers.engine import AgentBase, Permit
 
 __all__ = [
+    "Reach",
     "in_mirror",
     "is_here",
     "is_mirrored",
     "is_online",
+    "reach",
     "refuses_gate",
+    "signed",
     "starts_in",
+    "users_own",
     "work_of",
     "writes",
 ]
@@ -84,6 +91,101 @@ def _writes(permit: Permit) -> bool:
 
 def _holds(root: str, path: str) -> bool:
     return root in ("/", path) or path.startswith(f"{root}/")
+
+
+class Reach(NamedTuple):
+    """The files that what holds a CLI leaves it, for one whose own tools are told of them.
+
+    Attributes:
+      reads: Absolute paths of the CLI's machine it may read, with all beneath each.
+      writes: Those it may write.
+    """
+
+    reads: tuple[str, ...]
+    writes: tuple[str, ...]
+
+
+def reach(agent: AgentBase) -> Reach | None:
+    """What of its machine a CLI may reach, its own state included, or None where nothing holds it.
+
+    To tell the CLI's tools what they are refused, in words: whoever starts the CLI holds it. What
+    is carved out of a path is not said, nor is its scratch directory, which an owner makes and
+    says to the CLI alone: most permissions that write have the temporary directory it is in.
+    """
+    if agent.permit is None:
+        if (fence := agent.fenced()) is None:
+            return None
+        return Reach(fence.read, (*fence.write, *([fence.tmp] if fence.tmp else ())))
+    permit, runs = agent.permit, agent.runs
+    if runs is None or not permit.fenced:
+        return None
+    from hmz.coganchor import statepaths
+    from hmz.coganchor.fence import Fence
+
+    home = _users_home(agent)
+    reads = [one for one in (runs.given, runs.skills) if one]
+    if is_here(agent):
+        reads += (str(one.at) for one in agent.loaded)
+    state = statepaths.profile_for(agent.backend).state_paths
+    writes = [one for one in (runs.home, runs.unpacked) if one]
+    if home:
+        writes += (f"{home}{one[1:]}" for one in state if one.startswith("~/"))
+    if is_here(agent) and runs.kept:
+        writes.append(runs.kept)
+    fence = Fence.of(
+        # What a permission says of where the CLI works says nothing of the home that is in.
+        rules=[("." if path == runs.cwd else path, one) for path, one in permit.rules],
+        online=permit.online,
+        workdir=runs.cwd,
+        home=home,
+        read=reads,
+        write=writes,
+    )
+    return Reach(fence.read, fence.write)
+
+
+def _users_home(agent: AgentBase) -> str:
+    """The home of the user its CLI runs as, on the CLI's machine, or "" where that is not known."""
+    if is_here(agent) or agent.runs is None:
+        return str(Path("~").expanduser())
+    from hmz.coganchor.backends import named
+
+    profile, at = named(agent.backend), agent.runs.home
+    under = f"/{profile.home_dir}" if profile is not None and profile.home_dir else ""
+    return at.removesuffix(under) if at and under and at.endswith(under) else ""
+
+
+def signed(agent: AgentBase) -> dict[str, str]:
+    """The variables its CLI is signed in and configured by, which alone are to open a host.
+
+    Those of its account, over this process's own less what would sign it in as another: never one
+    that a flow sets for its turns.
+    """
+    from hmz.coganchor.backends import named
+    from hmz.coganchor.providers import composed
+
+    return composed(agent.provider, named(agent.backend))
+
+
+def users_own(path: str | os.PathLike[str], work: str = "") -> str | None:
+    """A file that its user configures a CLI by, as text, or None where there is none.
+
+    None too for one that a relative path names, which is wherever the CLI works, and for one that
+    lies in `work`, links followed, unless the user's home does as well: a project's, and so for
+    whoever writes in it to change, which is not to open a host.
+    """
+    at = Path(path)
+    if not at.is_absolute():
+        return None
+    if work:
+        real, root = at.resolve(), Path(work).resolve()
+        home = Path("~").expanduser().resolve()
+        if real.is_relative_to(root) and not home.is_relative_to(root):
+            return None
+    try:
+        return at.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
 
 
 def starts_in(session: Any) -> str | None:
