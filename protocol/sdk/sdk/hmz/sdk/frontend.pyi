@@ -117,12 +117,14 @@ __all__ = [
     "plain",
     "private_directory",
     "programs",
+    "reached",
     "read_line",
     "read_settings",
     "release",
     "remote",
     "runs_read",
     "runs_written",
+    "scratch",
     "secret",
     "service_unit",
     "settings_file",
@@ -260,6 +262,14 @@ def remote(
         OSError: That daemon is not reached, or refused it.
     """
 
+def reached(remotes: Remotes, name: str) -> Client:
+    """`remotes.client(name)`, but raising as soon as that daemon is `installing`.
+
+    Raises:
+        LookupError: No daemon is registered by that name.
+        RuntimeError: It is not up within 30 seconds, is `asking` or `installing`, or failed.
+    """
+
 def attaching(asks: Callable[[], Any]) -> Any:
     """`asks()`, which calls `epic.attach`; again, twice at most, where its host just closed."""
 
@@ -373,6 +383,15 @@ def private_directory(path: Path) -> bool:
         OSError: It is not there, or cannot be looked at.
     """
 
+def scratch(at: str | os.PathLike[str] | None = None) -> Path:
+    """Make an empty directory `hmz.*`, mode 0700, for its maker alone, who removes it.
+
+    In `at`, made with mode 0700 where it is not there, or in the temporary directory for `None`.
+
+    Raises:
+        OSError: It cannot be made.
+    """
+
 def service_unit() -> Path | None:
     """Where the login service of this user is written down, there or not; `None` elsewhere."""
 
@@ -382,13 +401,17 @@ def settings_file() -> Path:
 def read_settings() -> dict[str, Any] | None:
     """What `settings.toml` holds, `{}` where it is not there, `None` where it is not TOML."""
 
-def change_settings(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+def change_settings(
+    change: Callable[[dict[str, Any]], None], *, alone: bool = True
+) -> dict[str, Any]:
     """Have `change` alter what `settings.toml` holds, under its lock; return what it holds then.
 
-    A key set to `None` is removed; comments beside what was not changed stay.
+    A key set to `None` is removed; comments beside what was not changed stay. Without
+    `alone`, it is altered as well where the lock was not had.
 
     Raises:
-        OSError: The file cannot be read or written, or the lock was not had in 30 seconds.
+        OSError: The file cannot be read or written; or, `alone`, the lock was not had in 30
+            seconds.
         ValueError: The change left a value TOML cannot hold.
     """
 

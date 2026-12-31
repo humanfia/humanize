@@ -13,9 +13,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from textual.widgets import OptionList
 
+from hmz.sdk._internal.places import data
 from hmz.sdk.client import Client
 from hmz.tui import Humanize
-from hmz.tui._internal.places import data
 from hmz.tui.pick.aichan import AiChanNew, AiChans, AiForgets
 from hmz.tui.pick.sheet import Acts
 from tests.support.doubles_tui import (

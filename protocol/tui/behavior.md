@@ -91,6 +91,15 @@ WHEN the TUI starts this machine's daemon, the TUI SHALL start the first `hmz-da
 - **WHEN** the TUI starts the daemon
 - **THEN** that one is not started
 
+### Requirement: REQ-TUI-007 Daemons through the SDK alone
+
+The TUI SHALL dial, start, provision and register daemons through the public members of `hmz.sdk` alone.
+
+#### Scenario: An SDK that reaches nothing
+- **GIVEN** an `hmz.sdk` whose ways to a daemon raise `OSError`, and a running daemon
+- **WHEN** `hmz tui` is started
+- **THEN** it opens no connection to that daemon and exits with status `3`
+
 ## Invariants
 
 ### Invariant: INV-TUI-001 Exit code contract compliance

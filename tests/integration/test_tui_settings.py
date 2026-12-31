@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from textual.widgets import Button, OptionList
 
+from hmz.sdk._internal.places import config
 from hmz.sdk.client import Client
+from hmz.sdk.frontend import Runtime
 from hmz.tui import Humanize
-from hmz.tui._internal.model.machines import Runtime
-from hmz.tui._internal.places import config
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.pick import machines
 from hmz.tui.pick.agents import Agent, Catalogue, Clis
@@ -276,7 +276,7 @@ async def test_the_accounts_page_says_what_the_page_says_in_chinese(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from hmz.coganchor import providers
-    from hmz.tui._internal import words
+    from hmz.tui import words
 
     providers.add("claude", "work", env={"ANTHROPIC_API_KEY": "key"})
     for name in ("LC_ALL", "LC_MESSAGES"):

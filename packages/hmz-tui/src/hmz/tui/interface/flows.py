@@ -14,9 +14,8 @@ from typing import TYPE_CHECKING, cast
 from rich.markup import escape
 from textual import on, work
 
-from hmz.tui._internal.model.accounts import written as effort_written
-from hmz.tui._internal.model.agents import Runs, written
-from hmz.tui._internal.words import t
+from hmz.sdk.frontend import Runs, effort_written
+from hmz.sdk.frontend import runs_written as written
 from hmz.tui.flows.menu import INSTALLED, Flows, Lists
 from hmz.tui.flows.shelf import Shelf
 from hmz.tui.pick.calls import (
@@ -41,6 +40,7 @@ from hmz.tui.pick.flowsetup import (
 )
 from hmz.tui.pick.remote import FOLLOWS, RemoteEpics
 from hmz.tui.pick.runs import RESUMES
+from hmz.tui.words import t
 
 from .chats import _Chats
 from .state import _by_path, _Remembered, _remembered_of
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from typing import Any
 
-    from hmz.tui._internal.model.epics import Ran
+    from hmz.sdk.frontend import Ran
 
 __all__ = ["_Flows"]
 
@@ -478,7 +478,8 @@ class _Flows(_Chats):
             # Said the way `/nosuchcommand` is: the sigil was meant, and the name after it is
             # the half to correct. A path is not one of the answers -- it would swallow the
             # prose after it -- so `/flow` is where a flow of your own by path is reached.
-            from hmz.tui._internal.model.verses import MINE, OFFICIAL, renamed
+            from hmz.sdk.frontend import MINE, OFFICIAL
+            from hmz.sdk.frontend import flow_renamed as renamed
 
             # And a name said the way it was before the `@` is told what it is now, as `-f`
             # tells it: of the three flowverses always there, or of one the daemon lists.
@@ -934,7 +935,7 @@ class _Flows(_Chats):
         Args:
           ran: The run, as it was written down.
         """
-        from hmz.tui._internal.model.budget import Budget
+        from hmz.sdk.frontend import Budget
 
         self._flow_named = ran.flow
         self._declared = declared_of(ran.flow)

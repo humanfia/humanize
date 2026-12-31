@@ -256,11 +256,11 @@ The programs of a release are in `${XDG_DATA_HOME}/hmz/programs/<version>/`, its
 `hmz-daemon` unpacked. `hmz.sdk.Programs` puts them there, and is the one implementation of it: it
 holds an archive to the sha256 that `hmz-sdk` was released with before anything of it is unpacked,
 and keeps those that a daemon, a flow runner or the login service uses. `hmz.cli.programs` has it do
-so as a command needs them. A client starts the daemon of its own version: the one there, then the one in
-the checkout's `target/`, then the one on `PATH`; `_internal/reach/daemon.py` in each of `cli`,
-`sdk`, `tui` and `web`. The daemon runs its flows and drivers on the Python the client that starts it
-runs on, where that has `hmz-flowrt` and `hmz-drivers`, or else on one it finds itself
-(`REQ-DAEMON-018`).
+so as a command needs them. A client starts the daemon of its own version: the one there, then the
+one in the checkout's `target/`, then the one on `PATH`; `_internal/reach/daemon.py` in each of `cli`
+and `sdk`; `tui` and `web` take the SDK's. The daemon runs its flows and drivers on the Python the
+client that starts it runs on, where that has `hmz-flowrt` and `hmz-drivers`, or else on one it
+finds itself (`REQ-DAEMON-018`).
 
 pip upgrades a release's distributions one by one, what is depended on first, and takes the old
 one's files away as it comes to it. So a distribution that takes a file over from another must
@@ -299,7 +299,7 @@ and the login service run the daemon together with the configured connectors.
 | what runs beside the agent or on its target: the controller, mirrors, the supervisor, the fence, the anchor, the links between nodes | the crate `packages/coganchor/` |
 | a slash command, a key, a menu of the terminal interface | `packages/hmz-tui/` |
 | a view of the web page, or what its server answers | `packages/hmz-web/` |
-| a carrier between a client and a daemon | `packages/hmz-connector/`, and `_internal/reach/` of each Python client |
+| a carrier between a client and a daemon | `packages/hmz-connector/`, and `_internal/reach/` of `sdk` and of `cli` |
 | a command | `packages/hmz-cli/` |
 | the desktop app's window, pipes, installer or updater | `packages/hmz-desktop/src-tauri/` |
 

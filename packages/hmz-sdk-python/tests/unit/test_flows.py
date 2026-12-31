@@ -9,6 +9,7 @@ import pytest
 
 from hmz.sdk import client as client_module
 from hmz.sdk._internal.model import Refused
+from hmz.sdk._internal.model.verses import tilded
 from hmz.sdk.families.flows import Flows as FlowsFamily
 from hmz.sdk.families.flowverses import Flowverses as FlowversesFamily
 from hmz.sdk.flows import Entry, Flows, Flowverses, Installed, Listed, Version
@@ -542,3 +543,18 @@ def test_a_flowverse_holds_the_flows_offered_under_its_name(
 
     assert [one.name for one in verses.holds(held["local"])] == ["@local/mine"]
     assert verses.holds(held["team"]) == []
+
+
+@pytest.mark.parametrize(
+    ("at", "home", "expected"),
+    [
+        ("/home/me/kept/flows", "/home/me", "~/kept/flows"),
+        ("/home/me", "/home/me", "/home/me"),
+        ("/srv/flows", "/home/me", "/srv/flows"),
+        ("/home/me/flows", "~", "/home/me/flows"),
+    ],
+)
+def test_a_path_under_the_home_directory_is_written_from_a_tilde(
+    at: str, home: str, expected: str
+) -> None:
+    assert tilded(Path(at), Path(home)) == expected

@@ -16,8 +16,8 @@ import tomlkit
 
 from hmz.sdk import Hmz
 from hmz.sdk._internal.model.epics import Ran
+from hmz.sdk._internal.places import config
 from hmz.tui import Humanize
-from hmz.tui._internal.places import config
 from hmz.tui.chats import Archived, Deletes, Renames, Resumes
 from hmz.tui.pick.sheet import Acts
 from hmz.tui.settings import Adjusts

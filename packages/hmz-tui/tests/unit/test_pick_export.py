@@ -5,10 +5,10 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 from typing import TYPE_CHECKING
+from unittest import mock
 
 import pytest
 
-import hmz.tui._internal.reach.daemons as _hmz_reach_daemons
 from hmz.tui.pick import calls, runs
 
 from . import doubles_u14 as doubles
@@ -20,10 +20,10 @@ if TYPE_CHECKING:
 @pytest.fixture
 def daemon(monkeypatch: pytest.MonkeyPatch) -> Iterator[doubles.Daemon]:
     """Another machine's daemon, `lab`, reached as the interface reaches one."""
-    held = doubles.Daemons()
-    monkeypatch.setattr(_hmz_reach_daemons, "Daemons", lambda: held)
+    held = doubles.Remotes()
+    monkeypatch.setattr(calls, "_Reach", mock.Mock(return_value=held))
     calls.let_go()
-    yield held.reach.daemon
+    yield held.daemon
     calls.let_go()
 
 

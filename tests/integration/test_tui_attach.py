@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz.sdk._internal.reach import local
 from hmz.tui import Humanize
-from hmz.tui._internal.reach import local
 from hmz.tui.pick.questions import DETACHES, Leaves
 from tests.support.doubles_tui import (
     PATIENCE,
@@ -28,8 +28,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from hmz.tui._internal.reach.link import Link
-    from hmz.tui._internal.reach.local import Daemon
+    from hmz.sdk._internal.reach.local import Daemon
+    from hmz.sdk.frontend import Link
 
 #: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon")

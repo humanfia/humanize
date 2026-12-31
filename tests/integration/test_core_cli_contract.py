@@ -25,7 +25,7 @@ from hmz.cli import main
 from hmz.cli._internal.rpc import PROTOCOL
 from hmz.sdk._internal.reach import daemon as daemon_bin
 from hmz.sdk.client import Client
-from tests.support.core.copies import finds_no_daemon
+from tests.support.core.copies import copies, finds_no_daemon
 from tests.support.core.machine import PATIENCE, Machine, until
 
 if TYPE_CHECKING:
@@ -538,6 +538,68 @@ def _opened(
 
     threading.Thread(target=reads, daemon=True).start()
     return opened, here, drawn
+
+
+#: What Python runs as it starts: every way to a daemon of the clients named raises, and each
+#: connection made and program started all the same is written down.
+_REACHES_NOTHING = """
+import importlib, sys
+
+def refuses(*_, **__):
+    raise OSError("no way to a daemon")
+
+for client in {clients!r}:
+    reach = f"hmz.{{client}}._internal.reach"
+    importlib.import_module(f"{{reach}}.local").attach = refuses
+    importlib.import_module(f"{{reach}}.local").start = refuses
+    importlib.import_module(f"{{reach}}.link").remote = refuses
+
+import hmz.sdk
+
+hmz.sdk.Client.local = hmz.sdk.Client.named = refuses
+hmz.sdk.Remotes.client = refuses
+
+def hears(event, args):
+    if event == "socket.connect" or event == "subprocess.Popen":
+        with open({opened!r}, "a") as file:
+            file.write(f"{{event}} {{args[1]}}\\n")
+
+sys.addaudithook(hears)
+"""
+
+
+@pytest.mark.skipif(daemon_bin.found() is None, reason="needs hmz-daemon built")
+def test_a_terminal_interface_reaches_a_daemon_by_the_sdk_alone(
+    machine: Machine, tmp_path: Path
+) -> None:
+    """REQ-TUI-007, the controller up all the while."""
+    machine.controls()
+    machine.daemon()
+    settings = Path(machine.env["XDG_CONFIG_HOME"], "hmz/settings.toml")
+    settings.parent.mkdir(parents=True)
+    settings.write_text("enable_sentry = false\n")
+    opened, patched = tmp_path / "opened", tmp_path / "patched"
+    patched.mkdir()
+    # Whichever client opens the interface, by its own copy where it still has one.
+    clients = copies("reach/local", "cli", "tui", "sdk")
+    (patched / "sitecustomize.py").write_text(
+        _REACHES_NOTHING.format(clients=clients, opened=str(opened))
+    )
+
+    said = subprocess.run(
+        [sys.executable, "-m", "hmz", "tui"],
+        env={**machine.env, "PYTHONPATH": str(patched)},
+        cwd=tmp_path,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=PATIENCE,
+        check=False,
+    )
+
+    assert (said.returncode, said.stdout) == (3, ""), said
+    assert "no way to a daemon" in said.stderr
+    assert not opened.exists(), opened.read_text()
 
 
 @pytest.mark.skipif(daemon_bin.found() is None, reason="needs hmz-daemon built")

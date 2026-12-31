@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 import pytest
 from textual.widgets import OptionList
 
+from hmz.sdk._internal.reach import local
 from hmz.tui import Humanize
-from hmz.tui._internal.reach import local
 from hmz.tui.interface.prompt import Editor
 from tests.support.doubles_daemon import WAITS, written
 from tests.support.doubles_tui import SIZE, screen, shows, stand_in, typed, until
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from hmz.tui._internal.reach.local import Daemon
+    from hmz.sdk._internal.reach.local import Daemon
 
 pytestmark = pytest.mark.usefixtures("daemon")
 

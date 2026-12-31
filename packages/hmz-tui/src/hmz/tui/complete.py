@@ -31,12 +31,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hmz.tui._internal.words import t
+from hmz.tui.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
 
-    from hmz.tui._internal.model.agents import NativeCommand
+    from hmz.sdk.frontend import NativeCommand
 
     from .app import Humanize
     from .interface.prompt import _Prompt

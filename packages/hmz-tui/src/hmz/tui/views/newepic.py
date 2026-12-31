@@ -26,6 +26,7 @@ picked on the sheets `/flow` picks them on.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import math
 import re
 from pathlib import Path
@@ -40,7 +41,6 @@ from textual.widgets import Button, Label, OptionList
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
-from hmz.tui._internal.words import t
 from hmz.tui.asking import Field, _read, _typed, fields, valued
 from hmz.tui.dropdown import Value
 from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
@@ -48,6 +48,7 @@ from hmz.tui.pick.form import _STEPS, _WRITES, Form, Question
 from hmz.tui.pick.marks import _APART_MARK, _NO, _YES, Drop
 from hmz.tui.pick.sheet import _CHORD, _FINISH, Action, Key
 from hmz.tui.shell import View
+from hmz.tui.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -1234,42 +1235,39 @@ def _started_there(folder: str, start: Mapping[str, Any]) -> str:
       The directory it works in.
 
     Raises:
-      OSError: If the host was not reached, or refused it, saying why.
+      OSError: If the daemon was not reached, or did not answer in time, saying why.
+      Refused: If the host refused it, or the daemon went away meanwhile, saying why.
     """
     import secrets
 
-    from hmz.tui._internal import where
-    from hmz.tui._internal.reach import local
-    from hmz.tui._internal.reach.link import attaching, dialed
-    from hmz.tui._internal.rpc import Closed, RpcError
+    from hmz.sdk import Client
+    from hmz.sdk.frontend import attaching
 
-    local.start()
-    peer, _ = dialed(where.at(), kind="tui")
-    try:
-        asked = {
-            "workspace": folder,
-            "slot": "",
-            "replay": False,
-            "scratch": not folder,
-        }
-        attached = attaching(lambda: peer.call("epic.attach", asked, timeout=_PATIENCE))
-        peer.call(
+    asked = {"workspace": folder, "slot": "", "replay": False, "scratch": not folder}
+    with Client.local(name=_named(), kind="tui") as client:
+        attached = attaching(
+            lambda: client.call("epic.attach", asked, seconds=_PATIENCE)
+        )
+        client.call(
             "epic.start",
-            {
-                **start,
-                "sub": attached["sub"],
-                "remember": True,
-                "idem": secrets.token_urlsafe(12),
-            },
-            timeout=_PATIENCE,
+            {**start, "sub": attached["sub"], "remember": True},
+            idem=secrets.token_urlsafe(12),
+            seconds=_PATIENCE,
         )
         return str(attached.get("workspace") or folder)
-    except RpcError as why:
-        raise OSError(why.message) from why
-    except (Closed, TimeoutError) as why:
-        raise OSError(str(why) or "the daemon went away") from why
-    finally:
-        peer.close()
+
+
+def _named() -> str:
+    """What this interface is called where it starts an epic, as one attached to it is."""
+    import getpass
+
+    from hmz.sdk.frontend import read_settings
+
+    user = str((read_settings() or {}).get("name") or "").strip()
+    if not user:
+        with contextlib.suppress(OSError, KeyError):
+            user = getpass.getuser()
+    return f"{user or 'somebody'}@tui"
 
 
 #: How long a host is given to come up and to start an epic: a fork, and a flow imported.
@@ -1347,8 +1345,8 @@ def _starts_here(host: Humanize, start: Mapping[str, Any]) -> None:
     Set up through what `/flow` is saved through, which is what writes down what the folder
     runs the flow with, and started on the task as a `$` line starts it.
     """
-    from hmz.tui._internal.model.agents import Runs, read_back
-    from hmz.tui._internal.model.budget import Budget
+    from hmz.sdk.frontend import Budget, Runs
+    from hmz.sdk.frontend import runs_read as read_back
     from hmz.tui.pick.flowsetup import Chosen, params_of
 
     flow = str(start["flow"])
@@ -1383,7 +1381,9 @@ async def _picked(
     Returns:
       What was picked, as `-a` or `-e` spells it, or None for a sheet walked out of.
     """
-    from hmz.tui._internal.model.agents import Runs, read_back, written
+    from hmz.sdk.frontend import Runs
+    from hmz.sdk.frontend import runs_read as read_back
+    from hmz.sdk.frontend import runs_written as written
     from hmz.tui.pick.agents import Agent
     from hmz.tui.pick.calls import agents_here
     from hmz.tui.pick.flowsetup import declared_of

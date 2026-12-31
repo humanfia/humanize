@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.tui._internal.places import state
+from hmz.sdk.frontend import directories
 from hmz.tui.history import History
 
 if TYPE_CHECKING:
@@ -22,7 +22,7 @@ def here(tmp_path: Path) -> Path:
 
 
 def _file() -> Path:
-    return state() / "history.jsonl"
+    return directories().state / "history.jsonl"
 
 
 def _rows() -> list[dict[str, str]]:

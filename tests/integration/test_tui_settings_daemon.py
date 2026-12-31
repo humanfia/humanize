@@ -45,8 +45,8 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> 
 
 def listed(method: str) -> dict[str, Any]:
     """What this machine's daemon answers to one `*.list`, asked as any client asks it."""
-    from hmz.tui._internal import where
-    from hmz.tui._internal.reach.link import dialed
+    from hmz.sdk._internal import where
+    from hmz.sdk._internal.reach.link import dialed
 
     peer, _ = dialed(where.at(), kind="tui")
     try:

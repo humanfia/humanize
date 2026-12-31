@@ -15,9 +15,9 @@ import pytest
 import tomlkit
 
 from hmz.sdk import Hmz
+from hmz.sdk._internal.places import config
+from hmz.sdk.frontend import Ran
 from hmz.tui import Humanize
-from hmz.tui._internal.model.epics import Ran
-from hmz.tui._internal.places import config
 from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.backups import Backing, Targets
 from hmz.tui.pick.epics import Does, Epics

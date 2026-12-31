@@ -10,8 +10,8 @@ from textual import work
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.tui._internal.words import t
 from hmz.tui.dropdown import Dropdown, Value
+from hmz.tui.words import t
 
 from .accounts import _CORRECTS
 from .calls import _UNREACHED, LOCAL_DAEMON, _rpc
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
     from textual.app import App
 
-    from hmz.tui._internal.model.machines import Runtime
+    from hmz.sdk.frontend import Runtime
 
     from .runtimes import Found
 

@@ -23,11 +23,11 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.sdk._internal.model.agents import Runs
+from hmz.sdk._internal.places import config
+from hmz.sdk._internal.reach import local
 from hmz.sdk.client import Client
+from hmz.sdk.frontend import Ran
 from hmz.tui import Humanize
-from hmz.tui._internal.model.epics import Ran
-from hmz.tui._internal.places import config
-from hmz.tui._internal.reach import local
 from hmz.tui.chats import Resumes
 from hmz.tui.envs.pages import Envs
 from hmz.tui.flows.menu import Flows
@@ -72,7 +72,7 @@ if TYPE_CHECKING:
 
     from textual.pilot import Pilot
 
-    from hmz.tui._internal.reach.link import Link
+    from hmz.sdk.frontend import Link
 
 #: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
