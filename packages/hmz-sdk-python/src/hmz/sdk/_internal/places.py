@@ -27,10 +27,8 @@ __all__ = [
     "cache",
     "config",
     "data",
-    "former_homes",
     "here",
     "imported_from",
-    "location_environment",
     "machine",
     "machine_path",
     "placed",
@@ -51,10 +49,6 @@ FLOW_ENTRY = "__init__.py"
 #: What a project's own directory is called -- as was the home directory's own, which every
 #: release up to 0.3.0 kept everything in.
 _NAME = ".hmz"
-
-#: The variable that moved that home in every release up to 0.3.0: read only to find what such
-#: a release kept.
-_FORMER = "HUMANIZE_HOME"
 
 #: What Humanize's directory in each of the user's base directories is called, and the prefix
 #: of every directory it makes for itself alone in the temporary directory.
@@ -257,19 +251,6 @@ def _running() -> pathlib.Path | None:
     return pathlib.Path(said)
 
 
-def location_environment() -> dict[str, str | None]:
-    """The caller's daemon locations, with None for each variable it leaves unset.
-
-    When the machine directory uses the temporary directory, pass the effective
-    directory explicitly so a service manager or login profile cannot move it.
-    """
-    names = (_FORMER, _RUNTIME, *(variable for variable, _ in _BASES.values()))
-    locations = {name: os.environ.get(name) for name in names}
-    if _running() is None:
-        locations["TMPDIR"] = tempfile.gettempdir()
-    return locations
-
-
 def scratch(at: str | os.PathLike[str] | None = None) -> pathlib.Path:
     """Makes a directory of the calling process's alone: `hmz.XXXXXXXX`, mode 0700.
 
@@ -292,14 +273,6 @@ def _kept(kind: str, *, lasting: bool = False) -> pathlib.Path:
     variable, otherwise = _BASES[kind]
     said = pathlib.Path(os.environ.get(variable, ""))
     return (said if said.is_absolute() else pathlib.Path.home() / otherwise) / _OURS
-
-
-def former_homes() -> tuple[pathlib.Path, ...]:
-    """The earlier home as named by its environment, and the default."""
-    default = pathlib.Path.home() / _NAME
-    if said := os.environ.get(_FORMER):
-        return tuple(dict.fromkeys((pathlib.Path(said).absolute(), default)))
-    return (default,)
 
 
 @contextlib.contextmanager

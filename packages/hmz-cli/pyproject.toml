@@ -12,14 +12,11 @@ license-files = ["LICENSE"]
 dependencies = [
     "hmz-sdk",
     "certifi>=2026.10.23",
-    "cryptography>=49",
     "packaging>=26.2",
     "pydantic>=2.13.5",
     "pyyaml>=6.0.3",
     "rich>=15",
     "semver>=3.0.4",
-    "tomlkit>=0.15.1",
-    "typing-extensions>=4.13",
 ]
 
 [project.entry-points."hmz.commands"]

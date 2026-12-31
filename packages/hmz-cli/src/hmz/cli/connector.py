@@ -10,7 +10,7 @@ import subprocess
 import sys
 from typing import Final
 
-from hmz.cli._internal.reach import connector as connector_bin
+from hmz.sdk import frontend
 
 from .parsing import HELP, Parser, asks_help
 from .tree import DONE, MISSING, REFUSED, UNREAD
@@ -30,7 +30,7 @@ _OURS: Final = ("--no-color", "-q", "--quiet", "-v", "--verbose")
 
 def missing_connector(command: str, *, as_json: bool = False) -> int:
     """Reports a missing `hmz-connector` binary and returns exit code 4."""
-    msg = f"hmz-connector is not installed; {connector_bin.RELEASE_HINT}"
+    msg = f"hmz-connector is not installed; {frontend.CONNECTOR_HINT}"
     if as_json:
         print(
             json.dumps(
@@ -60,7 +60,7 @@ def _list(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
-    binary = connector_bin.found()
+    binary = frontend.connector()
     installed = binary is not None
     binary_str = str(binary) if binary is not None else None
     items = [
@@ -82,13 +82,11 @@ def _list(argv: list[str]) -> int:
 
 def _unstarted(*, quiet: bool) -> str | None:
     """Has this machine's controller run, started where none is; why it does not, or None."""
-    from hmz.cli._internal.reach import local
-
     from . import programs
 
     try:
         programs.brings(quiet=quiet)
-        local.start()
+        frontend.start_daemon()
     except OSError as why:
         # One of an older Humanize is there, and what it answers is between it and the client.
         if why.errno != errno.EADDRINUSE:
@@ -142,7 +140,7 @@ def connector(argv: list[str]) -> int:
         )
         return UNREAD
 
-    binary = connector_bin.found()
+    binary = frontend.connector()
     if binary is None:
         return missing_connector(f"connector {kind}", as_json="--json" in rest)
 

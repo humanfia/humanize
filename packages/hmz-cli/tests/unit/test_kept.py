@@ -4,40 +4,21 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.cli._internal import settings, where
-from hmz.cli._internal.atomic import appended, creates, writes
+from hmz.cli._internal import where
+from hmz.cli._internal.migration.records import appended
+from hmz.sdk.frontend import settings_from_yaml
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-# --------------------------------------------------------------------- files written whole
-
-
-@pytest.mark.parametrize("makes", [writes, creates])
-def test_a_new_file_gets_what_the_umask_leaves(
-    tmp_path: Path, makes: Callable[[Path, str], None]
-) -> None:
-    was = os.umask(0o027)
-    try:
-        makes(tmp_path / "file", "x")
-    finally:
-        os.umask(was)
-    assert (tmp_path / "file").stat().st_mode & 0o7777 == 0o640
-
-
-@pytest.mark.parametrize("makes", [writes, creates])
-def test_a_missing_directory_is_an_os_error(
-    tmp_path: Path, makes: Callable[[Path, str], None]
-) -> None:
-    with pytest.raises(FileNotFoundError):
-        makes(tmp_path / "gone" / "file", "x")
-    assert not list(tmp_path.iterdir())
+# ------------------------------------------------------- the end of a record that is copied
 
 
 def test_a_line_is_appended_to_no_record_that_is_not_there(tmp_path: Path) -> None:
@@ -47,18 +28,14 @@ def test_a_line_is_appended_to_no_record_that_is_not_there(tmp_path: Path) -> No
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize(
-    ("cut", "held"),
-    [(True, b'{"a": 1}\n{"b": 2}\n'), (False, b'{"a": 1}\n{"ha\n{"b": 2}\n')],
-)
-def test_a_line_is_appended_whole_after_one_left_half_written(
-    tmp_path: Path, cut: bool, held: bytes
+def test_a_line_is_appended_whole_in_place_of_one_left_half_written(
+    tmp_path: Path,
 ) -> None:
     at = tmp_path / "epic.jsonl"
     at.write_bytes(b'{"a": 1}\n{"ha')
     at.chmod(0o640)
-    appended(at, {"b": 2}, cut=cut)
-    assert at.read_bytes() == held
+    appended(at, {"b": 2})
+    assert at.read_bytes() == b'{"a": 1}\n{"b": 2}\n'
     assert at.stat().st_mode & 0o7777 == 0o640
 
 
@@ -68,7 +45,7 @@ def test_a_line_is_appended_whole_after_one_left_half_written(
 def test_a_yaml_file_is_converted_fixed_as_toml_holds_its_keys() -> None:
     # `on` and `123` are keys YAML reads as a boolean and a number, which TOML names a
     # runtime by as text: an `-e` naming either is the runtime saved under it.
-    said = settings.from_yaml(
+    said = settings_from_yaml(
         "runtimes:\n  ssh:\n    on:\n      host: one.example.test\n"
         "    123:\n      host: two.example.test\n"
         "workspaces:\n  /x:\n    flows:\n      build:\n        envs:\n"
@@ -149,3 +126,29 @@ def test_a_unit_is_in_dot_config_where_there_is_no_systemctl(
     monkeypatch.setattr(subprocess, "run", missing)
 
     assert where.configured() == tmp_path / ".config"
+
+
+def test_a_workspace_of_an_earlier_release_is_known_by_where_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tmp = tmp_path.resolve()
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp))
+    holding = tmp / f"humanize-{os.getuid()}" / "nofolder"
+
+    # As 0.3 made one, in its machine directory, and 0.2 straight in the temporary directory.
+    assert where.earlier_folderless(holding / "tmpab12cd34")
+    assert where.earlier_folderless(str(tmp / "hmz-ab12_d34"))
+    assert not where.earlier_folderless(tmp / "hmz-project")
+    # A test's directory of this release, named by its day.
+    assert not where.earlier_folderless(tmp / "hmz-20261231")
+    assert not where.earlier_folderless(tmp / "deeper" / "hmz-ab12_d34")
+    assert not where.earlier_folderless(holding)
+    assert not where.earlier_folderless(holding / "one" / "inside")
+
+    assert list(where.legacy_folderless()) == []
+    holding.mkdir(parents=True)
+    assert list(where.legacy_folderless()) == [holding]
+    # Nothing is taken through a link somebody else could have put there.
+    holding.rename(tmp / "elsewhere")
+    holding.symlink_to(tmp / "elsewhere")
+    assert list(where.legacy_folderless()) == []

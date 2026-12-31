@@ -1069,6 +1069,25 @@ def test_the_flow_api_imports_by_name_only_its_default_engine() -> None:
     assert DEFAULT == "hmz.flows._internal.engine"
 
 
+def test_the_command_line_takes_public_names_of_the_sdk_alone() -> None:
+    """REQ-CLI-020: `hmz.sdk`, what it keeps for `hmz` itself, and the classes it answers with."""
+    reached = {
+        module: past
+        for module, named in _imports().items()
+        if _covers("hmz.cli", module)
+        and (
+            past := {
+                one
+                for one in named
+                if _covers("hmz.sdk", one)
+                and one not in ("hmz.sdk", "hmz.sdk.frontend")
+                and not _covers("hmz.sdk.families", one)
+            }
+        )
+    }
+    assert not reached, f"these reach past the SDK's public names: {reached}"
+
+
 def _loaded(*statements: str) -> set[str]:
     """Every `hmz` module a fresh interpreter has loaded after running `statements`."""
     probe = "\n".join(

@@ -144,8 +144,7 @@ def _roles(
 
 
 def _start(call: Call) -> int | None:
-    from hmz.cli._internal.model.budget import parse_budget, parse_params
-    from hmz.sdk.lines import validate_env_spec
+    from hmz.sdk.frontend import parse_budget, parse_params, validate_env_spec
 
     try:
         agents, envs = _roles(call.agents, allow_duplicates=True), _roles(call.envs)
@@ -332,7 +331,7 @@ def _follows(
 
 def _shows(out: Out, shown: Shown, message: dict[str, Any]) -> None:
     """Writes one message of a host for a person: what its agents did, and what was asked."""
-    from hmz.sdk.running import Opened
+    from hmz.sdk.frontend import Opened
 
     def said(key: str) -> str:
         return str(message.get(key) or "")

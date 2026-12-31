@@ -47,8 +47,8 @@ BUILDS = [
 ]
 PROGRAMS = ["hmz-daemon", *BUILDS]
 
-#: What finds the daemon for each client there is: the one that starts it is not always `hmz`'s.
-CLIENTS = [f"hmz.{one}._internal.reach.daemon" for one in ("cli", "sdk")]
+#: What finds the daemon, for every client there is.
+CLIENTS = ["hmz.sdk._internal.reach.daemon"]
 
 MACHINE = {"amd64": "x86_64", "arm64": "aarch64"}.get(
     platform.machine().lower(), platform.machine().lower()
@@ -242,8 +242,9 @@ class Released:
         """The same hmz, in a process of its own."""
         line = (
             "import sys; from pathlib import Path; from hmz.cli import main, programs; "
+            "from hmz.sdk._internal.reach import daemon; "
             f"programs.MANIFEST = Path({str(self.manifest)!r}); "
-            f"programs.daemon_bin.version = lambda: {self.version!r}; "
+            f"daemon.version = lambda: {self.version!r}; "
             "sys.exit(main(sys.argv[1:]))"
         )
         return subprocess.Popen(
@@ -840,7 +841,7 @@ def test_a_command_fetches_the_daemon_before_it_starts_one(
         raise ConnectionRefusedError("no further than this")
 
     monkeypatch.setattr("hmz.sdk.client.Client.local", starts)
-    monkeypatch.setattr("hmz.cli._internal.reach.local.start", starts)
+    monkeypatch.setattr("hmz.sdk._internal.reach.local.start", starts)
     monkeypatch.setattr("time.sleep", mock.Mock())
     assert _ends(*argv) == 3
     assert there[-1]
@@ -854,7 +855,7 @@ def test_connector_stdio_fetches_the_daemon_it_bridges_to(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    from hmz.cli._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import connector as connector_bin
 
     monkeypatch.setattr(connector_bin, "found", lambda: tmp_path / "hmz-connector")
     github.status = 404
@@ -864,7 +865,7 @@ def test_connector_stdio_fetches_the_daemon_it_bridges_to(
     assert released.url in said.err
     github.status = 200
     starts = mock.Mock(side_effect=OSError("no further than this"))
-    monkeypatch.setattr("hmz.cli._internal.reach.local.start", starts)
+    monkeypatch.setattr("hmz.sdk._internal.reach.local.start", starts)
     assert main(["connector", "stdio"]) == 1
     assert released.left() == [VERSION]
 
@@ -927,7 +928,7 @@ def test_nothing_is_fetched_where_a_daemon_runs(
     released: Released, github: GitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One whose program has gone since is reached as ever."""
-    from hmz.cli._internal import where
+    from hmz.sdk._internal import where
 
     client = mock.MagicMock()
     client.call.return_value = {}

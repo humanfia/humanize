@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from hmz.sdk._internal.atomic import writes as write_whole
     from hmz.sdk._internal.model import SpecError, parse_duration
     from hmz.sdk._internal.model.accounts import (
         AUTO,
@@ -74,12 +75,18 @@ if TYPE_CHECKING:
     from hmz.sdk._internal.model.verses import renamed as flow_renamed
     from hmz.sdk._internal.model.verses import split as flow_split
     from hmz.sdk._internal.places import machine, private_directory, scratch
+    from hmz.sdk._internal.reach.connector import RELEASE_HINT as CONNECTOR_HINT
+    from hmz.sdk._internal.reach.daemon import hint as daemon_hint
+    from hmz.sdk._internal.reach.daemon import python as daemon_python
     from hmz.sdk._internal.reach.daemons import Dialing, carried, secret
     from hmz.sdk._internal.reach.link import Link, attaching, remote
     from hmz.sdk._internal.reach.local import Older, attach
+    from hmz.sdk._internal.reach.local import start as start_daemon
     from hmz.sdk._internal.reach.pipes import Pipe
-    from hmz.sdk._internal.reach.routes import Route
+    from hmz.sdk._internal.reach.routes import Route, listener
     from hmz.sdk._internal.rpc.lines import LONGEST
+    from hmz.sdk._internal.settings import from_yaml as settings_from_yaml
+    from hmz.sdk._internal.settings import locked as settings_locked
     from hmz.sdk._internal.telemetry import about, answered
     from hmz.sdk.client import Client, Remotes
     from hmz.sdk.families.accounts import Account as Provider
@@ -87,11 +94,13 @@ if TYPE_CHECKING:
     from hmz.sdk.families.accounts import Way
     from hmz.sdk.lines import Line, validate_env_spec
     from hmz.sdk.lines import read as read_line
-    from hmz.sdk.running import Opened, backed
+    from hmz.sdk.running import BACKING, Opened, backed
 
 __all__ = [
     "AUTO",
+    "BACKING",
     "BUNDLE",
+    "CONNECTOR_HINT",
     "DEFAULT_POLICY",
     "ENDINGS",
     "FLOW",
@@ -143,6 +152,8 @@ __all__ = [
     "connector",
     "controller",
     "daemon",
+    "daemon_hint",
+    "daemon_python",
     "directories",
     "effort_written",
     "env_where",
@@ -152,6 +163,8 @@ __all__ = [
     "flow_split",
     "graph_of",
     "graph_shown",
+    "knock",
+    "listener",
     "machine",
     "name_refused",
     "notice_preferences",
@@ -177,18 +190,24 @@ __all__ = [
     "secret",
     "service_unit",
     "settings_file",
+    "settings_from_yaml",
+    "settings_locked",
     "ssh_hosts",
+    "start_daemon",
     "unanswered",
     "validate_env_spec",
     "variables",
     "verse_fetched_at",
     "verse_kept_at",
+    "write_whole",
 ]
 
 #: Where each name that is not written here is.
 _WRITTEN = {
     "AUTO": "hmz.sdk._internal.model.accounts",
+    "BACKING": "hmz.sdk.running",
     "BUNDLE": "hmz.sdk._internal.model.epics",
+    "CONNECTOR_HINT": "hmz.sdk._internal.reach.connector",
     "DEFAULT_POLICY": "hmz.sdk._internal.model.nous",
     "ENDINGS": "hmz.sdk._internal.model.epics",
     "FLOW": "hmz.sdk._internal.model.epics",
@@ -233,6 +252,8 @@ _WRITTEN = {
     "attaching": "hmz.sdk._internal.reach.link",
     "backed": "hmz.sdk.running",
     "carried": "hmz.sdk._internal.reach.daemons",
+    "daemon_hint": "hmz.sdk._internal.reach.daemon",
+    "daemon_python": "hmz.sdk._internal.reach.daemon",
     "effort_written": "hmz.sdk._internal.model.accounts",
     "env_where": "hmz.sdk._internal.model.kinds",
     "epic_found": "hmz.sdk._internal.model.epics",
@@ -241,6 +262,7 @@ _WRITTEN = {
     "flow_split": "hmz.sdk._internal.model.verses",
     "graph_of": "hmz.sdk._internal.model.nous",
     "graph_shown": "hmz.sdk._internal.model.nous",
+    "listener": "hmz.sdk._internal.reach.routes",
     "machine": "hmz.sdk._internal.places",
     "name_refused": "hmz.sdk._internal.model.accounts",
     "notice_preferences": "hmz.sdk._internal.model.notices",
@@ -260,19 +282,26 @@ _WRITTEN = {
     "runs_written": "hmz.sdk._internal.model.agents",
     "scratch": "hmz.sdk._internal.places",
     "secret": "hmz.sdk._internal.reach.daemons",
+    "settings_from_yaml": "hmz.sdk._internal.settings",
+    "settings_locked": "hmz.sdk._internal.settings",
+    "start_daemon": "hmz.sdk._internal.reach.local",
     "validate_env_spec": "hmz.sdk.lines",
     "variables": "hmz.sdk._internal.model.accounts",
     "verse_fetched_at": "hmz.sdk._internal.model.verses",
     "verse_kept_at": "hmz.sdk._internal.model.verses",
+    "write_whole": "hmz.sdk._internal.atomic",
 }
 
 #: What each is called where it is written, where that is not what it is called here: a name
 #: that says enough beside the rest of its own module says too little beside these.
 _THERE = {
-    "Asked": "Ask",
+    "CONNECTOR_HINT": "RELEASE_HINT",
     "DEFAULT_POLICY": "DEFAULT",
     "NOTICES": "KINDS",
+    "Asked": "Ask",
     "Provider": "Account",
+    "daemon_hint": "hint",
+    "daemon_python": "python",
     "effort_written": "written",
     "env_where": "where",
     "epic_found": "found",
@@ -287,9 +316,13 @@ _THERE = {
     "read_line": "read",
     "runs_read": "read_back",
     "runs_written": "written",
+    "settings_from_yaml": "from_yaml",
+    "settings_locked": "locked",
+    "start_daemon": "start",
     "variables": "env",
     "verse_fetched_at": "fetched_at",
     "verse_kept_at": "kept_at",
+    "write_whole": "writes",
 }
 
 
@@ -439,8 +472,13 @@ def chat_slot() -> str:
     return where.chat()
 
 
-def controller() -> _Controller:
-    """This machine's daemon, looked at and not started, nor its directory made."""
+def controller(*, dial: bool = True) -> _Controller:
+    """This machine's daemon, looked at and not started, nor its directory made.
+
+    Args:
+      dial: Whether it is connected to, which it counts as one more client that came and went.
+        Else `running` is whether the process that it wrote down is there.
+    """
     from hmz.sdk._internal import places, where
 
     at = places.machine_path()
@@ -450,8 +488,9 @@ def controller() -> _Controller:
         # What somebody else could have written there says nothing of this user's daemon.
         if places.private_directory(at):
             said = where.held(at)
-            where.connects(at, _LOOKING).close()
-            running = True
+            if dial:
+                where.connects(at, _LOOKING).close()
+            running = dial or bool(said)
     except OSError:
         pass
     pid = said.get("pid")
@@ -462,6 +501,23 @@ def controller() -> _Controller:
         protocol=str(said.get("protocol") or ""),
         socket=at / where.SOCKET,
     )
+
+
+def knock(seconds: float = _LOOKING) -> None:
+    """Connects to this machine's daemon, and lets go: for whoever asks why it cannot be.
+
+    Args:
+      seconds: How long it is given to accept.
+
+    Raises:
+      FileNotFoundError, ConnectionRefusedError: If nothing listens there.
+      TimeoutError, BlockingIOError: If what does is slow to accept.
+      PermissionError: If what does is another user's, or `machine` raises it.
+      OSError: If it cannot be connected to for any other reason.
+    """
+    from hmz.sdk._internal import where
+
+    where.connects(where.at(), seconds).close()
 
 
 def daemon() -> Path | None:
@@ -506,11 +562,13 @@ def directories() -> _Directories:
     )
 
 
-def service_unit() -> Path | None:
+def service_unit(config: Path | None = None) -> Path | None:
     """Where the login service of this user is written down, there or not.
 
-    On Linux as this process's environment has the configuration directory: the user's service
-    manager may have been started with another, and is not asked here.
+    Args:
+      config: The configuration directory of the user's systemd manager, which may have been
+        started with another than this process, and is not asked here; None for the one of this
+        process's environment. Nothing but Linux looks at it.
 
     Returns:
       Its unit on Linux, its property list on macOS, and None elsewhere.
@@ -522,8 +580,10 @@ def service_unit() -> Path | None:
         return None
     from hmz.sdk._internal import where
 
-    said = Path(os.environ.get("XDG_CONFIG_HOME", ""))
-    return where.unit_path(said if said.is_absolute() else Path.home() / ".config")
+    if config is None:
+        said = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+        config = said if said.is_absolute() else Path.home() / ".config"
+    return where.unit_path(config)
 
 
 def settings_file() -> Path:

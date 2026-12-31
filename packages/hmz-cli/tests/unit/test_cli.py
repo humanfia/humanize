@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import socket
 import sys
 import types
 from importlib.metadata import version
@@ -11,13 +13,13 @@ from unittest import mock
 
 import pytest
 
-import hmz.cli._internal.reach.daemons as _hmz_reach_daemons
-import hmz.cli._internal.reach.local as _hmz_reach_local
-import hmz.sdk._internal.reach.daemons as _hmz_sdk_reach_daemons
+import hmz.sdk._internal.reach.daemons as _hmz_reach_daemons
+import hmz.sdk._internal.reach.local as _hmz_reach_local
 from hmz.cli import COMMANDS, main, many, opens, output, summaries
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 
 @pytest.mark.parametrize(
@@ -295,11 +297,10 @@ def test_another_machines_controller_is_waited_for_while_hmz_is_installed_there(
         def close(self) -> None:
             done.append("closed")
 
-    for daemons in (_hmz_reach_daemons, _hmz_sdk_reach_daemons):
-        unreached = daemons.Unreached
-        registry = mock.Mock()
-        registry.return_value.remotes.return_value = Remotes()
-        monkeypatch.setattr(daemons, "Daemons", registry)
+    unreached = _hmz_reach_daemons.Unreached
+    registry = mock.Mock()
+    registry.return_value.remotes.return_value = Remotes()
+    monkeypatch.setattr(_hmz_reach_daemons, "Daemons", registry)
     monkeypatch.setattr("time.sleep", mock.Mock())
 
     assert opens(app, target="box", workspace="/w") == 0
@@ -309,6 +310,33 @@ def test_another_machines_controller_is_waited_for_while_hmz_is_installed_there(
     assert made["afar"] == ("box", "/w")
     assert made["link"].client == "c1"
     attach.assert_not_called()
+
+
+def test_a_daemon_is_reached_by_what_the_sdk_offers_and_no_other_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """REQ-CLI-020: where `Client.local` raises, a daemon that runs is told of nothing."""
+    run = tmp_path / "run"
+    (run / "hmz").mkdir(mode=0o700, parents=True)
+    run.chmod(0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
+    said = {"pid": os.getpid(), "started": "2026-01-01T00:00:00Z", "protocol": "1.0"}
+    (run / "hmz/daemon.json").write_text(json.dumps(said))
+    reaches = mock.Mock(side_effect=OSError("nothing is reached"))
+    monkeypatch.setattr("hmz.sdk.client.Client.local", reaches)
+    monkeypatch.chdir(run / "hmz")
+    with socket.socket(socket.AF_UNIX) as listening:
+        # By its name alone: the whole path may be longer than an address holds.
+        listening.bind("daemon.sock")
+        listening.listen()
+        listening.setblocking(False)
+
+        assert main(["run", "list"]) == 3
+
+        with pytest.raises(BlockingIOError):
+            listening.accept()
+    reaches.assert_called_once()
+    assert "nothing is reached" in capsys.readouterr().err
 
 
 def test_an_interface_not_installed_is_said_before_anything_else_is_asked(

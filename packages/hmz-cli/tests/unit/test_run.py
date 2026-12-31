@@ -19,8 +19,8 @@ import pytest
 import hmz.cli._internal.migration as _hmz_migration
 import hmz.sdk
 from hmz.cli import main
-from hmz.cli._internal.model import Refused
-from hmz.cli._internal.model.budget import BudgetExceeded
+from hmz.sdk import Refused
+from hmz.sdk.frontend import BudgetExceeded
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -304,7 +304,6 @@ def test_json_keeps_stdout_for_objects(
 @pytest.fixture
 def backing(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     """`runs.get` saying, at each ask, whether the epic's backups are done: the last for good."""
-    import hmz.cli._internal.reach as _hmz_reach
     import hmz.sdk.client
     import hmz.sdk.running
 
@@ -314,7 +313,6 @@ def backing(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
         del client, name
         return said.pop(0) if len(said) > 1 else said[0]
 
-    monkeypatch.setattr(_hmz_reach, "dial", mock.Mock())
     monkeypatch.setattr(hmz.sdk.client, "Client", mock.MagicMock())
     monkeypatch.setattr(hmz.sdk.running, "backed", backed)
     monkeypatch.setattr(hmz.sdk.running, "BACKING", 1.0)
