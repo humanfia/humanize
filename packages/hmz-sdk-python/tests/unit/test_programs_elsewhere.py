@@ -14,6 +14,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import tarfile
 import threading
 import time
@@ -90,6 +91,8 @@ class Far:
         }
         self.front: tuple[str, ...] = ()
         self.shell = "/bin/sh"
+        #: Where it keeps what is in `/run/user`, where no test may write.
+        self.logins = at / "logins"
         self.asked: list[list[str]] = []
         self.said: list[str] = []
         self.cuts: Callable[[str], bool] = lambda _: False
@@ -140,7 +143,10 @@ class Far:
         self.asked.append(list(argv))
         if self.cuts(argv[5]):
             raise OSError("the connection was reset")
-        there = [one.replace("/bin/sh", self.shell) for one in argv]
+        there = [
+            one.replace("/bin/sh", self.shell).replace("/run/user/", f"{self.logins}/")
+            for one in argv
+        ]
         with subprocess.Popen(
             [*self.front, *there],
             stdin=stdin or subprocess.DEVNULL,
@@ -788,22 +794,29 @@ def test_a_login_service_that_names_them(
 
 
 @pytest.mark.parametrize("name", ["hmz-daemon", "hmz-connector"])
-def test_a_link_no_login_service_names_keeps_no_release(
+def test_the_release_a_link_of_the_user_s_leads_to_stays(
     released: Released, far: Far, name: str
 ) -> None:
-    """REQ-SDK-021: what stays is what runs or what that service names."""
+    """REQ-SDK-021: on another machine, whatever the login service there names."""
     for days, version in enumerate(("0.5.3", "0.5.2", "0.5.1"), 1):
         far.unpacked(version, days)
     link = far.home / ".local" / "bin" / name
     link.parent.mkdir(parents=True)
     link.symlink_to(far.programs / "0.5.1" / name)
-    # Nor one that names the other of them.
+    # Here with one that names the other of them.
     other = {"hmz-daemon": "hmz-connector", "hmz-connector": "hmz-daemon"}[name]
     unit = far.home / ".config" / "systemd" / "user" / "hmz-daemon.service"
     unit.parent.mkdir(parents=True)
     unit.write_text(f"[Service]\nExecStart={far.home}/.local/bin/{other} run\n")
     Programs(far).provision()
-    assert far.left() == ["0.5.3", VERSION]
+    assert far.left() == ["0.5.1", "0.5.3", VERSION]
+    unit.unlink()
+    assert Programs(far).remove(keep=1) == ["0.5.3"]
+    assert far.left() == ["0.5.1", VERSION]
+    # What leads nowhere, or to something else, keeps nothing.
+    link.unlink()
+    link.write_text("#!/bin/sh\n")
+    assert Programs(far).remove(keep=1) == ["0.5.1"]
 
 
 @pytest.mark.parametrize(
@@ -866,10 +879,37 @@ def test_a_record_another_user_could_have_made_is_not_read(
         assert Programs(far).probe().daemon == "running"
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="macOS sets no XDG_RUNTIME_DIR")
+@pytest.mark.parametrize("said", [None, ""], ids=["unset", "empty"])
+@pytest.mark.parametrize("record", ["daemon.json", "hosts/one.json"])
+def test_a_shell_without_a_runtime_directory_sees_a_login_s_daemon(
+    released: Released,
+    far: Far,
+    said: str | None,
+    record: str,
+) -> None:
+    """REQ-SDK-020, REQ-SDK-021: what it keeps in `/run/user/<uid>/hmz` is read."""
+    far.logins.mkdir()
+    far.run_dir = far.run_dir.rename(far.logins / "4000000")
+    del far.env["XDG_RUNTIME_DIR"]
+    if said is not None:
+        far.env["XDG_RUNTIME_DIR"] = said
+    for days, version in enumerate(("0.5.4", "0.5.3", "0.5.2", "0.5.1"), 1):
+        far.unpacked(version, days)
+    child = _daemon(far, far.programs / "0.5.1", record)
+    try:
+        Programs(far).provision()
+        assert far.left() == ["0.5.1", "0.5.4", VERSION]
+    finally:
+        child.kill()
+        child.communicate()
+    assert Programs(far).remove(keep=1) == ["0.5.4", "0.5.1"]
+
+
 def test_a_shell_that_does_not_know_where_a_daemon_is_has_nothing_removed(
     released: Released, far: Far
 ) -> None:
-    """REQ-SDK-020."""
+    """REQ-SDK-020: there is no `/run/user/<uid>` either."""
     if not Path("/proc/self/exe").exists():
         pytest.skip("a Mac has the one place")
     del far.env["XDG_RUNTIME_DIR"]

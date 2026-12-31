@@ -11,7 +11,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard, Once, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant, SystemTime};
 
 use sha2::{Digest, Sha256};
 
@@ -325,6 +325,38 @@ fn req_desktop_003_the_programs_of_the_release_are_put_on_this_machine() {
     assert_eq!((opened.unwrap().as_str(), told), ("stdio", Vec::new()));
     let asked = fs::read_to_string(world.at.path().join("asked")).unwrap();
     assert_eq!(asked.lines().count(), 1, "{asked}");
+}
+
+/// REQ-DESKTOP-003, REQ-SDK-021: the release that the user's `hmz-daemon` is of stays on another
+/// machine; on this one no link alone keeps a release.
+#[test]
+fn req_desktop_003_what_a_link_leads_to_stays_on_another_machine() {
+    for here in [true, false] {
+        let world = World::new(true);
+        // Linux, where a daemon keeps its record in a directory of the login's.
+        let profile = "export XDG_RUNTIME_DIR=\"$HOME\"\n";
+        fs::write(world.home().join(".profile"), profile).unwrap();
+        for (days, one) in [(3, "0.5.1"), (2, "0.5.2"), (1, "0.5.3")] {
+            let at = world.programs().join(one);
+            program(&at.join("hmz-daemon"), "#!/bin/sh\n");
+            let then = SystemTime::now() - Duration::from_secs(days * 86400);
+            fs::File::open(at).unwrap().set_modified(then).unwrap();
+        }
+        let link = world.home().join(".local/bin/hmz-daemon");
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(world.programs().join("0.5.1/hmz-daemon"), &link).unwrap();
+        let (place, answer) = match here {
+            true => (world.here(), None),
+            false => (world.there(), Some(true)),
+        };
+        let (opened, _) = world.opens(&place, Some(&world.release), answer);
+        assert_eq!(opened.unwrap(), "stdio");
+        let stays: &[&str] = match here {
+            true => &["0.5.3", VERSION],
+            false => &["0.5.1", "0.5.3", VERSION],
+        };
+        assert_eq!(world.held(), stays, "here: {here}");
+    }
 }
 
 /// REQ-DESKTOP-003: a machine that can fetch none is sent them, once the user agreed.

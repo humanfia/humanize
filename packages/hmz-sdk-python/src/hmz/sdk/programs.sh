@@ -6,7 +6,8 @@
 #   probe TOKEN VERSION         says what is there, and changes nothing
 #   fetch TOKEN VERSION URL     downloads an archive, and unpacks nothing of it
 #   send TOKEN VERSION          the same, of the archive on standard input
-#   place TOKEN VERSION SHA256  checks that archive, and puts what it holds where it belongs
+#   place TOKEN VERSION SHA256  checks that archive, and puts what it holds where it belongs; where
+#                               ` here` ends the hash, that is on the machine of who asks
 #   remove TOKEN VERSION KEEP   removes the programs of all but so many releases
 #
 # TOKEN is the seconds since 1970 by the caller's clock, an `x`, and letters and digits of its own:
@@ -324,7 +325,18 @@ started() {
   done
 }
 
+# A link that `hmz` makes, or the user.
+links() {
+  leads "$HOME/.local/bin/$1" || unknown="where ~/.local/bin/$1 leads cannot be told"
+  marks "$at"
+}
+
 serviced() {
+  # Those of another machine stay as they are, and so does what they lead to.
+  case $last in
+    *" here") ;;
+    *) links hmz-daemon; links hmz-connector ;;
+  esac
   for unit in "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/hmz-daemon.service" \
     "$HOME/.config/systemd/user/hmz-daemon.service" \
     "$HOME/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist"; do
@@ -337,9 +349,7 @@ serviced() {
         case $line in
           *"/.local/bin/$one"*)
             told=yes
-            # A link that `hmz` makes, or the user.
-            leads "$HOME/.local/bin/$one" || unknown="where $HOME/.local/bin/$one leads cannot be told"
-            marks "$at"
+            links "$one"
             ;;
           *Exec*"$one"* | *string*"$one"*) named=yes ;;
         esac
@@ -360,10 +370,13 @@ serviced() {
 uses() {
   used=" " unknown= real=$(cd "$programs" 2>/dev/null && pwd -P)
   real=${real:-$programs}
-  case $(uname -s):${XDG_RUNTIME_DIR-} in
-    Linux:/*) [ -d "$XDG_RUNTIME_DIR" ] && [ -O "$XDG_RUNTIME_DIR" ] ;;
+  # As of cron, or of `su`: the daemon of a login keeps its record where the login has its own.
+  under=${XDG_RUNTIME_DIR:-/run/user/$uid}
+  case $(uname -s):$under in
+    Linux:/*) [ -d "$under" ] && [ -O "$under" ] ;;
     Linux:*) false ;;
-  esac || unknown="XDG_RUNTIME_DIR names no directory of this user, and a daemon started where it does would not be seen"
+  esac || unknown="XDG_RUNTIME_DIR names no directory of this user, where a daemon may be"
+  [ "${XDG_RUNTIME_DIR-}" ] || started "$under/hmz"
   machines started
 }
 
@@ -463,7 +476,7 @@ is_free() {
       ;;
   esac
   [ -z "$unknown" ] ||
-    fails other "$missing whether a daemon or a flow runner runs from the others cannot be told: $unknown; remove $dest if no daemon and no flow runner runs from it, and try again"
+    fails other "$missing whether a daemon or a flow runner runs from the others cannot be told: $unknown; remove $dest if none does, and try again"
 }
 
 puts() {
@@ -556,7 +569,7 @@ case $mode in
     cleans
     echo "$node $$" >"$work/owner" || unwritten "no space is left"
     if is=$(hashes "$work/archive"); then
-      [ "${is%% *}" = "$last" ] || fails untrusted "${is%% *}"
+      [ "${is%% *}" = "${last%% *}" ] || fails untrusted "${is%% *}"
     elif [ ! -e "$work/sent" ]; then
       # One the caller sent was checked by the caller.
       fails lacks "sha256sum or shasum"

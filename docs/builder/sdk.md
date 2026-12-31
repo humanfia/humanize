@@ -293,7 +293,7 @@ except ProvisionError as why:
 print(done.how, done.at)  # "fetched" the first time, and "there" from then on
 ```
 
-`provision(heard=...)` tells each step and how far the download is. `Programs().probe()` says what is on the machine and changes nothing, and `Programs().remove(keep=1)` removes the programs of all but this release, less those that a daemon, a running flow or the login service still uses. An SDK that runs from a checkout has no release to fetch from, and raises `Unfetched`.
+`provision(heard=...)` tells each step and how far the download is. `Programs().probe()` says what is on the machine and changes nothing, and `Programs().remove(keep=1)` removes the programs of all but this release, less those that a daemon, a running flow or the login service still uses and, on another machine, the one that `~/.local/bin/hmz-daemon` or `~/.local/bin/hmz-connector` leads to. An SDK that runs from a checkout has no release to fetch from, and raises `Unfetched`.
 
 `Programs` takes other machines as well: an `ssh://` route, `wsl` or `wsl:<distro>` on Windows, or a `Channel` of your own, whose one method runs a command there. This puts the programs in a container:
 

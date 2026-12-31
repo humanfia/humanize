@@ -101,7 +101,8 @@ def test_a_machine_is_provisioned_by_its_route(host: Host) -> None:
     _whole(host)
     assert programs.probe().versions == (VERSION,)
     assert programs.provision().how == "there"
-    # Without `XDG_RUNTIME_DIR` there, a daemon that runs from them might not be seen.
+    # Where `XDG_RUNTIME_DIR` there names nothing, a daemon that runs might not be seen.
+    (host.home / ".profile").write_text("export XDG_RUNTIME_DIR=/nowhere\n")
     with pytest.raises(ProvisionError, match="XDG_RUNTIME_DIR"):
         programs.remove(keep=1)
     assert host.held() == [VERSION]

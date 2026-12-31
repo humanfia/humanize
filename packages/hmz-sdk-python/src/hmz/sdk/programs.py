@@ -24,6 +24,7 @@ import platform
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -92,6 +93,9 @@ PATIENCE: Final = 900.0
 
 #: How long, in seconds, a program here is given to say its version, which it does at once.
 _SAYING: Final = 10.0
+
+#: Where systemd makes the directory that a login has its `XDG_RUNTIME_DIR` name, by its uid.
+_LOGINS: Final = Path("/run/user")
 
 #: How large an archive may be: several times what one is.
 _LARGEST: Final = 512 << 20
@@ -310,7 +314,8 @@ class Programs:
 
         This SDK's own is kept first, then those put there last. Those that a running daemon or
         flow runner was started from, or that the login service names, are kept too, and are
-        not counted.
+        not counted; so are, on a machine other than this one, those that
+        `~/.local/bin/hmz-daemon` or `~/.local/bin/hmz-connector` there leads to.
 
         Returns:
           The versions removed.
@@ -533,13 +538,17 @@ def _started() -> Iterator[Path]:
     """
     # The daemon of a shell without XDG_RUNTIME_DIR keeps its own in the temporary directory.
     temporary = Path(tempfile.gettempdir()) / f"hmz-{os.getuid()}"
+    machines = [places.machine_path(), temporary]
     if sys.platform == "linux" and places.machine_path() == temporary:
-        # As of cron, or of `su`: a login's daemon keeps its own where this shell does not know.
-        raise OSError(
-            "XDG_RUNTIME_DIR names no directory of this user's, and a daemon started where it "
-            "does would not be seen"
-        )
-    for machine in dict.fromkeys((places.machine_path(), temporary)):
+        # As of cron, or of `su`: a login's daemon keeps its own where the login has its files.
+        login = _LOGINS / str(os.getuid())
+        if os.environ.get("XDG_RUNTIME_DIR") or not _is_own(login):
+            raise OSError(
+                "XDG_RUNTIME_DIR names no directory of this user's, and a daemon started where "
+                "it does would not be seen"
+            )
+        machines.append(login / "hmz")
+    for machine in dict.fromkeys(machines):
         try:
             if not places.private_directory(machine):
                 # Another user's, or one another user can write: it says nothing of this one's.
@@ -563,6 +572,15 @@ def _started() -> Iterator[Path]:
                 raise ValueError(f"{record} names no process")
             if (one := _started_from(pid)) is not None:
                 yield one
+
+
+def _is_own(at: Path) -> bool:
+    """Whether there is a directory of this user's."""
+    try:
+        found = at.stat()
+    except OSError:
+        return False
+    return stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid()
 
 
 def _started_from(pid: int) -> Path | None:

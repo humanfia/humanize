@@ -24,15 +24,19 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/{daemon.json,hosts/*.json}
     - wsl:${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # which runners run there
     - wsl:${TMPDIR}/hmz-{uid}/hosts/*.json
+    - wsl:/run/user/{uid}/hmz/daemon.json  # where XDG_RUNTIME_DIR is not set: whether a daemon or runner of an earlier release runs, before that release is removed
+    - wsl:/run/user/{uid}/hmz/hosts/*.json  # the same
     - ssh:${XDG_RUNTIME_DIR}/hmz/hosts/*.json
     - ssh:${TMPDIR}/hmz-{uid}/hosts/*.json
+    - ssh:/run/user/{uid}/hmz/daemon.json  # where XDG_RUNTIME_DIR is not set: whether a daemon or runner of an earlier release runs, before that release is removed
+    - ssh:/run/user/{uid}/hmz/hosts/*.json  # the same
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # macOS: which programs the login service names
     - wsl:${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ssh:${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ssh:${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # macOS: to which programs such a link leads, where that service names it
-    - "wsl:${HOME}/.local/bin/{hmz-daemon,hmz-connector}"
-    - "ssh:${HOME}/.local/bin/{hmz-daemon,hmz-connector}"
+    - "wsl:${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # to which programs such a link leads
+    - "ssh:${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # the same
     - wsl:${XDG_RUNTIME_DIR}/hmz/daemon.json
     - wsl:${TMPDIR}/hmz-{uid}/daemon.json
     - wsl:${TMPDIR}/humanize-{uid}/daemon.json

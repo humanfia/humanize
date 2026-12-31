@@ -293,7 +293,7 @@ WHILE a daemon runs on a machine, the SDK SHALL neither stop it nor change or re
 
 ### Requirement: REQ-SDK-021 Programs of earlier releases
 
-WHEN it has put the programs of its release on a machine, the SDK SHALL remove those of every other release there but the one put there last before it and those that a running daemon, a running flow runner or the user's login service was started from or names.
+WHEN it has put the programs of its release on a machine, the SDK SHALL remove those of every other release there but the one put there last before it and those that a running daemon, a running flow runner or the user's login service was started from or names, and, on a machine other than this one, the release that `~/.local/bin/hmz-daemon` or `~/.local/bin/hmz-connector` there leads to.
 
 #### Scenario: The third release
 - **GIVEN** the programs of releases A and B, put there in that order, no daemon and no flow runner running, and no login service

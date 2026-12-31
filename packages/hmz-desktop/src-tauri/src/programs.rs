@@ -262,8 +262,16 @@ impl Machine<'_> {
                 tell(&format!("Unpacking hmz {version}"));
             }
         };
+        // On this machine a link in `~/.local/bin` keeps a release only where the login service
+        // names that link.
+        let on = match self.place {
+            #[cfg(unix)]
+            Place::Here(_) => " here",
+            _ => "",
+        };
+        let sum = format!("{sha256}{on}");
         let lines = self
-            .asks("place", &sent, &[version, sha256], until, None, &hears)
+            .asks("place", &sent, &[version, &sum], until, None, &hears)
             .map_err(|why| match why {
                 Why::Other(why) => match why.strip_prefix(UNTRUSTED) {
                     Some(is) => untrusted(&url, is, self.name),

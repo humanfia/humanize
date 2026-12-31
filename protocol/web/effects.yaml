@@ -32,13 +32,17 @@ filesystem:
     - ssh:/proc/{pid}/exe  # there: which programs the daemon or a runner that runs was started from
     - ssh:${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # there: which runners run
     - ssh:{route:tmp}/hmz-{uid}/hosts/*.json
+    - ssh:/run/user/{uid}/hmz/daemon.json  # where XDG_RUNTIME_DIR is not set: whether a daemon or runner of an earlier release runs, before that release is removed
+    - ssh:/run/user/{uid}/hmz/hosts/*.json  # the same
     - ssh:${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # there: which programs the login service names
     - ssh:${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
-    - "ssh:${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # there: to which programs such a link leads, where that service names it
+    - "ssh:${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # there: to which programs such a link leads
     - "{tls:ca}"  # to fetch the programs of its release
     - /proc/{pid}/exe  # which programs the daemon or a runner that runs was started from
     - ${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # which runners run
     - ${TMPDIR}/hmz-{uid}/hosts/*.json
+    - /run/user/{uid}/hmz/daemon.json  # where XDG_RUNTIME_DIR is not set: whether a daemon or runner of an earlier release runs, before that release is removed
+    - /run/user/{uid}/hmz/hosts/*.json  # the same
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # which programs the login service names
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # whether each is a link to the programs of a release, or something of the user's

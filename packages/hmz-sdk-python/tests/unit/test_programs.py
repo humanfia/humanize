@@ -526,7 +526,8 @@ def test_a_shell_that_does_not_know_where_a_daemon_is_has_nothing_removed(
     started: Callable[[Path], int],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """REQ-SDK-020: cron and `su` set no `XDG_RUNTIME_DIR`, where a login's daemon is."""
+    """REQ-SDK-020: it names no directory of the user's, and `/run/user` has none either."""
+    monkeypatch.setattr("hmz.sdk.programs._LOGINS", machine.parent / "none")
     pid = started(released.unpacked("0.5.0", days=9) / "hmz-daemon")
     (machine / "daemon.json").write_text(json.dumps({"pid": pid}))
     released.unpacked("0.5.1", days=8)
@@ -545,11 +546,39 @@ def test_a_shell_that_does_not_know_where_a_daemon_is_has_nothing_removed(
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="macOS sets no XDG_RUNTIME_DIR")
+@pytest.mark.parametrize("record", ["daemon.json", "hosts/0123456789abcdef.json"])
+@pytest.mark.parametrize("said", [None, ""], ids=["unset", "empty"])
+def test_a_shell_without_a_runtime_directory_sees_a_login_s_daemon(
+    said: str | None,
+    record: str,
+    released: Released,
+    machine: Path,
+    started: Callable[[Path], int],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """REQ-SDK-020, REQ-SDK-021: cron and `su` set no `XDG_RUNTIME_DIR`; a login does."""
+    logins = tmp_path / "logins"
+    logins.mkdir()
+    (logins / str(os.getuid())).symlink_to(machine.parent)
+    monkeypatch.setattr("hmz.sdk.programs._LOGINS", logins)
+    pid = started(released.unpacked("0.5.0", days=9) / "hmz-daemon")
+    (machine / record).write_text(json.dumps({"pid": pid}))
+    released.unpacked("0.5.1", days=8)
+    if said is None:
+        monkeypatch.delenv("XDG_RUNTIME_DIR")
+    else:
+        monkeypatch.setenv("XDG_RUNTIME_DIR", said)
+    _puts(released, "0.6.0", "0.6.1")
+    assert released.left() == ["0.5.0", "0.6.0", "0.6.1"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="macOS sets no XDG_RUNTIME_DIR")
 def test_such_a_shell_puts_programs_in_an_empty_directory(
     released: Released, machine: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """REQ-SDK-020: nothing runs from what holds nothing."""
-    del machine
+    monkeypatch.setattr("hmz.sdk.programs._LOGINS", machine.parent / "none")
     monkeypatch.delenv("XDG_RUNTIME_DIR")
     released.at.mkdir(parents=True)
     assert Programs().provision().how == "fetched"
@@ -561,7 +590,7 @@ def test_such_a_shell_says_which_programs_in_part_to_remove(
     released: Released, github: GitHub, machine: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """REQ-SDK-020: a daemon it does not see may run from them, which the user can tell."""
-    del machine
+    monkeypatch.setattr("hmz.sdk.programs._LOGINS", machine.parent / "none")
     monkeypatch.delenv("XDG_RUNTIME_DIR")
     (released.unpacked(VERSION) / "hmz-connector").unlink()
     before = _contents(released.at)
