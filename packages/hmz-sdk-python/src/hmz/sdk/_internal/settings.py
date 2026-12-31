@@ -323,7 +323,9 @@ def _fixed(held: dict[str, Any]) -> list[str]:
     fixed = _mended(cast("dict[str, object]", clis)) if isinstance(clis, dict) else []
     if held.get(SPELLED) != SPELLING:
         machines = held.get(MACHINES)
-        table = cast("dict[str, object]", machines) if isinstance(machines, dict) else {}
+        table = (
+            cast("dict[str, object]", machines) if isinstance(machines, dict) else {}
+        )
 
         def saved(driver: str, name: str) -> bool:
             kept = table.get(driver)
