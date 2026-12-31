@@ -146,7 +146,7 @@ for that.
 	started. *SIGINT* is ignored; *SIGTERM* closes what it holds and ends
 	it.
 
-A daemon that ends, whether by a signal, *daemon.stop* or being idle, removes
+A daemon that ends, whether by a signal, *hmz-daemon stop* or being idle, removes
 its sockets and _MDIR_/daemon.json and leaves its runners running.
 
 # DRIVERS

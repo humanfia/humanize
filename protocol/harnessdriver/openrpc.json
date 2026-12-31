@@ -870,7 +870,7 @@
     {
       "name": "session.open",
       "summary": "Open a session: fresh, forked from an open one, or carrying a kept conversation on.",
-      "description": "Starts the CLI, or leaves that to the first turn, as the harness needs. The conversation of a fork, or of one carried on without `regain`, is the CLI's own copy: what it goes on to say never reaches the original. Failed or cancelled, it leaves no process and no session.",
+      "description": "Starts the CLI, or leaves that to the first turn, as the harness needs. The conversation of a fork, or of one carried on without `regain`, is the CLI's own copy: what it goes on to say never reaches the original. Failed or cancelled, it leaves no process and no session. UnsupportedOperation where `runs.where` is `there`: with `placement.harness.kind` `auto`, the owner opens it again with `here`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3212,6 +3212,7 @@
     {
       "name": "work.read",
       "summary": "Read a file of the machine of the work.",
+      "description": "HarnessSandboxed: the session's permission withholds the file. HarnessDropped: that machine cannot be reached.",
       "paramStructure": "by-name",
       "params": [
         {

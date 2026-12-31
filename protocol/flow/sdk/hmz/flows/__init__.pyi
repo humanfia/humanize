@@ -2310,7 +2310,7 @@ def load(ref: str) -> Flow:
       archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.tar.xz`) there, unpacked.
     - `git+URL[@rev][#subdir][:KEY]` -- the flow directory `subdir` (the root where
       absent), or the archive `subdir` names, of the repository at `rev` (default branch
-      where absent); URL scheme `https`, `http`, `ssh`, `file` or `git`.
+      where absent); URL scheme `https`, `ssh` or `file`.
 
     A flow is a directory holding an `hmz.toml` (`format = "0"` or `"1"`, `type = "flow"`, an
     `id` matching `[a-z][a-z0-9_-]*`, and one `[entries.KEY]` table per entry point, each

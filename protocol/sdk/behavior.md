@@ -36,7 +36,7 @@ The SDK SHALL download programs, or put them on a machine, only where the caller
 #### Scenario: Nobody said to install
 - **GIVEN** a machine with no program of Humanize
 - **WHEN** a program calls `Client.named` with `install` left out
-- **THEN** it raises `OSError` with that sentence
+- **THEN** it raises `OSError` with `hmz is not installed on <name>.`
 - **AND** the machine has no `programs` directory
 
 ### Requirement: REQ-SDK-019 Programs whole or not there

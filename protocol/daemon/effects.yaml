@@ -36,7 +36,7 @@
 # {tls:ca}: the certificates this system trusts, or those SSL_CERT_FILE, SSL_CERT_DIR or GIT_SSL_CAINFO name
 # {uv:index}: a package index that uv's or pip's own configuration names
 # {python}, {python:base}: the Python of the driver hosts, "PYTHON" in hmz-daemon(1), and the one it is made on
-# {checkout}: for a build of version 0.0.0, the checkout it lies in the `target` of or was built in
+# {checkout}: for a build of version 0.0.0, the checkout it lies in the `target` of, where nobody else may write in that, or was built in
 # {python:flows}: the Python a flow worker runs on
 # {plugin:exec}, {plugin:setup}: the [exec].command and [exec].setup of a format 1 package
 # {import:archive}: a .hmzepic that a client uploads
@@ -89,7 +89,7 @@ filesystem:
     # The system:
     - /etc/machine-id  # to tell this machine from others that share a home
     - /dev/tty  # whether `run` has a terminal; opened, never read
-    # By `uv` or `pip`, making the environment of a flow worker, on its machine:
+    # By `uv` or `pip`, making the environment of a flow worker, on its machine, or of the drivers here:
     - ${XDG_CONFIG_HOME}/uv/uv.toml
     - ${XDG_CONFIG_HOME}/pip/pip.conf
     - ${HOME}/.pip/pip.conf
@@ -213,7 +213,7 @@ network:
     - https://o4511914126344192.ingest.us.sentry.io:443
     # The official flowverse, flows and the skills of roles, by git:
     - git+https://github.com:443/humanfia/flowverse
-    - git+https://github.com:443/humanfia/humanize  # its own drivers, at the tag of its release
+    - git+https://github.com:443/humanfia/humanize  # its own drivers, at the tag of its release, with none of the sign-ins below
     - https://codeload.github.com:443/humanfia/humanize/tar.gz/refs/tags/*  # the same, where git cannot
     - https://github.com:443/{owner}/{repo}
     - "https://{role:skill}"
@@ -234,7 +234,7 @@ network:
     - "git+https://{harness-driver:source}"
     - "git+ssh://{harness-driver:source}"
     - "https://{harness-driver:source}"
-    # By `uv` or `pip`, for the environment of a flow worker:
+    # By `uv` or `pip`, for the environment of a flow worker or of the drivers:
     - https://pypi.org:443/simple/**
     - https://files.pythonhosted.org:443/**
     - https://github.com:443/astral-sh/python-build-standalone/releases/download/**  # by `uv`, for a Python
@@ -313,7 +313,9 @@ env:
     - GITHUB_TOKEN  # the same
     - GIT_CONFIG_GLOBAL
     - GIT_CONFIG_SYSTEM
-    # The same, but never for a repository somebody else than the user named:
+    # The same, but never for a repository somebody else than the user named: what a role names as a
+    # skill, what a ref, a flow that runs or the `.hmz/flows` of a project names, and what a flow or a
+    # driver depends on:
     - GH_ENTERPRISE_TOKEN
     - GITHUB_ENTERPRISE_TOKEN
     - GIT_ASKPASS
@@ -403,8 +405,8 @@ subprocess:
     - git
     - ssh  # by git
     - "{git:helper}"  # by git; for a backup, never one held in the tree that is backed up
-    - uv  # for a flow worker, on its machine
-    - python3  # the same, where that machine has no uv
+    - uv  # for a flow worker, on its machine, and for the drivers, here
+    - python3  # the same, where there is no uv
     - nvidia-smi  # the GPUs of this machine, and, by a script, of another
     - wslpath  # a Windows path given to runs.import inside WSL
     - /usr/sbin/ioreg  # on a Mac, as /etc/machine-id is on Linux

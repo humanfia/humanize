@@ -35,8 +35,7 @@ info:
     and an ssh destination starting with `-` or holding white space or NUL
     `<route> cannot be reached from here.`. `unix:`, `ssh://` and `wsl` are trusted: lines go
     directly over them and the session's device is `local`. `tcp://` and `p2p` are untrusted:
-    lines go only inside TLS-PSK terminated by `connector-tcp` (`protocol/connector-tcp/asyncapi.yaml`)
-    or `connector-p2p` (`protocol/connector-p2p/asyncapi.yaml`), and a client holding no secret for the
+    lines go only inside TLS-PSK terminated by `hmz-connector` (`protocol/connector/asyncapi.yaml`), and a client holding no secret for the
     daemon refuses the route (`<route> needs the secret of the daemon it reaches.`).
 
     A client that reconnects attaches again to each subscription with `since`.

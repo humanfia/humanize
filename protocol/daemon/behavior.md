@@ -219,7 +219,7 @@ WHEN it starts `git` for a repository the user named, the daemon SHALL hand it t
 - **WHEN** it starts `git` for a backup
 - **THEN** that `git` has neither
 
-### Requirement: REQ-DAEMON-053 No sign-in for what somebody else names
+### Requirement: REQ-DAEMON-053 Sign-ins kept from what somebody else names
 
 IF somebody else than the user named a repository, THEN the daemon SHALL hand its `git` no askpass program, a configured one included, and no token but GitHub's, for GitHub's hosts alone.
 
