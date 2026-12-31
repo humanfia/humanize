@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from hmz.tui._internal.model.epics import CHAT, ENDINGS, Ran, found
-from hmz.tui._internal.model.verses import LOCAL, OFFICIAL, USER, renamed, tilded
+from hmz.sdk.frontend import ENDINGS, MINE, OFFICIAL, Ran
+from hmz.sdk.frontend import epic_found as found
+from hmz.sdk.frontend import flow_renamed as renamed
 
 
 def test_every_way_an_epic_goes_is_listed_going_first_and_killed_last() -> None:
@@ -26,7 +27,7 @@ def test_an_epic_is_found_by_how_it_went_its_flow_and_its_task() -> None:
 
 
 def test_a_chat_is_found_as_a_chat_whatever_flow_it_names() -> None:
-    chat = Ran(Path("c"), flow="ralph", kind=CHAT)
+    chat = Ran(Path("c"), flow="ralph", kind="chat")
 
     assert found(chat, "done", flow="chat")
     assert not found(chat, "done", flow="ralph")
@@ -50,19 +51,4 @@ def test_a_chat_is_found_as_a_chat_whatever_flow_it_names() -> None:
 def test_a_flow_asked_for_by_its_old_name_is_said_by_its_new_one(
     name: str, expected: str
 ) -> None:
-    assert renamed(name, (OFFICIAL, LOCAL, USER, "theirs")) == expected
-
-
-@pytest.mark.parametrize(
-    ("at", "home", "expected"),
-    [
-        ("/home/me/kept/flows", "/home/me", "~/kept/flows"),
-        ("/home/me", "/home/me", "/home/me"),
-        ("/srv/flows", "/home/me", "/srv/flows"),
-        ("/home/me/flows", "~", "/home/me/flows"),
-    ],
-)
-def test_a_path_under_the_home_directory_is_written_from_a_tilde(
-    at: str, home: str, expected: str
-) -> None:
-    assert tilded(Path(at), Path(home)) == expected
+    assert renamed(name, (OFFICIAL, *MINE, "theirs")) == expected

@@ -5,3 +5,6 @@ hmz\.harnessdrivers\.engine\..*
 # Humanize's own harness drivers are packages loaded as any other driver is: their interface
 # is the driver API they implement, and the hmz.toml schema.
 hmz\.harnessdrivers\.builtin(\..*)?
+# What more than one of humanize's own drivers uses is private to them: no other driver is
+# handed it, and no interface of it is stated.
+hmz\.harnessdrivers\._shared(\..*)?

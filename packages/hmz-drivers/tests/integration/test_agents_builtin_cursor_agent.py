@@ -27,8 +27,14 @@ from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
 from hmz.harnessdrivers import CanAdopt, CanReadTraces, CanTally, HarnessDriver
-from hmz.harnessdrivers.builtin.cursor_agent import agent as agent_module
-from hmz.harnessdrivers.builtin.cursor_agent.agent import (
+from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver import (
+    PROFILE,
+    CursorAgentDriver,
+)
+from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver import (
+    agent as agent_module,
+)
+from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver.agent import (
     GROK_EFFORTS,
     CursorAgent,
     CursorAgentConfig,
@@ -36,10 +42,6 @@ from hmz.harnessdrivers.builtin.cursor_agent.agent import (
     effort_flag,
     grok_backed,
     spelled,
-)
-from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver import (
-    PROFILE,
-    CursorAgentDriver,
 )
 from tests.support import standing
 from tests.support.coganchor.doubles_core import Run

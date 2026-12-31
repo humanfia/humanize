@@ -14,7 +14,6 @@ import pytest
 
 import hmz.envdrivers
 from hmz.coganchor import transport
-from hmz.drivers._internal.reach import sshconfig
 from hmz.envdrivers import (
     CanAddress,
     CanDiscover,
@@ -34,7 +33,7 @@ PACKAGE = Path(hmz.envdrivers.__file__).parent / "builtin" / "ssh"
 
 def _module() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
-        "ssh_driver", PACKAGE / "ssh_driver.py"
+        "ssh_driver", PACKAGE / "ssh_driver" / "__init__.py"
     )
     assert spec is not None
     assert spec.loader is not None
@@ -45,6 +44,7 @@ def _module() -> ModuleType:
 
 
 ssh = _module()
+sshconfig: Any = importlib.import_module("ssh_driver.sshconfig")
 SSHConfig: Any = ssh.SSHConfig
 
 

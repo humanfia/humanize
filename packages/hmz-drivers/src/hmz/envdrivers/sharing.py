@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote
 
 from . import ResourceUnmet
-from ._owner import owner
+from ._shared.owner import owner
 
 if TYPE_CHECKING:
     from collections.abc import (

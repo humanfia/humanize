@@ -1,4 +1,4 @@
-"""`hmz.tui._internal.model.watching`: a run's graph and bill, as the daemon's figures tell them."""
+"""`hmz.tui.model.watching`: a run's graph and bill, as the daemon's figures tell them."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from hmz.tui._internal.model import btw
-from hmz.tui._internal.model.watching import (
+from hmz.tui.model import btw
+from hmz.tui.model.watching import (
     Counted,
     Figures,
     Shape,
@@ -109,7 +109,7 @@ def test_clocks_tick_here_between_two_payloads(
 ) -> None:
     figures = Figures(1, now=0.0)
     figures.took(_payload(), now=50.0)
-    monkeypatch.setattr("hmz.tui._internal.model.watching.time.monotonic", lambda: 52.5)
+    monkeypatch.setattr("hmz.tui.model.watching.time.monotonic", lambda: 52.5)
 
     assert figures.shape().since == {"builder": pytest.approx(5.5)}
 

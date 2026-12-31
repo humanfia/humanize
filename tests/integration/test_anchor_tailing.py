@@ -19,7 +19,7 @@ from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.backends import named
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.tailing import EVERY, Tail, road
-from hmz.harnessdrivers.builtin.claude.claude_agent import (
+from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )

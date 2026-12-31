@@ -1027,7 +1027,7 @@ fn req_coganchor_027_what_a_merger_wrote_goes_nowhere() {
     let said = homed(
         &machine,
         "cat \"$CLI/rules/hmz.rules\"; echo n > \"$CLI/rules/new\"",
-        json!({"own": [["rules", "back"]], "merges": [["hmz.harnessdrivers.builtin.codex.agent:_ruled", "[\"a\"]"]]}),
+        json!({"own": [["rules", "back"]], "merges": [["codex:rules", "[\"a\"]"]]}),
         json!({}),
     );
     assert!(said.text().starts_with("prefix_rule"), "{said:?}");

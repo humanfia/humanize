@@ -20,7 +20,7 @@ from rich.markup import escape
 from textual import work
 from textual.widgets import Button, Label, OptionList
 
-from hmz.tui._internal.words import t
+from hmz.tui.words import t
 
 from .accounts import _CALLED, _CORRECTS
 from .calls import _UNREACHED, LOCAL_DAEMON, _rpc
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import App
 
-    from hmz.tui._internal.model.machines import Runtime
+    from hmz.sdk.frontend import Runtime
 
 __all__ = [
     "_CHECKS",
@@ -781,7 +781,7 @@ def _sets_runtime(daemon: str, one: Runtime, *, replace: bool) -> None:
 
 def _runtime_of(said: Mapping[str, Any]) -> Runtime | None:
     """One runtime as `runtimes.list` answers it, or None for one this cannot make out."""
-    from hmz.tui._internal.model.machines import Runtime
+    from hmz.sdk.frontend import Runtime
 
     given = said.get("config")
     try:
@@ -1203,7 +1203,7 @@ class Runtiming(Form["Runtime"]):
           ValueError: For a row that does not read, or a name, workdir or fallback list no
             runtime can have.
         """
-        from hmz.tui._internal.model.machines import Runtime
+        from hmz.sdk.frontend import Runtime
 
         typed = self._typed_in
         config = dict(self._base)
@@ -1473,7 +1473,7 @@ class Discovering(Form[Found]):
 
         One saved under its name already, by an import or by hand.
         """
-        from hmz.tui._internal.model.machines import IMPORTED
+        from hmz.sdk.frontend import IMPORTED
 
         off: dict[str, str] = {}
         for one in found:
@@ -1630,7 +1630,7 @@ class Discovering(Form[Found]):
 
     def action_done(self) -> None:
         """Answers with the ones switched on, once there are any and none is by hand."""
-        from hmz.tui._internal.model.machines import IMPORTED
+        from hmz.sdk.frontend import IMPORTED
 
         on = [one for one in self._found if self._on(str(one.get("name")))]
         if self._reading:

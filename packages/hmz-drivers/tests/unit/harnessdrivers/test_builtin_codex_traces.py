@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hmz.harnessdrivers.builtin.codex import traces as codex
+from hmz.harnessdrivers.builtin.codex.codex_driver import traces as codex
 
 from .logs import ALL, jsonl
 

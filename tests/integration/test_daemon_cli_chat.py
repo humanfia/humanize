@@ -21,7 +21,7 @@ from hmz import cli
 from hmz.sdk import Refused
 from hmz.sdk._internal.places import machine
 from hmz.sdk.client import Client
-from hmz.tui._internal.model.figures import money
+from hmz.tui.model.figures import money
 from tests.support.doubles_core import AGENT, MODEL, install, started
 from tests.support.doubles_daemon import until
 from tests.support.unfenced import cannot_fence

@@ -10,8 +10,8 @@ from textual import events
 from textual.app import App
 
 from hmz.tui import Humanize
-from hmz.tui._internal.model.watching import Figures
 from hmz.tui.interface.prompt import Editor
+from hmz.tui.model.watching import Figures
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.monitoring.sheets import Details, Halts
 from tests.support.doubles_daemon import WAITS, written

@@ -21,15 +21,15 @@ from textual.binding import Binding
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.tui._internal.model.board import FLOW
-from hmz.tui._internal.model.figures import lasting
-from hmz.tui._internal.model.watching import tallied
-from hmz.tui._internal.words import t
+from hmz.tui.model.board import FLOW
+from hmz.tui.model.figures import lasting
+from hmz.tui.model.watching import tallied
 from hmz.tui.pick.agents import _IDLE, _WORKING
 from hmz.tui.pick.flowsetup import named_as
 from hmz.tui.pick.marks import _DOT, _shade
 from hmz.tui.pick.runs import chatting
 from hmz.tui.pick.sheet import Action, Key, Popup, Sheet, _popup
+from hmz.tui.words import t
 
 from .model import (
     _FIELD,
@@ -50,7 +50,7 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import App
 
-    from hmz.tui._internal.model.watching import Figures
+    from hmz.tui.model.watching import Figures
 
     from .model import BoardSeen, Placed
 
@@ -349,7 +349,7 @@ def details(
             )
         )
     if meters:
-        from hmz.tui._internal.model.budget import Budget
+        from hmz.sdk.frontend import Budget
 
         # Of the limits it sets, which cut a turn off at once, by the name its meter has.
         graces = Budget.model_validate(epic.get("budget")).graces

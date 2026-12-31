@@ -13,10 +13,17 @@ from hmz.harnessdrivers import (
     CanReadTraces,
     HarnessDriver,
 )
-from hmz.harnessdrivers.builtin.devin.devin_agent import DevinAgent, DevinAgentConfig
 from hmz.harnessdrivers.builtin.devin.devin_driver import PROFILE, DevinDriver
-from hmz.harnessdrivers.builtin.devin.devin_listed import DATABASE, FILE_GLOB, listed
-from hmz.harnessdrivers.builtin.devin.devin_traces import collect
+from hmz.harnessdrivers.builtin.devin.devin_driver.devin_agent import (
+    DevinAgent,
+    DevinAgentConfig,
+)
+from hmz.harnessdrivers.builtin.devin.devin_driver.devin_listed import (
+    DATABASE,
+    FILE_GLOB,
+    listed,
+)
+from hmz.harnessdrivers.builtin.devin.devin_driver.devin_traces import collect
 
 if TYPE_CHECKING:
     from pathlib import Path

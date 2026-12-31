@@ -28,8 +28,8 @@ from hmz.sdk._internal.reach.daemons import Daemons
 from hmz.sdk.client import Client
 from hmz.sdk.families.settings import Target
 from hmz.tui import own
-from hmz.tui._internal.model.look import APPEARANCES
-from hmz.tui._internal.words import LANGUAGES
+from hmz.tui.model.look import APPEARANCES
+from hmz.tui.words import LANGUAGES
 from tests.support.doubles_core import AGENT, install, write_flow
 from tests.support.homes import QUIET
 

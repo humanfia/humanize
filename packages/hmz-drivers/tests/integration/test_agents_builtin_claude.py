@@ -32,9 +32,12 @@ from hmz.coganchor.agents.hooks import UNTABLED, WAITING
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
-from hmz.harnessdrivers.builtin.claude import claude_accounting, claude_launch
-from hmz.harnessdrivers.builtin.claude import claude_settings as settings
-from hmz.harnessdrivers.builtin.claude.claude_agent import (
+from hmz.harnessdrivers.builtin.claude.claude_driver import (
+    claude_accounting,
+    claude_launch,
+)
+from hmz.harnessdrivers.builtin.claude.claude_driver import claude_settings as settings
+from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
     ClaudeCodeSession,
@@ -2365,7 +2368,7 @@ def test_moving_a_gateway_agent_to_a_model_the_gateway_lacks_moves_nothing(
 
 
 def test_an_account_takes_the_shells_choices_of_model_away() -> None:
-    from hmz.harnessdrivers.builtin.claude.claude_profile import PROFILE
+    from hmz.harnessdrivers.builtin.claude.claude_driver.claude_profile import PROFILE
 
     assert {
         *_CHOICES,

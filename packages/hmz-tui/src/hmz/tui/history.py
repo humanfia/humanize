@@ -19,7 +19,7 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
-from hmz.tui._internal.places import state
+from hmz.sdk.frontend import directories
 
 __all__ = ["History"]
 
@@ -34,7 +34,7 @@ class History:
           workspace: Where the interface is running, defaulting to this directory.
         """
         self._where = Path(workspace or Path.cwd()).resolve()
-        self._file = state() / "history.jsonl"
+        self._file = directories().state / "history.jsonl"
         #: Oldest first, and never the same thing twice running: a history is for finding
         #: what was said, and one thing said twice is one thing to find.
         self._said: list[str] = []

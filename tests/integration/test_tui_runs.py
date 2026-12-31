@@ -9,10 +9,9 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import pytest
 from pydantic import BaseModel, Field
 
+from hmz.sdk._internal.reach import local
+from hmz.sdk.frontend import Link, Runs
 from hmz.tui import Humanize
-from hmz.tui._internal.model.agents import Runs
-from hmz.tui._internal.reach import local
-from hmz.tui._internal.reach.link import Link
 from hmz.tui.asking import Asks
 from hmz.tui.flows.menu import Flows
 from tests.support.doubles_core import declare

@@ -23,8 +23,8 @@ from typing import TYPE_CHECKING
 import pytest
 from websockets.exceptions import ConnectionClosed
 
-from hmz.web._internal import where
-from hmz.web._internal.rpc import Peer, hello
+from hmz.sdk._internal import where
+from hmz.sdk._internal.rpc import Peer, hello
 from tests.support.doubles_daemon import serve_tcp
 from tests.support.doubles_ssh import Host, faked
 from tests.support.doubles_web import PATIENCE, Browser, PagePipe, served, states
@@ -138,11 +138,12 @@ def test_another_version_there_is_installed_and_said_as_it_is(
 
     def released(name: str) -> str:
         # A release of this hmz, which a development build is not.
-        return "1.2.3" if name == "hmz" else real(name)
+        return "1.2.3" if name == "hmz-sdk" else real(name)
 
     host.installs("1.0.0")
-    monkeypatch.setattr(importlib.metadata, "version", released)
     with served() as site:
+        # Once this machine's daemon is up, which a release would look for as its own.
+        monkeypatch.setattr(importlib.metadata, "version", released)
         browser = Browser(site)
         browser.signs_in()
         socket_ = browser.opens(_dial(BOX))

@@ -19,7 +19,7 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
+from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
     LOCAL_HEADERS,
     LOCAL_MAP,
     LiteLLMAgent,

@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.tui._internal.model import Refused
-from hmz.tui._internal.reach.link import Link
+from hmz.sdk import Refused
+from hmz.sdk.frontend import Link
 from hmz.tui.app import Humanize
 from hmz.tui.interface import state
 

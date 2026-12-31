@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from hmz.tui._internal.model.reports import KEPT, SENT
-from hmz.tui._internal.words import t
+from hmz.tui.model.reports import KEPT, SENT
+from hmz.tui.words import t
 
 from .sheet import Popup, _popup
 

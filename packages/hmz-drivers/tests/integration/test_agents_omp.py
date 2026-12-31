@@ -28,7 +28,10 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed, ReflectiveTool
-from hmz.harnessdrivers.builtin.omp.agent import OhMyPiAgent, OhMyPiAgentConfig
+from hmz.harnessdrivers.builtin.omp.omp_driver.agent import (
+    OhMyPiAgent,
+    OhMyPiAgentConfig,
+)
 from tests.support.doubles_agents import Standins, kinds, standins
 
 if TYPE_CHECKING:
@@ -616,7 +619,13 @@ def test_a_callback_offered_is_a_host_tool_run_here_when_reached_for(
 
 
 @pytest.mark.parametrize(
-    "module", ["omp.omp_driver", "pi.pi_driver", "omp.agent", "pi.agent"]
+    "module",
+    [
+        "builtin.omp.omp_driver",
+        "builtin.pi.pi_driver",
+        "builtin.omp.omp_driver.agent",
+        "_shared.pi.agent",
+    ],
 )
 def test_its_driver_loads_in_a_process_that_imported_it_first(
     module: str, tmp_path: Path
@@ -629,7 +638,7 @@ def test_its_driver_loads_in_a_process_that_imported_it_first(
             sys.executable,
             "-c",
             (
-                f"import hmz.harnessdrivers.builtin.{module}\n"
+                f"import hmz.harnessdrivers.{module}\n"
                 "import sys\n"
                 "from hmz.coganchor import harnessed\n"
                 "for one in ('pi', 'omp', 'oh-my-pi'):\n"

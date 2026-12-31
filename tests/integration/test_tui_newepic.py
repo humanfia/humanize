@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.sdk.frontend import Link
 from hmz.tui import Humanize
-from hmz.tui._internal.reach.link import Link
 from hmz.tui.monitoring.sheets import Entry
 from hmz.tui.shell import Zone
 from hmz.tui.views import newepic

@@ -186,7 +186,7 @@ def unbilled(monkeypatch: pytest.MonkeyPatch) -> None:
     Whoever runs the suite may have a key, a gateway or a geography of their own set; a
     stand-in Claude is billed by what its test says, never by that.
     """
-    from hmz.harnessdrivers.builtin.claude.claude_billing import NAMES
+    from hmz.harnessdrivers.builtin.claude.claude_driver.claude_billing import NAMES
 
     for name in NAMES:
         monkeypatch.delenv(name, raising=False)

@@ -1,4 +1,4 @@
-"""`hmz.harnessdrivers.builtin.agy.agy_agent`: agy held open on stream-json, or one `--print`."""
+"""`builtin.agy.agy_driver.agy_agent`: agy held open on stream-json, or one `--print`."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import build
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.builtin.agy.agy_agent import (
+from hmz.harnessdrivers.builtin.agy.agy_driver.agy_agent import (
     AntigravityCLIAgent,
     AntigravityCLIAgentConfig,
     AntigravityCLISession,

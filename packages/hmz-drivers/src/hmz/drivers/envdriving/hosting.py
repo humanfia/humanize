@@ -50,8 +50,8 @@ from hmz.envdrivers import (
     OpenRequest,
     Sandbox,
 )
-from hmz.envdrivers._leaving import LeftUpError
-from hmz.envdrivers._threads import to_its_end
+from hmz.envdrivers._shared.leaving import LeftUpError
+from hmz.envdrivers._shared.threads import to_its_end
 from hmz.envdrivers.bridge import BRIDGED, target
 
 from .failing import failed, worded

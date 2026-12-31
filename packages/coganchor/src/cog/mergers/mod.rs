@@ -1,12 +1,12 @@
 //! The mergers a virtual home names: each folds what a driver manages into the copy of a CLI's
 //! configuration in the home just built. Ports of the `@merger` functions in the built-in
-//! harness drivers of agy, codex, grok, mcode, pi and qwen, under
-//! `hmz.harnessdrivers.builtin`.
+//! harness drivers of agy, codex, grok, mcode, pi and qwen, under `hmz.harnessdrivers`.
 //! [Unit 14]
 //!
-//! Python finds a merger by its module and its name, importing the module where nothing has
-//! yet (`homes._merging`); here the same names are matched, so a `Virtual` said by `hmz`
-//! names the same merger on either side. Each writes the bytes its Python one writes.
+//! A merger is known on either side by one name, `<harness's id>:<what it merges>`, which
+//! Python's gives with `homes.named_merger` and which stays when its module moves. A name crosses
+//! only to a cog of the same release: the one a machine runs is the one this release ships. Each
+//! writes the bytes its Python one writes.
 
 mod agy;
 mod codex;
@@ -21,15 +21,15 @@ use std::path::Path;
 
 use serde_json::Value;
 
-/// Every merger's name, as `homes.merger` registers it: `<module>:<qualified name>`.
+/// Every merger's name, as `homes.named_merger` registers it.
 pub const NAMES: [&str; 7] = [
-    "hmz.harnessdrivers.builtin.agy.agy_agent:_agents",
-    "hmz.harnessdrivers.builtin.codex.agent:_ruled",
-    "hmz.harnessdrivers.builtin.grok.agent:_entered",
-    "hmz.harnessdrivers.builtin.mcode.mcode_agent:_plugged",
-    "hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked",
-    "hmz.harnessdrivers.builtin.pi.agent:_declare",
-    "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged",
+    "agy:agents",
+    "codex:rules",
+    "grok:model",
+    "mcode:servers",
+    "mcode:state",
+    "pi:provider",
+    "qwen:settings",
 ];
 
 /// Runs the merger `name` on the virtual home `home`, built moments ago and not yet started
@@ -56,19 +56,13 @@ pub fn merge(
     let may = May { readable, writable };
     let none = |done: io::Result<()>| done.map(|()| Vec::new());
     match name {
-        "hmz.harnessdrivers.builtin.agy.agy_agent:_agents" => none(agy::agents(home, &may)),
-        "hmz.harnessdrivers.builtin.codex.agent:_ruled" => none(codex::ruled(home, said, &may)),
-        "hmz.harnessdrivers.builtin.grok.agent:_entered" => none(grok::entered(home, said, &may)),
-        "hmz.harnessdrivers.builtin.mcode.mcode_agent:_plugged" => {
-            none(mcode::plugged(home, said, &may))
-        }
-        "hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked" => {
-            mcode::unlinked(home, said, &may)
-        }
-        "hmz.harnessdrivers.builtin.pi.agent:_declare" => none(pi::declare(home, said, &may)),
-        "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged" => {
-            none(qwen::merged(home, said, &may))
-        }
+        "agy:agents" => none(agy::agents(home, &may)),
+        "codex:rules" => none(codex::ruled(home, said, &may)),
+        "grok:model" => none(grok::entered(home, said, &may)),
+        "mcode:servers" => none(mcode::plugged(home, said, &may)),
+        "mcode:state" => mcode::unlinked(home, said, &may),
+        "pi:provider" => none(pi::declare(home, said, &may)),
+        "qwen:settings" => none(qwen::merged(home, said, &may)),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("no merger {name:?}"),

@@ -1,6 +1,6 @@
 //! MiniMax Code's mergers: its runtime state made the virtual home's own, and the flow's
 //! callbacks in the home's copy of `mcp.json`. Ports of
-//! `hmz.harnessdrivers.builtin.mcode.mcode_agent._unlinked` and `_plugged`.
+//! `hmz.harnessdrivers.builtin.mcode.mcode_driver.mcode_agent._unlinked` and `_plugged`.
 
 use std::fs;
 use std::io;

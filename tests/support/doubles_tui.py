@@ -908,8 +908,8 @@ class Answers:
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> Answers:
         """Watches every answer the interface sends from here on."""
-        from hmz.tui._internal.model import Refused
-        from hmz.tui._internal.reach.link import Link
+        from hmz.sdk import Refused
+        from hmz.sdk.frontend import Link
 
         real = Link.asked
 

@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from hmz.harnessdrivers.builtin.mcode.mcode_listing import MODELS, read
-from hmz.harnessdrivers.builtin.mcode.mcode_profile import PROFILE
+from hmz.harnessdrivers.builtin.mcode.mcode_driver.mcode_listing import MODELS, read
+from hmz.harnessdrivers.builtin.mcode.mcode_driver.mcode_profile import PROFILE
 
 #: What `mcode provider list --json` prints: one model chosen, a provider switched off, and a
 #: model with no id.

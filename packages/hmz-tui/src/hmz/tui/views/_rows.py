@@ -20,7 +20,7 @@ from rich.markup import escape
 from textual.content import Content
 from textual.widgets.option_list import Option
 
-from hmz.tui._internal.words import t
+from hmz.tui.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -97,11 +97,12 @@ def local(method: str, **params: Any) -> dict[str, Any]:
       params: What it takes; one given None is left out.
 
     Raises:
-      OSError: Where the daemon was not reached or refused it, saying why.
+      OSError: Where the daemon was not reached, saying why.
+      Refused: Where it refused it, saying why: a ValueError.
     """
     given = {name: value for name, value in params.items() if value is not None}
     if method == STOP:
-        from hmz.tui._internal.reach.local import attach
+        from hmz.sdk.frontend import attach
 
         link = attach(
             "tui", workspace=str(given["workspace"]), slot=str(given.get("slot") or "")

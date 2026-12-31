@@ -23,14 +23,14 @@ from hmz.harnessdrivers import (
     HarnessDriver,
 )
 from hmz.harnessdrivers.builtin.litellm import litellm_driver
-from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
+from hmz.harnessdrivers.builtin.litellm.litellm_driver import PROFILE, LiteLLMDriver
+from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
     LITELLM_SDK,
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )
-from hmz.harnessdrivers.builtin.litellm.litellm_driver import PROFILE, LiteLLMDriver
 
-HERE = Path(litellm_driver.__file__).parent
+HERE = Path(litellm_driver.__file__).parents[1]
 PYPROJECT = Path(__file__).parents[5] / "packages" / "hmz-drivers" / "pyproject.toml"
 
 

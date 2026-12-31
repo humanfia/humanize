@@ -17,7 +17,7 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed, ReflectiveTool
-from hmz.harnessdrivers.builtin.pi.agent import PiAgent, PiAgentConfig
+from hmz.harnessdrivers._shared.pi.agent import PiAgent, PiAgentConfig
 from tests.support.doubles_agents import (
     Standins,
     kinds,

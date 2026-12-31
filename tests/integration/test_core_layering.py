@@ -61,18 +61,14 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.drivers.tracing",
     },
     # Humanize's own harness drivers, each found and loaded as any other is: the interface
-    # and the engine, and the drivers' internal helpers.
-    "hmz.harnessdrivers.builtin": {"hmz.drivers._internal", "hmz.harnessdrivers"},
+    # and the engine, what several of them share there, and coganchor's public types.
+    "hmz.harnessdrivers.builtin": {"hmz.coganchor.types", "hmz.harnessdrivers"},
     # What an env driver imports: the interface with its errors, and the drivers' internal
     # helpers.
     "hmz.envdrivers": {"hmz.drivers._internal"},
     # Humanize's own env drivers, each a package found and run as any other is: the
     # interface, and coganchor's machines, targets and roads each reaches its machines through.
-    "hmz.envdrivers.builtin": {
-        "hmz.coganchor",
-        "hmz.drivers._internal",
-        "hmz.envdrivers",
-    },
+    "hmz.envdrivers.builtin": {"hmz.coganchor", "hmz.envdrivers"},
     # The process drivers run in: finding, loading and calling them.
     "hmz.drivers": {"hmz.coganchor", "hmz.envdrivers"},
     "hmz.drivers._internal": {"hmz.coganchor.types"},
@@ -87,7 +83,7 @@ ALLOWED: dict[str, set[str]] = {
     # Standalone SDK (`hmz-sdk`): zero dependency on `hmz-flowrt` or any other `hmz-*` package.
     "hmz.sdk": set(),
     # The web bridge (`hmz-web`): a client of the daemon through the public `hmz.sdk` API, plus
-    # its own `_internal` helpers and the page it serves.
+    # the page it serves.
     "hmz.web": {"hmz.sdk"},
 }
 
@@ -126,7 +122,7 @@ HANDOFFS: frozenset[tuple[str, str]] = frozenset(
         ("hmz.coganchor.harnessed", "hmz.drivers.harnessdriving"),
         # `hmz tui` opening the terminal interface.
         ("hmz.cli.tui", "hmz.tui"),
-        # `hmz web`: the page's server, and the origins it answers.
+        # `hmz web`: the command line of `hmz-web`.
         ("hmz.cli.web", "hmz.web"),
     }
 )

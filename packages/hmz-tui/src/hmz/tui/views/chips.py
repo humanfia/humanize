@@ -28,10 +28,10 @@ from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
-from hmz.tui._internal.words import t
 from hmz.tui.dropdown import Dropdown, Value, anchor
 from hmz.tui.pick.calls import apart
 from hmz.tui.shell import View
+from hmz.tui.words import t
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence

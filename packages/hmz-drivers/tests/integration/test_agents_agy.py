@@ -23,7 +23,7 @@ from hmz.coganchor.agents import (
     Unserved,
 )
 from hmz.coganchor.agents.skills import Loaded
-from hmz.harnessdrivers.builtin.agy.agy_agent import (
+from hmz.harnessdrivers.builtin.agy.agy_driver.agy_agent import (
     AntigravityCLIAgent,
     AntigravityCLIAgentConfig,
 )

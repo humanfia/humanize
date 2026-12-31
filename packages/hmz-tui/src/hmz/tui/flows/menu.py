@@ -18,9 +18,10 @@ from textual.message import Message
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
+from hmz.sdk.frontend import Runs
+from hmz.sdk.frontend import runs_read as read_back
+from hmz.sdk.frontend import runs_written as written
 from hmz.tui import humanfia
-from hmz.tui._internal.model.agents import Runs, read_back, written
-from hmz.tui._internal.words import t
 from hmz.tui.pick.agents import Agent, complete, settled
 from hmz.tui.pick.backups import Targets
 from hmz.tui.pick.calls import LOCAL_DAEMON
@@ -53,6 +54,7 @@ from hmz.tui.pick.marks import (
 from hmz.tui.pick.placing import Placing
 from hmz.tui.pick.runtimes import read_drivers, read_machines
 from hmz.tui.pick.sheet import _ACT_ADD, _ACT_REMOVE, _ACT_SAVE, Action, Key
+from hmz.tui.words import t
 
 from .questions import Fetches, Removes
 from .shelf import FAILS, Shelf, _rows, _text, fetchable
@@ -83,8 +85,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
     from textual.await_complete import AwaitComplete
 
-    from hmz.tui._internal.model.accounts import Model
-    from hmz.tui._internal.model.budget import Budget
+    from hmz.sdk.frontend import Budget, Model
     from hmz.tui.pick.flowsetup import Declared
     from hmz.tui.pick.marks import Drop
     from hmz.tui.pick.sheet import Sheet
@@ -829,7 +830,7 @@ class Flows(Drafts[Chosen]):
 
     def _copies(self) -> bool:
         """Whether the flow under the cursor is one to copy here: not one of this project's."""
-        from hmz.tui._internal.model.verses import LOCAL
+        from hmz.sdk.frontend import LOCAL
 
         one = self._under_cursor()
         return one is not None and one.whose != LOCAL
@@ -1577,7 +1578,7 @@ class Flows(Drafts[Chosen]):
           flow: The flow's id.
           version: The version.
         """
-        from hmz.tui._internal.model.verses import called as calling
+        from hmz.sdk.frontend import flow_called as calling
 
         #: The flow the install came to.
         touched: set[str] = set()
@@ -1607,7 +1608,7 @@ class Flows(Drafts[Chosen]):
           verse: The flowverse it was installed out of.
           flow: The flow's id.
         """
-        from hmz.tui._internal.model.verses import called as calling
+        from hmz.sdk.frontend import flow_called as calling
 
         called = calling(verse, flow)
         doing = t("Uninstalling {name}…", name=called)
@@ -1645,7 +1646,7 @@ class Flows(Drafts[Chosen]):
         if said is None:
             return
         url, name = said
-        from hmz.tui._internal.model.verses import plain
+        from hmz.sdk.frontend import plain
 
         def adding() -> str:
             said, self._aim = self._shelf.add(url, name)
@@ -1930,7 +1931,7 @@ def _about_a_run(
       The budget, or None for none or one that no longer reads back as one; each
       profiling switch by row id; and the backup targets by name, or None for the defaults.
     """
-    from hmz.tui._internal.model.budget import Budget
+    from hmz.sdk.frontend import Budget
 
     budget: Budget | None = None
     kept = held.get("budget")

@@ -264,19 +264,19 @@ def test_no_rust_source_writes_the_settings_but_by_the_one_that_takes_their_lock
 def test_a_python_source_that_asks_for_the_path_of_the_settings_is_seen() -> None:
     for said in (
         'here / "settings.toml"',
-        "from hmz.tui._internal import settings\nsettings.where()",
-        "from hmz.tui._internal import settings as kept\nkept.where()",
-        "import hmz.tui._internal.settings as kept\nkept.where()",
-        "import hmz.tui._internal.settings\nhmz.tui._internal.settings.where()",
-        "from hmz.tui._internal.settings import where\nwhere()",
-        "from hmz.tui._internal.settings import where as at\nat()",
+        "from hmz.sdk._internal import settings\nsettings.where()",
+        "from hmz.sdk._internal import settings as kept\nkept.where()",
+        "import hmz.sdk._internal.settings as kept\nkept.where()",
+        "import hmz.sdk._internal.settings\nhmz.sdk._internal.settings.where()",
+        "from hmz.sdk._internal.settings import where\nwhere()",
+        "from hmz.sdk._internal.settings import where as at\nat()",
         "from hmz.sdk import frontend\nfrontend.settings_file()",
         "from hmz.sdk.frontend import settings_file as at\nat()",
     ):
         assert _asks(Source(said)), said
     for said in (
-        "from hmz.tui._internal import where\nwhere.where()",
-        "from hmz.tui._internal.settings import changes\nchanges()",
+        "from hmz.sdk._internal import where\nwhere.where()",
+        "from hmz.sdk._internal.settings import changes\nchanges()",
         "from hmz.sdk.frontend import change_settings\nchange_settings(does)",
     ):
         assert not _asks(Source(said)), said

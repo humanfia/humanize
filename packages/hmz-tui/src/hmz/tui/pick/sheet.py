@@ -28,10 +28,10 @@ from textual.worker import (
     get_current_worker,  # pyright: ignore[reportUnknownVariableType]
 )
 
-from hmz.tui._internal.words import t
 from hmz.tui.closing import Closes
 from hmz.tui.dropdown import Dropdown, anchor
 from hmz.tui.selecting import Choices
+from hmz.tui.words import t
 
 from .marks import _INFORCE, _LABEL, _UNREAD, _capitals, _shade, hinted
 

@@ -13,8 +13,11 @@ from hmz.harnessdrivers import (
     CanReadTraces,
     HarnessDriver,
 )
-from hmz.harnessdrivers.builtin.grok.agent import GrokBuildAgent, GrokBuildAgentConfig
 from hmz.harnessdrivers.builtin.grok.grok_driver import PROFILE, GrokDriver
+from hmz.harnessdrivers.builtin.grok.grok_driver.agent import (
+    GrokBuildAgent,
+    GrokBuildAgentConfig,
+)
 from hmz.harnessdrivers.engine import Fence
 
 

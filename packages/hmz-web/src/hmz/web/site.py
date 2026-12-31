@@ -1,7 +1,7 @@
 """The web interface's server: the page's files, `/here`, and the bridges `/rpc` and `/dial`.
 
 It listens on this machine's loopback alone -- IPv4's and, where there is one, IPv6's, on one
-port -- and admits only a browser that came in through the address `hmz web` printed: that
+port -- and admits only a browser that came in through the address `hmz-web` printed: that
 address carries a key, which the browser is handed back as a cookie, and `/here`, `/rpc` and
 `/dial` are refused without it. A loopback port is open to every account on a machine, where the
 daemon's socket is not; the key is what keeps the daemon this account's. The `Host` a request
@@ -14,7 +14,7 @@ port left out being its scheme's own. So a reverse proxy on this
 machine that serves the page over `https` and hands on the `Host` it was asked is answered as
 the page itself is. One that rewrites `Host` is not, there being nothing in such a request
 that says the page was this server's -- a header a proxy adds is one anything on this machine
-can add -- unless `hmz web` was told the one origin its page is served at (`--origin`), which
+can add -- unless `hmz-web` was told the one origin its page is served at (`--origin`), which
 an `Origin` is then admitted for being.
 
 The page's own files are served to anybody on this machine; everything else the page does, it
@@ -48,7 +48,7 @@ from .bridge import Dials
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from ._internal.rpc import Peer
+    from hmz.sdk import Client
 
 __all__ = ["Site", "static"]
 
@@ -124,6 +124,10 @@ _DIGEST_LEN = 64
 
 #: Largest artifact streamed over HTTP (matches daemon MAX_BYTES, 64 MiB).
 _MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
+
+#: The codes of the daemon's that `/artifacts/` answers with as they are: a value refused, none
+#: of that name, and one that is not what it was; any other is 502.
+_ARTIFACT_REFUSED = (400, 404, 409)
 
 #: Chunk size for bounded streaming from the daemon via `files.read` (256 KiB).
 _ARTIFACT_CHUNK = 1 << 18
@@ -581,10 +585,10 @@ class _Handler(BaseHTTPRequestHandler):
         """Answers one request, checking it in order."""
         if self.site.loopback_only and not _is_loopback_ip(str(self.client_address[0])):
             raise _Refusal(
-                "Open the address hmz web printed, on the machine it runs on.", 403
+                "Open the address hmz-web printed, on the machine it runs on.", 403
             )
         if not self.site.allows_host(self.headers.get("Host", "")):
-            raise _Refusal("This Host header is not allowed by hmz web.", 403)
+            raise _Refusal("This Host header is not allowed by hmz-web.", 403)
         if method == "GET" and path == "/" and "key" in query:
             self._signs_in(query["key"])
             return
@@ -610,7 +614,7 @@ class _Handler(BaseHTTPRequestHandler):
         """Refuses a browser not let in, or a request not made by this server's own page."""
         if not self._signed_in():
             raise _Refusal(
-                "Open the address hmz web printed to let this browser in.", 401
+                "Open the address hmz-web printed to let this browser in.", 401
             )
         if not self._from_its_page():
             raise _Refusal("Use this server's own page to make this request.", 403)
@@ -655,7 +659,7 @@ class _Handler(BaseHTTPRequestHandler):
         """Hands a browser that came in with the key a cookie carrying it, and the page."""
         if not self.site.lets_in(key):
             raise _Refusal(
-                "That key is not this server's: open the address hmz web printed.", 403
+                "That key is not this server's: open the address hmz-web printed.", 403
             )
         self.send_response(HTTPStatus.SEE_OTHER)
         self.send_header("Location", "/")
@@ -692,29 +696,22 @@ class _Handler(BaseHTTPRequestHandler):
         if len(digest) != _DIGEST_LEN or any(ch not in _HEX for ch in digest):
             raise _Refusal("That is not an artifact digest.", 400)
 
-        from hmz.web._internal.reach import dial, local
-        from hmz.web._internal.rpc import Code, Peer, RpcError, hello
+        from hmz.sdk import Client, Refused
 
         try:
-            pipe = dial("unix:", start=local.start)
-        except (OSError, ValueError) as why:
+            daemon = Client.local(name="hmz-web", kind="web")
+        except OSError as why:
             raise _Refusal(f"The daemon cannot be reached: {why}", 503) from why
 
-        peer = Peer(pipe)
         handle: str | None = None
         try:
-            hello(peer, "hmz-web", "web", timeout=10)
             try:
-                meta = peer.call(
-                    "runs.artifact", {"name": epic, "digest": digest}, timeout=30
+                meta = daemon.call(
+                    "runs.artifact", {"name": epic, "digest": digest}, seconds=30
                 )
-            except RpcError as why:
-                status_map = {
-                    int(Code.REFUSED): 400,
-                    int(Code.NOT_FOUND): 404,
-                    int(Code.CONFLICT): 409,
-                }
-                raise _Refusal(why.message, status_map.get(why.code, 502)) from why
+            except Refused as why:
+                status = why.code if why.code in _ARTIFACT_REFUSED else 502
+                raise _Refusal(str(why), status) from why
             handle = str(meta["handle"])
             size = int(meta["size"])
             if not 0 <= size <= _MAX_ARTIFACT_BYTES:
@@ -741,7 +738,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Security-Policy", _ARTIFACT_POLICY)
             self._ends(size)
             try:
-                self._streams(peer, handle, size)
+                self._streams(daemon, handle, size)
             except (BrokenPipeError, ConnectionResetError):
                 raise
             except Exception:  # noqa: BLE001 -- its traceback logged, for want of an answer
@@ -752,19 +749,19 @@ class _Handler(BaseHTTPRequestHandler):
         finally:
             if handle is not None:
                 with contextlib.suppress(Exception):
-                    peer.call("files.close", {"handle": handle}, timeout=5)
+                    daemon.call("files.close", {"handle": handle}, seconds=5)
             with contextlib.suppress(Exception):
-                peer.close()
+                daemon.close()
 
-    def _streams(self, peer: Peer, handle: str, size: int) -> None:
+    def _streams(self, daemon: Client, handle: str, size: int) -> None:
         """Sends the bytes of what was opened as `handle`, whose headers are sent already."""
         offset = 0
         while offset < size:
             length = min(_ARTIFACT_CHUNK, size - offset)
-            part = peer.call(
+            part = daemon.call(
                 "files.read",
                 {"handle": handle, "offset": offset, "length": length},
-                timeout=30,
+                seconds=30,
             )
             chunk = base64.b64decode(str(part.get("data", "")), validate=True)
             if not chunk or offset + len(chunk) > size:

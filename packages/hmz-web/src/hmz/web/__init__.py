@@ -1,8 +1,8 @@
 """The web interface: every daemon the page reaches, drawn in a browser.
 
-    hmz web
+    hmz-web
 
-One more client of the daemons, as the terminal interface is: the page `hmz web` serves is a
+One more client of the daemons, as the terminal interface is: the page `hmz-web` serves is a
 client of this machine's daemon and of every other the user adds, over JSON-RPC,
 and this process holds no epic itself. What it serves is the page's own files, the
 directory it started in (`/here`), the WebSocket `/rpc` carried to this machine's daemon's
@@ -15,6 +15,8 @@ from __future__ import annotations
 import contextlib
 import html
 import os
+import secrets
+import stat
 import sys
 import threading
 from typing import TYPE_CHECKING
@@ -32,8 +34,31 @@ __all__ = [
     "is_origin",
     "kept_port",
     "listening",
+    "run",
     "serve",
 ]
+
+
+def run(
+    argv: Sequence[str],
+    *,
+    prog: str = "hmz-web",
+    brings: Callable[[bool], object] | None = None,
+) -> int:
+    """Runs the command line of `hmz-web`, as :func:`hmz.web.command.run` says.
+
+    Args:
+      argv: What followed the name of the program.
+      prog: What it was run as.
+      brings: What has the program of this machine's controller there before one is started.
+
+    Returns:
+      What it ends with.
+    """
+    from .command import run as runs
+
+    return runs(argv, prog=prog, brings=brings)
+
 
 #: The page a browser is opened on, which goes on to the address: the key is in a file only
 #: this account can read rather than on the command line of the browser, which every account
@@ -49,14 +74,14 @@ _PORTS = range(1, 65536)
 
 
 def _port_file() -> Path:
-    """`<state>/web-port`, the port the last `hmz web` of this home listened on."""
-    from hmz.web._internal.places import state
+    """`<state>/web-port`, the port the last `hmz-web` of this home listened on."""
+    from hmz.sdk.frontend import directories
 
-    return state() / "web-port"
+    return directories().state / "web-port"
 
 
 def kept_port() -> int:
-    """The port the last `hmz web` of this home listened on, or 0 where none is kept.
+    """The port the last `hmz-web` of this home listened on, or 0 where none is kept.
 
     A file that does not hold a port from 1 to 65535 is read as none.
     """
@@ -142,7 +167,7 @@ def _exposure_warning(
     if not reasons:
         return None
     return (
-        f"WARNING: hmz web is running with non-default exposure ({', '.join(reasons)}).\n"
+        f"WARNING: hmz-web is running with non-default exposure ({', '.join(reasons)}).\n"
         "Anyone who can reach this server and obtains the key can act as you on this machine.\n"
         "Securing access (TLS, authentication, firewall, and reverse-proxy rules) is your "
         "responsibility; proceed at your own risk."
@@ -153,12 +178,22 @@ def _keeps(port: int) -> None:
     """Writes the port listened on, by atomic replacement, where it has changed."""
     if kept_port() == port:
         return
-    from hmz.web._internal import atomic
-
     at = _port_file()
+    beside = at.with_name(f".{at.name}.{secrets.token_hex(8)}.new")
     with contextlib.suppress(OSError):
         at.parent.mkdir(parents=True, exist_ok=True)
-        atomic.writes(at, str(port))
+        # Made as opening a file makes it, with what the umask leaves of 0666; one already there
+        # keeps its permissions.
+        try:
+            with beside.open("x", encoding="ascii") as written:
+                with contextlib.suppress(FileNotFoundError):
+                    os.fchmod(written.fileno(), stat.S_IMODE(at.stat().st_mode))
+                written.write(str(port))
+                written.flush()
+                os.fsync(written.fileno())
+            beside.replace(at)
+        finally:
+            beside.unlink(missing_ok=True)
 
 
 @contextlib.contextmanager
@@ -207,10 +242,10 @@ def _reaches() -> None:
       ConnectionError: If it cannot be reached, which no port that cannot be listened on is
         said with -- `EADDRINUSE` where it is one of an older Humanize.
     """
-    from hmz.web._internal.reach import local
+    from hmz.sdk import Client
 
     try:
-        local.start()
+        Client.local(name="hmz-web", kind="web").close()
     except OSError as why:
         failed = ConnectionError(why.strerror if why.args[1:] else str(why))
         failed.errno = why.errno
@@ -236,7 +271,7 @@ def serve(
         while the thread it interrupted is already setting it: its lock is not reentrant.
         Set before it starts, nothing is started; set before the address is said, the address
         is neither said nor opened.
-      port: The port to listen on, 0 for any free one, or None for the one the last `hmz web`
+      port: The port to listen on, 0 for any free one, or None for the one the last `hmz-web`
         of this home listened on -- any free one where that cannot be listened on.
       origin: The origin a proxy that rewrites `Host` serves the page at, as
         `<scheme>://<host>[:<port>]`, or "" for none.
@@ -278,7 +313,7 @@ def serve(
         shown(site.address)
         page: Path | None = None
         if opened is not None:
-            from hmz.web._internal.places import machine
+            from hmz.sdk.frontend import machine
 
             page = machine() / f"web-{site.port}.html"
             # Before it is written: one stopped while writing it leaves none behind either.
