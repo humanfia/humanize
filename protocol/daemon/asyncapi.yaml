@@ -3,21 +3,21 @@ info:
   title: Humanize daemon session
   version: 4.16.0
   description: |
-    The session transport of an hmz daemon (`hmz ctl`), from the daemon's side. Every hmz interface
+    The session transport of an hmz daemon (`hmz-daemon`), from the daemon's side. Every hmz interface
     is a client of a daemon over one session: a carrier (L0), TLS-PSK on an untrusted carrier (L1),
     lines (L2), JSON-RPC 2.0 (L3). The method set and its schemas are `openrpc.json`; this document
     states only the transport.
 
     The daemon itself listens exclusively on local mode-0600 Unix sockets in its machine directory
     (`socket`, `scoped-link`, `ingress`). Every other carrier reaches it through an independent
-    connector process: `connector-stdio` (`hmz connector stdio`) carries its own standard streams,
+    connector process: `connector-stdio` (`hmz-connector stdio`) carries its own standard streams,
     a trusted carrier (`ssh`, `wsl`, or local stdio), to `socket`; untrusted network connectors
     (`connector-tcp`, `connector-p2p`) terminate L0+L1 (TCP or WebRTC, plus TLS 1.3 External PSK)
     themselves and authenticate each remote peer against `secrets.json`, then connect to `ingress`
     (`ingress.sock`) and send the first-line JSON downgrade preamble
-    `{"trusted": false, "device": "<secret_name>"}` before splicing NDJSON bytes into `hmz ctl`.
-    `hmz serve` (and the installed service) orchestrates `hmz ctl` alongside the configured network
-    connectors; `hmz ctl` itself spawns no network connector, and a daemon started on demand runs
+    `{"trusted": false, "device": "<secret_name>"}` before splicing NDJSON bytes into the daemon.
+    `hmz-daemon serve` (and the installed service) runs the daemon alongside the configured network
+    connectors; `hmz-daemon run` itself spawns no network connector, and a daemon started on demand runs
     none, so other machines reach this one over `tcp` or `p2p` only while the corresponding
     connector runs.
 
@@ -113,7 +113,7 @@ servers:
     protocol: unix
     description: |
       Where untrusted local connectors (`connector-tcp`, `connector-p2p`) forward authenticated
-      remote clients to `hmz ctl`: the Unix stream socket beside `daemon.sock`, mode 0600,
+      remote clients to the daemon: the Unix stream socket beside `daemon.sock`, mode 0600,
       reachable by the daemon's user alone, bound and removed with it. Both ends require a
       kernel-reported matching peer user id: the daemon closes a connection whose peer is another
       user, or one the system names none for, before anything is read from it.
@@ -122,7 +122,7 @@ servers:
       authenticates the remote peer against `secrets.json`, then connects to `ingress.sock` and
       writes the first-line JSON downgrade preamble `{"trusted": false, "device": "<secret_name>"}`
       (channel `ingress`), formatted as a line (Lines), before splicing NDJSON session bytes into
-      `hmz ctl`. Whatever comes over `ingress.sock` is untrusted. The daemon answers nothing to the
+      the daemon. Whatever comes over `ingress.sock` is untrusted. The daemon answers nothing to the
       preamble: it verifies that `<secret_name>` is a currently valid secret in `secrets.json`,
       admits the session as untrusted with `device` equal to `<secret_name>`, logs the admission,
       and reads every subsequent NDJSON line directly as the session's own (channel `session`).

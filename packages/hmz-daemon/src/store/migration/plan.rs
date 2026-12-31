@@ -4,22 +4,17 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::time::Duration;
 
 use serde_json::{Map, Value};
 
 use super::{is_kept, is_signed, names};
 use crate::api::workspace::resolved;
 use crate::epic::CHATTED;
+use crate::lifecycle::systemd::{UNIT, configured};
 use crate::places::Places;
 
 const JOURNAL: &str = "epic.jsonl";
 const SETTINGS: &str = "settings.yaml";
-const UNIT: &str = "systemd/user/hmz-daemon.service";
-/// How long systemd's manager is waited for, which the daemon does not start before.
-const ASKING: Duration = Duration::from_secs(5);
 /// What the desktop interface was called, and is.
 const DESKTOP: [&str; 2] = ["ai.humanfia.humanize", "ai.humanfia.hmz"];
 
@@ -238,30 +233,5 @@ fn earlier_unit(home: &Path) -> Option<PathBuf> {
     if !cfg!(target_os = "linux") || !earlier.symlink_metadata().ok()?.is_file() {
         return None;
     }
-    // The manager's own directory, which a shell's startup files may name otherwise.
-    let asked = managed().unwrap_or_default();
-    let named = asked
-        .lines()
-        .find_map(|line| line.strip_prefix("XDG_CONFIG_HOME="));
-    let now = named.map(Path::new).filter(|at| at.is_absolute())?;
-    (resolved(&now.join(UNIT)) != resolved(&earlier)).then_some(earlier)
-}
-
-/// What the user's systemd manager says its environment is, or None where it does not in time.
-fn managed() -> Option<String> {
-    let mut ran = Command::new("systemctl")
-        .args(["--user", "show-environment"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let from = ran.stdout.take()?;
-    let (tells, told) = mpsc::channel();
-    // Read on a thread of its own, as there is no reading a pipe up to a time.
-    std::thread::spawn(move || tells.send(io::read_to_string(from).ok()));
-    let said = told.recv_timeout(ASKING).ok().flatten();
-    let _ = ran.kill();
-    let _ = ran.wait();
-    said
+    (resolved(&configured()?.join(UNIT)) != resolved(&earlier)).then_some(earlier)
 }
