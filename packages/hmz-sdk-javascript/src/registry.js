@@ -34,19 +34,6 @@ function entered({ secret, ...rest }) {
   return secret && !rest.routes.every(trusted) ? { ...rest, secret } : rest
 }
 
-/**
- * A route as an earlier version of the page kept it, as it is now: a `stdio:ssh` or `stdio:wsl` one
- * without its prefix; null for one of a
- * kind there is no more, `stdio:local`, `ws`, `wss`, `easytier`, `relay` or `webrtc`.
- *
- * @param {string} route
- * @returns {string | null}
- */
-export function migrated(route) {
-  const now = route.replace(/^stdio:(?=ssh:|wsl)/, '')
-  return routeKind(now) ? now : null
-}
-
 /** Local's one route, by where the page is shown. */
 const LOCAL = /** @type {const} */ ({ web: 'unix:', macos: 'unix:', windows: 'wsl' })
 
@@ -94,24 +81,9 @@ export function registry(indexedDB = globalThis.indexedDB) {
       /** Whether whoever asked was already told it could not be opened. */
       let refused = false
       asked.onupgradeneeded = (event) => {
-        const db = asked.result
-        if (event.oldVersion < 1) {
-          db.createObjectStore('daemons', { keyPath: 'name' })
-          return
-        }
-        // Up to version 2 an entry pinned a daemon id and kept STUN and TURN servers, beside the
-        // browser's certificate in `keys`: none is kept now, and each route is written as now,
-        // one of a kind there is no more dropped, and an entry left with none with it.
-        if (db.objectStoreNames.contains('keys')) db.deleteObjectStore('keys')
-        const daemons = /** @type {IDBTransaction} */ (asked.transaction).objectStore('daemons')
-        const all = daemons.getAll()
-        all.onsuccess = () => {
-          for (const { name, routes = [] } of all.result) {
-            const now = routes.map(migrated).filter((one) => one !== null)
-            if (now.length) daemons.put({ name, routes: now })
-            else daemons.delete(name)
-          }
-        }
+        // What an earlier version kept stays as it was: a route of it that is none is said to be
+        // none where it is tried.
+        if (event.oldVersion < 1) asked.result.createObjectStore('daemons', { keyPath: 'name' })
       }
       // Another tab holds it as an earlier version kept it, and does not let go: said, where it
       // would otherwise be waited for with nothing shown, and asked for again by whoever asks next.

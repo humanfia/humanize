@@ -1083,10 +1083,11 @@ def _carried(pages: Sequence[str]) -> list[tuple[str, dict[str, Any]]]:
         return _rpc(LOCAL_DAEMON, method) if set(wanted) & set(pages) else {}
 
     return carried(
-        pages,
+        # The page a machine is written on goes by `runtimes` here, as `/settings runtimes`.
+        ["machines" if page == "runtimes" else page for page in pages],
         settings=asked("settings.get", "general", "backup"),
         nous=asked("nous.list", "nous"),
-        runtimes=asked("machines.list", "runtimes"),
+        machines=asked("machines.list", "runtimes"),
     )
 
 

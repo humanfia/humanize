@@ -62,8 +62,7 @@ def _one(machine: MachineRecord) -> dict[str, Any]:
 
 
 def _all(listed: Listed) -> dict[str, Any]:
-    items = getattr(listed, "machines", getattr(listed, "runtimes", ()))
-    return {"machines": [_one(one) for one in items]}
+    return {"machines": [_one(one) for one in listed.machines]}
 
 
 def _shown(value: object) -> str:
@@ -78,13 +77,12 @@ def _family(call: Call) -> Any:
 def run_list(call: Call) -> None:
     """List saved machines and the local machine."""
     listed = _family(call).list()
-    items = getattr(listed, "machines", getattr(listed, "runtimes", ()))
     call.answers(
         {"local": listed.local, **_all(listed)},
         table(
             [
                 ["local", str(listed.local.get("host", "")), ""],
-                *([one.driver, one.name, one.made] for one in items),
+                *([one.driver, one.name, one.made] for one in listed.machines),
             ]
         ),
     )
@@ -136,9 +134,8 @@ def _fields(driver: Driver) -> dict[str, dict[str, Any]]:
 
 
 def _found(listed: Listed, driver: str, name: str) -> MachineRecord | None:
-    items = getattr(listed, "machines", getattr(listed, "runtimes", ()))
     return next(
-        (one for one in items if (one.driver, one.name) == (driver, name)),
+        (one for one in listed.machines if (one.driver, one.name) == (driver, name)),
         None,
     )
 
@@ -351,8 +348,7 @@ def run_import(call: Call) -> None:
             code=400,
         )
     listed = machines.list()
-    items = getattr(listed, "machines", getattr(listed, "runtimes", ()))
-    saved = {one.name: one for one in items if one.driver == call.driver}
+    saved = {one.name: one for one in listed.machines if one.driver == call.driver}
     writing: list[tuple[Any, MachineRecord | None]] = []
     for key in dict.fromkeys(wanted):
         one = offered[key]

@@ -615,12 +615,7 @@ class NewEpic(Form[None]):
         self._read_for = folder
         self._flows = list(found.get("flows") or ())
         self._backends = dict(backends or {})
-        raw_machines: Any = (
-            runtimes.get("machines")
-            if "machines" in runtimes
-            else runtimes.get("runtimes") or ()
-        )
-        self._runtimes = list(raw_machines or ())
+        self._runtimes = list(runtimes.get("machines") or ())
         backup = cast("dict[str, Any]", settings.get("backup") or {})
         self._targets = list(backup.get("targets") or ())
         self._defaults = [str(one) for one in backup.get("defaults") or ()]

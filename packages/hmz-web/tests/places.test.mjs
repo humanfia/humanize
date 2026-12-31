@@ -16,7 +16,6 @@ const served = daemon({
   methods: {
     'workspaces.list': () => listed,
     'machines.list': () => ({ machines: runtimes }),
-    'runtimes.list': () => ({ runtimes }),
     'paths.list': ({ at }) => ({ at: at || '~', whole: at || '/home/me', up: '', entries: [], more: 0 }),
     'paths.complete': () => ({ paths: [] }),
   },

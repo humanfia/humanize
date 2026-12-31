@@ -44,15 +44,6 @@ WHEN a caller invokes `list`, `drivers`, `set`, `remove`, `check`, or `discover`
 - **WHEN** the caller invokes `client.machines.drivers()`, `client.machines.check(params)`, `client.machines.discover(params)`, and `client.machines.remove(params)`
 - **THEN** the client sends `machines.drivers`, `machines.check`, `machines.discover`, and `machines.remove` respectively with the exact named parameters passed by the caller
 
-### Requirement: REQ-SDKJS-004 Backward-compatible runtimes alias on Client
-
-The `Client` class SHALL expose `Client.runtimes` as a backward-compatible alias supporting `list`, `drivers`, `set`, `remove`, `check`, and `discover`.
-
-#### Scenario: Invoking machine operations through Client.runtimes alias
-- **GIVEN** a connected `Client` instance
-- **WHEN** the caller invokes `client.runtimes.list()`, `client.runtimes.set(params)`, or `client.runtimes.remove(params)`
-- **THEN** each call succeeds with the same parameter and result contract as `client.machines`
-
 ### Requirement: REQ-SDKJS-005 Write registry coverage for machines methods
 
 The `@humanfia/hmz-sdk` `WRITES` registry SHALL include `"machines.set"` and `"machines.remove"` while retaining `"runtimes.set"` and `"runtimes.remove"`.

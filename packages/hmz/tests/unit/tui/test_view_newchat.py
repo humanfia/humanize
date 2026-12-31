@@ -48,7 +48,6 @@ class Daemon:
             "chat.list": {"chats": []},
             "chat.harness.list": {"sessions": []},
             "machines.list": {"machines": []},
-            "runtimes.list": {"runtimes": []},
             "workspaces.list": {
                 "workspaces": [
                     {"path": HERE, "name": "project", "there": True},

@@ -7,6 +7,7 @@ import socket
 import sys
 import threading
 import time
+import tomllib
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -197,79 +198,113 @@ def test_hosts_of_the_ssh_config_are_offered_and_brought_in_once(
         daemons.imported([])
 
 
-def test_what_an_earlier_release_wrote_is_read_as_the_route_it_reached(
-    held: dict[str, Any],
+#: Entries that are none, each with how it came to be: what 0.2 and 0.3 wrote, and by hand.
+_UNREAD: tuple[Any, ...] = (
+    {"name": "cfg", "alias": "gpu", "host": "", "options": []},
+    {
+        "name": "typed",
+        "host": "box",
+        "port": 2222,
+        "options": [["Compression", "yes"], ["ServerAliveInterval", "30"]],
+    },
+    {"name": "pinned", "id": "a" * 52, "routes": ["tcp://gpu:41817"]},
+    {"name": "piped", "id": "", "routes": ["stdio:ssh://me@gpu:2222?identity=k"]},
+    {"name": "far", "via": "easytier", "peers": ["tcp://node.example:11010"]},
+    {"name": "mixed", "routes": ["unix:"], "host": "a"},
+    {"name": "none", "routes": []},
+    {"name": "local", "routes": ["unix:"]},
+    {"name": "odd", "routes": ["unix:"], "secret": "bad"},
+    {"routes": ["unix:"]},
+    {"name": 7, "nested": {"deep": [{"on": True}, 1.5]}},
+    "gpu",
+)
+
+
+def test_an_entry_that_is_none_is_not_read_and_stays_as_it_stands(
+    held: dict[str, Any], config: None
 ) -> None:
-    held["daemons"] = [
-        {"name": "cfg", "alias": "gpu", "host": "", "options": []},
-        {
-            "name": "typed",
-            "host": "box",
-            "user": "me",
-            "port": 2222,
-            "identity_file": "~/.ssh/id",
-            "proxy_jump": "",
-            "options": [["Compression", "yes"]],
-        },
-        # What no release wrote: an EasyTier daemon of an unreleased layout.
-        {
-            "name": "far",
-            "via": "easytier",
-            "secret": "sixteen-bytes-ok",
-            "peers": ["tcp://node.example:11010"],
-        },
-        {"name": "cfg", "routes": ["unix:"]},
-        {"name": "mixed", "routes": ["unix:"], "host": "a"},
-    ]
+    del config
+    first = {"name": "first", "routes": ["unix:"]}
+    last = {"name": "last", "routes": ["ssh://last"]}
+    held["daemons"] = [_UNREAD[0], first, *_UNREAD[1:6], last, *_UNREAD[6:]]
+    daemons = Daemons()
+    assert daemons.all() == [first, last]
+
+    # One added stands after all there is; one written over, where it stood.
+    new = daemons.write("new", {"routes": ["p2p"], "secret": _SECRET})
+    assert daemons.all() == [first, last, new]
+    last = daemons.write("last", {"routes": ["ssh://other"]}, replace=True)
+    kept = [_UNREAD[0], first, *_UNREAD[1:6], last, *_UNREAD[6:], new]
+    assert held["daemons"] == kept
+
+    # One brought in, and one taken away, leave the others.
+    assert daemons.imported(["gpu"]) == ["gpu"]
+    gpu = {"name": "gpu", "routes": ["ssh://gpu"]}
+    assert held["daemons"] == [*kept, gpu]
+    daemons.remove("first")
+    assert held["daemons"] == [one for one in [*kept, gpu] if one != first]
+
+
+def test_an_entry_that_is_none_holds_no_name(held: dict[str, Any]) -> None:
+    """What is not listed can be neither removed nor in the way of one of its name."""
+    held["daemons"] = [_UNREAD[1]]
     daemons = Daemons()
 
-    assert daemons.all() == [
-        {"name": "cfg", "routes": ["ssh://gpu"]},
-        {
-            "name": "typed",
-            "routes": [
-                "ssh://me@box:2222?identity=~%2F.ssh%2Fid&option=Compression=yes"
-            ],
-        },
-    ]
-    daemons.remove("cfg")
+    with pytest.raises(LookupError):
+        daemons.remove("typed")
+    assert held["daemons"] == [_UNREAD[1]]
+    typed = daemons.write("typed", {"routes": ["ssh://box:2222"]})
 
-    assert held["daemons"] == daemons.all()
-    assert "easytier" not in held
+    assert daemons.all() == [typed]
+    assert held["daemons"] == [_UNREAD[1], typed]
+    daemons.remove("typed")
+    assert held["daemons"] == [_UNREAD[1]]
 
 
-def test_what_0_3_wrote_is_read_without_its_id_and_the_routes_there_are_no_longer(
+def test_one_that_repeats_a_name_is_gone_at_the_next_write(
     held: dict[str, Any],
 ) -> None:
-    held["daemons"] = [
-        {
-            "name": "gpu",
-            "id": "a" * 52,
-            "routes": [
-                "stdio:ssh://me@gpu:2222?identity=k",
-                "tcp://gpu:41817",
-                "wss://relay.example/r",
-                "relay:wss://relay.example/r",
-                "webrtc:wss://relay.example/r",
-                "easytier:gpu",
-            ],
-        },
-        {"name": "here", "id": "", "routes": ["stdio:local", "stdio:wsl:Ubuntu"]},
-        {"name": "win", "id": "", "routes": ["stdio:wsl"]},
-        {"name": "far", "id": "b" * 52, "routes": ["easytier:far", "ws://box:80"]},
-        {"name": "odd", "id": "", "routes": ["gopher://x"]},
-    ]
+    box = {"name": "box", "routes": ["unix:"]}
+    held["daemons"] = [box, {"name": "box", "routes": ["ssh://box"]}]
     daemons = Daemons()
 
-    assert daemons.all() == [
-        {"name": "gpu", "routes": ["ssh://me@gpu:2222?identity=k", "tcp://gpu:41817"]},
-        {"name": "here", "routes": ["unix:", "wsl:Ubuntu"]},
-        {"name": "win", "routes": ["wsl"]},
-    ]
-    daemons.write("new", {"routes": ["p2p"], "secret": _SECRET})
+    assert daemons.all() == [box]
+    new = daemons.write("new", {"routes": ["unix:"]})
+    assert held["daemons"] == [box, new]
 
-    assert held["daemons"] == daemons.all()
-    assert [one["name"] for one in held["daemons"]] == ["gpu", "here", "win", "new"]
+
+def test_the_settings_file_keeps_every_key_of_an_entry_that_is_none() -> None:
+    from hmz.sdk._internal import settings
+
+    at = settings.where()
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.write_text(
+        """\
+[[daemons]]
+name = "old"
+host = "box"
+port = 2222
+options = [["Compression", "yes"]]
+
+[[daemons]]
+name = "box"
+routes = ["ssh://box"]
+
+[[daemons]]
+name = "far"
+routes = ["easytier:far"]
+since = 2026-01-02T03:04:05Z
+[daemons.peers]
+"node.example" = { port = 11010, on = true }
+""",
+        encoding="utf-8",
+    )
+    was = tomllib.loads(at.read_text(encoding="utf-8"))["daemons"]
+
+    new = Daemons().write("new", {"routes": ["unix:"]})
+
+    assert tomllib.loads(at.read_text(encoding="utf-8"))["daemons"] == [*was, new]
+    assert Daemons().all() == [was[1], new]
 
 
 def test_local_stands_up_and_nothing_else_is_reached_unasked() -> None:
@@ -784,24 +819,25 @@ def test_a_batch_carries_the_pages_asked_for_as_settings_calls() -> None:
     }
     pool = smart | {"name": "pool", "graph": _graph("codex/c")}
     nous = {"nous": [concrete, smart, pool], "default": "claude/a"}
-    runtimes: dict[str, Any] = {
+    machines: dict[str, Any] = {
         "local": {},
-        "runtimes": [
+        "machines": [
             {
                 "driver": "ssh",
                 "name": "gpu",
                 "config": {"host": "g", "made": "typed"},
                 "workdir": "/w",
                 "fallback": ["docker:box"],
+                "auto": True,
             }
         ],
     }
 
     sent = carried(
-        ("general", "nous", "runtimes", "backup"),
+        ("general", "nous", "machines", "backup"),
         settings=settings,
         nous=nous,
-        runtimes=runtimes,
+        machines=machines,
     )
 
     def written(one: dict[str, Any]) -> dict[str, Any]:
@@ -813,20 +849,21 @@ def test_a_batch_carries_the_pages_asked_for_as_settings_calls() -> None:
         ("nous.set", written(pool)),
         ("nous.set", written(concrete)),
         (
-            "runtimes.set",
+            "machines.set",
             {
                 "driver": "ssh",
                 "name": "gpu",
                 "config": {"host": "g", "made": "typed"},
                 "workdir": "/w",
                 "fallback": ["docker:box"],
+                "auto": True,
                 "replace": True,
             },
         ),
         ("settings.set", {"backup": {"targets": [target], "defaults": ["lab"]}}),
     ]
     assert (
-        carried(["general"], settings=settings, nous=nous, runtimes=runtimes)
+        carried(["general"], settings=settings, nous=nous, machines=machines)
         == sent[:1]
     )
 
@@ -834,7 +871,7 @@ def test_a_batch_carries_the_pages_asked_for_as_settings_calls() -> None:
 def test_a_batch_carries_no_reports_where_none_were_ever_answered() -> None:
     settings = {"details": False, "reports": None}
 
-    assert carried(["general"], settings=settings, nous={}, runtimes={}) == [
+    assert carried(["general"], settings=settings, nous={}, machines={}) == [
         ("settings.set", {"details": False})
     ]
 

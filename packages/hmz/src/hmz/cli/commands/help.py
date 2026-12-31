@@ -55,7 +55,6 @@ GROUPS: Final = (
             "backup",
             "config",
             "machine",
-            "runtime",
             "account",
             "agent",
             "secret",

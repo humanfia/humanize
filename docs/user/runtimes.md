@@ -7,8 +7,6 @@ description: Save a server, a Docker daemon, a swarm, Apple containers or a Slur
 
 A **Machine** is a saved compute target: an SSH host, container daemon, or cluster. Name a saved machine to run a chat, a flow's environment role (`Env`), or the flow itself (`--flow-env`) on it. Your own machine is always available without saving one.
 
-> **Compatibility note:** `hmz machine` is the primary command group for managing saved machines. `hmz runtime` remains available as a deprecated compatibility alias (writing a deprecation warning to `stderr`).
-
 ![The Runtimes page of Settings in Humanize Desktop: this machine, two SSH hosts and a Docker daemon, each checked](/shots/user-runtimes-list.svg)
 
 ## Machine types
@@ -130,7 +128,7 @@ You can omit the directory only when the machine has a saved **Workdir**. In the
 
 ### Manage machines
 
-`hmz machine` manages saved machines (with `hmz runtime` kept as a deprecated compatibility alias). Every command takes `--json` and `-t`/`--target NAME`; run any of them with `--help` for its fields and examples.
+`hmz machine` manages saved machines. Every command takes `--json` and `-t`/`--target NAME`; run any of them with `--help` for its fields and examples.
 
 ```sh
 hmz machine drivers

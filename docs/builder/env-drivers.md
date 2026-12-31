@@ -120,8 +120,7 @@ the model does not declare is refused, so a misspelt setting is said rather than
 `Config.name` is the machine's name, filled in by hmz.
 
 The model's JSON Schema is the form the terminal interface and the web page draw for a machine:
-the daemon's `machines.drivers` (`hmz machine drivers`, with `hmz runtime drivers` as a
-deprecated alias) hands it out for every driver.
+the daemon's `machines.drivers` (`hmz machine drivers`) hands it out for every driver.
 `hmz machine add <id> <name> FIELD=VALUE...` and `machines.set` write a machine once the
 `Config` has read it, refusing it in the `Config`'s own words otherwise. Saved machines also
 support hmz-managed `auto = true|false` (default `false`) to opt into automatic selection,

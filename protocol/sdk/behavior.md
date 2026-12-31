@@ -80,20 +80,6 @@ WHEN a caller invokes `list`, `drivers`, `set`, `remove`, `check`, or `discover`
 - **WHEN** the caller invokes `machines.drivers()` and `machines.discover(driver)`
 - **THEN** the SDK sends `machines.drivers` and `machines.discover` with the exact named parameters declared in `protocol/daemon/openrpc.json`
 
-### Requirement: REQ-SDK-006 Backward-compatible runtimes alias
-
-The `hmz.sdk` package SHALL preserve `Runtimes` and `Hmz.runtimes` as backward-compatible aliases that interoperate with saved machines managed through `Machines`.
-
-#### Scenario: Reading a machine saved via Machines through Runtimes
-- **GIVEN** a machine saved through `hmz_client.machines.set(...)`
-- **WHEN** a caller queries `hmz_client.runtimes.all()` or `hmz_client.runtimes.find(driver, name)`
-- **THEN** the `runtimes` alias returns the same saved record without raising an error
-
-#### Scenario: Removing a record through the runtimes alias
-- **GIVEN** a machine saved through `hmz_client.machines.set(...)`
-- **WHEN** a caller invokes `hmz_client.runtimes.remove(driver, name)`
-- **THEN** the machine is deleted and `hmz_client.machines.find(driver, name)` returns `None`
-
 ### Requirement: REQ-SDK-007 Python of a daemon it starts
 
 WHEN the SDK starts this machine's daemon, the Python that the SDK runs on has the packages `hmz-flowrt` and `hmz-drivers`, and `HMZ_PYTHON` is not set, the SDK SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
@@ -378,12 +364,6 @@ IF the `hmz-daemon` of its version is on a machine and does not run there, THEN 
 - **Verification:** `contract`
 
 The `hmz.sdk` client SHALL restrict all filesystem, network, environment, subprocess, and observability interactions to resources declared in `protocol/sdk/effects.yaml`, the programs that its own shell scripts start included, on whichever machine a script runs.
-
-### Invariant: INV-SDK-002 Machines and runtimes alias parity
-- **Category:** `idempotency`
-- **Verification:** `contract`
-
-The `hmz.sdk` client SHALL ensure `Hmz.machines` and `Hmz.runtimes` observe and mutate the same underlying daemon machine registry for every valid driver and machine configuration.
 
 ### Invariant: INV-SDK-003 An installation nobody may write to
 - **Category:** `security`
