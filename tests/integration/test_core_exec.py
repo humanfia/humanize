@@ -1232,7 +1232,7 @@ def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
     said = str(refused.value)
     assert refused.value.code == 409
     assert said.startswith(
-        "goal: 'worker': ClaudeCodeAgent cannot be held to its permission on this machine"
+        "goal: 'worker': claude cannot be held to its permission on this machine"
     )
     ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
     assert ran.returncode == 2, ran.stderr
