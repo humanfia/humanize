@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import shlex
 from functools import partial
 from typing import TYPE_CHECKING, cast
 
 from rich.markup import escape
 from textual import work
-from textual.widgets import Label, OptionList
+from textual.widgets import Input, Label, OptionList
 from textual.widgets.option_list import Option
 
 from hmz.sdk.frontend import unanswered
@@ -269,16 +270,31 @@ class Providers(Pages):
         Last in each CLI's group rather than first: what somebody came here to read is the
         accounts they made, and this is the one that was always there.
         """
+        target = self._target
         try:
-            listed = _rpc(self._target, "accounts.list")
+            listed = _rpc(target, "accounts.list")
         except _UNREACHED as why:
             self._accounts = []
             self._tell(_ACCOUNTS, bad(escape(str(why))))
             return
+        if target != self._target:
+            return  # aimed elsewhere meanwhile, which is read in its turn
         self._accounts = sorted(
             (_account_of(one) for one in listed.get("accounts") or ()),
             key=lambda one: (one.cli, not one.name, one.name),
         )
+
+    @work(group="accounts")
+    async def _reads_accounts(self) -> None:
+        """Reads the accounts off the event loop, and puts the page up again once they are.
+
+        A daemon that has yet to bring the packages of the drivers answers once it has.
+        """
+        await asyncio.to_thread(self._read_accounts)
+        self._fill()
+        # Onto the list once it is read, from the buttons an empty one had the focus on.
+        if not isinstance(self.focused, (OptionList, Input)):
+            self._settles_focus()
 
     @staticmethod
     def _named(one: Provider) -> str:
@@ -450,8 +466,6 @@ class Providers(Pages):
         Args:
           one: The account.
         """
-        import asyncio
-
         if not one.name:
             self._said = self._machines(one.cli)
             self._fill()
@@ -505,8 +519,6 @@ class Providers(Pages):
         saved. What it runs is asked afterwards, without holding the page up: see
         :meth:`_probes`.
         """
-        import asyncio
-
         if self.opening():
             return
         showing = cast(
@@ -669,8 +681,6 @@ class Providers(Pages):
           asking: Whether to ask everything its way asks, which correcting it does, rather
             than only what it does not hold.
         """
-        import asyncio
-
         if not one.name:
             self._said = self._machines(one.cli)
             self._fill()

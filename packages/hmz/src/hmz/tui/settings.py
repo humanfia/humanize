@@ -70,6 +70,7 @@ from .pick.calls import (
     _machine_wide,
     _rpc,
     agents_here,
+    apart,
     keeps_here,
     kept_here,
 )
@@ -105,12 +106,10 @@ from .pick.sheet import Action, Key
 from .usage import Spends
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
 
     from textual.app import App
     from textual.await_complete import AwaitComplete
-
-    from hmz.sdk.frontend import Model
 
     from .app import Humanize
 
@@ -306,7 +305,7 @@ def _unsaved(named: str, why: Exception) -> str:
 
 
 def menu(page: int | None = None) -> Adjusts:
-    """`/settings`, made on what is installed here, for whoever opens it.
+    """`/settings`, for whoever opens it.
 
     Args:
       page: Which page to open inside, counting from the first of :data:`PAGES`, or None
@@ -315,9 +314,7 @@ def menu(page: int | None = None) -> Adjusts:
     Returns:
       The menu, to be put on the screen.
     """
-    agents, unavailable = agents_here()
-    agents.update(unavailable)
-    return Adjusts(agents, page=page, unavailable=frozenset(unavailable))
+    return Adjusts(page=page)
 
 
 class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
@@ -361,20 +358,14 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
 
     def __init__(
         self,
-        agents: Mapping[str, tuple[Model, ...]],
         *,
         page: int | None = None,
-        unavailable: frozenset[str] = frozenset(),
     ) -> None:
         """Initializes the menu on what is remembered now.
 
         Args:
-          agents: The backends offered here, and what each of them says it runs, which is
-            what the nous page chooses a concrete nous out of.
           page: Which page to open inside, counting from the first of :data:`PAGES`, or
             None for the screen of them all.
-          unavailable: The optional backends that still need installing, which Ai-chan's
-            is offered as it is anywhere else an agent is set up.
         """
         super().__init__()
         #: The General page, as the daemon aimed at keeps it (:meth:`_read_general`).
@@ -398,7 +389,6 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         self._kinds_was = dict(self._kinds)
         self._system: bool = wanted["system"]
         self._system_was = self._system
-        self._unavailable = unavailable
         self._workspace = str(Path.cwd())
         self._target = LOCAL_DAEMON
         self._flow = ""
@@ -408,7 +398,6 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
         self._forget = False
         #: Whether the Daemon group is being read off a daemon just picked, or saved.
         self._switching = self._saving = False
-        self._offered = dict(agents)
         #: How this person's interface is drawn and what it is written in, as it is kept:
         #: what the cursor is on is shown, and this is what is put back. Read with the
         #: Workspace page, off this machine's daemon.
@@ -428,7 +417,7 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
     def _ask(self) -> None:
         """Reads the pages that are lists, and puts up whichever is open."""
         self._reads_nous()
-        self._read_accounts()
+        self._reads_accounts()
         self._read_machines()
         self._read_daemons()
         self._fill()
@@ -1598,8 +1587,16 @@ class Adjusts(Providers, Machines, NousPage, Backups, Daemons, Spends):
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
         )
+        # Asked only here, a daemon that has yet to bring the packages of the drivers being
+        # one whose settings may be what is to be changed.
+        self._said = t("Reading…")
+        self._fill()
+        agents, unavailable = await apart(agents_here)
+        self._said = ""
+        self._fill()
+        agents.update(unavailable)
         chosen = await showing.push_screen_wait(
-            Agent(named, runs, self._offered, unavailable=self._unavailable)
+            Agent(named, runs, agents, unavailable=frozenset(unavailable))
         )
         return chosen if chosen is not None and complete(chosen) else None
 

@@ -646,6 +646,7 @@ class _Prompt(_State):
         """
         if not self.is_running:
             return
+        self._sends_held()
         # First, since the keys drawn below are read off whether anything is offered.
         self._reconsiders()
         # Left, first match wins, as opencode's status line resolves it: what is running if
@@ -656,12 +657,7 @@ class _Prompt(_State):
         chat = self.chatting()
         waits = self._waits_on() if self._run is not None and not working else ""
         bar = _SPINNER[int(time.monotonic() / _REFRESH) % len(_SPINNER)]
-        # Entered and not sent: it is in the editor still, unless it was changed since.
-        unsent = (
-            self._unsent is not None
-            and self.query_one("#editor", Editor).text.strip() == self._unsent[0]
-        )
-        if self._starting or unsent:
+        if self._starting or self._unsent is not None:
             # Asked to start and not yet started: a host may be coming up and a flow being
             # imported, and a line that still read as idle would be a line typed into nothing.
             left = f"[$secondary]{bar}[/] {t('Starting…')}"

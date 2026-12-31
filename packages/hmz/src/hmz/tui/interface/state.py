@@ -67,6 +67,8 @@ if TYPE_CHECKING:
     from hmz.tui.pick.flowsetup import Declared
     from hmz.tui.pick.questions import Installs
 
+    from .prompt import Editor
+
 __all__ = [
     "_DOT",
     "_HOME",
@@ -487,8 +489,8 @@ class _State(Stage[None]):
         #: and whether it is known by now which there is to open on.
         self._models_asked = self._agents_known = False
         #: The line entered before that was known, which stays in the editor until it is
-        #: (`_waits_for_agents`), with the place it was sent from; or None.
-        self._unsent: tuple[str, object] | None = None
+        #: (`_waits_for_agents`), with the place and the editor it was entered in; or None.
+        self._unsent: tuple[str, object, Editor] | None = None
         #: What `/env` named of a chat no host held yet, and that chat: opened once its host
         #: lists its envs, and forgotten where it is not carried on.
         self._env_wanted: tuple[str, str] | None = None
@@ -824,29 +826,33 @@ class _State(Stage[None]):
         self._chat_runs = self._chat_agent(kept)
         if self._chat_runs is None:
             self._agents_known = False
-        self._reads_agents(kept)
+        self._reads_agents()
 
     @work(exclusive=True, group="agents")
-    async def _reads_agents(self, kept: Mapping[str, Any] | None = None) -> None:
+    async def _reads_agents(self) -> None:
         """Asks the daemon what is installed here, for what falls back on it.
 
         Off the screen's thread, and left behind where this closes meanwhile: a daemon that
-        has yet to bring the packages of the drivers answers once it has, minutes later.
-
-        Args:
-          kept: What `settings.get` answered just now, to choose the agent of the next chat
-            by, or None to choose one only where there is none yet.
+        has yet to bring the packages of the drivers answers once it has, minutes later. The
+        agent of the next chat is chosen again on what it says, unless a chat has begun.
         """
-        self._agents, _ = await apart(agents_here, _READING)
+        agents, _ = await apart(agents_here, _READING)
+        # As it last said, where it was not reached now.
+        self._agents = agents or self._agents
+        kept = await apart(self._kept_here)
         self._agents_read = True
         if self._declared is not None:
             self._models = settled(self._models, self._declared.agents, self._agents)
-        begun = bool(self._chat_id) or self._starting
-        if self._chat_runs is None or (kept is not None and not begun):
-            self._chat_runs = self._chat_agent(kept or {})
+        begun = (
+            self._chat_id
+            or self._starting
+            or self._run is not None
+            or self._continuing is not None
+        )
+        if self._chat_runs is None or not begun:
+            self._chat_runs = self._chat_agent(kept)
         if not self._agents or self._models_asked or opens_on(self._agents):
             self._agents_known = True
-        self._sends_held()
         self._draw()
 
     def _sends_held(self) -> None:

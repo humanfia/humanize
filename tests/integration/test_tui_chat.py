@@ -28,7 +28,6 @@ from hmz.sdk._internal.reach import local
 from hmz.sdk.client import Client
 from hmz.sdk.frontend import Ran
 from hmz.tui import Humanize
-from hmz.tui import app as interface_app
 from hmz.tui.chats import Resumes
 from hmz.tui.envs.pages import Envs
 from hmz.tui.flows.menu import Flows
@@ -37,7 +36,7 @@ from hmz.tui.interface import state
 from hmz.tui.interface.prompt import Editor
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
-from hmz.tui.settings import Adjusts
+from hmz.tui.settings import Adjusted, Adjusts
 from tests.support import daemons
 from tests.support.doubles_acp import PLAIN, install_plain, plainly
 from tests.support.doubles_tui import (
@@ -241,17 +240,27 @@ async def test_a_flow_started_before_the_agents_are_known_starts_once_they_are(
         assert app.query_one("#editor", Editor).text == ""
 
 
-async def test_the_settings_open_whatever_the_daemon_has_yet_to_say(
-    workspace: Path, installed: threading.Event, monkeypatch: pytest.MonkeyPatch
+async def test_a_line_waiting_is_sent_once_the_settings_name_an_agent(
+    workspace: Path, installed: threading.Event
 ) -> None:
-    del workspace
-    monkeypatch.setattr(interface_app, "agents_here", installed.wait)
-    monkeypatch.setattr(interface_app, "_SOON", 0.1)
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await shows(pilot, "Reading…")
-        await typed(pilot, "/settings")
+        await typed(pilot, "hello")
+        await shows(pilot, "Starting…")
+
+        # The settings open whatever the daemon has yet to say, and hold the line back.
+        await pilot.press("f2")
         await on(pilot, Adjusts)
+        Settings().chat_agent = Runs(RUNS)
+        app._took_settings(Adjusts.Settled(Adjusted()))  # noqa: SLF001 -- as a save does
+        await pilot.pause(1)
+        assert app.query_one("#editor", Editor).text == "hello"
+
+        await pilot.press("escape")
+        await shows(pilot, "heard hello", "◉ Done")
+        assert not installed.is_set()
+    assert heard(workspace) == ["hello"]
 
 
 async def test_a_refused_start_puts_the_status_line_back_at_rest(

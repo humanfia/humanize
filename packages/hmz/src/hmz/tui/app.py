@@ -65,7 +65,6 @@ from hmz.tui.pick.calls import (
     _UNREACHED,
     LOCAL_DAEMON,
     _rpc,
-    agents_here,
     apart,
     asking,
     keeps_here,
@@ -126,12 +125,6 @@ _VIEWS = ("monitor", "home", "session", "outworlder")
 #: started -- anything else after the `$`, a space, a bracket, a figure, nothing at all, names
 #: no flow there could be, and is a line somebody happened to begin with a `$`.
 _NAMED = re.compile(r"(?:@[\w.-]+/)?(?=[A-Za-z])[\w.-]+(?::[\w.-]+)?")
-
-#: A command that starts a flow at once, which one naming no task does not.
-_STARTS_FLOW = re.compile(r"/flow\s+\S+\s+\S")
-
-#: How long the daemon has to say what is installed before the settings open without, in seconds.
-_SOON = 5.0
 
 
 #: How long a daemon that has only just started is given to hear from PyPI which release is the
@@ -999,10 +992,10 @@ class Humanize(_Flows):
                 self._opens_form(asked)
             return
         if self._waits_for_agents(line):
-            self._unsent = line, self._place()
             editor = self._prompt()
             editor.text = line
             editor.move_cursor(editor.document.end)
+            self._unsent = line, self._place(), editor
             self._draw()
             return
         # Written down whatever it turns out to be: a task, a word put into a running flow,
@@ -1053,7 +1046,7 @@ class Humanize(_Flows):
     def _waits_for_agents(self, line: str) -> bool:
         """Whether a line needs an agent before it is known which there are.
 
-        A flow to start does, what it was set up with here falling back on them, and the first
+        A flow does, to be set up or started, its roles falling back on them, and the first
         line of a chat with no agent of its own. Such a line stays in the editor, where it can
         still be changed or taken back, and is sent once that is known.
 
@@ -1068,7 +1061,11 @@ class Humanize(_Flows):
             or self._btw is not None
         ):
             return False
-        if line.startswith("$") or _STARTS_FLOW.match(line):
+        named = _NAMED.match(line[1:]) if line.startswith("$") else None
+        if named and named.group() in flow_names():
+            set_up = named.group() == self._flow_named and self._set_up
+            return not self._agents_read and not set_up
+        if line.split(None, 1)[0] == "/flow":
             return not self._agents_read
         return (
             not self._agents_known
@@ -1090,15 +1087,22 @@ class Humanize(_Flows):
         )
 
     def _sends_held(self) -> None:
-        """Sends the line held, as enter would, unless it was changed or is of another place."""
+        """Sends the line held, as enter would, once what it needs is known.
+
+        Not under what was opened over it meanwhile, and not at all where it was changed since,
+        or where the interface has gone somewhere else.
+        """
         if self._unsent is None:
             return
-        (line, place), editor = self._unsent, self._prompt()
-        if editor.text.strip() != line or self._place() != place:
+        line, place, editor = self._unsent
+        if (
+            not editor.is_attached
+            or editor.text.strip() != line
+            or self._place() != place
+        ):
             self._unsent = None
-        elif not self._waits_for_agents(line):
-            self._unsent = None
-            editor.text = ""
+        elif editor.screen is self.screen and not self._waits_for_agents(line):
+            self._unsent, editor.text = None, ""
             self._sent(Editor.Sent(line))
 
     def _natively(self, line: str) -> bool:
@@ -1380,28 +1384,7 @@ class Humanize(_Flows):
                 "red",
             )
             return
-        self._opens_settings(opens)
-
-    @work(exclusive=True, group="settings")
-    async def _opens_settings(self, page: int | None) -> None:
-        """Opens the settings menu, on what the daemon says is installed here.
-
-        Or on what it last said, where it does not say in :data:`_SOON`: a daemon that cannot
-        bring the packages of the drivers may be one with a setting to change. And not over what
-        has been opened meanwhile.
-
-        Args:
-          page: Which page to open inside, or None for the screen of them all.
-        """
-        asked_on = self.screen
-        try:
-            agents, unavailable = await asyncio.wait_for(apart(agents_here), _SOON)
-        except TimeoutError:
-            agents, unavailable = dict(self._agents), {}
-        if self.screen is not asked_on:
-            return
-        agents.update(unavailable)
-        self.push_screen(Adjusts(agents, page=page, unavailable=frozenset(unavailable)))
+        self.push_screen(Adjusts(page=opens))
 
     @on(Adjusts.Settled)
     def _took_settings(self, event: Adjusts.Settled) -> None:

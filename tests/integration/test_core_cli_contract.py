@@ -645,8 +645,9 @@ def test_a_terminal_interface_opens_the_workspace_named_and_starts_nothing(
 
 
 @pytest.mark.skipif(daemon_bin.found() is None, reason="needs hmz-daemon built")
+@pytest.mark.parametrize("under", [b"", b"\x1bOQ"], ids=["the log", "the settings"])
 def test_a_terminal_interface_ends_while_what_it_asked_is_unanswered(
-    machine: Machine, tmp_path: Path
+    machine: Machine, tmp_path: Path, under: bytes
 ) -> None:
     """Left while the daemon still brings the packages of the drivers, which may take minutes."""
     brings, asked = tmp_path / "brings", tmp_path / "asked"
@@ -663,6 +664,8 @@ def test_a_terminal_interface_ends_while_what_it_asked_is_unanswered(
 
     opened, terminal, drawn = _opened(machine, cwd=tmp_path)
     until(lambda: asked.exists() or None, "the packages to be asked for")
+    until(lambda: b"F2" in drawn or None, "the interface to be drawn")
+    os.write(terminal, under)
     pressed = time.monotonic()
 
     def left() -> int | None:
