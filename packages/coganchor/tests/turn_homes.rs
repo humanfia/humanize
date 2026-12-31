@@ -1685,7 +1685,7 @@ fn req_coganchor_034_each_turns_sign_in_goes_back_to_its_own_account() {
         for (dir, last) in [(machine.cli(), 5), (account("one"), 4), (account("two"), 3)] {
             for name in ["creds", "s/creds", "s/new"] {
                 let now = fs::read_to_string(dir.join(name)).unwrap();
-                assert_eq!(now, format!("{last}\n"), "{how} {dir:?} {name}");
+                assert_eq!(now, format!("{last}\n"), "{how} {last} {name}");
             }
         }
         fs::remove_file(machine.cli().join("s/new")).unwrap();
