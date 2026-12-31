@@ -597,7 +597,13 @@ fn a_fence_keeps_out_the_stores_of_the_controller_whatever_the_turn_says() {
         all.join(" "),
         machine.user.display()
     );
-    for name in ["", "HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"] {
+    for name in [
+        "",
+        "HOME",
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+    ] {
         let mut env = machine.env();
         env[name] = json!(elsewhere);
         env.as_object_mut().unwrap().remove("");

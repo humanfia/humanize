@@ -41,7 +41,11 @@ fn document(at: &Path) -> Value {
 
 /// Refuses an account whose sign-in is, or is in, a link, which an earlier turn may have left:
 /// whoever is started with it would be signed in as another.
-pub fn straight(account: &Account, profile: &Profile, accounts: Option<&Path>) -> Result<(), Fault> {
+pub fn straight(
+    account: &Account,
+    profile: &Profile,
+    accounts: Option<&Path>,
+) -> Result<(), Fault> {
     let root = account.directory.as_ref().map(Path::new);
     match root.and_then(|root| linked(profile, root, accounts)) {
         None => Ok(()),

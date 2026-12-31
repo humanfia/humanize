@@ -163,7 +163,12 @@ impl Held<'_> {
                 .collect();
             writes.push(text(&directory(profile, &said))?);
         }
-        if profile.creds.iter().flatten().any(|one| one.starts_with('~')) {
+        if profile
+            .creds
+            .iter()
+            .flatten()
+            .any(|one| one.starts_with('~'))
+        {
             self.machine.home()?;
         }
         let roots = writes.clone();

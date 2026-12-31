@@ -47,7 +47,9 @@ impl Drop for Own {
     fn drop(&mut self) {
         if let Err(why) = cleared(&self.at, &self.held) {
             let at = self.at.display();
-            logs(format_args!("what a session left at {at} stays there: {why}"));
+            logs(format_args!(
+                "what a session left at {at} stays there: {why}"
+            ));
         }
     }
 }
@@ -286,7 +288,13 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert!(!ours.exists() && theirs.exists());
-        drop((next, Own { held: File::open(&theirs).unwrap(), at: theirs }));
+        drop((
+            next,
+            Own {
+                held: File::open(&theirs).unwrap(),
+                at: theirs,
+            },
+        ));
     }
 
     impl Own {

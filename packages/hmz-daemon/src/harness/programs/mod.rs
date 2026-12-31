@@ -877,7 +877,10 @@ impl Programs {
         let home = Arc::new(Home::new(name(), kept, asked, (profile, of)));
         {
             let mut state = lock(&self.state);
-            let is_over = home.of.as_ref().is_some_and(|one| one.over().is_cancelled());
+            let is_over = home
+                .of
+                .as_ref()
+                .is_some_and(|one| one.over().is_cancelled());
             if state.ended || is_over {
                 return Err(Fault::cancelled());
             }

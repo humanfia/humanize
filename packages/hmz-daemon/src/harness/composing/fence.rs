@@ -517,6 +517,9 @@ mod tests {
         let state = ["~/.x".to_owned()];
         let placed = |machine| super::super::install::placed(&state, machine);
         assert_eq!(placed(&unknown).unwrap_err().kind(), "HarnessSandboxed");
-        assert_eq!(placed(&known).unwrap(), [known.home.clone().unwrap().join(".x")]);
+        assert_eq!(
+            placed(&known).unwrap(),
+            [known.home.clone().unwrap().join(".x")]
+        );
     }
 }
