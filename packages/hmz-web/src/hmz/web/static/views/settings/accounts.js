@@ -3,6 +3,7 @@
 // a value, since this is drawn where somebody can read it. A page makes one out of a way in
 // that is answers alone; a way that runs the CLI's own sign-in needs a terminal.
 
+import { unread } from '../../again.js'
 import { ago, empty, fill, h, iconButton, problem } from '../../dom.js'
 import { pieces, t } from '../../i18n.js'
 import { closed, opened, place } from '../../layers.js'
@@ -247,10 +248,11 @@ export function draw(holder, query, parts, scope) {
     drawWays()
   }
 
-  scope.call('accounts.list')
+  const reads = () => scope.call('accounts.list')
     .then((answer) => {
       shown(answer)
       drawMaking()
     })
-    .catch((error) => fill(listing, problem(error)))
+    .catch((error) => fill(listing, unread(error, reads)))
+  reads()
 }

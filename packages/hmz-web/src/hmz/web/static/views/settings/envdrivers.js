@@ -6,9 +6,10 @@
 // directory or an archive on the daemon's machine, a git URL, an https archive or a flowverse
 // (`@<verse>/<id>`). Project sources appear under skipped. Only the installed copies are active.
 
+import { unread } from '../../again.js'
 import { kindSaid, learnKinds } from '../../chips/environment.js'
 import { confirming } from '../../confirm.js'
-import { acting, empty, fill, h, icon, problem, runsAsYou } from '../../dom.js'
+import { acting, empty, fill, h, icon, runsAsYou } from '../../dom.js'
 import { t } from '../../i18n.js'
 import { toast } from '../../ui.js'
 
@@ -145,12 +146,13 @@ export function draw(holder, query, parts, scope) {
     )
   }
 
-  scope
+  const reads = () => scope
     .call('envdrivers.list', within)
     .then((data) => {
       drawListing(data)
       drawInstalling()
       ask()
     })
-    .catch((error) => fill(listing, problem(error)))
+    .catch((error) => fill(listing, unread(error, reads)))
+  reads()
 }

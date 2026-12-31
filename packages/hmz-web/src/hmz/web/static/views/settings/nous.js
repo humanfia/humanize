@@ -8,10 +8,11 @@
 // by a strategy, and each node's edges say, by fault class or `*`, which node a turn goes to
 // once it fails there.
 
+import { unread } from '../../again.js'
 import { confirming } from '../../confirm.js'
 import { nousNamed } from '../../chips/agent.js'
 import { modelChip } from '../../chips/model.js'
-import { acting, fill, h, iconButton, lasting, problem } from '../../dom.js'
+import { acting, fill, h, iconButton, lasting } from '../../dom.js'
 import { pieces, t } from '../../i18n.js'
 import { effortName, harnessName, modelName, naming } from '../../names.js'
 import { batched, found, freshId, graphSaid, held, removed, renamed, wayName, written } from '../../nous.js'
@@ -483,7 +484,8 @@ export function draw(holder, query, parts, scope) {
     return { node, form }
   }
 
-  read().catch((error) => fill(listing, problem(error)))
+  const reads = () => read().catch((error) => fill(listing, unread(error, reads)))
+  reads()
   return () => {
     gone = true
     clearTimeout(reading)

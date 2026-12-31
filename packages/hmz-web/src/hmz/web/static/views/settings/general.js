@@ -1,8 +1,9 @@
 // What is true wherever Humanize runs: whether a turn's working is shown, whether the sessions
 // each harness had of its own are listed, and whether Humanize reports its own failures.
 
+import { unread } from '../../again.js'
 import { refresh } from '../../api.js'
-import { acting, fill, h, problem } from '../../dom.js'
+import { acting, fill, h } from '../../dom.js'
 import { t } from '../../i18n.js'
 
 export function draw(holder, query, parts, scope) {
@@ -40,8 +41,9 @@ export function draw(holder, query, parts, scope) {
       ),
     )
   }
-  scope
+  const reads = () => scope
     .call('settings.get')
     .then(shown)
-    .catch((error) => fill(holder, problem(error)))
+    .catch((error) => fill(holder, unread(error, reads)))
+  reads()
 }
