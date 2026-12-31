@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import App
 
-    from hmz.sdk.frontend import Runtime
+    from hmz.sdk.frontend import MachineRecord
 
 
 def placed(role: str, spec: str) -> str:
@@ -98,7 +98,7 @@ class Placing(Form[str]):
     """Where one environment role works: the driver, the machine, and the directory there.
 
     In the order they depend on each other, which is the order `-e` spells them in: the
-    driver -- this machine, or any a runtime may be written for, as `runtimes.drivers`
+    driver -- this machine, or any a runtime may be written for, as `machines.drivers`
     lists them -- settles which machines there are to choose from, and a saved one brings
     where it works unless somebody says otherwise. What the rows come to is the last row,
     spelled as `-e` spells it; typing a whole one there sets the rows above, because a spec
@@ -113,7 +113,7 @@ class Placing(Form[str]):
         driver: str = "",
         *,
         daemon: str,
-        saved: Sequence[Runtime] | None = (),
+        saved: Sequence[MachineRecord] | None = (),
         described: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> None:
         """Initializes the form on where the role is now.
@@ -128,7 +128,7 @@ class Placing(Form[str]):
           saved: Every runtime that daemon has, read once as the form opens, or None where
             it could not be read -- which leaves every name the rows hold as it is written.
           described: Every driver a runtime may be written for on that daemon, by its id,
-            as `runtimes.drivers` describes each -- or None for those any runtime saved
+            as `machines.drivers` describes each -- or None for those any runtime saved
             there is of.
         """
         super().__init__()
@@ -196,7 +196,7 @@ class Placing(Form[str]):
             self._typed_in[_WORKDIR] = found.workdir
             self._fresh.add(_WORKDIR)
 
-    def _machine(self) -> Runtime | None:
+    def _machine(self) -> MachineRecord | None:
         """The runtime the rows name, where one is saved under that name."""
         driver, name = (self._typed_in.get(one, "") for one in (_DRIVER, _PROVIDER))
         return _among(self._saved, driver, name) if name else None

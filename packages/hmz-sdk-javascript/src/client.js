@@ -209,11 +209,6 @@ export class Client {
     return this.#machines
   }
 
-  /** Backward-compatible alias for {@link Client.machines}. */
-  get runtimes() {
-    return this.#machines
-  }
-
   /** The daemon's state and what was said last. */
   get state() {
     return this.#state

@@ -91,7 +91,6 @@ _READS: Final = frozenset(
         "paths.list",
         "machines.list",
         "runs.usage",
-        "runtimes.list",
         "settings.get",
         "workspaces.list",
     }
@@ -511,7 +510,7 @@ def envs_offered(
     """Where a chat can work, as the Environment chip lists it.
 
     Args:
-      runtimes: The runtimes saved, as `runtimes.list` answers them.
+      runtimes: The runtimes saved, as `machines.list` answers them.
       folder: The folder the chat is of.
       worktree: "" where a new worktree is on offer, why not where it is not, and None for
         a chat that is open, which is offered none.
@@ -676,12 +675,7 @@ async def place_picked(
         why = "" if under else t("This folder is not a git repository")
     driver = current.env.partition("/")[0]
     now = WORKTREE if current.worktree else driver or LOCAL
-    listed_items: Any = (
-        said["machines"] if "machines" in said else said.get("runtimes") or []
-    )
-    values = envs_offered(
-        cast("list[dict[str, Any]]", listed_items), folder, worktree=why
-    )
+    values = envs_offered(said["machines"], folder, worktree=why)
     took = await picked(app, t("Environment"), values, now, at)
     if took is None:
         return None

@@ -24,7 +24,7 @@ export function draw(holder, query, parts, scope) {
   const installing = h('section', { class: 'panel', 'data-hmz': 'install-env-driver' })
   fill(holder, listing, installing)
   const within = scope.workspace ? { workspace: scope.workspace } : {}
-  /** Why each driver's host could not be asked, by id, as `runtimes.drivers` said. */
+  /** Why each driver's host could not be asked, by id, as `machines.drivers` said. */
   let errors = {}
   /** Each driver listed now, with the cell that says how it stands. */
   let states = []

@@ -254,7 +254,6 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
         "Remotes",
         "Route",
         "Run",
-        "Runtimes",
         "Unfetched",
         "Unreachable",
         "Unsupported",

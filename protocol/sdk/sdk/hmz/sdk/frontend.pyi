@@ -30,13 +30,13 @@ from hmz.sdk import Graceful as Graceful
 from hmz.sdk import Graph as Graph
 from hmz.sdk import HarnessKind as HarnessKind
 from hmz.sdk import Line as Line
+from hmz.sdk import MachineRecord as MachineRecord
 from hmz.sdk import Model as Model
 from hmz.sdk import Node as Node
 from hmz.sdk import Nous as Nous
 from hmz.sdk import Opened as Opened
 from hmz.sdk import Provider as Provider
 from hmz.sdk import Ran as Ran
-from hmz.sdk import Runtime as Runtime
 from hmz.sdk import Session as Session
 from hmz.sdk import Usage as Usage
 from hmz.sdk import Way as Way
@@ -71,6 +71,7 @@ __all__ = [
     "HarnessKind",
     "Line",
     "Link",
+    "MachineRecord",
     "Model",
     "NativeCommand",
     "Node",
@@ -80,7 +81,6 @@ __all__ = [
     "Provider",
     "Ran",
     "Runs",
-    "Runtime",
     "Session",
     "SpecError",
     "Usage",
@@ -512,12 +512,12 @@ def carried(
     *,
     settings: Mapping[str, Any],
     nous: Mapping[str, Any],
-    runtimes: Mapping[str, Any],
+    machines: Mapping[str, Any],
 ) -> list[tuple[str, dict[str, Any]]]:
     """The calls that write one daemon's settings to another, in order: method and params.
 
-    `pages` are among `general`, `nous`, `runtimes` and `backup`; the rest is what
-    `settings.get`, `nous.list` and `runtimes.list` answered there.
+    `pages` are among `general`, `nous`, `machines` and `backup`; the rest is what
+    `settings.get`, `nous.list` and `machines.list` answered there.
     """
 
 # Reports of failures

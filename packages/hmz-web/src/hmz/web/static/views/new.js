@@ -224,7 +224,7 @@ export function mount(root, { query }) {
       flowsRead = true
       flow.again()
       backends = installed
-      runtimes = saved.machines || saved.runtimes || []
+      runtimes = saved.machines
       // Unread, nothing is picked and the epic goes where the defaults say.
       backup = settings ? settings.backup : { targets: [], defaults: [] }
       // None is picked until the user picks one: only the epic picked up, or a flow the address

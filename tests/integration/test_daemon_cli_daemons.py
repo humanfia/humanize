@@ -1,4 +1,4 @@
-"""`hmz runtime` and `hmz remote` against real daemons, and `--daemon`.
+"""`hmz machine` and `hmz remote` against real daemons, and `--daemon`.
 
 This machine's daemon is the test's own, started by the first command that asks it. The other
 machine is `hmz daemon serve` under a home of its own, listening on a TCP port of loopback once
@@ -236,7 +236,7 @@ def test_another_daemon_is_kept_with_its_secret_and_asked_by_its_name(
 
     with Client.named("lab") as client:
         assert client.device == "laptop"
-        assert [one.name for one in client.runtimes.list().runtimes] == ["far-box"]
+        assert [one.name for one in client.machines.list().machines] == ["far-box"]
     with pytest.raises(LookupError):
         Client.named("nowhere")
 

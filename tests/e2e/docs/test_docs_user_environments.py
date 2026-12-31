@@ -157,14 +157,14 @@ def _foot(
 def _runtimes(world: World) -> None:
     """Saves two runtimes, which reaches neither: what the chip's menu then lists."""
     world.call(
-        "runtimes.set",
+        "machines.set",
         driver="ssh",
         name="gpu-box",
         config={"host": "gpu.example"},
         workdir="~/shop",
     )
     world.call(
-        "runtimes.set",
+        "machines.set",
         driver="docker",
         name="sandbox",
         config={"image": "shop-dev:latest"},

@@ -418,12 +418,12 @@ def test_a_read_only_ai_chan_reaches_no_runtime_nobody_saved(
         "config": {"host": "h", "options": {"ProxyCommand": "touch /nowhere"}},
     }
     assert (
-        _refused(ai, "runtimes.check", described)
-        == "Ai-chan is read-only, and runtimes.check changes things."
+        _refused(ai, "machines.check", described)
+        == "Ai-chan is read-only, and machines.check changes things."
     )
     # One saved is asked for by its name, which reads.
     with pytest.raises(RpcError) as none:
-        ai.call("runtimes.check", {"driver": "ssh", "name": "probe"}, timeout=30)
+        ai.call("machines.check", {"driver": "ssh", "name": "probe"}, timeout=30)
     assert none.value.code == 404, none.value.message
     ai.close()
     user.close()
