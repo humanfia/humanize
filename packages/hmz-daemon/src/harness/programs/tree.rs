@@ -415,25 +415,26 @@ mod tests {
         within("it ends", &mut || finds.looks().is_empty());
     }
 
-    /// Another user's process never shows its environment, and one that shows none now may yet: a
-    /// program of the system, as it becomes another, or one that is not there.
+    /// Another user's process never shows its environment. One of this user's is never taken for
+    /// one, whether this Mac shows what a program of the system has or not, and neither is one that
+    /// is not there. What is shown is told by no failure here: it may hold a secret.
     #[cfg(target_os = "macos")]
     #[test]
     fn a_mac_never_shows_the_environment_of_another_users_process() {
         // SAFETY: a plain system call that reads who this is.
         if unsafe { libc::geteuid() } != 0 {
-            assert_eq!(environ(1), Err(Hidden::Always));
+            assert_eq!(environ(1).err(), Some(Hidden::Always));
             assert_eq!(marks(1, "ab"), Some(false));
         }
         let mut sleeps = std::process::Command::new("/bin/sleep")
             .arg("60")
             .spawn()
             .unwrap();
-        let shown = environ(sleeps.id().cast_signed());
+        let hidden = environ(sleeps.id().cast_signed()).err();
         sleeps.kill().unwrap();
         sleeps.wait().unwrap();
-        assert_eq!(shown, Err(Hidden::Yet));
-        assert_eq!(environ(i32::MAX), Err(Hidden::Yet));
+        assert_ne!(hidden, Some(Hidden::Always));
+        assert_eq!(environ(i32::MAX).err(), Some(Hidden::Yet));
     }
 
     #[test]
