@@ -66,8 +66,9 @@ async fn an_environment_does_what_it_was_granted() {
         let missing = does("env.read", one, json!({"path": "b"}));
         assert_eq!(kind(missing).await, "EnvFileNotFound");
         let taken = does("env.snapshot", one, json!({"name": "here"})).await?;
-        assert_eq!(taken["ref"], "refs/here");
-        does("env.rewind", one, json!({"ref": "refs/here"})).await?;
+        // Among those of its line.
+        assert_eq!(taken["ref"], "refs/run-1/here");
+        does("env.rewind", one, json!({"ref": "refs/run-1/here"})).await?;
         assert_eq!(
             does("env.snapshots", one, json!({})).await?["refs"],
             json!(["refs/1"])

@@ -253,7 +253,7 @@ async fn an_epic_that_panics_ends_its_worker_and_its_record() {
         assert_eq!(bench.record().ended(), Some(failed), "{at}");
         let mut log = bench.envs.log();
         log.retain(|one| one.starts_with("closed"));
-        let made = (at == "changed").then_some("closed .temp_clone-copy");
+        let made = (at == "changed").then_some("closed .temp_clone-copy-run-1");
         let all = made.into_iter().chain(["closed one-0", "closed work"]);
         assert_eq!(log, all.collect::<Vec<_>>());
         none_is_left(&bench);

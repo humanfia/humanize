@@ -253,6 +253,65 @@ return await refused(lambda: narrow.derive(skills=("review",)))
         assert opened["agent"] != turn["agent"]
 
 
+def test_an_agent_says_what_it_was_granted(tmp_path: Path) -> None:
+    """REQ-FLOW-001: `Agent.permission` and `Agent.skills` are what its sessions run under."""
+    at = package(
+        tmp_path / "agents",
+        """
+def look(): return "seen"
+class Reader(Agent):
+    permission = Permission(preset="read-only", network=False)
+    skills = ("review", "build")
+    tools = (ReflectiveTool("look", "Looks.", look),)
+class Fenced(Agent):
+    permission = Permission(granular=(deny("~/.ssh"), read_only("."), allow("./out")))
+class Earlier(Agent):
+    _permission = Permission(preset="read-only")
+    _skills = ("review",)
+class Agents(AgentCollection):
+    reader: Reader
+    fenced: Fenced
+    earlier: Earlier
+    plain: Agent
+    many: tuple[Reader, ...]
+@flow
+async def main(task, *, agents: Agents, envs: EnvCollection, params: FlowParams, ctx):
+    reader, fenced, plain = agents["reader"], agents["fenced"], agents["plain"]
+    earlier, (one,) = agents["earlier"], agents["many"]
+    narrower = Permission(preset="read-only", network=False, granular=(deny("./x"),))
+    narrow = reader.derive(permission=narrower, skills=("build",))
+    # What an agent says is what may be asked of it, and what one may ask less than.
+    same = fenced.derive(permission=fenced.permission, skills=fenced.skills)
+    less = fenced.permission
+    less = Permission(less.preset, less.network, (*less.granular, deny("./out/x")))
+    again = fenced.derive(permission=less)
+    return {
+        "a read-only one": reader.permission == Reader.permission,
+        "one of a tuple": one.permission == Reader.permission,
+        "one with rules": fenced.permission == Fenced.permission,
+        "one that asks for nothing": plain.permission == Permission(),
+        "a derived one": narrow.permission == narrower,
+        "one derived from what it said": same.permission == Fenced.permission,
+        "one derived from less": again.permission == less,
+        "that it was derived from": reader.permission == Reader.permission,
+        "its type": Reader.permission == Permission(preset="read-only", network=False),
+        "by the names before": earlier.permission == Earlier._permission
+        and (reader._permission, reader._skills) == (reader.permission, reader.skills),
+        "skills": [reader.skills, narrow.skills, fenced.skills, earlier.skills]
+        == [("review", "build"), ("build",), (), ("review",)],
+        "tools": [reader.tools, narrow.tools, plain.tools]
+        == [Reader.tools, Reader.tools, ()],
+    }
+""",
+    )
+    given = {"reader": "A1", "fenced": "A2", "earlier": "A3", "plain": "A4"}
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        run = started(daemon, at, agents={**given, "many": ["A5"]})
+        said = run.result()["value"]
+        assert [one for one, is_so in said.items() if not is_so] == []
+        assert len(said) == 12
+
+
 def test_a_turn_is_steered_while_it_is_under_way(tmp_path: Path) -> None:
     """REQ-FLOW-033."""
     at = flow(

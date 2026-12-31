@@ -88,11 +88,6 @@ class AgentView:
     """
 
     default_agent: ClassVar[str | None] = None
-    permission: ClassVar[Permission] = Permission()
-    skills: ClassVar[tuple[str, ...]] = ()
-    tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
-    _permission: ClassVar[Permission] = Permission()
-    _skills: ClassVar[tuple[str, ...]] = ()
 
     __slots__ = ("_capabilities", "_given", "_line", "id", "node", "said")
 
@@ -148,7 +143,21 @@ class AgentView:
         return self.said["role"]
 
     @property
-    def given(self) -> tuple[ReflectiveTool, ...]:
+    def permission(self) -> Permission:
+        """What its sessions run under."""
+        return permission_of(self.said["permission"])
+
+    @property
+    def skills(self) -> tuple[str, ...]:
+        """The skills its sessions are given."""
+        return tuple(self.said["skills"])
+
+    # The names the two had before.
+    _permission = permission
+    _skills = skills
+
+    @property
+    def tools(self) -> tuple[ReflectiveTool, ...]:
         """The functions of the flow its sessions hand it."""
         return self._given
 
@@ -178,7 +187,7 @@ class AgentView:
         if permission is not None:
             if not isinstance(permission, Permission):  # pyright: ignore[reportUnnecessaryIsInstance] -- a flow's value
                 raise TypeError(f"permission={permission!r} is not a Permission")
-            granted = permission_of(self.said["permission"])
+            granted = self.permission
             if not granted.covers(permission):
                 raise CapabilityNotGranted(
                     f"{self.role}: {permission} is wider than the {granted} this agent "
@@ -186,7 +195,7 @@ class AgentView:
                 )
         if skills is not None:
             skills = tuple(skills)
-            wider = set(skills) - set(self.said["skills"])
+            wider = set(skills) - set(self.skills)
             if wider:
                 raise CapabilityNotGranted(
                     f"{self.role}: {', '.join(sorted(wider))} is not among the skills "
