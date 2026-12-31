@@ -14,6 +14,8 @@ use crate::seam::agent::Admission;
 fn has(asks: &Asks) -> Does {
     match asks.argv.first().map(String::as_str) {
         Some("/bin/sh") => Does::ends(0, "/home/there\0"),
+        // It does not have what a program of this machine opens be answered from elsewhere.
+        Some("true") => Does::ends(1, ""),
         _ => Does::Echoes,
     }
 }
@@ -22,6 +24,8 @@ fn has(asks: &Asks) -> Does {
 fn lacks(asks: &Asks) -> Does {
     match asks.argv.first().map(String::as_str) {
         Some("/bin/sh") => Does::ends(69, ""),
+        // It does not have what a program of this machine opens be answered from elsewhere.
+        Some("true") => Does::ends(1, ""),
         _ => Does::Echoes,
     }
 }
@@ -173,6 +177,41 @@ async fn req_daemon_100_a_conversation_goes_on_where_its_cli_ran() {
     // Which machine has the CLI is not asked again.
     assert_eq!(bench.turn(&session, "echo b").await, text("b"));
     assert_eq!(heard(&bench), ["there", "there"]);
+}
+
+/// REQ-DAEMON-105: what the CLI of an open session keeps on another machine is looked for in its home
+/// there, by what its conversation is called, for the directory its run keeps it in; one that runs
+/// on this machine has nothing to be copied, wherever its work is.
+#[tokio::test]
+async fn req_daemon_105_what_a_cli_keeps_elsewhere_is_known_by_where_it_runs() {
+    let machines: [(fn(&Asks) -> Does, bool); 2] = [(has, true), (lacks, false)];
+    for (script, is_there) in machines {
+        let far = FakeController::new(script);
+        let bench = owned(&[], &far);
+        let says = json!({"logs": ["sessions/{ident}.jsonl"]});
+        let at = bench.package("double").join("profile.json");
+        std::fs::write(at, says.to_string()).unwrap();
+        let agent = bench.agent("double/m").await;
+        let opening = Opening {
+            placement: placing(HarnessAt::Auto),
+            ..bench.opening()
+        };
+        let session = agent.open(opening).await.unwrap();
+        let asked = bench.asked("double", "session.open").pop().unwrap();
+        let route = bench.route(asked["session_id"].as_str().unwrap()).await;
+        let runs = &asked["runs"];
+        assert_eq!(route.afar().is_some(), is_there, "{runs}");
+        let Some(afar) = route.afar() else { continue };
+        assert_eq!(afar.target, "ssh://box");
+        assert_eq!(json!(afar.home), runs["home"]);
+        assert!(afar.home.starts_with("/home/there/"), "{}", afar.home);
+        assert!(afar.kept.starts_with(bench.at("sessions")), "{runs}");
+        assert_eq!(json!(afar.kept), runs["kept"]);
+        assert_eq!(afar.conversation, None);
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+        let named = session.id().unwrap();
+        assert_eq!(route.afar().unwrap().conversation, Some(named));
+    }
 }
 
 /// REQ-HRNDRV-065: an agent that neither a fence nor its CLI's own sandbox can hold is refused

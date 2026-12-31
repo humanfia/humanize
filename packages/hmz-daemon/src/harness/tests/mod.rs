@@ -365,6 +365,14 @@ impl Bench {
         }
     }
 
+    /// What the driver the bench has of the double is told of a session of it by.
+    async fn route(&self, session: &str) -> Arc<dyn super::process::Route> {
+        let harnesses = self.harnesses();
+        let found = harnesses.finds("double", Wanted::Known).await.unwrap();
+        let driving = harnesses.driving(&found.unwrap().0).await.unwrap();
+        driving.route(session).unwrap()
+    }
+
     /// A session of `double/m:high`.
     async fn session(&self) -> Arc<dyn AgentSession> {
         let agent = self.agent("double/m:high").await;
