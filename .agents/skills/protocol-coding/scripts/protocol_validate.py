@@ -642,11 +642,21 @@ def _validate_requirement_blocks(
         blocks.append(current)
 
     if not blocks:
-        report.error(
-            "BEHAVIOR_NO_REQUIREMENTS",
-            rel_path,
-            "Requirements section must define at least one `### Requirement: REQ-<DOMAIN>-<NNN> <Title>` block.",
-        )
+        # A unit whose interface files say everything has no clause, and says so in words.
+        for lineno, line in lines:
+            if line.startswith("#") or ANY_TRACE_ID_RE.search(line):
+                report.error(
+                    "BEHAVIOR_REQ_HEADER",
+                    rel_path,
+                    f"Malformed requirement `{line.strip()}` (expected `### Requirement: REQ-<DOMAIN>-<NNN> <Title>`).",
+                    lineno,
+                )
+        if not any(line.strip() for _, line in lines):
+            report.error(
+                "BEHAVIOR_NO_REQUIREMENTS",
+                rel_path,
+                "Requirements section must hold a clause, or a sentence that the unit has none.",
+            )
         return
 
     for hdr_line, hdr_text, body_lines in blocks:
@@ -960,12 +970,6 @@ def validate_behavior(behavior_path: Path, report: ValidationReport) -> None:
     if "Invariants" in by_title:
         _, lines = by_title["Invariants"]
         _validate_invariant_blocks(lines, rel, report, seen_ids=seen_ids, collected=report.invariants)
-    else:
-        report.warn(
-            "BEHAVIOR_NO_INVARIANTS",
-            rel,
-            "No `## Invariants` section found; declare universal invariants when applicable for PBT verification.",
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -1147,12 +1151,19 @@ def validate_delta(
                             fln,
                         )
 
+    # One that changes an interface or an effect may change no clause.
+    active_ops += sum(
+        any(line.strip() for _, line in by_title[diff][1])
+        for diff in ("Inbound Contract Diff", "Outbound Effects Diff")
+        if diff in by_title
+    )
     if active_ops == 0:
         report.error(
             "DELTA_EMPTY",
             rel,
             "Delta proposal must contain at least one non-empty delta section "
-            "(ADDED/MODIFIED/REMOVED/RENAMED Requirements or Invariants).",
+            "(Inbound Contract Diff, Outbound Effects Diff, or ADDED/MODIFIED/REMOVED/RENAMED "
+            "Requirements or Invariants).",
         )
 
 

@@ -41,7 +41,11 @@ tests run are in `tests/support/flows/`.
 `.agents/skills/protocol-coding/` (symlinked into `.claude/skills/`) states it. It has one directory a unit, each holding that unit's
 inbound interfaces, including what the other units of hmz call, in the standard spec of their
 kind, and its outbound effects in `effects.yaml`: the files it reads and writes, the network it
-reaches and listens on, the environment variables it reads, and the programs it starts. What
+reaches and listens on, the environment variables it reads, and the programs it starts. The
+manifests of `cli`, `tui` and `web` say in their header which entries of `sdk` they take. A clause of
+`behavior.md` is written only for a promise that the other side of an interface relies on and that
+none of those files can say: one sentence and a scenario, with a test that names its id. An id that
+was given up is never given again. What
 happens inside a unit, and everything a user only looks at (screens, layout, keys, menus,
 texts), is not in it.
 
@@ -254,7 +258,7 @@ A command of `hmz` is one that `packages/hmz/src/hmz/cli` has: `COMMANDS` of `cl
 those that read their own line, and `cli/commands/` those that are declared. No other package adds
 one. What 0.5 had and is a program's now is in `cli/moved.py`: most say the line to run in their
 place, and `hmz connector stdio` and `hmz serve`, which clients and login services of 0.5 run,
-become that program for one minor release more (`REQ-CLI-021`, `REQ-CLI-023`).
+become that program for one minor release more.
 
 | Distribution | Package directory | Ships |
 | --- | --- | --- |
@@ -274,7 +278,7 @@ so as a command needs them. A client starts the daemon of its own version: the o
 one in the checkout's `target/`, then the one on `PATH`; `_internal/reach/daemon.py` in `sdk`, whose
 answer `cli`, `tui` and `web` take. The daemon runs its flows and drivers on the Python the
 client that starts it runs on, where that has `hmz-flowrt` and `hmz-drivers`, or else on one it
-finds itself (`REQ-DAEMON-018`).
+finds itself.
 
 pip upgrades a release's distributions one by one, what is depended on first, and takes the old
 one's files away as it comes to it. So a distribution that takes a file over from another must
@@ -351,8 +355,8 @@ found as `builtin`:
    `protocol/flow/`. `packages/hmz-drivers/tests/integration/test_agents_harness_driver.py` holds the two to the
    driver.
 3. **Declare what it does.** Every file, variable, program and host it touches, in
-   `protocol/harnessdriver/effects.yaml`, each line saying it is used by hmz's built-in `<id>`
-   driver.
+   `protocol/harnessdriver/effects.yaml`, each line or group of lines naming the driver by its
+   id.
 4. **Test it.** Unit tests of what it does alone in `packages/hmz-drivers/tests/unit/harnessdrivers/`, other
    hmz packages mocked. A fake of the CLI, its flags read off the real `--help`, and
    `packages/hmz-drivers/tests/integration/test_agents_<name>.py` driving it.
