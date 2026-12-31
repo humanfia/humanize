@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use common::drivers::{Driver, daemon, settings};
-use common::pythons::{answer, script};
+use common::pythons::{answer, checked_out, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 const KEY: &str = "sk-a-secret-nobody-reads";
@@ -541,7 +541,8 @@ fn a_sign_in_writes_into_the_account() {
     Driver::install(&env, "one", 1, &[], also);
     let python = env.tmp.path().join("python3");
     script(&python, &format!("echo '{}'", answer(&json!({}))));
-    let mut command = env.cmd();
+    let checkout = env.tmp.path().join("checkout");
+    let (mut command, _) = checked_out(&checkout, &env.cmd());
     command.env("HMZ_PYTHON", &python);
     let _daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());

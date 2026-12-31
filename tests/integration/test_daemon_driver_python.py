@@ -161,19 +161,22 @@ def test_req_daemon_106_an_archive_of_the_lock_file_is_installed(bench: Bench) -
     assert module.read_text() == "SAYS = 'the one'\n"
 
 
+@pytest.mark.parametrize("elsewhere", ["user", "prefix", "root", "target"])
 def test_req_daemon_106_it_goes_nowhere_else_by_the_users_own_settings(
-    bench: Bench, tmp_path: Path
+    bench: Bench, tmp_path: Path, elsewhere: str
 ) -> None:
     """What a user has `pip` do with every install is not done with this one."""
     wheel = _wheel("the one")
     _put(bench, wheel=wheel)
     settings = tmp_path / "pip.conf"
-    settings.write_text(f"[install]\nuser = true\nprefix = {tmp_path / 'else'}\n")
+    to = "true" if elsewhere == "user" else tmp_path / "else"
+    settings.write_text(f"[install]\n{elsewhere} = {to}\n")
     bench.env["PIP_CONFIG_FILE"] = str(settings)
     ended = bench.fetches(wheel)
     assert ended.returncode == 0, ended.stderr
     (made,) = bench.made()
     assert [*made.glob(f"lib/python*/site-packages/{NAME}.py")]
+    assert not (tmp_path / "else").exists()
 
 
 def test_req_daemon_106_another_archive_than_the_lock_file_states_is_refused(

@@ -510,11 +510,13 @@ impl Making {
                 // Which a user may have set for every install, and by which it goes elsewhere or
                 // nowhere.
                 "--no-user",
+                "--target=",
                 "--root=/",
-                "--prefix=",
+                "--prefix",
             ];
             let words = words.map(OsStr::new);
-            runs(&python, &[&words[..], &only, &from].concat()).map_err(failed)?;
+            let words = [&words[..], &[made.as_os_str()], &only, &from].concat();
+            runs(&python, &words).map_err(failed)?;
         }
         if self.asks(&python).map_err(failed)?.0["met"] != true {
             let why = "what was installed is not all that its lock file names";
