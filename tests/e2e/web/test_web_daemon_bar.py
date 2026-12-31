@@ -1,4 +1,4 @@
-"""The daemon bar at the foot of `hmz web`'s sidebar, and the picker it opens.
+"""The daemon bar at the foot of `hmz-web`'s sidebar, and the picker it opens.
 
 The bar names the daemon the page is of, its host and how it stands; the picker lists every
 daemon this browser keeps, switches to one, connects one that failed and opens where they are

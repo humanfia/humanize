@@ -2,7 +2,7 @@ hmz-connector(1)
 
 # NAME
 
-hmz-connector - standalone transport connector (stdio, tcp, p2p) for hmz ctl
+hmz-connector - standalone transport connector (stdio, tcp, p2p) for hmz-daemon
 
 # SYNOPSIS
 
@@ -17,7 +17,7 @@ hmz-connector - standalone transport connector (stdio, tcp, p2p) for hmz ctl
 # DESCRIPTION
 
 *hmz-connector* is a standalone Rust binary that bridges external clients and
-remote routes to a machine's local Unix-socket-only controller (*hmz ctl*),
+remote routes to a machine's local Unix-socket-only controller (*hmz-daemon*),
 combining the *stdio*, *tcp*, and *p2p* transport connectors in one executable
 (see *protocol/connector/asyncapi.yaml* and *protocol/daemon/asyncapi.yaml*).
 
@@ -41,7 +41,7 @@ combining the *stdio*, *tcp*, and *p2p* transport connectors in one executable
 	error. *SIGINT* exits 130 at once.
 
 *tcp*
-	Exposes this machine's *hmz ctl* over TCP with TLS 1.3 External PSK. Binds
+	Exposes this machine's *hmz-daemon* over TCP with TLS 1.3 External PSK. Binds
 	_ADDR:PORT_ (port *0* selects any free ephemeral port) only while
 	_DATA_/secrets.json holds at least one valid secret: opens the listener when
 	a secret appears and closes it when none remain. As the listener opens,
@@ -57,7 +57,7 @@ combining the *stdio*, *tcp*, and *p2p* transport connectors in one executable
 	the foreground until *SIGINT* or *SIGTERM*; *SIGHUP* is ignored.
 
 *p2p*
-	Exposes this machine's *hmz ctl* over WebRTC data channels with
+	Exposes this machine's *hmz-daemon* over WebRTC data channels with
 	decentralized signaling and TLS 1.3 External PSK. Watches
 	_DATA_/secrets.json (read-only) for active secrets and _CONFIG_/settings.toml
 	for *ice_servers*. Only while _DATA_/secrets.json holds at least one valid
@@ -74,8 +74,8 @@ combining the *stdio*, *tcp*, and *p2p* transport connectors in one executable
 	bytes bidirectionally until either side closes. Runs in the foreground
 	until *SIGINT* or *SIGTERM*; *SIGHUP* is ignored.
 
-Neither *tcp* nor *p2p* ever writes _DATA_/secrets.json or starts *hmz ctl*,
-and both survive *hmz ctl* restarts.
+Neither *tcp* nor *p2p* ever writes _DATA_/secrets.json or starts *hmz-daemon*,
+and both survive *hmz-daemon* restarts.
 
 # OPTIONS
 
@@ -136,7 +136,7 @@ _MDIR_/daemon.sock, _MDIR_/daemon.json, _MDIR_/daemon.lock
 	The local daemon's Unix socket, presence record, and startup lock (*stdio*).
 
 _MDIR_/ingress.sock
-	Local mode-0600 Unix socket of *hmz ctl* where authenticated *tcp* and *p2p*
+	Local mode-0600 Unix socket of *hmz-daemon* where authenticated *tcp* and *p2p*
 	peers are forwarded after the downgrade preamble.
 
 _DATA_/secrets.json

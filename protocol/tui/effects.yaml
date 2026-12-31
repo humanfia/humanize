@@ -11,6 +11,7 @@
 # {python:hmz} is each directory Humanize's own Python packages are imported from, {python:site}
 # the one the packages of the Python this process runs on are installed in, and {python:stdlib}
 # the one of its standard library.
+# {pid} is the process that a daemon.json or the record of a runner (hosts/*.json) names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: tui
@@ -24,7 +25,7 @@ filesystem:
     - ${XDG_STATE_HOME}/hmz/web-port
     - ${XDG_DATA_HOME}/hmz/flowverses/**
     - ${XDG_DATA_HOME}/hmz/flows/**
-    - ${XDG_DATA_HOME}/hmz/programs/*/hmz-daemon
+    - ${XDG_DATA_HOME}/hmz/programs/**
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${XDG_RUNTIME_DIR}/hmz/prices.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
@@ -36,9 +37,15 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
     - ${TMPDIR}/hmz-ssh-{uid}/  # the same
     - /tmp/hmz-ssh-{uid}/  # the same
-    - "{tls:ca}"  # by sentry-sdk, for a report
+    - "{tls:ca}"  # by sentry-sdk, for a report; and to fetch the programs of its release
     - ${CLIENT_CERT_FILE}  # the same
     - ${CLIENT_KEY_FILE}
+    - /proc/{pid}/exe  # which programs the daemon or a runner that runs was started from
+    - ${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # which runners run
+    - ${TMPDIR}/hmz-{uid}/hosts/*.json
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # which programs the login service names
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
+    - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # whether each is a link to the programs of a release, or something of the user's
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe: whether a daemon runs there
     - ssh:{route:tmp}/hmz-{uid}/daemon.json
     - ssh:{route:tmp}/humanize-{uid}/daemon.json
@@ -60,6 +67,9 @@ filesystem:
   create:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_DATA_HOME}/hmz/
+    - "${XDG_DATA_HOME}/hmz/programs/**"  # the programs of its own release, first beside where they are put
+    - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # links to the programs of its release, where nothing but such a link is there
+    - ${HOME}/.local/bin/  # where there is none, for those links
     - ${XDG_STATE_HOME}/hmz/
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
@@ -80,6 +90,8 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/edits/hmz.*/  # that copy, with its directory, once the editor has closed
     - ${TMPDIR}/hmz.*/**
     - ${XDG_DATA_HOME}/hmz/flowverses/**  # a flowverse or a flow removed
+    - "${XDG_DATA_HOME}/hmz/programs/**"  # those of earlier releases, and what a fetch that did not end well left
+    - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # such a link to the programs of another release
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
   tmpdir: true
 
@@ -95,9 +107,9 @@ network:
     - "git+https://{flow:repository}"
     - ssh://{route:host}:*  # a route; a probe; an install
     - https://astral.sh:443/uv/0.13.17/install.sh  # fetched by the ssh host, installing hmz there
-    - https://github.com:443/humanfia/humanize/releases/download/*  # fetched by the ssh host, installing hmz there
+    - https://github.com:443/humanfia/humanize/releases/download/*  # the programs of its own release, and where GitHub redirects them; also fetched by the ssh host, installing hmz there
     - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
-    - "https://{proxy:url}"  # by sentry-sdk, for a report
+    - "https://{proxy:url}"  # by sentry-sdk, for a report; and to fetch the programs of its release
     - "http://{proxy:url}"
   listen: []
 
@@ -131,12 +143,12 @@ env:
     - SHELL
     - VISUAL
     - EDITOR
-    - HTTP_PROXY  # by Python's urllib, for sentry-sdk: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
+    - HTTP_PROXY  # by Python's urllib, for sentry-sdk and to fetch the programs of its release: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
     - HTTPS_PROXY
     - ALL_PROXY
     - NO_PROXY
     - REQUEST_METHOD  # by Python's urllib, beside those
-    - SSL_CERT_FILE  # by sentry-sdk
+    - SSL_CERT_FILE  # by sentry-sdk, and to fetch the programs of its release
     - REQUESTS_CA_BUNDLE  # the same, where SSL_CERT_FILE is not set
     - CLIENT_CERT_FILE  # by sentry-sdk: a certificate of its own to show, and the key of it
     - CLIENT_KEY_FILE

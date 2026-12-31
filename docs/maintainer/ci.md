@@ -23,7 +23,7 @@ every matched item 1-to-1, each a check of the name below:
 | --- | --- | --- |
 | `static` | every pre-commit hook, the specs of `protocol/` through their validators, the wheel and sdist of every PyPI package checked with `twine`, and [what the locks name](#dependencies) | always |
 | `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/` or `packages/hmz/pyproject.toml` |
-| `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui` | each pure/lightweight Python package's unit (and package-integration, for `hmz-cli`) tests | that package or what its tests import |
+| `hmz`, `hmz-flowrt`, `hmz-sdk-python` | each pure/lightweight Python package's unit (and package-integration, for `hmz`) tests | that package or what its tests import |
 | `hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
 | `hmz-sdk-javascript` | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/`, `protocol/sdk-js/**` or `protocol/daemon/openrpc.json` |
 | `hmz-connector` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-connector` | `packages/hmz-connector/`, `Cargo.toml`/`Cargo.lock`, or `protocol/connector/**` |
@@ -117,7 +117,7 @@ runtimes (`ubuntu-latest`, `macos-latest`, and `windows-latest`):
 
 | Runtime | Runner | Assigned tasks |
 | --- | --- | --- |
-| `ubuntu-0` | `ubuntu-latest` | alone: `hmz-connector`, `coganchor` (incl. musl release), `hmz-web`; at once: `hmz-drivers`, `integration/core`, `static`, `hmz-flowrt`, `docs`, `hmz-cli`, `integration/reach`, `integration/anchor`, `hmz-tui`, `hmz-sdk-python`, `integration/web`, `integration/agents`, `hmz-sdk-javascript` |
+| `ubuntu-0` | `ubuntu-latest` | alone: `hmz-connector`, `coganchor` (incl. musl release), `hmz-web`; at once: `hmz-drivers`, `integration/core`, `static`, `hmz-flowrt`, `docs`, `hmz`, `integration/reach`, `integration/anchor`, `hmz-sdk-python`, `integration/web`, `integration/agents`, `hmz-sdk-javascript` |
 | `ubuntu-1` | `ubuntu-latest` | alone: `hmz-daemon/alone`, `hmz-daemon`; at once: `hmz-daemon/differential`, `integration/daemon`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
 | `ubuntu-2` | `ubuntu-latest` | at once: `e2e/machines`: a stand-in agent's coding task on a docker container, a swarm task and a host over ssh, and the two example environment drivers; none of them may be skipped. `runtime/macos-lint`: `cargo fmt` of every crate and `clippy` of what each is on a Mac (`--target aarch64-apple-darwin`), which needs no Mac. `integration/tui` |
 | `ubuntu-3`, `ubuntu-4`, `ubuntu-5` | `ubuntu-latest` | `e2e/docs-1-of-3`, `e2e/docs-2-of-3` and `e2e/docs-3-of-3`: the scenes of `tests/e2e/docs/` on the built daemon, a third of the pages each, their pictures drawn and thrown away |

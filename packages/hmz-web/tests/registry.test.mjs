@@ -8,7 +8,7 @@ import { fakeIndexedDB } from './helpers.mjs'
 
 const SECRET = 'abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567'
 
-test('Local is unix: in hmz web and on macOS, and wsl on Windows in the desktop', () => {
+test('Local is unix: in hmz-web and on macOS, and wsl on Windows in the desktop', () => {
   assert.deepEqual(local('web'), { name: 'local', routes: ['unix:'] })
   assert.deepEqual(local('macos'), { name: 'local', routes: ['unix:'] })
   assert.deepEqual(local('windows'), { name: 'local', routes: ['wsl'] })

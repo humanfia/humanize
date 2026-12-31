@@ -13,9 +13,9 @@ if TYPE_CHECKING:
 
 #: Every client of the daemon in Python, by the layer it is, with the package it is in.
 CLIENTS = {
-    "cli": "hmz-cli",
+    "cli": "hmz",
     "sdk": "hmz-sdk-python",
-    "tui": "hmz-tui",
+    "tui": "hmz",
     "web": "hmz-web",
 }
 

@@ -1,13 +1,12 @@
 """The CLI reference says of the declared commands what the commands say of themselves.
 
 The part of `docs/reference/cli.md` between its markers is written by
-`packages/hmz-cli/scripts/cli_reference.py` from the declarations, and is held here to be what that
+`packages/hmz/scripts/cli_reference.py` from the declarations, and is held here to be what that
 writes now: a command added or changed without the page is a page that says something untrue.
 """
 
 from __future__ import annotations
 
-import contextlib
 import importlib.util
 import re
 from pathlib import Path
@@ -43,19 +42,16 @@ _TYPED = re.compile(
 #: What a line quotes, which is a task or a text and no option.
 _SAID = re.compile(r"""\"[^"]*"|'[^']*'""")
 
-#: The commands that read their own line and take one of these first.
-_OWN = {
-    "connector": {"list", "p2p", "stdio", "tcp"},
-    "ctl": {"run", "runners", "status", "stop"},
-    "service": {"install", "status", "uninstall"},
-}
-
 #: What a page says of an earlier release, by that release's own names, and what it quotes of
 #: the messages of `hmz` that are no command.
 _NOT_NOW = {
+    "docs/maintainer/architecture.md": {"serve"},
+    "docs/reference/cli.md": {"connector", "ctl", "serve", "service", "web"},
     "docs/reference/environment.md": {"internal"},
     "docs/reference/daemon.md": {"psk"},
-    "docs/user/daemon.md": {"daemon"},
+    "docs/user/command-line.md": {"connector", "serve"},
+    "docs/user/daemon.md": {"daemon", "serve"},
+    "docs/user/install.md": {"connector", "ctl", "service", "web"},
     "docs/user/troubleshooting.md": {"internal"},
 }
 _QUOTED = {"is", "could"}
@@ -65,7 +61,7 @@ _OPTION = re.compile(r"`(--[a-z][a-z-]*)(?: [A-Z][A-Z.]*)?`")
 
 
 def _script() -> ModuleType:
-    at = ROOT / "packages/hmz-cli/scripts/cli_reference.py"
+    at = ROOT / "packages/hmz/scripts/cli_reference.py"
     spec = importlib.util.spec_from_file_location("cli_reference", at)
     assert spec is not None
     assert spec.loader is not None
@@ -79,12 +75,12 @@ def test_the_reference_is_what_the_declarations_write_now() -> None:
 
     assert script.PAGE.read_text(encoding="utf-8") == script.written(), (
         "docs/reference/cli.md is stale: "
-        "run `uv run python packages/hmz-cli/scripts/cli_reference.py`"
+        "run `uv run python packages/hmz/scripts/cli_reference.py`"
     )
     assert script.main(["--check"]) == 0
     # Whoever reads the page is told of the script where it is.
     for begin, _ in (script.LISTED, script.DECLARED):
-        assert "written by packages/hmz-cli/scripts/cli_reference.py from" in begin
+        assert "written by packages/hmz/scripts/cli_reference.py from" in begin
 
 
 def test_every_command_is_listed_and_every_declared_one_has_a_section() -> None:
@@ -148,10 +144,9 @@ def _unknown(said: str) -> Iterator[str]:
         if name in _QUOTED:
             continue
         if name not in there:
-            yield f"hmz {name}"
-            continue
-        if rest and name in _OWN and rest[0] not in _OWN[name]:
-            yield f"hmz {name} {rest[0]}"
+            # What clients run on the machines they reach, and hmz(1) has for them.
+            if (name, *rest[:1]) != ("connector", "stdio"):
+                yield f"hmz {name}"
             continue
         path, here = [name], declared.get(name)
         # `run` takes a flow's line as well, whose task may be any word.
@@ -180,13 +175,14 @@ def _unknown(said: str) -> Iterator[str]:
         ("```sh\n  hmz host stop\n```", ["hmz host"]),
         ("1. Then:\n\n   ```sh\n   hmz run bogus\n   ```", ["hmz run bogus"]),
         ("```sh\nuv run hmz epic list\n```", ["hmz epic"]),
-        ("`hmz ctl bogus`", ["hmz ctl bogus"]),
-        ("`hmz service bogus --now`", ["hmz service bogus"]),
-        ("`hmz connector udp`", ["hmz connector udp"]),
+        ("`hmz ctl run`", ["hmz ctl"]),
+        ("`hmz service install --now`", ["hmz service"]),
+        ("`hmz connector tcp`, `hmz connector stdio --route x`", ["hmz connector"]),
+        ("`hmz remote bogus`", ["hmz remote bogus"]),
         ("`hmz run quit --bogus`", ["hmz run quit --bogus"]),
         ("```sh\nhmz run start x \\\n  --bogus\n```", ["hmz run start --bogus"]),
         (
-            "`hmz ctl runners --json`, `hmz run quit --slot s`, `hmz run stop --help`",
+            "`hmz remote runners --json`, `hmz run quit --slot s`, `hmz run stop --help`",
             [],
         ),
         ("```sh\nhmz chat say c 'what is --bogus' | less --raw\n```", []),
@@ -198,20 +194,6 @@ def test_a_command_that_is_not_there_is_seen_however_it_is_typed(
     said: str, gone: list[str]
 ) -> None:
     assert list(_unknown(said)) == gone
-
-
-@pytest.mark.parametrize("name", sorted(_OWN))
-def test_what_a_command_that_reads_its_own_line_takes_is_what_its_help_says(
-    name: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    with contextlib.suppress(SystemExit):
-        cli.main([name, "--help"])
-
-    said = capsys.readouterr().out
-    assert (
-        set(re.findall(r"^ {2,4}([a-z][a-z0-9]*) {2,}", said, re.MULTILINE))
-        == (_OWN[name])
-    )
 
 
 def test_no_help_of_a_command_names_one_that_is_not_there() -> None:

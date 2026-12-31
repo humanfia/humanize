@@ -1,4 +1,4 @@
-"""`hmz web`'s language, driven in a browser: English, Simplified or Traditional Chinese.
+"""`hmz-web`'s language, driven in a browser: English, Simplified or Traditional Chinese.
 
 The page is the real one, served in the test's own process. The language is this browser's own:
 the one chosen in Settings, kept in its storage, or the one the browser asks for where none is

@@ -111,7 +111,7 @@ subprocess:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # stdio: local trusted daemon socket
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
     - unix://{route:unix}  # stdio: explicit `unix:<path>` route
-    - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # tcp/p2p: hmz ctl's downgraded ingress socket
+    - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # tcp/p2p: hmz-daemon's downgraded ingress socket
     - unix://${TMPDIR}/hmz-{uid}/ingress.sock
     - pipe://ssh
     - pipe://wsl.exe

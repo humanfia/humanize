@@ -18,8 +18,8 @@ PyPI, or the source configured in *releases*, reported within the last day,
 fetched first if unknown; pre-releases excluded), and updates *hmz* with the
 installer that installed it: *uv tool upgrade hmz*, *pipx upgrade hmz*, or pip
 in the running interpreter (*uv pip* where pip is not importable), preserving
-all currently installed optional extras (such as *tui*, *web*, *sdk*,
-*connector-tcp*, *connector-p2p*).
+all currently installed optional extras (such as *web*). An *hmz-web* installed
+as a tool of its own is updated by the installer that installed it.
 
 Where *hmz* already is that release or newer, or no newer release is known, it
 changes nothing. It refuses where *hmz* runs from a source checkout, was

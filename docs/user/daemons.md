@@ -29,7 +29,7 @@ Installing `hmz` there also fetches [the daemon's programs](install.md#programs)
 On the machine you want to reach, start the daemon with a listener, then make a named secret from another terminal there:
 
 ```sh
-hmz serve --listen tcp://0.0.0.0:41817
+hmz-daemon serve --listen tcp://0.0.0.0:41817
 ```
 
 ```sh
@@ -47,7 +47,7 @@ hmz secret create laptop
 
 A name is up to 32 lowercase letters, digits and `-`, starting with a letter or digit. Secrets are managed only from the machine itself, or over SSH or WSL: a session opened with a secret cannot list or change them.
 
-A `tcp` or `p2p` listener needs the [`hmz-connector`](install.md#install-the-connector) program, and opens only while at least one secret exists. Only `hmz serve` opens listeners: a daemon another command starts on demand opens none, so keep `hmz serve` running there, or install it as a service with `hmz service install`. If a daemon is already running there, `hmz serve` opens the listeners for that one. Set the `listen` key in [settings.toml](../reference/settings.md) to open the same listeners every time `hmz serve` starts:
+A `tcp` or `p2p` listener needs the [`hmz-connector`](install.md#install-the-connector) program, and opens only while at least one secret exists. Only `hmz-daemon serve` opens listeners: a daemon another command starts on demand opens none, so keep `hmz-daemon serve` running there, or install it as a service with `hmz-daemon service install`. If a daemon is already running there, `hmz-daemon serve` opens the listeners for that one. Set the `listen` key in [settings.toml](../reference/settings.md) to open the same listeners every time `hmz-daemon serve` starts:
 
 ```toml
 listen = ["tcp://0.0.0.0:41817", "p2p"]
@@ -63,7 +63,7 @@ make the secret from another terminal. Put that address, which `tailscale ip -4`
 Tailscale app's menu shows, in place of `100.101.102.103` below:
 
 ```sh
-hmz serve --listen tcp://100.101.102.103:41817
+hmz-daemon serve --listen tcp://100.101.102.103:41817
 ```
 
 The `listen` key takes the same `tcp://` address. If the daemon starts before Tailscale is up,

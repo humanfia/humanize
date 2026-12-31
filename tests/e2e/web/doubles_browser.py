@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, cast
 import psutil
 
 from hmz.sdk._internal import where
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from tests.support.doubles_web import PATIENCE
 from tests.support.homes import places, rehome
 from tests.support.records import JOURNAL
@@ -522,7 +523,7 @@ def holds(serving: subprocess.Popen[str], directory: Path) -> None:
     """Waits until a daemon just started holds its directory: asked before, it starts another.
 
     Args:
-      serving: The `hmz serve` supervising the controller.
+      serving: The `hmz-daemon serve` supervising the controller.
       directory: The daemon's own directory: `hmz/` of its `XDG_RUNTIME_DIR`.
     """
     ending = time.monotonic() + 30
@@ -548,12 +549,11 @@ def another(under: Path) -> Generator[Another]:
         **places(under / "another"),
         TMPDIR=short,
         XDG_RUNTIME_DIR=short,
+        HMZ_PYTHON_FOUND=sys.executable,
     )
     serving = subprocess.Popen(
         [
-            sys.executable,
-            "-m",
-            "hmz",
+            str(daemon_bin.found()),
             "serve",
             "--listen",
             "tcp://127.0.0.1:0",

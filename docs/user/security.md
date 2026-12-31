@@ -61,7 +61,7 @@ Humanize turns off no memory that a vendor keeps on its servers, nor any of a CL
 
 ## Other machines
 
-The app, terminal, and command line on your local machine reach the daemon directly and are trusted, as are connections over SSH and WSL. `hmz web` listens only on the local machine and admits only a browser that opens the printed address.
+The app, terminal, and command line on your local machine reach the daemon directly and are trusted, as are connections over SSH and WSL. `hmz-web` listens only on the local machine and admits only a browser that opens the printed address.
 
 Every other machine reaches the daemon over `tcp` or `p2p`, and needs a secret of that daemon. You make a secret on the daemon's machine, give it a name, and type it into the other machine once. The secret is 20 random bytes, shown as eight groups of four letters and digits, such as `abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567`. Humanize shows it only when it makes it. The connection is TLS 1.3 with a key derived from the secret, so a machine without the secret can neither read the traffic nor reach the daemon, and there are no certificates to manage.
 
@@ -120,7 +120,7 @@ Open **Settings**, then **General**, and set **Error reports** to **On** or **Of
 
 ### From the command line
 
-`hmz run`, the daemon, and `hmz web` never prompt you. Set `enable_sentry` to `true` or `false` in [settings.toml](../reference/settings.md) to configure reporting without the prompt.
+`hmz run`, the daemon, and `hmz-web` never prompt you. Set `enable_sentry` to `true` or `false` in [settings.toml](../reference/settings.md) to configure reporting without the prompt.
 
 ## Settings
 

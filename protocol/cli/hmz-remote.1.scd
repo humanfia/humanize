@@ -16,6 +16,8 @@ hmz-remote - list, add and remove the daemons of other machines
 
 *hmz remote ping* _NAME_
 
+*hmz remote runners* [*--running*]
+
 Every form also takes global options *-t*/*--target* _NAME_, *--json*,
 *--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
 
@@ -54,6 +56,13 @@ controller. This machine's own controller is always named *local* with route
 	latency in milliseconds. Exits 3 if the target cannot be reached or times
 	out.
 
+*runners*
+	Lists the detached runners of the controller *-t*/*--target* (*local* by
+	default): the workspace, slot, state, flow and task of each. Under *--json*,
+	writes one object whose *runners* is an array of objects with *workspace*,
+	*slot*, *pid*, *started*, *state*, *kind*, *flow*, *run*, *chat*, *task* and
+	*asking*.
+
 The *-t*/*--target* _NAME_ option of the commands that take it selects *local*
 when omitted, empty, or *local*, and otherwise resolves _NAME_ from this
 registry (refused with *404* if unknown).
@@ -66,9 +75,12 @@ registry (refused with *404* if unknown).
 *--connect*
 	*show*: also dial the target and report status and version.
 
+*--running*
+	*runners*: list only the runners with an epic, a chat or a command going on.
+
 *-t*, *--target* _NAME_
-	Taken by every form, and not used, whatever _NAME_ is: the registry is
-	this machine's.
+	*runners*: the controller asked, *local* by default. Taken by every other
+	form, and not used there, whatever _NAME_ is: the registry is this machine's.
 
 *--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
 	Global options (see *hmz*(1)).
@@ -88,8 +100,8 @@ registry (refused with *404* if unknown).
 	Usage error.
 
 *3*
-	*ping* or *show --connect*: target controller cannot be reached or timed
-	out.
+	*ping*, *show --connect* or *runners*: target controller cannot be reached
+	or timed out.
 
 *130*
 	Interrupted.
@@ -112,4 +124,5 @@ Register *box*, test connectivity, and list its runs:
 hmz remote add box tcp://box:7443
 hmz remote ping box
 hmz run list -t box
+hmz remote runners -t box --running
 ```
