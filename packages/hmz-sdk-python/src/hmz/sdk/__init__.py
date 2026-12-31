@@ -17,8 +17,10 @@ An `Outworlder` role is answered by an :class:`hmz.model.asks.OutworlderDriver` 
 :meth:`Hmz.run`, asked each question as one :class:`Ask`: its prompt, the JSON Schema its answer
 is a value of, and the context shown with it -- the same question a person is shown.
 
-What runs an epic in a host, and the daemon's own methods, are internal to Humanize, and are not
-offered here.
+:class:`Client` is one session with one daemon, for any call of the daemon's own protocol;
+:class:`Remotes` holds one to each daemon of another machine; and a :class:`Route` is one way to
+reach a daemon. What Humanize's own clients take beside these is in :mod:`hmz.sdk.frontend`, which
+may change in any release.
 
 Everything here is fetched when it is named, for the reason a workspace's own layers are: a
 tool that only lists the places flows come from must not pay for the runs, the accounts and
@@ -32,7 +34,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from hmz.sdk._internal.model import Refused
     from hmz.sdk._internal.model.asks import Ask
+    from hmz.sdk._internal.reach.routes import Route
     from hmz.sdk.accounts import Accounts
+    from hmz.sdk.client import Client, Remotes
     from hmz.sdk.envdrivers import EnvDrivers
     from hmz.sdk.epics import Epics
     from hmz.sdk.flows import Flows, Flowverses
@@ -45,6 +49,7 @@ if TYPE_CHECKING:
 __all__ = [
     "Accounts",
     "Ask",
+    "Client",
     "EnvDrivers",
     "Epics",
     "Flows",
@@ -54,6 +59,8 @@ __all__ = [
     "Machines",
     "NousBook",
     "Refused",
+    "Remotes",
+    "Route",
     "Run",
     "Runtimes",
 ]
@@ -64,6 +71,7 @@ __all__ = [
 _WRITTEN = {
     "Accounts": "hmz.sdk.accounts",
     "Ask": "hmz.sdk._internal.model.asks",
+    "Client": "hmz.sdk.client",
     "EnvDrivers": "hmz.sdk.envdrivers",
     "Epics": "hmz.sdk.epics",
     "Flows": "hmz.sdk.flows",
@@ -73,6 +81,8 @@ _WRITTEN = {
     "Machines": "hmz.sdk.machines",
     "NousBook": "hmz.sdk.nous",
     "Refused": "hmz.sdk._internal.model",
+    "Remotes": "hmz.sdk.client",
+    "Route": "hmz.sdk._internal.reach.routes",
     "Run": "hmz.sdk.running",
     "Runtimes": "hmz.sdk.runtimes",
 }

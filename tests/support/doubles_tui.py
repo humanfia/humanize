@@ -137,7 +137,7 @@ TALKS = _talks()
 
 def talks_set_up(workspace: Path) -> None:
     """Remembers :data:`TALKS` set up in the workspace: the stand-in, and a budget to spend."""
-    from hmz.tui._internal.model.agents import read_back
+    from hmz.sdk._internal.model.agents import read_back
     from tests.support.kept import Settings
 
     runs = read_back(RUNS)

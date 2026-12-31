@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.cli._internal.reach import daemon as daemon_bin
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from hmz.sdk.client import Client
 from tests.support.core.machine import PATIENCE, Machine, until
 from tests.support.doubles_core import write_flow

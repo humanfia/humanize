@@ -67,6 +67,9 @@ _TICK = 0.1
 _ATTACHES = 3
 _AGAIN = 0.5
 
+#: How long is waited before a daemon that could not be started is started again.
+_SOON = 0.2
+
 #: How long the socket of a daemon that may not be listening is given to answer at all.
 _ANSWERS_AT_ONCE = 1.0
 
@@ -389,6 +392,34 @@ def start(seconds: float = _PATIENCE) -> None:
         could be started.
     """
     _machine(seconds)
+
+
+def comes_up(seconds: float = _PATIENCE) -> None:
+    """Starts this machine's daemon until one listens, for as long as one is given to.
+
+    A daemon that is going holds the machine until its process ends, and none started meanwhile
+    can: started again until one is up, or its patience is spent.
+
+    Args:
+      seconds: How long it is given in all.
+
+    Raises:
+      OSError: If none came up in time, as the last start said; at once where a daemon of
+        another release, or another user's, holds the machine.
+    """
+    ending = time.monotonic() + seconds
+    while True:
+        left = ending - time.monotonic()
+        try:
+            start(max(left, _SOON))
+        except where.NotOurs:
+            raise
+        except OSError as why:
+            if why.errno == errno.EADDRINUSE or time.monotonic() > ending:
+                raise
+            time.sleep(_SOON)
+            continue
+        return
 
 
 class Older(RuntimeError):  # noqa: N818 -- what holds the runs, not what went wrong

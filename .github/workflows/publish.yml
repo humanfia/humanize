@@ -568,10 +568,10 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - packages: hmz-flowrt hmz-sdk hmz-tui hmz-web
+          - packages: hmz-flowrt hmz-sdk
             after: ""
-          - packages: hmz-cli hmz-drivers
-            after: hmz-flowrt hmz-sdk hmz-tui hmz-web
+          - packages: hmz-cli hmz-drivers hmz-tui hmz-web
+            after: hmz-flowrt hmz-sdk
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:

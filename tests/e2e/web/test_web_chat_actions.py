@@ -938,7 +938,7 @@ def test_a_chat_a_backup_target_holds_is_opened_and_downloaded_as_a_chat(
 ) -> None:
     import tomlkit
 
-    from hmz.web._internal.places import config
+    from hmz.sdk._internal.places import config
 
     target: dict[str, Any] = {
         "name": "t",

@@ -326,7 +326,11 @@ reportUnusedFunction = "none"
 
 [[tool.pyright.executionEnvironments]]
 root = "packages/hmz-tui/tests"
-extraPaths = [".", "packages/hmz-tui/src"]
+extraPaths = [
+    ".",
+    "packages/hmz-sdk-python/src",
+    "packages/hmz-tui/src",
+]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"
 
@@ -338,6 +342,10 @@ reportUnusedFunction = "none"
 
 [[tool.pyright.executionEnvironments]]
 root = "packages/hmz-web/tests"
-extraPaths = [".", "packages/hmz-web/src"]
+extraPaths = [
+    ".",
+    "packages/hmz-sdk-python/src",
+    "packages/hmz-web/src",
+]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"

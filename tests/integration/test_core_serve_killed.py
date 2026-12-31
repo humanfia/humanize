@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.cli._internal.reach import connector as connector_bin
-from hmz.cli._internal.reach import daemon as daemon_bin
+from hmz.sdk._internal.reach import connector as connector_bin
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from tests.support.core.machine import PATIENCE, Machine, runs, until
 
 if TYPE_CHECKING:
