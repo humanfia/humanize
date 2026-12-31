@@ -439,7 +439,7 @@ async fn follows(
         tokio::select! {
             biased;
             // Each is sent as it is first looked at here, so in this order.
-            Some(answered) = asked.next(), if !asked.is_empty() => holding &= !answered,
+            Some::<bool>(answered) = asked.next(), if !asked.is_empty() => holding &= !answered,
             one = told.recv() => {
                 if heard.hears(one) {
                     return;
