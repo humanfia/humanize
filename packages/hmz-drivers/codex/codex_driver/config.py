@@ -120,7 +120,7 @@ def _features(given: Sequence[tuple[str, bool]]) -> tuple[tuple[str, bool], ...]
     Raises:
       ValueError: If a name is empty, too long, not a bare lower-case identifier, repeated,
         or one the flow has already been asked -- `goals`, which is
-        :attr:`hmz.coganchor.agents.config.AgentConfig.goals`, or anything beginning with one
+        :attr:`hmz.harnessdrivers.engine.AgentConfig.goals`, or anything beginning with one
         of :data:`_ANSWERED`, which is what `web_search` and `fence` say.
     """
     held: list[tuple[str, bool]] = []
@@ -174,10 +174,10 @@ class CodexAgentConfig(AgentConfig):
         CLI itself says `-c features.<name>=` means. Empty for the defaults that command
         prints, which is what a bare app server runs at. What is not sayable here is whatever
         the flow has already been asked: `goals` is
-        :attr:`~hmz.coganchor.agents.config.AgentConfig.goals`, and the browser, the computer
+        :attr:`~hmz.harnessdrivers.engine.AgentConfig.goals`, and the browser, the computer
         and the web families are
-        :attr:`~hmz.coganchor.agents.config.AgentConfig.web_search` and
-        :attr:`~hmz.coganchor.agents.config.AgentConfig.fence` -- see :data:`_ANSWERED`.
+        :attr:`~hmz.harnessdrivers.engine.AgentConfig.web_search` and
+        :attr:`~hmz.harnessdrivers.engine.AgentConfig.fence` -- see :data:`_ANSWERED`.
       approvals: Codex's own approval policy, in place of the `never` the fence is told with
         (:func:`sandboxing`), or "" for that. Asked for by a caller that wants every command
         put to it first while the sandbox stays where the fence puts it -- `untrusted` under a fence
@@ -187,11 +187,11 @@ class CodexAgentConfig(AgentConfig):
         refuses `danger-full-access`, in the sandbox it is stepped down to -- but for `never`,
         which is read as "" there and everywhere; an agent with no fence is told nothing,
         this included.
-      unsandboxed: The `cli`-mode tools (:meth:`~hmz.coganchor.agents.SessionBase.shelves`)
+      unsandboxed: The `cli`-mode tools (:meth:`~hmz.harnessdrivers.engine.SessionBase.shelves`)
         Codex runs outside its own sandbox, each by an execpolicy rule in the virtual home
-        (:func:`_ruled`). Codex's `read-only` sandbox refuses the socket a `cli`-mode tool
-        reaches this process on, so one that must run there is named here; every other
-        command stays in the sandbox, network and all. A name is ruled only while the agent
+        (:meth:`~.agent.CodexAgent._edits`). Codex's `read-only` sandbox refuses the socket a
+        `cli`-mode tool reaches this process on, so one that must run there is named here; every
+        other command stays in the sandbox, network and all. A name is ruled only while the agent
         shelves a command line of that name, so it never lets out a program of the machine's.
       own_agents: Whether Codex may run agents of its own, on threads of its own and at
         models of its own choosing, which nothing the app server reports says the spending of

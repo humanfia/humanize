@@ -40,6 +40,7 @@ from hmz.harnessdrivers.engine import (
     Failed,
     Moment,
     Occasion,
+    Process,
     Question,
     SessionBase,
     Unrecoverable,
@@ -71,7 +72,7 @@ if TYPE_CHECKING:
         Mapping,
     )
 
-    from hmz.harnessdrivers.engine import Attempt, Fence, Home
+    from hmz.harnessdrivers.engine import Attempt
 
     from .agent import CodexAgent
     from .ledger import Ledger
@@ -153,10 +154,10 @@ _APPROVALS = (
 
 #: What an app server knows and cannot be told again: the account it was started as, the
 #: names of the flow's own callbacks it was told about, the command it was started with and
-#: the fence it was started inside -- and where the agent's shelf was, whose command lines
+#: what it is held to -- and where the agent's shelf was, whose command lines
 #: are on its PATH only if it was anywhere (:meth:`Shelf.where`), and the flow's skills its
-#: virtual home was built carrying -- and what of that fence was put around it from outside,
-#: which is none of it where Codex's own sandbox held it (:meth:`CodexAgent.natively`) --
+#: virtual home was built carrying -- and whether nothing was put around it from outside, Codex's
+#: own sandbox holding what it is held to (:meth:`CodexAgent.holds`) --
 #: and where the turns of an account it was launched accounted for go, None for a launch that
 #: is not (:func:`~.accounted.route`). See
 #: :meth:`CodexAgent._knowing`.
@@ -164,10 +165,10 @@ type _Knows = tuple[
     str,
     tuple[str, ...],
     tuple[str, ...],
-    Fence | None,
+    object,
     tuple[str, ...],
     tuple[str, ...],
-    Fence | None,
+    bool,
     accounted.Route | None,
 ]
 
@@ -218,7 +219,7 @@ class _AppServer:
         self,
         argv: list[str],
         env: Mapping[str, str] | None = None,
-        home: Home | None = None,
+        home: Any = None,
         errors: Callable[[IO[str]], Iterable[str]] = iter,
     ) -> None:
         """Starts the server, which its owner holds before :meth:`initialize` waits on it.
@@ -242,7 +243,7 @@ class _AppServer:
         #: has been set up as something its server reads only as it starts, starts another
         #: rather than going on talking to this one. Kept here rather than on the agent, so
         #: that two starting at once cannot leave the agent believing either is the other.
-        self.knows: _Knows = ("", (), (), None, (), (), None, None)
+        self.knows: _Knows = ("", (), (), None, (), (), False, None)
         #: The virtual home it was started in, dropped once it is down.
         self.home = home
         #: Whose turns run here, so that what is teed can be what nobody is watching. Held
@@ -1311,7 +1312,7 @@ class _AppServer:
 
         Returns:
           The usage, with every long-context line, tier and place it is past or served at
-          beside its kinds (:meth:`~hmz.coganchor.prices.Listing.tiered`).
+          beside its kinds (:meth:`~hmz.harnessdrivers.engine.prices.Listing.tiered`).
         """
         listing = self.prices
         place = "" if self.route is None else self.route.place
@@ -1480,6 +1481,18 @@ class _AppServer:
         with self._stopping:
             if self._stopped:
                 return
+            if isinstance(self._proc, Process):
+                # The owner's to end, all of it at once and waited for, and to see to where it
+                # will not: its home too.
+                try:
+                    with contextlib.suppress(OSError):
+                        self._proc.stops(_STOP_SECONDS)
+                    if self.home is not None:
+                        with contextlib.suppress(OSError):
+                            self.home.drop()
+                finally:
+                    self._stopped = True
+                return
             if os.name == "nt":
                 if self._proc.poll() is None:
                     self._proc.terminate()
@@ -1515,6 +1528,19 @@ class _AppServer:
                     # Down whether or not its home would go: a group signalled again once
                     # reaped could be somebody else's by then.
                     self._stopped = True
+
+    def forgets(self) -> None:
+        """Has it taken down by another thread, where whoever says so may be the collector.
+
+        Which may be the thread that reads what the owner says, and is then not to wait for an
+        answer of it. One this process started is taken down here.
+        """
+        if not isinstance(self._proc, Process):
+            self.stop()
+            return
+        self._proc.forgets()
+        if self.home is not None:
+            self.home.forgets()
 
     def _write(self, message: dict[str, Any]) -> None:
         """Puts one JSON-RPC message on the server's stdin.
@@ -1883,7 +1909,7 @@ class _AppServer:
         again or a turn moved to another model: each is spending on threads, by requests or at
         models nothing this server reports as spent, so neither the attempt the message is of
         nor the one under way on its thread -- a turn's, a goal's or an operation's -- is exact
-        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`). Read before anything routes
+        (:meth:`~hmz.harnessdrivers.engine.Attempt.inexact`). Read before anything routes
         the message, which drops what a turn no longer reading its thread says.
 
         Args:
@@ -1915,7 +1941,7 @@ class _AppServer:
 
         The attempt the turn named is of, and the one under way on the thread -- a turn's, a
         goal's or an operation's -- each for good
-        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`).
+        (:meth:`~hmz.harnessdrivers.engine.Attempt.inexact`).
         """
         with self._routing:
             active = self._turning.get(thread)

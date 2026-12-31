@@ -68,6 +68,7 @@ KEPT = {
         ("remote-settings.json",),
         "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     ),
+    "codex": Kept(".codex", "CODEX_HOME", "sessions", ("config.toml",)),
 }
 
 

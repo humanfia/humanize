@@ -40,6 +40,7 @@ from hmz.coganchor.types import Graph, Node, Nous
 from hmz.drivers._internal.model.accounts import Model
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
 from hmz.drivers._internal.steering import NotOpenError
+from hmz.harnessdrivers._shared.placed import grant
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Process, Spawner, fenceable, offering
 from tests.support.daemon.agents_helpers import (
@@ -64,6 +65,7 @@ from tests.support.homes import setting
 
 from ..support import client
 from ..support.doubles_controller import controlled
+from ..support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -87,12 +89,6 @@ def _alone(
 _DEFAULTS: dict[str, Any] = {"model": "gpt-x", "effort": ""}
 
 
-def _holding(self: CodexAgent, fence: Fence) -> bool:
-    """`CodexAgent.holds` as it answers where Codex's own sandbox holds the fence."""
-    del self, fence
-    return True
-
-
 @pytest.fixture
 def spawner(monkeypatch: pytest.MonkeyPatch) -> Spawner:
     """Every process a turn asks for, scripted rather than started."""
@@ -109,21 +105,34 @@ def _agent(**given: Any) -> CodexAgent:
     return CodexAgent(CodexAgentConfig(**_DEFAULTS | given))
 
 
-def _fence(where: Path, local: str = WRITE, *, online: bool = True) -> Fence:
-    """A fence reading everything and giving the workdir `local`."""
-    return Fence.of(
-        rules=[("/", READ), (".", local)],
-        online=online,
-        workdir=where,
-        home=where / "home",
-    )
+def _held(
+    at: Path,
+    local: str | None = WRITE,
+    *,
+    online: bool = True,
+    native: bool = False,
+    **given: Any,
+) -> CodexAgent:
+    """An agent whose owner starts its Codex, in `at`, reading everything and `at` as `local`.
+
+    Or, for None, one driven by hand. `native` is what the machine's settings say of it.
+    """
+    agent = _agent(**given)
+    if local is not None:
+        agent.owned = Scripted(at / agent.id, at / "home").session(
+            at,
+            [("/", READ), (str(at), local)],
+            online=online,
+            native=native,
+            fenced=not native,
+        )
+    return agent
 
 
 @pytest.fixture
-def fenced(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Fence]:
-    """Fences this machine is taken to be able to put up, made as :func:`_fence` makes them."""
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    return _fence
+def starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Has Codex's own sandbox start on this machine."""
+    monkeypatch.setattr("codex_driver.agent._starts", lambda: True)
 
 
 class _Shape(BaseModel):
@@ -145,12 +154,12 @@ class _Shape(BaseModel):
         (None, "fast", {}),
     ],
 )
-def test_sandboxing_is_read_off_the_fence_beside_the_tier(
+def test_sandboxing_is_read_off_the_permission_beside_the_tier(
     tmp_path: Path, local: str | None, tier: str, expected: dict[str, str]
 ) -> None:
-    """A fence writing nothing is `read-only`, one that writes is full access, none silence."""
+    """One writing nothing is `read-only`, one that writes is full access, none silence."""
     service = "priority" if tier == "fast" else "default"
-    held = sandboxing(None if local is None else _fence(tmp_path, local), tier)
+    held = sandboxing(grant(_held(tmp_path, local)), tier)
     assert held == {"serviceTier": service} | expected
     assert "sandbox" not in turning(held)
     assert turning(held) == {
@@ -904,12 +913,11 @@ def test_goals_cannot_be_disabled_once_a_server_ran_with_them(
 def test_the_sandbox_goes_with_the_thread_and_the_policy_with_each_turn(
     spawner: Spawner,
     server: _Server,
-    fenced: Callable[..., Fence],
     tmp_path: Path,
     local: str,
     sandbox: str,
 ) -> None:
-    _agent(fence=fenced(tmp_path, local), service_tier="fast").new(tmp_path)("hi")
+    _held(tmp_path, local, service_tier="fast").new(tmp_path)("hi")
     (opened,) = server.called("thread/start")
     assert (opened["sandbox"], opened["approvalPolicy"]) == (sandbox, "never")
     (turned,) = server.called("turn/start")
@@ -930,9 +938,9 @@ def test_an_agent_with_no_fence_is_told_nothing_of_what_it_may_do(
 
 
 def test_an_approval_policy_of_its_own_replaces_never(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
-    _agent(fence=fenced(tmp_path), approvals="untrusted").new(tmp_path)("hi")
+    _held(tmp_path, approvals="untrusted").new(tmp_path)("hi")
     (opened,) = server.called("thread/start")
     assert opened["approvalPolicy"] == "untrusted"
     assert opened["sandbox"] == "danger-full-access"
@@ -1238,10 +1246,10 @@ _READ_ONLY_FORBIDDEN = {
 
 
 def test_full_access_the_installation_forbids_is_stepped_down_and_remembered(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     server.refusing["thread/start"] = dict(_FORBIDS)
-    agent = _agent(fence=fenced(tmp_path))
+    agent = _held(tmp_path)
     agent.new(tmp_path)("hi")
     refused, stepped = server.called("thread/start")
     assert refused["sandbox"] == "danger-full-access"
@@ -1255,11 +1263,11 @@ def test_full_access_the_installation_forbids_is_stepped_down_and_remembered(
 
 
 def test_forbidden_full_access_is_stepped_down_under_an_approval_policy_of_its_own(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     """`untrusted`, as while a permission-request hook is hung, goes down with the sandbox."""
     server.refusing["thread/start"] = dict(_FORBIDS)
-    agent = _agent(fence=fenced(tmp_path), approvals="untrusted")
+    agent = _held(tmp_path, approvals="untrusted")
     agent.new(tmp_path)("hi")
     agent.new(tmp_path)("again")
     refused, stepped, again = server.called("thread/start")
@@ -1278,11 +1286,11 @@ def test_forbidden_full_access_is_stepped_down_under_an_approval_policy_of_its_o
 
 
 def test_never_said_as_its_own_asks_alike_on_every_turn_once_stepped_down(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     """`never` is what the fence is told already, so a step down asks on every turn."""
     server.refusing["thread/start"] = dict(_FORBIDS)
-    agent = _agent(fence=fenced(tmp_path), approvals="never")
+    agent = _held(tmp_path, approvals="never")
     agent.new(tmp_path)("hi")
     agent.new(tmp_path)("again")
     _, *stepped = server.called("thread/start")
@@ -1293,11 +1301,11 @@ def test_never_said_as_its_own_asks_alike_on_every_turn_once_stepped_down(
 
 
 def test_requirements_read_as_the_server_starts_choose_before_any_thread_is_refused(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     """`never` forbidden: full access asking, where this client grants what it asks."""
     server.requirements = {"allowedApprovalPolicies": ["on-request", "untrusted"]}
-    _agent(fence=fenced(tmp_path)).new(tmp_path)("hi")
+    _held(tmp_path).new(tmp_path)("hi")
     assert [method for method, _ in server.calls][:3] == [
         "initialize",
         "initialized",
@@ -1314,13 +1322,13 @@ def test_requirements_read_as_the_server_starts_choose_before_any_thread_is_refu
 
 
 def test_permission_profiles_the_requirements_name_are_read_as_the_sandboxes(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     server.requirements = {
         "allowedSandboxModes": ["danger-full-access"],
         "allowedPermissionProfiles": {":workspace": True, ":danger-full-access": False},
     }
-    _agent(fence=fenced(tmp_path)).new(tmp_path)("hi")
+    _held(tmp_path).new(tmp_path)("hi")
     (opened,) = server.called("thread/start")
     assert (opened["sandbox"], opened["approvalPolicy"]) == (
         "workspace-write",
@@ -1345,14 +1353,13 @@ def test_permission_profiles_the_requirements_name_are_read_as_the_sandboxes(
 def test_requirements_nothing_will_do_under_fail_before_a_thread_is_opened(
     spawner: Spawner,
     server: _Server,
-    fenced: Callable[..., Fence],
     tmp_path: Path,
     requirements: dict[str, Any],
     approvals: str,
 ) -> None:
     """No sandbox at all, a hook never asked, or a model reviewing: none is run at all."""
     server.requirements = requirements
-    agent = _agent(fence=fenced(tmp_path), approvals=approvals)
+    agent = _held(tmp_path, approvals=approvals)
     with pytest.raises(Failed, match="configRequirements/read") as failed:
         agent.new(tmp_path)("hi")
     assert "allow approval policies" in str(failed.value)
@@ -1363,14 +1370,13 @@ def test_requirements_nothing_will_do_under_fail_before_a_thread_is_opened(
 def test_a_refused_read_only_sandbox_is_widened_where_the_fence_holds_it(
     spawner: Spawner,
     server: _Server,
-    fenced: Callable[..., Fence],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Around Codex here, the fence holds the writes the wider sandbox would allow."""
     monkeypatch.setattr("sys.platform", "linux")
     server.refusing["thread/start"] = dict(_READ_ONLY_FORBIDDEN)
-    _agent(fence=fenced(tmp_path, READ)).new(tmp_path)("hi")
+    _held(tmp_path, READ).new(tmp_path)("hi")
     refused, widened = server.called("thread/start")
     assert refused["sandbox"] == "read-only"
     assert (widened["sandbox"], widened["approvalPolicy"]) == (
@@ -1380,10 +1386,10 @@ def test_a_refused_read_only_sandbox_is_widened_where_the_fence_holds_it(
 
 
 def test_a_turn_refused_for_requirements_picks_its_thread_up_under_what_they_leave(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     """Requirements that changed under a running server, or one too old to be asked."""
-    session = _agent(fence=fenced(tmp_path)).new(tmp_path)
+    session = _held(tmp_path).new(tmp_path)
     session("hi")
     server.refusing["turn/start"] = dict(_NEVER_FORBIDDEN)
     assert session("again") == "done"
@@ -1400,7 +1406,7 @@ def test_a_turn_refused_for_requirements_picks_its_thread_up_under_what_they_lea
 
 
 def test_a_refusal_that_leaves_nothing_fails_naming_where_it_was_set(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     """Requirements that changed after they were read, said as Codex's own code names them."""
     server.requirements = {"allowedApprovalPolicies": ["never", "untrusted"]}
@@ -1410,7 +1416,7 @@ def test_a_refusal_that_leaves_nothing_fails_naming_where_it_was_set(
         " allowed set [Never] (set by /etc/codex/requirements.toml)",
     }
     with pytest.raises(Failed, match=r"/etc/codex/requirements\.toml") as failed:
-        _agent(fence=fenced(tmp_path), approvals="untrusted").new(tmp_path)("hi")
+        _held(tmp_path, approvals="untrusted").new(tmp_path)("hi")
     assert "refused: untrusted" in str(failed.value)
     assert len(server.called("thread/start")) == 1
 
@@ -1419,10 +1425,9 @@ def test_a_thread_codex_s_sandbox_holds_asks_where_never_is_forbidden_and_is_ref
     spawner: Spawner,
     server: _Server,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    starts: None,
 ) -> None:
     """A yes is a command run outside the one sandbox that holds the fence."""
-    monkeypatch.setattr(CodexAgent, "holds", _holding)
     server.requirements = {"allowedApprovalPolicies": ["on-request"]}
 
     def asks(proc: Process, thread: str, turn: str) -> None:
@@ -1436,10 +1441,7 @@ def test_a_thread_codex_s_sandbox_holds_asks_where_never_is_forbidden_and_is_ref
         server.after[901] = lambda: _says(_message("done"))(proc, thread, turn)
 
     server.turns = [asks]
-    held = Fence.of(
-        rules=[(".", WRITE)], online=False, workdir=tmp_path, home=tmp_path / "home"
-    )
-    _agent(fence=held).new(tmp_path)("hi")
+    _held(tmp_path, online=False, native=True).new(tmp_path)("hi")
     (opened,) = server.called("thread/start")
     assert (opened["sandbox"], opened["approvalPolicy"]) == (
         "workspace-write",
@@ -1453,24 +1455,20 @@ def test_a_thread_codex_s_sandbox_holds_is_never_opened_wider_or_writing_less(
     spawner: Spawner,
     server: _Server,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    starts: None,
 ) -> None:
     """Full access steps outside the one sandbox; `read-only` refuses what the fence writes."""
-    monkeypatch.setattr(CodexAgent, "holds", _holding)
     server.requirements = {"allowedSandboxModes": ["read-only", "danger-full-access"]}
-    held = Fence.of(
-        rules=[(".", WRITE)], online=False, workdir=tmp_path, home=tmp_path / "home"
-    )
     with pytest.raises(Failed, match="sandbox workspace-write"):
-        _agent(fence=held).new(tmp_path)("hi")
+        _held(tmp_path, online=False, native=True).new(tmp_path)("hi")
     assert not server.called("thread/start")
 
 
 def test_a_step_down_is_told_once_to_each_agent_watching(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     told: dict[str, list[str]] = {}
-    agents = [_agent(fence=fenced(tmp_path)) for _ in range(2)]
+    agents = [_held(tmp_path) for _ in range(2)]
     for agent in agents:
         agent.watch(
             lambda who, _session, event: (
@@ -1534,7 +1532,6 @@ def test_a_server_that_goes_away_fails_the_turn(
 def test_an_approval_is_granted_under_a_fence_unless_a_hook_refuses(
     spawner: Spawner,
     server: _Server,
-    fenced: Callable[..., Fence],
     tmp_path: Path,
     local: str | None,
     refuse: bool,
@@ -1561,7 +1558,7 @@ def test_an_approval_is_granted_under_a_fence_unless_a_hook_refuses(
         server.after[900] = lambda: _says(_message("done"))(proc, thread, turn)
 
     server.turns = [asks]
-    agent = _agent(fence=None if local is None else fenced(tmp_path, local))
+    agent = _held(tmp_path, local)
     agent.hooks.on(Moment.PERMISSION_REQUEST, hook)
     agent.new(tmp_path)("hi")
     (reply,) = [one for one in server.replies if one.get("id") == 900]
@@ -2090,18 +2087,14 @@ def test_a_shell_command_is_the_servers_own_and_answers_with_its_output(
     assert session.id == "th-1"
 
 
-def test_a_shell_command_is_left_to_the_chat_where_codex_s_sandbox_holds_the_fence(
+def test_a_shell_command_is_left_to_the_chat_where_codex_s_sandbox_holds_it(
     spawner: Spawner,
     server: _Server,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    starts: None,
 ) -> None:
     """The server's shell command runs unsandboxed, and nothing else is around Codex."""
-    monkeypatch.setattr(CodexAgent, "holds", _holding)
-    held = Fence.of(
-        rules=[(".", WRITE)], online=True, workdir=tmp_path, home=tmp_path / "home"
-    )
-    session = _agent(fence=held).new(tmp_path)
+    session = _held(tmp_path, online=True, native=True).new(tmp_path)
     shell = [one for one in session.natives() if one.sigil == "!"]
     assert [one.how for one in shell] == ["emulate"]
     _native(session, "!rm -rf /")
@@ -2114,14 +2107,10 @@ def test_a_thread_codex_s_sandbox_holds_is_opened_in_it_and_asks_nothing(
     spawner: Spawner,
     server: _Server,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    starts: None,
 ) -> None:
     """Full access may be forbidden and stepped down to asking, and a yes leaves the sandbox."""
-    monkeypatch.setattr(CodexAgent, "holds", _holding)
-    held = Fence.of(
-        rules=[(".", WRITE)], online=False, workdir=tmp_path, home=tmp_path / "home"
-    )
-    _agent(fence=held).new(tmp_path)("hi")
+    _held(tmp_path, online=False, native=True).new(tmp_path)("hi")
     (opened,) = server.called("thread/start")
     assert (opened["sandbox"], opened["approvalPolicy"]) == ("workspace-write", "never")
     (turned,) = server.called("turn/start")
@@ -2214,18 +2203,14 @@ def test_a_review_answers_with_its_findings_and_is_priced_at_the_model(
     assert dict(result.tokens) == {"gpt-x": 15}
 
 
-def test_a_review_waits_for_a_turn_held_to_a_fence_codex_s_sandbox_holds(
+def test_a_review_waits_for_a_turn_that_codex_s_sandbox_holds(
     spawner: Spawner,
     server: _Server,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    starts: None,
 ) -> None:
     """`review/start` takes no sandbox: it runs at what the thread's last turn was sent."""
-    monkeypatch.setattr(CodexAgent, "holds", _holding)
-    held = Fence.of(
-        rules=[(".", WRITE)], online=False, workdir=tmp_path, home=tmp_path / "home"
-    )
-    session = _agent(fence=held).new(tmp_path)
+    session = _held(tmp_path, online=False, native=True).new(tmp_path)
     assert "held to its fence yet" in _native(session, "/review")
     assert not server.called("review/start")
     session("hi")

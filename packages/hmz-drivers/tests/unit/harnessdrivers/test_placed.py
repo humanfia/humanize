@@ -11,12 +11,18 @@ from hmz.coganchor.agents import Unserved
 from hmz.coganchor.agents.hooks import UNTABLED
 from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.fence import Fence
+from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.owned import Permit
 from hmz.harnessdrivers._shared.placed import (
+    Grant,
+    grant,
     is_here,
+    is_local,
     is_mirrored,
     is_online,
+    is_there,
     refuses_gate,
+    trusts_own_sandbox,
     writes,
 )
 
@@ -125,3 +131,140 @@ def test_whether_a_permission_writes_is_read_off_the_rules_that_stand(
 
 def test_what_holds_a_cli_to_nothing_writes() -> None:
     assert writes(_held(_permit(fenced=False)))
+
+
+@pytest.mark.parametrize(
+    ("where", "afar", "local", "there"),
+    [
+        ("here", False, True, False),
+        ("here", True, False, False),
+        ("there", True, False, True),
+        ("apart", True, False, False),
+        ("apart", False, False, False),
+    ],
+)
+def test_the_own_sandbox_of_a_cli_is_trusted_for_work_of_this_machine_alone(
+    where: str, afar: bool, local: bool, there: bool
+) -> None:
+    for native in (False, True):
+        runs = SimpleNamespace(where=where, native=native)
+        agent = cast("Any", SimpleNamespace(runs=runs, works_afar=afar))
+        assert (is_local(agent), is_there(agent)) == (local, there)
+        assert trusts_own_sandbox(agent) is (local and native)
+
+
+@pytest.mark.parametrize("native", [False, True])
+@pytest.mark.parametrize("up", [False, True])
+def test_where_a_cli_its_driver_starts_works_is_said_before_its_machine_is_up(
+    up: bool, native: bool
+) -> None:
+    anchor = AnchorConfig(target="ssh://box", workspace="/w", native=native)
+    agent = cast(
+        "Any",
+        SimpleNamespace(
+            runs=None,
+            backend="codex",
+            config=SimpleNamespace(machine=AnchoredConfig(anchor=anchor)),
+            _anchor=anchor if up else None,
+        ),
+    )
+    assert (is_local(agent), is_there(agent)) == (False, native)
+    assert not trusts_own_sandbox(agent)
+
+
+def test_a_cli_its_driver_starts_has_its_sandbox_trusted_by_the_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def named() -> frozenset[str]:
+        return frozenset({"codex"})
+
+    monkeypatch.setattr("hmz.coganchor.fence.natives", named)
+    config = SimpleNamespace(machine=None)
+
+    def agent(backend: str) -> Any:
+        said = {"runs": None, "backend": backend, "config": config, "_anchor": None}
+        return cast("Any", SimpleNamespace(**said))
+
+    assert trusts_own_sandbox(agent("codex"))
+    assert not trusts_own_sandbox(agent("claude"))
+    assert is_local(agent("codex"))
+    assert not is_there(agent("codex"))
+
+
+#: What stands for whether it is open, writes, writes outward and is said in full by its roots.
+_SAID = ("open", "writes", "outward", "plain")
+_CASES: list[tuple[tuple[tuple[str, str], ...], tuple[bool, bool, bool, bool]]] = [
+    ((("/", "read"),), (False, False, False, True)),
+    ((("/", "read"), (".", "write")), (False, True, False, True)),
+    ((("/", "write"),), (True, True, True, True)),
+    ((("/", "write"), ("./keep", "read")), (False, True, True, False)),
+    ((("/", "write"), ("/srv", "none")), (False, True, True, False)),
+    ((("/", "read"), (".", "write"), ("./keep", "read")), (False, True, False, False)),
+    ((("/", "read"), (".", "write"), ("./none", "none")), (False, True, False, False)),
+    ((("/", "read"), ("/srv/kept", "none")), (False, False, False, False)),
+    ((("/", "read"), ("/srv", "write")), (False, True, True, True)),
+    ((("/", "read"), (".", "write"), (".", "read")), (False, False, False, True)),
+    # It reads less than all, which no list of directories to write says.
+    ((("/", "none"),), (False, False, False, False)),
+    ((("/", "none"), (".", "write")), (False, True, False, False)),
+    ((("/", "none"), ("/srv", "read"), (".", "write")), (False, True, False, False)),
+    # A temporary directory is written wherever the work is, whatever is said of it.
+    ((("/", "read"), (".", "write"), ("/tmp", "none")), (False, True, False, True)),
+    ((("/", "read"), (".", "write"), ("/tmp/x", "none")), (False, True, False, False)),
+    ((("/", "read"), ("./a", "write"), ("./a/b", "write")), (False, True, False, True)),
+    # A home written writes whatever its user may.
+    ((("/", "read"), ("~", "write")), (True, True, True, True)),
+    ((("/", "read"), ("/home", "write")), (True, True, True, True)),
+    ((("/", "none"), ("~", "write")), (True, True, True, True)),
+    ((("/", "read"), ("~", "write"), ("~/x", "none")), (False, True, True, False)),
+    ((("/", "read"), ("~", "write"), ("/srv", "read")), (False, True, True, False)),
+    ((("/", "read"), ("~/x", "write")), (False, True, True, True)),
+]
+
+
+@pytest.mark.parametrize("online", [True, False])
+@pytest.mark.parametrize(("rules", "said"), _CASES)
+def test_a_permit_and_the_fence_of_its_rules_grant_the_same(
+    rules: tuple[tuple[str, str], ...],
+    said: tuple[bool, bool, bool, bool],
+    online: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """So that a CLI is told the same whether its owner starts it or its driver does."""
+    monkeypatch.setenv("TMPDIR", "/scratch/mine")
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
+    cwd = "/work/it"
+    absolute = [
+        (path.replace(".", cwd, 1).replace("~", "/home/me", 1), access)
+        for path, access in rules
+    ]
+    fence = Fence.of(rules=rules, online=online, workdir=cwd, home="/home/me")
+    permit = Permit(
+        rules=tuple(absolute),
+        cwd=cwd,
+        online=online,
+        fenced=True,
+        whole="/" in fence.write,
+    )
+    by_permit, by_fence = grant(_held(permit)), grant(_held(None, fence))
+    assert by_permit is not None
+    assert by_fence is not None
+    for one in (by_permit, by_fence):
+        assert tuple(getattr(one, name) for name in _SAID) == (
+            said[0] and online,
+            *said[1:],
+        )
+        assert one.online is online
+    devices = ("/dev", "/proc")
+    assert by_permit.roots == tuple(
+        one for one in by_fence.roots if not one.startswith(devices)
+    )
+    for path in (cwd, f"{cwd}/a/new", "/srv/x", "/tmp/y", "/etc", "/scratch/mine/z"):
+        assert by_permit.may_write(path) == by_fence.may_write(path)
+
+
+def test_what_is_held_to_nothing_and_what_nobody_holds_are_told_apart() -> None:
+    assert grant(_held(None)) is None
+    assert grant(_held(_permit(fenced=False))) == Grant(
+        online=True, open=True, writes=True, outward=True, plain=True, roots=("/",)
+    )

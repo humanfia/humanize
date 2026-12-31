@@ -21,7 +21,6 @@ import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from hmz.coganchor.types import Model
 from hmz.harnessdrivers import (
     Adoption,
     Flowing,
@@ -30,7 +29,7 @@ from hmz.harnessdrivers import (
     Profile,
     Tallying,
 )
-from hmz.harnessdrivers.engine import loaded, rungs
+from hmz.harnessdrivers.engine import Model, loaded, rungs
 
 from . import runtime, traces
 from .profile import PROFILE
@@ -285,6 +284,9 @@ _FLOWING: Final = Flowing(configure=_configure, reasonless=True)
 
 class CodexDriver:
     """The harness driver its `hmz.toml` names: Codex, and everything else said of it."""
+
+    #: Whoever started this process starts every `codex`, builds each its home and holds it.
+    starts = "owner"
 
     profile = PROFILE
 
