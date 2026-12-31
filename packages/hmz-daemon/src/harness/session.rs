@@ -585,6 +585,9 @@ impl AgentSession for Talk {
 
     async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
         let live = self.current().opens().await?;
+        if live.driving.starts() {
+            return Ok(live.driving.fence(&live.id).await?);
+        }
         let asked = SessionFenceParams {
             session_id: live.id,
         };

@@ -189,6 +189,25 @@ async fn what_holds_a_cli_is_written_down_by_who_started_it() {
     assert_eq!(holder["kind"], "fence");
 }
 
+/// What a person runs beside a conversation is held as its CLI is, by who started that: to nothing
+/// where it is free, and to the same rules however often it is asked.
+#[tokio::test]
+async fn a_command_beside_a_session_is_held_as_its_programs_are() {
+    let far = FakeController::new(has);
+    let bench = owned(&[], &far);
+    let session = bench.session().await;
+    let starts = json!([
+        {"owner": "process.start", "params": {"argv": ["cat"], "callbacks": false}},
+    ]);
+    bench.turn(&session, &does(starts)).await.unwrap();
+    let calls = far.calls().into_iter().rev();
+    let turn = calls.into_iter().find(|one| one.0 == "turns.start");
+    let turn = turn.unwrap().1;
+    let fence = session.fence().await.unwrap();
+    assert_eq!(json!(fence), turn["fence"]);
+    assert!(bench.asked("double", "session.fence").is_empty());
+}
+
 /// A conversation goes on where its CLI ran, once its driver's process is lost.
 #[tokio::test]
 async fn a_conversation_goes_on_where_its_cli_ran() {

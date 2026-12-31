@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::holder::{OPEN, Withheld};
 use super::homes::{Home, Use};
@@ -21,7 +21,7 @@ use crate::harness::composing::session::{Composer, Wants};
 use crate::session::lock;
 use crate::wire::harness::{
     ErrorKind, Holder, HolderKind, Limit, Limitation, MirrorProgramsParams, MirrorProgramsResult,
-    Side, method,
+    Needs, Side, method,
 };
 use crate::wire::{Fault, Peer};
 
@@ -242,6 +242,35 @@ impl Programs {
             self.warns(session, composer, here).await?;
         }
         Ok((held, home))
+    }
+
+    /// What holds a command that a person runs beside a session, as the controller takes it: the
+    /// fence of the session's own programs, without what a driver says that one of them needs.
+    /// None where nothing holds them.
+    pub async fn fence(
+        &self,
+        session: &str,
+        peer: &Peer,
+    ) -> Result<Option<Map<String, Value>>, Fault> {
+        let of = self.of(session, peer).await?;
+        blocks(move || {
+            let composer = &of.composer;
+            let wants = Wants {
+                needs: &Needs::default(),
+                answered: &[],
+                installed: None,
+                native: false,
+            };
+            composer.loads()?;
+            let path = composer.env().get("PATH").map(String::as_str);
+            let fence = composer.draws(&of.own, &wants, path)?;
+            let fence = fence.filter(|one| !one.is_open());
+            Ok(fence.map(|one| {
+                let policy = ("policy".to_owned(), one.told());
+                Map::from_iter([policy, ("sandbox".to_owned(), json!(composer.sandbox))])
+            }))
+        })
+        .await
     }
 
     /// What the driver says that its CLI is made of and keeps, for the one a session runs.
