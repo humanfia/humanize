@@ -707,7 +707,7 @@ fn req_daemon_100_a_cli_runs_where_the_machine_of_the_work_has_it() {
         let target = target::exec("box", &argv, false);
         let settings = fs::read_to_string(lab.env.settings_toml()).unwrap();
         let box_said = format!(
-            "\n[runtimes.double.box]\nworkdir = {:?}\nsandbox = {{ target = {target:?} }}\n",
+            "\n[machines.double.box]\nworkdir = {:?}\nsandbox = {{ target = {target:?} }}\n",
             work
         );
         fs::write(lab.env.settings_toml(), settings + &box_said).unwrap();
