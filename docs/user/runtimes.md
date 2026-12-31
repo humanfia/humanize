@@ -153,7 +153,7 @@ hmz machine rm docker sandbox
 | `hmz machine import DRIVER [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
 | `hmz machine rm DRIVER NAME` | Removes a machine. |
 
-Each value is read by the type the driver's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](../reference/cli.md#hmz-runtime).
+Each value is read by the type the driver's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](../reference/cli.md#hmz-machine).
 
 ### Env drivers
 
