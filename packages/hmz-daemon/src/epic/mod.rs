@@ -30,7 +30,7 @@ mod capping;
 pub(crate) mod copying;
 mod files;
 mod going;
-mod json;
+pub(crate) mod json;
 mod lineage;
 mod listing;
 mod making;

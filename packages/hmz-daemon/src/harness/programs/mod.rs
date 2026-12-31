@@ -8,13 +8,19 @@
 //! - `starting` composes what a program is started with, from what is asked and its account;
 //! - `homes` holds what a home is made of, and says it to the controller;
 //! - `program` is one that runs: what it writes, is typed and sent, and its end;
-//! - `tree` knows its processes, for them to be looked at and ended.
+//! - `tree` knows its processes, for them to be looked at and ended;
+//! - `attending` has one of a session answered what it calls back (`answering`), its tools over
+//!   MCP (`mcp`), and what its CLI keeps on another machine copied here (`tailing`).
 //!
 //! What names a session is refused: nothing holds a program to a session's permission here yet.
 
+mod answering;
+mod attending;
 mod homes;
+mod mcp;
 mod program;
 mod starting;
+mod tailing;
 mod tree;
 
 use std::collections::HashMap;
@@ -26,7 +32,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, oneshot, watch};
 
-use super::process::{READING, dumps, read};
+use super::process::{READING, Routes, dumps, read};
 use crate::coganchor::failure::{errno, is_gone};
 use crate::coganchor::homes::Home as Kept;
 use crate::coganchor::running::Running;
@@ -46,9 +52,13 @@ use crate::wire::harness::{
 use crate::wire::line::longest;
 use crate::wire::shape::Contract;
 use crate::wire::{Call, Fault, Peer};
+use attending::Attending;
 use homes::{Home, Use};
 use program::Program;
 use starting::Asked;
+#[cfg(test)]
+pub(super) use tailing::{FREE, SAYS};
+use tree::Tree;
 
 /// The variable every program is told by, and all it starts: what a command under it reaches its
 /// turn by where that has callbacks. Nothing answers at the one said here.
@@ -116,6 +126,7 @@ struct Composed {
     mark: String,
     taking: Taking,
     home: Option<Use>,
+    attending: Attending,
 }
 
 /// A program just started, which is ended where nobody takes it.
@@ -146,16 +157,22 @@ pub(super) struct Programs {
     /// Whether its programs are of this machine, as all are that are of no session.
     here: bool,
     blobs: Arc<Blobs>,
+    routes: Arc<Routes>,
     /// Whether the driver has its owner start its CLIs, once it said hello.
     starts: watch::Sender<Option<bool>>,
     session: OnceCell<Arc<dyn ControllerSession>>,
     about: OnceCell<Arc<Profile>>,
     state: Mutex<State>,
     tasks: Tasks,
-    /// What the mark of each of its programs begins with.
+    /// What the mark of each of its programs without callbacks begins with.
     mark: String,
+    /// The marks of those with callbacks, which the controller gives them.
+    marks: tree::Marks,
     /// Whether nothing is left of it.
     over: watch::Sender<bool>,
+    /// Has the tests start what is of a session, for what is done beside it to be tested.
+    #[cfg(test)]
+    pub of_sessions: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Default)]
@@ -163,6 +180,7 @@ struct State {
     ended: bool,
     homes: HashMap<String, Arc<Home>>,
     programs: HashMap<String, Arc<Program>>,
+    copies: HashMap<String, Arc<tailing::Copies>>,
 }
 
 fn name() -> String {
@@ -223,35 +241,56 @@ async fn last_said(running: &Running) -> String {
     format!("The program could not be started: {}", said.trim())
 }
 
-/// Refuses what names a session.
-fn sessionless(session: Option<&String>) -> Result<(), Fault> {
-    let why = "This Humanize starts no program and opens no home of a session yet.";
-    session.map_or(Ok(()), |_| Err(unsupported(why)))
-}
-
 impl Programs {
-    pub fn new(controller: Option<Arc<dyn Controller>>, blobs: Arc<Blobs>) -> Arc<Self> {
-        Self::of(controller, true, blobs)
+    /// Refuses what names a session.
+    fn sessionless(&self, session: Option<&String>) -> Result<(), Fault> {
+        #[cfg(test)]
+        if self.of_sessions.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(());
+        }
+        let why = "This Humanize starts no program and opens no home of a session yet.";
+        session.map_or(Ok(()), |_| Err(unsupported(why)))
+    }
+
+    pub fn new(
+        controller: Option<Arc<dyn Controller>>,
+        blobs: Arc<Blobs>,
+        routes: Arc<Routes>,
+    ) -> Arc<Self> {
+        Self::of(controller, true, blobs, routes)
     }
 
     #[cfg(test)]
-    pub fn elsewhere(controller: Arc<dyn Controller>, blobs: Arc<Blobs>) -> Arc<Self> {
-        Self::of(Some(controller), false, blobs)
+    pub fn elsewhere(
+        controller: Arc<dyn Controller>,
+        blobs: Arc<Blobs>,
+        routes: Arc<Routes>,
+    ) -> Arc<Self> {
+        Self::of(Some(controller), false, blobs, routes)
     }
 
-    fn of(controller: Option<Arc<dyn Controller>>, here: bool, blobs: Arc<Blobs>) -> Arc<Self> {
+    fn of(
+        controller: Option<Arc<dyn Controller>>,
+        here: bool,
+        blobs: Arc<Blobs>,
+        routes: Arc<Routes>,
+    ) -> Arc<Self> {
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             controller,
             here,
             blobs,
+            routes,
             starts: watch::Sender::new(None),
             session: OnceCell::new(),
             about: OnceCell::new(),
             state: Mutex::default(),
             tasks: Tasks::default(),
             mark: name(),
+            marks: tree::Marks::default(),
             over: watch::Sender::new(false),
+            #[cfg(test)]
+            of_sessions: std::sync::atomic::AtomicBool::default(),
         })
     }
 
@@ -359,7 +398,7 @@ impl Programs {
                         }
                         _ => {
                             let asked: WorkReadParams = read(params)?;
-                            sessionless(Some(&asked.session_id))?;
+                            me.sessionless(Some(&asked.session_id))?;
                             Ok(json!({}))
                         }
                     }
@@ -458,9 +497,13 @@ impl Programs {
 
     /// Starts a program.
     async fn begins(&self, asked: Asked, peer: &Peer) -> Result<Begun, Fault> {
-        sessionless(asked.session_id.as_ref())?;
+        self.sessionless(asked.session_id.as_ref())?;
         asked.checked()?;
-        let account = named(asked.account.as_ref())?;
+        let account = match asked.session_id {
+            // The one its session was opened with.
+            Some(_) => asked.account.as_ref().and_then(Option::as_ref),
+            None => named(asked.account.as_ref())?,
+        };
         let profile = match account {
             Some(_) => Some(self.about(peer).await?),
             None => None,
@@ -469,16 +512,23 @@ impl Programs {
             Some(id) => Some(self.home(id)?.uses()?),
             None => None,
         };
+        let attended = match &asked.session_id {
+            Some(_) => Some(self.about(peer).await?),
+            None => None,
+        };
         let me = self.me.upgrade().ok_or_else(Fault::cancelled)?;
         let (mut to, begun) = oneshot::channel();
         self.tasks.runs(async move {
             // Nothing is started yet: one that is given up by now never is.
             let composed = tokio::select! {
-                composed = me.composed(asked, profile, home) => composed,
+                composed = me.composed(asked, profile, attended, home) => composed,
                 () = to.closed() => return,
             };
             let begun = match composed {
-                Ok(_) if to.is_closed() || lock(&me.state).ended => Err(Fault::cancelled()),
+                Ok(composed) if to.is_closed() || lock(&me.state).ended => {
+                    composed.attending.unstarted(&me.tasks);
+                    Err(Fault::cancelled())
+                }
                 // To its end, whether or not whoever asked still waits: until then its home is
                 // in use.
                 Ok(composed) => me.begun(composed).await,
@@ -495,32 +545,41 @@ impl Programs {
         &self,
         asked: Asked,
         profile: Option<Arc<Profile>>,
+        attended: Option<Arc<Profile>>,
         home: Option<Use>,
     ) -> Result<Composed, Fault> {
+        let session = asked.session_id.clone();
+        let has = (asked.callbacks != Some(false), asked.is_cli);
         let id = name();
         let mark = format!("{}{id}:/dev/null", self.mark);
         let marked = mark.clone();
-        let (taking, home) = blocks(move || {
+        let (mut taking, home) = blocks(move || {
             let taking = asked.composed(profile.as_deref(), home.as_ref().map(Use::home), &marked);
             Ok((taking?, home))
         })
         .await?;
         self.session().await?;
+        let attending = match (session, attended) {
+            (Some(session), Some(profile)) => {
+                self.attends(&session, has, &profile, &mut taking).await?
+            }
+            _ => Attending::default(),
+        };
         Ok(Composed {
             id,
             mark,
             taking,
             home,
+            attending,
         })
     }
 
-    async fn begun(&self, composed: Composed) -> Result<Begun, Fault> {
-        let Composed {
-            id,
-            mark,
-            taking,
-            mut home,
-        } = composed;
+    /// The turn of a program, with the home that is in use by it from then on.
+    async fn turn(
+        &self,
+        taking: Taking,
+        mut home: Option<Use>,
+    ) -> Result<(Turn, Option<Use>), Fault> {
         let session = self.session().await?;
         if let Some(home) = &mut home {
             home.is_made(true);
@@ -532,10 +591,9 @@ impl Programs {
             }
             _ => unstarted(why),
         })?;
-        let (running, pid) = (turn.running, turn.pid);
-        if self.here && pid.is_none() {
+        if self.here && turn.pid.is_none() {
             // What it is started in could not be made, which is said in its place.
-            let why = last_said(&running).await;
+            let why = last_said(&turn.running).await;
             blocks(move || {
                 if let Some(home) = &mut home {
                     home.is_made(home.home().is_there());
@@ -545,10 +603,37 @@ impl Programs {
             .await?;
             return Err(ErrorKind::HarnessUnrecoverable.fault(why));
         }
+        Ok((turn, home))
+    }
+
+    async fn begun(&self, composed: Composed) -> Result<Begun, Fault> {
+        let Composed {
+            id,
+            mark,
+            taking,
+            home,
+            attending,
+        } = composed;
+        let (turn, home) = match self.turn(taking, home).await {
+            Ok(began) => began,
+            Err(why) => {
+                attending.unstarted(&self.tasks);
+                return Err(why);
+            }
+        };
+        let (running, pid) = (turn.running, turn.pid);
         let tasks = self.tasks.clone();
-        let program = Arc::new(Program::new(id, running, pid, &mark, tasks));
+        // Bubblewrap is what is seen of one it holds, and all of that runs under it to the end: it
+        // has processes of its own numbers.
+        let is_told = attending.answers() && turn.backend != "bwrap";
+        let marks = is_told.then(|| self.marks.clone());
+        let tree = pid.map(|pid| Tree::new(pid, &mark));
+        let program = Arc::new(Program::new(id, running, tree, tasks, attending));
         if let Some(home) = home {
             home.goes_to(&program);
+        }
+        if let Some(marks) = marks {
+            program.learns(marks).await;
         }
         Ok(Begun {
             program: Some(program),
@@ -611,7 +696,7 @@ impl Programs {
     }
 
     async fn opens(&self, asked: HomeOpenParams, peer: &Peer) -> Result<HomeOpenResult, Fault> {
-        sessionless(asked.session_id.as_ref())?;
+        self.sessionless(asked.session_id.as_ref())?;
         named(asked.account.as_ref())?;
         let profile = self.about(peer).await?;
         homes::checked(&asked, &profile)?;
@@ -721,11 +806,11 @@ impl Programs {
 
     /// Kills what its programs left behind that had ended before.
     async fn sweeps(&self) {
-        let mark = self.mark.clone();
+        let (mark, given) = (self.mark.clone(), lock(&self.marks).clone());
         let sweeps = tokio::task::spawn_blocking(move || {
             // One that starts another as it is found is found again, with that.
             for _ in 0..100 {
-                if tree::swept(&mark) == 0 {
+                if tree::swept(&mark, &given) == 0 {
                     return;
                 }
                 std::thread::sleep(AGAIN);

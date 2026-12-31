@@ -1449,16 +1449,25 @@ class _AppServer:
         )
 
     def interrupt_turn(self, thread: str, turn: str) -> None:
-        """Asks the app server to interrupt an active or holding turn on ``thread``."""
-        with contextlib.suppress(Failed, OSError):
-            self._write(
-                {
-                    "jsonrpc": "2.0",
-                    "id": next(self._pending),
-                    "method": "turn/interrupt",
-                    "params": {"threadId": thread, "turnId": turn},
-                }
-            )
+        """Asks the app server to interrupt an active or holding turn on ``thread``.
+
+        Waited for only so long: a server that does not read takes no word of ours either, and
+        whoever cuts the turn off goes on to what ends it.
+        """
+        asked = {
+            "jsonrpc": "2.0",
+            "id": next(self._pending),
+            "method": "turn/interrupt",
+            "params": {"threadId": thread, "turnId": turn},
+        }
+
+        def asks() -> None:
+            with contextlib.suppress(Failed, OSError):
+                self._write(asked)
+
+        asking = threading.Thread(target=asks, daemon=True)
+        asking.start()
+        asking.join(timeout=1)
 
     def stop(self) -> None:
         """Takes the server and its children down, leaving its threads on disk.

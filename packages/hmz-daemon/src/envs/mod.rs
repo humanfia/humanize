@@ -10,7 +10,7 @@ mod holds;
 mod machine;
 mod making;
 mod names;
-mod paths;
+pub(crate) mod paths;
 mod scripts;
 mod spec;
 #[cfg(test)]

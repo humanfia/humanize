@@ -857,6 +857,43 @@ WHEN a driver calls `process.stop`, the owner SHALL send SIGTERM to the program 
 - **WHEN** `process.stop` is called for a process that has ended
 - **THEN** it is answered with how that process ended
 
+### Requirement: REQ-HRNDRV-059 Callbacks answered by the owner
+
+WHERE a driver said `starts` `owner`, the owner SHALL answer what a CLI sends through `runs.tools`, `runs.hook`, a program of `clis` or a preload as a call of the turn in flight in that session.
+
+#### Scenario: A tool over MCP
+- **GIVEN** a CLI whose configuration names `runs.tools` as an MCP server
+- **WHEN** the agent calls a tool of the role
+- **THEN** the flow's tool is called once, its answer reaches the agent, and no `tool.invoke` is sent by the driver
+
+#### Scenario: A tool in the CLI's own stream
+- **GIVEN** a CLI that asks for a tool on its standard output
+- **WHEN** the driver sends `tool.invoke`
+- **THEN** the flow's tool is called once
+
+### Requirement: REQ-HRNDRV-060 Callbacks of a turn given up
+
+WHEN a turn is cancelled, the owner SHALL answer each callback of it still waiting with a refusal.
+
+#### Scenario: A hook still asking
+- **GIVEN** a `pre_tool_use` hook that has not answered
+- **WHEN** the turn is cancelled
+- **THEN** the CLI is told the tool is refused, and the tool does not run
+
+### Requirement: REQ-HRNDRV-064 Conversation of a CLI elsewhere
+
+WHILE the CLI of a session runs on another machine, the owner SHALL copy what is new in the conversation's files there to `runs.kept` at least every 2 seconds, and all of it before it sends `process.exited`, a database whole and at that end alone.
+
+#### Scenario: After the turn
+- **GIVEN** a CLI on another machine that has written its log and ended
+- **WHEN** the driver receives `process.exited`
+- **THEN** the log in `runs.kept` has the bytes the other machine has
+
+#### Scenario: A conversation in a database
+- **GIVEN** a CLI on another machine that keeps its conversation in a database
+- **WHEN** that CLI runs and then ends
+- **THEN** the database is not copied while it runs, and is whole in `runs.kept` when the driver receives `process.exited`
+
 ## Invariants
 
 ### Invariant: INV-HRNDRV-001 Manifest-only discovery safety

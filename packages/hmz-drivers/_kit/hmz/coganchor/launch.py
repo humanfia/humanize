@@ -604,11 +604,7 @@ class Carried(subprocess.Popen[Any]):
         ]
         for reader in readers:
             reader.start()
-        if self.stdin is not None:
-            with contextlib.suppress(OSError, ValueError):
-                if input:
-                    self.stdin.write(input)
-                self.stdin.close()
+        _, wrong = feeds(self.stdin, input)
         try:
             self.wait(timeout)
         except subprocess.TimeoutExpired:
@@ -616,11 +612,15 @@ class Carried(subprocess.Popen[Any]):
             self.kill()
             for reader in readers:
                 reader.join(_DRAINING)
+            if wrong:
+                raise wrong[0] from None
             raise subprocess.TimeoutExpired(
                 self.args, timeout or 0.0, whole("out"), whole("err")
             ) from None
         for reader in readers:
             reader.join(timeout)
+        if wrong:
+            raise wrong[0]
         return whole("out"), whole("err")
 
     def __del__(self) -> None:
@@ -704,6 +704,41 @@ def _refused() -> Generator[None]:
         raise OSError(error.message) from error
 
 
+def feeds(stdin: IO[Any] | None, text: Any) -> tuple[threading.Thread, list[Exception]]:
+    """Writes a turn all it is to read, then its end, on a thread of its own.
+
+    A write waits until the turn's program took it, which one that is timed, read, or sent a
+    signal meanwhile may never do; it is let go of as that program ends.
+
+    Args:
+      stdin: The turn's standard input, or None where it has none.
+      text: All that is written there.
+
+    Returns:
+      The thread, and what the write could not be made for: nothing where the program merely
+      reads no more, which its own exit tells of.
+    """
+    wrong: list[Exception] = []
+
+    def writes() -> None:
+        if stdin is None:
+            return
+        try:
+            if text:
+                stdin.write(text)
+        except OSError:
+            pass
+        except Exception as why:  # noqa: BLE001 -- raised by whoever waits for the turn
+            wrong.append(why)
+        finally:
+            with contextlib.suppress(OSError, ValueError):
+                stdin.close()
+
+    thread = threading.Thread(target=writes, daemon=True)
+    thread.start()
+    return thread, wrong
+
+
 def _pumped(
     started: subprocess.Popen[Any],
     fed: bytes | None,
@@ -761,10 +796,7 @@ def _pumped(
         threading.Thread(target=copy, args=(started.stderr, 2), daemon=True),
     ]
     if fed is not None:
-        if started.stdin is not None:
-            with contextlib.suppress(OSError, ValueError):
-                started.stdin.write(fed)
-                started.stdin.close()
+        feeds(started.stdin, fed)
     else:
         # Not waited on: this process's standard input may never end. Let go of once the turn
         # has exited (`done`).

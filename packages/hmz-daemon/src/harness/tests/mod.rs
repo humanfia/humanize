@@ -2,6 +2,7 @@
 
 mod agents;
 mod books;
+mod callbacks;
 mod efforts;
 mod given_up;
 mod limits;
@@ -12,6 +13,7 @@ mod programs;
 mod regained;
 mod sessions;
 mod stated;
+mod tailing;
 mod turns;
 mod walks;
 

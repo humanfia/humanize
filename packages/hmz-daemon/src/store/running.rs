@@ -164,17 +164,25 @@ mod tests {
         // What it started holds its output open, and goes with it.
         let late = sh("sleep 60 & sleep 60").runs(Duration::from_millis(100));
         assert_eq!(late.unwrap_err().kind(), ErrorKind::TimedOut);
+        assert!(began.elapsed() < Duration::from_secs(20));
         // Nor does one in the group of this process leave anything there.
         let left = Arc::new(AtomicBool::new(false));
         let within = |said: &str| sh(said).within(&left);
         let own = tempfile::tempdir().unwrap();
+        let grows = |at: &Path| {
+            let written = || std::fs::metadata(at).unwrap().len();
+            let before = written();
+            std::thread::sleep(Duration::from_millis(300));
+            written() != before
+        };
         let late = own.path().join("late");
-        let told = format!("(sleep 2; touch {}) & wait", late.display());
+        let writes = "while echo x; do sleep 0.01; done";
+        let told = format!("({writes}) >{} & wait", late.display());
         let ran = within(&told).runs(Duration::from_millis(300));
         assert_eq!(ran.unwrap_err().kind(), ErrorKind::TimedOut);
-        std::thread::sleep(Duration::from_secs(3));
-        assert!(!late.exists(), "it went on");
-        // Nor one that goes on starting others until its time is over.
+        assert!(!late.exists() || !grows(&late), "it went on");
+        // Nor one that goes on starting others until its time is over, however long it takes to look
+        // for them all on a machine with too much to do.
         let said = own.path().join("said");
         let told = format!(
             "n=0; while [ $n -lt 600 ]; do (while echo x >>{}; do sleep 0.01; done) & \
@@ -191,11 +199,9 @@ mod tests {
             within(&told).runs(long)
         });
         assert_eq!(ran.unwrap_err().kind(), ErrorKind::TimedOut);
-        let written = || std::fs::metadata(&said).unwrap().len();
-        let before = written();
-        std::thread::sleep(Duration::from_millis(300));
-        assert_eq!(written(), before, "some of them go on");
+        assert!(!grows(&said), "some of them go on");
         // One that ended is not waited for by what it left running.
+        let began = Instant::now();
         let pid = own.path().join("pid");
         let left = sh(&format!("echo yes; sleep 60 & echo $! >{}", pid.display())).runs(long);
         assert_eq!(left.unwrap(), Ended::Done(b"yes\n".to_vec(), Vec::new()));

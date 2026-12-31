@@ -366,6 +366,100 @@ async fn inv_hrndrv_008_several_floods_wait_beside_a_quiet_program() {
     driver.ends().await;
 }
 
+/// `process.write` is answered once the program's pipe took it: no sooner, though what else is
+/// asked meanwhile is; all of it is typed in order, but what is given up before its turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_typed_is_answered_once_the_program_took_it() {
+    let driver = Driver::new().await;
+    let read = driver.root.join("read");
+    let does = format!(
+        "echo 1; while [ ! -e '{}' ]; do sleep .02; done; wc -c; exec sleep 60",
+        read.display()
+    );
+    let (id, _) = driver.starts(&does).await;
+    driver.numbers(&id, 1).await;
+    let types = |size: usize, eof: bool| {
+        let data = STANDARD.encode(vec![b'x'; size]);
+        let params = json!({"process": id, "data": data, "eof": eof});
+        driver.peer.request("process.write", params).unwrap()
+    };
+    let mut first = types(3 * MOST, false);
+    let mut given_up = types(5, false);
+    let mut last = types(7, true);
+    let soon = tokio::time::timeout(Duration::from_millis(700), first.wait());
+    assert!(soon.await.is_err(), "answered though nothing was read");
+    given_up.cancel();
+    let Err(CallError::Refused(why)) = within(given_up.wait()).await else {
+        panic!("typed though it was given up");
+    };
+    assert_eq!(why.kind(), "Cancelled");
+    let soon = tokio::time::timeout(Duration::from_millis(50), last.wait());
+    assert!(soon.await.is_err(), "answered ahead of what is before it");
+    // Of the program itself, and of another.
+    let looked = driver.does("process.look", json!({"process": id})).await;
+    assert_eq!(looked["running"], true);
+    let beside = driver
+        .does("process.run", driver.shell("echo beside"))
+        .await;
+    assert_eq!(decoded(&beside["out"]), "beside\n");
+    fs::write(&read, "").unwrap();
+    for one in [&mut first, &mut last] {
+        assert_eq!(within(one.wait()).await.unwrap(), json!({"open": true}));
+    }
+    let all = i32::try_from(3 * MOST + 7).unwrap();
+    assert_eq!(driver.numbers(&id, 2).await[1], all);
+    driver.does("process.stop", json!({"process": id})).await;
+    driver.ends().await;
+}
+
+/// `process.write` to a program that never reads: given up, it is answered, and so it is as the
+/// program is stopped, which does not wait for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_never_read_is_answered_as_it_is_given_up_or_the_program_ends() {
+    let driver = Driver::new().await;
+    let (id, _) = driver.starts("echo 1; exec sleep 60").await;
+    driver.numbers(&id, 1).await;
+    let types = || {
+        let data = STANDARD.encode(vec![b'x'; 3 * MOST]);
+        let params = json!({"process": id, "data": data});
+        driver.peer.request("process.write", params).unwrap()
+    };
+    let (mut given_up, mut left) = (types(), types());
+    let soon = tokio::time::timeout(Duration::from_millis(700), given_up.wait());
+    assert!(soon.await.is_err(), "answered though nothing was read");
+    given_up.cancel();
+    let Err(CallError::Refused(why)) = within(given_up.wait()).await else {
+        panic!("it was never read");
+    };
+    assert_eq!(why.kind(), "Cancelled");
+    let soon = tokio::time::timeout(Duration::from_millis(300), left.wait());
+    assert!(soon.await.is_err(), "answered though nothing was read");
+    let stops = json!({"process": id, "grace_ms": 5000});
+    let said = driver.does("process.stop", stops).await;
+    assert_eq!(said, json!({"code": null, "signal": 15}));
+    // Whether it runs is as far as this is told by then.
+    let left = within(left.wait()).await.unwrap();
+    assert!(left["open"].is_boolean(), "{left}");
+    driver.ends().await;
+}
+
+/// `process.run` answers `TooLarge` past 67108864 bytes of both streams together, the program
+/// stopped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_that_writes_more_than_is_answered_is_stopped() {
+    let driver = Driver::new().await;
+    let pid = driver.root.join("pid");
+    let does = format!(
+        "echo $$ > '{}'; head -c 33554432 /dev/zero; head -c 33554433 /dev/zero >&2; exec sleep 600",
+        pid.display()
+    );
+    let ran = driver.asks("process.run", driver.shell(&does)).await;
+    let why = ran.unwrap_err();
+    assert!(why.starts_with("TooLarge"), "{why}");
+    assert!(!processes::runs(read(&pid).trim().parse().unwrap()));
+    driver.ends().await;
+}
+
 /// REQ-HRNDRV-057: the end of a program is told though something it left behind, in a session of its
 /// own, goes on writing where it wrote.
 #[tokio::test(flavor = "multi_thread")]
@@ -842,6 +936,32 @@ async fn a_home_answers_so_much_of_its_files_in_all() {
     let refused = driver.asks("home.open", both).await.unwrap_err();
     assert!(refused.starts_with("TooLarge"), "{refused}");
     driver.opens(json!({"reads": ["one.log", "one.log"]})).await;
+    driver.ends().await;
+}
+
+/// A path of `own` and of `copies` is a glob of `*` alone: any other is refused, and nothing of it
+/// is done.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_glob_of_a_home_is_of_stars_alone() {
+    let driver = Driver::new().await;
+    driver.writes("sessions/a", "a");
+    let (home, _) = driver.opens(json!({})).await;
+    for path in ["session?", "sessions/?", "[s]essions", "sessions/[a"] {
+        for (key, one) in [
+            ("own", json!({"path": path, "back": true})),
+            ("copies", json!({"path": path})),
+        ] {
+            let params = json!({"home": home, "makes": ["made"], key: [one]});
+            let refused = driver.asks("home.write", params).await.unwrap_err();
+            assert!(refused.starts_with("InvalidParams"), "{path} {refused}");
+        }
+    }
+    assert!(!driver.user.join("made").exists());
+    let stars = json!({"home": home, "copies": [{"path": "sess*/*"}]});
+    driver.does("home.write", stars).await;
+    let does = "cat \"$ACME_HOME/sessions/a\"";
+    assert_eq!(driver.runs_in(&home, does).await, "a");
+    driver.does("home.close", json!({"home": home})).await;
     driver.ends().await;
 }
 

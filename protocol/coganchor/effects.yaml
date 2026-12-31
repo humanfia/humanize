@@ -392,7 +392,7 @@ env:
     - NPM_CONFIG_CACHE
     - PIP_CACHE_DIR
     - GOCACHE
-    - HMZ_CALLBACK  # `internal tools|hook|cli` and the preload, reaching their turn
+    - HMZ_CALLBACK  # `internal tools|hook|cli` and the preload, reaching their turn; and by a controller or node started by a process of a turn, to start over without it
     - HMZ_FLOW_CALLBACK  # supervised flow worker reaching its per-flow isolated callback socket
     - HMZ_PRELOAD_IN  # by the preload, in a Node program of a turn with `--preload`
     # dynamic env var pattern: {client:preload} # the same: the variable it was loaded through
@@ -478,7 +478,7 @@ subprocess:
     - unix://{env:HMZ_FLOW_CALLBACK}  # supervised flow worker connecting to its per-flow isolated callback socket
     - "stdio://{exec}"  # `internal relay`, its frames carried over the streams of a command of the turn's
     - "stdio://{ssh,docker,container,srun,exec}"  # `attach node`, `attach cog`, `attach anchor` (or `anchor --control stdio`) on a machine
-    - stdio://coganchor  # `attach node`, `attach cog`, and `attach anchor` on this machine, and what they read from the node they start
+    - stdio://coganchor  # `attach node`, `attach cog`, and `attach anchor` on this machine, and what they read from the node they start; and `internal records`, which the cog starts to say the paths of one database of a home again, and what the cog answers it
     - unix://${XDG_RUNTIME_DIR}/hmz/anchor.sock  # `attach anchor`, splicing its standard input and output to the shared anchor
     - unix://${TMPDIR}/hmz-{uid}/anchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock  # `attach cog`, splicing its standard input and output to the shared cog
@@ -488,7 +488,7 @@ subprocess:
     - signal://SIGUSR1  # `attach anchor`, `attach cog` and `attach node`, to the pid of anchor.json, cog.json or node.json: a node of another build, told to drain
     - "signal://{client:sig}"  # `turn.signal`, to a turn's program or its process group, or, with `tree`, every process of the turn
     - signal://0  # the staging sweep: whether the process a directory of copies is named after is there, no signal sent
-    - signal://SIGKILL  # to a turn's program and its process group as it is stopped (`turn.stop`) or its channel ends, what a plain turn left behind in its group, and the process group of the bubblewrap probing whether it holds a fence, once that bubblewrap has ended; and to a flow worker, its process group and what it started in its session, as it is stopped (`flow.stop`) or its channel ends; and as a turn is ended, the same of its processes
+    - signal://SIGKILL  # to a turn's program and its process group as it is stopped (`turn.stop`) or its channel ends, what a plain turn left behind in its group, and the process group of the bubblewrap probing whether it holds a fence, once that bubblewrap has ended; and to a flow worker, its process group and what it started in its session, as it is stopped (`flow.stop`) or its channel ends; and as a turn is ended, the same of its processes; and to `internal records` once its time is over
     - signal://SIGSTOP  # just before that, to the same: so that none starts another meanwhile
     - "fd://{info-fd}"  # bubblewrap's --info-fd
     - "fd://{arg:report}"  # `internal fence --relay --report`: why the relay starts nothing, to the wrapper outside
