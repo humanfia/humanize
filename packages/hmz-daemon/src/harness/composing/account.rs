@@ -1,0 +1,117 @@
+//! Whom a CLI is signed in as: the variables it is told that by, and the files that answer its own.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use super::Environment;
+use super::paths::{real, text};
+use crate::accounts::profile::{credentials, hushes};
+use crate::wire::Fault;
+use crate::wire::harness::{Account, ErrorKind, Profile};
+
+/// The environment a program begins with: this process's own, as an account has it, and then as
+/// its placement does. None of what else this harness is signed in by is left of the first.
+pub fn environment(
+    own: Environment,
+    profile: &Profile,
+    account: Option<&Account>,
+    placed: &BTreeMap<String, Option<String>>,
+) -> Environment {
+    let mut env = own;
+    if let Some(account) = account {
+        let given = account.env.clone().unwrap_or_default();
+        let hushed = hushes(profile, &given);
+        env.retain(|name, _| !hushed.contains(name));
+        env.extend(given);
+    }
+    for (name, value) in placed {
+        match value {
+            Some(value) => drop(env.insert(name.clone(), value.clone())),
+            None => drop(env.remove(name)),
+        }
+    }
+    env
+}
+
+/// The paths of the user's credentials, each with the account's own that answers it: by the name
+/// it has, and by where that leads, which is what a program that settles a path first opens.
+pub fn swaps(profile: &Profile, account: &Account) -> Result<Vec<(String, String)>, Fault> {
+    let Some(directory) = account.directory.as_ref().map(Path::new) else {
+        return Ok(Vec::new());
+    };
+    let mut held = Vec::new();
+    for (from, kept) in credentials(profile) {
+        let instead = text(&directory.join(kept))?;
+        let settled = Some(real(&from)).filter(|one| *one != from);
+        for from in [Some(from), settled].into_iter().flatten() {
+            held.push((text(&from)?, instead.clone()));
+        }
+    }
+    Ok(held)
+}
+
+/// Whether there is a file at a path or anywhere beneath it, no link followed.
+fn holds_files(at: &Path) -> bool {
+    let Ok(seen) = at.symlink_metadata() else {
+        return false;
+    };
+    if seen.is_dir() {
+        let within = at.read_dir().into_iter().flatten().flatten();
+        return within.map(|one| one.path()).any(|one| holds_files(&one));
+    }
+    at.is_file()
+}
+
+/// The directories of an account that a CLI on another machine is given, each by the variable that
+/// moves the CLI's own to it: nothing answers a path there. Refused where the account is in a file
+/// that no variable moves.
+pub fn projects(profile: &Profile, account: &Account) -> Result<Vec<(String, String)>, Fault> {
+    let Some(root) = account.directory.as_ref().map(PathBuf::from) else {
+        return Ok(Vec::new());
+    };
+    let is_within = profile.home_in.as_ref().is_some_and(|one| !one.is_empty());
+    let moves = |under: &str| match under {
+        // One that names a directory the CLI's is in would have it all a level out of place.
+        "home" if !is_within => profile.home_var.as_str(),
+        "config" => "XDG_CONFIG_HOME",
+        // What moves the user's home moves all of a machine with it.
+        _ => "",
+    };
+    let filled = ["home", "config", "user"].map(|one| (one, root.join(one)));
+    let filled = filled.into_iter().filter(|(_, at)| holds_files(at));
+    let (held, left): (Vec<_>, Vec<_>) = filled.partition(|(one, _)| !moves(one).is_empty());
+    let is_moved = held.iter().any(|(one, _)| *one == "home");
+    let outside = profile.outside.iter().flatten();
+    // In a home that is moved, these are in that home.
+    let inside: Vec<_> = outside
+        .filter(|_| is_moved)
+        .map(|(_, at)| format!("user/{at}"))
+        .collect();
+    let mut lost: Vec<PathBuf> = Vec::new();
+    for (_, name) in credentials(profile) {
+        let under = name.split('/').next().unwrap_or_default();
+        let at = root.join(&name);
+        if moves(under).is_empty() && !inside.contains(&name) && holds_files(&at) {
+            lost.push(at);
+        }
+    }
+    if lost.is_empty() && held.is_empty() {
+        lost.extend(left.into_iter().map(|(_, at)| at));
+    }
+    let is_told = account.env.as_ref().is_some_and(|one| !one.is_empty());
+    if !is_told && !lost.is_empty() {
+        let lost: Vec<_> = lost.iter().map(|one| one.to_string_lossy()).collect();
+        let why = format!(
+            "{}: not started on another machine under the {} account: Humanize does not carry {} \
+             to that machine; the runtimes guide says when an account made with the `key` sign-in \
+             method can be used instead",
+            profile.name,
+            account.name,
+            lost.join(", ")
+        );
+        return Err(ErrorKind::UnsupportedOperation.fault(why));
+    }
+    let held = held.into_iter();
+    held.map(|(one, at)| Ok((moves(one).to_owned(), text(&at)?)))
+        .collect()
+}

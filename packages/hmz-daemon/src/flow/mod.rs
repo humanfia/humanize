@@ -22,7 +22,7 @@ mod methods;
 mod mixins;
 mod opening;
 mod outworlders;
-mod permission;
+pub(crate) mod permission;
 mod pools;
 mod provisioning;
 mod ready;

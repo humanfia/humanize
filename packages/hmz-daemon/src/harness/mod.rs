@@ -3,6 +3,7 @@
 pub mod added;
 mod answers;
 mod check;
+mod composing;
 mod driver;
 mod efforts;
 pub mod fence;

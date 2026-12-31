@@ -1,0 +1,79 @@
+[
+  {
+    "of": "cred.map",
+    "without": ["[\"{home}/*"],
+    "why": "The controller builds the home a program is started in, and says there again whatever is answered in the user's."
+  },
+  {
+    "of": "cred.keep",
+    "without": ["[\"{home}/*"],
+    "why": "The same."
+  },
+  {
+    "of": "cog.redirect",
+    "without": ["{home}/*"],
+    "places": ["mirror"],
+    "why": "The same."
+  },
+  {
+    "of": "fence.write",
+    "without": ["{home}"],
+    "why": "The controller builds that home outside the fence and lets the program into it by itself."
+  },
+  {
+    "of": "set",
+    "without": ["*={home}", "CLAUDE_SECURESTORAGE_CONFIG_DIR="],
+    "places": ["here", "mirror"],
+    "why": "The controller sets the variables of a home it builds."
+  },
+  {
+    "of": "cog.home",
+    "without": ["*"],
+    "why": "What a home is made of is the driver's to ask for by home.open, call by call."
+  },
+  {
+    "of": "set",
+    "without": ["GROK_FOLDER_TRUST=0"],
+    "drivers": ["grok"],
+    "why": "The driver's own, which it gives in the env of its call."
+  },
+  {
+    "of": "fence.read",
+    "without": ["/etc/devin/system.json", "{homes}/given/hmz.devin.{random}/config.json"],
+    "drivers": ["devin"],
+    "places": ["mirror"],
+    "why": "What the driver needs is recorded beside a fence put up here alone. Both are in what this permission writes, and in what is given to every session."
+  },
+  {
+    "of": "fence.keep",
+    "with": ["{root}/disk/claude/local", "{root}/disk/codex/packages"],
+    "drivers": ["claude", "codex"],
+    "places": ["there"],
+    "why": "Narrower: held to reading as under every other permission. The engine left it off where its fence held nothing on this machine, though the other machine draws the rules anew and may hold them."
+  },
+  {
+    "of": "cog.local-path",
+    "with": ["{root}/home/*"],
+    "places": ["mirror"],
+    "why": "The state directories that the driver of the CLI names, said as that. coganchor takes the same ones from a table of its own by the name of the CLI, which is to go."
+  },
+  {
+    "of": "cog.local-exec",
+    "with": ["{root}/home/*", "{root}/bin/node", "{root}/node/bin/node"],
+    "drivers": ["claude", "codex", "cursor-agent", "grok", "mimo", "omp"],
+    "places": ["mirror"],
+    "why": "The programs that the driver of the CLI names as the CLI's own, for the same reason."
+  },
+  {
+    "of": "cog.tell",
+    "without": ["{told}"],
+    "places": ["there"],
+    "why": "Added where the conversation of a CLI on another machine is copied, not here."
+  },
+  {
+    "of": "cog.bring",
+    "without": ["*={root}/epic/sessions/*"],
+    "places": ["there"],
+    "why": "The same."
+  }
+]
