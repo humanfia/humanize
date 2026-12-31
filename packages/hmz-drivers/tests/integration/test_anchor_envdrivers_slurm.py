@@ -1,8 +1,7 @@
-"""A job of a Slurm cluster held for the agent, reached by `srun`, end to end.
+"""A job of a Slurm cluster held for an environment and reached by `srun`, end to end.
 
 Against the fake `sbatch`, `squeue`, `scancel` and `srun` in `doubles_anchor`, whose one node
-is this machine: the job really runs here, and the anchor the controller opens on it really
-answers.
+is this machine: the job really runs here, and the anchor opened on its target really answers.
 """
 
 from __future__ import annotations
@@ -13,12 +12,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor.machines import Mapped, SlurmConfig
-from hmz.coganchor.machines.slurm import jobs
+from hmz.coganchor import AnchorConfig
+from hmz.coganchor.machines import Mapped
+from slurm_driver.job import JobConfig, jobs
 from tests.support.doubles_anchor import Fakes, slurm
 
 if TYPE_CHECKING:
     from pathlib import Path
+
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux", reason="a job's node is linux, which this machine is not"
@@ -47,14 +48,12 @@ def _gone(within: float = 10.0) -> bool:
     return False
 
 
-def _config(workspace: Path, via: str = "srun") -> SlurmConfig:
-    return SlurmConfig(
+def _config(workspace: Path) -> JobConfig:
+    return JobConfig(
         workspace=str(workspace),
         partition="cpu",
         cpus=2,
         memory=1 << 30,
-        python=sys.executable,
-        via=via,
         labels={"humanize.provider": "hpc"},
     )
 
@@ -64,12 +63,20 @@ def test_a_job_is_submitted_reached_by_srun_and_cancelled(
 ) -> None:
     machine = _config(workspace).create()
 
-    anchor = machine.start()
-    job = machine.job
+    job = machine.submit()
     try:
-        assert anchor.target == f"slurm://{job}?python={sys.executable}"
+        until = time.monotonic() + 30
+        while (seen := machine.poll()) is None or seen[0] != "RUNNING":
+            assert time.monotonic() < until, seen
+            time.sleep(0.05)
         (held,) = jobs({"humanize.provider": "hpc"})
-        assert (held.name, held.cpus, held.memory) == (machine.job, 2.0, 1 << 30)
+        assert (held.name, held.cpus, held.memory) == (job, 2.0, 1 << 30)
+        (submitted,) = cluster.calls("sbatch")
+        assert submitted[submitted.index("--partition") + 1] == "cpu"
+        assert submitted[submitted.index("--wrap") + 1] == "exec sleep 2147483647"
+        assert submitted[submitted.index("--chdir") + 1] == str(workspace)
+        assert cluster.calls("srun") == []
+        anchor = AnchorConfig(target=f"slurm://{job}", workspace=str(workspace))
         with Mapped(anchor) as there:
             ran = there.run(["/bin/sh", "-c", "echo made > b.txt; cat a.txt"])
         assert ran.ok
@@ -79,23 +86,8 @@ def test_a_job_is_submitted_reached_by_srun_and_cancelled(
             argv[:2] == [f"--jobid={job}", "--overlap"]
             for argv in cluster.calls("srun")
         )
-        (submitted,) = cluster.calls("sbatch")
-        assert submitted[submitted.index("--partition") + 1] == "cpu"
-        assert submitted[submitted.index("--wrap") + 1] == "exec sleep 2147483647"
     finally:
         machine.stop()
 
     assert _gone()
     assert cluster.calls("scancel") == [[job]]
-
-
-def test_a_job_whose_node_lacks_the_workspace_is_refused_and_cancelled(
-    cluster: Fakes, tmp_path: Path
-) -> None:
-    machine = _config(tmp_path / "nowhere").create()
-
-    with pytest.raises(OSError, match="nowhere"):
-        machine.start()
-
-    assert _gone()
-    assert list((tmp_path / "fake-slurm").iterdir())

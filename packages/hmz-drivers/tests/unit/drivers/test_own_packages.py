@@ -22,8 +22,8 @@ from typing import Any
 import pytest
 
 #: Where Humanize ships its own drivers, and what a driver of each type imports of Humanize's.
-#: `_shared` is what several of its own share, which no driver from elsewhere may count on; and
-#: `hmz.coganchor` is what the env drivers still bring their machines up with.
+#: `_shared` is what several of its own share, which no driver from elsewhere may count on. An
+#: env driver brings its machine up by itself: reaching it is the daemon's.
 PLACES = {
     "harness-driver": (
         "hmz.harnessdrivers",
@@ -36,10 +36,6 @@ PLACES = {
         "hmz.envdrivers",
         "hmz.envdrivers.sharing",
         "hmz.envdrivers._shared",
-        "hmz.coganchor",
-        "hmz.coganchor.machines",
-        "hmz.coganchor.transport",
-        "hmz.coganchor.types",
     ),
 }
 
@@ -63,9 +59,7 @@ def _inner(root: Path) -> Path:
 def _may(module: str, allowed: tuple[str, ...]) -> bool:
     """Whether a module of Humanize's is one of those, or within a package shared by its own."""
     return module in allowed or any(
-        module.startswith(f"{one}.")
-        for one in allowed
-        if one.endswith(("._shared", ".machines"))
+        module.startswith(f"{one}.") for one in allowed if one.endswith("._shared")
     )
 
 

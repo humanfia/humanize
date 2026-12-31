@@ -129,6 +129,12 @@ if told("stuck"):
 if told("failed"):
     subprocess.run([{real!r}, *sys.argv[1:]], check=True)
     sys.exit("it did not start")
+if told("lingering"):
+    subprocess.run([{real!r}, *sys.argv[1:]], check=True)
+    (at / "holding").touch()
+    while told("lingering"):
+        time.sleep(0.01)
+    sys.exit()
 os.execv({real!r}, [{tool!r}, *sys.argv[1:]])
 """
 
@@ -153,17 +159,24 @@ class Between:
         (self.at / "new").replace(self.at / "held")
 
     def fails(self, said: str) -> None:
-        """Has each command holding these words do what it does, and fail."""
+        """Has each command holding these words do what it does, and fail, until it relents."""
         (self.at / "failed").write_text(f"{said}\n")
+
+    def lingers(self, said: str) -> None:
+        """Has each command holding these words do what it does, and not end until let go."""
+        (self.at / "holding").unlink(missing_ok=True)
+        (self.at / "lingering").write_text(f"{said}\n")
 
     def is_holding(self) -> bool:
         return (self.at / "holding").exists()
 
     def lets_go(self) -> None:
-        (self.at / "held").unlink()
+        for one in ("held", "lingering"):
+            (self.at / one).unlink(missing_ok=True)
 
     def relents(self) -> None:
-        (self.at / "refused").unlink()
+        for one in ("refused", "failed"):
+            (self.at / one).unlink(missing_ok=True)
 
     def sticks(self, said: str) -> None:
         """Has each command holding these words never end."""
@@ -173,12 +186,6 @@ class Between:
         """The commands that never end."""
         held = self.at / "pids"
         return [int(one) for one in held.read_text().split()] if held.exists() else []
-
-
-@pytest.fixture(autouse=True)
-def _linux(monkeypatch: pytest.MonkeyPatch) -> None:
-    """What a container or a node of a cluster is, which each stand-in of one runs here."""
-    monkeypatch.setenv(doubles.LINUX, "1")
 
 
 type Stands = Callable[..., Between]
@@ -620,7 +627,7 @@ def test_one_name_is_one_container_however_many_ask(
 
 #: An owner: it has a sandbox opened, writes its driver's pid and waits to be killed.
 OWNING = """
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 root, object_, workdir, says = sys.argv[1:]
 driver = subprocess.Popen(
     [sys.executable, "-EPm", "hmz.drivers"],
@@ -639,7 +646,9 @@ call(2, "env.open", config={"name": "m"},
 with open(says + ".new", "w") as said:
     said.write(str(driver.pid))
 os.rename(says + ".new", says)
-driver.wait()
+# Not one `wait`: a SIGINT that comes just before its `waitpid` is only heeded once that returns.
+while driver.poll() is None:
+    time.sleep(0.05)
 """
 
 
@@ -886,6 +895,57 @@ def platform(
     return Platform(request.param, tmp_path, monkeypatch, stands)
 
 
+#: Says on standard error each module of Humanize's that is imported.
+_SAYS_IMPORTS = """
+import sys
+class Says:
+    def find_spec(self, name, path=None, target=None):
+        if name.partition(".")[0] == "hmz":
+            print("imports:", name, file=sys.stderr, flush=True)
+sys.meta_path.insert(0, Says())
+"""
+
+
+def _no_controller(owner: Owner) -> None:
+    """Holds a driver's process to having started none, nor had what does."""
+    said = [one.partition("imports: ")[2] for one in owner.log().splitlines()]
+    assert "hmz.envdrivers" in said
+    assert [one for one in said if one.startswith("hmz.coganchor")] == []
+    places = Path(os.environ["XDG_RUNTIME_DIR"]), Path(os.environ["TMPDIR"])
+    for place in places:
+        assert [*place.rglob("coganchor*.sock")] == []
+
+
+def test_a_machine_is_brought_up_and_taken_down_without_the_controller(
+    tmp_path: Path, platform: Platform, starts: Starts
+) -> None:
+    """Its driver neither connects to it nor starts it."""
+    with starts(platform.id, before=_SAYS_IMPORTS) as owner:
+        owner.call("driver.info")
+        box = owner.call(
+            "env.open", config={"name": "m"}, request=request(workdir=_work(tmp_path))
+        )
+        assert len(platform.names()) == 1
+        assert owner.call("env.close", sandbox=box) == {}
+    _no_controller(owner)
+
+
+def test_an_ssh_host_is_answered_for_without_the_controller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, starts: Starts
+) -> None:
+    """One that cannot be reached is answered, not looked at."""
+    fakes = doubles.fakes(tmp_path, monkeypatch)
+    there = {"name": "far", "host": "far"}
+    with starts("ssh", before=_SAYS_IMPORTS) as owner:
+        assert owner.call("env.check", config=there)["ok"] is True
+    _no_controller(owner)
+    fakes.fail(monkeypatch, "ssh", "no route")
+    with starts("ssh", before=_SAYS_IMPORTS) as owner:
+        box = owner.call("env.open", config=there, request=request(machine="far"))
+        assert box["target"].startswith("ssh://far")
+    _no_controller(owner)
+
+
 def test_a_sandbox_that_is_not_removed_is_told_of_and_closed_again(
     tmp_path: Path, platform: Platform, starts: Starts
 ) -> None:
@@ -943,8 +1003,9 @@ def _fails(platform: Platform) -> None:
         platform.holds()  # Until it is over the time a job may wait.
         platform.between.refuses(platform.removing)
     else:
-        tool = platform.TOOLS[platform.id][0][0]
-        platform.between.refuses(platform.removing, f"{tool} exec")
+        swarms = ["service ps"] if platform.id == "swarm" else []
+        platform.between.fails("run --detach")
+        platform.between.refuses(platform.removing, *swarms)
 
 
 def test_a_cancel_read_as_a_failed_open_removes_its_sandbox_loses_none(
@@ -987,7 +1048,7 @@ def test_what_is_tried_again_is_not_the_next_sandbox_of_its_name(
         # Down after all, though nobody was told.
         platform.goes(name)
         platform.between.relents()
-        platform.between.holds(f"{platform.TOOLS[platform.id][0][0]} exec")
+        platform.between.lingers("run --detach")
 
         opening = owner.asks("env.open", config={"name": "m"}, request=asked)
         until(platform.between.is_holding)

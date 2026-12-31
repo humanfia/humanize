@@ -19,7 +19,6 @@ from hmz.coganchor.transport import (
     Endpoint,
     Road,
     Target,
-    idling,
 )
 
 # --------------------------------------------------------------------------- targets
@@ -460,7 +459,3 @@ def test_a_road_runs_a_short_command_with_its_input(
     done = Road.to(Target.parse("docker://c")).run(["cat"], b"in")
     assert done.returncode == 3
     assert ran.asked == [(["docker", "exec", "-i", "c", "cat"], b"in")]
-
-
-def test_a_container_idles_without_python() -> None:
-    assert idling() == ["/bin/sh", "-c", "exec sleep 2147483647"]

@@ -11,24 +11,22 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor.machines import (
-    Allocation,
-    Docker,
-    DockerConfig,
+from docker_driver.container import (
+    Container,
+    ContainerConfig,
     allocations,
-    asking,
     gpus_listed,
     gpus_usable,
-    info,
 )
-from hmz.coganchor.machines.docker import CPUS, GPUS, MEMORY, bound, whose
-from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE, SUPERVISED
-from hmz.coganchor.transport import Endpoint
+from hmz.envdrivers._shared import asking
+from hmz.envdrivers._shared.daemon import Endpoint, bound, info, whose
+from hmz.envdrivers._shared.idling import idling
+from hmz.envdrivers.sharing import CPUS, GPUS, MEMORY, Allocation
 
 from .doubles_machines import operands
 
 if TYPE_CHECKING:
-    from .doubles_machines import Handshake, Runs
+    from .doubles_machines import Runs
 
 ME = f"{os.getuid()}:{os.getgid()}"
 
@@ -54,18 +52,8 @@ def daemon(**said: Any) -> str:
 # ------------------------------------------------------------------------------ config
 
 
-def test_a_container_is_remote_isolated_managed_linux_and_supervised() -> None:
-    assert DockerConfig().capabilities == {
-        REMOTE,
-        ISOLATED,
-        MANAGED,
-        "linux",
-        SUPERVISED,
-    }
-
-
 def test_a_setting_builds_a_machine_that_has_started_nothing(runs: Runs) -> None:
-    assert isinstance(DockerConfig().create(), Docker)
+    assert isinstance(ContainerConfig().create(), Container)
     assert runs.calls == []
 
 
@@ -90,17 +78,17 @@ def test_what_docker_would_refuse_is_refused_where_it_is_written(
     said: dict[str, Any],
 ) -> None:
     with pytest.raises(ValueError, match=r"unsupported|must be|expected"):
-        DockerConfig(**said)
+        ContainerConfig(**said)
 
 
 def test_gpu_ids_given_as_numbers_are_taken_as_their_names() -> None:
-    assert DockerConfig(gpus=cast("Any", [0, 1])).gpus == ("0", "1")
-    assert DockerConfig(gpus="all").gpus == "all"
+    assert ContainerConfig(gpus=cast("Any", [0, 1])).gpus == ("0", "1")
+    assert ContainerConfig(gpus="all").gpus == "all"
 
 
 def test_a_setting_keeps_a_copy_of_what_it_was_given() -> None:
     env = {"A": "1"}
-    config = DockerConfig(env=env, run_args=cast("Any", ["--x"]))
+    config = ContainerConfig(env=env, run_args=cast("Any", ["--x"]))
     env["B"] = "2"
 
     assert dict(config.env) == {"A": "1"}
@@ -564,30 +552,30 @@ def test_with_no_docker_nothing_starts(runs: Runs) -> None:
     runs.absent.add("docker")
 
     with pytest.raises(FileNotFoundError, match="no docker"):
-        DockerConfig().create().start()
+        ContainerConfig().create().start()
     assert runs.calls == []
 
 
 def test_a_workspace_that_is_not_there_is_not_given(runs: Runs, tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="no directory"):
-        DockerConfig(workspace=str(tmp_path / "missing")).create().start()
+        ContainerConfig(workspace=str(tmp_path / "missing")).create().start()
     assert runs.called("run") == []
 
 
 def test_a_workspace_elsewhere_must_be_absolute(runs: Runs) -> None:
     with pytest.raises(ValueError, match="absolute"):
-        DockerConfig(workspace="rel", endpoint="ssh://box").create().start()
+        ContainerConfig(workspace="rel", endpoint="ssh://box").create().start()
 
 
 def test_a_container_is_started_holding_the_workspace(
-    runs: Runs, handshake: Handshake, tmp_path: Path
+    runs: Runs, tmp_path: Path
 ) -> None:
     runs.on("run", then=cidfile("cid-1"))
-    machine = DockerConfig(
+    machine = ContainerConfig(
         image="img:1", workspace=str(tmp_path), name="box", env={"A": "1"}
     ).create()
 
-    anchor = machine.start()
+    machine.start()
 
     (started,) = runs.called("run", "--detach")
     assert after(started, "--name") == ["box"]
@@ -601,21 +589,17 @@ def test_a_container_is_started_holding_the_workspace(
         "NVIDIA_VISIBLE_DEVICES=void",
     ]
     assert started[started.index("img:1") + 1] == "/bin/sh"
-    assert anchor.target == "docker://box"
-    assert anchor.workspace == str(tmp_path)
-    assert handshake.asked == [anchor]
-    assert "linux" in machine.capabilities
 
 
 @pytest.mark.parametrize("image", ["--privileged", "--cidfile=/w/made", "--gpus"])
 def test_an_image_is_never_read_as_an_option(
-    runs: Runs, handshake: Handshake, tmp_path: Path, image: str
+    runs: Runs, tmp_path: Path, image: str
 ) -> None:
     runs.on("run", out="1000 1001\n")
 
     whose(Endpoint.parse("ssh://box"), image, "/w", dict)
     gpus_usable(endpoint_of(tmp_path), image, CDI, fresh=True)
-    config = DockerConfig(
+    config = ContainerConfig(
         image=image, workspace=str(tmp_path), run_args=("--privileged",)
     )
     config.create().start()
@@ -626,9 +610,9 @@ def test_an_image_is_never_read_as_an_option(
 
 
 def test_a_container_is_given_what_its_setting_says_of_the_host(
-    runs: Runs, handshake: Handshake, tmp_path: Path
+    runs: Runs, tmp_path: Path
 ) -> None:
-    config = DockerConfig(
+    config = ContainerConfig(
         workspace=str(tmp_path),
         cpus=1.5,
         memory=2048,
@@ -657,24 +641,22 @@ def test_a_container_is_given_what_its_setting_says_of_the_host(
 
 
 def test_a_rootless_daemon_runs_the_container_as_its_own_root(
-    runs: Runs, handshake: Handshake, tmp_path: Path
+    runs: Runs, tmp_path: Path
 ) -> None:
     runs.on("info", out=daemon(SecurityOptions=["name=rootless"]))
 
-    DockerConfig(workspace=str(tmp_path)).create().start()
+    ContainerConfig(workspace=str(tmp_path)).create().start()
 
     assert after(runs.called("run", "--detach")[0], "--user") == ["0:0"]
 
 
-def test_gpus_a_daemon_lists_are_handed_out_by_name(
-    runs: Runs, handshake: Handshake, tmp_path: Path
-) -> None:
+def test_gpus_a_daemon_lists_are_handed_out_by_name(runs: Runs, tmp_path: Path) -> None:
     runs.on(
         "info",
         out=daemon(DiscoveredDevices=[{"ID": "nvidia.com/gpu=0", "Source": "cdi"}]),
     )
 
-    DockerConfig(workspace=str(tmp_path), gpus=("0",)).create().start()
+    ContainerConfig(workspace=str(tmp_path), gpus=("0",)).create().start()
 
     (started,) = runs.called("run", "--detach")
     assert after(started, "--device") == ["nvidia.com/gpu=0"]
@@ -688,58 +670,49 @@ def test_gpus_a_daemon_lists_are_handed_out_by_name(
 )
 def test_gpus_a_daemon_does_not_list_are_asked_of_its_runtime(
     runs: Runs,
-    handshake: Handshake,
     tmp_path: Path,
     gpus: tuple[str, ...] | str,
     flag: str,
 ) -> None:
-    DockerConfig(workspace=str(tmp_path), gpus=cast("Any", gpus)).create().start()
+    ContainerConfig(workspace=str(tmp_path), gpus=cast("Any", gpus)).create().start()
 
     (started,) = runs.called("run", "--detach")
     assert after(started, "--gpus") == [flag]
     assert "NVIDIA_VISIBLE_DEVICES=void" not in after(started, "--env")
 
 
-def test_a_container_on_a_daemon_elsewhere_is_reached_through_it(
-    runs: Runs, handshake: Handshake
-) -> None:
+def test_a_container_on_a_daemon_elsewhere_is_started_through_it(runs: Runs) -> None:
     runs.on("--rm", out="1000 1000\n")
 
-    anchor = (
-        DockerConfig(workspace="/srv/w", endpoint="ssh://box", name="c1")
-        .create()
-        .start()
-    )
+    ContainerConfig(
+        workspace="/srv/w", endpoint="ssh://box", name="c1"
+    ).create().start()
 
     (started,) = runs.called("run", "--detach")
     assert started[:2] == ["env", "-u"]
     assert after(started, "--user") == ["1000:1000"]
-    assert anchor.target.startswith("docker://c1@ssh://box")
-    assert anchor.workspace == "/srv/w"
+    assert after(started, "--name") == ["c1"]
+    assert after(started, "--workdir") == ["/srv/w"]
 
 
-def test_a_container_that_would_not_start_says_why(
-    runs: Runs, handshake: Handshake, tmp_path: Path
-) -> None:
+def test_a_container_that_would_not_start_says_why(runs: Runs, tmp_path: Path) -> None:
     runs.on("run", status=125, err="no such image\n")
 
     with pytest.raises(RuntimeError, match="no such image"):
-        DockerConfig(image="nope", workspace=str(tmp_path)).create().start()
+        ContainerConfig(image="nope", workspace=str(tmp_path)).create().start()
     assert runs.called("rm") == []
-    assert handshake.asked == []
 
 
 def test_a_container_the_daemon_does_not_make_in_time_is_given_up_on(
-    runs: Runs, handshake: Handshake, tmp_path: Path
+    runs: Runs, tmp_path: Path
 ) -> None:
     runs.on("run", timeout=True)
-    machine = DockerConfig(workspace=str(tmp_path)).create()
+    machine = ContainerConfig(workspace=str(tmp_path)).create()
 
     with pytest.raises(TimeoutError, match="did not answer within 600s"):
         machine.start()
     (run,) = runs.called("run")
     assert runs.called("rm") == []  # no id came back to remove it by
-    assert handshake.asked == []
     assert not Path(after(run, "--cidfile")[0]).parent.exists()
 
 
@@ -749,49 +722,38 @@ def test_a_daemon_that_does_not_say_what_it_is_in_time_starts_nothing(
     runs.on("info", timeout=True)
 
     with pytest.raises(TimeoutError, match="did not answer within 60s"):
-        DockerConfig(workspace=str(tmp_path)).create().start()
+        ContainerConfig(workspace=str(tmp_path)).create().start()
     assert runs.called("run") == []
 
 
-def test_a_container_that_is_not_what_was_promised_is_taken_down(
-    runs: Runs, handshake: Handshake, tmp_path: Path
-) -> None:
-    runs.on("run", then=cidfile("cid-2"))
-    handshake.platform = "darwin"
-    machine = DockerConfig(workspace=str(tmp_path)).create()
-
-    with pytest.raises(RuntimeError, match="cannot serve linux"):
-        machine.start()
-    assert runs.called("rm", "--force", "cid-2")
-    assert not Path(handshake.asked[0].shadow or "").parent.exists()
-
-
 def test_stopping_takes_down_only_the_container_it_made(
-    runs: Runs, handshake: Handshake, tmp_path: Path
+    runs: Runs, tmp_path: Path
 ) -> None:
     runs.on("run", then=cidfile("cid-3"))
-    machine = DockerConfig(workspace=str(tmp_path), name="shared").create()
-    anchor = machine.start()
+    machine = ContainerConfig(workspace=str(tmp_path), name="shared").create()
+    machine.start()
 
     machine.stop()
 
     assert runs.called("rm", "--force", "cid-3")
     assert runs.called("rm", "--force", "shared") == []
-    assert not Path(anchor.shadow or "").parent.exists()
+    (run,) = runs.called("run")
+    assert not Path(after(run, "--cidfile")[0]).parent.exists()
 
 
 def test_a_container_its_daemon_does_not_take_down_in_time_is_left_to_it(
-    runs: Runs, handshake: Handshake, tmp_path: Path
+    runs: Runs, tmp_path: Path
 ) -> None:
     runs.on("run", then=cidfile("cid-4"))
-    machine = DockerConfig(workspace=str(tmp_path)).create()
-    anchor = machine.start()
+    machine = ContainerConfig(workspace=str(tmp_path)).create()
+    machine.start()
     runs.on("rm", timeout=True)
 
     why = machine.stop()
 
     assert runs.called("rm", "--force", "cid-4")
-    assert not Path(anchor.shadow or "").parent.exists()
+    (run,) = runs.called("run")
+    assert not Path(after(run, "--cidfile")[0]).parent.exists()
     assert "did not answer" in (why or "")
 
 
@@ -804,10 +766,10 @@ def test_a_container_its_daemon_does_not_take_down_in_time_is_left_to_it(
     ],
 )
 def test_a_container_that_is_not_removed_is_told_of_and_removed_again(
-    runs: Runs, handshake: Handshake, tmp_path: Path, said: str, is_up: bool
+    runs: Runs, tmp_path: Path, said: str, is_up: bool
 ) -> None:
     runs.on("run", then=cidfile("cid-5"))
-    machine = DockerConfig(workspace=str(tmp_path)).create()
+    machine = ContainerConfig(workspace=str(tmp_path)).create()
     machine.start()
     runs.on("rm", status=1, err=said)
 
@@ -820,6 +782,10 @@ def test_a_container_that_is_not_removed_is_told_of_and_removed_again(
 
 
 def test_stopping_a_container_never_started_runs_nothing(runs: Runs) -> None:
-    DockerConfig().create().stop()
+    ContainerConfig().create().stop()
 
     assert runs.calls == []
+
+
+def test_a_container_idles_without_python() -> None:
+    assert idling() == ["/bin/sh", "-c", "exec sleep 2147483647"]

@@ -42,6 +42,8 @@ class _Held:
     answers: int = 1
     #: Whether it was to be taken down and did not go, so that no open answers it any more.
     leaving: bool = False
+    #: What goes on taking it down, once it did not go when it was to.
+    trying: asyncio.Task[None] | None = None
 
 
 class Kept:
@@ -65,11 +67,27 @@ class Kept:
         else:
             held.answers += 1
 
-    def __len__(self) -> int:
-        """How many sandboxes are still up here."""
-        return len(self._held)
+    @property
+    def is_empty(self) -> bool:
+        """Whether no sandbox is up here, nor being taken down once more."""
+        return not self._held and not self._trying
 
     async def closes(self, driver: EnvDriver[Any], box: Sandbox) -> None:
+        """Has the driver take a sandbox down for whoever it was answered to.
+
+        One that does not go is tried again until it is down, whether or not this is asked
+        again: whoever asked may be told why it failed, and have nobody left to ask twice.
+        """
+        try:
+            await self._closes(driver, box)
+        except BaseException as why:
+            held = self._held.get(box.handle)
+            if held is not None and held.leaving:
+                held.answers = 1  # Whoever was answered it is done with it.
+                self._tries_on(held, why)
+            raise
+
+    async def _closes(self, driver: EnvDriver[Any], box: Sandbox) -> None:
         """Has the driver take a sandbox down, which is kept still where that fails."""
         # Not its own while it goes down: an open of the same name answers a new one.
         held = self._held.pop(box.handle, None)
@@ -91,11 +109,16 @@ class Kept:
         if held is None:
             return
         why = await self._tried(held, _PAUSES, within=_SOON)
-        if why is None:
-            return
+        if why is not None:
+            self._tries_on(held, why)
+
+    def _tries_on(self, held: _Held, why: BaseException) -> None:
+        """Tells the log that a sandbox did not go, and has one task go on until it does."""
         _still_up(held, why)
+        if held.trying is not None and not held.trying.done():
+            return
         later = chain(_LATER, repeat(_LATER[-1]))
-        trying = asyncio.create_task(self._goes_on(held, later))
+        held.trying = trying = asyncio.create_task(self._goes_on(held, later))
         self._trying.add(trying)
         trying.add_done_callback(self._trying.discard)
 
@@ -130,7 +153,7 @@ class Kept:
                 held.answers -= 1
                 return None
             try:
-                await self.closes(held.driver, held.box)
+                await self._closes(held.driver, held.box)
             except BaseException as why:
                 if _is_cancelled():
                     raise

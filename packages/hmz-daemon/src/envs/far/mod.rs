@@ -16,6 +16,7 @@ use crate::wire::harness;
 use async_trait::async_trait;
 use nix::errno::Errno;
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use super::holds::Claim;
 use super::machine::{Env, Machine, Running, Shared, Terminal, removes};
@@ -50,6 +51,8 @@ pub struct Link {
     controller: Arc<dyn Controller>,
     shared: Arc<Shared>,
     state: Mutex<State>,
+    /// Once it is closed for good, which gives up what is being opened.
+    closed: CancellationToken,
     me: Weak<Self>,
 }
 
@@ -61,8 +64,6 @@ struct State {
     opening: Option<Making<Connected>>,
     reached: bool,
     broken: bool,
-    /// Counts the times it was closed, so that what opens meanwhile is let go of.
-    closed: u64,
     /// The anchors of workspaces, by the workspace, open or opening.
     scopes: HashMap<String, Scope>,
     scoped: u64,
@@ -91,6 +92,7 @@ impl Link {
             controller,
             shared,
             state: Mutex::default(),
+            closed: CancellationToken::new(),
             me: me.clone(),
         })
     }
@@ -124,6 +126,19 @@ impl Link {
         Failure::new(kind::CONNECTION, why)
     }
 
+    /// What opening something comes to, given up as the link is closed: the machine may never
+    /// answer it.
+    async fn while_open<T>(
+        &self,
+        opens: impl Future<Output = Result<T, Failure>>,
+    ) -> Result<T, Failure> {
+        tokio::select! {
+            biased;
+            () = self.closed.cancelled() => Err(self.was_closed()),
+            opened = opens => opened,
+        }
+    }
+
     async fn connected(&self) -> Result<Connected, Failure> {
         let opening = {
             let mut state = lock(&self.state);
@@ -135,22 +150,21 @@ impl Link {
             if self.shared.is_closed() {
                 return Err(self.was_closed());
             }
-            let closed = state.closed;
             let me = self.me();
-            let opens = || Making::of(async move { me.opens(closed).await });
+            let opens = || Making::of(async move { me.opens().await });
             state.opening.get_or_insert_with(opens).clone()
         };
         opening.wait().await
     }
 
-    async fn opens(&self, closed: u64) -> Result<Connected, Failure> {
+    async fn opens(&self) -> Result<Connected, Failure> {
         let stale = lock(&self.state).anchor.take();
         if let Some(stale) = stale {
             stale.close().await;
             // Opened over the connection that went, those of the workspaces went with it.
             self.cuts().await;
         }
-        let opened = self.reaches().await;
+        let opened = self.while_open(self.reaches()).await;
         let mut state = lock(&self.state);
         state.opening = None;
         match opened {
@@ -159,7 +173,7 @@ impl Link {
                 Err(why)
             }
             // Dropped, which lets go of it.
-            Ok(_) if state.closed != closed => Err(self.was_closed()),
+            Ok(_) if self.closed.is_cancelled() => Err(self.was_closed()),
             Ok((anchor, facts)) => {
                 state.anchor = Some(anchor.clone());
                 state.facts = Some(facts.clone());
@@ -179,13 +193,16 @@ impl Link {
         let anchor = opened.map_err(|why| {
             let said = why.to_string();
             let nowhere = ["Could not resolve hostname", "Name or service not known"];
-            if nowhere.iter().any(|one| said.contains(one)) {
+            // Another's host, such as that of a container's daemon, is none the user named.
+            let is_host = self.target.starts_with("ssh://");
+            if is_host && nowhere.iter().any(|one| said.contains(one)) {
                 return unavailable(format!("there is no ssh host {}: {said}", self.provider));
             }
             unreached(&why)
         })?;
         let said = facts::asked(&anchor).await.map_err(|why| unreached(&why))?;
-        Ok((anchor, Arc::new(Facts::read(&said)?)))
+        let facts = Facts::read(&said).map_err(|why| unreached(&Trouble::gone(why.message)))?;
+        Ok((anchor, Arc::new(facts)))
     }
 
     /// The error one ask of an anchor came to, None where there was none to ask. Only the
@@ -218,10 +235,10 @@ impl Link {
                 scope.clone()
             } else {
                 state.scoped += 1;
-                let (id, closed) = (state.scoped, state.closed);
+                let id = state.scoped;
                 let (me, root) = (self.me(), root.to_owned());
                 let within = root.clone();
-                let opening = Making::of(async move { me.scopes(&within, id, closed).await });
+                let opening = Making::of(async move { me.scopes(&within, id).await });
                 let scope = Scope { id, opening };
                 state.scopes.insert(root, scope.clone());
                 scope
@@ -230,17 +247,20 @@ impl Link {
         Ok((scope.id, scope.opening.wait().await?))
     }
 
-    async fn scopes(&self, root: &str, id: u64, closed: u64) -> Result<Arc<Anchor>, Failure> {
-        let opened = Anchor::open(&*self.controller, &self.target, WORKSPACE, root).await;
-        match opened {
+    async fn scopes(&self, root: &str, id: u64) -> Result<Arc<Anchor>, Failure> {
+        let opens = async {
+            let opened = Anchor::open(&*self.controller, &self.target, WORKSPACE, root).await;
+            let doing = format!("could not open {root}");
+            opened.map_err(|why| self.failed(&why, &doing, false, Some(root), None))
+        };
+        match self.while_open(opens).await {
             Err(why) => {
                 self.unscopes(root, id); // asked again, it is opened again
-                let doing = format!("could not open {root}");
-                Err(self.failed(&why, &doing, false, Some(root), None))
+                Err(why)
             }
             Ok(anchor) => {
                 let mut state = lock(&self.state);
-                if state.closed != closed {
+                if self.closed.is_cancelled() {
                     return Err(self.was_closed());
                 }
                 state.open.retain(|one| one.strong_count() > 0);
@@ -581,11 +601,9 @@ impl Machine for Far {
     }
 
     async fn close(&self) {
-        let anchor = {
-            let mut state = lock(&self.0.state);
-            state.closed += 1;
-            state.anchor.take()
-        };
+        // First, so that whatever is opened meanwhile is not kept.
+        self.0.closed.cancel();
+        let anchor = lock(&self.0.state).anchor.take();
         if let Some(anchor) = anchor {
             anchor.close().await;
         }

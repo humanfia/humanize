@@ -37,7 +37,7 @@ down, :meth:`CanSweep.sweep` takes down what a run that died left behind, and
 :meth:`EnvDriver.check` says whether a runtime is usable, as the settings page's check does.
 
 A runtime -- the `<runtime>` after the `@` -- is one set of settings of a driver, kept under
-`runtimes.<driver>.<runtime>` and read as the driver's :class:`Config`, whose JSON Schema is
+`machines.<driver>.<runtime>` and read as the driver's :class:`Config`, whose JSON Schema is
 the form the terminal interface and the page draw for it.
 
 The errors a driver raises are written here, and what a flow catches is the one of `hmz.flows`
@@ -171,7 +171,7 @@ def hints(
 
 
 class Config(BaseModel):
-    """One runtime of a driver: what is kept under `runtimes.<driver>.<runtime>`.
+    """One runtime of a driver: what is kept under `machines.<driver>.<runtime>`.
 
     A driver subclasses it with the fields a runtime of its sets -- a host, an endpoint, a
     partition, a limit -- each given a default where a runtime may leave it out, and each

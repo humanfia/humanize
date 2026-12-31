@@ -250,9 +250,12 @@ async fn closing_a_machine_ends_what_is_asked_of_a_workspace() {
 
         let why = soon(reading).await.unwrap().unwrap_err();
         assert!(why.kind.starts_with("Env"), "{why}");
-        let opened = there.double.asked("anchors.open").len();
+        // An anchor still being opened has no name to be closed by, but goes with its session.
+        let given_up = usize::from(method == "anchors.open");
+        let opened = there.double.asked("anchors.open").len() - given_up;
         asks(&there.double, "anchors.close", opened).await;
         assert_eq!(there.double.asked("anchors.close").len(), opened);
+        soon(there.double.is_let_go_of()).await;
     }
 }
 

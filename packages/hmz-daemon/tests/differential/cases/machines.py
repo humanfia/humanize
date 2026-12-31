@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from . import case
+from .drivers import NAMED
 
 if TYPE_CHECKING:
     from sides import Side
@@ -62,7 +63,7 @@ def reached(on: Side) -> None:
     on.says("ssh", [json.loads(one) for one in lines])
 
 
-@case(drives=True)
+@case(drives=True, differs=NAMED)
 def driven(on: Side) -> None:
     ready(on)
     client = on.start()

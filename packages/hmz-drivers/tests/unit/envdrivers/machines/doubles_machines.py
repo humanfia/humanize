@@ -1,4 +1,4 @@
-"""Stand-in `subprocess.run` and `hmz.coganchor.check` doubles for machine unit tests."""
+"""A stand-in `subprocess.run`, for what brings a machine up through a platform's command."""
 
 from __future__ import annotations
 
@@ -8,8 +8,6 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-
-    from hmz.coganchor import AnchorConfig
 
 
 @dataclass
@@ -103,19 +101,3 @@ def _as(asked: dict[str, Any], *said: str) -> tuple[str | bytes, ...]:
     if asked.get("text") or asked.get("universal_newlines") or asked.get("encoding"):
         return said
     return tuple(one.encode() for one in said)
-
-
-@dataclass
-class Handshake:
-    """Stands in for `hmz.coganchor.check`: what each target says it is."""
-
-    platform: str = "linux"
-    asked: list[AnchorConfig] = field(default_factory=list["AnchorConfig"])
-    fails: Exception | None = None
-
-    def __call__(self, config: AnchorConfig | None = None) -> dict[str, Any]:
-        assert config is not None
-        self.asked.append(config)
-        if self.fails is not None:
-            raise self.fails
-        return {"platform": self.platform}

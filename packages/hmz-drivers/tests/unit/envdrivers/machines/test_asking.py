@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor.machines import asking
+from hmz.envdrivers._shared import asking
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -283,8 +283,6 @@ class Literal:
 
     at: str
     """The file, from the root, and the line."""
-    within: str
-    """The function it is in, or nothing."""
     text: str
 
 
@@ -302,9 +300,7 @@ def _joined(node: ast.JoinedStr) -> str:
 def _python(path: Path) -> Iterator[Literal]:
     """Every text of a Python file but its docstrings, each with where it is."""
 
-    def walks(node: ast.AST, within: str) -> Iterator[Literal]:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            within = node.name
+    def walks(node: ast.AST) -> Iterator[Literal]:
         text = None
         if isinstance(node, ast.JoinedStr):
             text = _joined(node)
@@ -312,15 +308,15 @@ def _python(path: Path) -> Iterator[Literal]:
             text = node.value
         if text is not None:
             assert isinstance(node, ast.expr)
-            yield Literal(f"{path.relative_to(ROOT)}:{node.lineno}", within, text)
+            yield Literal(f"{path.relative_to(ROOT)}:{node.lineno}", text)
             return
         for under in ast.iter_child_nodes(node):
             if not (
                 isinstance(under, ast.Expr) and isinstance(under.value, ast.Constant)
             ):
-                yield from walks(under, within)
+                yield from walks(under)
 
-    yield from walks(ast.parse(path.read_text("utf-8")), "")
+    yield from walks(ast.parse(path.read_text("utf-8")))
 
 
 #: What a Rust file is read as: comments, letters in quotes, and texts, raw or not.
@@ -334,7 +330,7 @@ _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0"}
 
 def _shell(path: Path) -> Iterator[Literal]:
     """A script in a file of its own."""
-    yield Literal(str(path.relative_to(ROOT)), "", path.read_text("utf-8"))
+    yield Literal(str(path.relative_to(ROOT)), path.read_text("utf-8"))
 
 
 def _rust(path: Path) -> Iterator[Literal]:
@@ -356,7 +352,7 @@ def _rust(path: Path) -> Iterator[Literal]:
         # As `format!` writes them, which nothing else has twice.
         text = text.replace("{{", "{").replace("}}", "}")
         line = source.count("\n", 0, found.start()) + 1
-        yield Literal(f"{path.relative_to(ROOT)}:{line}", "", text)
+        yield Literal(f"{path.relative_to(ROOT)}:{line}", text)
 
 
 @cache
@@ -402,8 +398,6 @@ class Unit:
     runs: dict[str, dict[str, int]] = field(default_factory=dict[str, dict[str, int]])
     """Of a file, the functions that run what they are given, a command or a script, and after
     how many words it comes."""
-    anothers: tuple[str, ...] = ()
-    """The functions of these files whose scripts are another unit's."""
 
 
 def _reaching(client: str) -> tuple[str, ...]:
@@ -505,10 +499,9 @@ UNITS = {
             *_own("env-driver"),
             f"{_DRIVERS}/envdrivers/**/*.py",
             f"{_DRIVERS}/drivers/envdriving/**/*.py",
-            f"{_COGANCHOR}/machines/**/*.py",
-            f"{_COGANCHOR}/transport.py",
         ),
-        {},
+        # What a host is told to run over ssh, which is read where it is written.
+        {'$(printf %b "$0")': ""},
     ),
     "harnessdriver": Unit(
         (
@@ -520,8 +513,6 @@ UNITS = {
             f"{_COGANCHOR}/transport.py",
         ),
         {"env pwd": "env", "{said}": "env"},
-        # What a container or a job does, which an env driver starts.
-        anothers=("idling",),
     ),
 }
 
@@ -569,7 +560,6 @@ def _started(unit: Unit) -> dict[str, set[str]]:
         and not _is_only_tested(path)
         and _starts_a_shell(path)
         for one in _literals(path)
-        if one.within not in unit.anothers
     ]
     scripts = [
         one for one in literals if one.at.endswith(".sh") or _SCRIPT.search(one.text)

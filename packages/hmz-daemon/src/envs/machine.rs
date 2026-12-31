@@ -95,6 +95,11 @@ pub trait Machine: Send + Sync {
     /// `seen` is whether the environment at the workdir last found it there, if it looked.
     fn available(&self, workdir: &str, seen: Option<bool>) -> bool;
     fn placement(&self, workdir: &str) -> Placement;
+    /// Whether its driver brought it up, and it is reached as another machine is: one nobody has
+    /// worked on yet, whose workdir may be there and shut to whoever is to work in it.
+    fn is_brought_apart(&self) -> bool {
+        false
+    }
     /// Whether a program is on its PATH, or None before anything has looked.
     fn has(&self, tool: &str) -> Option<bool>;
 

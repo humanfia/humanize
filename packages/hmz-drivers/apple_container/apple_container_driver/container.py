@@ -7,14 +7,15 @@ was written from. Everything else -- the tools, the interpreters, the libraries 
 reaches for -- is the image's, which is what the isolation is.
 
 It is this Mac's and no other's: `container` has no daemon elsewhere to point at and no GPU to
-hand a container, so where a docker container names its daemon (:mod:`.docker`), one of these
-names nothing. What a container may take of the Mac -- CPUs, memory -- is said in the setting
-and written on the container as labels, under the names a docker container carries them by, so
-that whoever shares the Mac out can read back what is already taken with :func:`allocations`.
+hand a container, so where a docker container names its daemon, one of these names nothing.
+What a container may take of the Mac -- CPUs, memory -- is said in the setting and written on
+the container as labels, under the names a docker container carries them by, so that whoever
+shares the Mac out can read back what is already taken with :func:`allocations`.
 
 Driven through the `container` command rather than a client library, because that is what a
 turn reaches the container through: coganchor's `apple-container://` target runs its own half
-over `container exec`, and one machine is best spoken to in one voice.
+over `container exec`, and one machine is best spoken to in one voice. Reaching it is not done
+here: whoever asked for the container does that, and has it taken down where it cannot.
 """
 
 from __future__ import annotations
@@ -25,30 +26,32 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor import AnchorConfig
-from hmz.coganchor.paths import path_spellings
-from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE
-from hmz.coganchor.transport import APPLE, Target, idling
-
-from . import asking
-from .base import MachineBase, MachineConfig
-from .docker import CPUS, MEMORY, Allocation
+from hmz.envdrivers._shared import asking
+from hmz.envdrivers._shared.idling import idling
+from hmz.envdrivers.sharing import CPUS, MEMORY, OWNER, Allocation
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+__all__ = [
+    "CONTAINER",
+    "Container",
+    "RunConfig",
+    "allocations",
+    "capacity",
+    "deleted",
+    "mounted",
+    "status",
+    "target",
+]
+
 #: The command that drives Apple's containers.
 CONTAINER = "container"
-
-#: Marks a container as one of ours, and whose: the label a docker container carries, read by
-#: whoever lists the containers, to whom the drivers are not two things.
-_LABEL = "humanize"
 
 #: What `container` takes as a container's name, which is its id.
 _NAMED = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+")
@@ -56,9 +59,13 @@ _NAMED = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+")
 #: What a virtual machine's memory is sized in.
 _MIB = 1 << 20
 
+#: What a Mac reaches through `/private`, and how it spells one the long way round.
+_ALIASED = re.compile(r"/(?:tmp|var|etc)(?:/|\Z)")
+_PRIVATE = re.compile(r"/private(?=/(?:tmp|var|etc)(?:/|\Z))")
+
 
 @dataclass(frozen=True, kw_only=True)
-class AppleContainerConfig(MachineConfig):
+class RunConfig:
     """What the container is run from.
 
     Attributes:
@@ -125,22 +132,9 @@ class AppleContainerConfig(MachineConfig):
         object.__setattr__(self, "env", dict(self.env))
         object.__setattr__(self, "labels", dict(self.labels))
 
-    @property
-    def capabilities(self) -> frozenset[str]:
-        """`remote`, `isolated`, `managed` and `linux`, as a docker container's are.
-
-        `linux` because every one of these is a Linux virtual machine, on a Mac: it is what
-        :meth:`AppleContainer.start` asks the container, and refuses one that says otherwise.
-        And the anchor's own, since one is built for it every time.
-        """
-        return (
-            frozenset({ISOLATED, "linux", MANAGED, REMOTE})
-            | AnchorConfig().capabilities
-        )
-
-    def create(self) -> AppleContainer:
+    def create(self) -> Container:
         """Builds the machine, without starting a container yet."""
-        return AppleContainer(self)
+        return Container(self)
 
 
 def allocations(
@@ -183,7 +177,7 @@ def allocations(
             "could not ask Apple's container what it runs: "
             f"{why or f'exit {listed.returncode}'}"
         )
-    wanted = {_LABEL: None, **(labels or {})}
+    wanted = {OWNER: None, **(labels or {})}
     held: list[Allocation] = []
     for one in cast("list[Any]", found):
         said = _labels_of(one)
@@ -310,6 +304,20 @@ def deleted(name: str, seconds: float | None, **more: Any) -> str | None:
     return asking.removed(argv, seconds, _MISSING, **more)
 
 
+def target(name: str) -> str:
+    """How coganchor reaches a container: `apple-container://NAME`."""
+    return f"apple-container://{name}"
+
+
+def _spellings(path: str) -> tuple[str, ...]:
+    """Every name a directory of a Mac answers to, the one it was given first."""
+    if _PRIVATE.match(path):
+        return (path, path.removeprefix("/private"))
+    if _ALIASED.match(path):
+        return (path, f"/private{path}")
+    return (path,)
+
+
 def mounted(workspace: str) -> list[str]:
     """The `--mount`s giving a container the workspace at the path it has, under each name.
 
@@ -322,33 +330,28 @@ def mounted(workspace: str) -> list[str]:
     """
     return [
         word
-        for spelled in path_spellings(workspace)
+        for spelled in _spellings(workspace)
         for word in ("--mount", f"type=bind,source={workspace},target={spelled}")
     ]
 
 
-class AppleContainer(MachineBase):
-    """One container, and the mirror the agent works in while its turns land there."""
+class Container:
+    """One container, from its `container run` until its `container delete`."""
 
-    _config: AppleContainerConfig
-
-    def __init__(self, config: AppleContainerConfig) -> None:
+    def __init__(self, config: RunConfig) -> None:
         """Initializes a machine holding no container.
 
         Args:
           config: The image and the workspace the container is started with.
         """
-        super().__init__(config)
-        self._mirror: tempfile.TemporaryDirectory[str] | None = None
+        self._config = config
+        #: Where `container` writes which one it made, while there may be one.
+        self._beside: tempfile.TemporaryDirectory[str] | None = None
         #: The container `stop` could not remove, until it can.
         self._left = ""
 
-    def start(self) -> AnchorConfig:
-        """Starts the container and asks it what it is holding.
-
-        Returns:
-          The anchor that reaches it, which names the workspace by the path it has here and
-          the container by its name.
+    def start(self) -> None:
+        """Starts the container, and answers once `container` says it runs.
 
         Raises:
           FileNotFoundError: If there is no workspace directory to give the container, or no
@@ -356,10 +359,7 @@ class AppleContainer(MachineBase):
           ValueError: If the workspace's path holds a comma, which `container` reads a mount
             as several fields at and has no way to quote.
           RuntimeError: If the container cannot be started -- an image with no shell in it is
-            refused here. What `container` said is attached. Or if what came up is not the
-            machine these settings promised.
-          OSError: If the container cannot serve the workspace it was given, which is a turn
-            that would fail on its first file, reported before the first turn instead.
+            refused here. What `container` said is attached.
         """
         config = self._config
         if shutil.which(CONTAINER) is None:
@@ -377,15 +377,12 @@ class AppleContainer(MachineBase):
             raise ValueError(
                 f"Apple's container cannot mount {workspace!r}: a path holding a comma"
             )
-        # A mirror of its own, never the workspace, for the reason a docker container's is:
-        # the target's copy *is* the workspace, mounted rather than mirrored.
-        self._mirror = tempfile.TemporaryDirectory(
+        self._beside = tempfile.TemporaryDirectory(
             prefix="hmz.", ignore_cleanup_errors=True
         )
-        name = config.name or Path(self._mirror.name).name
-        target = Target.parse(f"{APPLE}://{name}")
+        name = config.name or Path(self._beside.name).name
         try:
-            started = subprocess.run(
+            started = asking.made(
                 [
                     CONTAINER,
                     "run",
@@ -416,14 +413,9 @@ class AppleContainer(MachineBase):
                     # refuse.
                     "--",
                     config.image,
-                    # What the container does while the turns come and go, as a docker
-                    # container does.
                     *idling(),
                 ],
-                capture_output=True,
-                text=True,
-                stdin=subprocess.DEVNULL,
-                check=False,
+                None,
             )
             if started.returncode != 0:
                 # Raised here rather than below: everything in this block may have a
@@ -432,32 +424,25 @@ class AppleContainer(MachineBase):
                     f"could not start a container of {config.image}: "
                     f"{started.stderr.strip()}"
                 )
-            anchor = AnchorConfig(
-                target=target.describe(),
-                workspace=workspace,
-                shadow=str(Path(self._mirror.name) / "shadow"),
-            )
-            self.observe(anchor)
         except BaseException:
             self.stop()
             raise
-        return anchor
 
     def stop(self) -> str | None:
-        """Removes the container and the mirror, leaving the workspace as the turns left it.
+        """Removes the container, leaving the workspace as the turns left it.
 
         Returns:
           None, or why the container may still be up.
         """
-        if self._mirror is None:
+        if self._beside is None:
             return None
         made = self._left
         with contextlib.suppress(OSError):  # none was made
             made = made or Path(self._made()).read_text().strip()
-        self._mirror.cleanup()
+        self._beside.cleanup()
         if not made:
             return None
-        # Kept before it is asked: nothing else holds its id once the mirror is gone.
+        # Kept before it is asked: nothing else holds its id once that is gone.
         self._left = made
         why = deleted(made, None)
         if why is None:
@@ -465,9 +450,9 @@ class AppleContainer(MachineBase):
         return why
 
     def _made(self) -> str:
-        """Where `container` says which container it made, beside the mirror it is named for."""
-        assert self._mirror is not None  # noqa: S101 -- asked only once there is one
-        return str(Path(self._mirror.name) / "container")
+        """Where `container` says which container it made."""
+        assert self._beside is not None  # noqa: S101 -- asked only once there is one
+        return str(Path(self._beside.name) / "container")
 
     def _labelled(self) -> list[str]:
         """The labels: the caller's, then whose it is and what it holds of the Mac."""
@@ -477,9 +462,9 @@ class AppleContainer(MachineBase):
         said = {
             key: value
             for key, value in config.labels.items()
-            if key not in (_LABEL, CPUS, MEMORY)
+            if key not in (OWNER, CPUS, MEMORY)
         }
-        said[_LABEL] = str(os.getuid())
+        said[OWNER] = str(os.getuid())
         if config.cpus is not None:
             said[CPUS] = str(config.cpus)
         if config.memory is not None:

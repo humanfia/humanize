@@ -1,4 +1,4 @@
-"""The built-in `swarm` env driver: a task of its own on a docker swarm, coganchor stood in for."""
+"""The built-in `swarm` env driver: a task of its own on a docker swarm, stood in for."""
 
 from __future__ import annotations
 
@@ -20,10 +20,7 @@ import pydantic
 import pytest
 
 import hmz.drivers._internal.places as _hmz_places
-from hmz.coganchor import machines
-from hmz.coganchor.machines import Allocation, store
-from hmz.coganchor.machines import swarm as coganchor_swarm
-from hmz.coganchor.transport import Endpoint
+import swarm_driver
 from hmz.envdrivers import (
     Check,
     EnvConnectionError,
@@ -33,7 +30,8 @@ from hmz.envdrivers import (
     ResourceUnmet,
     Sandbox,
 )
-from hmz.envdrivers.sharing import HOST, OWNER, PID, PROVIDER, ROLE
+from hmz.envdrivers._shared.daemon import Endpoint
+from hmz.envdrivers.sharing import HOST, OWNER, PID, PROVIDER, ROLE, Allocation
 from swarm_driver import (
     IMAGE,
     Share,
@@ -41,6 +39,7 @@ from swarm_driver import (
     SwarmDriver,
     shared,
 )
+from swarm_driver.service import Unplaced
 
 GIB = 1 << 30
 
@@ -198,7 +197,7 @@ class _Node:
 @dataclass(frozen=True)
 class _Placed:
     container: str
-    daemon: str
+    daemon: Endpoint
     node: _Node = _Node()
 
 
@@ -239,7 +238,7 @@ class _Making:
         type(self).done.append(("start", _free(self.provider)))
         if self.fails is not None:
             raise self.fails
-        self.placed = _Placed("task.1.abc", "ssh://node-2")
+        self.placed = _Placed("task.1.abc", Endpoint(host="ssh://node-2"))
 
     def stop(self) -> None:
         type(self).stopped += 1
@@ -273,14 +272,12 @@ def manager(monkeypatch: pytest.MonkeyPatch) -> type[_Making]:
         )
 
     monkeypatch.setattr(shutil, "which", which)
-    monkeypatch.setattr(machines, "info", _returning({"Swarm": {}}))
-    monkeypatch.setattr(coganchor_swarm, "swarm_of", _returning("node-1"))
-    monkeypatch.setattr(
-        coganchor_swarm, "services", _returning([Held("other", cpus=2)])
-    )
-    monkeypatch.setattr(machines, "SwarmConfig", Making)
-    monkeypatch.setattr(store, "node_of", _same)
-    monkeypatch.setattr(store, "daemon_of", daemon_of)
+    monkeypatch.setattr(swarm_driver, "info", _returning({"Swarm": {}}))
+    monkeypatch.setattr(swarm_driver, "swarm_of", _returning("node-1"))
+    monkeypatch.setattr(swarm_driver, "services", _returning([Held("other", cpus=2)]))
+    monkeypatch.setattr(swarm_driver, "ServiceConfig", Making)
+    monkeypatch.setattr(swarm_driver, "node_of", _same)
+    monkeypatch.setattr(swarm_driver, "daemon_of", daemon_of)
     return Making
 
 
@@ -428,9 +425,7 @@ async def test_a_manager_that_does_not_create_in_time_is_given_up_on_and_its_mak
 
 
 async def test_a_task_no_node_took_is_a_resource_unmet(manager: type[_Making]) -> None:
-    manager.fails = coganchor_swarm.Unplaced(
-        "no suitable node (insufficient resources)"
-    )
+    manager.fails = Unplaced("no suitable node (insufficient resources)")
 
     with pytest.raises(ResourceUnmet, match="swarm@c: no suitable node"):
         await SwarmDriver().open(SwarmConfig(name="c"), _asked())
@@ -460,7 +455,7 @@ async def test_a_manager_that_manages_no_swarm_is_unavailable(
     def refused(told: Any, where: str) -> str:
         raise OSError(f"{where} manages no swarm")
 
-    monkeypatch.setattr(coganchor_swarm, "swarm_of", refused)
+    monkeypatch.setattr(swarm_driver, "swarm_of", refused)
 
     with pytest.raises(EnvUnavailable, match="manages no swarm"):
         await SwarmDriver().open(SwarmConfig(), _asked())
@@ -481,7 +476,7 @@ async def test_a_node_the_runtime_cannot_say_how_to_reach_is_unavailable(
     def nowhere(via: str) -> str:
         raise ValueError("names nothing")
 
-    monkeypatch.setattr(store, "node_of", nowhere)
+    monkeypatch.setattr(swarm_driver, "node_of", nowhere)
 
     with pytest.raises(EnvUnavailable, match="node n: names nothing"):
         await SwarmDriver().open(SwarmConfig(name="c", nodes={"n": "x"}), _asked())
@@ -533,7 +528,7 @@ async def test_a_sweep_removes_only_what_a_dead_run_here_left(
     dead = Held("dead", labels={**ours, PID: str(2**22 + 12345)})
     live = Held("live", labels={**ours, PID: str(os.getpid())})
     theirs = Held("theirs", labels={OWNER: "0", HOST: "elsewhere", PID: "1"})
-    monkeypatch.setattr(coganchor_swarm, "services", _returning([dead, live, theirs]))
+    monkeypatch.setattr(swarm_driver, "services", _returning([dead, live, theirs]))
     calls: list[list[str]] = []
 
     def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
@@ -579,7 +574,7 @@ async def test_a_task_given_up_while_it_waits_for_a_node_is_removed(
     def start(self: _Making) -> None:
         waiting.set()
         landing.wait(10)
-        self.placed = _Placed("task.1.abc", "ssh://node-2")
+        self.placed = _Placed("task.1.abc", Endpoint(host="ssh://node-2"))
 
     monkeypatch.setattr(manager, "start", start)
     driver = SwarmDriver()
@@ -633,9 +628,9 @@ def nodes(monkeypatch: pytest.MonkeyPatch) -> list[_Ready]:
     def listed(daemon: str, seconds: float) -> list[_Ready]:
         return held
 
-    monkeypatch.setattr(coganchor_swarm, "swarm_of", swarm_of)
-    monkeypatch.setattr(coganchor_swarm, "nodes", listed)
-    monkeypatch.setattr(store, "daemon_of", _returning(_Daemon()))
+    monkeypatch.setattr(swarm_driver, "swarm_of", swarm_of)
+    monkeypatch.setattr(swarm_driver, "nodes", listed)
+    monkeypatch.setattr(swarm_driver, "daemon_of", _returning(_Daemon()))
     return held
 
 

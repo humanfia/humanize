@@ -270,19 +270,13 @@ Pass keyword arguments to construct a frozen `AnchorConfig`. These match the opt
 
 Read `config.capabilities` to inspect the connection mode without connecting: `anchor:supervised`, `anchor:native-cli`, and `anchor:afar` when the harness runs remotely.
 
-### Start a managed machine for an agent
+### Give an agent a machine
 
-Set `machine` on an `AgentConfig` (from `hmz.coganchor.agents`) below the flow API to control where an agent's turns run (`None` uses the local machine). Humanize starts a managed machine on the agent's first turn and stops it when the agent object is gone, leaving the workspace intact.
+Set `machine` on an `AgentConfig` (from `hmz.coganchor.agents`) below the flow API to control where an agent's turns run (`None` uses the local machine). A managed machine starts on the agent's first turn and stops when the agent object is gone, leaving the workspace intact.
 
-| Config, from `hmz.coganchor.machines` | The machine |
-| --- | --- |
-| `AnchoredConfig(anchor=...)` | An existing machine. Call `hmz.coganchor.agents.anchored("ssh://box")` to build one from a target string. |
-| `DockerConfig` | A new container configured with `image`, `cpus`, `memory`, `gpus`, `endpoint` and more. |
-| `AppleContainerConfig` | A new Apple container on this Mac. |
-| `SwarmConfig` | A new swarm service. |
-| `SlurmConfig` | A new Slurm job. |
+`AnchoredConfig(anchor=...)`, from `hmz.coganchor.machines`, is an existing machine. Call `hmz.coganchor.agents.anchored("ssh://box")` to build one from a target string. Containers, services and jobs are brought up by the [env drivers](env-drivers.md), for environments alone.
 
-Each kind of machine has a module of its own under `hmz.coganchor.machines`: `docker`, `swarm`, `apple_container` and `slurm`. Call `docker.allocations(endpoint="local")` to list running Humanize Docker containers as `Allocation` objects (`name`, `cpus`, `memory`, `gpus`, `labels`). Inspect other drivers with `services()` and `nodes()` on `swarm`, `allocations()` on `apple_container`, and `jobs()` on `slurm`. For Docker, `info(endpoint)` returns what the daemon reports, and `gpus_listed()` and `gpus_usable()` read its GPUs; `apple_container.status()` reports this Mac's container system, and `apple_container.capacity(status)` reads the CPUs and memory it can hand out from that. Read `capabilities` on a machine config to see what it promises before anything starts: `remote`, `isolated`, `managed`, and `linux` or `darwin`, plus the anchor's own words. To support a custom machine type, subclass `MachineConfig` (implement `create()`) and `MachineBase` (implement `start()` to return an `AnchorConfig`, and `stop()`).
+To support a machine of your own, subclass `MachineConfig` (implement `create()`) and `MachineBase` (implement `start()` to return an `AnchorConfig`, and `stop()`). Read `capabilities` on a machine config to see what it promises before anything starts: `remote`, `isolated`, `managed`, and `linux` or `darwin`, plus the anchor's own words.
 
 ## Good to know
 
