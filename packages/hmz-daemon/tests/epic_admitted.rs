@@ -186,10 +186,17 @@ impl Home {
         i32::try_from(held[0]["pid"].as_i64().unwrap()).unwrap()
     }
 
-    /// Every process there is that was started for this home, but its daemon.
+    /// Every process there is that was started for this home, but its daemon, and but the coganchor
+    /// that starts the workers of flows on this machine: that stays ten minutes for whoever asks
+    /// next, with nothing of a start.
     fn processes(&self) -> Vec<(i32, String)> {
         let mut all = those_of(&self.env.tmp.path().to_string_lossy());
-        all.retain(|one| one.0 != self.daemon.0.id() as i32 && runs(one.0));
+        let stays = |line: &str| {
+            let of = ["controller", "node", "attach node"];
+            of.iter()
+                .any(|one| line.contains(&format!("/coganchor {one} ")))
+        };
+        all.retain(|one| one.0 != self.daemon.0.id() as i32 && runs(one.0) && !stays(&one.1));
         all
     }
 

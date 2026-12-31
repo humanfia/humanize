@@ -116,7 +116,7 @@ class Daemon(Side):
     def runs(self) -> tuple[list[str], dict[str, str]]:
         if self.side == "python":
             return super().runs()
-        env = {**self.env, "HMZ_PYTHON_FOUND": str(self.python)}
+        env = {**self.env, "HMZ_PYTHON": str(self.python)}
         return [str(self.built), "run"], env
 
     def speaks(self) -> str:
@@ -129,7 +129,7 @@ class Daemon(Side):
     def describes(self) -> str:
         """What is run, and what runs its flows."""
         command, env = self.runs()
-        on = env.get("HMZ_PYTHON_FOUND")
+        on = env.get("HMZ_PYTHON")
         return " ".join(command) + (f" (flows on {on})" if on else "")
 
     def begins(self) -> None:

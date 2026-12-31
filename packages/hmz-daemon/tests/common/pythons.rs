@@ -75,15 +75,29 @@ fn interpreter(bin: &Path, flows: &str, path: &[&Path]) {
     script(&bin.join("python3"), &text);
 }
 
-/// The same command of a daemon that is installed in a directory.
+/// The same command of a daemon that is installed in a directory, with the `coganchor` it is built
+/// beside.
 pub fn installed(bin: &Path, command: &Command) -> Command {
+    let coganchor = Path::new(daemon_bin()).with_file_name("coganchor");
+    let command = installed_alone(bin, command);
+    puts(&coganchor, bin);
+    command
+}
+
+/// The same with no `coganchor` beside it.
+pub fn installed_alone(bin: &Path, command: &Command) -> Command {
     std::fs::create_dir_all(bin).unwrap();
-    let at = bin.join("hmz-daemon");
+    puts(Path::new(daemon_bin()), bin);
+    started_as(&bin.join("hmz-daemon"), command)
+}
+
+/// Puts a program that was built, if it was, in a directory.
+fn puts(built: &Path, bin: &Path) {
+    let at = bin.join(built.file_name().unwrap());
     // Not a symbolic link, which is followed to tell where a daemon is.
-    if std::fs::hard_link(daemon_bin(), &at).is_err() {
-        copied(daemon_bin().as_ref(), &at);
+    if built.exists() && std::fs::hard_link(built, &at).is_err() {
+        copied(built, &at);
     }
-    started_as(&at, command)
 }
 
 /// The same command by another path of its program.

@@ -43,11 +43,11 @@ async fn a_session_says_what_it_is_and_what_it_speaks() {
     assert_eq!(wire.next().await, None);
 }
 
-// REQ-COGANCHOR-001: a controller admits the minor versions up to its own. One of 2.5.0, which
-// an older Humanize left running, is used as it is: it does not say that a callback was given up,
-// and nothing here needs it to.
+// REQ-COGANCHOR-001, REQ-DAEMON-014: a controller admits the minor versions up to its own. One of
+// 2.7.0, which an older Humanize left running, is used as it is. One before it is not: that cannot
+// start the flow of an epic here, or does not say that all a worker started is gone.
 #[tokio::test]
-async fn a_controller_that_speaks_2_5_0_is_still_used() {
+async fn a_controller_that_speaks_2_7_0_is_still_used() {
     let far = Scripted::new();
     let session = far.home.session();
     let call = calls(&session, "fence.able", json!({}));
@@ -55,8 +55,8 @@ async fn a_controller_that_speaks_2_5_0_is_still_used() {
     let hello = wire.next().await.unwrap();
     let said = hello["params"]["protocol"].as_str().unwrap();
     let said: Vec<u64> = said.split('.').map(|one| one.parse().unwrap()).collect();
-    assert!(said[0] == 2 && said[1] <= 5, "2.5.0 refuses {said:?}");
-    let answer = json!({ "version": "coganchor 1", "protocol": "2.5.0", "pid": 7 });
+    assert_eq!(said[..2], [2, 7]);
+    let answer = json!({ "version": "coganchor 1", "protocol": "2.7.0", "pid": 7 });
     wire.answers(&hello, answer).await;
     let asked = wire.next().await.unwrap();
     assert_eq!(asked["method"], "fence.able");

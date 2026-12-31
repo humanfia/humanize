@@ -34,7 +34,8 @@ its own, which speaks the wire of its unit:
 
 - a package of *format = "1"*: its _[exec].command_;
 - a flow of *format = "0"*: the Python worker *hmz.flows.worker* of
-  *hmz-flowrt*;
+  *hmz-flowrt*, started through the coganchor controller on this machine as on
+  any other;
 - an env driver or a harness driver of *format = "0"*, and each of Humanize's
   own: the Python host *hmz.drivers* of *hmz-drivers*.
 
@@ -136,7 +137,8 @@ its sockets and _MDIR_/daemon.json and leaves its runners running.
 
 # FINDING PYTHON
 
-Flows of *format = "0"*, and the drivers the Python host runs, need a Python
+What a flow of *format = "0"* declares is asked, and the drivers the Python host
+runs are run, on a Python
 interpreter with both *hmz-flowrt* and *hmz-drivers* installed. *hmz-daemon*
 uses the first one that has them out of:
 
@@ -150,6 +152,11 @@ It hands the one it found to its runners in *HMZ_PYTHON_FOUND*, and to nothing
 else. Where there is none,
 the daemon starts and serves all the same: only what needs a Python flow or
 driver is refused, saying which interpreters were tried.
+
+A flow of *format = "0"* runs in an environment of its own under
+_~/.cache/hmz/flow-workers/_, on the machine of its _flow_env_, with *hmz-flowrt*
+of this release and what the flow's _dependencies_ name. On this machine, an
+*HMZ_PYTHON* that has *hmz-flowrt* is used for it as it is.
 
 # OPTIONS
 
@@ -230,8 +237,8 @@ driver is refused, saying which interpreters were tried.
 
 *HOME*, *PATH*, *SHELL*, *USER*, *LOGNAME*
 	Base directory for default XDG paths, the login shell *run* asks, and
-	locating *coganchor*, *hmz-connector*, *git*, *hmz* and *format = "1"* plugin
-	executables.
+	locating *coganchor*, *hmz-connector*, *git*, *hmz*, *uv*, *python3* and
+	*format = "1"* plugin executables.
 	Where *HOME*, *SHELL*, or both *USER* and *LOGNAME* are unset or empty,
 	the user's entry in _/etc/passwd_ counts, and where that has none, on
 	Linux, what *getent*(1) answers within 5 seconds. Without a home, and
@@ -263,13 +270,12 @@ _MDIR_/daemon.sock, _MDIR_/ingress.sock, _MDIR_/ai-\*.sock
 	Mode-0600 Unix-domain stream sockets served by *hmz-daemon*.
 
 _MDIR_/flow-\*.sock
-	Mode-0600 socket for one flow worker on this machine, removed with it: a
-	runner's for an epic, the daemon's to ask what a flow declares, or of one
-	started ahead.
+	Mode-0600 socket for one flow worker on this machine, removed with it: the
+	daemon's to ask what a flow declares, or of one started ahead.
 
 _MDIR_/coganchor.sock
-	The *coganchor controller* every other machine and every fence is reached
-	through; started where none runs.
+	The *coganchor controller* every other machine, every fence and every flow
+	worker is reached through; started where none runs.
 
 _MDIR_/daemon.json, _MDIR_/daemon.lock
 	Presence record (pid, protocol) and startup exclusion lock.
@@ -327,9 +333,9 @@ _CACHE_/envdrivers/, _CACHE_/harnessdrivers/
 	The Python packages drivers depend on, installed there by their hosts.
 
 ~/.cache/hmz/flow-workers/_DIGEST_/
-	On the machine of a remote _flow_env_: the Python environment of its flow
-	workers, kept for the next one with the same digest, and beside it the files
-	of the flows they run.
+	On the machine of a _flow_env_, this one or another: the Python environment
+	of its flow workers, kept for the next one with the same digest, and beside
+	it, on another machine, the files of the flows they run.
 
 # EXAMPLES
 
