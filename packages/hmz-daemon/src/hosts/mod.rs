@@ -38,8 +38,8 @@ use hosted::ANSWERING;
 pub use attempts::{Handing, checked};
 pub use following::{Conversations, Left, Records, Settling};
 pub use hosted::{CLOSED, Hosted};
-use rewinding::Hold;
 pub use rewinding::Rewinding;
+use rewinding::{Hold, Over};
 pub use sockets::{DAEMON, left as sockets_left, whose};
 use starting::Owed;
 pub(crate) use starting::myself;
@@ -78,6 +78,8 @@ struct State {
     unsettled: HashMap<String, (Vec<Owed>, Arc<Notify>)>,
     /// Every rewind going, which each host taken on meanwhile is told of.
     holds: Vec<Hold>,
+    /// Those over since, which a host that dials again may be waiting for still.
+    over: Over,
     ever: bool,
     /// Whether this daemon is going, and leaves every runner to the next one.
     releasing: bool,
@@ -88,6 +90,8 @@ struct State {
 pub struct Hosts {
     places: Places,
     state: Mutex<State>,
+    /// The rewinds that flows are at, by the name of each, and the host each is of.
+    rewinding: Mutex<HashMap<String, (Arc<Hosted>, Rewinding)>>,
     ai: OnceLock<Arc<dyn Conversations>>,
     settling: Mutex<Option<Arc<dyn Settling>>>,
 }
@@ -102,6 +106,7 @@ impl Hosts {
         Arc::new(Self {
             places,
             state: Mutex::default(),
+            rewinding: Mutex::default(),
             ai: OnceLock::new(),
             settling: Mutex::default(),
         })
@@ -284,6 +289,7 @@ impl Hosts {
         for one in &mut state.holds {
             one.tells(&hosted);
         }
+        state.over.tells(&hosted);
         state.ever = true;
         state.since = Some(Instant::now());
         let hosted = match state.waiting.remove(&hosted.record) {
@@ -333,6 +339,7 @@ impl Hosts {
         if let Some(ai) = self.ai.get().filter(|_| is_last && hosted.is_ai()) {
             ai.went(&hosted.slot);
         }
+        self.rewinds_on(hosted);
         let subs: Vec<_> = lock(&hosted.subs).values().cloned().collect();
         for sub in subs {
             sub.ends(WENT_AWAY, false);
