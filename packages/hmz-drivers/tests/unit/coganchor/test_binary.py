@@ -38,7 +38,7 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
     root = tmp_path / "checkout"
-    module = root / "packages/hmz-drivers/src/hmz/coganchor/binary.py"
+    module = root / "packages/hmz-drivers/_kit/hmz/coganchor/binary.py"
     monkeypatch.setattr(binary, "__file__", str(module))
     # The suite has it name a stand-in.
     setting(binary.VARIABLE, value="")
@@ -136,6 +136,36 @@ def built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
     return program
+
+
+@pytest.fixture
+def fetched(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
+    """Has the daemon have fetched this from the tag of a release: no package is installed."""
+
+    def none(name: str) -> str:
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    def at(version: str) -> None:
+        kit = data() / "drivers" / version / "_kit"
+        monkeypatch.setattr(binary, "__file__", str(kit / "hmz/coganchor/binary.py"))
+        monkeypatch.setattr(importlib.metadata, "version", none)
+        binary.release.cache_clear()
+
+    yield at
+    binary.release.cache_clear()
+
+
+@pytest.mark.parametrize("version", ["0.6.0", "0.6.0-beta.1"])
+def test_drivers_fetched_for_a_release_have_the_programs_of_it(
+    checkout: Path, fetched: Callable[[str], None], version: str
+) -> None:
+    """REQ-DAEMON-085: they are in `hmz/drivers/<version>/`, and no index has a package of them."""
+    del checkout
+    fetched(version)
+    kept = _puts(data() / "programs" / version / "bin/linux-x86_64/coganchor")
+    assert binary.release() == version
+    assert binary.found() == kept
+    assert "hmz update --programs" in binary.hint()
 
 
 @pytest.mark.parametrize(

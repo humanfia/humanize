@@ -4,7 +4,7 @@ import datetime
 from pathlib import Path
 from typing import Any
 
-from hmz.harnessdrivers.builtin.qwen.qwen_driver import qwen_traces as qwen
+from qwen_driver import qwen_traces as qwen
 
 from .logs import ALL, jsonl
 

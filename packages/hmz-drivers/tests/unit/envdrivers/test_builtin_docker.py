@@ -17,6 +17,13 @@ import pydantic
 import pytest
 
 import hmz.drivers._internal.places as _hmz_places
+from docker_driver import (
+    IMAGE,
+    TRACING,
+    DockerConfig,
+    DockerDriver,
+    has_of,
+)
 from hmz.coganchor import machines
 from hmz.coganchor.machines import Allocation, docker, store
 from hmz.coganchor.transport import Endpoint
@@ -29,13 +36,6 @@ from hmz.envdrivers import (
     ResourceUnmet,
     Sandbox,
     sharing,
-)
-from hmz.envdrivers.builtin.docker.docker_driver import (
-    IMAGE,
-    TRACING,
-    DockerConfig,
-    DockerDriver,
-    has_of,
 )
 
 GIB = 1 << 30

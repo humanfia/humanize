@@ -12,7 +12,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
 
-use common::pythons::script;
+use common::pythons::{hosting, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
 const EPIC: &str = "20260101T000000.000000Z-abcdef";
@@ -90,10 +90,8 @@ impl Home {
 
     /// One whose daemon runs Python on an interpreter.
     fn on(env: IsolatedEnv, python: &Path) -> Self {
-        let mut command = env.cmd();
-        command.env("HMZ_PYTHON", python);
         let home = Self {
-            _daemon: env.spawns(command),
+            _daemon: env.spawns(hosting(&env, python)),
             env,
         };
         home.client().does(
@@ -407,7 +405,10 @@ fn what_is_asked_next_needs_no_interpreter_of_its_own() {
 fn a_time_nothing_can_read_is_no_wrong_time() {
     let without = "raise ImportError(\"No module named 'dateparser'\")";
     let each = [
-        (false, "There is no Python with hmz-flowrt and hmz-drivers"),
+        (
+            false,
+            "There is no Python of 3.13 or later that drivers can be hosted on",
+        ),
         (true, "does not read times: No module named 'dateparser'."),
     ];
     for (installed, why) in each {

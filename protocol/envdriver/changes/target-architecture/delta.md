@@ -16,13 +16,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ### `protocol/envdriver/openrpc.json`
 
-- `components.schemas.Plugin.properties.object.description` (unit 17)
-
-  ```diff
-  - as hmz.toml says it: a module under root, or for one of Humanize's own drivers a module of hmz named whole. Sent for format 0 alone.
-  + as hmz.toml says it: a module under root. Sent for format 0 alone.
-  ```
-
 - `info.version` (unit 23)
   <!-- beyond the plan; approved with pull request 1827 -->
 
@@ -38,16 +31,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
   ```
 
 ### `protocol/envdriver/asyncapi.yaml`
-
-- `servers.stdio.description` (unit 17)
-
-  ```diff
-  - the package's directory; for a format 0 package, and for each of Humanize's own drivers,
-  -       `<python> -Pm hmz.drivers`, <python> being the interpreter hmz-drivers is installed for,
-  -       started in its owner's working directory.
-  + the package's directory; for a format 0 package, `<python> -Pm hmz.drivers`, <python>
-  +       being the one the daemon keeps for driver hosts, started in its owner's working directory.
-  ```
 
 ### `protocol/envdriver/sdk/hmz/envdrivers/__init__.pyi`
 
@@ -173,11 +156,3 @@ IF bringing up an environment on a machine fails with any error kind but `Cancel
 - **WHEN** `env.open` on `docker:a` answers a sandbox the daemon cannot reach
 - **THEN** `env.open` is called on `docker:b` and the environment is opened there
 
-## MODIFIED Invariants
-
-### Invariant: INV-ENVDRV-006 Where compiled modules are left (unit 17)
-<!-- beyond the plan; approved with pull request 1827 -->
-- **Category:** `security`
-- **Verification:** `contract`
-
-The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver, what a driver depends on, or a flow.

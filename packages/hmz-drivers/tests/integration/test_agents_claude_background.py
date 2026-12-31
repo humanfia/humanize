@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from claude_driver import claude_agent as driver
+from claude_driver import claude_reading
+from claude_driver.background import Background
 from hmz.coganchor import nous
 from hmz.coganchor.agents import Budget, Failed, Moment, Unrecoverable, Verdict
 from hmz.coganchor.agents.session_process import StreamSessionBase
 from hmz.drivers._internal.model.accounts import Provider
 from hmz.drivers._internal.model.budget import Counting
-from hmz.harnessdrivers.builtin.claude.claude_driver import claude_agent as driver
-from hmz.harnessdrivers.builtin.claude.claude_driver import claude_reading
-from hmz.harnessdrivers.builtin.claude.claude_driver.background import Background
 from tests.support.doubles_agents import Standins, standins
 from tests.support.homes import setting
 
@@ -1104,8 +1104,10 @@ def test_a_child_still_writing_as_its_turn_fails_is_charged_once_at_its_model(
 WORKER = agent(harness="claude", model="claude-haiku-4-5", effort="")
 #: Waits no longer than this for background work, until a file says that it is to wait on.
 WAITS = """
-import pathlib, threading, time
-from hmz.harnessdrivers.builtin.claude.claude_driver import claude_reading
+import pathlib, sys, threading, time
+
+sys.path.append({driver!r})
+from claude_driver import claude_reading
 
 claude_reading.BACKGROUND_WAIT = {wait}
 
@@ -1132,8 +1134,11 @@ def flow(
     asked, done = tmp_path / "asked", tmp_path / "done"
 
     def starts(wait: float) -> Owner:
-        said = WAITS.format(wait=wait, asked=str(asked), done=str(done))
-        return Owner(BUILTIN / "claude", before=said)
+        driver = BUILTIN / "claude"
+        said = WAITS.format(
+            wait=wait, asked=str(asked), done=str(done), driver=str(driver)
+        )
+        return Owner(driver, before=said)
 
     return starts
 

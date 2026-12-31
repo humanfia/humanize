@@ -8,6 +8,7 @@ use crate::wire::env::DriverInfo;
 use tokio::time::{Duration, Instant};
 
 use crate::api::{DaemonApp, Part};
+use crate::places::Places;
 use crate::plugins::drivers::{Files, Stamp, files, stamp};
 use crate::plugins::{DiscoveredPlugin, PluginManifest, launch};
 use crate::session::lock;
@@ -46,12 +47,13 @@ struct Package {
 }
 
 impl Package {
-    async fn of(plugin: &DiscoveredPlugin) -> Result<Self, String> {
+    async fn of(places: &Places, plugin: &DiscoveredPlugin) -> Result<Self, String> {
+        // First, as it brings what is not there. One that cannot be started says so as it is asked.
+        let launch = launch(places, plugin).await;
         let plugin = plugin.clone();
         let looks = move || {
             let mut files = files(&plugin.root);
-            // One that cannot be started says so as it is asked.
-            if let Ok(launch) = launch(&plugin) {
+            if let Ok(launch) = launch {
                 let path = std::env::var_os("PATH").unwrap_or_default();
                 let named = launch.args.iter().map(|one| plugin.root.join(one));
                 // One named by a whole path is that, wherever it is looked for.
@@ -76,10 +78,11 @@ impl Known {
     /// what that was before. Why one could not say is never kept: it is asked again.
     pub async fn info(
         &self,
+        places: &Places,
         plugin: &DiscoveredPlugin,
         asks: impl Future<Output = Result<DriverInfo, String>>,
     ) -> Result<Arc<DriverInfo>, String> {
-        let now = Package::of(plugin).await?;
+        let now = Package::of(places, plugin).await?;
         let program = plugin.manifest.exec.is_some();
         let most = if program { PROGRAM } else { LATER };
         let kept = lock(&self.0)
@@ -91,7 +94,10 @@ impl Known {
         }
         let at = Instant::now();
         let info = Arc::new(asks.await?);
-        if Package::of(plugin).await.is_ok_and(|after| after == now) {
+        if Package::of(places, plugin)
+            .await
+            .is_ok_and(|after| after == now)
+        {
             let said = Said {
                 info: info.clone(),
                 of: now,
@@ -126,6 +132,7 @@ mod tests {
              [exec]\ncommand = {command}\n"
         );
         std::fs::write(root.join("hmz.toml"), manifest).unwrap();
+        let places = Places::under(held.path());
         let plugin = DiscoveredPlugin {
             manifest: load_manifest(&root, Kind::Env).unwrap(),
             origin: "user".into(),
@@ -139,7 +146,7 @@ mod tests {
                 count.set(count.get() + 1);
                 Ok(serde_json::from_value(said.clone()).unwrap())
             };
-            known.info(&plugin, asks).await.unwrap();
+            known.info(&places, &plugin, asks).await.unwrap();
             count.get()
         };
         assert_eq!((asked().await, asked().await), (1, 1));

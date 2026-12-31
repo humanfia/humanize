@@ -930,7 +930,7 @@ The engine of Humanize's own harness drivers SHALL start through its own shell s
 - **Category:** `security`
 - **Verification:** `contract`
 
-The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver from elsewhere, what such a driver depends on, or a flow.
+The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver, what a driver depends on, or a flow.
 
 ### Invariant: INV-HRNDRV-007 Output whole and in order
 - **Category:** `ordering`

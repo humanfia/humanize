@@ -52,6 +52,7 @@ Type `/settings daemons` to see the daemon list. This machine's daemon is the `L
 | `hmz-daemon status` | Says whether the daemon runs, and its process ID. |
 | `hmz-daemon stop` | Stops the daemon. Its hosts, and their runs, go on. |
 | `hmz remote runners` | Lists its hosts and what each runs. |
+| `hmz-daemon fetch` | Fetches the [drivers](../reference/daemon.md#flows-and-drivers) and makes the Python environments they and flows run in, for when there is no network. |
 | `hmz-daemon serve` | Runs the daemon in the foreground, with listeners for other machines. |
 | `hmz-daemon service install` | Runs `hmz-daemon serve` at every login. |
 

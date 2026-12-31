@@ -9,23 +9,23 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.harnessdrivers.builtin.agy.agy_driver import AgyDriver
-from hmz.harnessdrivers.builtin.claude.claude_driver import ClaudeDriver
-from hmz.harnessdrivers.builtin.codex.codex_driver import CodexDriver
-from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver import (
+from agy_driver import AgyDriver
+from claude_driver import ClaudeDriver
+from codex_driver import CodexDriver
+from cursor_agent_driver import (
     CursorAgentDriver,
 )
-from hmz.harnessdrivers.builtin.devin.devin_driver import DevinDriver
-from hmz.harnessdrivers.builtin.dsh.dsh_driver import DshDriver
-from hmz.harnessdrivers.builtin.grok.grok_driver import GrokDriver
-from hmz.harnessdrivers.builtin.kimi.kimi_driver import KimiDriver
-from hmz.harnessdrivers.builtin.litellm.litellm_driver import LiteLLMDriver
-from hmz.harnessdrivers.builtin.mcode.mcode_driver import McodeDriver
-from hmz.harnessdrivers.builtin.mimo.mimo_driver import MimoDriver
-from hmz.harnessdrivers.builtin.omp.omp_driver import OmpDriver
-from hmz.harnessdrivers.builtin.opencode.opencode_driver import OpencodeDriver
-from hmz.harnessdrivers.builtin.pi.pi_driver import PiDriver
-from hmz.harnessdrivers.builtin.qwen.qwen_driver import QwenDriver
+from devin_driver import DevinDriver
+from dsh_driver import DshDriver
+from grok_driver import GrokDriver
+from kimi_driver import KimiDriver
+from litellm_driver import LiteLLMDriver
+from mcode_driver import McodeDriver
+from mimo_driver import MimoDriver
+from omp_driver import OmpDriver
+from opencode_driver import OpencodeDriver
+from pi_driver import PiDriver
+from qwen_driver import QwenDriver
 
 if TYPE_CHECKING:
     from pathlib import Path

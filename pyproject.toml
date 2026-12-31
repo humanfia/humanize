@@ -69,8 +69,33 @@ testpaths = [
 # The interface is an async application, and its tests drive it as one.
 asyncio_mode = "auto"
 # Tests are imported by path, so two directories may hold files of the same name. The root
-# goes on the path for `tests.<...>` helper and e2e imports.
-pythonpath = ["."]
+# goes on the path for `tests.<...>` helper and e2e imports, and the directory of each driver of
+# Humanize's own for the one package it holds, as the process that hosts it puts it there.
+pythonpath = [
+    ".",
+    "packages/hmz-drivers/acp",
+    "packages/hmz-drivers/agy",
+    "packages/hmz-drivers/apple_container",
+    "packages/hmz-drivers/claude",
+    "packages/hmz-drivers/codex",
+    "packages/hmz-drivers/cursor_agent",
+    "packages/hmz-drivers/devin",
+    "packages/hmz-drivers/docker",
+    "packages/hmz-drivers/dsh",
+    "packages/hmz-drivers/grok",
+    "packages/hmz-drivers/kimi",
+    "packages/hmz-drivers/litellm",
+    "packages/hmz-drivers/local",
+    "packages/hmz-drivers/mcode",
+    "packages/hmz-drivers/mimo",
+    "packages/hmz-drivers/omp",
+    "packages/hmz-drivers/opencode",
+    "packages/hmz-drivers/pi",
+    "packages/hmz-drivers/qwen",
+    "packages/hmz-drivers/slurm",
+    "packages/hmz-drivers/ssh",
+    "packages/hmz-drivers/swarm",
+]
 consider_namespace_packages = true
 addopts = [
     "--strict-markers",
@@ -93,12 +118,14 @@ timeout = 300
 line-length = 88
 # The package's `requires-python`, which this file, holding no project, cannot say for it.
 target-version = "py313"
-# First-party, as each is imported: `tests` from the root, `hmz` from each package's src/.
+# First-party, as each is imported: `tests` from the root, `hmz` from each package's src/, and
+# from `_kit/` what drivers share, each of which is a package in a directory of its own.
 src = [
     ".",
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
-    "packages/hmz-drivers/src",
+    "packages/hmz-drivers/_kit",
+    "packages/hmz-drivers/*",
     "packages/hmz-sdk-python/src",
     "packages/hmz-web/src",
 ]
@@ -155,6 +182,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # PEP 420 namespace package directories (`hmz/`) have no `__init__.py`.
 "packages/*/src/hmz/*.py" = ["INP001"]
+"packages/hmz-drivers/_kit/hmz/*.py" = ["INP001"]
 # A script is a file run by its path, and says what it did on the terminal it was run in.
 "packages/*/scripts/*.py" = ["INP001", "T201"]
 ".github/scripts/protocol_versions.py" = ["INP001", "T201"]
@@ -167,30 +195,27 @@ ignore = [
 "packages/coganchor/ci/*.py" = ["INP001", "T201"]
 # What the old daemon's own functions say, the private ones too, of random input that is no secret.
 "packages/hmz-daemon/tests/catalogue/oracle.py" = ["INP001", "S311", "SLF001", "T201"]
-# Humanize's own env drivers are packages of their own, each loaded from its directory by the
-# backend's host as any other backend is: a module there is top-level, never one of `hmz`'s.
-"packages/hmz-drivers/src/hmz/envdrivers/builtin/**/*.py" = ["INP001"]
 # The wire's domain type is the string path: a path is what a traced process named and what
 # crosses to the target, so `pathlib` would only convert them twice. Named rather than the
 # whole of `coganchor`, which also holds the drivers and the facts about the CLIs they drive
 # -- and those write a path the way everything else here does.
-"packages/hmz-drivers/src/hmz/coganchor/{anchor,argv,policy,proto,remote,statepaths,transport}.py" = ["PTH"]
-"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/codex/codex_driver/runtime.py" = ["PTH"]
+"packages/hmz-drivers/_kit/hmz/coganchor/{anchor,argv,policy,proto,remote,statepaths,transport}.py" = ["PTH"]
+"packages/hmz-drivers/codex/codex_driver/runtime.py" = ["PTH"]
 # A handle and the client it came off, a session and its agent: each pair is two
 # halves of one object, declared in one file or, for an agent and its sessions, in one
 # package, and the underscore keeps the halves out of the package's public surface
 # rather than out of each other's.
-"packages/hmz-drivers/src/hmz/coganchor/remote.py" = ["SLF001"]
-"packages/hmz-drivers/src/hmz/coganchor/agents/base.py" = ["SLF001"]
-"packages/hmz-drivers/src/hmz/coganchor/agents/session.py" = ["SLF001"]
-"packages/hmz-drivers/src/hmz/coganchor/agents/session_process.py" = ["SLF001"]
-"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/codex/codex_driver/{agent,server}.py" = ["SLF001"]
-"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/kimi/kimi_driver/kimi_agent.py" = ["SLF001"]
-"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/litellm/litellm_driver/litellm_agent.py" = ["SLF001"]
+"packages/hmz-drivers/_kit/hmz/coganchor/remote.py" = ["SLF001"]
+"packages/hmz-drivers/_kit/hmz/coganchor/agents/base.py" = ["SLF001"]
+"packages/hmz-drivers/_kit/hmz/coganchor/agents/session.py" = ["SLF001"]
+"packages/hmz-drivers/_kit/hmz/coganchor/agents/session_process.py" = ["SLF001"]
+"packages/hmz-drivers/codex/codex_driver/{agent,server}.py" = ["SLF001"]
+"packages/hmz-drivers/kimi/kimi_driver/kimi_agent.py" = ["SLF001"]
+"packages/hmz-drivers/litellm/litellm_driver/litellm_agent.py" = ["SLF001"]
 # And a watchdog and the session it is watching: it reads what the turn is riding and puts
 # that transport down, which is the session's own inside rather than anybody else's.
-"packages/hmz-drivers/src/hmz/coganchor/agents/watchdog.py" = ["SLF001"]
-"packages/hmz-drivers/src/hmz/harnessdrivers/builtin/dsh/dsh_driver/agent.py" = ["SLF001"]
+"packages/hmz-drivers/_kit/hmz/coganchor/agents/watchdog.py" = ["SLF001"]
+"packages/hmz-drivers/dsh/dsh_driver/agent.py" = ["SLF001"]
 # And the one module that changes Textual's parser from outside it: the ceiling and the two
 # patterns it reads a sequence with are that parser's own, and changing them is the whole of
 # what the module is for.
@@ -237,7 +262,8 @@ include = [
     "packages/hmz/scripts",
     "packages/hmz/tests",
     "packages/hmz-flowrt/src",
-    "packages/hmz-drivers/src",
+    "packages/hmz-drivers/_kit",
+    "packages/hmz-drivers/*/*_driver",
     "packages/hmz-flowrt/scripts",
     "packages/hmz-flowrt/tests",
     "packages/hmz-drivers/tests",
@@ -258,7 +284,29 @@ pythonPlatform = "Linux"
 extraPaths = [
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
-    "packages/hmz-drivers/src",
+    "packages/hmz-drivers/_kit",
+    "packages/hmz-drivers/acp",
+    "packages/hmz-drivers/agy",
+    "packages/hmz-drivers/apple_container",
+    "packages/hmz-drivers/claude",
+    "packages/hmz-drivers/codex",
+    "packages/hmz-drivers/cursor_agent",
+    "packages/hmz-drivers/devin",
+    "packages/hmz-drivers/docker",
+    "packages/hmz-drivers/dsh",
+    "packages/hmz-drivers/grok",
+    "packages/hmz-drivers/kimi",
+    "packages/hmz-drivers/litellm",
+    "packages/hmz-drivers/local",
+    "packages/hmz-drivers/mcode",
+    "packages/hmz-drivers/mimo",
+    "packages/hmz-drivers/omp",
+    "packages/hmz-drivers/opencode",
+    "packages/hmz-drivers/pi",
+    "packages/hmz-drivers/qwen",
+    "packages/hmz-drivers/slurm",
+    "packages/hmz-drivers/ssh",
+    "packages/hmz-drivers/swarm",
     "packages/hmz-sdk-python/src",
     "packages/hmz-web/src",
 ]
@@ -276,7 +324,29 @@ extraPaths = [
     ".",
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
-    "packages/hmz-drivers/src",
+    "packages/hmz-drivers/_kit",
+    "packages/hmz-drivers/acp",
+    "packages/hmz-drivers/agy",
+    "packages/hmz-drivers/apple_container",
+    "packages/hmz-drivers/claude",
+    "packages/hmz-drivers/codex",
+    "packages/hmz-drivers/cursor_agent",
+    "packages/hmz-drivers/devin",
+    "packages/hmz-drivers/docker",
+    "packages/hmz-drivers/dsh",
+    "packages/hmz-drivers/grok",
+    "packages/hmz-drivers/kimi",
+    "packages/hmz-drivers/litellm",
+    "packages/hmz-drivers/local",
+    "packages/hmz-drivers/mcode",
+    "packages/hmz-drivers/mimo",
+    "packages/hmz-drivers/omp",
+    "packages/hmz-drivers/opencode",
+    "packages/hmz-drivers/pi",
+    "packages/hmz-drivers/qwen",
+    "packages/hmz-drivers/slurm",
+    "packages/hmz-drivers/ssh",
+    "packages/hmz-drivers/swarm",
     "packages/hmz-sdk-python/src",
     "packages/hmz-web/src",
 ]
@@ -295,7 +365,29 @@ root = "packages/hmz-drivers/tests"
 extraPaths = [
     ".",
     "packages/hmz-flowrt/src",
-    "packages/hmz-drivers/src",
+    "packages/hmz-drivers/_kit",
+    "packages/hmz-drivers/acp",
+    "packages/hmz-drivers/agy",
+    "packages/hmz-drivers/apple_container",
+    "packages/hmz-drivers/claude",
+    "packages/hmz-drivers/codex",
+    "packages/hmz-drivers/cursor_agent",
+    "packages/hmz-drivers/devin",
+    "packages/hmz-drivers/docker",
+    "packages/hmz-drivers/dsh",
+    "packages/hmz-drivers/grok",
+    "packages/hmz-drivers/kimi",
+    "packages/hmz-drivers/litellm",
+    "packages/hmz-drivers/local",
+    "packages/hmz-drivers/mcode",
+    "packages/hmz-drivers/mimo",
+    "packages/hmz-drivers/omp",
+    "packages/hmz-drivers/opencode",
+    "packages/hmz-drivers/pi",
+    "packages/hmz-drivers/qwen",
+    "packages/hmz-drivers/slurm",
+    "packages/hmz-drivers/ssh",
+    "packages/hmz-drivers/swarm",
 ]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"

@@ -49,6 +49,8 @@ enum Commands {
         #[command(subcommand)]
         doing: Service,
     },
+    /// Brings Humanize's own drivers and the Python environments they and flows run in.
+    Fetch,
     /// Detaches, and serves this machine until nobody is left.
     Daemon {
         /// An inherited descriptor `listening`, or why not, is written to.
@@ -203,6 +205,11 @@ fn main() -> ExitCode {
                 Service::Status(how) => (Doing::Status, how),
             };
             return commands::tells("service", commands::service(doing, path), how.json).into();
+        }
+        Commands::Fetch => {
+            // SAFETY: as above.
+            unsafe { reach::home_kept() };
+            return commands::tells("fetch", commands::fetch(), false).into();
         }
         Commands::Run => {
             lifecycle::signals::keeps();

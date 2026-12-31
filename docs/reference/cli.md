@@ -3842,7 +3842,7 @@ Under Installed, one line per harness, account and model, written as `-a` takes 
 | `clis.&lt;harness>.accounts[].asked` | `string` | When the harness was last asked for its models, or empty if never. |
 | `clis.&lt;harness>.ready` | `boolean` | Whether the harness may be picked to fall back on without anyone picking it. |
 | `installable` | `object` | The harnesses that can be installed, by name, each a list of models with `name` and `efforts`. |
-| `adding` | `object` | Every harness hmz drives, by name, to what is missing for it and the command that adds it. |
+| `adding` | `object` | Every harness hmz drives, by name, to what is missing for it and, where the daemon does not install it itself, how to install the CLI. |
 | `envs` | `list` | The env drivers an environment can be put on, as `-e` writes each. |
 | `swarms` | `list` | The harnesses, installed or not, whose turns can run wide, as a fleet. |
 

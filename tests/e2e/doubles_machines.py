@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.envdrivers.builtin.docker.docker_driver import IMAGE
+from docker_driver import IMAGE
 from hmz.envdrivers.sharing import PID
 from hmz.flows import HarnessRefused, HarnessThrottled, ModelUnavailable
 from hmz.sdk import Hmz

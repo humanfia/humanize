@@ -14,6 +14,22 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from cursor_agent_driver import (
+    PROFILE,
+    CursorAgentDriver,
+)
+from cursor_agent_driver import (
+    agent as agent_module,
+)
+from cursor_agent_driver.agent import (
+    GROK_EFFORTS,
+    CursorAgent,
+    CursorAgentConfig,
+    CursorSession,
+    effort_flag,
+    grok_backed,
+    spelled,
+)
 from hmz.coganchor import fence, models, nous
 from hmz.coganchor.agents import (
     KEEPING,
@@ -27,22 +43,6 @@ from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
 from hmz.harnessdrivers import CanAdopt, CanReadTraces, CanTally, HarnessDriver
-from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver import (
-    PROFILE,
-    CursorAgentDriver,
-)
-from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver import (
-    agent as agent_module,
-)
-from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver.agent import (
-    GROK_EFFORTS,
-    CursorAgent,
-    CursorAgentConfig,
-    CursorSession,
-    effort_flag,
-    grok_backed,
-    spelled,
-)
 from tests.support import standing
 from tests.support.coganchor.doubles_core import Run
 from tests.support.coganchor.doubles_u4 import Spawner, fenceable, offering

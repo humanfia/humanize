@@ -1,4 +1,4 @@
-"""`hmz.harnessdrivers.builtin.dsh`: DeepSeek Harness's driver, and what it says of itself."""
+"""`dsh_driver`: DeepSeek Harness's driver, and what it says of itself."""
 
 from __future__ import annotations
 
@@ -7,6 +7,10 @@ from pathlib import Path
 
 import pytest
 
+import dsh_driver
+from dsh_driver import MODELS, DshDriver
+from dsh_driver.agent import DshAgent, DshAgentConfig
+from dsh_driver.profile import EFFORTS, PROFILE, SDK
 from hmz.harnessdrivers import (
     CanAccount,
     CanAdopt,
@@ -18,10 +22,6 @@ from hmz.harnessdrivers import (
     CanTally,
     HarnessDriver,
 )
-from hmz.harnessdrivers.builtin.dsh import dsh_driver
-from hmz.harnessdrivers.builtin.dsh.dsh_driver import MODELS, DshDriver
-from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import DshAgent, DshAgentConfig
-from hmz.harnessdrivers.builtin.dsh.dsh_driver.profile import EFFORTS, PROFILE, SDK
 
 #: The package's directory, and the `hmz/pyproject.toml` whose `dsh` extra its dependencies are.
 HERE = Path(dsh_driver.__file__).parents[1]
@@ -57,9 +57,7 @@ def test_its_manifest_names_it_and_its_dependencies_are_the_dsh_extra() -> None:
     extra = tomllib.loads(PYPROJECT.read_text())["project"]["optional-dependencies"]
 
     assert said["id"] == PROFILE.name
-    assert said["driver"]["object"] == (
-        "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver"
-    )
+    assert said["driver"]["object"] == ("dsh_driver:DshDriver")
     assert said["driver"]["aliases"] == ["deepseek-harness"]
     assert said["driver"]["agent-mixins"] == ["goal-command"]
     assert said["dependencies"] == extra["dsh"]
@@ -149,7 +147,7 @@ def test_it_is_its_sdk_and_no_program(
         asked.append(where)
         return False
 
-    from hmz.harnessdrivers.builtin.dsh.dsh_driver import agent
+    from dsh_driver import agent
 
     monkeypatch.setattr(agent, "native_ready", native_ready)
     said = DshDriver().installing()

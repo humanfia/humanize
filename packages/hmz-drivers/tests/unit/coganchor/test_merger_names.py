@@ -27,21 +27,24 @@ def _every_driver() -> None:
         hmz.harnessdrivers.__path__, "hmz.harnessdrivers."
     ):
         importlib.import_module(one.name)
-    # The directories of the drivers are no packages, so nothing walks into them.
-    for root in hmz.harnessdrivers.__path__:
-        for at in sorted((Path(root) / "builtin").glob("*/*_driver")):
-            whole = f"hmz.harnessdrivers.builtin.{at.parent.name}.{at.name}"
-            for one in pkgutil.iter_modules([str(at)], f"{whole}."):
-                importlib.import_module(one.name)
+    for at in _drivers():
+        for one in pkgutil.iter_modules([str(at)], f"{at.name}."):
+            importlib.import_module(one.name)
+
+
+def _drivers() -> list[Path]:
+    """The package of each of Humanize's own harness drivers."""
+    own = (Path(__file__).parents[3]).glob("*/hmz.toml")
+    held = [one.parent for one in own if 'type = "harness-driver"' in one.read_text()]
+    return [one / f"{one.name}_driver" for one in sorted(held)]
 
 
 def _own() -> dict[str, homes.Merging]:
     """Every merger a module of Humanize's harness drivers made."""
     made = homes._MERGERS  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    own = ("hmz.harnessdrivers.", *(f"{one.name}." for one in _drivers()))
     return {
-        name: one
-        for name, one in made.items()
-        if one.__module__.startswith("hmz.harnessdrivers.")
+        name: one for name, one in made.items() if f"{one.__module__}.".startswith(own)
     }
 
 

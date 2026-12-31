@@ -19,13 +19,6 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
-    LOCAL_HEADERS,
-    LOCAL_MAP,
-    LiteLLMAgent,
-    LiteLLMAgentConfig,
-    LiteLLMSession,
-)
 from hmz.harnessdrivers.engine import (
     Failed,
     Fence,
@@ -34,6 +27,13 @@ from hmz.harnessdrivers.engine import (
     SessionBase,
     Unrecoverable,
     providers,
+)
+from litellm_driver.litellm_agent import (
+    LOCAL_HEADERS,
+    LOCAL_MAP,
+    LiteLLMAgent,
+    LiteLLMAgentConfig,
+    LiteLLMSession,
 )
 from tests.support.coganchor.doubles_core import Run
 

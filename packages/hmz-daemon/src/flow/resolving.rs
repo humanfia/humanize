@@ -214,27 +214,19 @@ mod tests {
     use super::*;
     use crate::plugins::load_manifest;
 
-    fn said(at: &Path) -> Value {
-        let manifest = load_manifest(at, Kind::Harness).unwrap();
-        serde_json::to_value(states(Kind::Harness, &manifest)).unwrap()
-    }
-
     /// Humanize's own harnesses take a flow's tools both ways and work in an environment, but the
     /// one that is no program.
     #[test]
     fn each_harness_of_humanizes_own_serves_what_its_manifest_says() {
-        let builtin = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../hmz-drivers/src/hmz/harnessdrivers/builtin"
-        );
+        let builtin = concat!(env!("CARGO_MANIFEST_DIR"), "/../hmz-drivers");
         let mut found = Vec::new();
         for one in std::fs::read_dir(builtin).unwrap() {
             let at = one.unwrap().path();
-            if !at.join("hmz.toml").is_file() {
+            let Ok(manifest) = load_manifest(&at, Kind::Harness) else {
                 continue;
-            }
+            };
             let id = at.file_name().unwrap().to_str().unwrap().to_owned();
-            let said = said(&at);
+            let said = serde_json::to_value(states(Kind::Harness, &manifest)).unwrap();
             let is_model = id == "litellm";
             let modes = if is_model {
                 json!(["mcp"])

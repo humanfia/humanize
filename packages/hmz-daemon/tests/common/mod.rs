@@ -11,11 +11,12 @@ pub mod pythons;
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -28,8 +29,38 @@ const NO_GITHUB: &str = "[url \"file:///nowhere/\"]\n\tinsteadOf = https://githu
 /// The settings of a new home, which ask nobody for prices or releases.
 const ASKS_NOBODY: &str = "prices = \"\"\nreleases = \"\"\n";
 
-pub fn daemon_bin() -> &'static str {
+/// The daemon as it was built, whose drivers of Humanize's own are those of this repository.
+pub fn built() -> &'static str {
     env!("CARGO_BIN_EXE_hmz-daemon")
+}
+
+/// The same daemon, with the programs built beside it, in a checkout that has no driver of
+/// Humanize's own: what a test finds is what it installed, and no agent of theirs is asked anything.
+pub fn daemon_bin() -> &'static str {
+    static AT: OnceLock<String> = OnceLock::new();
+    AT.get_or_init(|| {
+        let checkout = Path::new(env!("CARGO_TARGET_TMPDIR")).join("checkout");
+        let bin = checkout.join("target/debug");
+        std::fs::create_dir_all(&bin).unwrap();
+        pythons::keeps(&checkout);
+        for name in ["hmz-daemon", "hmz-connector", "coganchor"] {
+            let (from, at) = (Path::new(built()).with_file_name(name), bin.join(name));
+            let is_one = |at: &Path| at.metadata().ok().map(|one| (one.dev(), one.ino()));
+            if is_one(&from) == is_one(&at) {
+                continue;
+            }
+            // By one rename, for the tests that run beside this one.
+            let new = bin.join(format!(".{name}.{}", std::process::id()));
+            match std::fs::hard_link(&from, &new) {
+                Ok(()) => std::fs::rename(&new, &at).unwrap(),
+                // It was not built.
+                Err(_) => {
+                    let _ = std::fs::remove_file(&at);
+                }
+            }
+        }
+        bin.join("hmz-daemon").to_str().unwrap().to_owned()
+    })
 }
 
 pub struct IsolatedEnv {

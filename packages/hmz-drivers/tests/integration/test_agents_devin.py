@@ -10,12 +10,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import backends, harnessed
-from hmz.coganchor.fence import Fence
-from hmz.harnessdrivers.builtin.devin.devin_driver.devin_agent import (
+from devin_driver.devin_agent import (
     DevinAgent,
     DevinAgentConfig,
 )
+from hmz.coganchor import backends, harnessed
+from hmz.coganchor.fence import Fence
 from tests.support.doubles_agents import Standins, kinds, standins
 
 if TYPE_CHECKING:

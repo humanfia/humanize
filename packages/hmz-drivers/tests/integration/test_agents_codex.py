@@ -19,6 +19,7 @@ from typing import Any
 import psutil
 import pytest
 
+from codex_driver.agent import CodexAgent
 from hmz.coganchor import nous
 from hmz.coganchor.agents import (
     Event,
@@ -32,7 +33,6 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.drivers._internal.places import config
-from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
 from tests.support.daemon.agents_helpers import CODEX_CONFIG as CONFIG
 from tests.support.doubles_agents import (
     CODEX,
@@ -539,9 +539,7 @@ def test_a_codex_named_in_sandbox_native_is_held_by_its_own_sandbox(
         return argv
 
     monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr(
-        "hmz.harnessdrivers.builtin.codex.codex_driver.agent._starts", lambda: True
-    )
+    monkeypatch.setattr("codex_driver.agent._starts", lambda: True)
     settings = config() / "settings.toml"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text('sandbox = {native = ["codex"]}\n', encoding="utf-8")
@@ -588,9 +586,7 @@ def test_a_codex_named_in_sandbox_native_is_fenced_where_its_sandbox_cannot_carv
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
     monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr(
-        "hmz.harnessdrivers.builtin.codex.codex_driver.agent._starts", lambda: True
-    )
+    monkeypatch.setattr("codex_driver.agent._starts", lambda: True)
     _on(monkeypatch, "linux")
 
     def unheld(fence: Fence) -> str | None:
@@ -637,9 +633,7 @@ def test_a_codex_named_in_sandbox_native_is_fenced_where_it_asks_before_a_comman
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
     monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr(
-        "hmz.harnessdrivers.builtin.codex.codex_driver.agent._starts", lambda: True
-    )
+    monkeypatch.setattr("codex_driver.agent._starts", lambda: True)
     settings = config() / "settings.toml"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text('sandbox = {native = ["codex"]}\n', encoding="utf-8")
@@ -683,9 +677,7 @@ def test_a_codex_its_sandbox_held_is_started_again_inside_the_fence_once_it_asks
 
     monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
     monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr(
-        "hmz.harnessdrivers.builtin.codex.codex_driver.agent._starts", lambda: True
-    )
+    monkeypatch.setattr("codex_driver.agent._starts", lambda: True)
     settings = config() / "settings.toml"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text('sandbox = {native = ["codex"]}\n', encoding="utf-8")

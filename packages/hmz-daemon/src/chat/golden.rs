@@ -10,6 +10,7 @@ use super::figures::{lasting, money, thousands};
 use super::titling::titled;
 use super::{Kind, env_spec, resolve};
 use crate::places::Places;
+use crate::plugins::{self, load_manifest};
 
 fn table(name: &str) -> Vec<Value> {
     let all: Value = serde_json::from_str(include_str!("golden.json")).unwrap();
@@ -60,11 +61,10 @@ fn environments_are_read_alike() {
     let root = tempfile::tempdir().unwrap();
     let places = Places::under(root.path());
     std::fs::create_dir_all(&places.config).unwrap();
-    let own =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../hmz-drivers/src/hmz/envdrivers/builtin");
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../hmz-drivers");
     for one in std::fs::read_dir(own).unwrap().flatten() {
         let manifest = one.path().join("hmz.toml");
-        if manifest.is_file() {
+        if load_manifest(&one.path(), plugins::Kind::Env).is_ok() {
             let at = places.envdrivers_dir().join(one.file_name());
             std::fs::create_dir_all(&at).unwrap();
             std::fs::copy(manifest, at.join("hmz.toml")).unwrap();

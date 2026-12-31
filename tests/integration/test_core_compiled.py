@@ -98,7 +98,7 @@ def here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Here]:
     for name, value in made.env.items():
         if not name.startswith("PYTHON"):
             monkeypatch.setenv(name, value)
-    made.env["HMZ_PYTHON"] = made.installation.python
+    made.env["HMZ_PYTHON"] = str(made.installation.hosts)
     try:
         yield made
     finally:

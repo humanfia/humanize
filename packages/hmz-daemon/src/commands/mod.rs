@@ -1,8 +1,9 @@
 //! What `hmz-daemon` does beside being the daemon: says whether one runs, stops it, keeps it and its
-//! connectors running, and has that done at every login (hmz-daemon(1)).
+//! connectors running, has that done at every login, and brings what drivers and flows run on (hmz-daemon(1)).
 
 mod connector;
 mod control;
+mod fetch;
 mod plist;
 mod service;
 mod serving;
@@ -12,6 +13,7 @@ use std::io::Write;
 use serde_json::{Value, json};
 
 pub use control::{status, stop};
+pub use fetch::fetch;
 pub use service::{Doing, service};
 pub use serving::serve;
 

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from hmz.harnessdrivers.builtin.claude.claude_driver.claude_billing import (
+from claude_driver.claude_billing import (
     CREDENTIALS,
     ROUTES,
     UNREAD,
@@ -26,7 +26,7 @@ from hmz.harnessdrivers.builtin.claude.claude_driver.claude_billing import (
     pins,
     stamp,
 )
-from hmz.harnessdrivers.builtin.claude.claude_driver.claude_settings import (
+from claude_driver.claude_settings import (
     Unreadable,
     parsed,
 )

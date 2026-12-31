@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use common::double;
-use common::pythons::{python, script};
+use common::pythons::{hosting, python, script};
 use written::{Home, Member, archive, bundled, carried, lines, sent, unpacked};
 
 const ONE: &str = "20260102T000000.000Z-aaaaaa";
@@ -500,8 +500,7 @@ fn a_driver_edited_into_what_cannot_be_used_logs_where_it_did() {
     home.epic(ONE).session("s-1", "{}\n");
     let bin = home.env.tmp.path().join("venv/bin");
     python(&bin);
-    let mut command = home.env.cmd();
-    command.env("HMZ_PYTHON", bin.join("python3"));
+    let command = hosting(&home.env, &bin.join("python3"));
     home.daemon = Some(home.env.spawns(command));
     let mut client = home.client();
     let logs = |client: &mut common::RpcClient| {

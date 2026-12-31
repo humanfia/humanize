@@ -142,7 +142,7 @@ programs_wheel() {
 
 # On Linux x86-64, which this runs on, in `$RUNNER_TEMP/installed`.
 installed() {
-  local env="$RUNNER_TEMP/installed" programs platform status
+  local env="$RUNNER_TEMP/installed" programs repository drivers platform status
   uv venv --python 3.13 "$env"
   uv pip install --python "$env" --find-links dist "hmz==$PEP440"
   export HOME="$RUNNER_TEMP/home"
@@ -159,6 +159,47 @@ installed() {
   for platform in "${platforms[@]}"; do
     [[ -x "$programs/bin/$platform/coganchor" ]]
   done
+  # There is no tag yet for the daemon to fetch the drivers at, and no `hmz-flowrt` of VERSION on
+  # PyPI for a flow: this commit stands in for it, and what is in dist/. So what the tag will have is
+  # held to the SHA-256 the daemon was built with before there is one.
+  repository="$RUNNER_TEMP/repository"
+  drivers="$XDG_DATA_HOME/hmz/drivers/$VERSION"
+  git config --global "url.file://$repository.insteadOf" https://github.com/humanfia/humanize
+  # Before it is there, and with no way to the archive, the daemon serves, and says of whatever
+  # needs a driver that there is none.
+  https_proxy=http://127.0.0.1:9 "$env/bin/python3" - <<'EOF'
+from hmz.sdk import Client, Refused
+
+with Client.local() as client:
+    said = client.call("machines.drivers")["env_drivers"]
+    assert said and all(one["schema"] is None for one in said), said
+    assert all("own drivers" in one["error"] for one in said), said
+    try:
+        raise SystemExit(client.call("machines.discover", {"driver": "ssh"}))
+    except Refused as refused:
+        assert refused.code == 503, refused
+EOF
+  "$programs/hmz-daemon" stop
+  [[ ! -e "$drivers" ]]
+  git init --quiet --bare "$repository"
+  git -C "$repository" config receive.shallowUpdate true
+  git push --quiet "$repository" "HEAD:refs/tags/v$VERSION"
+  # Once it is, a daemon that starts fetches them, though nobody asks it for any.
+  "$env/bin/python3" - "$drivers" <<'EOF'
+import sys
+import time
+from pathlib import Path
+
+from hmz.sdk import Client
+
+with Client.local():
+    until = time.monotonic() + 300
+    while not Path(sys.argv[1]).is_dir():
+        assert time.monotonic() < until, "the daemon did not fetch its drivers"
+        time.sleep(0.1)
+EOF
+  "$programs/hmz-daemon" stop
+  [[ "$(UV_FIND_LINKS="$PWD/dist" "$programs/hmz-daemon" fetch)" == "$drivers" ]]
   # What needs the daemon starts it, detached: this one, which says its version.
   "$env/bin/hmz" doctor
   status="$("$programs/hmz-daemon" status --json)"

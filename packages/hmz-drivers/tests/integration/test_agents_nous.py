@@ -16,6 +16,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from claude_driver.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+)
+from dsh_driver.agent import DshAgent, DshAgentConfig
 from hmz.coganchor import models, nous
 from hmz.coganchor.agents import (
     AgentBase,
@@ -39,12 +44,7 @@ from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgentConfig,
 )
 from hmz.harnessdrivers._shared.pi.agent import PiAgent, PiAgentConfig
-from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
-)
-from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import DshAgent, DshAgentConfig
-from hmz.harnessdrivers.builtin.mcode.mcode_driver.mcode_agent import (
+from mcode_driver.mcode_agent import (
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
 )

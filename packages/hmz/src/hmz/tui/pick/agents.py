@@ -190,13 +190,14 @@ def serves(backend: str, role: AgentRole | None) -> bool:
 
 
 def adding(backend: str) -> str:
-    """The line that installs a CLI whose extra is missing, as the daemon last said it.
+    """What a CLI that cannot be driven is missing, as the daemon last said it.
 
     Args:
       backend: The CLI.
 
     Returns:
-      What is missing and the command that adds it, or "" for a CLI it said nothing of.
+      What is missing and, where the daemon does not install it itself, how to install the CLI, or
+      "" for a CLI it said nothing of.
     """
     return _INSTALLS.get(backend, "")
 

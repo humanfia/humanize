@@ -167,7 +167,7 @@ def test_static_asks_for_them_last(tmp_path: Path) -> None:
     # What the wheels are looked through for, in whichever of them it is.
     wheel = """
     printf 'hmz/web/static/%s\\n' index.html vendor/codemirror.js i18n/en.json
-    echo hmz/harnessdrivers/builtin/claude/hmz.toml
+    echo hmz/drivers/__main__.py
     """
     beside = _programs(
         tmp_path / "bin",

@@ -92,6 +92,7 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     let (untrusted, own) = (untrusted.listen(WAITING)?, own.listen(WAITING)?);
 
     let app = DaemonApp::new(places.clone());
+    crate::plugins::own::ahead(&places);
     for begins in BEGUN {
         begins(&app);
     }

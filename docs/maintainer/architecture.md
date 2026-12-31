@@ -18,7 +18,7 @@ have the rest.
 | `packages/` | All 10 packages, flat under `packages/`. Python, sharing the PEP 420 namespace `hmz`: `hmz`, `hmz-web`, `hmz-sdk-python` (PyPI `hmz-sdk`), `hmz-flowrt` and `hmz-drivers`. Rust: `coganchor`, `hmz-daemon` and `hmz-connector`. And `hmz-sdk-javascript` (`@humanfia/hmz-sdk`) and `hmz-desktop` |
 | `packages/hmz-daemon/` | The daemon and its runner, as the one program `hmz-daemon` (`run`, `daemon`, `runner`). It serves every method of `protocol/daemon/openrpc.json`, which it embeds as it is built, on Unix sockets alone, and runs each flow and driver in a process of its own. The lines it speaks with its clients, its runners, flows and drivers are in `src/wire/`: JSON-RPC over NDJSON, and the messages of `protocol/{flow,envdriver,harnessdriver}`. A release has it on GitHub alone |
 | `packages/hmz-flowrt/` | What a Python flow imports, `hmz.flows`, and the worker that runs one, `python -m hmz.flows.worker` |
-| `packages/hmz-drivers/` | What a Python driver imports, `hmz.envdrivers` and `hmz.harnessdrivers`; every driver Humanize ships; the process that runs one, apart from the daemon, `python -Pm hmz.drivers`; and `hmz.coganchor`, which drivers are written with and which starts the program `coganchor` and speaks to it |
+| `packages/hmz-drivers/` | What a Python driver imports, `hmz.envdrivers` and `hmz.harnessdrivers`; every driver Humanize ships; the process that runs one, apart from the daemon, `python -EPm hmz.drivers`; and `hmz.coganchor`, which drivers are written with and which starts the program `coganchor` and speaks to it. What a driver imports and what runs one are in `_kit/`, with the lock file of the Python they run on |
 | `packages/hmz-connector/` | The program `hmz-connector` (`stdio`, `tcp`, `p2p`), which carries clients to the daemon from outside its machine |
 | `packages/coganchor/` | The program `coganchor` (`controller`, `node`, `cog`, `anchor`), which `hmz-daemon` reaches over `coganchor.sock` |
 | `packages/hmz-web/` | The web interface, the program `hmz-web` (`command.py`): Python HTTP/WS bridge (`site.py`, `bridge.py`), its static frontend in `packages/hmz-web/src/hmz/web/static/` (also embedded by the desktop app), its JS tests in `packages/hmz-web/tests/`, and its third-party bundle build in `packages/hmz-web/vendor/` |
@@ -187,10 +187,10 @@ edit `ALLOWED` and this table together.
 | `drivers` | the process a Python driver runs in: finding a driver by its `hmz.toml`, loading it, and answering `protocol/envdriver` or `protocol/harnessdriver` with it | `coganchor`, `envdrivers` |
 | `drivers._internal` | the process's helpers: places, settings, and its end of the conversation with the daemon | `coganchor.types` |
 | `envdrivers` | the env driver API: the interface a driver implements, sharing a runtime's machines between runs, and the bridge an `exec://` target runs commands through | `drivers._internal` |
-| `envdrivers.builtin` | hmz's own env drivers, each a package under `envdrivers/builtin/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `envdrivers` |
+| env drivers | hmz's own, each a package under `packages/hmz-drivers/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `envdrivers` |
 | `harnessdrivers.profile` | what is true of one coding agent CLI: `Profile` and the shapes of its fields | `coganchor`, `drivers._internal` |
 | `harnessdrivers` | the harness driver API: the interface a driver implements, and `harnessdrivers.engine`, what a driver is written with and the session readers a trace is made of | `coganchor`, `drivers._internal`, `drivers.tracing` |
-| `harnessdrivers.builtin` | hmz's own harness drivers, each a package under `harnessdrivers/builtin/<module>/` found and loaded as any other is: `acp`, `agy`, `claude`, `codex`, `cursor_agent`, `devin`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | `coganchor.types`, `harnessdrivers` |
+| harness drivers | hmz's own, each a package under `packages/hmz-drivers/<module>/` found and loaded as any other is: `acp`, `agy`, `claude`, `codex`, `cursor_agent`, `devin`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | `coganchor.types`, `harnessdrivers` |
 | `sdk` | the Python SDK: a client of a daemon over JSON-RPC | nothing |
 | `cli` | every command, each parsing its line and handing it on | `sdk`, `tui` |
 | `tui` | the terminal interface (`hmz tui`) | `sdk` |
@@ -260,7 +260,7 @@ one. What 0.5 had and is a program's now is no command: it is refused as any unk
 | `hmz-web` | `packages/hmz-web/` | `web` and the page |
 | `hmz-sdk` | `packages/hmz-sdk-python/` | `sdk` |
 | `hmz-flowrt` | `packages/hmz-flowrt/` | `flows` |
-| `hmz-drivers` | `packages/hmz-drivers/` | `drivers`, `envdrivers`, `harnessdrivers`, `coganchor`; and it depends on `dateparser`, which the daemon reads times with on the Python that has the drivers |
+| `hmz-drivers` | `packages/hmz-drivers/` | `drivers`, `envdrivers`, `harnessdrivers`, `coganchor`: `_kit/` alone. The daemon fetches that with the drivers and takes nothing from the wheel, but for the names in its `dependencies`, which the lock file is of; `dateparser` is among them, which the daemon reads times with on the Python of the drivers |
 | `hmz-daemon` | `packages/hmz-daemon/` | the `hmz-daemon` program, on GitHub Releases alone: an archive for each platform, with the `hmz-connector` of that platform and the `coganchor` program of every platform in it, as the daemon ships one to each machine it reaches |
 | `hmz-connector` | `packages/hmz-connector/` | the `hmz-connector` program, on GitHub Releases alone: a tarball of its own for each platform, and in the archive of `hmz-daemon` |
 
@@ -270,9 +270,20 @@ holds an archive to the sha256 that `hmz-sdk` was released with before anything 
 and keeps those that a daemon, a flow runner or the login service uses. `hmz.cli.programs` has it do
 so as a command needs them. A client starts the daemon of its own version: the one there, then the
 one in the checkout's `target/`, then the one on `PATH`; `_internal/reach/daemon.py` in `sdk`, whose
-answer `cli`, `tui` and `web` take. The daemon runs its flows and drivers on the Python the
-client that starts it runs on, where that has `hmz-flowrt` and `hmz-drivers`, or else on one it
-finds itself (`REQ-DAEMON-018`).
+answer `cli`, `tui` and `web` take.
+
+The drivers of a release come by no package index: `hmz-daemon` fetches `packages/hmz-drivers/`, but
+for its tests and its `pyproject.toml`, at the tag of its release into
+`${XDG_DATA_HOME}/hmz/drivers/<version>/` (`REQ-DAEMON-085`). `packages/hmz-daemon/build.rs` puts two
+things of them into the program: the SHA-256 of the tree, which what is fetched is held to before any
+of it is in place, and the `hmz.toml` of each, by which the daemon knows them all while there is
+none. So a tag must be of the very commit its programs were built from. It hosts drivers in an
+environment of its own under `${XDG_DATA_HOME}/hmz/python/`, with what
+`packages/hmz-drivers/_kit/requirements.lock` names (`REQ-DAEMON-018`). A build of a checkout,
+`0.0.0`, fetches none (`REQ-DAEMON-089`): it uses `packages/hmz-drivers/` of the checkout its program
+lies in the `target` of, unless another user than its own and root may write in that checkout, its
+`packages/`, `hmz-drivers/` or `_kit/`, or, where there is none, of the checkout it was built in. It
+runs the drivers on the Python that `HMZ_PYTHON` names where that has all of the lock file.
 
 pip upgrades a release's distributions one by one, what is depended on first, and takes the old
 one's files away as it comes to it. So a distribution that takes a file over from another must
@@ -308,10 +319,10 @@ and the login service run the daemon together with the configured connectors.
 | who is outside a run: claims, away, questions, lines said to agents, asides | `packages/hmz-daemon/src/host/` |
 | when the daemon and its hosts start, stop and take over | `packages/hmz-daemon/src/{lifecycle,hosts,runner_link}/`, `server.rs`, `runner.rs` |
 | virtual nous; models, prices and releases; accounts | `packages/hmz-daemon/src/{nous,catalogue,accounts}/` |
-| one coding agent CLI of Humanize's own: its profile, agent, sessions, logs, models | its harness driver, `packages/hmz-drivers/src/hmz/harnessdrivers/builtin/<harness>/` |
+| one coding agent CLI of Humanize's own: its profile, agent, sessions, logs, models | its harness driver, `packages/hmz-drivers/<harness>/` |
 | what every harness driver is written against | `harnessdrivers/` of `hmz-drivers`, and `coganchor/harnessed.py` |
-| one kind of machine an environment is on | its env driver, `packages/hmz-drivers/src/hmz/envdrivers/builtin/<driver>/` |
-| the process a Python driver runs in | `packages/hmz-drivers/src/hmz/drivers/` |
+| one kind of machine an environment is on | its env driver, `packages/hmz-drivers/<driver>/` |
+| the process a Python driver runs in | `packages/hmz-drivers/_kit/hmz/drivers/` |
 | what runs beside the agent or on its target: the controller, mirrors, the supervisor, the fence, the anchor, the links between nodes | the crate `packages/coganchor/` |
 | a slash command, a key, a menu of the terminal interface | `packages/hmz/src/hmz/tui/` |
 | a view of the web page, or what its server answers | `packages/hmz-web/` |
@@ -326,7 +337,7 @@ A backend is one coding agent CLI Humanize drives, and every one is a harness dr
 needs no code: it is added from the Accounts page of the settings. A driver of somebody else's
 needs no change to hmz: it is installed with `hmz driver harness install`. One shipped with hmz
 is such a package under
-`packages/hmz-drivers/src/hmz/harnessdrivers/builtin/<pkg>/`, `<pkg>` its id with `-` written `_`,
+`packages/hmz-drivers/<pkg>/`, `<pkg>` its id with `-` written `_`,
 found as `builtin`:
 
 1. **The package.** Its `hmz.toml` -- id, product name, aliases, `agent-mixins`, `reflective`,
@@ -341,8 +352,8 @@ found as `builtin`:
    and `hmz.coganchor.types`, as any harness driver may, and nothing else of hmz's but
    `hmz.harnessdrivers._shared`: no driver imports another, so what two of them need goes
    there or in the engine. The Python packages it needs
-   are its `dependencies`, imported only as they are needed, and the same in the extra of its id:
-   `hmz-drivers[<id>]`, which `hmz[<id>]` hands on.
+   are its `dependencies`, imported only as they are needed, and the same in the extra of its id,
+   `hmz-drivers[<id>]`, for the tests.
 2. **Offer it to flows.** A constant of `HarnessKind` in `flows/_internal/kinds.py`, and a protocol
    carrying exactly the mixins its `agent-mixins` names and a row of `HARNESS_AGENTS`, in
    `flows/agents.py`; export the protocol from `flows/__init__.py` and state both in
@@ -368,11 +379,10 @@ uv run pytest packages/hmz-drivers/tests/unit/harnessdrivers \
 An env driver is a kind of machine an environment is brought up on, and needs no change to hmz
 at all: it is a package written against `hmz.envdrivers` and installed with
 `hmz driver env install` ([Env drivers](../builder/env-drivers.md)). One shipped with hmz is such a
-package under `packages/hmz-drivers/src/hmz/envdrivers/builtin/<module>/`, found as `builtin`:
+package under `packages/hmz-drivers/<module>/`, found as `builtin`:
 
-1. **The package.** Its `hmz.toml` and one package, `<module>_driver/`, in
-   `envdrivers/builtin/<module>/`, its `[driver] object` naming its class whole, as one of
-   `hmz.envdrivers.builtin`'s, as a harness driver shipped with hmz does. Its modules import
+1. **The package.** Its `hmz.toml` and one package, `<module>_driver/`, which
+   its `[driver] object` names its class in, as a harness driver shipped with hmz does. Its modules import
    one another relatively and no other driver: what two of them need is in
    `hmz.envdrivers.sharing` or `hmz.envdrivers._shared`.
 2. **A typed role**, where flows should be able to ask for it alone: a `DriverEnv` subclass

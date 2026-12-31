@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::ffi::CStr;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{fs, io};
 
 use reqwest::header::LOCATION;
@@ -28,6 +28,49 @@ const MOST: u64 = 1 << 30;
 /// that may block, on a thread of a runtime.
 pub fn download(url: &str, to: &Path) -> Result<(), String> {
     fetched(url, to, "https", MOST, PATIENCE)
+}
+
+/// Downloads an archive of Humanize's own repository, which no server may send on to elsewhere: by
+/// the proxy the environment names, where it names one, and by `until`.
+pub fn humanizes(url: &str, to: &Path, until: Instant) -> Result<(), String> {
+    from_humanize(url, to, "https", until)
+}
+
+/// As [`humanizes`] does, of a URL of this scheme.
+pub(crate) fn from_humanize(
+    url: &str,
+    to: &Path,
+    scheme: &str,
+    until: Instant,
+) -> Result<(), String> {
+    if !url.starts_with(&format!("{scheme}://")) {
+        return Err(format!("{} is not an {scheme}:// URL", plain(url)));
+    }
+    let client = Client::builder()
+        .redirect(Policy::none())
+        .connect_timeout(PATIENCE)
+        .read_timeout(PATIENCE)
+        .user_agent("hmz")
+        .build();
+    let cancelled = cancelled();
+    let does = async {
+        let client = client.map_err(|why| Fault::Theirs(said(&why)))?;
+        let url = Url::parse(url).map_err(|why| Fault::Theirs(why.to_string()))?;
+        let asked = client.get(url).send().await;
+        writes(asked.map_err(|why| lost(&why))?, to, MOST).await
+    };
+    let more = Handle::current().block_on(async {
+        tokio::select! {
+            more = tokio::time::timeout_at(until.into(), does) => more,
+            () = cancelled.cancelled() => return Err(GIVEN_UP.to_owned()),
+        }
+        .map_err(|_| "there was no time left for it".to_owned())
+    })?;
+    match more {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(format!("it is larger than {} MiB", MOST >> 20)),
+        Err(Fault::Theirs(why) | Fault::Ours(why)) => Err(why),
+    }
 }
 
 fn fetched(
@@ -100,7 +143,12 @@ async fn taken(
     let client = client.user_agent("hmz").build();
     let client = client.map_err(|why| Fault::Theirs(said(&why)))?;
     let url = Url::parse(url).map_err(|why| Fault::Theirs(why.to_string()))?;
-    let mut got = answered(&client, url, scheme).await?;
+    writes(answered(&client, url, scheme).await?, to, most).await
+}
+
+/// Writes what was answered to a file, where it is what was asked for. Whether there was more of it
+/// than there may be.
+async fn writes(mut got: Response, to: &Path, most: u64) -> Result<bool, Fault> {
     let status = got.status();
     if !status.is_success() {
         let why = status.canonical_reason().unwrap_or("");
