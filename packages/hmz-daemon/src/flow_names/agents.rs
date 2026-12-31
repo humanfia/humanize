@@ -7,17 +7,15 @@ use crate::wire::flow::Mode;
 use crate::wire::harness::Model;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
-use tokio::task::spawn_blocking;
 
-use super::known::{ACP, shell};
+use super::known::ACP;
 use super::serving::Installed;
 use crate::accounts::Accounts;
 use crate::accounts::drivers::Told;
 use crate::accounts::known::{Known, Source};
 use crate::accounts::profile::program;
-use crate::lifecycle::of_an_index;
 use crate::placement::Nous;
-use crate::plugins::{self, PluginManifest, Python};
+use crate::plugins::PluginManifest;
 use crate::run::drivers::Harness;
 
 /// The harnesses there are, and the accounts they run as.
@@ -83,13 +81,8 @@ impl Installed for Agents {
     async fn backends(&self, workspace: &Path) -> Map<String, Value> {
         let known = self.0.known();
         let saved = self.0.store.all(&known);
-        let python = spawn_blocking(|| plugins::python().ok())
-            .await
-            .ok()
-            .flatten();
         let (mut clis, mut installable) = (Map::new(), Map::new());
         let (mut adding, mut swarms) = (Map::new(), Vec::new());
-        let mut released = None;
         for one in self.0.drivers.told(&known).await {
             // One whose driver cannot be used, or not yet, is no coding agent.
             if one.info.is_none() {
@@ -97,12 +90,7 @@ impl Installed for Agents {
             }
             let id = one.id().to_owned();
             let (here, missing) = self.here(&one, workspace).await;
-            if let (Some(python), false, None) = (&python, missing.is_empty(), &released) {
-                released = Some(of_an_index(&python.program).await);
-            }
-            let release = released.as_ref().and_then(Option::as_deref);
-            let how = adds(&one, &missing, python.as_ref(), release);
-            adding.insert(id.clone(), json!(how));
+            adding.insert(id.clone(), json!(adds(&one, &missing)));
             match here {
                 Here::Nothing => continue,
                 Here::Program => {
@@ -176,19 +164,14 @@ fn serves(told: &[Told], one: &Told) -> Option<Nous> {
     })
 }
 
-/// How a harness is added to this Humanize, which is `released` where it is a release of an index.
-fn adds(one: &Told, missing: &str, python: Option<&Python>, released: Option<&str>) -> String {
+/// What a harness is without here: what is missing of what the daemon installs itself as an agent of
+/// it is started, or else how its CLI is installed.
+fn adds(one: &Told, missing: &str) -> String {
     let installing = one.info.as_ref().and_then(|info| info.install.as_ref());
-    let (Some(python), Some(installing), false) = (python, installing, missing.is_empty()) else {
-        return format!("install {}, then reopen Humanize", one.id());
-    };
-    // An index has the extra of the very release that is installed from it.
-    let requirement = released.map_or_else(
-        || installing.requirement.clone(),
-        |version| shell(&format!("hmz[{}]=={version}", one.id())),
-    );
-    let program = shell(&python.program.to_string_lossy());
-    format!("{missing}; run: uv pip install --python {program} {requirement}; then reopen hmz")
+    if installing.is_some() && !missing.is_empty() {
+        return missing.to_owned();
+    }
+    format!("install {}, then reopen Humanize", one.id())
 }
 
 #[cfg(test)]
@@ -201,19 +184,6 @@ mod tests {
     use crate::places::Places;
     use crate::plugins::drivers::Drivers;
     use crate::plugins::{Kind, load_manifest};
-
-    fn python() -> Python {
-        Python {
-            program: PathBuf::from("/a venv/bin/python3"),
-            flows: PathBuf::new(),
-            path: Vec::new(),
-            harnessdrivers: PathBuf::new(),
-            envdrivers: PathBuf::new(),
-            version: String::new(),
-            implementation: String::new(),
-            platform: String::new(),
-        }
-    }
 
     /// A harness that is not here is not asked what it is, but where it may start no program.
     #[test]
@@ -263,10 +233,7 @@ mod tests {
 
     #[test]
     fn a_driver_of_ours_that_starts_no_program_is_known_by_its_manifest() {
-        let own = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../hmz-drivers/src/hmz/harnessdrivers/builtin"
-        );
+        let own = concat!(env!("CARGO_MANIFEST_DIR"), "/../hmz-drivers");
         let mut programless = Vec::new();
         for one in std::fs::read_dir(own).unwrap().flatten() {
             let Ok(manifest) = load_manifest(&one.path(), Kind::Harness) else {
@@ -288,7 +255,7 @@ mod tests {
         assert_eq!(programless, ["dsh", "litellm"]);
     }
 
-    /// What a harness lacks is added as the extra of a release, and by its name to any other.
+    /// REQ-DAEMON-057: nothing is said of the daemon's own Python, which nobody is to change.
     #[test]
     fn what_a_harness_lacks_is_said_with_how_it_is_added() {
         let root = tempfile::tempdir().unwrap();
@@ -316,21 +283,10 @@ mod tests {
             "traces": false, "skills": false,
         });
         let one = told(Some(Arc::new(serde_json::from_value(info).unwrap())));
-        let python = python();
         let generic = "install dsh, then reopen Humanize";
-        assert_eq!(adds(&one, "", Some(&python), None), generic);
-        assert_eq!(adds(&one, "It is not here", None, None), generic);
-        let bare = told(None);
-        assert_eq!(adds(&bare, "It is not here", Some(&python), None), generic);
-        let said = |requirement: &str| {
-            format!(
-                "It is not here; run: uv pip install --python '/a venv/bin/python3' \
-                 {requirement}; then reopen hmz"
-            )
-        };
-        let adds = |released| adds(&one, "It is not here", Some(&python), released);
-        assert_eq!(adds(None), said("'sdk>=1' other"));
-        assert_eq!(adds(Some("1.2.3")), said("'hmz[dsh]==1.2.3'"));
+        assert_eq!(adds(&one, ""), generic);
+        assert_eq!(adds(&one, "It is not here"), "It is not here");
+        assert_eq!(adds(&told(None), "It is not here"), generic);
     }
 
     /// One whose driver is still getting ready is left out: neither here nor to be installed.

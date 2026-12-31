@@ -13,7 +13,12 @@ if TYPE_CHECKING:
     from sides import Side
 
 #: Where a driver of Humanize's own is, in the package Rust has it of.
-ITS_PACKAGE = puts(("^<daemon>/packages/hmz-daemon/", "<repo>/packages/hmz-drivers/"))
+ITS_PACKAGE = puts(
+    (
+        "^<daemon>/packages/hmz-daemon/src/hmz/(env|harness)drivers/builtin/",
+        "<repo>/packages/hmz-drivers/",
+    )
+)
 #: Each side has Humanize's own drivers where its own Python has them, among those a call answers.
 OWN = {
     r"/calls/\d+/result/(env|harness)_drivers/\d+/at": (

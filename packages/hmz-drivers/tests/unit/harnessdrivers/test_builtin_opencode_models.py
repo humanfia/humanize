@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.harnessdrivers.builtin.mimo import mimo_driver
-from hmz.harnessdrivers.builtin.mimo.mimo_driver.mimo_profile import PROFILE as MIMO
-from hmz.harnessdrivers.builtin.opencode.opencode_driver import read_models
-from hmz.harnessdrivers.builtin.opencode.opencode_driver.opencode_profile import (
+import mimo_driver
+from mimo_driver.mimo_profile import PROFILE as MIMO
+from opencode_driver import read_models
+from opencode_driver.opencode_profile import (
     PROFILE,
     VARIANTS,
 )

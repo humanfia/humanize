@@ -19,7 +19,7 @@ from typing import Any, cast
 import pytest
 import yaml
 
-from hmz.envdrivers.builtin.docker.docker_driver import IMAGE
+from docker_driver import IMAGE
 
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / "packages/coganchor/ci"

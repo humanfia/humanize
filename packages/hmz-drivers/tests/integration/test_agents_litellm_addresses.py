@@ -18,11 +18,11 @@ import litellm
 import pytest
 
 from hmz.coganchor.agents import Failed
-from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
+from hmz.harnessdrivers.engine import backends, litellm_params
+from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )
-from hmz.harnessdrivers.engine import backends, litellm_params
 from tests.support.doubles_agents import Endpoint, serving
 
 from .litellm_calls import KEY, account, agent, refusing
@@ -340,7 +340,7 @@ def handle(self, request):
 httpx.HTTPTransport.handle_request = handle
 
 from pydantic import BaseModel
-from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
+from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )

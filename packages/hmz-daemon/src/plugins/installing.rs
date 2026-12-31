@@ -85,8 +85,8 @@ impl Wanted {
             record,
             root,
         } = from;
-        let python = python().ok().map(|one| one.version);
-        runs(&manifest, python.as_deref())?;
+        let places = &self.catalog.places;
+        runs(&manifest, || python(places).ok().map(|one| one.version))?;
 
         check_place(&self.catalog.places, &root)?;
         let place = root.join(&manifest.id);

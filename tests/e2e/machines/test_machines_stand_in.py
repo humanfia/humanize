@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from docker_driver import IMAGE
 from hmz.envdrivers import sharing
-from hmz.envdrivers.builtin.docker.docker_driver import IMAGE
 from tests.e2e.doubles_machines import (
     contained,
     docker,

@@ -1,4 +1,4 @@
-"""`hmz.harnessdrivers.builtin.pi`: one pi process in RPC mode, held open across turns."""
+"""`pi_driver`: one pi process in RPC mode, held open across turns."""
 
 from __future__ import annotations
 
@@ -1096,7 +1096,7 @@ def test_a_fence_names_no_credential_under_the_home_it_already_writes(
 
 
 def test_ask_pi_reads_its_table() -> None:
-    from hmz.harnessdrivers.builtin.pi.pi_driver import PROFILE, PiDriver
+    from pi_driver import PROFILE, PiDriver
 
     said = (
         "provider  model           context\n"

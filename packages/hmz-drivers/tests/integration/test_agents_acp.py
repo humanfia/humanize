@@ -183,11 +183,11 @@ def test_synthetic_catalogue_accepts_the_configured_effort(acp: Standins) -> Non
 def test_a_named_rung_skips_generic_acp_even_on_a_fallback(
     acp: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.drivers._internal.model.accounts import Model
-    from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
+    from claude_driver.claude_agent import (
         ClaudeCodeAgent,
         ClaudeCodeAgentConfig,
     )
+    from hmz.drivers._internal.model.accounts import Model
 
     opencode_run = r"""
 said = sys.stdin.read()

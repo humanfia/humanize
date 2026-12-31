@@ -22,7 +22,7 @@ fn every_method_holds_to_the_contract_whatever_it_is_asked() {
         .map_or_else(|| repository.join(".venv/bin/python3"), Into::into);
     let ran = Command::new(python)
         .arg(repository.join("packages/hmz-daemon/tests/differential/chance"))
-        .env("HMZ_DAEMON", common::daemon_bin())
+        .env("HMZ_DAEMON", common::built())
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .output()
         .unwrap();

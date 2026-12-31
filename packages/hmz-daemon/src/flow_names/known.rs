@@ -13,7 +13,7 @@ use crate::harness::added::{broken, command};
 use crate::nous::book::Book;
 use crate::nous::routes::entry;
 use crate::places::Places;
-use crate::plugins::{Kind, discover_plugins, lacks, load_manifest};
+use crate::plugins::{Kind, discover_plugins, load_manifest};
 use crate::store::settings::{effective_machines, read_settings_json};
 
 /// The harness of a CLI somebody added, which is driven over this protocol.
@@ -93,14 +93,10 @@ impl Known for Here {
                 harness: ACP.to_owned(),
             }));
         }
-        lacks(Kind::Harness, name).map_or(Ok(None), Err)
+        Ok(None)
     }
 
     fn nous(&self, name: &str) -> Result<String, String> {
-        // One of Humanize's own that is not here is a harness's name all the same.
-        if let Some(why) = lacks(Kind::Harness, name) {
-            return Err(why);
-        }
         let known = Harnesses::read(&self.places);
         entry(&Book::read(&self.settings, &known), &known, name)
     }
@@ -120,9 +116,6 @@ impl Known for Here {
     }
 
     fn uninstalled(&self, kind: Kind, name: &str) -> Option<String> {
-        if let Some(why) = lacks(kind, name) {
-            return Some(why);
-        }
         let (directory, short) = match kind {
             Kind::Env => ("envdrivers", "env"),
             Kind::Harness => ("harnessdrivers", "harness"),

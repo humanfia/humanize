@@ -559,7 +559,7 @@ OWNING = """
 import json, os, subprocess, sys
 root, object_, workdir, says = sys.argv[1:]
 driver = subprocess.Popen(
-    [sys.executable, "-Pm", "hmz.drivers"],
+    [sys.executable, "-EPm", "hmz.drivers"],
     stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True,
 )
 def call(id_, method, **params):

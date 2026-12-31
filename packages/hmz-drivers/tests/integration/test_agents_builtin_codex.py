@@ -18,6 +18,13 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from pydantic import BaseModel
 
+from codex_driver.agent import (
+    CodexAgent,
+    CodexSession,
+    sandboxing,
+    turning,
+)
+from codex_driver.config import CodexAgentConfig
 from hmz.coganchor import AnchorConfig, fence, models, nous, prices, providers
 from hmz.coganchor.agents import (
     Failed,
@@ -33,13 +40,6 @@ from hmz.coganchor.types import Graph, Node, Nous
 from hmz.drivers._internal.model.accounts import Model
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
 from hmz.drivers._internal.steering import NotOpenError
-from hmz.harnessdrivers.builtin.codex.codex_driver.agent import (
-    CodexAgent,
-    CodexSession,
-    sandboxing,
-    turning,
-)
-from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Process, Spawner, fenceable, offering
 from tests.support.daemon.agents_helpers import (
@@ -2575,11 +2575,11 @@ def test_a_path_is_not_a_command(
 def test_goal_fallback_skips_accounted_codex(
     server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.drivers._internal.model.accounts import Provider
-    from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
+    from claude_driver.claude_agent import (
         ClaudeCodeAgent,
         ClaudeCodeAgentConfig,
     )
+    from hmz.drivers._internal.model.accounts import Provider
 
     gateway = Provider(
         cli="codex",

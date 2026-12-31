@@ -233,13 +233,13 @@ def test_a_fence_holds_what_it_carves_out_of_the_workdir(
 def test_a_fenced_cli_reads_its_sign_in_and_sessions_but_no_other_accounts_or_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
 ) -> None:
+    from codex_driver.agent import CodexAgent
+    from codex_driver.config import CodexAgentConfig
     from hmz.coganchor import fence as fencing
     from hmz.coganchor import launch, providers
     from hmz.drivers._internal.places import config, data, machine, state
     from hmz.drivers.harnessdriving.fencing import fenced
     from hmz.drivers.harnessdriving.params import Permission
-    from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
-    from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
 
     _redirects(monkeypatch)
     monkeypatch.setattr(fencing, "chosen", lambda: backend)
@@ -374,13 +374,13 @@ print(json.dumps(said))
 def test_a_process_reaches_its_own_virtual_home_and_no_other(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
 ) -> None:
+    from codex_driver.agent import CodexAgent
+    from codex_driver.config import CodexAgentConfig
     from hmz.coganchor import fence as fencing
     from hmz.coganchor import launch
     from hmz.coganchor.homes import GIVEN, STAGED, UNPACKED
     from hmz.drivers.harnessdriving.fencing import fenced
     from hmz.drivers.harnessdriving.params import Permission
-    from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
-    from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
 
     monkeypatch.setattr(fencing, "chosen", lambda: backend)
     home = tmp_path / "home"
@@ -483,12 +483,12 @@ print(json.dumps({
 def test_what_is_given_an_agents_cli_is_read_by_that_agent_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
 ) -> None:
+    from codex_driver.agent import CodexAgent
+    from codex_driver.config import CodexAgentConfig
     from hmz.coganchor import fence as fencing
     from hmz.coganchor import launch
     from hmz.drivers.harnessdriving.fencing import fenced
     from hmz.drivers.harnessdriving.params import Permission
-    from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
-    from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
 
     monkeypatch.setattr(fencing, "chosen", lambda: backend)
     home = tmp_path / "home"
@@ -622,11 +622,11 @@ def test_a_staged_credential_is_read_by_its_own_agent_alone(
 ) -> None:
     from pathlib import Path
 
+    from codex_driver.agent import CodexAgent
+    from codex_driver.config import CodexAgentConfig
     from hmz.coganchor import fence as fencing
     from hmz.drivers.harnessdriving.fencing import fenced
     from hmz.drivers.harnessdriving.params import Permission
-    from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
-    from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
 
     _redirects(monkeypatch)
     monkeypatch.setattr(fencing, "chosen", lambda: backend)
@@ -677,12 +677,12 @@ def test_a_credential_staged_for_a_turn_in_no_wall_is_kept_where_no_fence_reache
     import tempfile
     from pathlib import Path
 
+    from codex_driver.agent import CodexAgent
+    from codex_driver.config import CodexAgentConfig
     from hmz.coganchor import fence as fencing
     from hmz.drivers._internal.places import machine
     from hmz.drivers.harnessdriving.fencing import fenced
     from hmz.drivers.harnessdriving.params import Permission
-    from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
-    from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
 
     _redirects(monkeypatch)
     monkeypatch.setattr(fencing, "chosen", lambda: backend)
@@ -738,12 +738,12 @@ def test_a_fence_naming_no_directory_for_copies_keeps_them_in_its_scratch(
     from dataclasses import replace
     from pathlib import Path
 
+    from codex_driver.agent import CodexAgent
+    from codex_driver.config import CodexAgentConfig
     from hmz.coganchor import fence as fencing
     from hmz.coganchor.agents.config import Unfenced
     from hmz.drivers.harnessdriving.fencing import fenced
     from hmz.drivers.harnessdriving.params import Permission
-    from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
-    from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
 
     _redirects(monkeypatch)
     monkeypatch.setattr(fencing, "chosen", lambda: backend)

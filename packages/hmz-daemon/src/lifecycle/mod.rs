@@ -27,7 +27,7 @@ use nix::sys::time::TimeSpec;
 pub use apart::apart;
 pub use idle::Idle;
 pub use log::{Log, adds, logs};
-pub use release::{later, later_installed, of_an_index};
+pub use release::{later, later_installed};
 #[cfg(target_vendor = "apple")]
 pub use unreaped::{began, unreaped};
 

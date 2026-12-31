@@ -821,7 +821,8 @@ COMMANDS = (
                         "adding",
                         "object",
                         "every harness hmz drives, by name, to what is missing for "
-                        "it and the command that adds it",
+                        "it and, where the daemon does not install it itself, how to "
+                        "install the CLI",
                     ),
                     Field(
                         "envs",

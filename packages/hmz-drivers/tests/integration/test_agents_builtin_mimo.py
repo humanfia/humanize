@@ -15,12 +15,12 @@ import pytest
 
 from hmz.coganchor import backends, fence, providers
 from hmz.harnessdrivers._shared.opencode.opencode_agent import OpencodeAgent
-from hmz.harnessdrivers.builtin.mimo.mimo_driver.mimo_agent import (
+from hmz.harnessdrivers.engine import Failed, Fence
+from mimo_driver.mimo_agent import (
     MimoCodeAgent,
     MimoCodeAgentConfig,
     MimoCodeSession,
 )
-from hmz.harnessdrivers.engine import Failed, Fence
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Spawner, fenceable
 

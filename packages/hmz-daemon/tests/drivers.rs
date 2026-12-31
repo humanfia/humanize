@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use common::pythons::script;
+use common::pythons::{answer, checked_out, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
 /// Which Python the interpreter of these tests says it is.
-const PYTHON: &str = "3.12.7";
+const PYTHON: &str = "3.13.7";
 
 /// A home with an interpreter that is a double, and a daemon in it.
 struct Home {
@@ -25,17 +25,8 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let mut home = Self::silent();
-        // Where Humanize's own drivers are, and what hosts one of format 0.
-        let own = home.at("own");
-        let said = json!({
-            "hmz.flows": own.join("flows"),
-            "hmz.drivers": own.join("drivers"),
-            "hmz.harnessdrivers": own.join("harnessdrivers"),
-            "hmz.envdrivers": own.join("envdrivers"),
-            "version": PYTHON,
-            "implementation": "cpython",
-            "platform": "linux-x86_64",
-        });
+        // What hosts one of format 0.
+        let said = answer(&json!({ "version": PYTHON }));
         put(&home.at("answers.json"), &said.to_string());
         let says = format!(
             "case \"$1\" in\n\
@@ -57,7 +48,7 @@ impl Home {
     }
 
     fn starts(&mut self) {
-        let mut command = self.env.cmd();
+        let (mut command, _) = checked_out(&self.at("checkout"), &self.env.cmd());
         command
             .env("HMZ_PYTHON", self.at("python"))
             .env("HMZ_TEST_HEARD", self.at("heard"))
@@ -69,6 +60,11 @@ impl Home {
 
     fn at(&self, name: &str) -> PathBuf {
         self.env.tmp.path().canonicalize().unwrap().join(name)
+    }
+
+    /// Where a driver of Humanize's own is.
+    fn own(&self, name: &str) -> PathBuf {
+        self.at("checkout/packages/hmz-drivers").join(name)
     }
 
     /// A place of the data directory.
@@ -586,6 +582,10 @@ fn req_daemon_016_an_installed_driver_is_started_anew() {
 #[test]
 fn the_python_is_asked_without_a_trace() {
     let home = Home::new();
+    // Which nothing but what is of a certain Python has anybody ask.
+    let rest = format!("requires-python = \">=3.13\"\n{OBJECT}");
+    let at = home.data("envdrivers").join("one");
+    package(&at, "env", "one", "0", &rest);
     home.client().call("envdrivers.list", json!({}));
     let asked = std::fs::read_to_string(home.at("asked")).unwrap();
     assert!(asked.lines().all(|one| one == "-BPc unset"), "{asked}");
@@ -636,9 +636,8 @@ fn req_daemon_016_the_nearest_driver_answers() {
     let mut client = home.client();
     let mine = home.data("harnessdrivers");
     let theirs = home.data("flowverses/theirs/harnessdrivers");
-    let shipped = home.at("own/harnessdrivers/builtin");
     package(
-        &shipped.join("one"),
+        &home.own("one"),
         "harness",
         "one",
         "0",
@@ -692,13 +691,7 @@ fn req_daemon_016_the_nearest_driver_answers() {
     assert_eq!(kept["removed"], false);
     assert!(theirs.join("three/hmz.toml").is_file());
 
-    package(
-        &home.at("own/envdrivers/builtin/x"),
-        "env",
-        "x",
-        "0",
-        OBJECT,
-    );
+    package(&home.own("x"), "env", "x", "0", OBJECT);
     let kept = client.call("envdrivers.remove", json!({ "id": "x" }));
     refused(
         &kept,

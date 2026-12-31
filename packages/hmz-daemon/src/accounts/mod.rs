@@ -80,8 +80,7 @@ impl Accounts {
     pub async fn harness(&self, name: &str) -> Result<Option<Told>, RpcError> {
         let known = self.known();
         let Some(harness) = known.named(name) else {
-            let there = known.there(name).map_err(RpcError::bad_request);
-            return there.map(|_| None);
+            return Ok(None);
         };
         Ok(Some(self.drivers.tell(harness).await?))
     }

@@ -29,7 +29,7 @@ from hmz.coganchor.agents import (
     session_process,
 )
 from hmz.coganchor.agents.watchdog import WATCHDOG
-from hmz.harnessdrivers.builtin.mcode.mcode_driver.mcode_agent import (
+from mcode_driver.mcode_agent import (
     MiniMaxCodeAgent,
 )
 from tests.support.doubles_agents import (

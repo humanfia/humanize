@@ -17,15 +17,7 @@ from hmz.tui import own, words
 from hmz.tui.views import chips
 
 #: hmz's own harness drivers, a directory apiece.
-_BUILTIN = (
-    Path(__file__).resolve().parents[5]
-    / "packages"
-    / "hmz-drivers"
-    / "src"
-    / "hmz"
-    / "harnessdrivers"
-    / "builtin"
-)
+_BUILTIN = Path(__file__).resolve().parents[5] / "packages" / "hmz-drivers"
 
 #: What `harnessdrivers.list` says of each of them: its id, the product and its aliases.
 LISTED = tuple(
@@ -38,6 +30,7 @@ LISTED = tuple(
         tomllib.loads(one.read_text(encoding="utf-8"))
         for one in sorted(_BUILTIN.glob("*/hmz.toml"))
     )
+    if said["type"] == "harness-driver"
 )
 
 

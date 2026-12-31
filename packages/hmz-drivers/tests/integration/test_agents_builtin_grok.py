@@ -1,4 +1,4 @@
-"""`builtin.grok.grok_driver.agent`: Grok Build over ACP held open, or a `--single` run."""
+"""`grok_driver.agent`: Grok Build over ACP held open, or a `--single` run."""
 
 from __future__ import annotations
 
@@ -12,6 +12,12 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
+from grok_driver import requirements
+from grok_driver.agent import (
+    GrokBuildAgent,
+    GrokBuildAgentConfig,
+    GrokBuildSession,
+)
 from hmz.coganchor import providers
 from hmz.coganchor.agents import Failed, ReflectiveTool, driver
 from hmz.coganchor.agents.config import Unfenced, Unserved
@@ -20,12 +26,6 @@ from hmz.coganchor.agents.hooks import Moment
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.builtin.grok.grok_driver import requirements
-from hmz.harnessdrivers.builtin.grok.grok_driver.agent import (
-    GrokBuildAgent,
-    GrokBuildAgentConfig,
-    GrokBuildSession,
-)
 from tests.support import standing
 from tests.support.coganchor.doubles_u5 import (
     configured,

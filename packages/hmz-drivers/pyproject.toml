@@ -42,5 +42,8 @@ requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
+# What drivers share, and the process that hosts one. The drivers beside it are packages of their
+# own, each a directory with an `hmz.toml`, which hmz-daemon fetches with this at its release's tag.
+module-root = "_kit"
 module-name = "hmz"
 namespace = true

@@ -183,7 +183,7 @@
   {
    "error": {
     "code": 400,
-    "message": "one:main: 1 validation error for Params\nnothing\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden"
+    "message": "one:main: 1 validation error for Params\nnothing\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/<version>/v/extra_forbidden"
    },
    "method": "flows.check",
    "params": {

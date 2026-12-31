@@ -312,10 +312,11 @@ def test_it_serves_with_the_sdk_and_no_other_package() -> None:
     Client.local().close()
     absent = [
         f"hmz.{one.name}"
-        for one in sorted(ROOT.glob("packages/*/src/hmz/*/"))
+        for within in ("packages/*/src", "packages/hmz-drivers/_kit")
+        for one in sorted(ROOT.glob(f"{within}/hmz/*/"))
         if one.name not in ("sdk", "web")
     ]
-    assert "hmz.cli" in absent
+    assert {"hmz.cli", "hmz.drivers"} <= {*absent}
     line = [sys.executable, "-c", ALONE, json.dumps(absent), "--no-open", "--port", "0"]
     with _serving(line) as (serving, browser):
         with browser.session("/rpc") as session:
