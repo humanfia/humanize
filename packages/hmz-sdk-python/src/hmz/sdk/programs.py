@@ -15,6 +15,7 @@ It is done for this machine alone, `local`, so far.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -249,6 +250,8 @@ class Programs:
             )
         at = daemon_bin.programs()
         if _whole(at):
+            # Of a fetch that was killed before it made them, or since led to another release.
+            _links(at)
             return Provisioned(of.version, str(at), "there")
         _is_free(at)
         name = f"{daemon_bin.BINARY}-{of.version}-{build}.tar.gz"
@@ -467,6 +470,12 @@ def _started() -> Iterator[Path]:
     """
     # The daemon of a shell without XDG_RUNTIME_DIR keeps its own in the temporary directory.
     temporary = Path(tempfile.gettempdir()) / f"hmz-{os.getuid()}"
+    if sys.platform == "linux" and places.machine_path() == temporary:
+        # As of cron, or of `su`: a login's daemon keeps its own where this shell does not know.
+        raise OSError(
+            "XDG_RUNTIME_DIR names no directory of this user's, and a daemon started where it "
+            "does would not be seen"
+        )
     for machine in dict.fromkeys((places.machine_path(), temporary)):
         try:
             if not places.private_directory(machine):
@@ -622,9 +631,7 @@ def _fetches(
             raise Unfetched(_unfetched(url, f"it is too large: {expected} bytes"))
         with _working(at) as working:
             came, hashed = 0, hashlib.sha256()
-            with _writing(at):
-                archive = (working / "archive").open("w+b")
-            with archive:
+            with _kept(working / "archive", at) as archive:
                 while piece := _next(answer, url, until):
                     came += len(piece)
                     if came > _LARGEST:
@@ -648,6 +655,25 @@ def _fetches(
                     _unpacks(archive, url, working / at.name)
             with _writing(at):
                 _places(working / at.name, at)
+
+
+@contextlib.contextmanager
+def _kept(name: Path, at: Path) -> Generator[IO[bytes]]:
+    """A file to write and read again, whose closing fails as writing it does.
+
+    What it holds back is written as it is closed: again where that failed before, of which the
+    first is what is said.
+    """
+    with _writing(at):
+        file = name.open("w+b")
+    try:
+        yield file
+    except BaseException:
+        with contextlib.suppress(OSError):
+            file.close()
+        raise
+    with _writing(at):
+        file.close()
 
 
 def _next(answer: http.client.HTTPResponse, url: str, until: float) -> bytes:
@@ -762,7 +788,14 @@ def _opened(url: str) -> http.client.HTTPResponse:
             scheme = newurl.partition(":")[0].lower()
             if scheme != "https":
                 raise urllib.error.URLError(f"it leads to {scheme}, and not to https")
-            return super().redirect_request(req, fp, code, msg, headers, newurl)
+            leads = super().redirect_request(req, fp, code, msg, headers, newurl)
+            if leads is not None:
+                # The proxy of the next one is told its password anew; its host never is.
+                for one in ("Proxy-authorization", "Authorization"):
+                    leads.remove_header(one)
+            # All there is of it is read next, however much that is: nothing, once it is closed.
+            fp.close()
+            return leads
 
     # Not `create_default_context`, which trusts the system's as well, and writes TLS secrets to
     # the file `SSLKEYLOGFILE` names. This one checks the certificate and whose it is all the same.
@@ -926,5 +959,25 @@ def _links(at: Path, *, lost: bool = False) -> None:
                     continue
                 if lost and leads.exists():
                     continue
-                link.unlink()
+                _replaces(link, at / name)
+                continue
+            # Which fails where somebody has made one since.
             link.symlink_to(at / name)
+
+
+def _replaces(link: Path, leads: Path) -> None:
+    """Has a link lead elsewhere, without its being away meanwhile.
+
+    The other is made in the programs directory, where a killed one is cleared away: on another
+    file system than the link's, the link is away for a moment after all.
+    """
+    with tempfile.TemporaryDirectory(prefix=_WORKING, dir=_root()) as working:
+        made = Path(working) / link.name
+        made.symlink_to(leads)
+        try:
+            os.replace(made, link)  # noqa: PTH105 -- as what a link is moved by
+        except OSError as why:
+            if why.errno != errno.EXDEV:
+                raise
+            link.unlink()
+            link.symlink_to(leads)

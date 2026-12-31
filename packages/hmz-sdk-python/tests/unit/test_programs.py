@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import plistlib
@@ -305,6 +306,67 @@ def test_programs_that_cannot_be_written(released: Released) -> None:
     assert released.programs.read_text() == "a file of somebody's"
 
 
+def test_a_disk_that_fills_up_at_the_end_is_said(released: Released) -> None:
+    """`ProvisionError`, where the last of what came is written as the file is closed."""
+    import resource
+
+    kind = resource.RLIMIT_FSIZE
+    before = resource.getrlimit(kind)
+    resource.setrlimit(kind, (100, before[1]))
+    try:
+        with pytest.raises(ProvisionError) as raised:
+            Programs().provision()
+    finally:
+        resource.setrlimit(kind, before)
+    assert type(raised.value) is ProvisionError
+    assert str(released.at) in str(raised.value)
+    assert released.left() == []
+
+
+def test_a_proxy_s_password_is_for_the_proxy_alone(
+    released: Released, github: GitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """INV-SDK-004: where GitHub leads is met without the proxy that github.com is met by."""
+    import socket
+
+    real = socket.getaddrinfo
+
+    def finds(host: Any, *rest: Any, **named: Any) -> Any:
+        return real("127.0.0.1" if host == KEPT else host, *rest, **named)
+
+    monkeypatch.setattr(socket, "getaddrinfo", finds)
+    monkeypatch.setenv("HTTPS_PROXY", f"http://me:word@127.0.0.1:{github.port}")
+    monkeypatch.setenv("NO_PROXY", KEPT)
+    github.leads = f"https://{KEPT}:{github.direct}/one"
+    assert Programs().provision().how == "fetched"
+    told = [
+        (whom, any("authorization" in one.lower() for one in said))
+        for whom, said in github.told
+    ]
+    assert told == [("proxy", True), ("github.com", False), (KEPT, False)]
+
+    # And where it is met by the proxy too, that is told it again.
+    monkeypatch.delenv("NO_PROXY")
+    github.leads = f"https://{KEPT}/one"
+    github.told.clear()
+    released.becomes("0.6.0")
+    assert Programs().provision().how == "fetched"
+    assert ["Proxy-Authorization" in said for _, said in github.told] == [
+        *(True, False),
+        *(True, False),
+    ]
+
+
+def test_what_leads_to_the_archive_is_not_read(
+    released: Released, github: GitHub
+) -> None:
+    """However much a redirect says of itself, it is held to no less than the archive is."""
+    github.ends.clear()
+    assert Programs().provision().how == "fetched"
+    assert not github.ends.is_set()
+    assert released.left() == [VERSION]
+
+
 def test_a_fetch_that_never_ends_is_given_up(
     released: Released, github: GitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -438,6 +500,33 @@ def test_a_record_that_cannot_be_read_has_nothing_removed(
     with pytest.raises(ProvisionError):
         Programs().remove(keep=1)
     assert released.left() == ["0.5.0", "0.6.0", "0.6.1"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="macOS sets no XDG_RUNTIME_DIR")
+@pytest.mark.parametrize("said", [None, "", "/"], ids=["unset", "empty", "root's"])
+def test_a_shell_that_does_not_know_where_a_daemon_is_has_nothing_removed(
+    said: str | None,
+    released: Released,
+    machine: Path,
+    started: Callable[[Path], int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """REQ-SDK-020: cron and `su` set no `XDG_RUNTIME_DIR`, where a login's daemon is."""
+    pid = started(released.unpacked("0.5.0", days=9) / "hmz-daemon")
+    (machine / "daemon.json").write_text(json.dumps({"pid": pid}))
+    released.unpacked("0.5.1", days=8)
+    run = str(machine.parent)
+    if said is None:
+        monkeypatch.delenv("XDG_RUNTIME_DIR")
+    else:
+        monkeypatch.setenv("XDG_RUNTIME_DIR", said)
+    _puts(released, "0.6.0", "0.6.1")
+    assert released.left() == ["0.5.0", "0.5.1", "0.6.0", "0.6.1"]
+    with pytest.raises(ProvisionError, match="XDG_RUNTIME_DIR"):
+        Programs().remove(keep=1)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", run)
+    _puts(released, "0.6.2")
+    assert released.left() == ["0.5.0", "0.6.1", "0.6.2"]
 
 
 def _service(nowhere: Path, monkeypatch: pytest.MonkeyPatch, *words: str) -> None:
@@ -610,6 +699,55 @@ def test_the_links_lead_to_the_release_put_there_last(
         _puts(released, version)
         for name in LINKED:
             assert (links / name).readlink() == released.programs / version / name
+
+
+def test_the_links_of_programs_that_are_there(
+    released: Released, nowhere: Path
+) -> None:
+    """Those of a fetch that was killed before it made them, and of an earlier release again."""
+    links = nowhere / "home/.local/bin"
+    released.unpacked("0.6.0", days=1)
+    released.becomes("0.6.0")
+    for one in ("0.6.0", "0.6.1", "0.6.0"):
+        released.becomes(one)
+        Programs().provision()
+        for name in LINKED:
+            assert (links / name).readlink() == released.programs / one / name
+
+
+@pytest.mark.parametrize("apart", [False, True])
+def test_a_link_is_never_away_as_it_is_made_anew(
+    apart: bool, released: Released, nowhere: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """But where the programs are on another file system than it is."""
+    link = nowhere / "home/.local/bin/hmz-daemon"
+    _puts(released, "0.6.0", "0.6.1")
+    away = 0
+    done = threading.Event()
+
+    def watches() -> None:
+        nonlocal away
+        while not done.is_set():
+            away += not link.is_symlink()
+
+    if apart:
+
+        def replaces(*_: object) -> None:
+            raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+
+        monkeypatch.setattr(os, "replace", replaces)
+    watching = threading.Thread(target=watches)
+    watching.start()
+    try:
+        for one in ("0.6.0", "0.6.1") * 100:
+            released.becomes(one)
+            assert Programs().provision().how == "there"
+            assert link.readlink() == released.programs / one / "hmz-daemon"
+    finally:
+        done.set()
+        watching.join()
+    assert apart or not away
+    assert released.left() == ["0.6.0", "0.6.1"]
 
 
 def test_a_link_to_what_is_removed_leads_to_what_is_kept(

@@ -138,6 +138,13 @@ class GitHub:
         """Held back half-way through the archive, until this is set."""
         self.halts.set()
         self.halfway = threading.Event()
+        self.ends = threading.Event()
+        """What leads to the archive is held back part of the way too, until this is set."""
+        self.ends.set()
+        self.direct = 0
+        """The port the same is met at without a proxy."""
+        self.told: list[tuple[str, dict[str, str]]] = []
+        """The headers of each request: `proxy`, or the host it was for."""
 
 
 @contextlib.contextmanager
@@ -154,6 +161,7 @@ def serving(certificates: tuple[Path, Path]) -> Generator[GitHub]:
             """Says nothing of who asked."""
 
         def do_CONNECT(self) -> None:
+            held.told.append(("proxy", dict(self.headers)))
             self.send_response(200)
             self.end_headers()
             self.host = self.path.partition(":")[0]
@@ -163,11 +171,18 @@ def serving(certificates: tuple[Path, Path]) -> Generator[GitHub]:
             self.handle_one_request()
 
         def do_GET(self) -> None:
-            held.asked.append(f"https://{self.host}{self.path}")
-            if self.host == "github.com" and held.status == 200:
+            host = self.host or self.headers["Host"].partition(":")[0]
+            held.told.append((host, dict(self.headers)))
+            held.asked.append(f"https://{host}{self.path}")
+            if host == "github.com" and held.status == 200:
+                whole = held.ends.is_set()
                 self.send_response(302)
                 self.send_header("Location", held.leads)
+                self.send_header("Content-Length", "0" if whole else str(1 << 40))
                 self.end_headers()
+                if not whole:
+                    self.wfile.write(b"it is elsewhere")
+                    held.ends.wait(30)
                 return
             self.send_response(held.status)
             body = held.body if held.status == 200 else b""
@@ -186,14 +201,21 @@ def serving(certificates: tuple[Path, Path]) -> Generator[GitHub]:
         def handle_error(self, request: Any, client_address: Any) -> None:
             """A client that let go half-way is no news."""
 
-    with Serving(("127.0.0.1", 0), Answers) as server:
-        held.port = server.server_port
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+    with (
+        Serving(("127.0.0.1", 0), Answers) as server,
+        Serving(("127.0.0.1", 0), Answers) as direct,
+    ):
+        direct.socket = context.wrap_socket(direct.socket, server_side=True)
+        held.port, held.direct = server.server_port, direct.server_port
+        for one in (server, direct):
+            threading.Thread(target=one.serve_forever, daemon=True).start()
         try:
             yield held
         finally:
             held.halts.set()
-            server.shutdown()
+            held.ends.set()
+            for one in (server, direct):
+                one.shutdown()
 
 
 def nowhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

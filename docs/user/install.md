@@ -96,7 +96,7 @@ If the shell says `hmz: command not found`, run `uv tool update-shell` (or `pipx
 
 ## The daemon's programs {#programs}
 
-The daemon, `hmz-daemon`, `hmz-connector`, which carries clients to it from outside its machine, and `coganchor`, which runs the agents, are ready-made programs. The first command that needs one of them fetches them all, some tens of megabytes, from the GitHub release of the same version as `hmz`. It checks them against the SHA-256 that `hmz` was released with, and keeps them in `~/.local/share/hmz/programs/<version>/`. The programs of the two releases fetched last are kept, with those that a daemon, a running flow or the login service still uses, and older ones removed.
+The daemon, `hmz-daemon`, `hmz-connector`, which carries clients to it from outside its machine, and `coganchor`, which runs the agents, are ready-made programs. The first command that needs one of them fetches them all, some tens of megabytes, from the GitHub release of the same version as `hmz`. It checks them against the SHA-256 that `hmz` was released with, and keeps them in `~/.local/share/hmz/programs/<version>/`. The programs of the two releases fetched last are kept, with those that a daemon, a running flow or the login service still uses, and older ones removed. A shell on Linux that has no `XDG_RUNTIME_DIR`, such as that of a cron job, cannot tell which those are, and removes none.
 
 `hmz-daemon` and `hmz-connector` are also linked into `~/.local/bin`, unless something else of yours is there by that name.
 

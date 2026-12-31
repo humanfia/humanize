@@ -277,8 +277,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
    this release for the current platform.
 ```
 
-### `protocol/cli/hmz-connector.1.scd`
-
 ### `protocol/cli/hmz-remote.1.scd`
 
 #### Synopsis of `runners` (unit 16)
