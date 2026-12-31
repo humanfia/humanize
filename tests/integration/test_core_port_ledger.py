@@ -35,6 +35,7 @@ DEFINED = re.compile(r"\b(?:def|fn) (\w+)")
 PLACES = (
     "packages/*/src/**/*",
     "packages/hmz-drivers/_kit/**/*",
+    "packages/hmz-drivers/*/*_driver/**/*",
     "packages/*/tests/**/*",
     "tests/**/*",
 )

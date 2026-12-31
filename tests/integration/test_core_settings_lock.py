@@ -35,14 +35,14 @@ KEEPS = {
 #: takes `.settings.toml.lock` first; one that is new here is to be tried with a `Writer` too.
 HOLD = {
     **{
-        f"packages/{package}/src/hmz/{name}/_internal/settings.py": (
+        f"packages/{package}/hmz/{name}/_internal/settings.py": (
             "writes in `changes`, under the lock"
         )
         for package, name in (
-            ("hmz-drivers", "coganchor"),
-            ("hmz-drivers", "drivers"),
+            ("hmz-drivers/_kit", "coganchor"),
+            ("hmz-drivers/_kit", "drivers"),
             # A client without a copy writes by the SDK's.
-            *((CLIENTS[client], client) for client in copies("settings")),
+            *((f"{CLIENTS[client]}/src", client) for client in copies("settings")),
         )
     },
     "packages/hmz-sdk-python/src/hmz/sdk/frontend.py": "says it, in `settings_file`",
@@ -217,7 +217,10 @@ def _writes(source: str) -> bool:
 
 
 def test_each_program_that_holds_the_path_of_the_settings_is_known() -> None:
+    # What the drivers share, and each of them, are beside each other in one that has no `src`.
     packages = [one.parent.name for one in ROOT.glob("packages/*/src")]
+    packages += [one.parent.name for one in ROOT.glob("packages/*/_kit")]
+    assert "hmz-drivers" in packages
     held = {
         path.relative_to(ROOT).as_posix(): path
         for package in packages
