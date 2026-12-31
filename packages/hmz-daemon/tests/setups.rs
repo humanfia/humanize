@@ -351,6 +351,8 @@ fn a_setup_that_names_python_has_the_one_on_path() {
     let mut command = installed(&bin, &env.cmd());
     command.env("PATH", format!("{}:/usr/bin:/bin", on_path.display()));
     command.env("SHELL", "/usr/bin/false");
+    // What makes an environment asks each Python on `PATH` what it is, where the daemon was started.
+    command.current_dir(env.tmp.path());
     let asked = sets_up(&env, command, r#"["python3"]"#);
     assert!(asked["result"].is_object(), "{asked}");
     assert!(env.data.join("hmz/envdrivers/one/ran").exists());
