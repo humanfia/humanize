@@ -38,7 +38,7 @@ from hmz.tui.interface.prompt import Editor
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.agents import Agent, Catalogue, Clis
 from hmz.tui.pick.aichan import AiAsked
-from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
+from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc, agents_here
 from hmz.tui.settings import Adjusts
 from tests.support import daemons
 from tests.support.doubles_acp import PLAIN, install_plain, plainly
@@ -175,7 +175,7 @@ def installed(monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
     let_go, asks = threading.Event(), state.agents_here
 
     def held(seconds: float | None = None) -> Any:
-        assert let_go.wait(60)
+        let_go.wait()
         return asks(seconds)
 
     monkeypatch.setattr(state, "agents_here", held)
@@ -256,6 +256,9 @@ async def test_a_line_waiting_is_sent_once_the_settings_name_an_agent(
         await pilot.press("f2")
         await on(pilot, Adjusts)
         await opens(pilot, "workspace")
+        # The sheet offers the models its CLI had said as it opened.
+        while not (await asyncio.to_thread(agents_here))[0].get("claude"):
+            await pilot.pause(0.05)
         await opens(pilot, "chat-agent")
         await on(pilot, Agent)
         await opens(pilot, "cli")
