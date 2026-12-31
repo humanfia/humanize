@@ -223,7 +223,7 @@ def test_an_epics_trace_is_kept_in_it_or_only_handed_over(
     assert gone.code == 404
 
 
-def test_a_chat_an_earlier_hmz_kept_as_an_epic_is_read_back_in_as_a_chat(
+def test_a_chat_an_earlier_hmz_kept_as_an_epic_is_read_back_in_as_an_epic(
     project: Path, client: Peer, tmp_path: Path
 ) -> None:
     # As another machine's earlier hmz carried one away: an epic, of kind `chat`.
@@ -243,14 +243,13 @@ def test_a_chat_an_earlier_hmz_kept_as_an_epic_is_read_back_in_as_a_chat(
     )
 
     assert (imported["name"], imported["resumable"]) == (old.name, False)
-    assert [one.name for one in written_chats()] == [old.name]
-    assert not old.exists()
-    whole = client.call("chat.get", {"chat": old.name}, timeout=30)
-    assert (whole["id"], whole["task"]) == (old.name, "old words")
-    gone = _refused(client, "runs.get", {"name": old.name})
-    assert (gone.code, gone.message) == (404, f"There is no epic {old.name}.")
-    assert client.call("runs.list", {}, timeout=30)["total"] == 1
-    # Here already, as the chat it is.
+    assert written_chats() == []
+    whole = client.call("runs.get", {"name": old.name}, timeout=30)
+    assert (whole["name"], whole["task"]) == (old.name, "old words")
+    gone = _refused(client, "chat.get", {"chat": old.name})
+    assert gone.code == 404
+    assert client.call("runs.list", {}, timeout=30)["total"] == 2
+    # Here already, as the epic it is.
     again = _refused(
         client,
         "runs.import",

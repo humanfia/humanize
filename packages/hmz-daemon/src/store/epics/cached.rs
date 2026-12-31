@@ -44,7 +44,7 @@ impl Runs {
         {
             return Ok(ran.clone());
         }
-        let ran = read(&self.places, at)?.filter(|ran| ran.chat == (self.kind == Kind::Chat));
+        let ran = read(at)?.filter(|ran| ran.chat == (self.kind == Kind::Chat));
         let ran = ran.map(Arc::new);
         // One whose sessions could not all be read is read again: nothing may say it changed.
         if !stamp.is_empty() && ran.as_ref().is_none_or(|ran| ran.unread.is_empty()) {

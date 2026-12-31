@@ -2,20 +2,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::fixed::{closest, respelled};
+use super::fixed::closest;
 use super::{Alone, PATIENCE, restored, says, updates};
 
 /// What the Python daemon made of the same words.
 #[test]
 fn slips_are_fixed_as_they_were() {
     let golden: Value = serde_json::from_str(include_str!("golden.json")).unwrap();
-    let saved = |driver: &str, name: &str| {
-        [("ssh", "gpu"), ("docker", "local"), ("slurm", "a.b")].contains(&(driver, name))
-    };
-    for case in golden["respelled"].as_array().unwrap() {
-        let said = case[0].as_str().unwrap();
-        assert_eq!(respelled(said, &saved), case[1], "{said:?}");
-    }
     for case in golden["closest"].as_array().unwrap() {
         let said = case[0].as_str().unwrap();
         let close = closest(said, &["command", "hosts", "state"]);
@@ -67,24 +60,19 @@ fn only_what_a_change_empties_may_go() {
     }
 }
 
-/// settings.schema.json (`clis`, `spelling`): what is fixed is said, a line each; and only a file
-/// that says it is spelled as one is now is taken to be, whatever else it says there.
+/// settings.schema.json (`clis`, `spelling`): what is fixed is said, a line each; and a write
+/// says how environments are spelled, leaving each as it was, whatever the file said there.
 #[test]
-fn a_file_of_any_other_spelling_is_fixed() {
+fn an_environment_is_left_as_it_is_whatever_spelling_a_file_says() {
     let at = tempfile::tempdir().unwrap();
     let at = at.path().join("settings.toml");
-    for (spelling, is_fixed) in [
-        ("", true),
-        ("spelling = 1\n", true),
-        ("spelling = \"2\"\n", true),
-        ("spelling = 2\n", false),
-    ] {
+    for spelling in ["", "spelling = 1\n", "spelling = \"2\"\n", "spelling = 2\n"] {
         let hand = "[workspaces.\"/w\".flows.f.envs]\na = \"ssh@gpu/x\"\n";
         std::fs::write(&at, format!("{spelling}{hand}")).unwrap();
         updates(&at, |_| Ok(())).unwrap();
         let kept = std::fs::read_to_string(&at).unwrap();
         assert!(kept.contains("spelling = 2\n"), "{kept}");
-        assert_eq!(kept.contains("ssh@[gpu]/x"), is_fixed, "{spelling}: {kept}");
+        assert!(kept.contains("a = \"ssh@gpu/x\"\n"), "{spelling}: {kept}");
     }
     let mut held = json!({"clis": {"mine": {"command": ["mine"], "host": "h"}}});
     let done = super::fixed::fix(held.as_object_mut().unwrap());

@@ -334,10 +334,10 @@ async def test_a_chat_is_not_among_the_epics(workspace: Path) -> None:
         assert listed(app) == []
 
 
-async def test_what_an_earlier_hmz_kept_of_a_chat_is_never_listed_or_carried_on(
+async def test_a_chat_an_earlier_hmz_kept_as_an_epic_is_an_epic_and_no_chat(
     workspace: Path,
 ) -> None:
-    kept_as_an_epic(workspace, "hello")
+    kept = kept_as_an_epic(workspace, "hello")
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await opened(pilot)
@@ -345,11 +345,10 @@ async def test_what_an_earlier_hmz_kept_of_a_chat_is_never_listed_or_carried_on(
         await typed(pilot, "/resume")
         await shows(pilot, "No chat has been had here")
 
-        # Nor an epic: the daemon answers none it has not yet moved among the chats.
         await typed(pilot, "/epics")
         await on(pilot, Epics)
-        await shows(pilot, "No epic here yet.")
-        assert listed(app) == []
+        await shows(pilot, "hello · ")
+        assert listed(app) == [kept.name]
 
 
 async def test_the_epic_going_opens_in_exomyth_from_the_monitor(

@@ -28,7 +28,8 @@ use crate::seam::Failure;
 use crate::seam::env::{Command, EnvDriver, Ran};
 use crate::seam::run::HeldEnv;
 use crate::session::lock;
-pub(crate) use rewinding::{Machine, Working, new_hold};
+pub use rewinding::Working;
+pub(crate) use rewinding::{Machine, new_hold, worked_by};
 use said::{data, decoded, encoded, flag, int, is_under, joined, members, named, normal, path};
 
 /// What each environment mixin serves, by the names a frontend knows them by.
