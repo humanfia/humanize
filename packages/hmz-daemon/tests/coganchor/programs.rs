@@ -30,9 +30,9 @@ struct Told {
     /// Of each stream of each program, as `<its id> <the stream>`.
     said: std::collections::HashMap<String, Vec<u8>>,
     exited: Vec<Value>,
-    /// How much is not acknowledged, now and at the most.
-    open: usize,
-    most: usize,
+    /// How much of each is not acknowledged, now and at the most.
+    open: std::collections::HashMap<String, usize>,
+    most: std::collections::HashMap<String, usize>,
     /// How much was not as a program was said to have ended.
     early: usize,
 }
@@ -47,20 +47,25 @@ impl Serve for Hears {
         let mut told = self.told.lock().unwrap();
         let text = |name: &str| call.params[name].as_str().unwrap().to_owned();
         if call.method == "process.exited" {
-            told.early += told.open;
+            let open = told.open.get(&text("process")).copied();
+            told.early += open.unwrap_or_default();
             told.exited.push(Value::Object(call.params.clone()));
             return call.answer(json!({}));
         }
         assert_eq!(call.method, "process.output");
         let data = STANDARD.decode(text("data")).unwrap();
-        told.open += data.len();
-        told.most = told.most.max(told.open);
-        let whose = format!("{} {}", text("process"), text("stream"));
+        let id = text("process");
+        let open = told.open.entry(id.clone()).or_default();
+        *open += data.len();
+        let open = *open;
+        let most = told.most.entry(id.clone()).or_default();
+        *most = open.max(*most);
+        let whose = format!("{id} {}", text("stream"));
         told.said.entry(whose).or_default().extend(&data);
         let (told, late) = (self.told.clone(), self.late);
         tokio::spawn(async move {
             tokio::time::sleep(late).await;
-            told.lock().unwrap().open -= data.len();
+            *told.lock().unwrap().open.get_mut(&id).unwrap() -= data.len();
             call.answer(json!({}));
         });
     }
@@ -283,34 +288,36 @@ async fn req_hrndrv_057_all_a_program_wrote_comes_ahead_of_its_end() {
     assert!(told.said[&format!("{id} stdout")] == out);
     assert!(told.said[&format!("{id} stderr")] == err);
     assert_eq!(told.early, 0);
-    assert!(told.most <= MOST, "{} at once", told.most);
+    assert!(told.most[&id] <= MOST, "{} at once", told.most[&id]);
     drop(told);
     driver.ends().await;
 }
 
-/// INV-HRNDRV-008: a flood nobody acknowledges is held where it is, whatever else goes on, with
-/// nothing of it lost before what was read last.
+/// INV-HRNDRV-007, INV-HRNDRV-008: a flood without an end is held for as long as its driver takes,
+/// time and again, with nothing lost and all else going on.
 #[tokio::test(flavor = "multi_thread")]
 async fn inv_hrndrv_008_a_flood_waits_for_its_reader() {
-    let driver = Driver::of(json!({}), Duration::from_millis(100)).await;
+    let driver = Driver::of(json!({}), Duration::from_millis(20)).await;
     let (id, _) = driver.starts("yes 0123456").await;
-    let read = || driver.said(&id).len();
+    let read = || {
+        let told = driver.told.lock().unwrap();
+        told.said.get(&format!("{id} stdout")).map_or(0, Vec::len)
+    };
     until("a mebibyte", || read() >= MOST).await;
-    // Another is heard all the while.
-    let said = driver
-        .does("process.run", driver.shell("echo beside"))
-        .await;
+    let beside = driver.shell("echo beside");
+    let said = driver.does("process.run", beside).await;
     assert_eq!(decoded(&said["out"]), "beside\n");
-    until("more", || read() >= 8 * MOST).await;
+    // Longer than all the controller lets wait for this end before it gives a session up.
+    until("much more", || read() >= 64 * MOST).await;
     let stops = json!({"process": id, "grace_ms": 0});
     let how = driver.does("process.stop", stops).await;
     assert_eq!(how, json!({"code": null, "signal": 9}));
     driver.exits(&id).await;
     let said = driver.said(&id);
     let whole = "0123456\n".repeat(said.len() / 8 + 1);
-    assert!(whole.starts_with(&said));
+    assert!(whole.starts_with(&said), "of {}", said.len());
     let told = driver.told.lock().unwrap();
-    assert!(told.most <= MOST, "{} at once", told.most);
+    assert!(told.most[&id] <= MOST, "{} at once", told.most[&id]);
     assert_eq!(told.early, 0);
     drop(told);
     driver.ends().await;
@@ -470,7 +477,10 @@ async fn a_program_reads_the_sign_in_of_its_account() {
     fs::write(theirs.join("home/auth.json"), "the account's").unwrap();
     let (from, to) = (driver.writes("cache", "old"), theirs.join("cache"));
     fs::write(&to, "new").unwrap();
-    let does = format!("cat \"$HOME/.acme/auth.json\"; echo; cat '{}'", from.display());
+    let does = format!(
+        "cat \"$HOME/.acme/auth.json\"; echo; cat '{}'",
+        from.display()
+    );
     let asked = json!({
         "account": {"cli": "acme", "name": "work", "directory": theirs},
         "argv": ["/bin/sh", "-c", does], "answered": [[from, to]],
