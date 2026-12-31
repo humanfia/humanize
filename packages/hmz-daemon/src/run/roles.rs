@@ -408,7 +408,7 @@ pub fn openable(
         let saved = !name.is_empty() && !name.starts_with('[');
         if saved && !falls && machines.config(id, name).is_none() {
             return Err(refused(format!(
-                "the {id} runtime {} cannot be read; fix or remove it: runtimes.{id}.{name} in \
+                "the {id} runtime {} cannot be read; fix or remove it: machines.{id}.{name} in \
                  {settings}",
                 quoted(name)
             )));

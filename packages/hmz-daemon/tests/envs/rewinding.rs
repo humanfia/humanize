@@ -633,7 +633,7 @@ struct Afar {
 
 impl Afar {
     async fn new() -> Self {
-        let machine = "[runtimes.double.b.sandbox]\ntarget = \"ssh://box\"\nmanaged = false\n";
+        let machine = "[machines.double.b.sandbox]\ntarget = \"ssh://box\"\nmanaged = false\n";
         let double = Arc::<Double>::default();
         let over: Arc<dyn Controller> = Arc::new(Over(double.clone()));
         let home = Home::with(machine, Some(over));

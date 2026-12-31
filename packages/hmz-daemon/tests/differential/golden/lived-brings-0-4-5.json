@@ -2165,51 +2165,7 @@
      "memory": "<int>",
      "system": "Linux"
     },
-    "machines": [
-     {
-      "auto": false,
-      "config": {
-       "endpoint": "ssh://box"
-      },
-      "driver": "docker",
-      "fallback": [],
-      "name": "box",
-      "workdir": ""
-     },
-     {
-      "auto": false,
-      "config": {
-       "api_key": "key-of-nobody",
-       "endpoint": "<root>/srv/platform"
-      },
-      "driver": "skybox",
-      "fallback": [],
-      "name": "sky",
-      "workdir": ""
-     },
-     {
-      "auto": false,
-      "config": {
-       "host": "gpu.example"
-      },
-      "driver": "ssh",
-      "fallback": [],
-      "name": "gpu",
-      "workdir": ""
-     },
-     {
-      "auto": false,
-      "config": {
-       "host": "lab.example"
-      },
-      "driver": "ssh",
-      "fallback": [
-       "ssh:gpu"
-      ],
-      "name": "lab",
-      "workdir": ""
-     }
-    ]
+    "machines": []
    },
    "session": "test"
   },

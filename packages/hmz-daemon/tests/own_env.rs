@@ -342,8 +342,8 @@ fn req_envdrv_008_a_package_of_python_that_does_not_say_is_taken_where_it_is_nam
     let settings = home.env.config.join("hmz/settings.toml");
     let kept = std::fs::read_to_string(&settings).unwrap();
     let saved = format!(
-        "{kept}\n[runtimes.older.b]\nworkdir = \"{at}\"\nauto = true\n\
-         [runtimes.double.a]\nworkdir = \"{at}\"\ndoes = \"refuse\"\nkind = \"ResourceUnmet\"\n\
+        "{kept}\n[machines.older.b]\nworkdir = \"{at}\"\nauto = true\n\
+         [machines.double.a]\nworkdir = \"{at}\"\ndoes = \"refuse\"\nkind = \"ResourceUnmet\"\n\
          why = \"none is left\"\nfallback = [\"older:b\"]\n"
     );
     std::fs::write(settings, saved).unwrap();
@@ -527,9 +527,9 @@ fn req_daemon_011_a_flow_is_moved_nowhere_a_role_left_to_it_cannot_be() {
     let settings = home.env.config.join("hmz/settings.toml");
     let kept = std::fs::read_to_string(&settings).unwrap();
     let saved = format!(
-        "{kept}\n[runtimes.double.a]\nworkdir = \"{at}\"\ndoes = \"refuse\"\nkind = \"ResourceUnmet\"\n\
+        "{kept}\n[machines.double.a]\nworkdir = \"{at}\"\ndoes = \"refuse\"\nkind = \"ResourceUnmet\"\n\
          why = \"none is left\"\nfallback = [\"bare:b\"]\n\
-         [runtimes.bare.b]\nworkdir = \"{at}\"\nauto = true\n"
+         [machines.bare.b]\nworkdir = \"{at}\"\nauto = true\n"
     );
     std::fs::write(settings, saved).unwrap();
     let own = home.env.workspace.canonicalize().unwrap();
@@ -560,8 +560,8 @@ fn req_daemon_013_no_machine_fallen_back_to_lacks_a_mixin_of_the_role() {
     let settings = home.env.config.join("hmz/settings.toml");
     let kept = std::fs::read_to_string(&settings).unwrap();
     let saved = format!(
-        "{kept}\n[runtimes.double.a]\nworkdir = \"{at}\"\ndoes = \"refuse\"\nkind = \"ResourceUnmet\"\n\
-         why = \"none is left\"\nfallback = [\"bare:b\"]\n[runtimes.bare.b]\nworkdir = \"{at}\"\n"
+        "{kept}\n[machines.double.a]\nworkdir = \"{at}\"\ndoes = \"refuse\"\nkind = \"ResourceUnmet\"\n\
+         why = \"none is left\"\nfallback = [\"bare:b\"]\n[machines.bare.b]\nworkdir = \"{at}\"\n"
     );
     std::fs::write(settings, saved).unwrap();
     let given = json!({"envs": {"repo": "double@a"}});

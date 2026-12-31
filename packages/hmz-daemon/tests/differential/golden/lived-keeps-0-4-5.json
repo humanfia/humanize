@@ -17286,10 +17286,6 @@
    "session": "test"
   },
   {
-   "error": {
-    "code": 409,
-    "message": "ssh runtime 'gpu' already exists"
-   },
    "method": "machines.set",
    "params": {
     "config": {
@@ -17297,6 +17293,27 @@
     },
     "driver": "ssh",
     "name": "gpu"
+   },
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "machines": [
+     {
+      "auto": false,
+      "config": {
+       "host": "g.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "gpu",
+      "workdir": ""
+     }
+    ]
    },
    "session": "test"
   },
@@ -17321,44 +17338,11 @@
      {
       "auto": false,
       "config": {
-       "endpoint": "ssh://box"
-      },
-      "driver": "docker",
-      "fallback": [],
-      "name": "box",
-      "workdir": ""
-     },
-     {
-      "auto": false,
-      "config": {
-       "api_key": "key-of-nobody",
-       "endpoint": "<root>/srv/platform"
-      },
-      "driver": "skybox",
-      "fallback": [],
-      "name": "sky",
-      "workdir": ""
-     },
-     {
-      "auto": false,
-      "config": {
-       "host": "gpu.example"
+       "host": "g.example"
       },
       "driver": "ssh",
       "fallback": [],
       "name": "gpu",
-      "workdir": ""
-     },
-     {
-      "auto": false,
-      "config": {
-       "host": "lab.example"
-      },
-      "driver": "ssh",
-      "fallback": [
-       "ssh:gpu"
-      ],
-      "name": "lab",
       "workdir": ""
      },
      {
@@ -17376,133 +17360,38 @@
    "session": "test"
   },
   {
+   "error": {
+    "code": 404,
+    "message": "There is no docker machine called box."
+   },
    "method": "machines.remove",
    "params": {
     "driver": "docker",
     "name": "box"
    },
-   "result": {
-    "local": {
-     "cpus": "<int>",
-     "host": "<host>",
-     "machine": "x86_64",
-     "memory": "<int>",
-     "system": "Linux"
-    },
-    "machines": [
-     {
-      "auto": false,
-      "config": {
-       "api_key": "key-of-nobody",
-       "endpoint": "<root>/srv/platform"
-      },
-      "driver": "skybox",
-      "fallback": [],
-      "name": "sky",
-      "workdir": ""
-     },
-     {
-      "auto": false,
-      "config": {
-       "host": "gpu.example"
-      },
-      "driver": "ssh",
-      "fallback": [],
-      "name": "gpu",
-      "workdir": ""
-     },
-     {
-      "auto": false,
-      "config": {
-       "host": "lab.example"
-      },
-      "driver": "ssh",
-      "fallback": [
-       "ssh:gpu"
-      ],
-      "name": "lab",
-      "workdir": ""
-     },
-     {
-      "auto": false,
-      "config": {
-       "host": "n.example"
-      },
-      "driver": "ssh",
-      "fallback": [],
-      "name": "new",
-      "workdir": ""
-     }
-    ]
-   },
    "session": "test"
   },
   {
+   "error": {
+    "code": 404,
+    "message": "There is no skybox machine called sky."
+   },
    "method": "machines.check",
    "params": {
     "driver": "skybox",
     "name": "sky"
    },
-   "result": {
-    "cpus": "<float>",
-    "gpu_memory": 0,
-    "gpus": [],
-    "home": "",
-    "memory": "<int>",
-    "nodes": [],
-    "reached": true,
-    "runtimes": [],
-    "said": "0 sandboxes running",
-    "short": [],
-    "usable": null,
-    "version": ""
-   },
    "session": "test"
   },
   {
+   "error": {
+    "code": 404,
+    "message": "There is no ssh machine called lab."
+   },
    "method": "runtimes.remove",
    "params": {
     "driver": "ssh",
     "name": "lab"
-   },
-   "result": {
-    "local": {
-     "cpus": "<int>",
-     "host": "<host>",
-     "machine": "x86_64",
-     "memory": "<int>",
-     "system": "Linux"
-    },
-    "runtimes": [
-     {
-      "config": {
-       "api_key": "key-of-nobody",
-       "endpoint": "<root>/srv/platform"
-      },
-      "driver": "skybox",
-      "fallback": [],
-      "name": "sky",
-      "workdir": ""
-     },
-     {
-      "config": {
-       "host": "gpu.example"
-      },
-      "driver": "ssh",
-      "fallback": [],
-      "name": "gpu",
-      "workdir": ""
-     },
-     {
-      "config": {
-       "host": "n.example"
-      },
-      "driver": "ssh",
-      "fallback": [],
-      "name": "new",
-      "workdir": ""
-     }
-    ]
    },
    "session": "test"
   },
@@ -17521,18 +17410,7 @@
      {
       "auto": false,
       "config": {
-       "api_key": "key-of-nobody",
-       "endpoint": "<root>/srv/platform"
-      },
-      "driver": "skybox",
-      "fallback": [],
-      "name": "sky",
-      "workdir": ""
-     },
-     {
-      "auto": false,
-      "config": {
-       "host": "gpu.example"
+       "host": "g.example"
       },
       "driver": "ssh",
       "fallback": [],
@@ -18027,7 +17905,7 @@
  "files": {
   "config/hmz/settings.toml": {
    "mode": "0o644",
-   "text": "# What I set, by hand mostly.\nenable_sentry = false     # not from here\nprices = \"<root>/srv/prices.json\"\nreleases = false\nscan_harnesses = false\nlanguage = \"en\"\nname = \"somebody\"\nof_a_later_day = \"keep me\"   # no hmz knows this one\ndetails = false\nspelling = 2\nai_chan = \"claude/claude-haiku-4-5\"\nevery_epic = true\n\n[chat]\ntitles = false\n\n[clis]\nmine = [\"mine\", \"--acp\"]     # one of my own\n\n[nous.smart]   # tried in turn\ntries = 2\npolicy = \"exponential-jitter\"\ntimeout = 0.0\ngraph = [\"claude/claude-haiku-4-5\", \"codex/gpt-5\"]\n\n[nous.\"codex/gpt-5\"]\ntries = 1\npolicy = \"exponential-jitter\"\ntimeout = 0.0\nthen = \"claude/claude-haiku-4-5\"\n\n\n[nous.cheaper]\ntries = 1\npolicy = \"exponential-jitter\"\ntimeout = 0.0\ngraph = \"claude/claude-haiku-4-5\"\n\n[nous.new]\ntries = 1\npolicy = \"exponential-jitter\"\ntimeout = 0.0\ngraph = \"claude@new/claude-haiku-4-5\"\n[backup]\ndefaults = [\"own\"]\n[[backup.targets]]\nname = \"own\"\nurl = \"file://<root>/srv/own.git\"   # on this machine\npolicies = [\"end\"]\n\n[tui]\ntheme = \"nord\"\nof_nobody = 1\nappearance = \"light\"\n\n[somebody.elses]  # a whole table no hmz knows\nlist = [1, 2.5, \"three\", { a = true }]\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = false\nfailed = true\nstopped = true\nasked = false\nlistening = true\n\n[workspaces.\"<root>/project\"]\nflow = \"@local/works:carries\"\n\n[workspaces.\"<root>/project\".chat]\nagent = \"claude@new/claude-haiku-4-5:auto\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:carries\".agents]\nworker = \"claude/claude-haiku-4-5:auto\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:carries\".budget]\ngraceful = true\nduration = \"PT1M\"\n[workspaces.\"<root>/two\"]\n[machines.ssh.gpu]\nhost = \"gpu.example\"\nfallback = []\n\n[machines.ssh.new]\nhost = \"n.example\"\nfallback = []\n\n[machines.skybox.sky]\nendpoint = \"<root>/srv/platform\"\napi_key = \"key-of-nobody\"\nfallback = []\n"
+   "text": "# What I set, by hand mostly.\nenable_sentry = false     # not from here\nprices = \"<root>/srv/prices.json\"\nreleases = false\nscan_harnesses = false\nlanguage = \"en\"\nname = \"somebody\"\nof_a_later_day = \"keep me\"   # no hmz knows this one\ndetails = false\nspelling = 2\nai_chan = \"claude/claude-haiku-4-5\"\nevery_epic = true\n\n[chat]\ntitles = false\n\n[clis]\nmine = [\"mine\", \"--acp\"]     # one of my own\n\n[runtimes.ssh.lab]  # the lab, under the old name\nhost = \"lab.example\"\nfallback = [\"ssh:gpu\"]\n\n[runtimes.ssh.gpu]\nhost = \"gpu.example\"\nfallback = []\n[runtimes.docker.box]\nendpoint = \"ssh://box\"\n\n[runtimes.skybox.sky]\nendpoint = \"<root>/srv/platform\"\napi_key = \"key-of-nobody\"\nfallback = []\n\n[nous.smart]   # tried in turn\ntries = 2\npolicy = \"exponential-jitter\"\ntimeout = 0.0\ngraph = [\"claude/claude-haiku-4-5\", \"codex/gpt-5\"]\n\n[nous.\"codex/gpt-5\"]\ntries = 1\npolicy = \"exponential-jitter\"\ntimeout = 0.0\nthen = \"claude/claude-haiku-4-5\"\n\n\n[nous.cheaper]\ntries = 1\npolicy = \"exponential-jitter\"\ntimeout = 0.0\ngraph = \"claude/claude-haiku-4-5\"\n\n[nous.new]\ntries = 1\npolicy = \"exponential-jitter\"\ntimeout = 0.0\ngraph = \"claude@new/claude-haiku-4-5\"\n[backup]\ndefaults = [\"own\"]\n[[backup.targets]]\nname = \"own\"\nurl = \"file://<root>/srv/own.git\"   # on this machine\npolicies = [\"end\"]\n\n[tui]\ntheme = \"nord\"\nof_nobody = 1\nappearance = \"light\"\n\n[somebody.elses]  # a whole table no hmz knows\nlist = [1, 2.5, \"three\", { a = true }]\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = false\nfailed = true\nstopped = true\nasked = false\nlistening = true\n\n[workspaces.\"<root>/project\"]\nflow = \"@local/works:carries\"\n\n[workspaces.\"<root>/project\".chat]\nagent = \"claude@new/claude-haiku-4-5:auto\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:carries\".agents]\nworker = \"claude/claude-haiku-4-5:auto\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:carries\".budget]\ngraceful = true\nduration = \"PT1M\"\n[workspaces.\"<root>/two\"]\n[machines.ssh.gpu]\nhost = \"g.example\"\nfallback = []\n\n[machines.ssh.new]\nhost = \"n.example\"\nfallback = []\n"
   },
   "data/hmz/flowverses/more/clones/<hex 15>/.git/index": {
    "bytes": 489

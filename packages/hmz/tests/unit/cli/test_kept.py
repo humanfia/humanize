@@ -53,7 +53,8 @@ def test_a_yaml_file_is_converted_fixed_as_toml_holds_its_keys() -> None:
     )
 
     held = tomllib.loads(said)
-    assert held["runtimes"]["ssh"] == {
+    assert "runtimes" not in held
+    assert held["machines"]["ssh"] == {
         "on": {"host": "one.example.test"},
         "123": {"host": "two.example.test"},
     }

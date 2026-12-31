@@ -72,11 +72,8 @@ impl Known for Machine {
     }
 
     fn saved(&self, driver: &str, name: &str) -> Option<Value> {
-        let tables = ["machines", "runtimes"];
-        let mut tables = tables
-            .map(|one| &self.settings[one][driver][name])
-            .into_iter();
-        tables.find(|one| one.is_object()).cloned()
+        let one = &self.settings["machines"][driver][name];
+        one.is_object().then(|| one.clone())
     }
 }
 

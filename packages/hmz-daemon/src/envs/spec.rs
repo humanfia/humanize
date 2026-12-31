@@ -134,7 +134,7 @@ pub fn choose(places: &Places, spec: &Spec) -> Result<Chosen, Failure> {
     } else {
         let there = There::read(places);
         let kept = format!(
-            "runtimes.{driver}.{provider} in {}",
+            "machines.{driver}.{provider} in {}",
             Path::display(&places.settings_toml())
         );
         let named = words::repr(provider);
