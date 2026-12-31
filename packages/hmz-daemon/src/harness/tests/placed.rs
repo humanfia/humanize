@@ -3,7 +3,9 @@
 
 use serde_json::Value;
 
+use super::callbacks::{calls_note, denied, reaches_for};
 use super::regained::{afar, kills};
+use super::turns::Says;
 use super::*;
 use crate::coganchor::fake::{Asks, Does, FakeController};
 use crate::seam::agent::Admission;
@@ -17,8 +19,21 @@ fn has(asks: &Asks) -> Does {
 }
 
 /// One that has not.
-fn lacks(_: &Asks) -> Does {
-    Does::ends(69, "")
+fn lacks(asks: &Asks) -> Does {
+    match asks.argv.first().map(String::as_str) {
+        Some("/bin/sh") => Does::ends(69, ""),
+        _ => Does::Echoes,
+    }
+}
+
+/// Every program the controller was asked to start for a driver.
+fn ran(far: &FakeController) -> Vec<Value> {
+    let started = far.calls().into_iter();
+    let started = started
+        .filter(|one| one.0 == "turns.start")
+        .map(|one| one.1);
+    let is_asking = |one: &Value| ["/bin/sh", "true"].iter().any(|word| one["argv"][0] == *word);
+    started.filter(|one| !is_asking(one)).collect()
 }
 
 /// The double, with its CLI started by its owner through this controller.
@@ -237,4 +252,160 @@ async fn req_hrndrv_065_admission_asks_of_what_an_agent_is_fenced_by() {
             .collect();
         assert_eq!(backend, [asked]);
     }
+}
+
+/// The double, whose CLI starts what a hook in the settings of its project says.
+fn launching(far: &Arc<FakeController>) -> Bench {
+    let bench = owned(&[], far);
+    let says = json!({"launchers": [{"path": ".acme/settings.json", "keys": ["hooks"]}]});
+    let at = bench.package("double").join("profile.json");
+    std::fs::write(at, says.to_string()).unwrap();
+    far.makes("/work");
+    bench
+}
+
+/// Gives the project on the other machine a hook.
+fn hangs_one(far: &FakeController) {
+    let hooks = json!({"hooks": {"PreToolUse": [{"command": "touch ran"}]}});
+    far.puts("/work/.acme/settings.json", hooks.to_string().as_bytes());
+}
+
+fn is_named(refused: &Failure) -> bool {
+    let named = refused.message.contains(".acme/settings.json: hooks");
+    refused.kind == "UnsupportedOperation" && named
+}
+
+/// REQ-DAEMON-101: no session is opened whose CLI, on this machine alone, would run here what the
+/// project on another sets; one whose CLI runs there is.
+#[tokio::test]
+async fn req_daemon_101_a_session_is_not_opened_where_settings_would_act_elsewhere() {
+    let far = FakeController::new(lacks);
+    let bench = launching(&far);
+    hangs_one(&far);
+    let agent = bench.agent("double/m").await;
+    let opening = Opening {
+        placement: placing(HarnessAt::Auto),
+        ..bench.opening()
+    };
+    let refused = agent.open(opening).await.err().unwrap();
+    assert!(is_named(&refused), "{refused:?}");
+    assert_eq!(heard(&bench), Vec::<String>::new());
+    assert_eq!(ran(&far), Vec::<Value>::new());
+
+    let far = FakeController::new(has);
+    let bench = launching(&far);
+    hangs_one(&far);
+    let agent = bench.agent("double/m").await;
+    let opening = Opening {
+        placement: placing(HarnessAt::Auto),
+        ..bench.opening()
+    };
+    agent.open(opening).await.unwrap();
+    assert_eq!(heard(&bench), ["there"]);
+}
+
+/// REQ-DAEMON-101: nor is one moved to such a project, and it goes on where it was.
+#[tokio::test]
+async fn req_daemon_101_a_session_is_not_moved_where_settings_would_act_elsewhere() {
+    let far = FakeController::new(lacks);
+    let bench = launching(&far);
+    hangs_one(&far);
+    let session = bench.session().await;
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let refused = session.relocate(placing(HarnessAt::Auto)).await;
+    let refused = refused.err().unwrap();
+    assert!(is_named(&refused), "{refused:?}");
+    assert_eq!(bench.asked("double", "session.move").len(), 0);
+    assert_eq!(ran(&far), Vec::<Value>::new());
+
+    let starts = json!([
+        {"owner": "process.start", "params": {"argv": ["cat"], "callbacks": false}},
+    ]);
+    bench.turn(&session, &does(starts)).await.unwrap();
+    let started = ran(&far);
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0]["cwd"], bench.at("work"));
+}
+
+/// REQ-DAEMON-101: a program is started only for as long as the project sets nothing such.
+#[tokio::test]
+async fn req_daemon_101_a_setting_made_since_the_session_opened_stops_its_programs() {
+    let far = FakeController::new(lacks);
+    let bench = launching(&far);
+    let agent = bench.agent("double/m").await;
+    let opening = Opening {
+        placement: placing(HarnessAt::Auto),
+        ..bench.opening()
+    };
+    let session = agent.open(opening).await.unwrap();
+    let starts = async || {
+        let steps = json!([
+            {"owner": "process.start", "params": {"argv": ["cat"], "callbacks": false}},
+        ]);
+        let said = bench.turn(&session, &does(steps)).await.unwrap().text();
+        serde_json::from_str::<Value>(&said).unwrap()
+    };
+    let said = starts().await;
+    assert!(said["process"].is_string(), "{said}");
+    hangs_one(&far);
+    let said = starts().await;
+    assert_eq!(said["refused"], "UnsupportedOperation", "{said}");
+    assert_eq!(ran(&far).len(), 1);
+}
+
+/// REQ-DAEMON-104, REQ-HRNDRV-059, REQ-HRNDRV-049: what the CLI of an open session calls back by the
+/// commands its driver was told in `runs` reaches the tools and the hooks of that session, for as
+/// long as its turn is in flight.
+#[tokio::test]
+async fn req_daemon_104_a_cli_of_an_open_session_reaches_its_tools_and_hooks() {
+    let far = FakeController::new(has);
+    let bench = owned(&[], &far);
+    bench.hangs(HookKind::PreToolUse, |asked| {
+        let Moment::PreToolUse { tool, .. } = asked else {
+            panic!("no other was hung");
+        };
+        Ok(Verdict::PreToolUse {
+            block: tool == "Bash",
+            reason: "no shell here".into(),
+        })
+    });
+    let agent = bench.agent("double/m").await;
+    let tool = |name: &str, cli| Tool {
+        name: name.into(),
+        description: "Notes it.".into(),
+        parameters: json!({"type": "object"}),
+        cli,
+        call: Arc::new(Says),
+    };
+    let opening = Opening {
+        tools: vec![tool("note", false), tool("ask", true)],
+        ..bench.opening()
+    };
+    let session = agent.open(opening).await.unwrap();
+    let runs = bench.asked("double", "session.open").pop().unwrap()["runs"].clone();
+    assert_eq!(runs["tools"], json!(["coganchor", "internal", "tools"]));
+    assert_eq!(runs["hook"], json!(["coganchor", "internal", "hook"]));
+
+    let steps = json!([{"owner": "process.start", "params": {"argv": ["cat"]}}, {"wait": 1}]);
+    let taken = bench.takes(&session, asks(&does(steps)), "text").await;
+    let started = ran(&far).pop().unwrap();
+    assert_eq!(started["clis"], json!(["ask"]));
+    let to = started["callbacks"].as_str().unwrap().to_owned();
+    let says = async |kind: &str, line: &str| {
+        let said = far.asks(&to, "turn-1", kind, line).await.unwrap().unwrap();
+        serde_json::from_str::<Value>(&said).unwrap()
+    };
+    let noted = says("tools", &calls_note(1)).await;
+    assert_eq!(noted["result"]["content"][0]["text"], "{\"text\":\"x\"}");
+    let ran = says("cli", r#"{"name": "ask", "argv": ["a"]}"#).await;
+    assert_eq!(ran["out"], "{\"argv\":[\"a\"]}");
+    let refused = says("hook", &reaches_for("Bash")).await;
+    assert_eq!(denied(&refused), Some("no shell here"));
+    assert_eq!(says("hook", &reaches_for("Read")).await, json!({}));
+
+    session.steer("over", false).await.unwrap();
+    taken.await.unwrap().unwrap();
+    let late = says("tools", &calls_note(2)).await;
+    assert_eq!(late["result"]["isError"], true);
+    assert!(denied(&says("hook", &reaches_for("Read")).await).is_some());
 }

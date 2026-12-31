@@ -177,12 +177,12 @@ fn echoes(_: &Asks) -> Does {
     Does::Echoes
 }
 
-fn calls_note(id: u32) -> String {
+pub(super) fn calls_note(id: u32) -> String {
     let params = json!({"name": "note", "arguments": {"text": "x"}});
     json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params}).to_string()
 }
 
-fn reaches_for(tool: &str) -> String {
+pub(super) fn reaches_for(tool: &str) -> String {
     let asked = json!({
         "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"command": "ls"},
     });
@@ -197,7 +197,7 @@ async fn says(pair: &Pair, to: &str, kind: &str, line: &str) -> Result<Value, Fa
 }
 
 /// Why a CLI's tool is refused, None where it is let through.
-fn denied(said: &Value) -> Option<&str> {
+pub(super) fn denied(said: &Value) -> Option<&str> {
     let said = &said["hookSpecificOutput"];
     (said["permissionDecision"] == "deny").then(|| said["permissionDecisionReason"].as_str())?
 }

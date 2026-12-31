@@ -286,7 +286,9 @@ impl FakeSession {
             said["pid"] = 1.into();
             said["backend"] = "open".into();
         }
-        let is_here = params["cog"]["target"].is_null();
+        let cog = &params["cog"];
+        let is_here =
+            cog["target"].is_null() || (cog["native"] != true && cog["harness"].is_null());
         if prefix == "turns" && is_here && *lock(&self.far.numbering) {
             said["pid"] = i32::MAX.into();
         }
