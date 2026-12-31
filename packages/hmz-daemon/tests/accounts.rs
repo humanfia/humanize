@@ -590,9 +590,17 @@ fn a_sign_in_writes_into_the_account() {
 
 /// One whose sign-in is, or is in, a link that a session on it left is not signed in again: the new
 /// one would be written into the account that leads to.
+/// However the directory of all accounts is named.
 #[test]
 fn a_sign_in_is_not_written_through_a_link() {
-    let env = IsolatedEnv::new();
+    for named in ["data", "state/../data"] {
+        not_written_through_a_link(named);
+    }
+}
+
+fn not_written_through_a_link(data: &str) {
+    let mut env = IsolatedEnv::new();
+    env.data = env.tmp.path().join(data);
     let coganchor = env.tmp.path().join("coganchor");
     script(&coganchor, "exit 1");
     settings(
@@ -620,7 +628,8 @@ fn a_sign_in_is_not_written_through_a_link() {
         let said = client.call("accounts.login", asked.clone());
         assert_eq!(said["error"]["code"], 400, "{said}");
         let why = said["error"]["message"].as_str().unwrap();
-        let linked = home.join("auth.json").display().to_string();
+        let linked = "data/hmz/providers/one/work/home/auth.json";
+        let linked = env.tmp.path().join(linked).display().to_string();
         assert!(why.contains(&linked), "{why}");
         std::fs::remove_file(&at).unwrap();
         client.does("accounts.login", asked.clone());

@@ -294,6 +294,50 @@ async fn req_daemon_099_a_skill_beneath_what_is_kept_is_read() {
     assert_eq!(refused.map(drop).unwrap_err(), "HarnessSandboxed");
 }
 
+/// REQ-DAEMON-102: an account in a directory that is named through `..` is used as any is, and
+/// refused as any is where its sign-in is, or is in, a link.
+#[tokio::test]
+async fn req_daemon_102_an_account_named_through_another_directory_is_used() {
+    let starts = async |is_lent: bool, link: Option<&str>| {
+        let one = One::of(written(), |world, opened| {
+            let accounts = match is_lent {
+                true => world.at("work/../lent"),
+                false => world.at("work/../data/hmz/providers/x"),
+            };
+            if !is_lent {
+                let named = crate::places::Places::under(Path::new(&world.at("work/..")));
+                opened.places = Box::leak(Box::new(named));
+            }
+            for one in ["own/home", "other/home"] {
+                fs::create_dir_all(format!("{accounts}/{one}")).unwrap();
+                fs::write(format!("{accounts}/{one}/auth.json"), "{}").unwrap();
+            }
+            match link {
+                Some("auth.json") => {
+                    let at = format!("{accounts}/own/home/auth.json");
+                    fs::remove_file(&at).unwrap();
+                    symlink("../../other/home/auth.json", at).unwrap();
+                }
+                Some(_) => {
+                    fs::remove_dir_all(format!("{accounts}/own/home")).unwrap();
+                    symlink("../other/home", format!("{accounts}/own/home")).unwrap();
+                }
+                None => {}
+            }
+            let own = json!({"name": "own", "directory": format!("{accounts}/own")});
+            opened.account = Some(account(own));
+        });
+        one.starts(json!({})).await.map(drop)
+    };
+    for is_lent in [false, true] {
+        assert_eq!(starts(is_lent, None).await, Ok(()), "{is_lent}");
+        for link in ["auth.json", "home"] {
+            let refused = starts(is_lent, Some(link)).await;
+            assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{is_lent} {link}");
+        }
+    }
+}
+
 /// REQ-HRNDRV-050, REQ-HRNDRV-051: a CLI that is said to start nothing, whose session works on
 /// another machine, is not started here: no directory of this machine is the one of its rules.
 #[tokio::test]

@@ -162,8 +162,9 @@ pub fn credentials(profile: &Profile) -> Vec<(PathBuf, String)> {
 /// CLI signed in with it would use the sign-in of another.
 pub fn linked(profile: &Profile, directory: &Path, accounts: Option<&Path>) -> Option<PathBuf> {
     // One that Humanize keeps is among all it keeps; one lent, wherever its owner has it.
-    let store = accounts.filter(|one| directory.starts_with(one));
-    let store = store.or(directory.parent()).unwrap_or(directory);
+    let (directory, accounts) = (normal(directory), accounts.map(normal));
+    let store = accounts.as_deref().filter(|one| directory.starts_with(one));
+    let store = store.or(directory.parent()).unwrap_or(&directory);
     let kept = real(store);
     let all = credentials(profile).into_iter();
     let mut all = all.map(|one| normal(&directory.join(one.1)));
