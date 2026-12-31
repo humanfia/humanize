@@ -160,7 +160,7 @@
       "required": ["at"],
       "properties": {
         "to": {"type": "string", "description": "The target."},
-        "ok": {"type": "boolean"},
+        "ok": {"type": "boolean", "description": "True only once everything the backup holds, Git LFS bytes included, is on the target."},
         "error": {"type": "string", "description": "Why it failed, `` where ok."},
         "why": {"enum": ["session", "interval", "end", "manual"]}
       }

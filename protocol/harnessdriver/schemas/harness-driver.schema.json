@@ -130,7 +130,7 @@
           "items": {
             "type": "string",
             "minLength": 1,
-            "description": "A PEP 508 requirement without a local file or path reference."
+            "description": "A PEP 508 requirement without a local file or path reference. Where the URL of one holds `${`, none is installed and no host is asked for any: a driver that has them not installed already is refused, naming it."
           },
           "default": [],
           "description": "What the driver's modules import beyond the standard library and hmz: installed into a site of the driver's own, put last on the module path of its driver process, after hmz's own; installed by hmz driver harness install, or by the first turn of the driver."

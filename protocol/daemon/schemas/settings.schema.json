@@ -815,7 +815,7 @@
       "default": ""
     },
     "fallback": {
-      "description": "The runtimes tried in order when the runtime cannot hold an env, each once, as <driver>:<name>, the driver an env driver's id other than local. One of a driver there is none of, or of another driver than the env's role is typed as, is skipped.",
+      "description": "The runtimes tried in order when the runtime cannot hold an env, whatever the error but a cancellation, each once, as <driver>:<name>, the driver an env driver's id other than local. One of a driver there is none of, or of another driver than the env's role is typed as, is skipped.",
       "type": "array",
       "uniqueItems": true,
       "default": [],

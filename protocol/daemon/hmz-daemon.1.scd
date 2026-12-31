@@ -39,6 +39,9 @@ its own, which speaks the wire of its unit:
 - an env driver or a harness driver of *format = "0"*, and each of Humanize's
   own: the Python host *hmz.drivers* of *hmz-drivers*.
 
+A flow on this machine is held to no fence: it has the user's rights and the
+daemon's whole environment.
+
 It listens on local mode-0600 Unix-domain sockets inside the machine directory
 _MDIR_ alone and never binds a network listener; *serve* starts *hmz-connector*
 for that.
@@ -75,7 +78,8 @@ for that.
 *serve*
 	Keeps a daemon of this machine running in the foreground, and one
 	*hmz-connector* for each listener of *--listen* and of the setting *listen*,
-	each once, until *SIGINT* or *SIGTERM*; *SIGHUP* is ignored. A daemon that
+	each once, until *SIGINT* or *SIGTERM*, when what it started ends and the
+	runners go on; *SIGHUP* is ignored. A daemon that
 	runs already is left as it is, and one is started once it has ended. It
 	starts *hmz-daemon run* for that, with all *run* says of the login shell;
 	connectors keep the environment of *serve*. Writes *hmz-daemon serve:
@@ -98,8 +102,8 @@ for that.
 	temporary directory where _MDIR_ is in it. One that runs otherwise is started
 	anew; its runners go on. Writes *hmz-daemon service: installed* _PATH_.
 
-	*uninstall* stops, disables and removes it. Writes *hmz-daemon service:
-	uninstalled* _PATH_.
+	*uninstall* stops, disables and removes it; its runners go on. Writes
+	*hmz-daemon service: uninstalled* _PATH_.
 
 	*status* says whether it is installed, enabled and active, its file and its
 	pid.
@@ -241,7 +245,8 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 	*format = "1"* plugin executables.
 	Where *HOME*, *SHELL*, or both *USER* and *LOGNAME* are unset or empty,
 	the user's entry in _/etc/passwd_ counts, and where that has none, on
-	Linux, what *getent*(1) answers within 5 seconds. Without a home, and
+	Linux, what *getent*(1) answers within 5 seconds. The home of a _~NAME_ in
+	a path is looked up the same way. Without a home, and
 	without XDG variables that name every directory, *run* does not start.
 	Empty and relative entries of *PATH* are dropped at startup, here and for
 	every process started.
@@ -255,6 +260,11 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 	The same, as filled in where the user named none: by the client that starts
 	the daemon, to its own Python, and by *hmz-daemon* for its runners. Handed
 	to nothing else.
+
+*HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
+	The proxies *git*, the price list and the news of releases are reached
+	through, by these names in small letters too. The archive of a flow, a
+	flowverse or a driver is downloaded through none.
 
 *UV_TOOL_BIN_DIR*
 	Added by *run* at the end of a login shell's *PATH*, with _~/.local/bin_ and

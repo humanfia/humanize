@@ -69,8 +69,9 @@ def __getattr__(name: str) -> object: ...
 class Hmz:
     """hmz for one workspace; constructing it reads no file, starts no process and imports no flow.
 
-    `flows`, `accounts`, `runtimes`, `env_drivers`, `nous`, `epics`, `backups` and
-    `daemons` each return the same object on every access; `verses` is `flows.verses`.
+    `flows`, `accounts`, `machines`, `runtimes`, `env_drivers`, `harness_drivers`, `nous`,
+    `epics`, `backups` and `daemons` each return the same object on every access; `verses` is
+    `flows.verses`.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
@@ -1356,7 +1357,8 @@ class Remotes:
     `install` is what is done where a machine has no program of Humanize: `False` puts
     nothing there, `True` provisions it, and `None` has the daemon `asking` until `answer`.
     `update` is whether a machine of another release is provisioned with this one's
-    programs. `kind` is what `session.hello` says this client is.
+    programs; an SDK of no release leaves it as it is. `kind` is what `session.hello` says
+    this client is.
     """
 
     def __init__(
@@ -1401,7 +1403,10 @@ class Remotes:
         """End every session and every process started for one."""
 
 class Channel(Protocol):
-    """A way to run commands on one machine, as a caller of `Programs` has it."""
+    """A way to run commands on one machine, as a caller of `Programs` has it.
+
+    `Programs` does everything that it does on that machine through `run`.
+    """
 
     def run(
         self,
@@ -1448,14 +1453,16 @@ class Programs:
         `fetch` has the machine download the archive, `push` downloads it here and sends it,
         and `auto` is `fetch`, then `push` where the machine cannot. All three are the same
         for `local`. `heard` is called on the calling thread. It installs no signal handler
-        and writes to no stream.
+        and writes to no stream. Once it has put them there, it removes those of every other
+        release but the one put there last before, and those that `remove` keeps as in use.
 
         Raises:
             Unfetched: The archive could not be downloaded, or this SDK is of no release.
             Untrusted: The archive is not the one of this release.
             Unsupported: No build is for the machine, it lacks `sh`, `tar` or another
                 program this needs, which the message names, or the directory of this
-                release there holds the programs of another platform.
+                release there holds the programs of another platform, which are left as they
+                are.
             Unreachable: The machine cannot be reached, or 900 seconds passed.
             ProvisionError: The programs could not be written there.
         """

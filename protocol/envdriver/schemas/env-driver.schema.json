@@ -68,7 +68,7 @@
           "items": {
             "type": "string",
             "minLength": 1,
-            "description": "A PEP 508 requirement without a local file or path reference."
+            "description": "A PEP 508 requirement without a local file or path reference. Where the URL of one holds `${`, none is installed and no host is asked for any: a driver that has them not installed already is refused, naming it."
           },
           "default": [],
           "description": "What the driver's module imports beyond the standard library, pydantic and hmz: installed into a site of the driver's own, which its process finds after what hmz itself imports."
@@ -153,7 +153,7 @@
                 "type": "string",
                 "minLength": 1
               },
-              "description": "Optional argv prefix for CanExec drivers returning Sandbox.target == 'exec'; invoked as <exec-command...> <handle> -- <argv...>."
+              "description": "Optional argv prefix for CanExec drivers returning Sandbox.target == 'exec'; invoked as <exec-command...> <handle> -- <argv...>, and passes input, output, error output and exit status through unchanged. Without it that target is an EnvError."
             },
             "setup": {
               "type": "array",

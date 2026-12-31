@@ -137,7 +137,7 @@
     {
       "name": "env.validate",
       "summary": "Read a machine's settings as the driver's Config does, reaching nothing.",
-      "description": "Called before a machine is saved, for the checks a JSON Schema cannot state. Settings the Config refuses are EnvUnavailable `the runtime <name> cannot be read: <why>`, here and from every other method taking a config but env.unfenced, which answers null. The caller keeps the settings as it gave them.",
+      "description": "Called before a machine is saved, for the checks a JSON Schema cannot state. Settings the Config refuses are EnvUnavailable `the runtime <name> cannot be read: <why>`, before the machine is reached, here and from every other method taking a config but env.unfenced, which answers null. The caller keeps the settings as it gave them.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -178,7 +178,7 @@
     {
       "name": "env.open",
       "summary": "Bring up the machine of one role, or answer the one already up under request.name.",
-      "description": "Idempotent by request.name within one process. Runs as long as the platform takes, a job queue included, and reports lines by env.progress until it answers. Once it has read a cancel it answers no sandbox, but Cancelled once the machine is down or its platform has refused to remove it, one the driver brings up regardless being closed; the same request.name may be asked for again after that answer.",
+      "description": "Idempotent by request.name within one process. Runs as long as the platform takes, a job queue included, and reports lines by env.progress until it answers. Once it has read a cancel it answers no sandbox, but Cancelled once the machine is down or its platform has refused to remove it, one the driver brings up regardless being closed; the same request.name may be asked for again after that answer. A machine left up so is named on standard error, and its removal tried again while the process runs.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -326,7 +326,7 @@
     {
       "name": "env.sweep",
       "summary": "Take down what dead runs of this user on this host left on a machine.",
-      "description": "Capability `sweep`; a driver without it answers {} and does nothing. An error refuses the environment being brought up, as one of env.open does.",
+      "description": "Capability `sweep`; a driver without it answers {} and does nothing. Called with the same config before each env.open. An error refuses the environment being brought up, as one of env.open does.",
       "paramStructure": "by-name",
       "params": [
         {

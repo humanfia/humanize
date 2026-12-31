@@ -41,7 +41,8 @@ export const ERRORS: Readonly<{
 
 /**
  * Every daemon RPC method whose parameters accept an `idem` idempotency key.
- * {@link Client.call} attaches a fresh {@link idem} and retries once on {@link Dropped}.
+ * {@link Client.call} attaches a fresh {@link idem} and retries once on {@link Dropped}, under
+ * the same key.
  */
 export const WRITES: Set<string>;
 
@@ -390,7 +391,8 @@ export class Client {
   watch(fn: (state: ClientState) => void): () => void;
   /**
    * Calls `method` once the session is up. Methods in {@link WRITES} automatically receive
-   * a fresh {@link idem} key and are retried once if the session drops mid-flight.
+   * a fresh {@link idem} key and are retried once, under the same key, if the session drops
+   * mid-flight.
    */
   call(
     method: string,
