@@ -631,7 +631,7 @@ def test_one_name_is_one_container_however_many_ask(
 
 #: An owner: it has a sandbox opened, writes its driver's pid and waits to be killed.
 OWNING = """
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 root, object_, workdir, says = sys.argv[1:]
 driver = subprocess.Popen(
     [sys.executable, "-EPm", "hmz.drivers"],
@@ -650,7 +650,9 @@ call(2, "env.open", config={"name": "m"},
 with open(says + ".new", "w") as said:
     said.write(str(driver.pid))
 os.rename(says + ".new", says)
-driver.wait()
+# Not one `wait`: a SIGINT that comes just before its `waitpid` is only heeded once that returns.
+while driver.poll() is None:
+    time.sleep(0.05)
 """
 
 

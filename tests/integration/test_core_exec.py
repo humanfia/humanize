@@ -533,8 +533,9 @@ def test_a_failed_first_turn_fails_the_run_with_what_the_cli_said() -> None:
 
 
 def test_a_spent_duration_ends_a_loop_as_an_ordinary_stop(project: Path) -> None:
+    # Long enough for a round on a busy machine too: what a run starts with is of its duration.
     ran = hmz_run(
-        "-f", "ralph_loop", "-a", f"agent={AGENT}", "-p", "budget.duration=2s", "work"
+        "-f", "ralph_loop", "-a", f"agent={AGENT}", "-p", "budget.duration=15s", "work"
     )
 
     assert ran.returncode == 0, ran.stderr
@@ -548,7 +549,7 @@ def test_a_spent_duration_ends_a_loop_as_an_ordinary_stop(project: Path) -> None
     assert ran_as is not None
     assert ran_as.budget is not None
     # In seconds, as the epic record says a duration: `Budget`'s own JSON says `PT2S`.
-    assert ran_as.budget["duration"] == 2
+    assert ran_as.budget["duration"] == 15
 
 
 def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
