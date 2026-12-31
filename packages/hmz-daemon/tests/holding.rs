@@ -490,7 +490,8 @@ fn req_daemon_100_a_cli_runs_where_the_machine_of_the_work_has_it() {
         );
         fs::write(lab.env.settings_toml(), settings + &box_said).unwrap();
 
-        let mut chat = lab.chat("workspace-write", "double/m", Some("double@box/"));
+        let place = format!("double@box{}", work.display());
+        let mut chat = lab.chat("workspace-write", "double/m", Some(&place));
         let reads = json!({"path": "note"});
         let said = chat.asks(&[("work.read", reads)]);
         assert!(said[0]["data"].is_string(), "{said:?}");
