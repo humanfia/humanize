@@ -125,6 +125,11 @@ impl Places {
         self.data.join("ai")
     }
 
+    /// The programs of each release, a directory for each version.
+    pub fn programs_dir(&self) -> PathBuf {
+        self.data.join("programs")
+    }
+
     pub fn envdrivers_dir(&self) -> PathBuf {
         self.data.join("envdrivers")
     }
@@ -323,13 +328,25 @@ pub fn ensure_own_dir(at: &Path) -> Result<()> {
         }
         _ => {}
     }
-    let found = fs::symlink_metadata(at).with_context(|| at.display().to_string())?;
+    match is_own_dir(at)? {
+        true => Ok(()),
+        false => bail!("{} is gone", at.display()),
+    }
+}
+
+/// Whether there is a directory, refused where what is there is not this user's, or is one somebody
+/// else can write.
+pub fn is_own_dir(at: &Path) -> Result<bool> {
+    let found = match fs::symlink_metadata(at) {
+        Err(why) if why.kind() == ErrorKind::NotFound => return Ok(false),
+        found => found.with_context(|| at.display().to_string())?,
+    };
     let own = found.is_dir() && found.uid() == nix::unistd::getuid().as_raw();
     if !own || found.mode() & 0o022 != 0 {
         let at = at.display();
         bail!("{at} is not a directory only this user can write; remove it");
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Makes a directory only this user can look into, where there is none, those above it as the

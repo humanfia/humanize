@@ -2,7 +2,7 @@ import './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { connect, Dropped, ERRORS, PROTOCOL, reach, RpcError, WRITES } from '../src/hmz/web/static/rpc/index.js'
+import { connect, Dropped, ERRORS, PROTOCOL, reach, RpcError, WRITES } from '../src/hmz/web/static/hmz-sdk/index.js'
 import { daemon, duplex, provider, sleep, until } from './helpers.mjs'
 
 const SECRET = 'abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567'

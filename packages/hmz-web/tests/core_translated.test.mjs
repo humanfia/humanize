@@ -86,7 +86,7 @@ test('a nous that balances is said in the page’s language around the names it 
 })
 
 test('why a daemon is not kept, and why an answer was not taken, is said in the page’s language', async () => {
-  const { registry } = await import(`${STATIC}rpc/registry.js`)
+  const { registry } = await import(`${STATIC}hmz-sdk/index.js`)
   const named = () => registry(/** @type {any} */ ({})).add({ name: 'local', routes: [] })
   await assert.rejects(named(), { message: 'local is Local\'s name.' })
   await written('zh-Hans', () => assert.rejects(named(), { message: 'local 是本地的名称。' }))

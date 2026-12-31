@@ -62,6 +62,46 @@ The `@humanfia/hmz-sdk` `WRITES` registry SHALL include `"machines.set"` and `"m
 - **WHEN** the caller invokes `client.machines.set(params)` or `client.machines.remove(params)`
 - **THEN** `Client.call` attaches a fresh `idem` key and retries once on `Dropped` using the same `idem` key
 
+### Requirement: REQ-SDKJS-006 Messages in the program's own words
+
+WHERE a program gave `translated` a function, the `@humanfia/hmz-sdk` package SHALL take the text of every message it makes itself from that function, called with the English text and its values.
+
+#### Scenario: A translator given
+- **GIVEN** `translated((key) => key.toUpperCase())` was called
+- **WHEN** a client is connected with the route `nowhere`
+- **THEN** the message of its failure is in capitals
+
+#### Scenario: None given
+- **GIVEN** `translated` was not called
+- **WHEN** the same client is connected
+- **THEN** its message is `nowhere is not a route.`
+
+#### Scenario: What a daemon said
+- **GIVEN** the same translator
+- **WHEN** a daemon refuses a call
+- **THEN** the `message` of the `RpcError` is the daemon's, unchanged
+
+### Requirement: REQ-SDKJS-007 Base64 as it comes
+
+WHEN `fromBase64` is given base64 or base64url, with or without padding, the `@humanfia/hmz-sdk` package SHALL return the bytes that it encodes.
+
+#### Scenario: Base64url without padding
+- **WHEN** `fromBase64('-_8')` is called
+- **THEN** it returns the bytes `251` and `255`
+
+#### Scenario: No base64
+- **WHEN** `fromBase64('*')` is called
+- **THEN** it throws
+
+### Requirement: REQ-SDKJS-008 Modules that a browser loads as they are
+
+The modules that the `@humanfia/hmz-sdk` package publishes SHALL import nothing but one another, each by a relative path that ends in `.js`.
+
+#### Scenario: Copied into a page
+- **GIVEN** the files of `src/` copied unchanged into a directory that a web server serves
+- **WHEN** a page imports `index.js` from it with no bundler and no import map
+- **THEN** every export declared in `protocol/sdk-js/sdk/index.d.ts` is there
+
 ## Invariants
 
 ### Invariant: INV-SDKJS-001 Zero filesystem or env side effects
@@ -75,3 +115,9 @@ The `@humanfia/hmz-sdk` client SHALL perform zero filesystem reads/writes, zero 
 - **Verification:** `contract`
 
 The `@humanfia/hmz-sdk` `WRITES` set MUST contain both `"machines.set"` and `"machines.remove"` alongside `"runtimes.set"` and `"runtimes.remove"` in exact parity with `idem`-accepting methods in `protocol/daemon/openrpc.json`.
+
+### Invariant: INV-SDKJS-003 Base64 round trip
+- **Category:** `integrity`
+- **Verification:** `pbt`
+
+The `@humanfia/hmz-sdk` package SHALL return from `fromBase64(toBase64(bytes))` the same bytes for every `Uint8Array`.

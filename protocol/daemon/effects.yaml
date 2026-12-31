@@ -34,6 +34,7 @@ filesystem:
     - ${HOME}/.cache/humanize/{litellm,shadows}/**  # migration planning
     - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # the login service, by `service`; on Linux the unit above
     - ${HOME}/Library/{Application Support,Logs,WebKit,Caches}/ai.humanfia.humanize/
     - ${HOME}/Library/Application Support/ai.humanfia.humanize/**
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/
@@ -88,6 +89,8 @@ filesystem:
     - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.hmz-tmp  # what settings.toml is written as first, then renamed over it; deleted where that fails
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `service install` and `service uninstall`
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # the same
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_STATE_HOME}/hmz/**  # includes the one migration check and its status
     - ${XDG_RUNTIME_DIR}/hmz/**
@@ -121,6 +124,8 @@ filesystem:
     - "{env:path:ancestor}/"  # each directory missing above it, made by mkdir -p
     - "{env:path:parent}/.*.hmz-tmp"  # the temporary beside it
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `service install` and `service uninstall`
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # the same
     - "{settings:backup}/**"  # by git: a backup target that is a repository on this machine
   delete:
     - "{route:tmpdir}/hmz-login.*"
@@ -128,6 +133,8 @@ filesystem:
     - "{env:path}"  # a file, link or directory a person removes, or moves elsewhere, in its panels
     - "{env:path}.part.gone.*/**"  # that directory moved aside, removed whole
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.hmz-tmp  # what settings.toml is written as first, then renamed over it; deleted where that fails
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `service install` and `service uninstall`
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # the same
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # a flow archive half unpacked
     - ${XDG_CACHE_HOME}/hmz/envdrivers/.downloads/**  # an archive half downloaded
@@ -255,6 +262,7 @@ env:
   write:
     # dynamic env var pattern: {login:variable} # importing the login environment for serve or the destination's connect
     # The caller's locations, including absent values, when importing the login environment.
+    # The first six, TMPDIR and PATH also as `service install` writes them down for the service manager, unsets included.
     - HUMANIZE_HOME
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
@@ -293,14 +301,16 @@ env:
 
 subprocess:
   exec:
-    - systemctl  # --user show-environment, to locate an earlier default-path service
+    - systemctl  # --user show-environment, to locate an earlier default-path service; and by `service`: daemon-reload, enable, disable, restart, show
+    - launchctl  # by `service`, on macOS: bootstrap, bootout, print-disabled, list
+    - hmz-connector  # by `serve`: one for each listener; and `--version`, of one on PATH
     - ${SHELL}  # sh-family: -ilc for serve, -lc on a stdio destination; csh/tcsh: -l with a command on stdin
     - /bin/sh  # the daemon's own scripts, here and, through coganchor, on other machines; the programs they start end this list
     - mktemp  # the private file for the csh/tcsh stdio carrier; by a script: the index a rewind builds, beside the real one
     - rm  # unlink that file on its destination; by a script: its temporary files, a temporary clone no longer wanted, and what a person removes in its panels
     - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination; by a script, _NPROCESSORS_ONLN: how many processors another machine has, where it has no nproc
-    - hmz-daemon  # itself: the detached daemon, and each `runner`, in a session of its own
-    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, for an epic, to ask what a flow declares, or ahead of either (REQ-DAEMON-072); and `-Pc` or `-BPc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
+    - hmz-daemon  # itself: the detached daemon, each `runner`, in a session of its own, and `run` under `serve`
+    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, for an epic, to ask what a flow declares, or ahead of either (REQ-DAEMON-072); and `-Pc` or `-BPc`, asking the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
     - "{plugin:exec}"  # the [exec].command of a format 1 env driver, harness driver or flow
     - "{plugin:setup}"  # the [exec].setup of a format 1 package, as it is installed, in the copy that is installed
     - "{env:argv}"  # in a `local` env: what a flow or a person runs there
@@ -355,14 +365,16 @@ subprocess:
     - sysctl  # on a Mac: its processors and memory; looked for in /usr/sbin too
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
-    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # a flow runner dials it, says `runners.hello`, and redials once the daemon has gone
+    - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # a flow runner dials it, says `runners.hello`, and redials once the daemon has gone; `status`, `stop` and `serve` dial it too
+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock  # the same, where the machine directory is there
+    - "pipe://hmz-connector"  # by `serve`: the routes it says it listens on
     - unix://${SSH_AUTH_SOCK}  # by ssh, for git: the user's ssh agent
     - "pipe://hmz-daemon"  # readiness pipe for detached daemon and runner startup
     - "pipe://{python}"  # the standard input and output of a driver host
     - "pipe://plugin"  # the same, of a format 1 package's process
     - signal://0  # to a runner's recorded pid, and to a command given up in a `local` env: whether it still runs, nothing sent; a runner is asked by pidfd_open(2) as well
-    - signal://SIGTERM  # to a runner's process group, not gone 20 s after it was closed; to the process group of a git or an [exec].setup given up or out of time
-    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed; to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up; to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended, or 5 s after where the daemon itself stops; to what the git of a backup out of time or given up started that is in its process group or in that of the epic's process
+    - signal://SIGTERM  # to a runner's process group, not gone 20 s after it was closed; to the process group of a git or an [exec].setup given up or out of time; by `stop`, to the daemon; by `serve`, to the daemon and connectors it started, and, on Linux, by the kernel to a connector whose `serve` is gone
+    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed; to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up; to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended, or 5 s after where the daemon itself stops; to what the git of a backup out of time or given up started that is in its process group or in that of the epic's process; by `serve`, to the daemon and connectors it started, not gone after 5 s
     - signal://SIGSTOP  # just before SIGKILL, to the git of a backup out of time or given up and to a flow worker still there 20 s after it was told to stop, and to what either started that SIGKILL goes to: so that none starts another meanwhile
     - signal://SIGHUP  # ignored
     - "unix://{git:helper-socket}"  # by a credential helper, for git

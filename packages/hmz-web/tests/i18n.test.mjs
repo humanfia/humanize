@@ -248,7 +248,7 @@ test('the page sets its language before any of it is drawn', () => {
 // ---------------------------------------------------------------------------------------------
 // The catalogs against the page's own source.
 
-/** Every script of the page but the libraries it carries and the catalogs themselves. */
+/** Every script of the page, the client of its daemons too, but the libraries it carries and the catalogs themselves. */
 function sources(dir = STATIC, under = '') {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const name = under + entry.name
@@ -269,7 +269,9 @@ function called() {
     const imported = /^import \{([^}]*)\} from '[./]+\/i18n\.js'$/m.exec(text)
     if (!imported) {
       // Imported some other way -- over several lines, or whole -- its calls would go unseen.
-      if (/from '[./]+\/i18n\.js'/.test(text)) hidden.push(`${file}: imports i18n.js other than as \`import { t } from '…/i18n.js'\` on one line`)
+      // Handed on, only `t` and `pieces` would be called elsewhere unseen.
+      const handed = text.replace(/^export \{([^}]*)\} from '[./]+\/i18n\.js'$/gm, (all, names) => (/\b(?:t|pieces|as)\b/.test(names) ? all : ''))
+      if (/from '[./]+\/i18n\.js'/.test(handed)) hidden.push(`${file}: imports i18n.js other than as \`import { t } from '…/i18n.js'\` on one line`)
       continue
     }
     // Under its own name, or this scan would not know its calls.
@@ -310,6 +312,11 @@ function covered(context, what, found) {
 
 test('every call names its text as one single-quoted literal, which is what the catalogs are checked by', () => {
   assert.deepEqual(called().hidden, [])
+})
+
+test('what the client of the daemons says is among them, though it is another package', () => {
+  const { keys } = called()
+  assert.ok(keys.get('{route} is not a route.').some((at) => at.startsWith('hmz-sdk/')))
 })
 
 test('each language is one catalog, JSON, and what i18n.js holds is it without its notes', () => {

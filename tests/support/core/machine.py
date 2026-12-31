@@ -45,24 +45,26 @@ class Machine:
             **{f"XDG_{kind}_HOME": str(home / kind.lower()) for kind in kinds},
         }
         self.started: list[subprocess.Popen[bytes]] = []
+        #: What has `serve` run here: `hmz` or `hmz-daemon`.
+        self.serving = "hmz"
 
     def starts(self, *argv: str) -> subprocess.Popen[bytes]:
         """An `hmz` of this machine, leading a process group of its own."""
-        started = subprocess.Popen(
-            [sys.executable, "-m", "hmz", *argv],
-            env=self.env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        self.started.append(started)
-        return started
+        return self._runs(sys.executable, "-m", "hmz", *argv)
+
+    def serves(self, *argv: str) -> subprocess.Popen[bytes]:
+        """The `serve` of the program this machine is served by."""
+        if self.serving == "hmz":
+            return self.starts("serve", *argv)
+        return self._runs(str(daemon_bin.found()), "serve", *argv)
 
     def controls(self) -> subprocess.Popen[bytes]:
         """A daemon of this machine that a client of it might have started."""
+        return self._runs(str(daemon_bin.found()), "run")
+
+    def _runs(self, *argv: str) -> subprocess.Popen[bytes]:
         started = subprocess.Popen(
-            [str(daemon_bin.found()), "run"],
+            argv,
             env=self.env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,

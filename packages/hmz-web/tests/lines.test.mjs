@@ -2,7 +2,7 @@ import './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { encode, LineError, Lines, LONGEST } from '../src/hmz/web/static/rpc/index.js'
+import { encode, LineError, Lines, LONGEST } from '../src/hmz/web/static/hmz-sdk/index.js'
 
 const parsed = (line) => JSON.parse(new TextDecoder().decode(line))
 

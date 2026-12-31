@@ -1,5 +1,6 @@
-//! Whether the release of Humanize that is installed is later than the one this daemon is.
+//! Which releases of Humanize there are here, and whether one is later than this daemon.
 
+use std::fs;
 use std::path::Path;
 use std::process::Stdio;
 use std::str::FromStr;
@@ -8,10 +9,9 @@ use std::time::Duration;
 use pep440_rs::Version;
 use tokio::process::Command;
 
-use crate::plugins;
+use crate::envs::is_program;
+use crate::places::Places;
 
-/// Asked of an interpreter started for it: what is installed changes under one that runs.
-const ASKS: &str = "from importlib.metadata import version; print(version('hmz'))";
 /// The version of the release installed from an index, and nothing for one from anywhere else, which
 /// says where in a `direct_url.json` (PEP 610).
 const ASKS_INDEX: &str = "\
@@ -22,14 +22,18 @@ if hmz.read_text('direct_url.json') is None:
 /// How long it is given to say.
 const ANSWERING: Duration = Duration::from_secs(10);
 
-/// Whether the release installed is later than this one; not where nothing says which it is.
+/// Whether there is an `hmz-daemon` of a later release than this one among the programs of this
+/// machine, which a client put there: a directory for each version.
 pub async fn later_installed() -> bool {
-    let python = tokio::task::spawn_blocking(plugins::python).await;
-    let Ok(Ok(python)) = python else {
-        return false;
+    let looks = || {
+        let all = fs::read_dir(Places::resolve().ok()?.programs_dir()).ok()?;
+        all.flatten().find(|one| {
+            let is_later = one.file_name().to_str().is_some_and(is_later);
+            is_later && is_program(&one.path().join("hmz-daemon"))
+        })
     };
-    let said = asks(&python.program, ASKS).await;
-    said.is_some_and(|said| is_later(&said))
+    let found = tokio::task::spawn_blocking(looks).await;
+    found.is_ok_and(|found| found.is_some())
 }
 
 /// The version of the `hmz` a Python has from an index, or None for one from anywhere else.
@@ -63,7 +67,6 @@ pub fn later(one: &str, other: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;

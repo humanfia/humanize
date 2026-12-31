@@ -49,6 +49,8 @@ from tests.support.coganchor.doubles_u5 import (
 from tests.support.homes import setting
 from tests.support.loopback import answering
 
+from ..support import client
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
@@ -64,7 +66,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 _SESSION = "k-1"

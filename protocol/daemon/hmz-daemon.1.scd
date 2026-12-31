@@ -8,6 +8,14 @@ hmz-daemon - standalone Unix-socket JSON-RPC 2.0 control plane and per-host runn
 
 *hmz-daemon* *run*
 
+*hmz-daemon* *status* [*--json*]
+
+*hmz-daemon* *stop* [*--json*]
+
+*hmz-daemon* *serve* [*--listen* _SPEC_]... [*--no-color*] [*-q* | *-v*]
+
+*hmz-daemon* *service* (*install* | *uninstall* | *status*) [*--json*]
+
 *hmz-daemon* *daemon* [*--ready-fd* _FD_]
 
 *hmz-daemon* *runner* *--workspace* _PATH_ [*--slot* _SLOT_] [*--ready-fd* _FD_]
@@ -31,7 +39,8 @@ its own, which speaks the wire of its unit:
   own: the Python host *hmz.drivers* of *hmz-drivers*.
 
 It listens on local mode-0600 Unix-domain sockets inside the machine directory
-_MDIR_ alone and never binds a network listener.
+_MDIR_ alone and never binds a network listener; *serve* starts *hmz-connector*
+for that.
 
 *run*
 	Starts the daemon control plane in the foreground until *SIGINT* or
@@ -49,6 +58,55 @@ _MDIR_ alone and never binds a network listener.
 	that has not answered within 5 seconds, or fails, leaves its own environment
 	in use.
 
+*status*
+	Says whether a daemon of this machine runs, its pid, version and sockets,
+	and how many runners it has. Starts none. With *--json*, one object:
+	*running*, *pid*, *socket*, *ingress*, *version*, *runners* and *active*, the
+	runners with something going; *pid* and the last three are null where none
+	runs, and the last three also where one of another protocol does not say.
+
+*stop*
+	Sends *SIGTERM* to the daemon of this machine and waits at most 5 seconds
+	until it takes no more connections. Its runners go on. Writes *stopped
+	hmz-daemon (pid* _PID_*)*, or with *--json* an object with *stopped* true and
+	*pid*.
+
+*serve*
+	Keeps a daemon of this machine running in the foreground, and one
+	*hmz-connector* for each listener of *--listen* and of the setting *listen*,
+	each once, until *SIGINT* or *SIGTERM*; *SIGHUP* is ignored. A daemon that
+	runs already is left as it is, and one is started once it has ended. It
+	starts *hmz-daemon run* for that, with all *run* says of the login shell;
+	connectors keep the environment of *serve*. Writes *hmz-daemon serve:
+	listening on* _ROUTE_ to standard output as each listener opens. A connector
+	that exits is started again after 1 second, doubling up to 60; where the
+	daemon it started exits unasked, it ends the connectors and exits 1. On
+	Linux the connectors end with it, whatever ends it. The *hmz-connector* it
+	starts is the one the setting *connector* names, else the one beside
+	*hmz-daemon*, else the one of its own version in _DATA_/programs/_VERSION_/,
+	else the first of its own version on *PATH*. Without one it exits 4 where
+	*--listen* names a listener, and skips those of the settings, saying so.
+
+*service*
+	Manages the user's login service, a *launchd* agent on macOS and a *systemd*
+	user unit on Linux, that runs *serve* of this very program. Refused on any
+	other system.
+
+	*install* writes, enables and starts it, with the storage locations and the
+	*PATH* of its caller, the variables that are unset among them, and the
+	temporary directory where _MDIR_ is in it. One that runs otherwise is started
+	anew; its runners go on. Writes *hmz-daemon service: installed* _PATH_.
+
+	*uninstall* stops, disables and removes it. Writes *hmz-daemon service:
+	uninstalled* _PATH_.
+
+	*status* says whether it is installed, enabled and active, its file and its
+	pid.
+
+	With *--json*, *install* and *uninstall* write an object with *action* and
+	*path*, and *status* one with *manager*, *installed*, *enabled*, *active*,
+	*pid* and *path*.
+
 *daemon*
 	Detaches into a new session (double-fork), acquires _MDIR_/daemon.lock,
 	binds _MDIR_/daemon.sock and _MDIR_/ingress.sock, writes _MDIR_/daemon.json,
@@ -56,9 +114,9 @@ _MDIR_ alone and never binds a network listener.
 	supplied) once the sockets accept connections. With no session and no runner
 	left, it exits 2 seconds after the last one went, or 60 seconds after it
 	started where none ever came. With runners but no session for 2 seconds, it
-	also exits once a later release is installed than the one it is, unless a
-	runner of an *ai:* slot is among them; the next daemon takes the runners
-	over.
+	also exits once _DATA_/programs/ holds a later release than the one it is,
+	unless a runner of an *ai:* slot is among them; the next daemon takes the
+	runners over.
 
 *runner*
 	Runs a detached host process for *--workspace* _PATH_ and *--slot* _SLOT_.
@@ -108,6 +166,22 @@ driver is refused, saying which interpreters were tried.
 	*exec:*_HEX_, _HEX_ being 1 to 32 lowercase hexadecimal digits, for the host
 	of one chat, one AI-chan chat or one command.
 
+*--listen* _SPEC_
+	*serve*: a listener beside those of the setting *listen*, *tcp://*_ADDR_*:*_PORT_
+	or *p2p*. Repeatable.
+
+*--json*
+	*status*, *stop*, *service*: write the result as one JSON document on standard
+	output; a refusal as *{"error": {"code":* _N_*, "message":* _TEXT_*}}*.
+
+*-q*, *--quiet*
+	*serve*: do not say on standard error that a connector is started again, that a
+	listener of the settings is skipped, or that a daemon is started in place of
+	one that ended.
+
+*--no-color*, *-v*, *--verbose*
+	*serve*: taken for the services of earlier releases; without effect.
+
 *-V*, *--version*
 	Print the *hmz-daemon* version and protocol version and exit 0.
 
@@ -118,14 +192,24 @@ driver is refused, saying which interpreters were tried.
 
 *0*
 	Clean shutdown on *SIGINT*/*SIGTERM*, successful parent handoff after
-	*daemon* detach, or help/version written.
+	*daemon* detach, done, or help/version written. *status*: a daemon runs.
 
 *1*
-	Fatal startup, lock, socket bind, or runtime error.
+	Fatal startup, lock, socket bind, or runtime error. *stop*: no daemon runs.
+	*serve*: the daemon did not start, or exited unasked. *service*: refused, no
+	service to uninstall, another system, or the service manager failed.
 
 *2*
-	Usage error (unknown flag, missing required option, invalid slot, or invalid
-	descriptor).
+	Usage error (unknown flag, missing required option, invalid slot, invalid
+	listener, or invalid descriptor).
+
+*3*
+	*status*: no daemon runs, or it did not answer within 10 seconds. *stop*: it
+	did not stop within 5 seconds. Both: _MDIR_ is not a directory of this user's
+	that nobody else can write.
+
+*4*
+	*serve*: *--listen* names a listener and there is no *hmz-connector*.
 
 *130*
 	Interrupted by *SIGINT* during startup.
@@ -146,7 +230,8 @@ driver is refused, saying which interpreters were tried.
 
 *HOME*, *PATH*, *SHELL*, *USER*, *LOGNAME*
 	Base directory for default XDG paths, the login shell *run* asks, and
-	locating *coganchor*, *git*, *hmz* and *format = "1"* plugin executables.
+	locating *coganchor*, *hmz-connector*, *git*, *hmz* and *format = "1"* plugin
+	executables.
 	Where *HOME*, *SHELL*, or both *USER* and *LOGNAME* are unset or empty,
 	the user's entry in _/etc/passwd_ counts, and where that has none, on
 	Linux, what *getent*(1) answers within 5 seconds. Without a home, and
@@ -209,6 +294,15 @@ _DATA_/providers/_CLI_/_NAME_/
 _DATA_/flows/, _DATA_/flowverses/, _DATA_/envdrivers/, _DATA_/harnessdrivers/
 	What is installed on this machine, a directory for each.
 
+_DATA_/programs/
+	The programs of each release, put there by clients. Read only.
+
+~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
+	The login service on macOS.
+
+$XDG_CONFIG_HOME/systemd/user/hmz-daemon.service
+	The login service on Linux.
+
 _DATA_/epics/, _DATA_/chats/, _DATA_/ai/
 	The epics, the chats and AI-chan's chats, a directory for each: its record,
 	its journal, and _host.log_, what its runner wrote.
@@ -261,4 +355,18 @@ Run flows and drivers on a Python of your own choosing:
 
 ```
 HMZ_PYTHON=/opt/hmz/bin/python3 hmz-daemon run
+```
+
+Run the daemon and a TCP connector in the foreground, and at every login:
+
+```
+hmz-daemon serve --listen tcp://0.0.0.0:7443
+hmz-daemon service install
+```
+
+Ask after it, and stop it:
+
+```
+hmz-daemon status --json
+hmz-daemon stop
 ```

@@ -72,7 +72,9 @@ jobs:
               - packages/hmz-web/src/hmz/web/static/i18n/**
               - tests/support/suite.py
               - tests/support/homes.py
+              - tests/support/cogs.py
               - tests/support/integration.py
+              - packages/hmz-drivers/tests/support/client.py
               - tests/support/flows/**
               - tests/support/daemons.py
               - tests/support/due.tsv
@@ -319,7 +321,7 @@ jobs:
               - packages/hmz-drivers/src/hmz/coganchor/**
               - Cargo.toml
               - Cargo.lock
-              - protocol/coganchor/node.proto
+              - protocol/coganchor/**
               - packages/hmz-sdk-python/src/hmz/sdk/_internal/trust/**
             rust-hmz-daemon:
               - .github/scripts/limited.py

@@ -26,10 +26,10 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from tests.support import daemons
+from tests.support import cogs, daemons
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator
+    from collections.abc import Generator, Iterator
 
 #: The stand-in loops, one directory apiece.
 FLOWS = Path(__file__).parent / "flows"
@@ -83,11 +83,9 @@ def bubblewrap() -> None:
 
     Where `HMZ_BUBBLEWRAP_REQUIRED` is set, as CI sets it, the test fails instead.
     """
-    from hmz.coganchor.fence import BWRAP, able
-
     held = False
     with contextlib.suppress(OSError):
-        held = sys.platform == "linux" and able(BWRAP).fs
+        held = sys.platform == "linux" and cogs.able("bwrap")["fs"]
     if not held:
         unable = (
             pytest.fail if os.environ.get("HMZ_BUBBLEWRAP_REQUIRED") else pytest.skip
@@ -230,53 +228,10 @@ def end_controllers(under: Path) -> None:
             break
 
 
-def _asked_apart[T](ask: Callable[[], T]) -> T:
-    """What `ask` answers, asked under a machine directory of its own, whose controller is ended."""
-    import tempfile
-
-    asking = Path(tempfile.mkdtemp(prefix="ask-"))
-    was = os.environ.get("XDG_RUNTIME_DIR")
-    os.environ["XDG_RUNTIME_DIR"] = str(asking)
-    try:
-        return ask()
-    finally:
-        if was is None:
-            del os.environ["XDG_RUNTIME_DIR"]
-        else:
-            os.environ["XDG_RUNTIME_DIR"] = was
-        end_controllers(asking)
-
-
-def _supervises() -> bool:
-    """Whether a turn can be supervised here: Linux, and a controller that says so."""
-    from hmz.coganchor.providers import redirect
-
-    return sys.platform == "linux" and _asked_apart(redirect.supervises)
-
-
-def forgets_a_no() -> None:
-    """Has this process ask anew whether it can supervise, where it was last told that it cannot.
-
-    A yes is kept for good, and is as good for the next test. A no is kept for a minute, or for
-    good where there is no `coganchor`: that is what the test found that stood in for one, or for
-    whatever starts it.
-    """
-    if redirect := sys.modules.get("hmz.coganchor.providers.redirect"):
-        said = vars(redirect)["_SUPERVISES"]
-        said[:] = [one for one in said if one[0]]
-
-
-@pytest.fixture(autouse=True)
-def _each_test_asks_whether_it_can_supervise() -> Iterator[None]:
-    """Leaves no test the no of the one before: it would skip, or hold its agents otherwise."""
-    yield
-    forgets_a_no()
-
-
 @pytest.fixture
 def supervises(_machine_temp: None) -> bool:
     """Whether this machine can supervise a turn, for a test that holds something either way."""
-    return _supervises()
+    return cogs.supervises()
 
 
 @pytest.fixture
@@ -289,9 +244,7 @@ def supervised(supervises: bool) -> None:
 @pytest.fixture
 def walled_in(supervised: None, apart: None) -> None:
     """Skips a test of an agent supervised here for work elsewhere that Landlock cannot hold."""
-    from hmz.coganchor import fence
-
-    if not _asked_apart(lambda: fence.able(fence.LANDLOCK)[0]):
+    if not cogs.able("landlock")["fs"]:
         pytest.skip(
             "this machine has no Landlock (ABI 3 and seccomp) to wall in a supervised agent"
         )
