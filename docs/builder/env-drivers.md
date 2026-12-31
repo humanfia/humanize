@@ -259,6 +259,8 @@ see [A driver that is a program](#a-driver-that-is-a-program).
   `dependencies` are installed into go last on the module path, after hmz's own: nothing a
   driver ships hides a module hmz imports. Name your modules after the driver
   (`sandbox_driver`, not `driver`).
+- What else it imports comes by `dependencies` alone. That process and the bridge heed no variable
+  that Python reads, `PYTHONPATH` among them; the programs they start are given each as it is.
 - `dependencies` are installed with `uv pip install --target` into a site of the driver's own
   under `~/.cache/hmz/envdrivers/<id>/`, once per set of requirements and Python. Where the
   daemon's `PATH` has no `uv`, the `pip` of the Python that hosts drivers installs them. `hmz driver env install` prepares them. If missing, they are
@@ -272,7 +274,8 @@ see [A driver that is a program](#a-driver-that-is-a-program).
 - A `CanExec` driver's machines are reached through its *bridge*: a process coganchor runs
   for every command there, which loads the driver again and calls `exec`. The host passes
   the selected package and its dependency site, the runtime name and the handle. Python
-  starts with `-P` so it does not prepend the working directory to the module search path.
+  starts with `-P`, so that it does not prepend the working directory to the module search path,
+  and with `-E`.
 
 ### A driver that is a program
 

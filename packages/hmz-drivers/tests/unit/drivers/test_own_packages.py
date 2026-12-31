@@ -220,7 +220,7 @@ def test_a_copy_of_it_answers_what_it_is(name: str, tmp_path: Path) -> None:
 
     answers: list[dict[str, Any]] = []
     with subprocess.Popen(
-        [sys.executable, "-Pm", "hmz.drivers"],
+        [sys.executable, "-EPm", "hmz.drivers"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,

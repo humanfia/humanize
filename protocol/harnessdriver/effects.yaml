@@ -457,7 +457,7 @@ subprocess:
     - "{dsh:runtime}"  # used by hmz's built-in dsh driver: the runtime the DeepSeek Harness SDK bundles
     - "{settings:acp}"  # used by hmz's built-in acp driver: a CLI added by hand, its command verbatim
     - env  # used by hmz's built-in dsh driver: `env -u ...`, the runtime without the credentials its account does not name; the engine: `env -u DOCKER_HOST ... docker`, for a daemon other than the default, and, on a machine a turn runs on, `env pwd -P`, where a directory leads
-    - "{python}"  # used by hmz's built-in dsh driver, through the engine: `-Pm hmz.coganchor.launch`, which the SDK starts in place of the runtime and which has the controller start it; and `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv`
+    - "{python}"  # used by hmz's built-in dsh driver, through the engine: `-EPm hmz.coganchor.launch`, which the SDK starts in place of the runtime and which has the controller start it; and `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv`
     # What the engine starts to follow the sessions a CLI logs on another machine, as the turn's target says it is reached:
     - ssh  # the engine: an ssh:// target; and `ssh -G`, which connection sharing reads
     - docker  # the engine: a docker:// target, by `docker exec`

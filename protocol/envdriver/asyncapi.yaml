@@ -37,8 +37,9 @@ servers:
     protocol: stdio
     description: |
       Inherited pipes of the driver process: for a format 1 package `[exec].command`, started in
-      the package's directory; for a format 0 package, `<python> -Pm hmz.drivers`, <python>
-      being the one the daemon keeps for driver hosts, started in its owner's working directory. That host keeps the two pipes to itself: what a
+      the package's directory; for a format 0 package, `<python> -EPm hmz.drivers`, <python>
+      being the one the daemon keeps for driver hosts, started in its owner's working directory. The host heeds no PYTHON* variable; what it
+      starts is handed them unchanged. That host keeps the two pipes to itself: what a
       driver, or a command it starts, reads as its standard input is empty, and what it writes to
       its standard output goes to standard error.
 

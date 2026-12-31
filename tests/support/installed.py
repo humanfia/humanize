@@ -59,12 +59,16 @@ class Installation:
         for one in hmz.__path__:
             beside = shutil.ignore_patterns("__pycache__")
             _laid(Path(one), self.site / "hmz", beside)
-        #: The same as an environment, for who is told of no variable: what drivers are hosted on.
+        #: The same as an environment, for who heeds no variable: what drivers are hosted on. It
+        #: finds its library by where it is itself, and is no link for that.
         self.hosts = home / "bin" / "python3"
         self.hosts.parent.mkdir()
-        self.hosts.symlink_to(self.python)
-        says = f"home = {Path(self.python).parent}\n"
-        (home / "pyvenv.cfg").write_text(says)
+        _links(self.python, str(self.hosts))
+        for one in (Path(self.python).parents[1] / "lib").glob("libpython*"):
+            if one.is_file():
+                (home / "lib").mkdir(exist_ok=True)
+                _links(str(one), str(home / "lib" / one.name))
+        (home / "pyvenv.cfg").write_text(f"home = {self.hosts.parent}\n")
 
     def compiled(self) -> set[str]:
         """The modules something compiled is kept of, by their paths in the library."""

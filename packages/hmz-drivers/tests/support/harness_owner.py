@@ -184,10 +184,10 @@ class Owner:
         #: Cleared while it is to read nothing of what it is sent; what the driver logs it reads on.
         self.reading = threading.Event()
         self.reading.set()
-        started = ["-Pm", "hmz.drivers"]
+        started = ["-EPm", "hmz.drivers"]
         if before:
             runs = "import runpy; runpy.run_module('hmz.drivers', run_name='__main__')"
-            started = ["-Pc", f"{before}\n{runs}"]
+            started = ["-EPc", f"{before}\n{runs}"]
         self.process = subprocess.Popen(
             [sys.executable, *started],
             stdin=subprocess.PIPE,

@@ -41,8 +41,9 @@ def keeps_own() -> None:
 
     Which is Humanize, the packages of the Python this runs on, and its standard library.
 
-    Where it cannot be written it is not, and where Python was told to keep nothing it keeps
-    nothing.
+    Where it cannot be written it is not. No variable of the user's has a say in it, neither one
+    that has Python keep nothing nor one that has it keep all elsewhere: what drivers run in is
+    started to heed none.
     """
     # As they are now: a driver's directory is on the module path later, and may hold an `hmz`.
     own = tuple(

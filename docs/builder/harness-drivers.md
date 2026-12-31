@@ -259,7 +259,9 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   `dependencies` are installed into (with `uv pip install --target`, under
   `~/.cache/hmz/harnessdrivers/<id>/`) go last on the module path, after hmz's own: nothing a
   driver ships hides a module hmz imports. Where the daemon's `PATH` has no `uv`, the `pip` of
-  the Python that hosts drivers installs them.
+  the Python that hosts drivers installs them. What else a driver imports comes by `dependencies`
+  alone: its process heeds no variable that Python reads, `PYTHONPATH` among them, and the
+  programs it starts are given each as it is.
   `hmz driver harness install` prepares dependencies. The first turn of an active driver
   installs any missing dependencies. Listing alone never installs them. A driver of hmz's own
   gets its `dependencies` the same way. Until then what is missing is said where the harness is

@@ -329,7 +329,7 @@ subprocess:
     - rm  # unlink that file on its destination; by a script: its temporary files, a temporary clone no longer wanted, and what a person removes in its panels
     - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination; by a script, _NPROCESSORS_ONLN: how many processors another machine has, where it has no nproc
     - hmz-daemon  # itself: the detached daemon, each `runner`, in a session of its own, and `run` under `serve`
-    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 driver; and `-Pc` or `-BPc`, asking the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
+    - "{python}"  # `-EPm hmz.drivers`, the host of a format 0 driver; and `-Pc` or `-BPc`, asking the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
     - "{python:flows}"  # through the coganchor controller, on the machine of the worker: `-Pm hmz.flows.worker`, for an epic, to ask what a flow declares, or ahead of either (REQ-DAEMON-072); and, of HMZ_PYTHON, `-BPc`, whether it has hmz-flowrt
     - "{python:base}"  # asked its version; and `-m venv` and its pip with `--no-cache-dir`, where there is no `uv`
     - "{plugin:exec}"  # the [exec].command of a format 1 env driver, harness driver or flow

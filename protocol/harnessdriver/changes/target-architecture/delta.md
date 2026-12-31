@@ -533,7 +533,7 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 - `subprocess.exec`, replace (unit 29)
 
   ```diff
-  - - "{python}"  # used by hmz's built-in dsh driver, through the engine: `-Pm hmz.coganchor.launch`, which the SDK starts in place of the runtime and which has the controller start it; its relay, which the SDK starts in place of the runtime and which has the owner start it; and `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv`
+  - - "{python}"  # used by hmz's built-in dsh driver, through the engine: `-EPm hmz.coganchor.launch`, which the SDK starts in place of the runtime and which has the controller start it; its relay, which the SDK starts in place of the runtime and which has the owner start it; and `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv`
   + - "{python}"  # `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv`; used by hmz's built-in dsh driver: its relay, which the SDK starts in place of the runtime and which has the owner start it
   ```
 

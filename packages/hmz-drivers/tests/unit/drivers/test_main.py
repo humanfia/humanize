@@ -50,7 +50,7 @@ def told(*calls: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
         for n, (method, params) in enumerate(calls)
     ]
     ran = subprocess.run(
-        [sys.executable, "-Pm", "hmz.drivers"],
+        [sys.executable, "-EPm", "hmz.drivers"],
         input="".join(f"{line}\n" for line in lines),
         capture_output=True,
         text=True,

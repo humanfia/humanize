@@ -1,4 +1,4 @@
-"""The process one driver runs in: `python -Pm hmz.drivers`, spoken to over its input and output.
+"""The process one driver runs in: `python -EPm hmz.drivers`, spoken to over its input and output.
 
 It serves the package its `driver.hello` names, a harness driver as
 `protocol/harnessdriver/openrpc.json` states and an env driver as `protocol/envdriver/openrpc.json`

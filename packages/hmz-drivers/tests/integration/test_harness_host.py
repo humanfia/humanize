@@ -899,7 +899,7 @@ def test_a_process_whose_owner_is_killed_prints_nothing(
     log = tmp_path / "host.log"
     with log.open("wb") as printed:
         process = subprocess.Popen(
-            [sys.executable, "-Pm", "hmz.drivers"],
+            [sys.executable, "-EPm", "hmz.drivers"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=printed,

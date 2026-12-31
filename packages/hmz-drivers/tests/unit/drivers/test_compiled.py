@@ -1,4 +1,4 @@
-"""What the processes of drivers leave beside the modules they import.
+"""What the processes of drivers leave beside the modules they import, and what they heed.
 
 `protocol/harnessdriver/effects.yaml` and `protocol/envdriver/effects.yaml`: what Python compiled
 of Humanize's own, of what it stands on and of the standard library, and nothing beside a driver,
@@ -10,9 +10,11 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import site
 import subprocess
 import sys
 import tomllib
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -24,7 +26,6 @@ from ...support.harness_owner import BUILTIN
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
 #: A driver from elsewhere, by its type, which imports a module of its own. Its directory holds
 #: an `hmz` of its own too, which is none of Humanize's.
@@ -33,7 +34,7 @@ MODULE = "import box_more\nimport hmz.boxed\n\nclass Box:\n    pass\n"
 
 @pytest.fixture
 def humanize(tmp_path: Path) -> Path:
-    """A copy of Humanize that nothing was compiled of yet, first on the module path."""
+    """A copy of Humanize that nothing was compiled of yet."""
     site = tmp_path / "site"
     for one in hmz.__path__:
         shutil.copytree(
@@ -57,25 +58,46 @@ def package(at: Path, kind: str) -> Path:
     return at
 
 
+def hosts(kit: Path) -> Path:
+    """An environment that has a copy of Humanize as the daemon's has its own: by a path file.
+
+    What that stands on is found where this Python has it, and none of it is kept there.
+    """
+    at = kit.with_name(f"{kit.name}-hosts")
+    python = at / "bin" / "python3"
+    if not python.exists():
+        base = Path(os.path.realpath(getattr(sys, "_base_executable", sys.executable)))
+        python.parent.mkdir(parents=True)
+        python.symlink_to(base)
+        (at / "pyvenv.cfg").write_text(f"home = {base.parent}\n")
+        packages = at / "lib" / Path(os.__file__).parent.name / "site-packages"
+        packages.mkdir(parents=True)
+        lines = (str(one) for one in (kit, *site.getsitepackages()))
+        (packages / "hmz.pth").write_text("\n".join(lines))
+    return python
+
+
 def ran(
-    site: Path | Installation,
+    of: Path | Installation,
     *argv: str,
     said: str = "",
     env: Mapping[str, str] | None = None,
     on: Path | None = None,
 ) -> str:
-    """All a process says that is told some lines, and whose input ends once each is answered."""
+    """All a process says that is told some lines, and whose input ends once each is answered.
+
+    It is started as the daemon starts it, on a Python that has a copy of Humanize or is an
+    installation of it.
+    """
     kept = {
         name: value
         for name, value in os.environ.items()
         if name not in {"PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX"}
     }
-    python, its = sys.executable, {"PYTHONPATH": str(site)}
-    if isinstance(site, Installation):
-        python, its = site.python, site.env
+    python = of.hosts if isinstance(of, Installation) else hosts(of)
     with subprocess.Popen(
-        [python, "-Pm", *argv],
-        env={**kept, **its, **(env or {})},
+        [python, "-EPm", *argv],
+        env={**kept, **(env or {})},
         cwd=on,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -308,16 +330,53 @@ def test_a_bridge_leaves_nothing_beside_its_driver(
     assert compiled(root) == set()
 
 
-def test_nothing_is_kept_where_python_is_told_so(
-    humanize: Path, tmp_path: Path
+@pytest.mark.parametrize("of", ["a host", "a bridge"])
+def test_what_is_kept_is_what_it_is_whatever_a_variable_has_python_do(
+    humanize: Path, tmp_path: Path, of: str
 ) -> None:
-    root = package(tmp_path / "box", "harness-driver")
+    """INV-HRNDRV-006, INV-ENVDRV-006: those the user has set are for other programs."""
+    root = package(tmp_path / "box", "env-driver")
+    line = [str(root), "-", "h", "--", "true"]
+    argv, said = (["hmz.envdrivers.bridge", *line], "")
+    if of == "a host":
+        argv, said = (["hmz.drivers"], asked(root))
+    elsewhere = tmp_path / "elsewhere"
 
-    ran(
-        humanize,
-        "hmz.drivers",
-        said=asked(root),
-        env={"PYTHONDONTWRITEBYTECODE": "1"},
-    )
+    for variables in (
+        {"PYTHONPYCACHEPREFIX": str(elsewhere)},
+        {"PYTHONDONTWRITEBYTECODE": "1"},
+    ):
+        assert "Box" in ran(humanize, *argv, said=said, env=variables)
+        kept = compiled(humanize)
+        assert "hmz/drivers/_internal/compiled" in kept
+        assert compiled(root) == set()
+        assert not elsewhere.exists()
+        for one in humanize.rglob("__pycache__"):
+            shutil.rmtree(one)
 
-    assert compiled(humanize) == compiled(root) == set()
+
+#: A driver that is refused for what it found: which module, and what a program it starts is given.
+FINDS = """\
+import importlib.util, os, subprocess, sys
+
+there = importlib.util.find_spec("theirs") is not None
+shows = "import os; print(os.environ['PYTHONPATH'], os.environ['PYTHONUTF8'])"
+ran = subprocess.run([sys.executable, "-c", shows], capture_output=True, text=True)
+raise RuntimeError(f"found: {there}; given: {ran.stdout.strip()}.")
+"""
+
+
+@pytest.mark.parametrize("kind", ["harness-driver", "env-driver"])
+def test_a_host_heeds_no_variable_of_pythons_and_hands_each_on(
+    humanize: Path, tmp_path: Path, kind: str
+) -> None:
+    """`servers.stdio` of both `asyncapi.yaml`."""
+    root, users = package(tmp_path / "box", kind), tmp_path / "users"
+    (root / "box.py").write_text(FINDS)
+    users.mkdir()
+    (users / "theirs.py").write_text("")
+    env = {"PYTHONPATH": str(users), "PYTHONUTF8": "1"}
+
+    said = ran(humanize, "hmz.drivers", said=asked(root), env=env)
+
+    assert f"found: False; given: {users} 1." in said
