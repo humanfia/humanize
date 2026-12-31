@@ -25,7 +25,7 @@ import pytest
 from hmz.sdk._internal import where
 from hmz.sdk._internal.reach import daemon as daemon_bin
 from hmz.sdk._internal.reach import local
-from tests.support import records
+from tests.support import homes, records
 from tests.support.doubles_daemon import SAYS, Heard, hosting, project, until, written
 
 if TYPE_CHECKING:
@@ -336,7 +336,8 @@ def test_one_of_an_earlier_release_goes_on_and_is_taken_over(
     # As `hmz service install` of 0.5.0-beta.1 wrote it.
     environment = "\n".join(
         f'Environment="{name}={os.environ[name]}"'
-        for name in ("PATH", "TMPDIR", "XDG_RUNTIME_DIR")
+        for name in ("PATH", "TMPDIR", "XDG_RUNTIME_DIR", *homes.BASES)
+        if name in os.environ
     )
     login.unit.write_text(
         "[Unit]\nDescription=hmz service\n\n"
