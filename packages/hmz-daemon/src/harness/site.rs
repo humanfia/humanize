@@ -7,7 +7,7 @@ use crate::wire::harness::Placement;
 const WORKSPACE: &str = "/workspace";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Site {
+pub struct Site {
     /// What the workspace it is in is called here.
     pub named: String,
     /// Where that is on its machine: absolute, or in the home there by `~`.

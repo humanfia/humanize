@@ -106,8 +106,6 @@ pub struct Drawn {
     pub fence: Fence,
     /// What its rules alone let be written.
     ruled: Vec<String>,
-    /// What it keeps the CLI from changing of its own program.
-    pub kept: Vec<String>,
 }
 
 impl Held<'_> {
@@ -133,7 +131,7 @@ impl Held<'_> {
         if self.place.is_here() {
             fence.stage = text(&self.rooms.staged)?;
         }
-        Ok(Drawn { fence, ruled, kept })
+        Ok(Drawn { fence, ruled })
     }
 
     /// What its CLI reads and writes whatever its permission: its state, its sign-in, and what

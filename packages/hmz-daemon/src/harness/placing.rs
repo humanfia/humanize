@@ -36,7 +36,7 @@ const SAID: usize = 64 << 10;
 
 /// What another machine said of the CLI there.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Found {
+pub struct Found {
     /// The home of its user.
     pub home: String,
     /// What the variable that moves the CLI's own is there, or "".
@@ -75,7 +75,7 @@ impl<T: Clone> Answers<T> {
 
 /// What the machines said, for every session.
 #[derive(Default)]
-pub(super) struct Machines {
+pub struct Machines {
     has: Answers<Found>,
     fences: Answers<()>,
 }
@@ -107,7 +107,7 @@ pub(super) struct Asks<'a> {
 
 /// Where it runs.
 #[derive(Debug, Clone)]
-pub(super) struct Put {
+pub struct Put {
     pub place: Place,
     pub far: Far,
     /// What its machine said, where that is the one of the work.
@@ -270,7 +270,9 @@ impl Asks<'_> {
         }
         let put = self.puts(machines, controller, (is_env, on_another)).await;
         let put = put.map_err(|why| self.refused(why))?;
-        if self.follows.is_some_and(|was| was != put.place) {
+        // One here stays here, wherever its work goes.
+        let is_same = |was: Place| was == put.place || was.is_here() && put.place.is_here();
+        if self.follows.is_some_and(|was| !is_same(was)) {
             return Err(unsupported(format!(
                 "{} carries a session on only where its harness first ran",
                 self.harness

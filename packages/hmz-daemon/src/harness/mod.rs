@@ -1,6 +1,7 @@
 //! The coding agents: each a session in the process of its harness driver.
 
 pub mod added;
+mod admitting;
 mod answers;
 mod check;
 mod composing;

@@ -57,7 +57,7 @@ pub struct Opened<'a> {
 }
 
 /// Where the settings have the CLI of a harness held by its own sandbox: `sandbox.native`.
-fn is_native(settings: &Value, harness: &str) -> bool {
+pub fn is_native(settings: &Value, harness: &str) -> bool {
     let named = settings["sandbox"]["native"].as_array();
     named.is_some_and(|all| all.iter().any(|one| one == harness))
 }

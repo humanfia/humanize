@@ -659,18 +659,17 @@ impl Programs {
     }
 
     /// Takes in a program that was started, for as long as its session is open: one that was
-    /// closed as it started has it ended.
-    async fn takes_in(&self, program: &Arc<Program>) -> Result<(), Fault> {
-        {
-            let mut state = lock(&self.state);
-            let is_over = program.of.as_ref().is_some_and(|one| one.over.is_cancelled());
-            if !state.ended && !is_over {
-                state.programs.insert(program.id.clone(), program.clone());
-                return Ok(());
-            }
+    /// closed as it started has it ended, as nobody takes it.
+    fn takes_in(&self, begun: Begun) -> Result<Arc<Program>, Fault> {
+        let mut state = lock(&self.state);
+        let of = begun.program.as_ref().and_then(|one| one.of.as_ref());
+        if state.ended || of.is_some_and(|one| one.over.is_cancelled()) {
+            drop(state);
+            return Err(Fault::cancelled());
         }
-        program.stops(Duration::ZERO).await?;
-        Err(Fault::cancelled())
+        let program = begun.taken();
+        state.programs.insert(program.id.clone(), program.clone());
+        Ok(program)
     }
 
     async fn starts_one(
@@ -682,8 +681,7 @@ impl Programs {
         let input = asked.input != Some(false);
         let begun = self.begins(asked.into(), &call.peer).await?;
         let (pid, holder) = (begun.pid, begun.holder.clone());
-        let program = begun.taken();
-        self.takes_in(&program).await?;
+        let program = self.takes_in(begun)?;
         if !input {
             program.types(Vec::new(), true, None);
         }
@@ -706,12 +704,12 @@ impl Programs {
         let within = asked.timeout_ms.map(Duration::from_millis);
         self.room(call).await?;
         let begins = self.begins(asked.into(), &call.peer);
-        let program = tokio::select! {
-            begun = begins => begun?.taken(),
+        let begun = tokio::select! {
+            begun = begins => begun?,
             () = call.cancelled.cancelled() => return Err(Fault::cancelled()),
         };
         // Known for its session to end it, and to nobody by its id.
-        self.takes_in(&program).await?;
+        let program = self.takes_in(begun)?;
         let over = async {
             match &program.of {
                 Some(of) => of.over.cancelled().await,
