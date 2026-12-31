@@ -804,12 +804,16 @@ fn a_connector_has_the_environment_of_serve() {
     comes_up(&env, 0);
     connector.comes_up(1);
     let all = processes::environ(connector.starts()[0].0 as i32);
-    for one in [
-        "FROM=caller",
-        "HMZ_PYTHON_FOUND=/of/the/caller",
-        "PATH=/usr/bin:/bin",
+    for (name, value) in [
+        ("FROM", "caller"),
+        ("HMZ_PYTHON_FOUND", "/of/the/caller"),
+        ("PATH", "/usr/bin:/bin"),
     ] {
-        assert!(all.iter().any(|held| held == one), "{one}: {all:?}");
+        // Nothing else it has is told where this fails.
+        let mut held = all
+            .iter()
+            .filter_map(|one| one.strip_prefix(name)?.strip_prefix('='));
+        assert_eq!(held.next(), Some(value), "{name}");
     }
     serving.stops();
 }

@@ -198,9 +198,7 @@ def test_what_json_asks_for_is_one_document_as_its_schema_states(
             # Of this machine alone, whichever controller is named.
             json.loads(said.out)
             continue
-        # hmz-runtime(1) has a line of its own there, which names what it stands for.
-        renamed = said.err.count("\n") == 1 and "hmz machine" in said.err
-        assert renamed if words[0] == "runtime" else not said.err, (words, said)
+        assert not said.err, (words, said)
         document = json.loads(said.out)
         conforms(document, "error")
         refused.add(document["error"]["code"])

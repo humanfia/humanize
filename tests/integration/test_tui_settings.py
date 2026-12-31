@@ -14,7 +14,7 @@ from textual.widgets import Button, OptionList
 
 from hmz.sdk._internal.places import config
 from hmz.sdk.client import Client
-from hmz.sdk.frontend import Runtime
+from hmz.sdk.frontend import MachineRecord
 from hmz.tui import Humanize
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.pick import machines
@@ -410,7 +410,7 @@ async def test_an_answer_that_comes_as_the_interface_ends_is_put_up_nowhere(
             return "it has gone"
 
         monkeypatch.setattr("hmz.tui.pick.machines._checked", late)
-        box = Runtime(driver="docker", name="box", config={})
+        box = MachineRecord(driver="docker", name="box", config={})
         sheet._checks(box)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
         await shows(pilot, "checking docker/box")
     assert answered.is_set()

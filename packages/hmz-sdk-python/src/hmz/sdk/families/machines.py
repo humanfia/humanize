@@ -55,11 +55,6 @@ class Listed:
     machines: tuple[MachineRecord, ...]
     """The machines written down, in the daemon's order."""
 
-    @property
-    def runtimes(self) -> tuple[MachineRecord, ...]:
-        """Backward-compatible alias for `machines`."""
-        return self.machines
-
 
 @dataclass(frozen=True)
 class Driver:
@@ -129,8 +124,9 @@ def machine_of(said: Mapping[str, Any]) -> MachineRecord:
 
 
 def _listed(said: Mapping[str, Any]) -> Listed:
-    items = said["machines"] if "machines" in said else said.get("runtimes", ())
-    return Listed(dict(said["local"]), tuple(machine_of(one) for one in items))
+    return Listed(
+        dict(said["local"]), tuple(machine_of(one) for one in said["machines"])
+    )
 
 
 class Machines(Family):

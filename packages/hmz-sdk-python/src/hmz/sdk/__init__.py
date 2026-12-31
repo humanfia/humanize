@@ -8,7 +8,7 @@
     ).run()
 
 :class:`Hmz` is a workspace and everything that can be done in it: what was set up to run
-there, the accounts, the runtimes, the epics already written. Its epics are run by a daemon
+there, the accounts, the machines, the epics already written. Its epics are run by a daemon
 and never in the process that asked: :meth:`Hmz.run` has this machine's daemon check the epic
 and hold it on a slot of its own, and :class:`Run` follows it there as one more frontend, so
 the epic outlives the program that asked for it. Every role is given as a spec.
@@ -54,7 +54,6 @@ if TYPE_CHECKING:
         Untrusted,
     )
     from hmz.sdk.running import Hmz, Run
-    from hmz.sdk.runtimes import Runtimes
 
 __all__ = [
     "Accounts",
@@ -75,7 +74,6 @@ __all__ = [
     "Remotes",
     "Route",
     "Run",
-    "Runtimes",
     "Unfetched",
     "Unreachable",
     "Unsupported",
@@ -104,7 +102,6 @@ _WRITTEN = {
     "Remotes": "hmz.sdk.client",
     "Route": "hmz.sdk._internal.reach.routes",
     "Run": "hmz.sdk.running",
-    "Runtimes": "hmz.sdk.runtimes",
     "Unfetched": "hmz.sdk.programs",
     "Unreachable": "hmz.sdk.programs",
     "Unsupported": "hmz.sdk.programs",

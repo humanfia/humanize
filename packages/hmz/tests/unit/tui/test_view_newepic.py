@@ -74,7 +74,6 @@ ANSWERS: dict[str, Any] = {
         }
     },
     "machines.list": {"machines": [{"driver": "ssh", "name": "box"}]},
-    "runtimes.list": {"runtimes": [{"driver": "ssh", "name": "box"}]},
     "settings.get": {
         "backup": {"targets": [{"name": "mirror", "url": "git@x"}], "defaults": []}
     },

@@ -40,6 +40,10 @@ class El extends EventTarget {
   removeAttribute(name) {
     delete this.attributes[name]
   }
+  toggleAttribute(name, on = !this.hasAttribute(name)) {
+    if (on) this.setAttribute(name, '')
+    else this.removeAttribute(name)
+  }
   get classList() {
     const has = () => (this.attributes.class || '').split(' ').filter(Boolean)
     return {

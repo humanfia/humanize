@@ -163,7 +163,8 @@ def test_every_method_of_the_daemon_has_one_of_the_sdk_that_makes_it_as_declared
         ]
     }
     made = _calls()
-    assert set(made) == set(declared) - INTERNAL
+    deprecated = {name for name, one in declared.items() if one.get("deprecated")}
+    assert set(made) == set(declared) - INTERNAL - deprecated
 
     for method, asked in made.items():
         params = {one["name"]: one for one in declared[method]["params"]}

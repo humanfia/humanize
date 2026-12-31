@@ -13,6 +13,7 @@
 // is drawn at once as the page last saw it (logs.js), and
 // what her host then tells is added to it.
 
+import { onceUp } from '../again.js'
 import { call, daemon, idOf, onDaemon, poll, refresh } from '../api.js'
 import { PRESETS, TITLED, actionsOf, created, earlierOf, faceUrl, marked, marksOf, missing, ordered, previewOf, read, scopeOf, scopeSaid, scopesOf, sessionOf, settled, stateOf, titleOf, told, typingOf, unreadOf } from '../aichan.js'
 import { retitling } from '../chat-actions.js'
@@ -541,14 +542,20 @@ export function mount(app, where) {
           () => {},
         )
       // Her nous, picked as a new chat's is: the one she last used until another is.
-      Promise.all([call('settings.get'), readBackends()]).then(
+      const picks = () => Promise.all([call('settings.get'), readBackends()]).then(
         ([settings]) => {
           if (away || made) return
           chip = modelChip('ai_chan', settings.ai_chan || '')
           box.tray.prepend(chip.node)
         },
-        (error) => away || fill(box.said, problem(error)),
+        (error) => {
+          if (away) return
+          const said = problem(error)
+          fill(box.said, said)
+          onceUp(error, () => (said.remove(), picks()), () => !away && !made)
+        },
       )
+      picks()
     }
 
     function draw(seen) {

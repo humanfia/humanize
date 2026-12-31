@@ -13,8 +13,9 @@
 // one. What a card or a tab opens stands under them, so that none moves. Where there is nothing
 // to list, the page says so and offers what gets something there.
 
+import { unread } from '../again.js'
 import { call, given, hash, poll, refresh } from '../api.js'
-import { stays } from '../app.js'
+import { covered, stays } from '../app.js'
 import { confirming } from '../confirm.js'
 import { acting, empty, fill, h, icon, iconButton, permitted, problem, runsAsYou } from '../dom.js'
 import { t } from '../i18n.js'
@@ -238,7 +239,8 @@ export function mount(root, { query }) {
 
   async function show(name) {
     chosen = name
-    stays({ flow: name })
+    // Read again under a dialog opened over it, the address is the dialog's own.
+    if (!covered()) stays({ flow: name })
     for (const card of list.querySelectorAll('.card')) {
       card.classList.toggle('chosen', card.dataset.flow === name)
       card.setAttribute('aria-pressed', String(card.dataset.flow === name))
@@ -249,7 +251,7 @@ export function mount(root, { query }) {
       // The entry points on offer, where none were read yet: a flow opened by its address.
       ;[flow, offered] = await Promise.all([call('flows.get', { name }), offered.length ? offered : call('flows.list', {}).then((data) => data.flows, () => offered)])
     } catch (error) {
-      if (chosen === name) open(problem(error))
+      if (chosen === name) open(unread(error, () => show(name)))
       return
     }
     // Another flow was chosen while this one was read: what it says is no longer asked for.
@@ -391,7 +393,7 @@ export function mount(root, { query }) {
   async function openVerse(name) {
     verse = name
     missed = ''
-    stays({ tab: 'verses', verse: name })
+    if (!covered()) stays({ tab: 'verses', verse: name })
     choose(name)
     put(h('p', { class: 'loading', role: 'status' }, t('Reading {name}…', { name: verseName(name) })))
     // And the entry points on offer, which say what an installed flow of it is started as: asked
@@ -405,7 +407,7 @@ export function mount(root, { query }) {
       // One that is not listed gives way to the first, at once or once they are read.
       if (verses && !listed(name)) return openVerse(verses.verses[0].name)
       missed = name
-      put(problem(error))
+      put(unread(error, () => openVerse(name)))
       return
     }
     if (verse !== name) return

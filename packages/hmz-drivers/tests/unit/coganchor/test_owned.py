@@ -672,6 +672,21 @@ def test_a_process_let_go_of_is_ended_by_another_thread(here: Here) -> None:
     assert started.wait(30) != 0
 
 
+def test_a_process_that_takes_a_moment_to_stop_says_what_it_ended_with(
+    here: Here, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def nobody(*_: object) -> None:
+        """Waits for no program: whoever did might have its status before the stop does."""
+
+    monkeypatch.setattr(here.programs, "_waits", nobody)
+    script = "trap 'sleep 0.3; exit 3' TERM; echo up; while :; do sleep 0.05; done"
+    started = popen(shell(here, script), stdout=subprocess.PIPE, encoding="utf-8")
+    assert isinstance(started, Process)
+    assert started.stdout is not None
+    assert started.stdout.readline() == "up\n"
+    assert started.stops(10) == 3
+
+
 def test_output_that_goes_nowhere_is_taken() -> None:
     told = _Told(stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     assert told.process.stdout is None

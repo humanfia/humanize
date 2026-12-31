@@ -248,7 +248,7 @@ def _written(workspace: Path) -> dict[str, Any]:
             ("slurm", {"partition": "gpu", "time": "1:00:00"}),
             ("apple-container", {"image": "python:3.12"}),
         ):
-            hmz.runtimes.set(driver, "r1", fields)
+            hmz.machines.set(driver, "r1", fields)
     # An added harness that declared what it needs is kept as a mapping by the next write.
     kept.changes(
         lambda held: held.update(

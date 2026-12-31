@@ -471,10 +471,15 @@ mod tests {
                     workdir: "/work".to_owned(),
                 };
                 let there = of.drivers.envs();
-                let found = reach(work, &spec, &[env], &there, &machines, &*of.checks).await;
-                assert!(found.elsewhere);
-                assert_eq!(found.fenceless, fenceless, "{name}");
-                assert_eq!(found.dirs.contains(&"/".to_owned()), anywhere, "{name}");
+                // Given for a role, or for the flow itself.
+                for (envs, flow_env) in [(vec![env.clone()], vec![]), (vec![], vec![env])] {
+                    let checks = &*of.checks;
+                    let found = reach(work, &spec, &envs, &flow_env, &there, &machines, checks);
+                    let found = found.await;
+                    assert!(found.elsewhere);
+                    assert_eq!(found.fenceless, fenceless, "{name}");
+                    assert_eq!(found.dirs.contains(&"/".to_owned()), anywhere, "{name}");
+                }
             }
         }
         let heard = std::fs::read_to_string(double.join("heard.jsonl")).unwrap();

@@ -1,4 +1,5 @@
-"""Black-box acceptance tests for `hmz machine` and deprecated `hmz runtime`."""
+"""Black-box acceptance tests for `hmz machine`.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +11,13 @@ import pytest
 
 from hmz.cli import main, tree
 from hmz.cli._internal.words import t
-from hmz.sdk.families.runtimes import Checked, Discovered, Driver, Listed, Runtime
+from hmz.sdk.families.machines import (
+    Checked,
+    Discovered,
+    Driver,
+    Listed,
+    MachineRecord,
+)
 
 SCHEMAS: dict[str, dict[str, Any]] = {
     "ssh": {
@@ -48,7 +55,7 @@ def _listed(*machines: Any) -> Listed:
 
 
 def _box() -> Any:
-    return Runtime(
+    return MachineRecord(
         "ssh",
         "gpu-box",
         {"host": "gpu-box", "port": 22, "made": "typed"},
@@ -59,7 +66,7 @@ def _box() -> Any:
 
 @pytest.fixture
 def machines_client(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
-    """Mock daemon client reached by `hmz machine` and `hmz runtime`."""
+    """Mock daemon client reached by `hmz machine`."""
     client = mock.Mock()
     monkeypatch.setattr(tree, "reach", mock.Mock(return_value=client))
     listed = _listed(_box())
@@ -71,7 +78,6 @@ def machines_client(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
         Discovered("gpu-box", {"alias": "gpu-box", "made": "imported"}, True),
         Discovered("lab-2", {"alias": "lab-2", "made": "imported"}, False),
     )
-    client.runtimes = client.machines
     return client
 
 
@@ -129,23 +135,16 @@ def test_machine_add_auto_true_false_and_invalid(
     machines_client.machines.set.assert_not_called()
 
 
-def test_runtime_alias_deprecation_stream_isolation(
+def test_a_machine_goes_by_no_earlier_name(
     machines_client: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`hmz runtime` forwards to `hmz machine` and warns on stderr."""
-    assert main(["runtime", "list"]) == 0
-    captured = capsys.readouterr()
-    assert "hmz machine" in captured.err
-    assert "hmz machine" not in captured.out
-    assert "gpu-box" in captured.out
-
-    assert main(["runtime", "list", "--json"]) == 0
-    captured = capsys.readouterr()
-    assert "hmz machine" in captured.err
-    assert "hmz machine" not in captured.out
-    payload = json.loads(captured.out)
-    assert "local" in payload
-    assert "machines" in payload or "runtimes" in payload
+    """`hmz runtime` is a command as unknown as any other."""
+    assert "runtime" not in tree.commands()
+    with pytest.raises(SystemExit) as raised:
+        main(["runtime", "list"])
+    assert raised.value.code == 2
+    assert capsys.readouterr().out == ""
+    machines_client.machines.list.assert_not_called()
 
 
 def test_env_commands_preserved_without_conflict() -> None:
@@ -153,7 +152,6 @@ def test_env_commands_preserved_without_conflict() -> None:
     cmds = tree.commands()
     assert "machine" in cmds
     assert "env" in cmds
-    assert "runtime" in cmds
     machine_subs = {sub.name for sub in cmds["machine"].commands}
     env_subs = {sub.name for sub in cmds["env"].commands}
     assert {

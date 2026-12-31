@@ -4,8 +4,9 @@
 // and opens that chat -- offered only for a session its row says is `continuable`, and otherwise
 // said not to be. Nothing is said to the session itself, and nothing of it is changed.
 
+import { unread } from '../again.js'
 import { call, hash, refresh } from '../api.js'
-import { acting, fill, h, headline, problem, when } from '../dom.js'
+import { acting, fill, h, headline, when } from '../dom.js'
 import { t } from '../i18n.js'
 import { harnessName } from '../names.js'
 import { readHarnesses } from '../pickers.js'
@@ -52,7 +53,7 @@ export function mount(root, { parts, query }) {
   // Opened by its address, before any picker has asked what the harnesses are called.
   if (harnessName(harness) === harness) readHarnesses()
 
-  call('chat.harness.get', { ...named, trace: true }).then(
+  const reads = () => call('chat.harness.get', { ...named, trace: true }).then(
     (one) => {
       if (gone) return
       read = one
@@ -60,8 +61,9 @@ export function mount(root, { parts, query }) {
       const said = one.trace.filter((each) => each.actions.length)
       fill(box, said.length ? saidTraced(...said.map((each) => ({ ...each, label: each.key }))) : h('p', { class: 'dim' }, t('Its logs held nothing said.')))
     },
-    (error) => !gone && fill(box, problem(error)),
+    (error) => !gone && fill(box, unread(error, reads)),
   )
+  reads()
   return () => {
     gone = true
     window.removeEventListener('hmz:harnesses', heard)

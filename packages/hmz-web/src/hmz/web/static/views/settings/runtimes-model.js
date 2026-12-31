@@ -1,7 +1,7 @@
 // What the Runtimes page offers, apart from how it is drawn. Nothing here touches the page, so
 // it is read the same by the page and by its tests.
 //
-// A runtime's form is drawn from its driver alone: `runtimes.drivers` answers the JSON Schema
+// A runtime's form is drawn from its driver alone: `machines.drivers` answers the JSON Schema
 // of the driver's `Config`, with the hints a driver gives each field beside its type -- what
 // it is called (`label`), where it comes (`order`), whether it is a secret, a path on the
 // daemon's machine or text of many lines -- and every field is read off that, whichever driver

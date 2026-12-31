@@ -1,7 +1,7 @@
 # ruff: noqa: PYI021 -- the docstrings are the protocol's statement of behaviour
 """The SDK: how a program that is not hmz drives hmz over JSON-RPC.
 
-It reads and writes this machine's settings (`Flows`, `Accounts`, `Runtimes`,
+It reads and writes this machine's settings (`Flows`, `Accounts`, `Machines`,
 `NousBook`, `Epics`, backups) and makes, runs and steers epics (`Hmz.run`, `Run`,
 `Hmz.exec`). Every epic runs in a daemon, never in the calling process; every role is
 given as a spec, and the SDK is standalone with zero internal `hmz-*` package
@@ -55,7 +55,6 @@ __all__ = [
     "Remotes",
     "Route",
     "Run",
-    "Runtimes",
     "Unfetched",
     "Unreachable",
     "Unsupported",
@@ -69,8 +68,8 @@ def __getattr__(name: str) -> object: ...
 class Hmz:
     """hmz for one workspace; constructing it reads no file, starts no process and imports no flow.
 
-    `flows`, `accounts`, `machines`, `runtimes`, `env_drivers`, `harness_drivers`, `nous`,
-    `epics`, `backups` and `daemons` each return the same object on every access; `verses` is
+    `flows`, `accounts`, `machines`, `env_drivers`, `harness_drivers`, `nous`, `epics`,
+    `backups` and `daemons` each return the same object on every access; `verses` is
     `flows.verses`.
     """
 
@@ -91,8 +90,6 @@ class Hmz:
     def accounts(self) -> Accounts: ...
     @property
     def machines(self) -> Machines: ...
-    @property
-    def runtimes(self) -> Runtimes: ...
     @property
     def env_drivers(self) -> EnvDrivers: ...
     @property
@@ -900,9 +897,6 @@ class Machines:
         unreached, with why.
         """
 
-class Runtimes(Machines):
-    """Backward-compatible alias for `Machines` delegating to the `machines.*` daemon family."""
-
 class NousBook:
     """The nous this machine's daemon has written.
 
@@ -1314,8 +1308,6 @@ class Client:
     def paths(self) -> Any: ...
     @property
     def runs(self) -> Any: ...
-    @property
-    def runtimes(self) -> Any: ...
     @property
     def secrets(self) -> Any: ...
     @property
@@ -2283,11 +2275,6 @@ class MachineRecord:
 
 @type_check_only
 @dataclass(frozen=True)
-class Runtime(MachineRecord):
-    """Backward-compatible alias for `MachineRecord`."""
-
-@type_check_only
-@dataclass(frozen=True)
 class MachineDriver:
     """An env driver a machine may be saved for.
 
@@ -2306,13 +2293,8 @@ class MachineDriver:
 
 @type_check_only
 @dataclass(frozen=True)
-class RuntimeDriver(MachineDriver):
-    """Backward-compatible alias for `MachineDriver`."""
-
-@type_check_only
-@dataclass(frozen=True)
 class Discovered:
-    """A runtime a driver found; `saved` is whether one of its name is saved already."""
+    """A machine a driver found; `saved` is whether one of its name is saved already."""
 
     name: str
     config: dict[str, Any]

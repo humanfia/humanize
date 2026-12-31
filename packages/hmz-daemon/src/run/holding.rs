@@ -9,6 +9,7 @@ use super::admission::Checks;
 use super::drivers::{EnvKind, Harness, Machines};
 use super::roles::declared;
 use super::specs::{EnvSpec, candidates};
+use crate::plugins::flow_env_role;
 
 /// Where they may.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -94,27 +95,32 @@ async fn unfenced(
     checks.unfenced(&spec.driver, &spec.provider, &config).await
 }
 
-/// Where the sessions of a run given these environments may work.
+/// Where the sessions of a run given these environments may work, and the one its flow runs in, or
+/// each that it may run in.
 pub async fn reach(
     workspace: &Path,
     spec: &FlowSpec,
     envs: &[EnvSpec],
+    flow_env: &[EnvSpec],
     there: &BTreeMap<String, EnvKind>,
     machines: &Machines,
     checks: &dyn Checks,
 ) -> Reach {
+    let beside = flow_env_role(spec, |name| envs.iter().any(|one| one.role == name));
+    let roles = envs.iter().map(|one| (one, declared(spec, &one.role)));
+    let all = roles.chain(flow_env.iter().map(|one| (one, Some(&beside))));
     let pooled = |one: &EnvSpec| spec.pools.iter().any(|pool| pool.name == one.role);
     let said = |at: PathBuf| at.to_string_lossy().into_owned();
     let mut dirs = vec![said(
         std::path::absolute(workspace).unwrap_or(workspace.into()),
     )];
-    let (own, away): (Vec<_>, Vec<_>) = envs.iter().partition(|one| here(one, there, machines));
-    let known = own.iter().filter(|one| !pooled(one));
-    dirs.extend(known.map(|one| said(expanded(&one.workdir))));
+    let (own, away): (Vec<_>, Vec<_>) = all.partition(|(one, _)| here(one, there, machines));
+    let known = own.iter().filter(|(one, _)| !pooled(one));
+    dirs.extend(known.map(|(one, _)| said(expanded(&one.workdir))));
 
     let (mut fenceless, mut anywhere) = (!away.is_empty(), false);
-    for one in &away {
-        for at in candidates(one, declared(spec, &one.role), there, machines) {
+    for (one, role) in &away {
+        for at in candidates(one, *role, there, machines) {
             let says = unfenced(&at, there, machines, checks).await;
             // Only a machine of a driver that says what it can fence is known not to be this one.
             let elsewhere = if builtin(there, &at.driver) {

@@ -44,7 +44,7 @@
 // The daemons the page keeps: `local()`, Local's entry -- `unix:` in `hmz-web` and on macOS, and
 // `wsl` on Windows in the desktop application -- and `registry()` -- `list()`, `add(entry)`,
 // `update(name, changes)` and `remove(name)`, an entry its `name`, `routes` and, where it has one,
-// `secret`; `migrated(route)` writes a route an earlier version kept as it is now.
+// `secret`.
 //
 // What the package itself says -- why a route failed, that a call was given up -- is in English,
 // unless `translated(fn)` was given a program's own words for it. `toBase64` and `fromBase64` are
@@ -56,7 +56,7 @@ export { translated } from './i18n.js'
 export { encode, LineError, Lines, LONGEST } from './lines.js'
 export { Dropped, ERRORS, Peer, RpcError } from './peer.js'
 export { fromBase64, Pipe, toBase64 } from './pipe.js'
-export { local, migrated, registry } from './registry.js'
+export { local, registry } from './registry.js'
 export { race, routeKind, trusted } from './routes.js'
 export { tauri } from './tauri.js'
 export { WRITES } from './writes.js'
