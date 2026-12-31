@@ -410,6 +410,43 @@ def test_the_programs_of_two_releases_are_kept(
     assert released.left() == ["0.6.0", "0.6.0-beta.1"]
 
 
+def test_the_programs_are_there_by_their_names(
+    released: Released, github: GitHub, tmp_path: Path
+) -> None:
+    """REQ-CLI-025, of a later release."""
+    links = [tmp_path / "home/.local/bin" / one for one in PROGRAMS[:2]]
+    for number in ("0.6.0", "0.6.1"):
+        github.body = packed(*PROGRAMS, number)
+        released.becomes(number)
+        assert main(["update", "--programs", "-q"]) == 0
+        assert [one.readlink() for one in links] == [
+            released.programs / number / one.name for one in links
+        ]
+
+
+@pytest.mark.parametrize("name", PROGRAMS[:2])
+@pytest.mark.parametrize("is_link", [False, True], ids=["file", "link"])
+def test_a_program_of_the_users_own_stays_as_it_is(
+    is_link: bool, name: str, released: Released, github: GitHub, tmp_path: Path
+) -> None:
+    """REQ-CLI-025, of what is there by that name and leads to none of the programs."""
+    links = tmp_path / "home/.local/bin"
+    links.mkdir(parents=True)
+    mine = tmp_path / "mine" if is_link else links / name
+    mine.write_text("my own")
+    if is_link:
+        (links / name).symlink_to(mine)
+    (other,) = {*PROGRAMS[:2]} - {name}
+    for number in ("0.6.0", "0.6.1"):
+        github.body = packed(*PROGRAMS, number)
+        released.becomes(number)
+        assert main(["update", "--programs", "-q"]) == 0
+        assert (links / name).is_symlink() is is_link
+        assert not is_link or (links / name).readlink() == mine
+        assert mine.read_text() == "my own"
+        assert (links / other).readlink() == released.programs / number / other
+
+
 def test_what_a_fetch_going_on_has_is_let_be(released: Released) -> None:
     """And what one that was killed left goes, as nothing else there does."""
     released.unpacked("0.4.0", days=3)
