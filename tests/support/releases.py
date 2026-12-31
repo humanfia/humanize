@@ -152,6 +152,7 @@ def serving(certificates: tuple[Path, Path]) -> Generator[GitHub]:
     """GitHub, behind a proxy that takes whoever asks for any of its hosts there."""
     held = GitHub(certificates[0])
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(certificates[1])
 
     class Answers(http.server.BaseHTTPRequestHandler):
