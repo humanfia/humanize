@@ -309,6 +309,9 @@ class Side:
         self.root = self._made(HOMES.resolve())
         self.home, self.project = self.root / "home", self.root / "project"
         self.config, self.data = self.root / "config", self.root / "data"
+        # What drivers are hosted on, which the Python daemon kept nowhere: what is there is held by
+        # tests/driver_python.rs.
+        self.hosted = self.data / "hmz/python"
         self.runtime, self.bin = self.root / "run", self.root / "bin"
         self.kept: list[Any] = []
         #: The names of agents a case found that nothing told says, which are made up too.
@@ -612,9 +615,7 @@ class Side:
             for at in sorted(base.rglob("*"))
             if (at.is_file() or at.is_symlink())
             and at != self.gits
-            # What drivers are hosted on, which the Python daemon kept nowhere: what is there is
-            # held by tests/driver_python.rs.
-            and not at.is_relative_to(self.data / "hmz/python")
+            and not at.is_relative_to(self.hosted)
             and at.parent.name != "__pycache__"
             and not (at in self.had and at.read_bytes() == self.had[at])
         }

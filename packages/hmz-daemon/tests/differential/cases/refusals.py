@@ -242,6 +242,8 @@ def kept(on: Side) -> dict[str, tuple[int, int]]:
     while left:
         with os.scandir(left.pop()) as listed:
             for one in listed:
+                if Path(one.path) == on.hosted:
+                    continue
                 folder = one.is_dir(follow_symlinks=False)
                 said = one.stat(follow_symlinks=False)
                 found[one.path] = (0, 0) if folder else (said.st_size, said.st_mtime_ns)
