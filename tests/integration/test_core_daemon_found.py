@@ -1,9 +1,9 @@
 """Which `hmz-daemon` a client starts: one of its own version, wherever that is.
 
 REQ-SDK-010: the one in the programs directory of the client's version, else the one its checkout
-built, else the one on `PATH` where that says it is of this version. What lies beside the Python is some earlier release's, which pip put there.
-A client keeps a copy of its own of how it is found, or takes the SDK's, and all of them say the
-same.
+built, else the one on `PATH` where that says it is of this version. What lies beside
+the Python is some earlier release's, which pip put there. A client keeps a copy of its own of how
+it is found, or takes the SDK's, and all of them say the same.
 """
 
 from __future__ import annotations

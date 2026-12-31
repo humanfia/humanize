@@ -6,7 +6,7 @@ all of `protocol/sdk/effects.yaml` stands beside them but the entries named ther
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -39,8 +39,11 @@ def manifest(unit: str) -> dict[str, Any]:
         return own
     other, but = takes
     for surface, lists in manifest(other).items():
-        for key, entries in lists.items() if isinstance(lists, dict) else ():
-            if isinstance(entries, list):
+        if not isinstance(lists, dict):
+            continue
+        for key, listed in cast("dict[str, Any]", lists).items():
+            if isinstance(listed, list):
+                entries = cast("list[str]", listed)
                 without = but.pop((surface, key), set())
                 assert without <= {*entries}, f"{unit}: {other} has no {without}"
                 left = [one for one in entries if one not in without]
