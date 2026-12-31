@@ -160,7 +160,9 @@ impl Programs {
         };
         let mut files = BTreeMap::new();
         for name in asked.reads.iter().flatten() {
-            let theirs = account.as_ref().filter(|_| creds.contains(&name));
+            // One of a directory of them as well, which that machine's user may have too.
+            let is_signing = creds.iter().any(|one| Path::new(name).starts_with(one));
+            let theirs = account.as_ref().filter(|_| is_signing);
             if let Some(theirs) = theirs {
                 // The account's own, which is here and is carried there.
                 let (theirs, one) = (PathBuf::from(theirs), name.clone());

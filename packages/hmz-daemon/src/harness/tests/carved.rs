@@ -225,3 +225,35 @@ async fn req_daemon_102_an_account_that_leads_to_another_is_not_used() {
     }
 }
 
+/// REQ-DAEMON-102, REQ-HRNDRV-053: a home on another machine shows the sign-in of the session's
+/// account, what is in a directory of it as well, and never the one that machine's user has.
+#[tokio::test]
+async fn req_daemon_102_a_home_elsewhere_shows_the_sign_in_of_its_account() {
+    let also = json!({"creds": ["auth.json", "credentials"]});
+    for place in [Place::There, Place::Apart] {
+        let theirs = |asks: &crate::coganchor::fake::Asks| match asks.method.as_str() {
+            "exec.start" => Does::ends(0, "theirs"),
+            _ => Does::Echoes,
+        };
+        let world = World::new(also.clone());
+        let one = One::over(world, also.clone(), free(), theirs, |world, opened| {
+            elsewhere(opened, "ssh://box", place);
+            if place == Place::Apart {
+                opened.put.far.harness = Some("ssh://third".to_owned());
+            }
+            let own = world.at("data/hmz/providers/x/own");
+            fs::create_dir_all(format!("{own}/home/credentials")).unwrap();
+            fs::write(format!("{own}/home/credentials/a.json"), "ours").unwrap();
+            opened.account = Some(account(json!({"name": "own", "directory": own})));
+        });
+        let reads = ["credentials/a.json", "credentials/b.json", "auth.json", "credentialsx"];
+        let asked = json!({"session_id": "s", "reads": reads});
+        let home = one.pair.asks("home.open", asked).await.unwrap();
+        let said = json!({
+            "credentials/a.json": "ours", "credentials/b.json": null, "auth.json": null,
+            "credentialsx": "theirs",
+        });
+        assert_eq!(home["files"], said, "{place:?}");
+    }
+}
+
