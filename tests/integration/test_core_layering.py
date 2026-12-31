@@ -81,10 +81,10 @@ ALLOWED: dict[str, set[str]] = {
     # What an env driver imports: the interface with its errors, and the drivers' internal
     # helpers.
     "hmz.envdrivers": {"hmz.drivers._internal"},
-    # Humanize's own env drivers, each a package found and run as any other is: the
-    # interface, and coganchor's machines, targets and roads each reaches its machines through.
+    # Humanize's own env drivers, each a package found and run as any other is: the interface
+    # and nothing of coganchor, reaching the machine being the daemon's.
     **{
-        one: {"hmz.coganchor", "hmz.envdrivers"}
+        one: {"hmz.envdrivers"}
         for one, kind in MANIFESTS.items()
         if kind == "env-driver"
     },

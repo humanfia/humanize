@@ -5,9 +5,9 @@ small Linux virtual machine of this Mac; :meth:`AppleContainerDriver.open` bring
 environment a run is given, from the image the role declares -- else the runtime's, else
 :data:`IMAGE` -- holding the workdir at the path it has here, and given exactly the CPUs and
 memory the role declares as its virtual machine's size. It is reached at its
-`apple-container://<name>` target, over coganchor's road: the controller puts an anchor in the
-container and starts it with `container exec`, which is all an image needs besides `/bin/sh` --
-no sshd, and no Python. Starting it is :mod:`hmz.coganchor.machines.apple_container`'s.
+`apple-container://<name>` target through coganchor: whoever opened it has an anchor put in the
+container and started with `container exec`, which is all an image needs besides `/bin/sh` --
+no sshd, and no Python. Starting it is :mod:`.container`'s.
 
 What a runtime may hand out is shared between every run on this Mac by
 :mod:`hmz.envdrivers.sharing`: the runtime is held against every other run, what its running
@@ -18,7 +18,7 @@ with its host and process, and the next run on that runtime takes down any whose
 (:meth:`AppleContainerDriver.sweep`). There are no GPUs to share: a role asking for one is
 refused.
 
-A runtime is what `runtimes.apple-container.<name>` holds, read as :class:`ContainerConfig`;
+A runtime is what `machines.apple-container.<name>` holds, read as :class:`ContainerConfig`;
 naming none is this Mac's containers with nothing saved, which may hand out all of the Mac.
 """
 
@@ -31,7 +31,7 @@ import logging
 import math
 import os
 import shutil
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import Any, Literal, cast
 
 from pydantic import Field, JsonValue, field_validator
 
@@ -47,11 +47,20 @@ from hmz.envdrivers import (
     hints,
     sharing,
 )
+from hmz.envdrivers._shared import asking
 from hmz.envdrivers._shared.leaving import Names, taken_down
 from hmz.envdrivers._shared.threads import over, to_its_end
 
-if TYPE_CHECKING:
-    from hmz.coganchor.machines import AppleContainer
+from .container import (
+    CONTAINER,
+    Container,
+    RunConfig,
+    allocations,
+    capacity,
+    deleted,
+    status,
+    target,
+)
 
 __all__ = [
     "ID",
@@ -64,7 +73,7 @@ __all__ = [
 
 _log = logging.getLogger(__name__)
 
-#: The driver, as `-e` and `runtimes.<id>` name it.
+#: The driver, as `-e` and `machines.<id>` name it.
 ID = "apple-container"
 
 #: The runtime this Mac's containers are handed out by, where none is written down: what their
@@ -103,7 +112,7 @@ def _whole(value: object) -> object:
 class ContainerConfig(Config):
     """This Mac's Apple containers, and how much of the Mac they may have between them.
 
-    The fields `runtimes.apple-container.<name>` has always held, each as it always has: a
+    The fields `machines.apple-container.<name>` has always held, each as it always has: a
     settings file written for an earlier hmz reads the same.
 
     Attributes:
@@ -175,7 +184,7 @@ class AppleContainerDriver:
     def __init__(self) -> None:
         """Initializes a driver that has brought nothing up."""
         #: What is up, by the name `open` was asked under: the container and its sandbox.
-        self._up: dict[str, tuple[AppleContainer, Sandbox]] = {}
+        self._up: dict[str, tuple[Container, Sandbox]] = {}
         #: Who is bringing up the one of each name, so that two asks of one name bring up one.
         self._bringing: dict[str, asyncio.Lock] = {}
         #: The containers being brought up and taken down, by name.
@@ -204,12 +213,8 @@ class AppleContainerDriver:
 
     async def _brought_up(
         self, config: ContainerConfig, req: OpenRequest
-    ) -> tuple[AppleContainer, Sandbox]:
+    ) -> tuple[Container, Sandbox]:
         """Works out the container's share and starts it, holding the runtime while it does."""
-        from hmz.coganchor.machines import AppleContainerConfig
-        from hmz.coganchor.machines.apple_container import CONTAINER, capacity, status
-        from hmz.coganchor.transport import APPLE, Target
-
         provider = config.name or LOCAL
         where = _where(config)
         role = req.role or "the environment"
@@ -250,7 +255,7 @@ class AppleContainerDriver:
             )
             name = _called(provider, req)
             try:
-                container = AppleContainerConfig(
+                container = RunConfig(
                     image=req.image or config.image or IMAGE,
                     workspace=workdir,
                     name=name,
@@ -267,7 +272,7 @@ class AppleContainerDriver:
             starting = asyncio.ensure_future(asyncio.to_thread(container.start))
             left = Sandbox(
                 handle=name,
-                target=Target.parse(f"{APPLE}://{name}").describe(),
+                target=target(name),
                 workdir=workdir,
             )
             try:
@@ -290,7 +295,7 @@ class AppleContainerDriver:
             box = Sandbox.model_validate(
                 {
                     "handle": name,
-                    "target": Target.parse(f"{APPLE}://{name}").describe(),
+                    "target": target(name),
                     "workdir": workdir,
                     **({"resources": given} if given is not None else {}),
                 }
@@ -331,8 +336,6 @@ class AppleContainerDriver:
 
         Says nothing where Apple's container system cannot be asked: bringing one up says why.
         """
-        from hmz.coganchor.machines.apple_container import CONTAINER
-
         if shutil.which(CONTAINER) is None:
             return
         provider = config.name or LOCAL
@@ -349,8 +352,6 @@ class AppleContainerDriver:
         runtime is written down as handing out and the Mac has not got, where it is short;
         and why the system could not be asked, where it could not.
         """
-        from hmz.coganchor.machines.apple_container import CONTAINER, capacity, status
-
         if shutil.which(CONTAINER) is None:
             return Check(
                 ok=False, message="Apple's container was not found on this machine"
@@ -385,8 +386,6 @@ class AppleContainerDriver:
 
 def _worded(error: Exception, where: str) -> Exception:
     """What a container that did not start is told of as."""
-    from hmz.coganchor.machines.apple_container import CONTAINER
-
     match error:
         case FileNotFoundError():
             return EnvUnavailable(
@@ -436,9 +435,6 @@ def _swept(provider: str, *, sweeping: bool) -> list[sharing.Allocation]:
     Raises:
       OSError: If the containers could not be listed.
     """
-    from hmz.coganchor.machines import asking
-    from hmz.coganchor.machines.apple_container import allocations
-
     live: list[sharing.Allocation] = []
     marks = {sharing.PROVIDER: provider}
     for one in allocations(marks, seconds=_ASKING, stopped=sweeping):
@@ -466,8 +462,6 @@ def _deleted(name: str) -> str | None:
     Returns:
       None where it is down, or why it may still be up.
     """
-    from hmz.coganchor.machines.apple_container import deleted
-
     # In a session of its own: an interrupt typed at a terminal the process opening
     # environments runs in must not end the cleanup it is doing.
     return deleted(name, _ASKING, start_new_session=True)
@@ -478,8 +472,6 @@ def _given(name: str, share: sharing.Share) -> Resources | None:
 
     None where neither says: what it has is then what it is found to have.
     """
-    from hmz.coganchor.machines.apple_container import allocations
-
     cpus: float | None = share.cpus
     memory = share.memory
     if cpus is None or memory is None:

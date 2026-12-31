@@ -1,9 +1,9 @@
 """A container of one image as the one task of a service on a docker swarm, wherever it lands.
 
-What :mod:`.docker` is for one daemon, this is for a swarm: the container is not started by
-naming a daemon but asked of a manager, as a service of one replica that is never restarted,
-and the swarm's scheduler puts it on whichever node has room for what it reserves and answers
-to its constraints. Where it landed is only known once it has: the task says which node, and
+What the docker driver's containers are to one daemon, this is to a swarm: the container is not
+started by naming a daemon but asked of a manager, as a service of one replica that is never
+restarted, and the swarm's scheduler puts it on whichever node has room for what it reserves and
+answers to its constraints. Where it landed is only known once it has: the task says which node, and
 which container on it, and from then on the container is reached the way any other is -- by
 `docker exec` against the daemon holding it, which is the manager's own where the task landed
 on the manager, and the node's daemon over ssh where it did not.
@@ -16,10 +16,10 @@ node, and said so.
 
 What the service reserves of a node is what it is limited to as well, so that what the
 scheduler counts as taken is what the container can take; and the same labels a container of
-:mod:`.docker` carries are on the service, so that what a swarm's services hold is read back the
-same way -- from the moment it is created, before its task has landed anywhere. So creating the
-service and waiting for its task are apart, as submitting a job and waiting for it are for
-:mod:`.slurm`: whoever shares out a swarm need hold it only while the service is created, and
+the docker driver's carries are on the service, so that what a swarm's services hold is read back
+the same way -- from the moment it is created, before its task has landed anywhere. So creating the
+service and waiting for its task are apart, as submitting a job and waiting for it are on a
+cluster: whoever shares out a swarm need hold it only while the service is created, and
 not while the scheduler places its task and the node pulls its image.
 """
 
@@ -28,21 +28,30 @@ from __future__ import annotations
 import errno
 import json
 import os
+import secrets
 import shutil
-import subprocess
-import tempfile
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor import AnchorConfig
-from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE
-from hmz.coganchor.transport import Endpoint, Target, idling
-
-from . import asking
-from .base import MachineBase, MachineConfig
-from .docker import CPUS, GPUS, MEMORY, Allocation, bound, info, only_went, whose
+from hmz.envdrivers._shared import asking
+from hmz.envdrivers._shared.daemon import (
+    MAKING,
+    Endpoint,
+    bound,
+    info,
+    only_went,
+    whose,
+)
+from hmz.envdrivers._shared.idling import idling
+from hmz.envdrivers.sharing import (
+    CPUS,
+    GPUS,
+    MEMORY,
+    OWNER,
+    Allocation,
+    allocation,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -50,16 +59,14 @@ if TYPE_CHECKING:
 __all__ = [
     "Node",
     "Placed",
-    "Swarm",
-    "SwarmConfig",
+    "Service",
+    "ServiceConfig",
     "Unplaced",
+    "gone",
     "nodes",
     "services",
     "swarm_of",
 ]
-
-#: Marks a service as one of ours, and whose: the label :mod:`.docker` marks a container with.
-_LABEL = "humanize"
 
 #: The states a task has left for good without running, as the swarm names them.
 _OVER = frozenset({"complete", "shutdown", "failed", "rejected", "orphaned", "remove"})
@@ -70,10 +77,6 @@ _NO_NODE = "no suitable node"
 #: How often a task that has not yet landed is asked after.
 _POLL = 0.5
 
-#: How long a manager is given to create a service: it asks a registry which image that is
-#: first, so as long as the task is then given to come up.
-_MAKING = 600.0
-
 
 class Unplaced(RuntimeError):  # noqa: N818 -- named for what happened, as the rest are
     """No node of the swarm took the task: none had room for it, or none answered.
@@ -83,7 +86,7 @@ class Unplaced(RuntimeError):  # noqa: N818 -- named for what happened, as the r
 
 
 @dataclass(frozen=True, kw_only=True)
-class SwarmConfig(MachineConfig):
+class ServiceConfig:
     """What the service is created from, on which swarm, and how its nodes are reached.
 
     Attributes:
@@ -91,11 +94,11 @@ class SwarmConfig(MachineConfig):
         node it may land on can pull.
       workspace: The project directory to give the task, absolute, as every node it may land
         on names it.
-      endpoint: A manager of the swarm, as :class:`~hmz.coganchor.transport.Endpoint` reads
-        one: `local` for a swarm this machine manages.
+      endpoint: A manager of the swarm, as :class:`Endpoint` reads one: `local` for a
+        swarm this machine manages.
       name: What to call the service, or None for a name of its own.
       user: Who the task runs as, `uid:gid`, or None for whoever owns the workspace -- asked
-        of the manager's host, as :mod:`.docker` asks a daemon's.
+        of the manager's host.
       cpus: How many CPUs it reserves and may use, or None for no reservation and no limit.
       memory: How many bytes of memory, likewise.
       generic: The generic resources it reserves of its node, as `(kind, how many)`: what a
@@ -159,17 +162,9 @@ class SwarmConfig(MachineConfig):
         object.__setattr__(self, "env", dict(self.env))
         object.__setattr__(self, "labels", dict(self.labels))
 
-    @property
-    def capabilities(self) -> frozenset[str]:
-        """`remote`, `isolated`, `managed` and `linux`: a container's, for a container's reasons."""
-        return (
-            frozenset({ISOLATED, "linux", MANAGED, REMOTE})
-            | AnchorConfig().capabilities
-        )
-
-    def create(self) -> Swarm:
+    def create(self) -> Service:
         """Builds the machine, without creating a service yet."""
-        return Swarm(self)
+        return Service(self)
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,7 +230,7 @@ def nodes(endpoint: str = "local", seconds: float | None = None) -> list[Node]:
     """Every node of the swarm a manager manages.
 
     Args:
-      endpoint: The manager, spelled as :attr:`SwarmConfig.endpoint` is.
+      endpoint: The manager, spelled as :attr:`ServiceConfig.endpoint` is.
       seconds: How long asking may take all told, or None for as long as it does.
 
     Raises:
@@ -265,7 +260,7 @@ def services(
     """What Humanize's services on a swarm hold of it, whoever created them.
 
     Args:
-      endpoint: The manager, spelled as :attr:`SwarmConfig.endpoint` is.
+      endpoint: The manager, spelled as :attr:`ServiceConfig.endpoint` is.
       labels: Labels a service must also carry to be counted, such as its runtime's.
       seconds: How long each question may take, or None for as long as it does.
 
@@ -277,7 +272,7 @@ def services(
       OSError: If the manager cannot be asked, or did not answer in time.
     """
     where = Endpoint.parse(endpoint)
-    wanted = [f"label={_LABEL}"]
+    wanted = [f"label={OWNER}"]
     wanted += [f"label={key}={value}" for key, value in (labels or {}).items()]
     listed = asking.run(
         where.docker(
@@ -358,58 +353,25 @@ def _allocation(inspected: Mapping[str, Any]) -> Allocation:
         for key, value in cast("dict[str, Any]", spec.get("Labels") or {}).items()
     }
 
-    def number[N: (int, float)](label: str | None, kind: type[N]) -> N | None:
-        try:
-            return kind(label) if label is not None else None
-        except ValueError:
-            return None  # a label is anybody's to write, and one written wrong counts nothing
-
-    gpus = said.get(GPUS, "")
-    return Allocation(
-        name=str(spec.get("Name") or inspected.get("ID") or ""),
-        cpus=number(said.get(CPUS), float),
-        memory=number(said.get(MEMORY), int),
-        gpus=tuple(one for one in gpus.split(",") if one),
-        labels=said,
-    )
+    name = str(spec.get("Name") or inspected.get("ID") or "")
+    return allocation(name, said)
 
 
-def _asked(argv: list[str], seconds: float | None) -> subprocess.CompletedProcess[str]:
-    """Runs one question for a manager, with nothing on its stdin, for so long at most.
+class Service:
+    """One service of one task, from its creation until it is removed.
 
-    Raises:
-      TimeoutError: If it did not answer in time: an `OSError` of `ETIMEDOUT`.
-      OSError: If it could not be run.
+    Attributes:
+      placed: Where its task landed once it runs, or None before.
     """
-    try:
-        return subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=seconds,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise TimeoutError(
-            errno.ETIMEDOUT, f"{argv[0]} did not answer within {seconds:g}s"
-        ) from error
 
-
-class Swarm(MachineBase):
-    """One service of one task, and the mirror the agent works in while its turns land there."""
-
-    _config: SwarmConfig
-
-    def __init__(self, config: SwarmConfig) -> None:
+    def __init__(self, config: ServiceConfig) -> None:
         """Initializes a machine holding no service.
 
         Args:
           config: The image, the workspace and the swarm the service is created on.
         """
-        super().__init__(config)
+        self._config = config
         self._endpoint = Endpoint.parse(config.endpoint)
-        self._mirror: tempfile.TemporaryDirectory[str] | None = None
         self._service = ""
         self._manager = ""
         self._told: dict[str, Any] | None = None
@@ -437,16 +399,12 @@ class Swarm(MachineBase):
         if shutil.which("docker") is None:
             raise FileNotFoundError(errno.ENOENT, "no docker command here", "docker")
         manager = swarm_of(self._info(), str(self._endpoint))
-        if self._mirror is None:
-            self._mirror = tempfile.TemporaryDirectory(
-                prefix="hmz.", ignore_cleanup_errors=True
-            )
-        name = config.name or Path(self._mirror.name).name
+        name = config.name or f"{OWNER}-{secrets.token_hex(4)}"
         try:
             user = config.user or whose(
                 self._endpoint, config.image, config.workspace, self._info
             )
-            made = _asked(
+            made = asking.made(
                 self._endpoint.docker(
                     "service",
                     "create",
@@ -472,11 +430,9 @@ class Swarm(MachineBase):
                     # An image spelled as an option is still the image, for docker to refuse.
                     "--",
                     config.image,
-                    # What the task does while the turns come and go, as a container of
-                    # :mod:`.docker` does.
                     *idling(),
                 ),
-                _MAKING,
+                MAKING,
             )
             if made.returncode != 0:
                 raise RuntimeError(  # noqa: TRY301 -- the handler takes down what was made
@@ -492,39 +448,26 @@ class Swarm(MachineBase):
         self._manager = manager
         return self._service
 
-    def start(self) -> AnchorConfig:
-        """Creates the service where it is not yet, waits for its task to run, and asks it.
+    def start(self) -> Placed:
+        """Creates the service where it is not yet, and waits for its task to run.
 
         Returns:
-          The anchor that reaches it: the workspace by its path on the node, and the
-          container by a target carrying the daemon of that node.
+          Where its task landed.
 
         Raises:
           FileNotFoundError: If there is no `docker` here, or the node the task landed on --
             or the manager's host, asked whose the workspace is -- has no such directory.
           Unplaced: If no node took the task in time.
-          RuntimeError: If the service could not be created, or its task failed, or what
-            came up is not the machine these settings promised.
-          OSError: If the manager or the node could not be asked, or the container cannot
-            serve the workspace it was mounted.
+          RuntimeError: If the service could not be created, or its task failed.
+          OSError: If the manager could not be asked.
         """
-        config = self._config
         self.submit()
-        assert self._mirror is not None  # noqa: S101 -- made as the service was created
         try:
-            placed = self._landed(self._manager)
-            self.placed = placed
-            target = Target.parse(f"docker://{placed.container}@{placed.daemon}")
-            anchor = AnchorConfig(
-                target=target.describe(),
-                workspace=config.workspace,
-                shadow=str(Path(self._mirror.name) / "shadow"),
-            )
-            self.observe(anchor)
+            self.placed = self._landed(self._manager)
         except BaseException:
             self.stop()
             raise
-        return anchor
+        return self.placed
 
     def stop(self) -> str | None:
         """Removes the service, and with it its task, leaving the workspace as it was left.
@@ -533,9 +476,6 @@ class Swarm(MachineBase):
           None, or why the service may still be there: its manager did not remove it within a
           minute, or would not.
         """
-        if self._mirror is not None:
-            self._mirror.cleanup()
-            self._mirror = None
         service = self._service
         if not service:
             return None
@@ -553,10 +493,10 @@ class Swarm(MachineBase):
           manager: The id of the node the manager asked is, whose daemon is the one asked.
 
         Raises:
-          Unplaced: If no node took it within :attr:`SwarmConfig.placing`, or none could
+          Unplaced: If no node took it within :attr:`ServiceConfig.placing`, or none could
             ever have room for it.
           FileNotFoundError: If the node it landed on has no such workspace.
-          RuntimeError: If it failed, or was not running within :attr:`SwarmConfig.starting`.
+          RuntimeError: If it failed, or was not running within :attr:`ServiceConfig.starting`.
         """
         config = self._config
         began = time.monotonic()
@@ -703,9 +643,9 @@ class Swarm(MachineBase):
         said = {
             key: value
             for key, value in config.labels.items()
-            if key not in (_LABEL, CPUS, MEMORY, GPUS)
+            if key not in (OWNER, CPUS, MEMORY, GPUS)
         }
-        said[_LABEL] = str(os.getuid())
+        said[OWNER] = str(os.getuid())
         if config.cpus is not None:
             said[CPUS] = f"{config.cpus:g}"
         if config.memory is not None:

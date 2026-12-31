@@ -41,7 +41,7 @@ class AnchoredConfig(MachineConfig):
         claiming it would be claiming the right to. Not `isolated`, because what a target does
         with the commands it is sent is the target's own business. And no platform, that being
         the one thing about somebody else's machine which cannot be known until it has been
-        reached -- :meth:`~hmz.coganchor.machines.MachineBase.observe` reads it from the handshake.
+        reached.
         """
         return frozenset({REMOTE}) | self.anchor.capabilities
 

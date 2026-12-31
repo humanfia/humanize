@@ -5,9 +5,9 @@ asks for one -- its partition, account, quality of service, time and features; n
 named (`slurm/<workdir>`) being the cluster's defaults -- asking for the CPUs, memory and GPUs
 the role declares, which the cluster confines it to. The cluster puts it on whichever node has
 them; the workdir is the path it has there, which a cluster's shared filesystem makes the path
-it has here too. The job itself only holds the allocation (:mod:`hmz.coganchor.machines.slurm`):
-once it runs it is the target `slurm://<job>`, which coganchor's controller reaches as the
-cluster reaches a running job, `srun --overlap`, and opens an anchor there. An agent working on
+it has here too. The job itself only holds the allocation (:mod:`.job`): once it
+runs it is the target `slurm://<job>`, which whoever opened it reaches through coganchor as the
+cluster reaches a running job, `srun --overlap`. An agent working on
 it runs here, in the mirror Humanize keeps of a machine it brought up, never the workdir
 itself, which is the same directory on this machine.
 
@@ -35,6 +35,7 @@ import secrets
 import shutil
 import time
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import quote
 
 from pydantic import Field, JsonValue, field_validator, model_validator
 
@@ -50,14 +51,16 @@ from hmz.envdrivers import (
     hints,
     sharing,
 )
+from hmz.envdrivers._shared import asking
+from hmz.envdrivers._shared.host import places
 from hmz.envdrivers._shared.leaving import taken_down
 from hmz.envdrivers._shared.threads import over, to_its_end
+
+from .job import POLL, POLL_MOST, Job, JobConfig, cancelled, jobs
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
-
-    from hmz.coganchor.machines import Slurm
 
 __all__ = ["NAME", "ClusterConfig", "SlurmDriver"]
 
@@ -99,7 +102,7 @@ _TAKING = frozenset(
 class ClusterConfig(Config):
     """A Slurm runtime: how a job of Humanize's is asked of the cluster this machine submits to.
 
-    The fields a runtime under `runtimes.slurm.<name>` has always had, read as they were.
+    The fields a runtime under `machines.slurm.<name>` has always had, read as they were.
 
     Attributes:
       partition: The partition a job is submitted to, or "" for the cluster's default.
@@ -109,8 +112,8 @@ class ClusterConfig(Config):
       constraint: The node features a job needs, as `--constraint` takes them, or "".
       python: Accepted and not used: `coganchor` needs no Python on a node. If set,
         absolute or under `~/`.
-      via: `srun` or `tcp`, accepted and not used: the coganchor controller picks the edge
-        to a job's node itself.
+      via: `srun` or `tcp`, accepted and not used: coganchor picks the edge to a
+        job's node itself.
       run_args: What else `sbatch` is told.
       cpus: How many CPUs its jobs may hold all told, or 0 for as many as the cluster gives.
       memory: How many bytes of memory, likewise.
@@ -248,9 +251,6 @@ class SlurmDriver:
             return box
 
     async def _brought_up(self, config: ClusterConfig, req: OpenRequest) -> Sandbox:
-        from hmz.coganchor.machines import SlurmConfig
-        from hmz.coganchor.machines.slurm import jobs
-
         provider = config.name or _DEFAULTS
         where = _spelled(config)
         role = req.role or "the environment"
@@ -263,7 +263,7 @@ class SlurmDriver:
         )
         # Under the home of this machine's user, who is whom the job runs as on its node.
         workdir = _expanded(req.workdir or "~")
-        slurm: Slurm | None = None
+        job: Job | None = None
         try:
             async with sharing.held_async(_ID, provider):
                 try:
@@ -280,7 +280,7 @@ class SlurmDriver:
                 share = _shared(config, req, live, where=where, role=role)
                 cpus = math.ceil(share.cpus) if share.cpus else None
                 try:
-                    slurm = SlurmConfig(
+                    job = JobConfig(
                         workspace=workdir,
                         name=name,
                         partition=config.partition,
@@ -291,32 +291,21 @@ class SlurmDriver:
                         memory=share.memory,
                         gpus=req.gpu_count,
                         constraint=config.constraint,
-                        python=config.python,
-                        via=config.via,
                         sbatch_args=config.run_args,
                         labels=sharing.labels(
                             provider, req.role, share, {**req.labels, NAME: req.name}
                         ),
-                        placing=float(config.max_wait) if config.max_wait else None,
                     ).create()
                 except ValueError as error:
                     raise EnvUnavailable(f"{where}: {error}") from error
-                job = await _finished(slurm.submit, where)
-            tell(f"job {job} submitted to {where}, waiting for a node")
-            await _placed(slurm, config, where, tell)
-            anchor = await _finished(slurm.start, where)
+                ident = await _finished(job.submit, where)
+            tell(f"job {ident} submitted to {where}, waiting for a node")
+            await _placed(job, config, where, tell)
         except BaseException as error:
-            if slurm is not None:
+            if job is not None:
                 # Whether it was given up on or failed: a job left waiting holds its share.
-                job = slurm.job
-                left = f"{job}:{name}"
-                await taken_down(
-                    slurm.stop,
-                    lambda: Sandbox(
-                        handle=left, target=f"slurm://{job}", workdir=workdir
-                    ),
-                    error,
-                )
+                left = _box(job, name, config, workdir)
+                await taken_down(job.stop, lambda: left, error)
             raise
         given: dict[str, int] = {"gpu_count": req.gpu_count}
         if cpus is not None:
@@ -325,11 +314,8 @@ class SlurmDriver:
             given["memory"] = share.memory
         if not req.gpu_count:
             given["gpu_memory"] = 0
-        return Sandbox(
-            handle=f"{slurm.job}:{name}",
-            target=anchor.target,
-            workdir=workdir,
-            resources=Resources(**given),
+        return _box(job, name, config, workdir).model_copy(
+            update={"resources": Resources(**given)}
         )
 
     async def close(self, sandbox: Sandbox) -> None:
@@ -354,8 +340,6 @@ class SlurmDriver:
 
         Each found by its labels: from this host, by this user, whose process is no more.
         """
-        from hmz.coganchor.machines.slurm import jobs
-
         if shutil.which("squeue") is None:
             return
         provider = config.name or _DEFAULTS
@@ -382,6 +366,17 @@ class SlurmDriver:
         return await to_its_end(asyncio.to_thread(_checked, config, _CHECKING))
 
 
+def _box(job: Job, name: str, config: ClusterConfig, workdir: str) -> Sandbox:
+    """The sandbox of a submitted job: its id, and coganchor's spelling of it."""
+    # Kept for its spelling: nothing on a node needs the Python a runtime names.
+    python = f"?python={quote(config.python, safe='/~:@,')}" if config.python else ""
+    return Sandbox(
+        handle=f"{job.job}:{name}",
+        target=f"slurm://{job.job}{python}",
+        workdir=workdir,
+    )
+
+
 def _expanded(path: str) -> str:
     """A path with this user's home for its `~`: whom the job runs as, of the same home there."""
     return os.path.expanduser(path)  # noqa: PTH111 -- a string in, a string out
@@ -393,8 +388,6 @@ async def _swept(held: Sequence[Any]) -> list[Any]:
     Each with the mirrors kept of it here. Called holding the runtime, as the jobs were
     listed.
     """
-    from hmz.coganchor.machines import asking
-
     live: list[Any] = []
     for one in held:
         if not sharing.stale(sharing.allocation(one.name, one.labels)):
@@ -479,8 +472,6 @@ def _mirrors(name: str) -> Path:
     Under Humanize's state directory rather than the system's temporary directory, so that
     nobody else here can have made it first; it goes with the job.
     """
-    from hmz.envdrivers._shared.host import places
-
     return places.state() / "envs" / "mirrors" / name
 
 
@@ -492,20 +483,15 @@ async def _finished[T](call: Callable[[], T], where: str) -> T:
     cancelled, and whatever the step brought up is there to be taken down.
 
     Raises:
-      ResourceUnmet: If no node took the job in time.
-      EnvUnavailable: If Slurm is not here, refused the job, or the job ended.
-      EnvConnectionError: If the cluster or the job's node could not be asked.
+      EnvUnavailable: If Slurm is not here, or refused the job.
+      EnvConnectionError: If the cluster could not be asked.
     """
-    from hmz.coganchor.machines.slurm import Unplaced
-
     running = asyncio.ensure_future(asyncio.to_thread(call))
     try:
         return await asyncio.shield(running)
     except asyncio.CancelledError:
         await over(running)
         raise
-    except Unplaced as error:
-        raise ResourceUnmet(f"{where}: {error}") from error
     except FileNotFoundError as error:
         raise EnvUnavailable(f"{where}: {error.strerror or error}") from error
     except (RuntimeError, ValueError) as error:
@@ -515,41 +501,40 @@ async def _finished[T](call: Callable[[], T], where: str) -> T:
 
 
 async def _placed(
-    slurm: Slurm, config: ClusterConfig, where: str, tell: Callable[[str], None]
+    job: Job, config: ClusterConfig, where: str, tell: Callable[[str], None]
 ) -> None:
     """Waits for a submitted job to run, telling each state it is seen in.
 
-    Asked less and less often while it waits, as :meth:`Slurm.start` asks, and given up on
-    once the runtime's `max_wait` is over.
+    Asked less and less often while it waits, up to :data:`~.job.POLL_MOST` apart: a cluster's
+    controller answers every run's every job, and a few dozen jobs asking each second is a load
+    it may stop answering under. Given up on once the runtime's `max_wait` is over.
 
     Raises:
       ResourceUnmet: If it was still waiting once `max_wait` was over.
       EnvUnavailable: If it ended, or went, before it ran.
     """
-    from hmz.coganchor.machines.slurm import POLL, POLL_MOST
-
     began = time.monotonic()
     pause, told = POLL, ("", "")
     state, reason = "", ""
     while True:
         try:
-            seen = await to_its_end(asyncio.to_thread(slurm.poll))
+            seen = await to_its_end(asyncio.to_thread(job.poll))
         except RuntimeError as error:
             raise EnvUnavailable(f"{where}: {error}") from error
         if seen is not None:
             state, reason, node = seen
             if state == "RUNNING":
-                tell(f"job {slurm.job} is running on {node or 'its node'}")
+                tell(f"job {job.job} is running on {node or 'its node'}")
                 return
             if (state, reason) != told:
                 told = (state, reason)
                 tell(
-                    f"job {slurm.job} is {state.lower()}"
+                    f"job {job.job} is {state.lower()}"
                     + (f" ({reason})" if reason and reason != "None" else "")
                 )
         if config.max_wait and time.monotonic() - began > config.max_wait:
             raise ResourceUnmet(
-                f"{where}: job {slurm.job} was not given a node within "
+                f"{where}: job {job.job} was not given a node within "
                 f"{config.max_wait:g}s: it is {state.lower() or 'waiting'} for "
                 f"{reason or 'no reason Slurm gave'}"
             )
@@ -563,8 +548,6 @@ def _cancelled(job: str) -> str | None:
     Returns:
       None where it is over, or why it may still be there.
     """
-    from hmz.coganchor.machines.slurm import cancelled
-
     # In a session of its own: an interrupt typed at a terminal the process opening
     # environments runs in must not end the cleanup it is doing.
     return cancelled(job, start_new_session=True)
@@ -576,8 +559,6 @@ def _asked(argv: list[str], seconds: float) -> tuple[int, str, str]:
     Raises:
       GivenUpError: If whoever checks gave it up.
     """
-    from hmz.coganchor.machines import asking
-
     try:
         said = asking.run(argv, seconds)
     except asking.GivenUpError:

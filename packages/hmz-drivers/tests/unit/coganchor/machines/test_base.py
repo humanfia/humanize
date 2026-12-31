@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 import pytest
 
@@ -13,9 +12,6 @@ from hmz.coganchor.machines import (
     MachineConfig,
 )
 from hmz.coganchor.places import MANAGED, NATIVE_CLI, REMOTE, SUPERVISED
-
-if TYPE_CHECKING:
-    from .doubles_machines import Handshake
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -55,45 +51,6 @@ def test_stopping_a_machine_nobody_here_started_does_nothing() -> None:
     machine = Promised().create()
 
     machine.stop()
-
-
-def test_what_a_reached_machine_says_of_itself_is_added(
-    handshake: Handshake,
-) -> None:
-    machine = Promised(promises=frozenset({REMOTE})).create()
-    anchor = machine.start()
-
-    seen = machine.observe(anchor)
-
-    assert seen == {REMOTE, "linux"}
-    assert machine.capabilities == seen
-    assert handshake.asked == [anchor]
-
-
-def test_a_platform_nothing_has_a_name_for_adds_nothing(handshake: Handshake) -> None:
-    handshake.platform = "plan9"
-    machine = Promised().create()
-
-    assert machine.observe(machine.start()) == frozenset()
-
-
-def test_a_machine_that_is_not_the_platform_promised_is_refused(
-    handshake: Handshake,
-) -> None:
-    handshake.platform = "darwin"
-    machine = Promised(promises=frozenset({"linux", MANAGED})).create()
-
-    with pytest.raises(RuntimeError, match="cannot serve linux: it says it is darwin"):
-        machine.observe(machine.start())
-    assert machine.capabilities == {"linux", MANAGED}
-
-
-def test_a_machine_that_cannot_be_reached_says_so(handshake: Handshake) -> None:
-    handshake.fails = OSError("unreachable")
-    machine = Promised().create()
-
-    with pytest.raises(OSError, match="unreachable"):
-        machine.observe(machine.start())
 
 
 @pytest.mark.parametrize(

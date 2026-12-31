@@ -48,7 +48,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import Field, JsonValue, model_validator
 
-from hmz.coganchor.types import machines
 from hmz.envdrivers import (
     Check,
     Config,
@@ -60,6 +59,9 @@ from hmz.envdrivers import (
     Sandbox,
     hints,
 )
+from hmz.envdrivers._shared import asking
+from hmz.envdrivers._shared.daemon import Endpoint, daemon_of, info, node_of, target
+from hmz.envdrivers._shared.host import machines
 from hmz.envdrivers._shared.leaving import LeftUpError, taken_down
 from hmz.envdrivers._shared.owner import owner
 from hmz.envdrivers._shared.threads import over, to_its_end
@@ -74,11 +76,20 @@ from hmz.envdrivers.sharing import (
     stale,
 )
 
+from .service import (
+    Service,
+    ServiceConfig,
+    Unplaced,
+    gone,
+    nodes,
+    services,
+    swarm_of,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping, Sequence
 
-    from hmz.coganchor.machines import Allocation, Swarm
-    from hmz.coganchor.transport import Endpoint
+    from hmz.envdrivers.sharing import Allocation
 
 __all__ = ["IMAGE", "LOCAL", "Share", "SwarmConfig", "SwarmDriver", "shared"]
 
@@ -124,7 +135,7 @@ _CHECKING = 30.0
 class SwarmConfig(Config):
     """A docker swarm a service may be created on, and what its tasks may hold of it.
 
-    Exactly what `runtimes.swarm.<name>` has always held, read and refused as it always was,
+    Exactly what `machines.swarm.<name>` has always held, read and refused as it always was,
     but for what is Humanize's own -- the workdir and the fallback list -- which never reaches
     a driver.
 
@@ -241,9 +252,7 @@ class SwarmConfig(Config):
         Raises:
           ValueError: For `ssh:<name>` naming no saved ssh runtime.
         """
-        from hmz.coganchor.machines import store
-
-        return store.daemon_of(self.endpoint, self.tls_dir)
+        return daemon_of(self.endpoint, self.tls_dir)
 
 
 # ---------------------------------------------------------------------------- what is shared
@@ -354,7 +363,7 @@ def _bytes(amount: int) -> str:
 class _Up:
     """A task this process brought up: its service, what it reserved, and the sandbox."""
 
-    swarm: Swarm
+    service: Service
     share: Share
     box: Sandbox
 
@@ -396,8 +405,6 @@ class SwarmDriver:
         up = self._up.get(req.name)
         if up is not None:
             return up.box
-        from hmz.coganchor.machines import asking
-
         opening = self._opening.get(req.name)
         if opening is None:
             # Its questions are given up with it, and not with the first who asked for it.
@@ -441,8 +448,6 @@ class SwarmDriver:
         self, config: SwarmConfig, req: OpenRequest, given_up: threading.Event
     ) -> Sandbox:
         """Creates the service holding the runtime, then waits for its task without it."""
-        from hmz.coganchor.transport import Target
-
         provider = config.name or LOCAL
         where = f"swarm@{config.name}" if config.name else "swarm"
         try:
@@ -460,7 +465,7 @@ class SwarmDriver:
                 )
             )
             try:
-                swarm, share = await asyncio.shield(made)
+                service, share = await asyncio.shield(made)
             except asyncio.CancelledError as error:
                 await over(made)
                 failed = made.exception()
@@ -474,7 +479,7 @@ class SwarmDriver:
                 raise
         progress(f"waiting for a node of {where} to take {name}")
         started = asyncio.ensure_future(
-            asyncio.to_thread(_started, swarm, where, given_up)
+            asyncio.to_thread(_started, service, where, given_up)
         )
         try:
             await asyncio.shield(started)
@@ -482,11 +487,13 @@ class SwarmDriver:
             # Its service gone, what waits for its task ends by itself, unheard.
             given_up.set()
             started.add_done_callback(lambda one: one.cancelled() or one.exception())
-            await taken_down(swarm.stop, lambda: _left(endpoint, name, workdir), error)
+            await taken_down(
+                service.stop, lambda: _left(endpoint, name, workdir), error
+            )
             raise
-        placed = swarm.placed
+        placed = service.placed
         if placed is None:  # pragma: no cover -- `start` returned, so it landed
-            swarm.stop()
+            service.stop()
             raise EnvUnavailable(f"{where}: the task of {name} landed nowhere")
         progress(f"{name} is running on {placed.node.hostname or placed.node.id}")
         given: dict[str, int] = {"gpu_count": share.gpus}
@@ -498,13 +505,11 @@ class SwarmDriver:
             given["gpu_memory"] = 0
         box = Sandbox(
             handle=_handle(endpoint, name),
-            target=Target.parse(
-                f"docker://{placed.container}@{placed.daemon}"
-            ).describe(),
+            target=target(placed.container, placed.daemon),
             workdir=str(workdir),
             resources=Resources(**given),
         )
-        self._up[req.name] = _Up(swarm, share, box)
+        self._up[req.name] = _Up(service, share, box)
         return box
 
     def _submitted(
@@ -515,7 +520,7 @@ class SwarmDriver:
         name: str,
         workdir: PurePosixPath,
         where: str,
-    ) -> tuple[Swarm, Share]:
+    ) -> tuple[Service, Share]:
         """Works out the task's share and creates its service, the runtime held by the caller.
 
         Raises:
@@ -524,10 +529,6 @@ class SwarmDriver:
           EnvConnectionError: If the manager cannot be asked.
           LeftUpError: If any of those, and the service may be there all the same.
         """
-        from hmz.coganchor.machines import SwarmConfig as Making
-        from hmz.coganchor.machines import info
-        from hmz.coganchor.machines.swarm import services, swarm_of
-
         provider = config.name or LOCAL
         if shutil.which("docker") is None:
             raise EnvUnavailable(f"{where}: docker was not found on this machine")
@@ -561,7 +562,7 @@ class SwarmDriver:
         )
         ours = (PROVIDER, ROLE, HOST, PID, "humanize")
         try:
-            swarm = Making(
+            service = ServiceConfig(
                 image=req.image or config.image or IMAGE,
                 workspace=str(workdir),
                 endpoint=str(endpoint),
@@ -595,9 +596,9 @@ class SwarmDriver:
         try:
             with _told(where):
                 try:
-                    swarm.submit()
+                    service.submit()
                 except Exception as error:
-                    why = swarm.stop()
+                    why = service.stop()
                     if isinstance(error, TimeoutError):
                         why = _unmade(endpoint, name) or why
                     raise
@@ -606,7 +607,7 @@ class SwarmDriver:
                 box = _left(endpoint, name, workdir)
                 raise LeftUpError(box, why, told) from told
             raise
-        return swarm, share
+        return service, share
 
     # --- closing
 
@@ -621,7 +622,7 @@ class SwarmDriver:
         for key, up in list(self._up.items()):
             if up.box.handle == sandbox.handle:
                 del self._up[key]
-                why = await to_its_end(asyncio.to_thread(up.swarm.stop))
+                why = await to_its_end(asyncio.to_thread(up.service.stop))
                 if why is not None:
                     # From here on it is found by the name its handle says.
                     raise EnvConnectionError(f"{sandbox.handle} may still be up: {why}")
@@ -629,8 +630,6 @@ class SwarmDriver:
                 return
         try:
             said = cast("dict[str, Any]", json.loads(sandbox.handle))
-            from hmz.coganchor.transport import Endpoint
-
             endpoint = Endpoint.parse(str(said["endpoint"]))
             service = str(said["service"])
         except (ValueError, KeyError, TypeError):
@@ -645,9 +644,6 @@ class SwarmDriver:
         What :meth:`open` does anyway, holding the runtime, before it works out a share: done
         here too for a runtime somebody opens nothing on.
         """
-        from hmz.coganchor.machines import asking
-        from hmz.coganchor.machines.swarm import services
-
         try:
             endpoint = config.daemon()
         except ValueError:
@@ -691,9 +687,6 @@ class SwarmDriver:
 
 def _checked(config: SwarmConfig, seconds: float) -> Check:
     """What :meth:`SwarmDriver.check` answers, asked for so long at most."""
-    from hmz.coganchor.machines import asking
-    from hmz.coganchor.machines.swarm import nodes, swarm_of
-
     began = time.monotonic()
     daemon = config.daemon()
     try:
@@ -805,23 +798,21 @@ def _nodes(config: SwarmConfig, where: str) -> dict[str, str]:
     Raises:
       EnvUnavailable: For one naming nothing that reaches it.
     """
-    from hmz.coganchor.machines import store
-
     reached: dict[str, str] = {}
     for node, via in config.nodes.items():
         try:
-            reached[node] = str(store.daemon_of(store.node_of(via)))
+            reached[node] = str(daemon_of(node_of(via)))
         except ValueError as error:
             raise EnvUnavailable(f"{where}: node {node}: {error}") from error
     return reached
 
 
-def _started(swarm: Swarm, where: str, given_up: threading.Event) -> None:
+def _started(service: Service, where: str, given_up: threading.Event) -> None:
     """Waits for a created service's task to be running, saying what went wrong as a run is."""
     if given_up.is_set():
         return  # starting a machine whose service was removed creates another
     with _told(where):
-        swarm.start()
+        service.start()
 
 
 @contextlib.contextmanager
@@ -835,8 +826,6 @@ def _told(where: str) -> Generator[None]:
       EnvConnectionError: If the manager, or the node the task landed on, could not be asked
         or did not answer in time.
     """
-    from hmz.coganchor.machines.swarm import Unplaced
-
     try:
         yield
     except Unplaced as error:
@@ -863,7 +852,7 @@ def _left(endpoint: Endpoint, name: str, workdir: PurePosixPath) -> Sandbox:
     """A service that may be there though nobody was answered it, for `close` to take."""
     return Sandbox(
         handle=_handle(endpoint, name),
-        target=f"docker://{name}@{endpoint}",
+        target=target(name, endpoint),
         workdir=str(workdir),
     )
 
@@ -879,8 +868,6 @@ def _unmade(endpoint: Endpoint, name: str) -> str | None:
     Returns:
       None where none such is there, or why one may still be.
     """
-    from hmz.coganchor.machines.swarm import gone
-
     try:
         said = subprocess.run(
             endpoint.docker("service", "inspect", name),
@@ -915,8 +902,5 @@ def _removed(endpoint: Endpoint, service: str) -> str | None:
     Returns:
       None where it is gone, or why it may still be there.
     """
-    from hmz.coganchor.machines import asking
-    from hmz.coganchor.machines.swarm import gone
-
     removing = endpoint.docker("service", "rm", service)
     return asking.removed(removing, _ASKING, gone(service))

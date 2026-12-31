@@ -36,7 +36,6 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pydantic
 
-from hmz.coganchor.machines import asking as questions
 from hmz.envdrivers import (
     CanAddress,
     CanDeclareUnfenced,
@@ -50,6 +49,7 @@ from hmz.envdrivers import (
     OpenRequest,
     Sandbox,
 )
+from hmz.envdrivers._shared import asking as questions
 from hmz.envdrivers._shared.leaving import LeftUpError
 from hmz.envdrivers._shared.threads import to_its_end
 from hmz.envdrivers.bridge import BRIDGED, target

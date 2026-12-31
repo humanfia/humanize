@@ -271,11 +271,6 @@ async fn a_machine_that_cannot_be_reached_says_why() {
     let why = home.refuses(&home.spec("b")).await;
     assert_eq!(why.kind, "EnvUnavailable");
     assert_eq!(why.message, format!("there is no ssh host b: {nowhere}"));
-
-    *double.refuses.lock().unwrap() = Some(gone("no route to host"));
-    home.refuses(&home.spec("m")).await;
-    // What its driver brought up is not left for nobody.
-    assert_eq!(home.heard("env.close").len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

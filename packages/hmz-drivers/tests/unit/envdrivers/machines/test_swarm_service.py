@@ -7,16 +7,22 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.machines import Allocation, Swarm, SwarmConfig
-from hmz.coganchor.machines.docker import CPUS, GPUS, MEMORY, bound
-from hmz.coganchor.machines.swarm import Node, Unplaced, nodes, services, swarm_of
-from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE, SUPERVISED
-from hmz.coganchor.transport import Endpoint
+from hmz.envdrivers._shared.daemon import Endpoint, bound
+from hmz.envdrivers.sharing import CPUS, GPUS, MEMORY, Allocation
+from swarm_driver.service import (
+    Node,
+    Service,
+    ServiceConfig,
+    Unplaced,
+    nodes,
+    services,
+    swarm_of,
+)
 
 from .doubles_machines import operands
 
 if TYPE_CHECKING:
-    from .doubles_machines import Handshake, Runs
+    from .doubles_machines import Runs
 
 ME = f"{os.getuid()}:{os.getgid()}"
 
@@ -93,16 +99,6 @@ def a_swarm(runs: Runs, *tasks: str, landed_on: dict[str, Any] | None = None) ->
 # ------------------------------------------------------------------------------ config
 
 
-def test_a_task_is_remote_isolated_managed_linux_and_supervised() -> None:
-    assert SwarmConfig(workspace="/w").capabilities == {
-        REMOTE,
-        ISOLATED,
-        MANAGED,
-        "linux",
-        SUPERVISED,
-    }
-
-
 @pytest.mark.parametrize(
     "said",
     [
@@ -121,13 +117,13 @@ def test_what_the_swarm_would_refuse_is_refused_where_it_is_written(
     said: dict[str, Any],
 ) -> None:
     with pytest.raises(ValueError, match=r"absolute|unsupported|must be"):
-        SwarmConfig(**said)
+        ServiceConfig(**said)
 
 
 def test_a_setting_builds_a_machine_holding_no_service(runs: Runs) -> None:
-    machine = SwarmConfig(workspace="/w").create()
+    machine = ServiceConfig(workspace="/w").create()
 
-    assert isinstance(machine, Swarm)
+    assert isinstance(machine, Service)
     assert machine.placed is None
     machine.stop()
     assert runs.calls == []
@@ -295,10 +291,10 @@ def test_a_swarm_that_does_not_say_what_its_services_hold_is_an_error(
 
 
 def test_a_service_of_one_task_is_created_and_reached_where_it_landed(
-    runs: Runs, handshake: Handshake
+    runs: Runs,
 ) -> None:
     a_swarm(runs, task("running", container="c9"))
-    config = SwarmConfig(
+    config = ServiceConfig(
         image="img:1",
         workspace="/srv/w",
         name="svc-name",
@@ -312,7 +308,7 @@ def test_a_service_of_one_task_is_created_and_reached_where_it_landed(
     )
     machine = config.create()
 
-    anchor = machine.start()
+    placed = machine.start()
 
     (made,) = runs.called("service", "create")
     assert after(made, "--name") == ["svc-name"]
@@ -332,32 +328,24 @@ def test_a_service_of_one_task_is_created_and_reached_where_it_landed(
     assert after(made, "--reserve-memory") == ["1024"]
     assert after(made, "--generic-resource") == ["GPU=1"]
     assert after(made, "--constraint") == ["node.role!=manager"]
-    assert anchor.target == "docker://c9"
-    assert anchor.workspace == "/srv/w"
-    assert machine.placed is not None
-    assert machine.placed.container == "c9"
-    assert machine.placed.daemon == Endpoint()
-    assert handshake.asked == [anchor]
+    assert placed == machine.placed
+    assert (placed.container, placed.daemon) == ("c9", Endpoint())
 
 
 @pytest.mark.parametrize("image", ["--quiet", "--replicas=9", "--mount"])
-def test_an_image_is_never_read_as_an_option(
-    runs: Runs, handshake: Handshake, image: str
-) -> None:
+def test_an_image_is_never_read_as_an_option(runs: Runs, image: str) -> None:
     a_swarm(runs, task("running"))
 
-    SwarmConfig(image=image, workspace="/srv/w").create().start()
+    ServiceConfig(image=image, workspace="/srv/w").create().start()
 
     (made,) = runs.called("service", "create")
     assert operands(made, "service", "create")[:2] == [image, "/bin/sh"]
 
 
-def test_a_task_with_no_gpus_is_handed_none_by_the_runtime(
-    runs: Runs, handshake: Handshake
-) -> None:
+def test_a_task_with_no_gpus_is_handed_none_by_the_runtime(runs: Runs) -> None:
     a_swarm(runs, task("running"))
 
-    SwarmConfig(workspace="/w", user="5:5").create().start()
+    ServiceConfig(workspace="/w", user="5:5").create().start()
 
     (made,) = runs.called("service", "create")
     assert after(made, "--env") == ["HOME=/tmp", "NVIDIA_VISIBLE_DEVICES=void"]
@@ -366,13 +354,13 @@ def test_a_task_with_no_gpus_is_handed_none_by_the_runtime(
 
 
 def test_a_task_waits_through_the_states_before_running(
-    runs: Runs, handshake: Handshake, monkeypatch: pytest.MonkeyPatch
+    runs: Runs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     slept: list[float] = []
     monkeypatch.setattr(time, "sleep", slept.append)
     a_swarm(runs, task("new"), task("preparing"), task("running"))
 
-    SwarmConfig(workspace="/w").create().start()
+    ServiceConfig(workspace="/w").create().start()
 
     assert len(slept) == 2
 
@@ -386,36 +374,31 @@ def test_a_task_waits_through_the_states_before_running(
 )
 def test_a_task_on_another_node_is_reached_through_that_nodes_daemon(
     runs: Runs,
-    handshake: Handshake,
     landed: dict[str, Any],
     nodes_said: dict[str, str],
     daemon: str,
 ) -> None:
     a_swarm(runs, task("running", on="n1"), landed_on=landed)
-    machine = SwarmConfig(workspace="/w", nodes=nodes_said).create()
+    machine = ServiceConfig(workspace="/w", nodes=nodes_said).create()
 
-    anchor = machine.start()
+    placed = machine.start()
 
-    assert machine.placed is not None
-    assert str(machine.placed.daemon) == daemon
-    assert anchor.target == f"docker://c1@{daemon}"
+    assert (placed.container, str(placed.daemon)) == ("c1", daemon)
 
 
-def test_a_node_with_no_address_must_be_named(runs: Runs, handshake: Handshake) -> None:
+def test_a_node_with_no_address_must_be_named(runs: Runs) -> None:
     a_swarm(runs, task("running", on="n1"), landed_on=node("n1", "box", ""))
 
     with pytest.raises(RuntimeError, match="name it in the runtime's nodes"):
-        SwarmConfig(workspace="/w").create().start()
+        ServiceConfig(workspace="/w").create().start()
     assert runs.called("service", "rm", "svc")
 
 
-def test_a_task_naming_no_container_is_an_error(
-    runs: Runs, handshake: Handshake
-) -> None:
+def test_a_task_naming_no_container_is_an_error(runs: Runs) -> None:
     a_swarm(runs, task("running", container=""))
 
     with pytest.raises(RuntimeError, match="names no container"):
-        SwarmConfig(workspace="/w").create().start()
+        ServiceConfig(workspace="/w").create().start()
 
 
 @pytest.mark.parametrize(
@@ -429,30 +412,27 @@ def test_a_task_naming_no_container_is_an_error(
     ],
 )
 def test_a_task_that_ended_without_running_is_an_error_and_its_service_goes(
-    runs: Runs, handshake: Handshake, err: str, raised: type[Exception]
+    runs: Runs, err: str, raised: type[Exception]
 ) -> None:
     a_swarm(runs, task("rejected", err=err))
-    machine = SwarmConfig(workspace="/w").create()
+    machine = ServiceConfig(workspace="/w").create()
 
     with pytest.raises(raised):
         machine.start()
     assert runs.called("service", "rm", "svc")
-    assert handshake.asked == []
 
 
-def test_a_task_no_node_could_ever_hold_is_given_up_at_once(
-    runs: Runs, handshake: Handshake
-) -> None:
+def test_a_task_no_node_could_ever_hold_is_given_up_at_once(runs: Runs) -> None:
     a_swarm(runs, task("pending", err="no suitable node (insufficient resources)"))
     runs.on("node", "ls", out="n1")
     runs.on("node", "inspect", out=json.dumps([node("n1", cpus=2)]))
 
     with pytest.raises(Unplaced, match="no node of the swarm has 8 CPUs"):
-        SwarmConfig(workspace="/w", cpus=8).create().start()
+        ServiceConfig(workspace="/w", cpus=8).create().start()
 
 
 def test_a_task_no_node_took_in_time_is_unplaced(
-    runs: Runs, handshake: Handshake, monkeypatch: pytest.MonkeyPatch
+    runs: Runs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     slept: list[float] = []
     monkeypatch.setattr(time, "sleep", slept.append)
@@ -461,33 +441,30 @@ def test_a_task_no_node_took_in_time_is_unplaced(
     runs.on("node", "inspect", out=json.dumps([node("n1")]))
 
     with pytest.raises(Unplaced, match="no node took it within 0s"):
-        SwarmConfig(workspace="/w", placing=0).create().start()
+        ServiceConfig(workspace="/w", placing=0).create().start()
     assert runs.called("service", "rm", "svc")
 
 
-def test_a_service_that_could_not_be_created_says_why(
-    runs: Runs, handshake: Handshake
-) -> None:
+def test_a_service_that_could_not_be_created_says_why(runs: Runs) -> None:
     runs.on("info", out=MANAGER)
     runs.on("service", "create", status=1, err="bad option")
 
     with pytest.raises(RuntimeError, match="bad option"):
-        SwarmConfig(workspace="/w").create().start()
+        ServiceConfig(workspace="/w").create().start()
     assert runs.called("service", "rm") == []
 
 
 def test_a_manager_that_does_not_create_the_service_in_time_is_given_up_on(
-    runs: Runs, handshake: Handshake
+    runs: Runs,
 ) -> None:
     runs.on("info", out=MANAGER)
     runs.on("service", "create", timeout=True)
-    machine = SwarmConfig(workspace="/w").create()
+    machine = ServiceConfig(workspace="/w").create()
 
     with pytest.raises(TimeoutError, match="did not answer within 600s"):
         machine.start()
     assert len(runs.called("service", "create")) == 1
     assert runs.called("service", "rm") == []  # no id came back to remove it by
-    assert handshake.asked == []
 
 
 def test_a_manager_that_does_not_say_what_it_is_in_time_creates_nothing(
@@ -496,7 +473,7 @@ def test_a_manager_that_does_not_say_what_it_is_in_time_creates_nothing(
     runs.on("info", timeout=True)
 
     with pytest.raises(TimeoutError, match="did not answer within 60s"):
-        SwarmConfig(workspace="/w").create().submit()
+        ServiceConfig(workspace="/w").create().submit()
     assert runs.called("service") == []
 
 
@@ -504,27 +481,15 @@ def test_a_daemon_in_no_swarm_creates_nothing(runs: Runs) -> None:
     runs.on("info", out=json.dumps({"ServerVersion": "27.0"}))
 
     with pytest.raises(OSError, match="no active swarm"):
-        SwarmConfig(workspace="/w").create().start()
+        ServiceConfig(workspace="/w").create().start()
     assert runs.called("service") == []
 
 
-def test_a_task_that_is_not_what_was_promised_is_taken_down(
-    runs: Runs, handshake: Handshake
-) -> None:
-    a_swarm(runs, task("running"))
-    handshake.platform = "darwin"
-    machine = SwarmConfig(workspace="/w").create()
-
-    with pytest.raises(RuntimeError, match="cannot serve linux"):
-        machine.start()
-    assert runs.called("service", "rm", "svc")
-
-
 def test_a_service_submitted_alone_is_not_waited_for_and_is_created_once(
-    runs: Runs, handshake: Handshake
+    runs: Runs,
 ) -> None:
     a_swarm(runs, task("running"))
-    machine = SwarmConfig(workspace="/w").create()
+    machine = ServiceConfig(workspace="/w").create()
 
     assert machine.submit() == "svc"
     assert machine.submit() == "svc"
@@ -532,29 +497,24 @@ def test_a_service_submitted_alone_is_not_waited_for_and_is_created_once(
     machine.start()
 
     assert len(runs.called("service", "create")) == 1
-    assert handshake.asked
 
 
-def test_a_task_stopped_and_started_again_is_a_service_of_its_own(
-    runs: Runs, handshake: Handshake
-) -> None:
+def test_a_task_stopped_and_started_again_is_a_service_of_its_own(runs: Runs) -> None:
     a_swarm(runs, task("running"))
-    machine = SwarmConfig(workspace="/w").create()
-    first = machine.start()
+    machine = ServiceConfig(workspace="/w").create()
+    machine.start()
     machine.stop()
 
-    second = machine.start()
+    machine.start()
 
-    assert len(runs.called("service", "create")) == 2
-    assert first.shadow != second.shadow
+    first, second = (after(one, "--name") for one in runs.called("service", "create"))
+    assert first != second
     machine.stop()
 
 
-def test_a_service_that_is_not_removed_is_told_of_and_removed_again(
-    runs: Runs, handshake: Handshake
-) -> None:
+def test_a_service_that_is_not_removed_is_told_of_and_removed_again(runs: Runs) -> None:
     a_swarm(runs, task("running"))
-    machine = SwarmConfig(workspace="/w").create()
+    machine = ServiceConfig(workspace="/w").create()
     machine.start()
     runs.on("service", "rm", status=1, err="rpc error: the swarm has no leader")
 
@@ -566,9 +526,9 @@ def test_a_service_that_is_not_removed_is_told_of_and_removed_again(
     assert len(runs.called("service", "rm", "svc")) == 2
 
 
-def test_stopping_removes_the_service_once(runs: Runs, handshake: Handshake) -> None:
+def test_stopping_removes_the_service_once(runs: Runs) -> None:
     a_swarm(runs, task("running"))
-    machine = SwarmConfig(workspace="/w").create()
+    machine = ServiceConfig(workspace="/w").create()
     machine.start()
 
     machine.stop()

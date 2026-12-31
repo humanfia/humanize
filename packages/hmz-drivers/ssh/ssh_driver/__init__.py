@@ -2,18 +2,19 @@
 
 A runtime of it is a host and everything `ssh` is to be told to reach it -- the login, the
 port, the key, the jump host, any other option, or an alias of an ssh config that says all of
-that instead -- kept under `runtimes.ssh.<name>` as it always was. Opening one brings nothing
+that instead -- kept under `machines.ssh.<name>` as it always was. Opening one brings nothing
 up: the host is there already, so the sandbox answered is the coganchor target that reaches it,
 `ssh://[user@]host[:port][?KEYWORD=VALUE&...]`, and is never taken down (`managed` False).
-Everything done there is coganchor's, down its ssh road, which is what shares one connection
-between every command (`ControlMaster`).
+Everything done there is coganchor's, over an ssh connection its commands share
+(`ControlMaster`), and so is finding that it is out of reach.
 
 A host nobody saved is written in brackets, `-e box=ssh@[me@gpu-box:2222]/srv/x`, as the
 package's `[driver] address` says it may be: :meth:`SSHDriver.address` reads it as the
 runtime it would be saved as. The hosts of an ssh config are what :meth:`SSHDriver.discover`
 finds, each as importing it would save it -- by its alias, which `ssh` goes on resolving
 through that config. :meth:`SSHDriver.check` asks the host what a run asks it on the way in:
-where home is, its CPUs, memory and GPUs, down the same road, with nobody to type a password.
+where home is, its CPUs, memory and GPUs, over the same connection, with nobody to type a
+password.
 """
 
 from __future__ import annotations
@@ -26,7 +27,6 @@ from pathlib import Path
 
 from pydantic import Field, field_validator, model_validator
 
-from hmz.coganchor.types import machines
 from hmz.envdrivers import (
     Check,
     Config,
@@ -36,6 +36,10 @@ from hmz.envdrivers import (
     Sandbox,
     hints,
 )
+from hmz.envdrivers._shared.host import machines
+from hmz.envdrivers._shared.ssh import spelled
+
+from .line import over_there
 
 __all__ = ["SSHConfig", "SSHDriver"]
 
@@ -297,23 +301,27 @@ class SSHConfig(Config):
         said.extend(self.options.items())
         return tuple(said)
 
+    def reaching(self) -> tuple[tuple[str, str], ...]:
+        """:meth:`settings`, for a run that is to reach it now.
+
+        Raises:
+          EnvUnavailable: For a config file under a home there is no longer any of.
+        """
+        try:
+            return self.settings()
+        except ValueError as why:
+            raise EnvUnavailable(
+                f"the ssh host {self.name or self.login()}: {why}"
+            ) from None
+
     def target(self) -> str:
         """The coganchor target that reaches it: `ssh://[user@]dest[:port][?K=V&...]`.
 
         Raises:
           EnvUnavailable: For a config file under a home there is no longer any of.
         """
-        from hmz.coganchor.transport import Target
-
-        try:
-            options = self.settings()
-        except ValueError as why:
-            raise EnvUnavailable(
-                f"the ssh host {self.name or self.login()}: {why}"
-            ) from None
-        return Target(
-            "ssh", host=self.login(), port=self.port, options=options
-        ).describe()
+        port = f":{self.port}" if self.port else ""
+        return f"ssh://{self.login()}{port}{spelled(self.reaching())}"
 
 
 def _facts(said: str) -> Resources:
@@ -382,6 +390,15 @@ def _last(said: str, status: int) -> str:
     return lines[-1].strip() if lines else f"exit status {status}"
 
 
+def _imported_as(alias: str) -> str:
+    """What a host of an ssh config is saved as once imported: its `Host`, made a name.
+
+    Anything a runtime name cannot hold is made a dash, and what it may not start with is
+    left off; "" for an alias with nothing of a name in it.
+    """
+    return re.sub(r"[^A-Za-z0-9._-]", "-", alias).lstrip("._-")
+
+
 def _offered(source: str) -> list[SSHConfig]:
     """The hosts of an ssh config as :meth:`SSHDriver.discover` offers them, read here."""
     from . import sshconfig
@@ -394,7 +411,7 @@ def _offered(source: str) -> list[SSHConfig]:
         with contextlib.suppress(ValueError):  # pydantic's, for what cannot be one
             found.append(
                 SSHConfig(
-                    name=machines.imported_as(alias),
+                    name=_imported_as(alias),
                     alias=alias,
                     config=where if own else "",
                     made=machines.IMPORTED,
@@ -429,19 +446,23 @@ class SSHDriver:
     async def check(self, config: SSHConfig) -> Check:
         """Asks the host what a run asks it on the way in, with nobody to type a password.
 
-        Resolves the SSH road in a worker thread because it can run a configuration probe.
+        Works the ssh line out in a worker thread because it can run a configuration probe.
         Runs `ssh` in its own session and disables askpass so authentication and host key
         prompts fail immediately.
         """
-        from hmz.coganchor.transport import Road, Target
-
         try:
-            road = await asyncio.to_thread(Road.to, Target.parse(config.target()))
-        except (EnvUnavailable, ValueError) as why:
+            argv = await asyncio.to_thread(
+                over_there,
+                config.login(),
+                config.port,
+                config.reaching(),
+                ["/bin/sh", "-c", _PROBE],
+            )
+        except EnvUnavailable as why:
             return Check(ok=False, message=str(why))
         try:
             process = await asyncio.create_subprocess_exec(
-                *road.line(["/bin/sh", "-c", _PROBE]),
+                *argv,
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,

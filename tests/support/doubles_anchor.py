@@ -72,31 +72,8 @@ def stall_if(key):
         while os.getppid() == parent and time.monotonic() < until:
             time.sleep(0.2)
         sys.exit(255)
-
-def as_linux():
-    # What is run from here on says it is linux, as what is in a container is: on a Mac it is
-    # this process's, and says what it is itself. Of one length, a frame being counted.
-    if not os.environ.get("FAKE_LINUX") or sys.platform == "linux":
-        return
-    says, to = (f'"platform":"{one}"'.encode() for one in (sys.platform, "linux"))
-    taken, given = os.pipe()
-    if os.fork():
-        os.dup2(given, 1)
-        os.close(taken)
-        os.close(given)
-        return
-    os.close(given)
-    null = os.open(os.devnull, os.O_RDWR)
-    os.dup2(null, 0)
-    while said := os.read(taken, 1 << 16):
-        said = said.replace(says, to.ljust(len(says)))
-        while said:
-            said = said[os.write(1, said):]
-    os._exit(0)
 """.replace("NOTED_HERE", repr(NOTED))
 
-#: Has what `docker`, `container` and `srun` run here say it is linux, wherever that is.
-LINUX = "FAKE_LINUX"
 
 #: ssh's options that take a value; every other `-x` is a switch.
 _SSH = """
@@ -313,7 +290,6 @@ elif sub == "run":
         sys.exit(0)
 else:
     sys.exit(0)
-as_linux()
 os.execve(argv[0] if argv[0].startswith("/") else "/usr/bin/env",
           argv if argv[0].startswith("/") else ["env", *argv], env)
 """
@@ -545,7 +521,6 @@ elif tool == "srun":
         args.pop(0)
     env = {"HOME": os.environ["FAKE_HOME"], "USER": "me", **kept}
     argv = rooted(args)
-    as_linux()
     os.execve(argv[0], argv, env)
 """
 

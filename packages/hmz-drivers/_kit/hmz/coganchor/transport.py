@@ -42,7 +42,6 @@ __all__ = [
     "Endpoint",
     "Road",
     "Target",
-    "idling",
 ]
 
 log = logging.getLogger(__name__)
@@ -78,18 +77,6 @@ _EXEC_OPTIONS = ("argv", "cache", "mirrors", "quote", "owned")
 #: once, the `UID[:GID]` every command there is run as; `env`, a `NAME=VALUE` each is run
 #: with; and `exec`, a word of the wrapper each is run under, in the order they are written.
 _DOCKER_OPTIONS = ("user", "env", "exec")
-
-
-def idling() -> list[str]:
-    """What a container does while the turns come and go: nothing, for as long as it is let.
-
-    The image needs no interpreter, `coganchor` being all that is shipped to it, so a `sleep`
-    is all it does.
-
-    Returns:
-      The container's command.
-    """
-    return ["/bin/sh", "-c", "exec sleep 2147483647"]
 
 
 #: What a `docker` sent to any daemon but this machine's default is run without. Each of them

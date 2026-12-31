@@ -132,15 +132,24 @@ impl Env {
         error(format!("the environment at {} is closed", self.workdir))
     }
 
-    /// Reaches the machine, learns what it has, and checks the workdir is there.
+    /// Reaches the machine, learns what it has, and checks the workdir is there. One it cannot
+    /// look at is none it can work in, whatever the machine has against it.
     pub async fn probe(&self) -> Result<(), Failure> {
         let machine = self.open()?;
         machine.probe().await?;
         let workdir = machine.absolute(&self.workdir).await?;
-        let there = machine.is_dir(&workdir).await?;
+        let there = machine.is_dir(&workdir).await;
+        let there = there.map_err(|why| match why.kind.as_str() {
+            kind::CONNECTION => why,
+            _ => unavailable(why.message),
+        })?;
         *lock(&self.seen) = Some(there);
         if !there {
-            let why = format!("the workdir {} is not there", self.workdir);
+            let named = match machine.provider() {
+                "" => machine.driver(),
+                named => named,
+            };
+            let why = format!("the workdir {} is not there on {named}", self.workdir);
             return Err(unavailable(why));
         }
         self.settles(&self.workdir).await

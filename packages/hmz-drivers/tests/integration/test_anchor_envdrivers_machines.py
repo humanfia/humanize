@@ -1,42 +1,27 @@
-"""Machines started for an agent -- a docker container, a swarm task, an Apple container.
+"""Machines started for an environment -- a docker container, a swarm task, an Apple container.
 
 Against the fake `docker` and `container` in `doubles_anchor`: what they are asked is written
-down, what the drivers read back is answered, and a container's `exec` runs here. So a
-machine that comes up is reached for real, over coganchor's road, and asked what it is --
-which is where a fake container on a Mac says `darwin` where a container must say `linux`.
-That one refusal is checked on a Mac, and the machine coming up on Linux.
+down, and what the drivers read back is answered. None of them is reached: that is the
+daemon's, once a driver has answered (REQ-ENVDRV-023, REQ-ENVDRV-024).
 """
 
 from __future__ import annotations
 
 import json
 import os
-import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.machines import (
-    AppleContainerConfig,
-    DockerConfig,
-    SwarmConfig,
-    allocations,
-    info,
-)
-from hmz.coganchor.machines import apple_container as apple
-from hmz.coganchor.machines.docker import CPUS, GPUS, MEMORY, whose
-from hmz.coganchor.machines.swarm import Unplaced, nodes, services
-from hmz.coganchor.transport import Endpoint
+from apple_container_driver import container as apple
+from docker_driver.container import ContainerConfig, allocations
+from hmz.envdrivers._shared.daemon import Endpoint, info, whose
+from hmz.envdrivers.sharing import CPUS, GPUS, MEMORY
+from swarm_driver.service import ServiceConfig, Unplaced, nodes, services
 from tests.support.doubles_anchor import Fakes, fakes, swarm
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-#: A fake container is this machine, so it says this machine's platform when it is asked.
-linux = pytest.mark.skipif(
-    sys.platform != "linux",
-    reason="a fake container is this machine, which says it is not the linux one promised",
-)
 
 
 @pytest.fixture
@@ -157,7 +142,7 @@ def test_a_container_that_will_not_start_says_what_docker_said(
     far: Fakes, workspace: Path
 ) -> None:
     far.answer("run", stderr="pull access denied for nonesuch", status=125)
-    machine = DockerConfig(image="nonesuch", workspace=str(workspace)).create()
+    machine = ContainerConfig(image="nonesuch", workspace=str(workspace)).create()
 
     with pytest.raises(RuntimeError, match="pull access denied for nonesuch"):
         machine.start()
@@ -166,7 +151,7 @@ def test_a_container_that_will_not_start_says_what_docker_said(
 
 
 def test_a_container_needs_a_workspace_to_hold(far: Fakes, tmp_path: Path) -> None:
-    machine = DockerConfig(workspace=str(tmp_path / "missing")).create()
+    machine = ContainerConfig(workspace=str(tmp_path / "missing")).create()
 
     with pytest.raises(FileNotFoundError):
         machine.start()
@@ -179,11 +164,11 @@ def test_a_container_needs_a_docker_to_run_it(
     monkeypatch.setenv("PATH", "/nonexistent")
 
     with pytest.raises(FileNotFoundError, match="docker"):
-        DockerConfig(workspace=str(workspace)).create().start()
+        ContainerConfig(workspace=str(workspace)).create().start()
 
 
-def _docker(workspace: Path, **settings: Any) -> DockerConfig:
-    return DockerConfig(
+def _docker(workspace: Path, **settings: Any) -> ContainerConfig:
+    return ContainerConfig(
         image="img:1",
         workspace=str(workspace),
         name="held",
@@ -209,38 +194,16 @@ def _started_with(far: Fakes, workspace: Path) -> None:
     assert "img:1" in argv
 
 
-@linux
-def test_a_container_is_started_reached_and_removed(
-    far: Fakes, workspace: Path
-) -> None:
+def test_a_container_is_started_and_removed(far: Fakes, workspace: Path) -> None:
     machine = _docker(workspace).create()
 
-    anchor = machine.start()
+    machine.start()
     try:
-        assert anchor.target == "docker://held"
-        assert anchor.workspace == str(workspace)
-        assert "linux" in machine.capabilities
         _started_with(far, workspace)
-        assert ["exec", "-i", "held"] in [one[:3] for one in far.calls("docker")]
+        assert not [one for one in far.calls("docker") if one[:1] == ["exec"]]
     finally:
         machine.stop()
 
-    assert ["rm", "--force", "cid-held"] in far.calls("docker")
-
-
-@pytest.mark.skipif(
-    sys.platform != "darwin",
-    reason="a fake container on linux says linux, as promised, so it is not refused",
-)
-def test_a_container_that_is_not_linux_is_refused_and_removed(
-    far: Fakes, workspace: Path
-) -> None:
-    machine = _docker(workspace).create()
-
-    with pytest.raises(RuntimeError, match="cannot serve linux"):
-        machine.start()
-
-    _started_with(far, workspace)
     assert ["rm", "--force", "cid-held"] in far.calls("docker")
 
 
@@ -338,8 +301,8 @@ def _swarm(far: Fakes, state: str = "running", err: str = "") -> None:
 
 def _swarm_config(
     workspace: Path, *, cpus: float = 1.0, traced: bool = False
-) -> SwarmConfig:
-    return SwarmConfig(
+) -> ServiceConfig:
+    return ServiceConfig(
         image="img:1",
         workspace=str(workspace),
         name="svc",
@@ -350,18 +313,15 @@ def _swarm_config(
     )
 
 
-@linux
-def test_a_swarm_task_is_created_reached_on_its_node_and_removed(
+def test_a_swarm_task_is_created_found_on_its_node_and_removed(
     far: Fakes, workspace: Path
 ) -> None:
     _swarm(far)
     machine = _swarm_config(workspace, traced=True).create()
 
-    anchor = machine.start()
+    placed = machine.start()
     try:
-        assert anchor.target == "docker://box-1"
-        assert machine.placed is not None
-        assert machine.placed.node.hostname == "alpha"
+        assert (placed.container, placed.node.hostname) == ("box-1", "alpha")
     finally:
         machine.stop()
 
@@ -371,21 +331,6 @@ def test_a_swarm_task_is_created_reached_on_its_node_and_removed(
     assert _flag(created, "--constraint") == ["node.labels.gpu==yes"]
     assert _flag(created, "--cap-add") == ["SYS_PTRACE"]
     assert _flag(created, "--reserve-cpu") == ["1"]
-    assert ["service", "rm", "svc-1"] in far.calls("docker")
-
-
-@pytest.mark.skipif(
-    sys.platform != "darwin",
-    reason="a fake container on linux says linux, as promised, so it is not refused",
-)
-def test_a_swarm_task_that_is_not_linux_is_refused_and_removed(
-    far: Fakes, workspace: Path
-) -> None:
-    _swarm(far)
-
-    with pytest.raises(RuntimeError, match="cannot serve linux"):
-        _swarm_config(workspace).create().start()
-
     assert ["service", "rm", "svc-1"] in far.calls("docker")
 
 
@@ -420,11 +365,7 @@ def test_a_swarm_service_is_created_once_however_often_it_is_submitted(
         assert not [
             one for one in manager.calls("docker") if one[:2] == ["service", "ps"]
         ]
-        if sys.platform == "linux":
-            assert machine.start().target == "docker://c-svc"
-        else:
-            with pytest.raises(RuntimeError, match="cannot serve linux"):
-                machine.start()
+        assert machine.start().container == "c-svc"
     finally:
         machine.stop()
 
@@ -481,8 +422,8 @@ def test_an_apple_container_system_not_running_is_said_so(far: Fakes) -> None:
         apple.status()
 
 
-def _apple(workspace: Path) -> AppleContainerConfig:
-    return AppleContainerConfig(
+def _apple(workspace: Path) -> apple.RunConfig:
+    return apple.RunConfig(
         image="img:1", workspace=str(workspace), name="mac-box", cpus=2, memory=1000
     )
 
@@ -494,33 +435,15 @@ def _apple_started_with(far: Fakes, workspace: Path) -> None:
     assert f"type=bind,source={workspace},target={workspace}" in _flag(argv, "--mount")
 
 
-@linux
-def test_an_apple_container_is_started_reached_and_deleted(
-    far: Fakes, workspace: Path
-) -> None:
+def test_an_apple_container_is_started_and_deleted(far: Fakes, workspace: Path) -> None:
     machine = _apple(workspace).create()
 
-    anchor = machine.start()
+    machine.start()
     machine.stop()
 
-    assert anchor.target == "apple-container://mac-box"
     _apple_started_with(far, workspace)
     assert ["delete", "--force", "cid-mac-box"] in far.calls("container")
     assert not far.calls("docker")
-
-
-@pytest.mark.skipif(
-    sys.platform != "darwin",
-    reason="a fake container on linux says linux, as promised, so it is not refused",
-)
-def test_an_apple_container_that_is_not_linux_is_refused_and_deleted(
-    far: Fakes, workspace: Path
-) -> None:
-    with pytest.raises(RuntimeError, match="cannot serve linux"):
-        _apple(workspace).create().start()
-
-    _apple_started_with(far, workspace)
-    assert ["delete", "--force", "cid-mac-box"] in far.calls("container")
 
 
 def test_an_apple_container_cannot_mount_a_path_holding_a_comma(
@@ -530,5 +453,5 @@ def test_an_apple_container_cannot_mount_a_path_holding_a_comma(
     odd.mkdir()
 
     with pytest.raises(ValueError, match="comma"):
-        AppleContainerConfig(workspace=str(odd)).create().start()
+        apple.RunConfig(workspace=str(odd)).create().start()
     assert not far.calls("container")

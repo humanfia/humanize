@@ -203,6 +203,11 @@ terminals there go over an anchor coganchor ships through that target: the machi
 
 The full spelling of each is in [Target spellings](../reference/environments.md#target-spellings).
 
+Answer the sandbox once its platform says it is up: hmz reaches it and its `workdir` through
+coganchor itself, before anything of the run starts there. A machine it cannot reach, or one
+without that directory, counts as one that refused: hmz closes the sandbox where it is `managed`,
+and moves the role down the runtime's `fallback` list.
+
 A field of `resources` the driver leaves unset is read off the machine once it is reached.
 Set what you limited and leave the rest: a container given `--memory` and no `--cpus` says
 `memory` alone, and its CPU count is what the machine has. Leave `resources` out altogether

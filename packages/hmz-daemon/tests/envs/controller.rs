@@ -118,6 +118,27 @@ impl Double {
         }
     }
 
+    /// How many sessions whoever opened them is not done with.
+    pub fn open(&self) -> usize {
+        let sessions = self.sessions.lock().unwrap();
+        let open = sessions.iter().filter(|one| !one.closed.is_cancelled());
+        open.count()
+    }
+
+    /// Waits until whoever opened a session is done with every one.
+    pub async fn is_let_go_of(&self) {
+        while self.open() > 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Waits until a method is called.
+    pub async fn hears(&self, method: &str) {
+        while self.asked(method).is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
     pub fn is_late(&self, method: &'static str, by: Duration) {
         self.late.lock().unwrap().insert(method, by);
     }
@@ -501,7 +522,7 @@ impl ControllerSession for Speaks {
             return Err(gone("the session to the controller ended"));
         }
         let (session, method) = (self.0.clone(), method.to_owned());
-        let does = async move { Speaks(session).does(&method, params).await };
+        let does = async move { session.does(&method, params).await };
         let mut does = Box::pin(does);
         tokio::select! {
             biased;
@@ -525,14 +546,20 @@ impl ControllerSession for Speaks {
     }
 }
 
-impl Speaks {
-    async fn does(&self, method: &str, params: Value) -> Result<Value, Failure> {
+impl Drop for Speaks {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+impl Session {
+    async fn does(self: &Arc<Self>, method: &str, params: Value) -> Result<Value, Failure> {
         if method != "exec.start" {
-            self.0.double.takes(method).await;
+            self.double.takes(method).await;
         }
         match method {
             "anchors.open" => {
-                if let Some(why) = self.0.double.refuses.lock().unwrap().clone() {
+                if let Some(why) = self.double.refuses.lock().unwrap().clone() {
                     return Err(why);
                 }
                 let export = &params["exports"][0];
@@ -541,16 +568,16 @@ impl Speaks {
                     return Err(refused(Errno::ENOENT, real));
                 }
                 let named = export["virtual"].as_str().unwrap().to_owned();
-                let anchor = self.0.number("anchor");
-                let mut exports = self.0.exports.lock().unwrap();
+                let anchor = self.number("anchor");
+                let mut exports = self.exports.lock().unwrap();
                 exports.insert(anchor.clone(), (named, real.to_owned()));
                 Ok(json!({"anchor": anchor, "machine_id": "m", "uid": 0}))
             }
             "anchors.close" => {
                 let anchor = params["anchor"].as_str().unwrap();
-                self.0.exports.lock().unwrap().remove(anchor);
+                self.exports.lock().unwrap().remove(anchor);
                 // What was started on it is ended, as late as a signal is.
-                let session = self.0.clone();
+                let session = self.clone();
                 tokio::spawn(async move {
                     session.double.takes("exec.signal").await;
                     for one in session.running.lock().unwrap().values() {
@@ -563,12 +590,12 @@ impl Speaks {
                 Ok(json!({}))
             }
             "exec.start" => {
-                let started = self.0.clone().starts(&params);
-                self.0.double.takes(method).await;
+                let started = self.clone().starts(&params);
+                self.double.takes(method).await;
                 started
             }
-            method if method.starts_with("exec.") => self.0.execs(method, &params).await,
-            method => self.0.files(method, &params),
+            method if method.starts_with("exec.") => self.execs(method, &params).await,
+            method => self.files(method, &params),
         }
     }
 }

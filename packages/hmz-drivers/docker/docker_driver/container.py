@@ -5,7 +5,7 @@ it, so what a turn writes there is that user's file in that user's directory and
 container it was written from. Everything else -- the tools, the interpreters, the libraries a
 command reaches for -- is the image's, which is what the isolation is.
 
-The daemon may be this machine's or another's: an :class:`~hmz.coganchor.transport.Endpoint`
+The daemon may be this machine's or another's: an :class:`Endpoint`
 names it, and every command for the container goes to that daemon and no other. On a daemon
 elsewhere the workspace is a path on *its* host, so it is asked for there rather than looked
 for here. What the container may take of that host -- CPUs, memory, GPUs -- is said in the
@@ -14,68 +14,58 @@ back what is already taken with :func:`allocations`.
 
 Driven through the `docker` command rather than a client library, because that is what a turn
 reaches the container through: coganchor's `docker://` target runs its own half over
-`docker exec`, and one machine is best spoken to in one voice.
+`docker exec`, and one machine is best spoken to in one voice. Reaching it is not done here:
+whoever asked for the container does that, and has it taken down where it cannot.
 """
 
 from __future__ import annotations
 
 import contextlib
-import csv
 import errno
-import io
 import json
 import os
 import posixpath
 import re
+import secrets
 import shutil
-import subprocess
 import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from hmz.coganchor import AnchorConfig
-from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE
-from hmz.coganchor.transport import Endpoint, Target, idling
-
-from . import asking
-from .base import MachineBase, MachineConfig
+from hmz.envdrivers._shared import asking
+from hmz.envdrivers._shared.daemon import (
+    MAKING,
+    REMOVING,
+    Endpoint,
+    bound,
+    info,
+    only_went,
+    whose,
+)
+from hmz.envdrivers._shared.idling import idling
+from hmz.envdrivers.sharing import (
+    CPUS,
+    GPUS,
+    MEMORY,
+    OWNER,
+    Allocation,
+    allocation,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
-
-#: Asking a container whose the directory it was given is, in its shell, the image holding no
-#: more than that: the owner and group of `ls -n`'s long line, the third and fourth of its
-#: fields.
-_OWNER = 'set -f; said=$(ls -nd -- "$1") && set -- $said && echo "$3 $4"'
-
-#: Marks a container as one of ours, and whose, for whoever has to clean up after a flow that
-#: was killed before it could. Named for the project rather than for this layer, since it is
-#: read by whoever runs `docker ps`, to whom the layers are not a thing.
-_LABEL = "humanize"
-
-#: What a container was given of its daemon's host, written on it beside that: CPUs as a
-#: number, memory in bytes, and GPUs as their ids joined by commas or `all`.
-CPUS = "humanize.cpus"
-MEMORY = "humanize.memory"
-GPUS = "humanize.gpus"
+    from collections.abc import Mapping, Sequence
 
 #: The kind of device an NVIDIA GPU is listed as, where the daemon lists them.
-CDI = _CDI = "nvidia.com/gpu"
+CDI = "nvidia.com/gpu"
 
 #: What docker takes as a container's name.
 _NAMED = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+")
 
-#: And what :data:`_OWNER` answers with.
-_OWNED = re.compile(r"(\d+) (\d+)\s*\Z")
-
-#: What docker says of a thing it has not got; but not of its own socket, or a host's name.
-_WENT = re.compile(r"no such (?!file or directory|host\b)", re.IGNORECASE)
-
 
 @dataclass(frozen=True, kw_only=True)
-class DockerConfig(MachineConfig):
+class ContainerConfig:
     """What the container is run from, and on which daemon.
 
     Attributes:
@@ -84,7 +74,7 @@ class DockerConfig(MachineConfig):
       workspace: The project directory to give the container, as its daemon's host names it,
         defaulting to this directory. It is the directory itself that goes there, not a copy
         of it, so the work outlives the container.
-      endpoint: The daemon to run it on, as :class:`~hmz.coganchor.transport.Endpoint` reads
+      endpoint: The daemon to run it on, as :class:`Endpoint` reads
         one: `local` for docker's default here, `unix:///PATH`, `tcp://HOST:PORT[?tls=DIR]`,
         `ssh://[USER@]HOST[:PORT]` or `context:NAME`.
       name: What to call the container, or None for a name of its own. A config that names
@@ -158,54 +148,9 @@ class DockerConfig(MachineConfig):
         object.__setattr__(self, "env", dict(self.env))
         object.__setattr__(self, "labels", dict(self.labels))
 
-    @property
-    def capabilities(self) -> frozenset[str]:
-        """`remote`, `isolated`, `managed` and `linux`.
-
-        `isolated` because the tools a command finds there are the image's rather than this
-        machine's, which is the whole of what a container is reached for. `managed` because
-        the container is started for the agent and goes down with it -- which is what tells a
-        machine anybody here may take down from one nobody here may. And `linux` because a
-        container of an image is a Linux userland whatever the daemon happens to be running
-        on, which is the one of the four the machine itself can contradict: :meth:`Docker.start`
-        asks it, and refuses a container that says otherwise.
-
-        And the road, for the reason an anchored place says it: a container is reached by an
-        anchor like any other target, and this is the one place in Humanize certain of which
-        anchor it will be -- :meth:`Docker.start` builds a supervised one every time.
-
-        The words are :mod:`hmz.coganchor.places`' own. `linux` is the one of the four this
-        module names as a literal, since it is a platform rather than a kind of place: which
-        platforms have a word at all is settled on the wire, and what is asserted here is that
-        a container is one particular one of them.
-        """
-        return (
-            frozenset({ISOLATED, "linux", MANAGED, REMOTE})
-            | AnchorConfig().capabilities
-        )
-
-    def create(self) -> Docker:
+    def create(self) -> Container:
         """Builds the machine, without starting a container yet."""
-        return Docker(self)
-
-
-@dataclass(frozen=True, slots=True)
-class Allocation:
-    """One of Humanize's containers running on a daemon, and what it was given there.
-
-    Attributes:
-      name: The container.
-      cpus: The CPUs it may use, or None for no limit.
-      memory: The bytes of memory it may use, or None for no limit.
-      gpus: The GPUs it was given, or `all`.
-      labels: Every label it carries, Humanize's own among them.
-    """
-
-    name: str
-    cpus: float | None
-    memory: int | None
-    gpus: tuple[str, ...] | Literal["all"]
-    labels: Mapping[str, str]
+        return Container(self)
 
 
 def allocations(
@@ -221,7 +166,7 @@ def allocations(
     is holding its share whichever user's flow brought it up.
 
     Args:
-      endpoint: The daemon to ask, spelled as :attr:`DockerConfig.endpoint` is.
+      endpoint: The daemon to ask, spelled as :attr:`ContainerConfig.endpoint` is.
       labels: Labels a container must also carry to be counted, such as the provider it was
         allocated from.
       seconds: How long each question may take, or None for as long as the daemon does.
@@ -236,7 +181,7 @@ def allocations(
       OSError: If the daemon cannot be asked, or did not answer in time.
     """
     where = Endpoint.parse(endpoint)
-    wanted = [f"label={_LABEL}"]
+    wanted = [f"label={OWNER}"]
     wanted += [f"label={key}={value}" for key, value in (labels or {}).items()]
     listed = asking.run(
         where.docker(
@@ -263,48 +208,6 @@ def allocations(
             f"could not ask {where} what it runs: {inspected.stderr.strip()}"
         ) from why
     return [_allocation(one) for one in found]
-
-
-def only_went(said: str) -> bool:
-    """Whether an `inspect` that failed says only that some of what it was asked of has gone.
-
-    What went between two questions is named as missing while the rest is answered for.
-    Anything else, or nothing said, is a daemon that was not asked, which is not the same as
-    one with nothing on it.
-
-    Args:
-      said: What it said on its stderr.
-    """
-    lines = [line for line in said.splitlines() if line.strip()]
-    return bool(lines) and all(_WENT.search(line) for line in lines)
-
-
-def info(endpoint: str = "local", seconds: float | None = None) -> dict[str, Any]:
-    """What a daemon says of itself, as `docker info` says it.
-
-    Args:
-      endpoint: The daemon to ask, spelled as :attr:`DockerConfig.endpoint` is.
-      seconds: How long it may take, or None for as long as the daemon does.
-
-    Returns:
-      Everything it said.
-
-    Raises:
-      ValueError: If the endpoint cannot be read.
-      OSError: If there is no `docker` here, the daemon could not be asked or did not answer
-        in time, or it said it could not answer -- in its own words.
-    """
-    where = Endpoint.parse(endpoint)
-    said = asking.run(where.docker("info", "--format", "{{json .}}"), seconds)
-    told: object = None
-    with contextlib.suppress(ValueError):
-        told = json.loads(said.stdout) if said.stdout.strip() else None
-    held = cast("dict[str, Any]", told) if isinstance(told, dict) else {}
-    errors = [str(one) for one in cast("list[Any]", held.get("ServerErrors") or [])]
-    if said.returncode or errors or not held.get("ServerVersion"):
-        why = "; ".join(errors) or said.stderr.strip() or f"exit {said.returncode}"
-        raise OSError(f"could not ask {where} what it has: {why}")
-    return held
 
 
 def gpus_listed(devices: Sequence[Any], kind: str = "") -> tuple[str, ...]:
@@ -347,18 +250,9 @@ _QUERIED = ("--query-gpu=index,uuid", "--format=csv,noheader")
 #: How `nvidia-smi` exits where it finds no GPU it can talk to.
 _NO_DEVICES = 6
 
-#: How long taking down a container that did not answer in time is given: the asking has
-#: already waited as long as it was allowed to.
-_REMOVING = 10.0
-
 #: How long a daemon is given to answer what takes it no time -- what it is, removing a
 #: container: one that has stopped answering is a daemon not answering, not one still busy.
 _ASKING = 60.0
-
-#: How long a daemon is given to make a container and start it, which takes pulling its image
-#: first where the daemon has not got it, and a registry saying which image that is: as long
-#: as a swarm's task is given to come up.
-_MAKING = 600.0
 
 
 def gpus_usable(
@@ -385,7 +279,7 @@ def gpus_usable(
     out by `--gpus`, numbered as `nvidia-smi` numbers them now.
 
     Args:
-      endpoint: The daemon, spelled as :attr:`DockerConfig.endpoint` is.
+      endpoint: The daemon, spelled as :attr:`ContainerConfig.endpoint` is.
       image: What the containers are started from: any image will do, `nvidia-smi` being the
         NVIDIA container toolkit's to put in it.
       devices: `DiscoveredDevices`, as `docker info` says it.
@@ -409,7 +303,7 @@ def gpus_usable(
     from concurrent.futures import ThreadPoolExecutor
 
     where = Endpoint.parse(endpoint)
-    listed = gpus_listed(devices, _CDI)
+    listed = gpus_listed(devices, CDI)
     key = f"{where} {','.join(listed)}"
     now = time.monotonic()
     kept = None if fresh else _USABLE.get(key)
@@ -425,7 +319,7 @@ def gpus_usable(
             # hands an image saying `all` every GPU that answers, whichever it was given.
             given = [
                 "--device",
-                f"{_CDI}={name}",
+                f"{CDI}={name}",
                 "--env",
                 "NVIDIA_VISIBLE_DEVICES=void",
             ]
@@ -468,9 +362,7 @@ def _gpus_in(
     Raises:
       GivenUpError: If it was given up, its container taken down likewise.
     """
-    import secrets
-
-    name = f"{_LABEL}-gpus-{secrets.token_hex(4)}"
+    name = f"{OWNER}-gpus-{secrets.token_hex(4)}"
     argv = where.docker(
         "run",
         "--rm",
@@ -478,7 +370,7 @@ def _gpus_in(
         name,
         *(
             word
-            for key, value in {**labels, _LABEL: str(os.getuid())}.items()
+            for key, value in {**labels, OWNER: str(os.getuid())}.items()
             for word in ("--label", f"{key}={value}")
         ),
         "--network",
@@ -495,7 +387,7 @@ def _gpus_in(
     except asking.GivenUpError:
         raise
     except OSError:
-        asking.removed(removing, _REMOVING)
+        asking.removed(removing, REMOVING)
         return None
     return _answered(said.returncode, said.stdout + said.stderr)
 
@@ -519,28 +411,6 @@ def _answered(status: int, said: str) -> tuple[tuple[str, str], ...] | None:
     return tuple(found) or None
 
 
-def _asked(argv: list[str], seconds: float | None) -> subprocess.CompletedProcess[str]:
-    """Runs one question for a daemon, with nothing on its stdin, for so long at most.
-
-    Raises:
-      TimeoutError: If it did not answer in time: an `OSError` of `ETIMEDOUT`.
-      OSError: If it could not be run.
-    """
-    try:
-        return subprocess.run(
-            argv,
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=seconds,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise TimeoutError(
-            errno.ETIMEDOUT, f"{argv[0]} did not answer within {seconds:g}s"
-        ) from error
-
-
 def _allocation(inspected: Mapping[str, Any]) -> Allocation:
     """What one container holds, as `docker inspect` said it."""
     config = cast("dict[str, Any]", inspected.get("Config") or {})
@@ -548,52 +418,28 @@ def _allocation(inspected: Mapping[str, Any]) -> Allocation:
         str(key): str(value)
         for key, value in cast("dict[str, Any]", config.get("Labels") or {}).items()
     }
-    gpus = said.get(GPUS, "")
-    return Allocation(
-        name=str(inspected.get("Name", "")).lstrip("/"),
-        cpus=_number(said.get(CPUS), float),
-        memory=_number(said.get(MEMORY), int),
-        gpus="all" if gpus == "all" else tuple(one for one in gpus.split(",") if one),
-        labels=said,
-    )
+    return allocation(str(inspected.get("Name", "")).lstrip("/"), said)
 
 
-def _number[N: (int, float)](label: str | None, kind: type[N]) -> N | None:
-    """A label read as the number it should hold, or None where it holds none.
+class Container:
+    """One container, from its `docker run` until its `docker rm`."""
 
-    Rather than raising: a label is anybody's to write on a container, and one written wrong
-    on somebody else's must not stop every reader of the daemon from counting the rest.
-    """
-    try:
-        return kind(label) if label is not None else None
-    except ValueError:
-        return None
-
-
-class Docker(MachineBase):
-    """One container, and the mirror the agent works in while its turns land there."""
-
-    _config: DockerConfig
-
-    def __init__(self, config: DockerConfig) -> None:
+    def __init__(self, config: ContainerConfig) -> None:
         """Initializes a machine holding no container.
 
         Args:
           config: The image, the workspace and the daemon the container is started with.
         """
-        super().__init__(config)
+        self._config = config
         self._endpoint = Endpoint.parse(config.endpoint)
-        self._mirror: tempfile.TemporaryDirectory[str] | None = None
+        #: Where docker writes which container it made, while there may be one.
+        self._beside: tempfile.TemporaryDirectory[str] | None = None
         self._told: dict[str, Any] | None = None
         #: The container `stop` could not remove, until it can.
         self._left = ""
 
-    def start(self) -> AnchorConfig:
-        """Starts the container and asks it what it is holding.
-
-        Returns:
-          The anchor that reaches it, which names the workspace by the path it has on the
-          daemon's host and the container by a target carrying that daemon.
+    def start(self) -> None:
+        """Starts the container, and answers once docker says it runs.
 
         Raises:
           FileNotFoundError: If there is no workspace directory to give the container, or no
@@ -601,17 +447,11 @@ class Docker(MachineBase):
           ValueError: If the workspace on a daemon elsewhere is not an absolute path, which is
             the only kind a path on another machine can be.
           RuntimeError: If the container cannot be started -- an image with no shell in it is
-            refused here. What docker said is attached. Or if what came up is not the
-            machine these settings promised, which names the capability it could not serve.
+            refused here. What docker said is attached.
           TimeoutError: If the daemon did not answer in time: 60 seconds for what it is, and
             600 for making and starting the container, which may pull its image first. A
             container the daemon makes after all, once it was given up on, has no id here
             to be removed by: whoever named it can look for it by that name.
-          OSError: If the container cannot serve the workspace it was mounted, which is a turn
-            that would fail on its first file, reported before the first turn instead. An
-            image holding no Python the target half can use is refused here too: the idle
-            process is what looks for one, so an image without one holds no container to
-            serve from by the time this asks.
         """
         config = self._config
         endpoint = self._endpoint
@@ -635,20 +475,13 @@ class Docker(MachineBase):
                     f"a workspace on {endpoint} is a path on that machine, so it has to be "
                     f"an absolute one, not {workspace!r}"
                 )
-        # A mirror of its own, never the workspace: coganchor overwrites a mirror with what the
-        # target has, and here the target's copy *is* the workspace, mounted rather than
-        # mirrored. Nothing of the work lives in the mirror, so it goes with the container,
-        # which is named after it so that the two read as one thing wherever they turn up.
-        self._mirror = tempfile.TemporaryDirectory(
+        self._beside = tempfile.TemporaryDirectory(
             prefix="hmz.", ignore_cleanup_errors=True
         )
-        name = config.name or Path(self._mirror.name).name
-        # Read back rather than written out, so a container on the default names no daemon
-        # whichever way that default was spelled.
-        target = Target.parse(f"docker://{name}@{endpoint}")
+        name = config.name or Path(self._beside.name).name
         try:
             gpus, by_name = self._gpus()
-            started = _asked(
+            started = asking.made(
                 endpoint.docker(
                     "run",
                     "--detach",
@@ -677,7 +510,7 @@ class Docker(MachineBase):
                     config.image,
                     *idling(),
                 ),
-                _MAKING,
+                MAKING,
             )
             if started.returncode != 0:
                 # Raised here rather than below: everything in this block may have a
@@ -686,37 +519,27 @@ class Docker(MachineBase):
                     f"could not start a container of {config.image} on {endpoint}: "
                     f"{started.stderr.strip()}"
                 )
-            anchor = AnchorConfig(
-                target=target.describe(),
-                workspace=workspace,
-                shadow=str(Path(self._mirror.name) / "shadow"),
-            )
-            # Raises unless it is the workspace we mounted that it serves, and unless the
-            # container is the machine this config promised -- one handshake answering both,
-            # since what a target says of itself comes back with the workspace either way.
-            self.observe(anchor)
         except BaseException:
             self.stop()
             raise
-        return anchor
 
     def stop(self) -> str | None:
-        """Removes the container and the mirror, leaving the workspace as the turns left it.
+        """Removes the container, leaving the workspace as the turns left it.
 
         Returns:
           None, or why the container may still be up: its daemon did not take it down within
           a minute, or would not. It still carries the labels it was started with, which is
           what whoever sweeps up after a flow that was killed goes by.
         """
-        if self._mirror is None:
+        if self._beside is None:
             return None
         made = self._left
         with contextlib.suppress(OSError):  # docker never got as far as making one
             made = made or Path(self._made()).read_text().strip()
-        self._mirror.cleanup()
+        self._beside.cleanup()
         if not made:
             return None
-        # Kept before it is asked: nothing else holds its id once the mirror is gone.
+        # Kept before it is asked: nothing else holds its id once that is gone.
         self._left = made
         why = asking.removed(self._endpoint.docker("rm", "--force", made), _ASKING)
         if why is None:
@@ -724,9 +547,9 @@ class Docker(MachineBase):
         return why
 
     def _made(self) -> str:
-        """Where docker says which container it made, beside the mirror it is named for."""
-        assert self._mirror is not None  # noqa: S101 -- asked only once there is one
-        return str(Path(self._mirror.name) / "container")
+        """Where docker says which container it made."""
+        assert self._beside is not None  # noqa: S101 -- asked only once there is one
+        return str(Path(self._beside.name) / "container")
 
     def _labelled(self) -> list[str]:
         """The labels: the caller's, then whose it is and what it holds of the host."""
@@ -738,9 +561,9 @@ class Docker(MachineBase):
         said = {
             key: value
             for key, value in config.labels.items()
-            if key not in (_LABEL, CPUS, MEMORY, GPUS)
+            if key not in (OWNER, CPUS, MEMORY, GPUS)
         }
-        said[_LABEL] = str(os.getuid())
+        said[OWNER] = str(os.getuid())
         if config.cpus is not None:
             said[CPUS] = f"{config.cpus:g}"
         if config.memory is not None:
@@ -800,11 +623,11 @@ class Docker(MachineBase):
         if not gpus:
             return [], False
         wanted = ("all",) if gpus == "all" else gpus
-        if {f"{_CDI}={one}" for one in wanted} <= self._devices():
+        if {f"{CDI}={one}" for one in wanted} <= self._devices():
             # By name, where the daemon lists them: a device is the daemon's own to hand
             # out, needing no runtime of NVIDIA's to be its default.
             return [
-                word for one in wanted for word in ("--device", f"{_CDI}={one}")
+                word for one in wanted for word in ("--device", f"{CDI}={one}")
             ], True
         # Quoted, since docker reads the value as a CSV row and two ids are two fields of it
         # otherwise.
@@ -853,93 +676,3 @@ class Docker(MachineBase):
           RuntimeError: If no container of the image could be asked.
         """
         return whose(self._endpoint, self._config.image, workspace, self._info)
-
-
-def whose(
-    endpoint: Endpoint,
-    image: str,
-    workspace: str,
-    told: Callable[[], Mapping[str, Any]],
-) -> str:
-    """Who a container given a workspace runs as: whoever owns it, as `uid:gid`.
-
-    What :meth:`Docker.start` asks before it starts one, and a swarm's service before it is
-    created -- the same question, of the daemon each is pointed at.
-
-    Args:
-      endpoint: The daemon.
-      image: What a container asking it is started from, where one has to.
-      workspace: The directory, as the daemon's host names it.
-      told: What the daemon says of itself, asked only where it is this machine's.
-
-    Raises:
-      FileNotFoundError: If the daemon's host has no such directory.
-      RuntimeError: If no container of the image could be asked.
-      TimeoutError: If the daemon did not answer within 600 seconds, its image to pull
-        among it -- when the container, named for this asking alone, is taken down rather
-        than left behind made and never run.
-    """
-    if endpoint.here:
-        security = cast("list[str]", told().get("SecurityOptions") or [])
-        if any("name=rootless" in one for one in security):
-            return "0:0"
-        return f"{os.getuid()}:{os.getgid()}"
-    import secrets
-
-    name = f"{_LABEL}-whose-{secrets.token_hex(4)}"
-    removing = endpoint.docker("rm", "--force", name)
-    try:
-        asked = asking.run(
-            endpoint.docker(
-                "run",
-                "--rm",
-                "--name",
-                name,
-                "--label",
-                f"{_LABEL}={os.getuid()}",
-                "--network",
-                "none",
-                "--mount",
-                bound(workspace),
-                "--",
-                image,
-                "/bin/sh",
-                "-c",
-                _OWNER,
-                "humanize",
-                workspace,
-            ),
-            _MAKING,
-            undoing=removing,
-        )
-    except TimeoutError:
-        asking.removed(removing, _REMOVING)
-        raise
-    # The last line, since an image's entrypoint may have said something first.
-    owner = _OWNED.search(asked.stdout)
-    if asked.returncode == 0 and owner is not None:
-        return f"{owner[1]}:{owner[2]}"
-    why = asked.stderr.strip()
-    if "bind source path does not exist" in why:
-        raise FileNotFoundError(
-            errno.ENOENT,
-            f"no directory to give the container on {endpoint}",
-            workspace,
-        )
-    raise RuntimeError(
-        f"could not start a container of {image} on {endpoint}: "
-        f"{why or asked.stdout.strip()}"
-    )
-
-
-def bound(workspace: str) -> str:
-    """The `--mount` giving a container the workspace at the path it already has.
-
-    Written as the CSV row docker reads it as, so a path holding a comma or a quote is one
-    field rather than several.
-    """
-    row = io.StringIO()
-    csv.writer(row, lineterminator="").writerow(
-        ["type=bind", f"source={workspace}", f"target={workspace}"]
-    )
-    return row.getvalue()

@@ -7,8 +7,8 @@ the role declares as hard limits. Everything derived from that environment -- a 
 worktree, a temporary copy, a scratch directory -- is inside the same container; what is not
 under the workdir is the container's own, and goes with it.
 
-It is reached over coganchor's road, as `docker://NAME@ENDPOINT`: the controller puts an anchor
-in the container and starts it with `docker exec`, which is all an image needs besides
+Whoever opened it reaches it through coganchor, as `docker://NAME@ENDPOINT`: an anchor is put
+in the container and started with `docker exec`, which is all an image needs besides
 `/bin/sh` -- no sshd, and no Python -- and an agent working there is anchored to the same
 container, supervised on this machine in a mirror of the workdir of its own
 (:attr:`~hmz.envdrivers.Sandbox.mirrored`), with every command it runs landing in there.
@@ -66,15 +66,25 @@ from hmz.envdrivers import (
     hints,
     sharing,
 )
+from hmz.envdrivers._shared import asking
+from hmz.envdrivers._shared.daemon import Endpoint, daemon_of, info, target
+from hmz.envdrivers._shared.host import machines
 from hmz.envdrivers._shared.leaving import LeftUpError, Names, taken_down
 from hmz.envdrivers._shared.owner import owner
 from hmz.envdrivers._shared.threads import over, to_its_end
 
+from .container import (
+    CDI,
+    Container,
+    ContainerConfig,
+    allocations,
+    gpus_listed,
+    gpus_usable,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from hmz.coganchor.machines import Docker
-    from hmz.coganchor.transport import Endpoint
 
 __all__ = [
     "DRIVER",
@@ -154,7 +164,7 @@ _LINES = frozenset("\n\r\0")
 class DockerConfig(Config):
     """A docker daemon a container may be started on, and what it may hand out.
 
-    What `runtimes.docker.<name>` keeps, each key as Humanize has always kept it, and read
+    What `machines.docker.<name>` keeps, each key as Humanize has always kept it, and read
     with the same checks.
 
     Attributes:
@@ -250,12 +260,10 @@ class DockerConfig(Config):
             argument, name prefix, GPU or amount no runtime may have; or, beside a running
             container, anything to start one with.
         """
-        from hmz.coganchor.types import machines as known
-
         name = self.name
         if name:
-            known.named(name)
-        known.docker_endpoint(self.endpoint)
+            machines.named(name)
+        machines.docker_endpoint(self.endpoint)
         if self.tls_dir and not self.endpoint.startswith("tcp://"):
             raise ValueError(f"{name}: TLS certificates require a tcp:// endpoint")
         if set(self.tls_dir) & {*_LINES, '"'}:
@@ -290,8 +298,8 @@ class DockerConfig(Config):
         """What every `docker exec` into an environment's container is told besides it.
 
         Returns:
-          `(KEY, VALUE)` pairs, as `Target.options` in :mod:`hmz.coganchor.transport` holds a
-          docker target's: the user, then each variable, then each word of the wrapper.
+          `(KEY, VALUE)` pairs, as a docker target says them: the user, then each
+          variable, then each word of the wrapper.
         """
         return (
             *((("user", self.exec_user),) if self.exec_user else ()),
@@ -373,11 +381,9 @@ def has_of(
         all of what its daemon has.
       info: What `docker info` said of the daemon.
       usable: The GPUs of its host that answer, as
-        :func:`~hmz.coganchor.machines.gpus_usable` says them, or None where nobody asked --
+        :func:`~.container.gpus_usable` says them, or None where nobody asked --
         which leaves every GPU listed to be handed out.
     """
-    from hmz.coganchor.machines.docker import CDI, gpus_listed
-
     cpus = float(info.get("NCPU") or 0)
     memory = int(info.get("MemTotal") or 0)
     # NVIDIA's alone, being the one kind a container is handed a GPU of.
@@ -417,8 +423,6 @@ def _answering(
       Those that answer, in the order named, and every id each is known by, mapped to the
       one it is handed out by.
     """
-    from hmz.coganchor.machines.docker import CDI, gpus_listed
-
     listed = set(gpus_listed(devices, CDI))
     by_name = dict(usable)
     at = {uuid: name for name, uuid in usable}
@@ -469,10 +473,8 @@ def _endpoint(config: DockerConfig) -> Endpoint:
       EnvUnavailable: If it cannot be reached as it is written: `ssh:<name>` naming no
         stored ssh runtime, say.
     """
-    from hmz.coganchor.machines import store
-
     try:
-        return store.daemon_of(config.endpoint, config.tls_dir)
+        return daemon_of(config.endpoint, config.tls_dir)
     except ValueError as error:
         raise EnvUnavailable(f"{_spelled(config)}: {error}") from error
 
@@ -495,11 +497,8 @@ def _workdir(workdir: str, endpoint: Endpoint) -> PurePosixPath:
 
 
 def _target(name: str, endpoint: Endpoint, config: DockerConfig) -> str:
-    """How coganchor reaches a container: `docker://NAME@ENDPOINT?user=…&env=…&exec=…`."""
-    from hmz.coganchor.transport import Target
-
-    reached = Target.parse(f"docker://{name}@{endpoint}")
-    return replace(reached, options=config.exec_options()).describe()
+    """How coganchor reaches a container: `docker://NAME?user=…&env=…&exec=…@ENDPOINT`."""
+    return target(name, endpoint, config.exec_options())
 
 
 def _handle(endpoint: Endpoint, name: str) -> str:
@@ -530,12 +529,10 @@ def _info(endpoint: Endpoint, where: str) -> dict[str, Any]:
       EnvUnavailable: If there is no `docker` here.
       EnvConnectionError: If the daemon could not be asked, or did not answer in time.
     """
-    from hmz.coganchor import machines
-
     if shutil.which("docker") is None:
         raise EnvUnavailable(f"{where}: docker was not found on this machine")
     try:
-        return machines.info(str(endpoint), _ASKING)
+        return info(str(endpoint), _ASKING)
     except OSError as error:
         raise EnvConnectionError(f"could not connect to {where}: {error}") from error
 
@@ -548,8 +545,6 @@ def _running(endpoint: Endpoint, container: str, where: str) -> None:
         has it stopped.
       EnvConnectionError: If the daemon could not be asked, or did not answer in time.
     """
-    from hmz.coganchor.machines import asking
-
     _info(endpoint, where)
     try:
         said = asking.run(
@@ -583,8 +578,6 @@ def _removed(endpoint: Endpoint, name: str, *, mine: bool) -> str | None:
     Returns:
       None where none such is up, or why one may still be.
     """
-    from hmz.coganchor.machines import asking
-
     try:
         said = subprocess.run(
             endpoint.docker("inspect", "--type", "container", name),
@@ -637,10 +630,8 @@ def _held(
     Raises:
       EnvConnectionError: If the daemon could not be asked, or did not answer in time.
     """
-    from hmz.coganchor import machines
-
     try:
-        found = machines.allocations(
+        return allocations(
             str(endpoint),
             {sharing.PROVIDER: provider},
             seconds=_ASKING,
@@ -648,10 +639,6 @@ def _held(
         )
     except OSError as error:
         raise EnvConnectionError(f"could not connect to {where}: {error}") from error
-    return [
-        sharing.Allocation(one.name, one.cpus, one.memory, one.gpus, one.labels)
-        for one in found
-    ]
 
 
 # ------------------------------------------------------------------------ the driver
@@ -667,7 +654,7 @@ class DockerDriver:
         #: What `open` answered, by the name it was asked under.
         self._open: dict[str, Sandbox] = {}
         #: The containers this process brought up, by handle: what takes each down.
-        self._made: dict[str, Docker] = {}
+        self._made: dict[str, Container] = {}
         #: Those it took down since, by handle: there is nothing to ask of one again.
         self._closed: set[str] = set()
         #: The handles being brought up and taken down.
@@ -797,8 +784,6 @@ class DockerDriver:
             return
         # Brought up by another process of this driver's: found by its name, and removed
         # where it is this user's, from this host.
-        from hmz.coganchor.transport import Endpoint
-
         try:
             said = cast("dict[str, str]", json.loads(sandbox.handle))
             endpoint = Endpoint.parse(said["endpoint"])
@@ -848,7 +833,7 @@ def _brought_up(
     workdir: PurePosixPath,
     provider: str,
     name: str,
-) -> tuple[Docker, sharing.Share]:
+) -> tuple[Container, sharing.Share]:
     """Works out a container's share of the runtime, and starts it with that share.
 
     Raises:
@@ -857,9 +842,6 @@ def _brought_up(
       EnvConnectionError: If the daemon cannot be asked, or does not answer in time.
       LeftUpError: If any of those, and the container may be up all the same.
     """
-    from hmz.coganchor import machines
-    from hmz.coganchor.machines import asking
-
     where = _spelled(config)
     info = _info(endpoint, where)
     held: list[sharing.Allocation] = []
@@ -872,7 +854,7 @@ def _brought_up(
     image = req.image or config.image or IMAGE
     asked = sharing.Asked(req.cpu_count, req.memory, req.gpu_count, req.gpu_memory)
     usable = (
-        machines.gpus_usable(
+        gpus_usable(
             str(endpoint),
             image,
             cast("list[Any]", info.get("DiscoveredDevices") or []),
@@ -890,7 +872,7 @@ def _brought_up(
         where=where,
         role=req.role or "the environment",
     )
-    docker = machines.DockerConfig(
+    docker = ContainerConfig(
         image=image,
         workspace=str(workdir),
         endpoint=str(endpoint),
@@ -962,8 +944,6 @@ def _swept(endpoint: Endpoint, where: str, provider: str) -> None:
 
     One that runs no more is left as well: its host was started again, or it was stopped there.
     """
-    from hmz.coganchor.machines import asking
-
     _info(endpoint, where)
     for one in _held(endpoint, where, provider, stopped=True):
         asking.goes_on()
@@ -973,8 +953,6 @@ def _swept(endpoint: Endpoint, where: str, provider: str) -> None:
 
 def _taken_down(endpoint: Endpoint, name: str) -> None:
     """Removes a container a dead run left; one that stays is the next sweep's."""
-    from hmz.coganchor.machines import asking
-
     # In a session of its own: an interrupt typed at a terminal the process opening
     # environments runs in must not end the cleanup it is doing.
     why = asking.removed(
@@ -997,8 +975,6 @@ def _asked(argv: list[str], seconds: float) -> tuple[int, str, str]:
     Raises:
       GivenUpError: If whoever checks gave it up.
     """
-    from hmz.coganchor.machines import asking
-
     try:
         said = asking.run(
             argv,
@@ -1028,11 +1004,8 @@ def _checked(config: DockerConfig, seconds: float) -> Check:
       ValueError: If the daemon cannot be reached as the runtime is written.
       GivenUpError: If whoever checks gave it up.
     """
-    from hmz.coganchor import machines
-    from hmz.coganchor.machines import store
-
     began = time.monotonic()
-    daemon = store.daemon_of(config.endpoint, config.tls_dir)
+    daemon = daemon_of(config.endpoint, config.tls_dir)
     status, out, err = _asked(daemon.docker("info", "--format", "{{json .}}"), seconds)
     try:
         said: object = json.loads(out) if out.strip() else {}
@@ -1055,10 +1028,10 @@ def _checked(config: DockerConfig, seconds: float) -> Check:
         runtimes.remove(default)
         runtimes.insert(0, default)
     devices = cast("list[Any]", info.get("DiscoveredDevices") or [])
-    gpus = machines.gpus_listed(devices)
+    gpus = gpus_listed(devices)
     # Asked afresh: somebody checking may have just seen to a GPU a run was told had failed.
     answered = (
-        machines.gpus_usable(
+        gpus_usable(
             str(daemon),
             config.image or IMAGE,
             devices,

@@ -1,4 +1,4 @@
-"""A `docker`, a `container` and a target handshake, faked, so no machine is ever reached."""
+"""A `docker` and a `container`, faked, so that no machine is ever brought up."""
 
 from __future__ import annotations
 
@@ -7,9 +7,7 @@ import subprocess
 
 import pytest
 
-import hmz.coganchor
-
-from .doubles_machines import Handshake, Runs
+from .doubles_machines import Runs
 
 
 @pytest.fixture
@@ -23,11 +21,4 @@ def runs(monkeypatch: pytest.MonkeyPatch) -> Runs:
 
     monkeypatch.setattr(shutil, "which", which)
     monkeypatch.delenv("DOCKER_HOST", raising=False)
-    return faked
-
-
-@pytest.fixture
-def handshake(monkeypatch: pytest.MonkeyPatch) -> Handshake:
-    faked = Handshake()
-    monkeypatch.setattr(hmz.coganchor, "check", faked)
     return faked
