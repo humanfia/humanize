@@ -84,6 +84,11 @@ impl Tree {
         unsafe { libc::getpgid(pid) == root.0 }
     }
 
+    /// Whether one of them is the program itself.
+    pub fn is_root(&self, one: &Running) -> bool {
+        self.root == Some(whom(*one))
+    }
+
     /// Sends one of them a signal, or does nothing where it has ended.
     pub fn sends(&mut self, one: &Running, signal: i32) {
         if self.table.one(one.pid).map(whom) == Some(whom(*one)) {

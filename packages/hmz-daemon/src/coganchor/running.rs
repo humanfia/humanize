@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
+use futures_util::stream::FuturesUnordered;
+use futures_util::{FutureExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc, watch};
 
@@ -17,7 +18,9 @@ use crate::seam::reach::ControllerSession;
 use crate::session::lock;
 
 /// How much of what a command wrote may be unread before it is held, and is let go on once half
-/// of that is read.
+/// of that is read. One that is `whole` is held as often as it wrote so much, too: what this end
+/// has not come to yet waits at the controller, which gives a session up for having too much
+/// there, and none of that is left once a hold is answered.
 const UNREAD: usize = 1 << 20;
 /// How much is kept of one let go of to end, which is not held: the newest.
 const ENDING: usize = 8 << 20;
@@ -132,6 +135,8 @@ struct Heard {
 struct State {
     unread: VecDeque<(Stream, Vec<u8>)>,
     size: usize,
+    /// How much came since it was last let write.
+    since: usize,
     /// How much of what it wrote was dropped unread.
     dropped: usize,
     /// Whether all it writes is kept until it is read.
@@ -403,8 +408,13 @@ async fn follows(
     id: String,
 ) {
     let mut held = false;
+    // The holds and the ends of them not answered yet, and whether a hold is among them.
+    let (mut asked, mut holding) = (FuturesUnordered::new(), false);
     loop {
         tokio::select! {
+            biased;
+            // Each is sent as it is first looked at here, so in this order.
+            Some(answered) = asked.next(), if !asked.is_empty() => holding &= !answered,
             one = told.recv() => {
                 if heard.hears(one) {
                     return;
@@ -412,13 +422,21 @@ async fn follows(
             }
             () = heard.drained.notified() => {}
         }
-        let holds = heard.holds(of, held);
+        // Nothing it wrote follows the answer to a hold.
+        let more = holding || !told.is_empty();
+        let holds = heard.holds(of, held, more);
         if holds != held {
             held = holds;
+            holding = held;
+            lock(&heard.state).since = 0;
             let mut params = json!({ "held": held });
             params[of.key()] = id.as_str().into();
-            // One that fails has ended, or its session has, which is told of next.
-            let _ = session.call(&of.method("hold"), params).await;
+            let session = session.clone();
+            asked.push(async move {
+                // One that fails has ended, or its session has, which is told of next.
+                let _ = session.call(&of.method("hold"), params).await;
+                held
+            });
         }
     }
 }
@@ -475,6 +493,7 @@ impl Heard {
                 let data = data.unwrap_or_default();
                 if !data.is_empty() {
                     state.size += data.len();
+                    state.since += data.len();
                     state.unread.push_back((stream, data));
                     state.bounds();
                 }
@@ -499,10 +518,17 @@ impl Heard {
         ended
     }
 
-    fn holds(&self, of: Of, held: bool) -> bool {
+    /// Whether it is to be held from now on, `more` being whether something it wrote has come that
+    /// was not taken in.
+    fn holds(&self, of: Of, held: bool, more: bool) -> bool {
         let state = lock(&self.state);
-        let may = of == Of::Exec || state.whole;
-        may && !state.let_go() && state.size > if held { UNREAD / 2 } else { UNREAD }
+        if state.let_go() || !(of == Of::Exec || state.whole) {
+            return false;
+        }
+        match held {
+            true => state.size > UNREAD / 2 || (state.whole && more),
+            false => state.size > UNREAD || (state.whole && state.since > UNREAD),
+        }
     }
 
     fn kills(&self, of: Of) {

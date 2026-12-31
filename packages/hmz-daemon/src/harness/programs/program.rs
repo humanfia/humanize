@@ -38,6 +38,13 @@ const KILLED: Duration = Duration::from_secs(20);
 /// What is typed at a program: some bytes, whether its input then ends, and whom to answer.
 type Typed = (Vec<u8>, bool, Option<Call>);
 
+/// Which of its processes a signal is for.
+enum Whom {
+    Program,
+    All,
+    These(Vec<i64>),
+}
+
 pub(super) struct Program {
     pub id: String,
     pub running: Arc<Running>,
@@ -182,38 +189,34 @@ impl Program {
         to: Reach,
         pids: Option<Vec<i64>>,
     ) -> Result<(), Fault> {
-        let only = match (pids, to, &self.tree) {
+        let is = match (pids, to, &self.tree) {
             (Some(_), _, None) => {
                 let why = "The program runs on another machine, whose processes are not its own.";
                 return Err(ErrorKind::UnsupportedOperation.fault(why));
             }
-            (None, Reach::Program, _) | (None, Reach::Tree, None) => {
+            (None, to, None) => {
                 let sent = self.running.sends(signal, to == Reach::Tree).await;
                 return sent.map_err(broken);
             }
-            (pids, _, Some(_)) => pids,
+            (Some(pids), _, Some(_)) => Whom::These(pids),
+            (None, Reach::Tree, Some(_)) => Whom::All,
+            // The controller would tell all of its process group.
+            (None, Reach::Program, Some(_)) => Whom::Program,
         };
-        self.sends(move |pid| match &only {
-            Some(only) => only.contains(&pid.into()).then_some(signal),
-            None => Some(signal),
+        self.looks(move |tree| {
+            for (one, _) in tree.looks() {
+                let is = match &is {
+                    Whom::Program => tree.is_root(&one),
+                    Whom::All => true,
+                    Whom::These(pids) => pids.contains(&one.pid.into()),
+                };
+                if is {
+                    tree.sends(&one, signal);
+                }
+            }
         })
         .await;
         Ok(())
-    }
-
-    /// Sends each of its processes the signal said of it, and answers how many there are.
-    async fn sends(&self, signal: impl Fn(i32) -> Option<i32> + Send + 'static) -> usize {
-        self.looks(move |tree| {
-            let all = tree.looks();
-            for (one, _) in &all {
-                if let Some(signal) = signal(one.pid) {
-                    tree.sends(one, signal);
-                }
-            }
-            all.len()
-        })
-        .await
-        .unwrap_or_default()
     }
 
     /// Asks something of its processes, which reads files of the system's.
