@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use crate::wire::env::{Capability, Config, Need, OpenRequest, Sandbox};
 use async_trait::async_trait;
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use super::drivers::Host;
@@ -30,6 +31,9 @@ use crate::walking::walk;
 /// How long a machine's mirrors are left holding nothing before they are taken for ones a run
 /// that died left: far longer than an agent takes to mirror something there.
 const IDLE: Duration = Duration::from_secs(3600);
+
+/// How long a directory of this machine is looked at, which a server may have.
+const LOOKED_WITHIN: Duration = Duration::from_secs(10);
 
 /// What a machine is brought up from.
 pub struct Bringing {
@@ -55,9 +59,8 @@ pub struct Brought {
     given_up: CancellationToken,
     /// Where the agents working on it keep their mirrors of it.
     mirrors: String,
-    /// The workspaces looked at, and whether each is certain to be another directory than the one
-    /// at its path here.
-    others: Mutex<HashMap<String, bool>>,
+    /// The workspaces looked at, and where each is mirrored here.
+    mirrored: Mutex<HashMap<String, Mirrored>>,
     me: Weak<Self>,
 }
 
@@ -111,7 +114,7 @@ impl Brought {
             here: Arc::new(Here::new(Path::new(&from.state), shared.clone())),
             mirrors: names::mirrors(&from.state, &request.name),
             state: Mutex::default(),
-            others: Mutex::default(),
+            mirrored: Mutex::default(),
             given_up: CancellationToken::new(),
             request,
             shared,
@@ -263,18 +266,45 @@ fn is_apart(sandbox: &Sandbox) -> bool {
     sandbox.is_managed() || sandbox.is_mirrored()
 }
 
-/// Whether a workspace of a machine is certain to be another directory than the one at its path
-/// here, if any is.
-async fn is_another(on: &dyn Machine, work: &Arc<Work>, workspace: &str) -> bool {
-    let at = workspace.to_owned();
-    let here = tokio::task::spawn_blocking(move || same::looks(&at)).await;
-    let (at, number) = match here {
-        Ok(same::Here::Another) => return true,
-        Ok(same::Here::Seen { at, number }) => (at, number),
-        Ok(same::Here::Unknown) | Err(_) => return false,
+/// Where a workspace of a machine no driver says anything of is mirrored here.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mirrored {
+    /// At its own path: it is certain to be another directory than the one there, if any is.
+    There,
+    /// Apart from it, since it may be that one.
+    Apart,
+    /// At its own path, where it is refused as any directory that holds files is: it may be the
+    /// one there, and a mirror kept apart would be in it, and hold itself without end.
+    Nowhere,
+}
+
+/// Looks where a workspace of a machine is to be mirrored, whose mirrors are kept in `mirrors`.
+async fn looked(
+    on: &dyn Machine,
+    work: &Arc<Work>,
+    workspace: &str,
+    mirrors: &str,
+) -> Result<Mirrored, Failure> {
+    let (at, within) = (workspace.to_owned(), mirrors.to_owned());
+    let looks = move || (same::looks(&at), same::holds(&at, &within));
+    let looking = timeout(LOOKED_WITHIN, tokio::task::spawn_blocking(looks));
+    let here = work.while_wanted(async { Ok(looking.await) }).await?;
+    // What a server does not answer for in time cannot be told.
+    let unknown = || (same::Here::Unknown, paths::is_under(mirrors, workspace));
+    let (here, is_within) = here.ok().and_then(Result::ok).unwrap_or_else(unknown);
+    let is_another = match here {
+        same::Here::Another => true,
+        same::Here::Unknown => false,
+        same::Here::Seen { at, number } => {
+            let (status, said, _) = runs(on, work, &script(same::LOOK, &[&at]), "/").await?;
+            status == 0 && same::is_another(number, &said)
+        }
     };
-    let said = runs(on, work, &script(same::LOOK, &[&at]), "/").await;
-    said.is_ok_and(|(status, said, _)| status == 0 && same::is_another(number, &said))
+    Ok(match (is_another, is_within) {
+        (true, _) => Mirrored::There,
+        (false, false) => Mirrored::Apart,
+        (false, true) => Mirrored::Nowhere,
+    })
 }
 
 /// A sandbox's own name, which is no other's: opening is idempotent by it.
@@ -374,8 +404,12 @@ impl Machine for Brought {
         placement.env = driver::spelled(self.id(), self.provider(), workdir);
         placement.wire.unfenced = up.unfenced;
         if let Some(anchor) = &mut placement.wire.anchor {
+            let is_apart = |workspace: &String| {
+                let mirrored = lock(&self.mirrored).get(workspace).copied();
+                is_apart(sandbox) || matches!(mirrored, None | Some(Mirrored::Apart))
+            };
             if let Some(workspace) = &anchor.workspace
-                && (is_apart(sandbox) || lock(&self.others).get(workspace) != Some(&true))
+                && is_apart(workspace)
             {
                 // Kept with the machine, whose target is its own: one kept between turns by the
                 // target would outlive it. So is one the driver says is mirrored apart, whose
@@ -397,29 +431,36 @@ impl Machine for Brought {
         self.on().await?.probe().await
     }
 
-    async fn settles(&self, work: &Arc<Work>, workdir: &str) {
+    async fn settles(&self, work: &Arc<Work>, workdir: &str) -> Result<(), Failure> {
         let Some(up) = self.is_up().filter(|up| !up.is_here()) else {
-            return;
+            return Ok(());
         };
         if is_apart(&up.sandbox) {
-            return;
+            return Ok(());
         }
         let anchor = up.on.placement(&self.there(&up, workdir)).wire.anchor;
         let Some(workspace) = anchor.and_then(|one| one.workspace) else {
-            return;
+            return Ok(());
         };
-        if lock(&self.others).contains_key(&workspace) {
-            return;
+        if lock(&self.mirrored).contains_key(&workspace) {
+            return Ok(());
         }
-        let is_another = is_another(&*up.on, work, &workspace).await;
-        if !is_another {
+        let mirrored = looked(&*up.on, work, &workspace, &self.mirrors).await?;
+        let why = match mirrored {
+            Mirrored::There => None,
+            Mirrored::Apart => Some("what agents here work in is kept apart from it"),
+            Mirrored::Nowhere => {
+                Some("no agent here can work in it, since Humanize's own state is in it")
+            }
+        };
+        if let Some(why) = why {
             logs(format_args!(
-                "{}: {workspace} may be this machine's own directory: what agents here work in is \
-                 kept apart from it",
+                "{}: {workspace} may be this machine's own directory: {why}",
                 up.identity
             ));
         }
-        lock(&self.others).insert(workspace, is_another);
+        lock(&self.mirrored).insert(workspace, mirrored);
+        Ok(())
     }
 
     async fn absolute(&self, path: &str) -> Result<String, Failure> {

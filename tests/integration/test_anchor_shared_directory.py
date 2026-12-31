@@ -162,3 +162,23 @@ def test_what_an_agents_own_command_makes_is_there_for_it_to_read(work: Path) ->
 
     assert said == {"one.txt": "one\n", "sub/two.txt": "two\n"}
     assert _stands(work) == before
+
+
+def test_a_directory_holding_what_humanize_keeps_is_refused_and_left(
+    work: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As a home both machines have is: a copy kept in it would hold itself."""
+    _fills(work)
+    before = _stands(work)
+    monkeypatch.setenv("XDG_STATE_HOME", str(work / ".state"))
+
+    ran = _runs(work, "looks")
+
+    assert ran.returncode != 0
+    assert "unmirrored" in ran.stderr or "already contains files" in ran.stderr
+    after = {
+        name: held
+        for name, held in _stands(work).items()
+        if not name.startswith(".state")
+    }
+    assert after == before

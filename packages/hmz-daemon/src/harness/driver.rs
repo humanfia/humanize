@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, Weak};
 
-use crate::wire::harness::{AgentCheckResult, ErrorKind};
+use crate::wire::harness::{AgentCheckResult, Anchor, ErrorKind};
 use async_trait::async_trait;
 
 use super::plan::{Plan, Who};
@@ -26,15 +26,19 @@ fn unserved(why: String) -> Failure {
     Failure::new(ErrorKind::UnsupportedOperation.as_str(), why)
 }
 
-/// Whether two placements are on one machine.
-fn beside(one: &Placement, other: &Placement) -> bool {
+/// Whether two placements are on one machine, wherever each is mirrored here: whether that is any
+/// matter is its driver's to say, which knows where its CLI runs.
+pub(super) fn beside(one: &Placement, other: &Placement) -> bool {
     let of = |at: &Placement| {
         let wire = &at.wire;
         (
             wire.driver.clone(),
             wire.provider.clone(),
             wire.machine_id.clone(),
-            wire.anchor.clone(),
+            wire.anchor.clone().map(|anchor| Anchor {
+                shadow: None,
+                ..anchor
+            }),
         )
     };
     of(one) == of(other)

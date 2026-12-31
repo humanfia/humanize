@@ -71,6 +71,36 @@ async fn a_directory_that_is_this_machines_too_is_mirrored_apart_unasked() {
     }
 }
 
+/// A mirror within what it is a copy of would hold itself: it is at the path of the workdir, where
+/// the anchor refuses one that holds files.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_directory_holding_what_humanize_keeps_is_not_mirrored_within_itself() {
+    let (home, _double) = machines();
+    let whole = home.work().parent().unwrap().to_path_buf();
+    let spec = format!("double@b{}", whole.display());
+
+    let env = home.envs.open(&spec).await.unwrap();
+
+    let anchor = env.placement().wire.anchor.unwrap();
+    assert_eq!(anchor.workspace.as_deref(), whole.to_str());
+    assert_eq!(anchor.shadow, None);
+}
+
+/// A machine that could not be asked said nothing: it is asked again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_directory_that_could_not_be_looked_at_is_looked_at_again() {
+    let there = there("b").await;
+    says(&there, "echo 7 /there", "echo ef53");
+    *there.double.sh.lock().unwrap() = Some("/no/such/shell".into());
+    let sub = there.env.subdir("sub").await.unwrap();
+    assert!(sub.placement().wire.anchor.unwrap().shadow.is_some());
+
+    *there.double.sh.lock().unwrap() = None;
+    let sub = there.env.subdir("sub").await.unwrap();
+
+    assert_eq!(sub.placement().wire.anchor.unwrap().shadow, None);
+}
+
 /// Has the machine say another number, and another file system, of every directory.
 fn says(there: &There, ls: &str, stat: &str) {
     let bin = there.home.work().with_file_name("bin");

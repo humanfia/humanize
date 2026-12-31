@@ -8,6 +8,7 @@
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
 
 use nix::errno::Errno;
 use nix::sys::statfs::{fstatfs, statfs};
@@ -95,6 +96,17 @@ pub fn looks(path: &str) -> Here {
     }
 }
 
+/// Whether what is kept at a path on this machine, which need not be there yet, is in a directory
+/// of it, whichever way each is spelled.
+pub fn holds(root: &str, path: &str) -> bool {
+    let is_within = |root: PathBuf| {
+        let mut ways = Path::new(path).ancestors();
+        let real = ways.find_map(|one| one.canonicalize().ok());
+        real.is_some_and(|real| real.starts_with(root))
+    };
+    paths::is_under(path, root) || Path::new(root).canonicalize().is_ok_and(is_within)
+}
+
 /// The number of a directory and what it is on. It is opened, by which what a server last said of
 /// it is asked again, wherever this user may.
 fn held(at: &str) -> io::Result<(u64, On)> {
@@ -153,6 +165,22 @@ mod tests {
         ] {
             assert_eq!(is_another(7, said), is, "{said:?}");
         }
+    }
+
+    #[test]
+    fn what_is_kept_in_a_directory_is_told_by_any_path_of_it() {
+        let home = tempfile::tempdir().unwrap();
+        let (real, link) = (home.path().join("real"), home.path().join("link"));
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let [real, link] = [&real, &link].map(|one| one.to_str().unwrap());
+
+        for (root, path) in [(real, link), (link, real), (real, real), ("/no", "/no")] {
+            assert!(holds(root, &format!("{path}/state/not/yet")), "{root}");
+        }
+        assert!(!holds(real, home.path().to_str().unwrap()));
+        assert!(!holds(real, &format!("{real}beside")));
+        assert!(!holds("/no", real));
     }
 
     #[cfg(target_os = "linux")]
