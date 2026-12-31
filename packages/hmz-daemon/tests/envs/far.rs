@@ -87,7 +87,7 @@ async fn a_machine_reached_says_what_it_has_and_where_an_agent_is_anchored() {
     let anchor = placement.wire.anchor.unwrap();
     assert_eq!(anchor.target, "ssh://box");
     assert_eq!(anchor.workspace.as_deref(), there.home.work().to_str());
-    assert_eq!((anchor.shadow, anchor.target_paths), (None, None));
+    assert_eq!(anchor.target_paths, None);
     assert!(there.env.capabilities().contains("BashEnvMixin"));
 }
 

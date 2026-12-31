@@ -688,3 +688,22 @@ async fn req_hrndrv_028_a_conversation_no_run_keeps_is_in_its_harness_s_home() {
     let home = std::env::home_dir().unwrap().join(".double");
     assert_eq!(asked["carry_on"]["at"], json!(said(&home)));
 }
+
+/// Two environments of one directory of a machine have each a mirror of its own here, which says
+/// nothing of the machine.
+#[test]
+fn a_machine_is_one_wherever_its_work_is_mirrored_here() {
+    let mirrored = |target: &str, shadow: Option<&str>| {
+        let mut at = afar("/work");
+        let anchor = at.wire.anchor.as_mut().unwrap();
+        anchor.target = target.to_owned();
+        anchor.shadow = shadow.map(str::to_owned);
+        at
+    };
+    let one = mirrored("ssh://box", Some("/mirrors/one"));
+    for shadow in [None, Some("/mirrors/other")] {
+        assert!(driver::beside(&one, &mirrored("ssh://box", shadow)));
+    }
+    let other = mirrored("ssh://other", Some("/mirrors/one"));
+    assert!(!driver::beside(&one, &other));
+}

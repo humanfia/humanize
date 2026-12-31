@@ -6,6 +6,7 @@ import dataclasses
 from typing import TYPE_CHECKING, Final
 
 from .faults import session_error, unsupported
+from .placing import unmirrored
 
 if TYPE_CHECKING:
     from hmz.coganchor.agents import SessionBase
@@ -56,6 +57,8 @@ class Origin:
           Fault: SessionError, before it has a turn to carry on from; UnsupportedOperation,
             where the harness cannot carry it there.
         """
+        from hmz.coganchor.agents.base import afar
+
         if not self.landed:
             raise session_error(
                 f"the session to {doing} has taken no turn to carry on from"
@@ -64,7 +67,10 @@ class Origin:
         if agent.profile is None or not agent.profile.forks or not (_FORKS & mixins):
             raise unsupported(f"{agent.harness} cannot {doing} a session")
         was = self.placement
-        if was.machine != placement.machine:
+        on, to = was.machine, placement.machine
+        if afar(self.machine):  # and so it works in no mirror here
+            on, to = unmirrored(on), unmirrored(to)
+        if on != to:
             raise unsupported(
                 f"{agent.harness} cannot {doing} a session onto another machine"
             )

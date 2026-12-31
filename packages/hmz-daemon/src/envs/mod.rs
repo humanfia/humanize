@@ -11,6 +11,7 @@ mod machine;
 mod making;
 mod names;
 pub(crate) mod paths;
+mod same;
 mod scripts;
 mod spec;
 #[cfg(test)]
