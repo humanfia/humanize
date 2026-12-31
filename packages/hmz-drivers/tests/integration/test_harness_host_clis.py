@@ -265,6 +265,10 @@ def test_the_process_of_a_cli_its_driver_started_is_not_told(
 def test_a_session_moved_to_other_variables_is_fenced_for_them(
     itself: Owner, work: Path
 ) -> None:
+    """Of a driver that starts its own CLI, by what a flow sets where that runs.
+
+    One whose owner starts it is let through to the hosts of its account, or of this machine.
+    """
     owner = itself
 
     def there(name: str) -> dict[str, Any]:
