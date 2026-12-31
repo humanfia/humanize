@@ -75,7 +75,8 @@ class _Host:
                 # What was loaded stays: from here on only what comes after it is gone through.
                 gc.freeze()
                 gc.enable()
-            call.answers({"protocol": "1"})
+            starts = getattr(self.served, "starts", None)
+            call.answers({"protocol": "1", **({"starts": starts} if starts else {})})
         elif self.served is None:
             raise Fault(INVALID_REQUEST, "InvalidRequest", "Send driver.hello first.")
         else:

@@ -52,9 +52,9 @@ if TYPE_CHECKING:
         ReflectiveToolProtocol as ReflectiveTool,
     )
     from hmz.coganchor.holding import Holding
-    from hmz.coganchor.homes import Home
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.nous import Answer, Run
+    from hmz.coganchor.owned import Edits
 
     from .base import AgentBase
     from .config import Budget
@@ -118,6 +118,14 @@ def _ended(proc: subprocess.Popen[str]) -> None:
     """
     import psutil
 
+    from hmz.coganchor.owned import Process
+
+    if isinstance(proc, Process):
+        # The owner's to end, all of it at once and waited for: nothing to ask this machine.
+        if proc.poll() is None:
+            with contextlib.suppress(OSError):
+                proc.stops(_CUT_SECONDS)
+        return
     if proc.poll() is not None:
         # Already gone and already reaped. Asking the operating system what is below that pid
         # now is asking about whoever holds it next, and signalling that is signalling a
@@ -2996,13 +3004,16 @@ class SessionBase(ABC):
         """The directory this conversation works in, as whoever is watching would name it.
 
         Which is the path on the machine the work lands on: the one the session was opened
-        with, or the workspace the flow is running in where it was opened with none.
+        with, or the workspace the flow is running in where it was opened with none -- or, for a
+        CLI the owner starts, wherever the owner says that is.
         """
         anchor = self._agent.anchor
         if self._cwd is not None:
             return os.path.abspath(self._cwd)  # noqa: PTH100
         if anchor is not None:
             return os.path.abspath(anchor.workspace or os.getcwd())  # noqa: PTH100, PTH109
+        if (runs := self._agent.runs) is not None:
+            return runs.cwd
         return os.path.abspath(os.getcwd())  # noqa: PTH100, PTH109
 
     def _workspace(self) -> str:
@@ -3021,6 +3032,8 @@ class SessionBase(ABC):
             agent whose turns land elsewhere -- at one outside the workspace the anchor names.
             Said before the first turn rather than as a backend failing to start in it.
         """
+        if (runs := self._agent.runs) is not None:
+            return runs.cwd  # Which is there, or its owner says that it is not.
         anchor = self._agent.anchor
         if anchor is None:
             where = self.cwd
@@ -3094,9 +3107,29 @@ class SessionBase(ABC):
         """
         return self._agent.environment()
 
-    def _spawning(
-        self, argv: list[str]
-    ) -> tuple[Launch, dict[str, str] | None, Home | None]:
+    def _edits(self) -> Edits | None:
+        """What this session's driver asks of the home each process the owner starts is in.
+
+        What :meth:`_merges` is to a CLI this process starts, which such a driver does not say.
+
+        Returns:
+          What is asked, or None, as here, for nothing beyond what its CLI's profile says of it.
+        """
+        return None
+
+    def _starts(self) -> Mapping[str, Any]:
+        """What else a process the owner starts for this session is started with.
+
+        Returns:
+          What a :class:`~hmz.coganchor.owned.Start` says, by its names. `needs`, a mapping of
+          `read`, `write`, `listen` and `hosts`, each a list, is what it reaches beyond the
+          session's permission. `answered` is paths and what each is served from. `native`, true,
+          has no fence put around it, for a CLI whose own sandbox holds that permission: said only
+          where the agent's `runs.native` is true and that sandbox does. Nothing by default.
+        """
+        return {}
+
+    def _spawning(self, argv: list[str]) -> tuple[Launch, dict[str, str] | None, Any]:
         """One process of this session, as what to spawn, what with, and the home it is in.
 
         The virtual home (:meth:`AgentBase.homed`) is built here for the skills this session
@@ -3112,6 +3145,16 @@ class SessionBase(ABC):
           its virtual home, or None for a CLI started in the user's own or in one built
           elsewhere.
         """
+        if self._agent.owned is not None:
+            housed = self._agent.housed(self._edits())
+            try:
+                launch = self._agent.spawned(argv, home=housed, **self._starts())
+                return launch, self._environ(), housed
+            except BaseException:
+                if housed is not None:
+                    with contextlib.suppress(OSError):
+                        housed.drop()
+                raise
         skills, merges = self._carrying(), self._merges()
         home = self._agent.homed(skills, merges)
         if home is not None and home.argv:
@@ -3301,7 +3344,8 @@ class SessionBase(ABC):
         (:meth:`AgentBase.holder`). Asked under :attr:`_recording`.
 
         Returns:
-          `{kind, backend?, there?, limitations}`, or None where that cannot be said.
+          `{kind, backend?, there?, limitations}`, or None where that cannot be said -- or is the
+          owner's to say, which starts it.
         """
         if self._held_by is None:
             return self._agent.holder()
@@ -3511,8 +3555,6 @@ class SessionBase(ABC):
 
         from hmz.coganchor.beneath import brought
 
-        from .base import _within
-
         source = self._recalled_from
         if source is None:
             return
@@ -3553,7 +3595,7 @@ class SessionBase(ABC):
             # and nothing above it, which the copies would otherwise have to make. Judged once it
             # is there, so that the fence's grant of it is reached where it leads.
             into.mkdir(parents=True, exist_ok=True)
-            writable = _within(self._agent.fenced(), write=True)
+            writable = self._agent.lets(write=True)
             for path, target in copies:
                 if target.exists(follow_symlinks=False) and not same(path, target):
                     raise refused(target)
@@ -3623,7 +3665,8 @@ class SessionBase(ABC):
             raise RuntimeError(
                 f"{self._agent.backend}: no conversation {seed} under {source}"
             )
-        fence = self._agent.fenced()
+        agent = self._agent
+        fence = agent.fenced() if agent.owned is None else agent.permitted()
         root = os.path.abspath(into)  # noqa: PTH100
         if fence is None or os.sep in fence.write:
             # A fence that writes `/` follows every link to reach a path, and refuses one it
@@ -3658,7 +3701,7 @@ class SessionBase(ABC):
         def inside(path: str) -> bool:
             return path == root or path.startswith(f"{root}/")
 
-        readable = _within(fence, write=False)
+        readable = self._agent.lets(write=False)
         for path in files:
             brought(path, Path(root) / path.relative_to(source), readable, inside)
 
@@ -3684,10 +3727,8 @@ class SessionBase(ABC):
             return
         from hmz.coganchor.beneath import brought
 
-        from .base import _within
-
-        fence = self._agent.fenced()
-        readable, writable = _within(fence, write=False), _within(fence, write=True)
+        readable = self._agent.lets(write=False)
+        writable = self._agent.lets(write=True)
         for source, into in files:
             brought(source, into, readable, writable, replace=replace)
 

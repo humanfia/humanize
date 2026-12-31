@@ -830,4 +830,4 @@ All flow exceptions inherit from `FlowException` and take a single message argum
 | `WorktreeError` | `EnvError` | `derive_worktree` failed (not a git repo, bad ref, or target directory exists). |
 | `TempCloneBusy` | `EnvError` | `derive_temp_clone` was called with an `id` already in use. |
 | `ScratchError` | `EnvError` | Creating or removing a scratch directory failed. |
-| `RewindError` | `EnvError` | `snapshot` or `rewind` failed. |
+| `RewindError` | `EnvError` | `snapshot` or `rewind` failed, or `rewind` was refused as a session of another epic or chat has a turn open in the working tree. |

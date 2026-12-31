@@ -70,6 +70,9 @@ _NAMED = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+")
 #: And what :data:`_OWNER` answers with.
 _OWNED = re.compile(r"(\d+) (\d+)\s*\Z")
 
+#: What docker says of a thing it has not got; but not of its own socket, or a host's name.
+_WENT = re.compile(r"no such (?!file or directory|host\b)", re.IGNORECASE)
+
 
 @dataclass(frozen=True, kw_only=True)
 class DockerConfig(MachineConfig):
@@ -251,23 +254,29 @@ def allocations(
     if not held:
         return []
     inspected = asking.run(where.docker("inspect", *held), seconds)
-    # A container that went between the two questions is one docker names as missing while
-    # still answering for the rest; anything else it says it could not do is a daemon that
-    # was not asked, which is not the same as one with nothing on it.
-    trouble = [
-        line
-        for line in inspected.stderr.splitlines()
-        if line.strip() and "no such" not in line.lower()
-    ]
     try:
-        if inspected.returncode != 0 and trouble:
-            raise ValueError(trouble)  # noqa: TRY301 -- answered with the parse failure below
+        if inspected.returncode != 0 and not only_went(inspected.stderr):
+            raise ValueError  # noqa: TRY301 -- answered with the parse failure below
         found = cast("list[dict[str, Any]]", json.loads(inspected.stdout or "[]"))
     except ValueError as why:
         raise OSError(
             f"could not ask {where} what it runs: {inspected.stderr.strip()}"
         ) from why
     return [_allocation(one) for one in found]
+
+
+def only_went(said: str) -> bool:
+    """Whether an `inspect` that failed says only that some of what it was asked of has gone.
+
+    What went between two questions is named as missing while the rest is answered for.
+    Anything else, or nothing said, is a daemon that was not asked, which is not the same as
+    one with nothing on it.
+
+    Args:
+      said: What it said on its stderr.
+    """
+    lines = [line for line in said.splitlines() if line.strip()]
+    return bool(lines) and all(_WENT.search(line) for line in lines)
 
 
 def info(endpoint: str = "local", seconds: float | None = None) -> dict[str, Any]:

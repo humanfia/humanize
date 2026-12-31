@@ -302,10 +302,27 @@ class AgentCheck(Said):
     probe: bool
 
 
+class Runs(Said):
+    """Where and how the owner runs a session's CLI."""
+
+    where: Literal["here", "there", "apart"]
+    cwd: str
+    home: str | None
+    kept: At | None
+    given: At | None
+    unpacked: str | None
+    skills: str | None
+    answers: bool
+    fenced: bool
+    native: bool
+    tools: Annotated[list[str], Field(min_length=1)]
+    hook: Annotated[list[str], Field(min_length=1)]
+
+
 class SessionOpen(Said):
     """The parameters of `session.open`."""
 
-    absent = ("fork_of", "carry_on", "regain")
+    absent = ("fork_of", "carry_on", "regain", "runs")
 
     session_id: Id
     agent: Agent
@@ -320,6 +337,7 @@ class SessionOpen(Said):
     fork_of: Id | None = None
     carry_on: Kept | None = None
     regain: bool = False
+    runs: Runs | None = None
 
     @model_validator(mode="after")
     def _one(self) -> Self:
@@ -333,8 +351,11 @@ class SessionOpen(Said):
 class SessionMove(Said):
     """The parameters of `session.move`."""
 
+    absent = ("runs",)
+
     session_id: Id
     placement: Placement
+    runs: Runs | None = None
 
 
 class SessionKeep(Said):

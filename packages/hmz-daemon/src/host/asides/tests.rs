@@ -455,7 +455,7 @@ async fn req_daemon_034_a_side_question_is_a_turn_open_there() {
         assert_eq!(making.agent(0).asked().len(), 1);
         assert_eq!(
             json!(working()),
-            json!([{"role": "btw", "workdir": "/work"}])
+            json!([{"of": "an epic of ralph", "role": "btw", "workdir": "/work"}])
         );
         alice.asks("unaside", json!({"side": side})).await
     };

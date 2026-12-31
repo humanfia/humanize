@@ -32,6 +32,7 @@ class Origin:
       sessions: Where the run keeps it.
       landed: Whether a turn of it had landed, which is what there is to carry on from.
       sent: How many turns had been sent to it.
+      where: Where its owner runs its CLI, as `runs.where` says, or "" for one started here.
     """
 
     agent: Agent
@@ -41,6 +42,7 @@ class Origin:
     sessions: str | None
     landed: bool
     sent: int
+    where: str = ""
 
     def reaches(self, agent: Agent, placement: Placement, *, doing: str) -> None:
         """Refuses to carry it on where it cannot go.

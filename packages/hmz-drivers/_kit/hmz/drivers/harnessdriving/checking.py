@@ -57,6 +57,14 @@ def _checked(agent: Agent, asked: params.AgentCheck) -> dict[str, Any]:
         made = agent.asked(agent.config)
         return {**_counted(made), "unheld": "", "prediction": None}
     made = agent.asked(drawn)
+    if agent.served.starts:
+        # What else could hold it is its owner's to know.
+        why = "" if drawn.fence is None else made.refuses(drawn.fence)
+        return {
+            **_counted(made),
+            "unheld": why,
+            "prediction": None if why else _native(made, permission, drawn),
+        }
     return {
         **_counted(made),
         "unheld": _unheld(
@@ -152,6 +160,21 @@ def _unheld(
     ):
         return ""
     return "; ".join(one for one in (why, unsupervised) if one)
+
+
+def _native(
+    made: AgentBase, permission: params.Permission, config: AgentConfig
+) -> dict[str, str] | None:
+    """That the CLI's own sandbox would hold a session, or None where it would not."""
+    fence = config.fence
+    home = os.path.expanduser("~")  # noqa: PTH111
+    if fence is None or fencing.unconfined(permission, home=home):
+        return None
+    try:
+        holds = made.natively(fence).open
+    except OSError:
+        return None  # What it would have asked cannot be run.
+    return {"holder": "native", "why": ""} if holds else None
 
 
 def _predicted(
