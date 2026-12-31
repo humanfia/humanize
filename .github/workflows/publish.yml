@@ -15,15 +15,14 @@
 # `X.Y.0-alpha.N`, `X.Y.0-beta.N` or `X.Y.Z`, is the next that neither a tag nor PyPI has. Then it
 # runs every check full-check.yml holds on that commit (with `post_issue: false`), builds the programs
 # for each platform -- hmz-connector, and hmz-daemon with it and every coganchor -- the Python packages,
-# whose hmz-sdk states the SHA-256 of each archive of hmz-daemon, and the desktop app -- the macOS disk image,
-# the Windows installer, and the signed updates the installed apps fetch through the release's
+# whose hmz-sdk states the SHA-256 of each archive of hmz-daemon, and then the desktop app, which is
+# built with the same -- the macOS disk image, the Windows installer, and the signed updates the installed apps fetch through the release's
 # `latest.json` -- and assembles the release's files. Then it publishes: to PyPI (environment `pypi`),
 # every package but `hmz`; the tag and the GitHub release (environment `release`), titled with the tag's
 # name, its notes generated automatically from Conventional Commits since the previous published
-# release; and `hmz` to PyPI, last, as an installed `hmz` fetches its programs from that release. The
-# installed apps are offered the release minutes before that, and find no `hmz` of its version until
-# then. A job that fails is rerun in the same run; each step that publishes first looks at what is
-# already there. docs/maintainer/releasing.md has the rest.
+# release; and `hmz` to PyPI, last, as an installed `hmz` fetches its programs from that release, as
+# the installed apps do that are offered it. A job that fails is rerun in the same run; each step that
+# publishes first looks at what is already there. docs/maintainer/releasing.md has the rest.
 #
 # PyPI trusts this file by its name and the `pypi` environment, through trusted publishing:
 # no token is stored anywhere, so renaming this file or the environment stops releases until
@@ -372,6 +371,13 @@ jobs:
       - name: The web wheel carries the page, and no other wheel does
         run: .github/scripts/release-build.sh web-wheel
 
+      # What the desktop app is built with, to know those archives too.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          path: packages/hmz-sdk-python/src/hmz/sdk/programs.json
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
@@ -383,7 +389,7 @@ jobs:
   # notarized. Where it holds the updater's key in its `TAURI_SIGNING_*` secrets, the app's
   # update as well, signed with that key, and the `latest.json` that offers it.
   desktop:
-    needs: [plan, suite]
+    needs: [plan, build]
     runs-on: macos-latest
     timeout-minutes: 45
     permissions:
@@ -420,6 +426,12 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           pnpm install --frozen-lockfile
 
+      # The SHA-256 of each archive of the programs, by which the app knows them.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: packages/hmz-sdk-python/src/hmz/sdk/
+
       # The version is the one released. A pre-release's bundle version is its X.Y.Z alone:
       # macOS reads that as numbers.
       - name: Build the disk image and the update
@@ -446,11 +458,11 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  # The Windows app, a per-user installer, whose hmz runs in WSL. Where the repository holds the
+  # The Windows app, a per-user installer, whose programs run in WSL. Where the repository holds the
   # updater's key in its `TAURI_SIGNING_*` secrets, the installer is the update as well, and its
   # signature goes beside it; the release job adds it to the macOS app's `latest.json`.
   desktop-windows:
-    needs: [plan, suite]
+    needs: [plan, build]
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -479,6 +491,12 @@ jobs:
 
       - name: Install
         run: pnpm install --frozen-lockfile
+
+      # The SHA-256 of each archive of the programs, by which the app knows them.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: packages/hmz-sdk-python/src/hmz/sdk/
 
       # The version is the one released; NSIS takes a pre-release's, and gives the installer's
       # file version its X.Y.Z alone.

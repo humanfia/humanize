@@ -27,7 +27,7 @@ from pathlib import Path
 # Each client's own, which every copy of this names alike.
 from .. import places  # noqa: TID252
 
-__all__ = ["BINARY", "found", "here", "hint", "programs", "python", "version"]
+__all__ = ["BINARY", "found", "here", "hint", "programs", "python", "tagged", "version"]
 
 #: The program's name.
 BINARY = "hmz-daemon"
@@ -60,7 +60,14 @@ def version() -> str:
         said = importlib.metadata.version(f"hmz-{__name__.split('.')[1]}")
     except importlib.metadata.PackageNotFoundError:
         return _UNRELEASED
-    # Python's own way of writing a pre-release, `0.6.0a1` or `0.6.0b1`, is where the two differ.
+    return tagged(said)
+
+
+def tagged(said: str) -> str:
+    """A version as Python's packages and `hmz --version` say it, as its release's tag does.
+
+    The two differ in how a pre-release is written: `0.6.0a1` or `0.6.0b1`.
+    """
     said = re.sub(r"(?<=\d)a(?=\d+$)", "-alpha.", said)
     return re.sub(r"(?<=\d)b(?=\d+$)", "-beta.", said)
 

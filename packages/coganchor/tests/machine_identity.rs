@@ -22,7 +22,7 @@ use tokio::net::TcpListener;
 mod alone;
 
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
-const NODE_PROTOCOL: &str = "3.8.0";
+const NODE_PROTOCOL: &str = "3.9.0";
 
 // ---------------------------------------------------------------------------
 // Black-box helpers for `coganchor attach` and `coganchor controller`

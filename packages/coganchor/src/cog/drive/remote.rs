@@ -13,6 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use tokio::sync::watch;
 
 use crate::client::{Event, Exchange, RemoteClient};
 use crate::fence::seat::Started;
@@ -58,6 +59,11 @@ pub(crate) trait Remote {
         let _ = backend;
     }
 
+    /// The CLI started: `taken` is how much of its input its pipe there took so far.
+    fn takes(&self, taken: watch::Receiver<u64>) {
+        let _ = taken;
+    }
+
     /// The CLI has ended, or was given up on: nothing reads its input any more.
     fn over(&self) {}
 }
@@ -68,6 +74,8 @@ pub(crate) struct Running {
     pub events: Receiver<Event>,
     /// What is sent to it, from any thread.
     pub feed: Arc<dyn Feed>,
+    /// How many bytes of its standard input its pipe took so far ([`Exchange::taken`]).
+    pub taken: watch::Receiver<u64>,
 }
 
 /// The sending half of a command on the target (`ExecHandle`).
@@ -119,6 +127,7 @@ impl Remote for RemoteClient {
         let events = std::mem::replace(&mut exchange.events, mpsc::channel().1);
         Ok(Running {
             events,
+            taken: exchange.taken.clone(),
             feed: Arc::new(Fed(Mutex::new(exchange))),
         })
     }
@@ -244,6 +253,7 @@ pub(super) fn drives(
         asked.insert("callback".into(), Value::from(callback));
     }
     let running = remote.exec(asked)?;
+    remote.takes(running.taken.clone());
     let onward = remote.onward(running.feed.clone())?;
     let done = Arc::new(AtomicBool::new(false));
     let (over, ended) = mpsc::channel::<()>();
@@ -485,6 +495,12 @@ impl Remote for Watched<'_> {
                 started.reported(backend, false);
             }
             started.release();
+        }
+    }
+
+    fn takes(&self, taken: watch::Receiver<u64>) {
+        if let Some(started) = self.started {
+            started.takes(taken);
         }
     }
 

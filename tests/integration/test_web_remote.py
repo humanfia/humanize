@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -47,10 +48,10 @@ BOX = "ssh://me@box.example?option=Compression=yes"
 
 @pytest.fixture
 def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
-    """The other machine, with this version of `hmz`."""
+    """The other machine, with this version's programs."""
     found = faked(tmp_path, monkeypatch)
     yield found
-    # The daemon `hmz daemon connect --stdio` started there, which outlives its client.
+    # The daemon `hmz-connector stdio` started there, which outlives its client.
     pid = where.held(found.tmp / f"hmz-{os.getuid()}").get("pid")
     if isinstance(pid, int):
         with contextlib.suppress(OSError):
@@ -121,7 +122,7 @@ def test_a_daemon_over_ssh_is_dialed_and_spoken_to(host: Host) -> None:
             pids = host.pids()
             told = host.told()
             assert any("Compression=yes" in one for one in told[-1])
-            assert "hmz connector stdio" in told[-1][-1]
+            assert host.ran()[-1] == ["connect", version("hmz-sdk")]
         # The ssh started for it stops once the page lets it go.
         ending = time.monotonic() + PATIENCE
         while not all(_gone(pid) for pid in pids):
@@ -132,18 +133,10 @@ def test_a_daemon_over_ssh_is_dialed_and_spoken_to(host: Host) -> None:
 def test_another_version_there_is_installed_and_said_as_it_is(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import importlib.metadata
-
-    real = importlib.metadata.version
-
-    def released(name: str) -> str:
-        # A release of this hmz, which a development build is not.
-        return "1.2.3" if name == "hmz-sdk" else real(name)
-
     host.installs("1.0.0")
     with served() as site:
         # Once this machine's daemon is up, which a release would look for as its own.
-        monkeypatch.setattr(importlib.metadata, "version", released)
+        host.releases(monkeypatch, "1.2.3")
         browser = Browser(site)
         browser.signs_in()
         socket_ = browser.opens(_dial(BOX))
@@ -152,7 +145,7 @@ def test_another_version_there_is_installed_and_said_as_it_is(
     assert said[0] == {"state": "connecting", "detail": ""}
     assert {"state": "installing", "detail": "hmz 1.2.3"} in said
     assert said[-1] == {"state": "up", "detail": ""}
-    assert "hmz==1.2.3" in host.installed()
+    assert host.held() == ["1.0.0", "1.2.3"]
 
 
 #: What `/dial` says of a host with no `hmz`: by the route's host, as it is told no name.
@@ -170,10 +163,11 @@ def _asked(socket_: ClientConnection) -> list[dict[str, str]]:
 
 
 def test_none_there_is_asked_about_and_installed_once_the_page_says_to(
-    host: Host,
+    host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     host.installs(None)
     with served() as site:
+        host.releases(monkeypatch, "1.2.3")
         browser = Browser(site)
         browser.signs_in()
         socket_ = browser.opens(_dial(BOX))
@@ -182,13 +176,13 @@ def test_none_there_is_asked_about_and_installed_once_the_page_says_to(
         said = _asked(socket_)
         assert said[0] == {"state": "connecting", "detail": ""}
         assert said[-1] == {"state": "asking", "detail": MISSING}
-        assert not host.installed()
+        assert (host.held(), host.fetched()) == ([], [])
 
         socket_.send(json.dumps({"install": True}))
         said = states(socket_)
         assert "installing" in [one["state"] for one in said]
         assert said[-1] == {"state": "up", "detail": ""}
-        assert host.installed().split()[-1].startswith("hmz")
+        assert host.held() == ["1.2.3"]
         peer = Peer(PagePipe(socket_), lambda _: None, name="page")
         try:
             assert hello(peer, "page", "web", timeout=PATIENCE)["device"] == "local"
@@ -207,7 +201,7 @@ def test_a_no_fails_the_dial(host: Host) -> None:
         socket_.send(json.dumps({"install": False}))
         assert states(socket_)[-1] == {"state": "failed", "detail": MISSING}
         assert _closed(socket_) == (1011, MISSING)
-        assert not host.installed()
+        assert (host.held(), host.fetched()) == ([], [])
 
 
 @pytest.mark.parametrize("text", ["hello", "{}", '{"install": 1}', "[true]"])
@@ -221,7 +215,7 @@ def test_other_text_before_it_is_up_closes_the_dial(host: Host, text: str) -> No
         socket_.send(text)
         # Closed by the server, whichever of its two threads says so first.
         assert _closed(socket_)[0] in (1000, 1011)
-        assert not host.installed()
+        assert (host.held(), host.fetched()) == ([], [])
 
 
 def test_a_p2p_route_is_not_up_before_its_daemon_is_found(

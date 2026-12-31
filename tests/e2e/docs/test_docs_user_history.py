@@ -354,7 +354,7 @@ def server(world: World, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             time.sleep(1.1)
     Hmz().daemons.write("server", {"routes": ["ssh://server.example"]})
     yield
-    # The daemon `hmz daemon connect --stdio` started there, which outlives its client.
+    # The daemon `hmz-connector stdio` started there, which outlives its client.
     pid = where.held(found.tmp / f"humanize-{os.getuid()}").get("pid")
     if isinstance(pid, int):
         with contextlib.suppress(OSError):

@@ -10,12 +10,11 @@ there are no longer -- and written so at the next write.
 A daemon is reached when it is first asked for, or is told to connect, by racing its routes
 (`hmz.reach`, `hmz.p2p`), TLS keyed by its secret on an untrusted one (`hmz.trust`), and
 `session.hello` (`hmz.rpc`); and reached again, waiting longer each time, whenever it is lost.
-The first route whose daemon answers wins. Over `ssh` the host is
-asked first what `hmz` it has, and an `hmz` missing there, or of another version than this
-one, is installed at this version with `uv tool install`, uv itself fetched first where the
-host has none -- but never in place of one the host's daemon may be running epics under, which
-keep running the release they started with. A development build, `0.0.0`, installs nothing:
-it uses whatever `hmz` is there.
+The first route whose daemon answers wins. Over `ssh`, or in WSL, the machine
+is asked first which programs of Humanize it has, and those of this release are put there
+(:class:`hmz.sdk.Programs`) where there are others alone, and, once the user has said so, where
+there are none. They go beside the others, so that a daemon there goes on with those it was
+started from. A checkout, `0.0.0`, has none to put anywhere: it uses whatever is there.
 """
 
 from __future__ import annotations
@@ -24,19 +23,21 @@ import contextlib
 import queue
 import re
 import subprocess
+import sys
 import threading
 import time
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, cast
+from typing import IO, TYPE_CHECKING, Any, ClassVar, Literal, Self, cast
 
 from hmz.sdk._internal.model import Refused
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Generator, Mapping, Sequence
     from types import TracebackType
 
     from hmz.sdk._internal.reach import Route
     from hmz.sdk._internal.rpc import Call, Kind, Pipe
     from hmz.sdk.client import Remotes as Reaching
+    from hmz.sdk.programs import Progress
 
 __all__ = [
     "ASKING",
@@ -53,7 +54,6 @@ __all__ = [
     "Remotes",
     "Unreached",
     "carried",
-    "said",
     "secret",
     "secured",
 ]
@@ -522,19 +522,16 @@ class Daemons:
         """Every daemon written down, each reached as it is first asked for, until closed.
 
         Args:
-          install: What is done where no `hmz` is found there: `False` installs nothing,
-            `True` installs unasked, and `None` has the daemon `asking` until it is answered.
-          update: Whether an `hmz` of another version there is replaced.
+          install: What is done where nothing of Humanize is found there: `False` puts nothing
+            there, `True` puts the programs of this release there unasked, and `None` has the
+            daemon `asking` until it is answered.
+          update: Whether they are put there where those of another release are.
           kind: What whoever reaches them is, as each session's `session.hello` says it.
         """
         from hmz.sdk.client import Remotes as Reaching
 
         return Reaching(install=install, update=update, kind=kind)
 
-
-#: The release of uv fetched onto a host that has none, through astral's installer for it:
-#: the one Humanize Desktop pins.
-UV = "0.13.17"
 
 #: What a daemon's state may be.
 IDLE, CONNECTING, ASKING, INSTALLING, UP, FAILED = (
@@ -546,78 +543,8 @@ IDLE, CONNECTING, ASKING, INSTALLING, UP, FAILED = (
     "failed",
 )
 
-#: What every command there runs with: where `uv tool` and astral's installer put what they
-#: install, which a shell that is not a login one may not have on its `PATH`.
-_PATH = 'export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; '
-
-#: What is asked of a host before anything is started there: the version of its `hmz`,
-#: whether that has `hmz connector stdio`, and whether its daemon is running -- by the process
-#: `daemon.json` names in `hmz` of `XDG_RUNTIME_DIR`, or in `hmz-<uid>` of any temporary
-#: directory one may have been started with, or in `humanize-<uid>` there where 0.3 started it,
-#: as Humanize Desktop tells -- `unknown` where that cannot be read.
-_PROBE = (
-    _PATH
-    + r"""
-echo "hmz: $(hmz --version 2>/dev/null | sed -n 's/^hmz //p' | tail -n 1)"
-echo "connect: $(hmz connector stdio --help >/dev/null 2>&1 && echo yes || echo no)"
-daemon=none
-u=$(id -u)
-set --
-case ${XDG_RUNTIME_DIR:-} in /*) set -- "$XDG_RUNTIME_DIR/hmz" ;; esac
-for under in "$TMPDIR" "$TEMP" "$TMP" "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)" \
-    /tmp /var/tmp; do
-  [ -n "$under" ] && set -- "$@" "${under%/}/hmz-$u" "${under%/}/humanize-$u"
-done
-for dir in "$@"; do
-  record="$dir/daemon.json"
-  [ -e "$record" ] || continue
-  if [ ! -r "$record" ]; then daemon=unknown; continue; fi
-  pid=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$record" | head -n 1)
-  if [ -z "$pid" ]; then daemon=unknown
-  elif kill -0 "$pid" 2>/dev/null || ps -p "$pid" >/dev/null 2>&1; then
-    daemon=running; break
-  fi
-done
-echo "daemon: $daemon"
-"""
-)
-
-#: Installs `hmz` as `{wanted}` names it, `hmz==<version>` or the bare `hmz` of the latest
-#: release, fetching uv first where there is none; `{then}` is what follows the install.
-_INSTALL = _PATH + (
-    "export UV_NO_MODIFY_PATH=1; "
-    "if ! command -v uv >/dev/null 2>&1; then "
-    f"echo 'Getting uv {UV}'; "
-    "if command -v curl >/dev/null 2>&1; "
-    f"then curl -LsSf https://astral.sh/uv/{UV}/install.sh | sh; "
-    f"else wget -qO- https://astral.sh/uv/{UV}/install.sh | sh; fi; "
-    "command -v uv >/dev/null 2>&1 || exit 1; fi; "
-    "uv tool install --force --python '>=3.13' '{wanted}'{then}"
-)
-
-#: What follows every install: the programs that release runs are fetched there, since opening a
-#: route has not the time to. Failing to is no failure of the install: a release older than this
-#: knows no `--programs`, and the first use of the daemon tries again.
-_PROGRAMS = " && { hmz update --programs || :; }"
-
-#: What follows that of a release this build did not pick: one with no `hmz connector stdio` is
-#: removed again, and said to be too old.
-_CHECKED = (
-    " && { hmz connector stdio --help >/dev/null 2>&1 || "
-    "{ uv tool uninstall hmz >/dev/null 2>&1; "
-    "echo 'The latest release of hmz is too old to be reached: it has no connector command.'; "
-    "exit 1; }; }"
-)
-
-#: How long, in seconds, `ssh` may take to connect for the probe and the install, which ask
-#: nobody anything, since nobody is at a terminal to answer.
-_CONNECTING = 20.0
-
-#: How long, in seconds, asking a host what it has may take.
-_PROBING = 60.0
-
-#: How long installing `hmz` there may take.
-_INSTALLING = 900.0
+#: What an `hmz` that is no `hmz-connector`, and of another release, is said to be.
+_TOO_OLD = "is too old to be reached: it has no daemon command."
 
 #: How long whoever asks for a daemon not yet reached waits for it.
 _WAITING = 30.0
@@ -665,21 +592,6 @@ def secret(text: str) -> str:
     from hmz.sdk._internal.trust.secrets import Secret
 
     return Secret.read(text).text
-
-
-def said(lines: Sequence[str]) -> dict[str, str]:
-    """What a host answered the probe with, by what each line says it is."""
-    found: dict[str, str] = {}
-    for line in lines:
-        key, colon, value = line.partition(":")
-        if colon and key in ("hmz", "connect", "daemon"):
-            found[key] = value.strip()
-    return found
-
-
-def _last(lines: Sequence[str], otherwise: str) -> str:
-    """The last line said, or what is said otherwise."""
-    return next((line for line in reversed(lines) if line.strip()), otherwise).strip()
 
 
 #: Where a client's notifications wait for its listener: each `(method, params)`, then None.
@@ -1066,7 +978,7 @@ def _within(route: Route, pipe: Pipe, until: float) -> Generator[None]:
 def secured(route: Route | str, secret: str = "", name: str = "") -> Pipe:
     """The carrier a route names, inside TLS keyed by the daemon's secret where it is untrusted.
 
-    What `hmz connector stdio --route` splices its standard streams to.
+    What a client that splices its own standard streams to a daemon does.
 
     Args:
       route: It.
@@ -1091,7 +1003,6 @@ class _Remote:
     def __init__(
         self,
         name: str,
-        version: str,
         changed: threading.Condition,
         *,
         install: bool | None = False,
@@ -1099,15 +1010,14 @@ class _Remote:
         kind: Kind = "sdk",
     ) -> None:
         self.name = name
-        self._version = version
         self._kind: Kind = kind
         self._changed = changed
-        #: Whether `hmz` is installed where none is found: None while nobody has said, which
+        #: Whether programs are put where none are found: None while nobody has said, which
         #: asks; a yes is kept for as long as this is and its routes are those the yes was
         #: said of, after which it is as was said beforehand.
         self._install = install
         self._beforehand = install
-        #: Whether an `hmz` of another version there is replaced.
+        #: Whether this release's are put where those of another are.
         self._replace = replace
         self._routes: list[str] = []
         #: Set by a no, or where nobody is asked: it is not reached again by itself.
@@ -1120,14 +1030,12 @@ class _Remote:
         self.there = ""
         self.entry: dict[str, Any] | None = None
         self.session: _Session | None = None
-        #: What is said of it while it is up: why its hmz is not this one's, where it is not.
+        #: What is said of it while it is up: why its programs are not this release's.
         self._note = ""
         self._children: set[subprocess.Popen[Any]] = set()
         self._pipes: list[Pipe] = []
         self._closed = threading.Event()
         self._again = threading.Event()
-        #: Set while its routes race: what a route that lost says after is said to nobody.
-        self._racing = threading.Event()
         self._thread: threading.Thread | None = None
 
     def seen(self) -> dict[str, str]:
@@ -1164,7 +1072,7 @@ class _Remote:
             self._thread.join(timeout=_STOPPING * 3)
 
     def answer(self, install: bool) -> None:  # noqa: FBT001 -- the answer is one
-        """Answers whether to install `hmz` there, where `asking` was said; else nothing.
+        """Answers whether to put programs there, where `asking` was said; else nothing.
 
         A no fails the route that asked with `hmz is not installed on <name>.`
         """
@@ -1182,13 +1090,22 @@ class _Remote:
             self.state, self.detail = state, detail
             self._changed.notify_all()
 
-    def _tells(self, state: str, detail: str = "") -> None:
+    def _races(self) -> threading.Event:
+        """A new race of its routes: set until it is over, whatever race comes after.
+
+        What is begun in one is given it: what a route that lost says after is said to nobody.
+        """
+        racing = threading.Event()
+        racing.set()
+        return racing
+
+    def _tells(self, racing: threading.Event, state: str, detail: str = "") -> None:
         """Says how it stands from a route racing, where the race is not over.
 
         Nothing while the user is asked, which is how it stands until the answer.
         """
         with self._changed:
-            if self._racing.is_set() and self.state != ASKING:
+            if racing.is_set() and self.state != ASKING:
                 self._says(state, detail)
 
     def _keeps(self) -> None:
@@ -1250,8 +1167,7 @@ class _Remote:
         notes: dict[Route, str] = {}
 
         def opening(route: Route) -> Pipe:
-            if route.kind == "ssh":
-                notes[route] = self._installed(route)
+            notes[route] = self._installed(route, racing)
             pipe, until = _secured(route, secret, self.name, self._opened)
             routed[id(pipe)] = route, until
             return pipe
@@ -1260,13 +1176,13 @@ class _Remote:
             route, until = routed[id(pipe)]
             return _Session(pipe, route, self.name, kind=self._kind, until=until)
 
-        self._racing.set()
+        racing = self._races()
         try:
             routes = [Route.parse(one) for one in self.entry["routes"]]
             won = race(routes, opening, handshake)
         finally:
             with self._changed:
-                self._racing.clear()
+                racing.clear()
                 self._changed.notify_all()
                 children = list(self._children)
                 self._children.clear()
@@ -1290,67 +1206,92 @@ class _Remote:
             pipe.close()
             raise _Failed("Closed.")
 
-    def _installed(self, route: Route) -> str:
-        """Has the `hmz` there be this one's version, where it may be made so.
+    def _installed(self, route: Route, racing: threading.Event) -> str:
+        """Has the programs of this release on the machine of a route, where they may be put there.
 
-        A development build, version `0.0.0`, replaces none, and installs the latest release
-        where none is. None is installed where none is before the user has said to. One of
-        another version is used as it is where it is not to be replaced.
+        Not where the route leads to a daemon and not to its machine, nor from a checkout, which
+        has none. Where there are none of any release, the user has to say so first.
 
         Returns:
-          Why the `hmz` there is not this one's, where it is not; else "".
+          Why what is there is not this release's, where it is not; else "".
 
         Raises:
-          _Failed: If there is none it can use, saying why.
+          _Failed: If there is nothing that reaches a daemon, saying why; `Closed.` where it was
+            let go of, or another route won.
         """
-        from hmz.sdk._internal.reach import ssh
-        from hmz.sdk._internal.reach.dialing import ssh_prefix
+        from hmz.sdk._internal.reach import daemon, elsewhere
+        from hmz.sdk._internal.reach.dialing import reachable
+        from hmz.sdk.programs import ProvisionError
 
-        try:
-            on = ssh_prefix(route, _CONNECTING)
-        except ValueError as why:
-            raise _Failed(str(why)) from why
-        found = self._probed(on)
-        there = found.get("hmz", "")
-        pinned = self._version != "0.0.0"
-        wanted = f"hmz {self._version}" if pinned else "hmz"
-        named = f"hmz=={self._version}" if pinned else "hmz"
-        if not there:
-            self._asked()
-        elif not (pinned and self._replace) or there == self._version:
-            if found.get("connect") != "yes":
-                raise _Failed(
-                    f"hmz {there} on {self._where} is too old to be reached: "
-                    "it has no daemon command."
-                )
-            if pinned and there != self._version:
-                return f"hmz {there} is there, not replaced with {wanted}"
+        if route.kind == "ssh":
+            try:
+                reachable(route)
+            except ValueError as why:
+                raise _Failed(str(why)) from why
+        elif not (route.kind == "wsl" and sys.platform == "win32"):
             return ""
-        elif found.get("daemon") == "running":
-            return f"hmz {there} there holds running epics; {wanted} waits"
-        elif found.get("daemon") != "none":
-            return f"Whether hmz {there} there runs epics is unknown; not replaced"
-        self._tells(INSTALLING, wanted)
-        lines: list[str] = []
-        then = _PROGRAMS if pinned else _PROGRAMS + _CHECKED
-        script = _INSTALL.format(wanted=named, then=then)
-        installing = self._started([*on, ssh.remote(["sh", "-c", script])])
-        for line in _lines(installing, _INSTALLING):
-            lines.append(line)
-            if line.strip():
-                self._tells(INSTALLING, line.strip())
-        if installing.wait() != 0:
-            raise _Failed(_last(lines, f"{wanted} could not be installed."))
-        there = self._probed(on).get("hmz", "")
-        if not pinned and not there:
-            raise _Failed("hmz could not be installed.")
-        if pinned and there != self._version:
-            raise _Failed(f"{wanted} was installed, and hmz {there} answers.")
-        self._tells(CONNECTING)
-        return ""
 
-    def _asked(self) -> None:
-        """Returns once `hmz` may be installed there, where none is.
+        def starts(argv: list[str], stdin: IO[bytes] | None) -> subprocess.Popen[bytes]:
+            return self._started(racing, argv, stdin)
+
+        there = elsewhere.Machine(elsewhere.Commanded(route, starts), str(route))
+        try:
+            found = there.probe()
+        except ProvisionError as why:
+            raise _Failed(str(why)) from why
+        if found.connector == "own":
+            return ""
+        ours = daemon.version()
+        if found.connector == "earlier" and found.hmz == ours:
+            # The `hmz` of this very release, which brings its programs itself.
+            return ""
+        released = ours != "0.0.0"
+        held = f"hmz {found.carrier or found.hmz or ''}".rstrip()
+        nothing = not found.connector and found.hmz is None
+        if nothing:
+            self._asked(racing)
+        if nothing or (released and self._replace):
+            self._tells(racing, INSTALLING, f"hmz {ours}")
+            try:
+                there.provision("auto", self._progress(ours, racing), found)
+            except ProvisionError as why:
+                if not found.connector:
+                    raise _Failed(str(why)) from why
+                self._tells(racing, CONNECTING)
+                return f"{held} is there: hmz {ours} could not be put there: {why}"
+            self._tells(racing, CONNECTING)
+            return ""
+        if not found.connector:
+            raise _Failed(f"{held} on {self._where} {_TOO_OLD}")
+        return f"{held} is there, not replaced with hmz {ours}" if released else ""
+
+    def _progress(
+        self, version: str, racing: threading.Event
+    ) -> Callable[[Progress], None]:
+        """What tells how far putting the programs of a version there is, a line for each step.
+
+        It ends that, by raising `Closed.`, once nobody waits for it: this machine may be what
+        downloads them.
+        """
+        told = ""
+
+        def tells(one: Progress) -> None:
+            nonlocal told
+            if self._closed.is_set() or not racing.is_set():
+                raise _Failed("Closed.")
+            if one.step == "probing":
+                return
+            line = f"{one.step.capitalize()} hmz {version}"
+            if one.size:
+                line += f": {100 * one.done // one.size}%"
+            if line != told:
+                told = line
+                self._tells(racing, INSTALLING, line)
+
+        return tells
+
+    def _asked(self, racing: threading.Event) -> None:
+        """Returns once programs may be put there, where there are none.
 
         At once where that was said beforehand or answered before; else the daemon is
         `asking` until it is answered.
@@ -1362,53 +1303,39 @@ class _Remote:
         missing = f"hmz is not installed on {self._where}."
         with self._changed:
             if self._install is None and not self._declined:
-                if self._racing.is_set():
+                if racing.is_set():
                     self._says(ASKING, missing)
                 self._changed.wait_for(
                     lambda: (
                         self._install
                         or self._declined
                         or self._closed.is_set()
-                        or not self._racing.is_set()
+                        or not racing.is_set()
                     )
                 )
-                if self._closed.is_set() or not self._racing.is_set():
+                if self._closed.is_set() or not racing.is_set():
                     raise _Failed("Closed.")
             if not self._install:
                 self._declined = True
                 raise _Failed(missing)
 
-    def _probed(self, on: tuple[str, ...]) -> dict[str, str]:
-        """What the probe says of the host, run over `ssh` there behind the prefix `on`.
-
-        Raises:
-          _Failed: If it did not answer, saying why.
-        """
-        from hmz.sdk._internal.reach import ssh
-
-        probing = self._started([*on, ssh.remote(["sh", "-c", _PROBE])])
-        lines = list(_lines(probing, _PROBING))
-        if probing.wait() != 0 or "daemon" not in said(lines):
-            raise _Failed(_last(lines, f"{self.name} did not answer."))
-        return said(lines)
-
-    def _started(self, argv: list[str]) -> subprocess.Popen[str]:
+    def _started(
+        self, racing: threading.Event, argv: list[str], stdin: IO[bytes] | None
+    ) -> subprocess.Popen[bytes]:
         """A process, which is stopped as this daemon is closed or lost."""
         with self._changed:
-            if self._closed.is_set() or not self._racing.is_set():
+            if self._closed.is_set() or not racing.is_set():
                 raise _Failed("Closed.")
             try:
                 child = subprocess.Popen(
                     argv,
-                    stdin=subprocess.PIPE,
+                    stdin=subprocess.DEVNULL if stdin is None else stdin,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
-                    text=True,
-                    errors="replace",
                     start_new_session=True,
                 )
             except OSError as why:
-                raise _Failed(f"ssh could not be run: {why}") from why
+                raise _Failed(f"{argv[0]} could not be run: {why}") from why
             self._children.add(child)
         return child
 
@@ -1433,7 +1360,7 @@ class _Remote:
 class Dialing(_Remote):
     """One route opened for a client of its own, `hmz-web`'s `/dial`.
 
-    Opened as a remote daemon's route is -- hmz installed over `ssh`, TLS keyed by the secret
+    Opened as a remote daemon's route is -- programs put there over `ssh`, TLS keyed by the secret
     given on an untrusted carrier -- with each state told as it goes; `unix:` starts this
     machine's daemon where none runs. Closing it closes the carrier and stops every process
     started for it.
@@ -1443,7 +1370,6 @@ class Dialing(_Remote):
       secret: The secret of the daemon's an untrusted route is opened with, `""` for none.
       told: Told each state, `connecting`, `asking`, `installing` or `failed`, and what was
         said last.
-      version: The version of `hmz` installed where another is found; this one's by default.
     """
 
     def __init__(
@@ -1451,12 +1377,9 @@ class Dialing(_Remote):
         route: Route,
         secret: str,
         told: Callable[[str, str], None],
-        version: str | None = None,
     ) -> None:
-        super().__init__(
-            str(route), version or _here_version(), threading.Condition(), install=None
-        )
-        self._where = route.host
+        super().__init__(str(route), threading.Condition(), install=None)
+        self._where = route.host or str(route)
         self._route = route
         self._secret = secret
         self._told = told
@@ -1465,7 +1388,7 @@ class Dialing(_Remote):
         """Opens the carrier, secured where it is untrusted.
 
         Returns:
-          It, and why the `hmz` there is not this one's, where it is not; else "".
+          It, and why the programs there are not this release's, where they are not; else "".
 
         Raises:
           Exception: Whatever went wrong, saying it; `Closed.` where it was closed first.
@@ -1477,12 +1400,10 @@ class Dialing(_Remote):
 
         if self._closed.is_set():
             raise _Failed("Closed.")
-        self._racing.set()
+        racing = self._races()
         try:
             self._says(CONNECTING)
-            note = ""
-            if self._route.kind == "ssh":
-                note = self._installed(self._route)
+            note = self._installed(self._route, racing)
             pipe, _ = _secured(
                 self._route, self._secret, self.name, self._opened, start
             )
@@ -1491,7 +1412,7 @@ class Dialing(_Remote):
             raise
         finally:
             with self._changed:
-                self._racing.clear()
+                racing.clear()
                 self._changed.notify_all()
                 children = list(self._children)
                 self._children.clear()
@@ -1515,18 +1436,6 @@ def _moved(said: dict[str, Any], entry: dict[str, Any] | None) -> bool:
     return entry is None or said != entry
 
 
-def _lines(child: subprocess.Popen[str], patience: float) -> Iterator[str]:
-    """Each line a process says, until it ends or has taken longer than `patience`."""
-    assert child.stdout is not None  # noqa: S101 -- it was started with one
-    timer = threading.Timer(patience, child.kill)
-    timer.start()
-    try:
-        with child.stdout:
-            yield from (line.rstrip("\n") for line in child.stdout)
-    finally:
-        timer.cancel()
-
-
 def _stops(child: subprocess.Popen[Any]) -> None:
     """Stops a process and reaps it: its standard input closed, then terminated, then killed."""
     if child.stdin is not None:
@@ -1548,25 +1457,22 @@ class Remotes:
     """Every daemon on another machine, as each is reached.
 
     Args:
-      version: The version of `hmz` installed where another is found; this one's by default.
-      install: What is done where no `hmz` is found over `ssh`: `False` installs
-        nothing, as nobody is there to ask; `True` installs unasked; `None` has the daemon
-        `asking` until :meth:`answer` answers it.
-      replace: Whether an `hmz` of another version found over `ssh`, with no epics running
-        under it, is replaced. Where not, it is used as it is, and its `detail` says so.
+      install: What is done where nothing of Humanize is found on a machine: `False` puts
+        nothing there, as nobody is there to ask; `True` puts the programs of this release there
+        unasked; `None` has the daemon `asking` until :meth:`answer` answers it.
+      replace: Whether they are put where those of another release are. Where not, those are
+        used as they are, and its `detail` says so.
       kind: What whoever reaches them is: `sdk`, `cli`, `tui`, as `session.hello` says it
         of every session these open.
     """
 
     def __init__(
         self,
-        version: str | None = None,
         *,
         install: bool | None = False,
         replace: bool = True,
         kind: Kind = "sdk",
     ) -> None:
-        self._version = version or _here_version()
         self._install = install
         self._replace = replace
         self._kind: Kind = kind
@@ -1604,7 +1510,7 @@ class Remotes:
         name: str,
         install: bool,  # noqa: FBT001 -- as the SDK has it
     ) -> dict[str, str]:
-        """Answers a daemon that is `asking` whether to install `hmz` on its machine.
+        """Answers a daemon that is `asking` whether to put programs on its machine.
 
         A yes is kept for as long as these are; a no fails it with `hmz is not installed on
         <name>.` until :meth:`connect` reaches it again. Nothing to one that is not asking.
@@ -1673,7 +1579,6 @@ class Remotes:
                 name,
                 _Remote(
                     name,
-                    self._version,
                     self._changed,
                     install=self._install,
                     replace=self._replace,

@@ -164,6 +164,70 @@ WHEN the SDK runs `hmz-connector` on this machine, the SDK SHALL run the file th
 - **WHEN** a program dials a `p2p` route
 - **THEN** that file runs
 
+### Requirement: REQ-SDK-012 What a route runs on the machine there
+
+WHEN it opens an `ssh` or `wsl` route, the SDK SHALL run on the machine there the `hmz-connector` of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/` or, where there is none, the first of its own version on `PATH`, both variables as the user's login shell there has them.
+
+#### Scenario: Programs that are not on PATH
+- **GIVEN** a machine with the programs of the SDK's version, and neither `hmz` nor `hmz-connector` on its `PATH`
+- **WHEN** a program opens a client on its `ssh` route
+- **THEN** the daemon there answers
+
+#### Scenario: A data directory set in the login profile
+- **GIVEN** a login profile there that sets `XDG_DATA_HOME`
+- **WHEN** a caller provisions that machine and then opens its `ssh` route
+- **THEN** the programs are in the directory that the profile names, and the connector there runs
+
+### Requirement: REQ-SDK-013 A machine left at another version
+
+WHERE a machine that an `ssh` or `wsl` route leads to has no `hmz-connector` of the SDK's version and none was put there, the SDK SHALL run the first there is of: the `hmz-connector` of the newest release in its programs directory, the `hmz-connector` on its `PATH`, and `hmz connector stdio`.
+
+#### Scenario: Only an earlier release's hmz
+- **GIVEN** a machine whose `hmz` is of an earlier release with `hmz connector stdio`, and a caller that passes `update=False`
+- **WHEN** a client is opened on its `ssh` route
+- **THEN** `hmz connector stdio` carries it
+- **AND** `standing` names the version there
+
+#### Scenario: An update that fails
+- **GIVEN** a machine with the programs of an earlier release, and an update of it that fails
+- **WHEN** a client is opened on its `ssh` route
+- **THEN** the earlier `hmz-connector` carries it
+- **AND** `standing` says why the update failed
+
+### Requirement: REQ-SDK-014 A machine that has none
+
+IF a machine that an `ssh` or `wsl` route leads to has neither an `hmz-connector` nor an `hmz`, and the caller has not said to install, THEN the SDK SHALL put nothing there and fail the route with `hmz is not installed on <name>.`
+
+#### Scenario: Nobody said to install
+- **GIVEN** a machine with no program of Humanize
+- **WHEN** a program calls `Client.named` with `install` left out
+- **THEN** it raises `OSError` with that sentence
+- **AND** the machine has no `programs` directory
+
+#### Scenario: Asked and told to
+- **GIVEN** `Remotes` made with `install=None`, and a daemon on such a machine in the state `asking`
+- **WHEN** the caller answers `True`
+- **THEN** the machine is provisioned, and the daemon's state becomes `up`
+
+### Requirement: REQ-SDK-015 A machine of another release
+
+WHERE the SDK is of a release and a machine that an `ssh` or `wsl` route leads to has programs or an `hmz` of another release and none of the SDK's, the SDK SHALL provision it without asking, unless the caller passed `update=False`.
+
+#### Scenario: An earlier release there
+- **GIVEN** a released `hmz-sdk`, and a machine with the programs of an earlier release
+- **WHEN** a program calls `Client.named` with its name
+- **THEN** the programs of the SDK's version are there beside the earlier ones
+
+#### Scenario: Told not to
+- **GIVEN** the same machine
+- **WHEN** a program calls `Client.named` with `update=False`
+- **THEN** nothing is put there
+
+#### Scenario: From a checkout
+- **GIVEN** `hmz-sdk` of version `0.0.0` and the same machine
+- **WHEN** a program calls `Client.named` with its name
+- **THEN** nothing is put there, and the `hmz-connector` there carries it
+
 ### Requirement: REQ-SDK-016 What provisioning puts on a machine
 
 WHEN a caller provisions a machine, the SDK SHALL put the `hmz-daemon`, the `hmz-connector` and the four `coganchor` builds of its own release in `${XDG_DATA_HOME}/hmz/programs/<version>/` of that machine.
@@ -188,6 +252,11 @@ The SDK SHALL put no Python, no Python package and no `uv` on a machine that it 
 - **WHEN** a caller calls `Programs.provision`
 - **THEN** the programs are there, and no Python, no Python package and no `uv` is on it that was not there before
 
+#### Scenario: A machine without Python
+- **GIVEN** a machine with neither Python nor `uv`
+- **WHEN** a caller provisions it
+- **THEN** the programs are there, and it still has neither Python nor `uv`
+
 ### Requirement: REQ-SDK-018 An archive that is not the release's
 
 IF the SHA-256 of an archive is not the one that the installed `hmz-sdk` states for it, THEN the SDK SHALL unpack nothing of it, leave the programs directory as it was, and raise `Untrusted`.
@@ -207,6 +276,12 @@ WHILE it puts programs on a machine, the SDK SHALL leave `${XDG_DATA_HOME}/hmz/p
 - **WHEN** two callers provision it at the same time
 - **THEN** both succeed, and one whole set of the programs is there
 
+#### Scenario: Cut off halfway
+- **GIVEN** a caller provisioning a machine
+- **WHEN** the connection to it ends before the archive is unpacked
+- **THEN** the directory of that version does not exist
+- **AND** provisioning it again succeeds
+
 ### Requirement: REQ-SDK-020 A daemon that runs is left alone
 
 WHILE a daemon runs on a machine, the SDK SHALL neither stop it nor change or remove the programs that it was started from.
@@ -218,7 +293,7 @@ WHILE a daemon runs on a machine, the SDK SHALL neither stop it nor change or re
 
 ### Requirement: REQ-SDK-021 Programs of earlier releases
 
-WHEN it has put the programs of its release on a machine, the SDK SHALL remove those of every other release there but the one put there last before it and those that a running daemon, a running flow runner or the user's login service was started from or names.
+WHEN it has put the programs of its release on a machine, the SDK SHALL remove those of every other release there but the one put there last before it and those that a running daemon, a running flow runner or the user's login service was started from or names, and, on a machine other than this one, the release that `~/.local/bin/hmz-daemon` or `~/.local/bin/hmz-connector` there leads to.
 
 #### Scenario: The third release
 - **GIVEN** the programs of releases A and B, put there in that order, no daemon and no flow runner running, and no login service
@@ -262,6 +337,30 @@ IF the SDK runs from a checkout, THEN `Programs.provision` SHALL raise `Unfetche
 - **GIVEN** `hmz-sdk` of version `0.0.0`
 - **WHEN** a caller calls `Programs.provision`
 - **THEN** `Unfetched` is raised, and nothing is downloaded
+
+### Requirement: REQ-SDK-025 A machine that cannot download
+
+IF a machine other than this one cannot download the archive or cannot compute its SHA-256, and `source` is `auto`, THEN the SDK SHALL download and check the archive on this machine and send it over the channel.
+
+#### Scenario: No way out
+- **GIVEN** a machine reached by `ssh` that has no route to GitHub
+- **WHEN** a caller provisions it
+- **THEN** the programs are there, and the answer's `how` is `pushed`
+
+#### Scenario: Told to fetch alone
+- **GIVEN** the same machine
+- **WHEN** a caller provisions it with `source="fetch"`
+- **THEN** `Unfetched` is raised, and nothing is sent
+
+### Requirement: REQ-SDK-026 A channel of the caller's
+
+WHERE a caller gives `Programs` a `Channel`, the SDK SHALL do everything that it does on that machine through `Channel.run`.
+
+#### Scenario: A container
+- **GIVEN** a `Channel` that runs each command by `docker exec` in a container
+- **WHEN** a caller calls `provision` on it
+- **THEN** the programs are in the container
+- **AND** the SDK itself starts neither `ssh` nor `docker`
 
 ### Requirement: REQ-SDK-028 Programs of another platform
 

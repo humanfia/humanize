@@ -235,7 +235,7 @@ If you leave a menu with unsaved changes, `Save changes?` opens with **Save** an
 | `/settings daemons` | `Connect`, `Edit`, `Remove`, `Copy name`. `Local` has only `Secrets`. |
 | `/epics` on another daemon | An epic: `Follow`, `Export`, `Upload`, `Copy name`, `Copy task`, `Copy workspace`. A chat: `Follow`, `Copy ID`. |
 
-When an SSH machine has no hmz, a box asks `hmz is not installed on <name>. Install it?` over whatever is on screen, with `Install` and `Not now`. <kbd>esc</kbd> answers `Not now`, which leaves the daemon `failed` with `hmz is not installed on <name>.` until you pick `Connect` again. After `Install`, that daemon is not asked about again while the interface runs and its routes stay the same.
+When an SSH machine has nothing of Humanize, a box asks `hmz is not installed on <name>. Install it?` over whatever is on screen, with `Install` and `Not now`. <kbd>esc</kbd> answers `Not now`, which leaves the daemon `failed` with `hmz is not installed on <name>.` until you pick `Connect` again. After `Install`, that daemon is not asked about again while the interface runs and its routes stay the same.
 
 <kbd>enter</kbd> or <kbd>m</kbd> on an epic of `/epics` opens its rows: `Resume epic`, `Graph`, `Export`, `Exomyth`, `Upload`, `Copy name`, `Copy task`, `Copy path`. See [History and search](../user/history.md).
 

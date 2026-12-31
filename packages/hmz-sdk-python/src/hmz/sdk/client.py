@@ -140,9 +140,9 @@ class Client(Session):
         Args:
           name: What the daemon is written down as.
           kind: What this client is: `sdk`, `cli`, `tui`, `web`.
-          install: Whether `hmz` is installed on a machine that has none.
-          update: Whether an `hmz` of another version there is replaced with this one's,
-            where nothing runs under it. Where not, :attr:`standing` says which is there.
+          install: Whether the programs of this release are put on a machine that has none.
+          update: Whether they are put beside those of another release there. Where they are
+            not, :attr:`standing` says which is there.
 
         Raises:
           LookupError: If no daemon is written down by that name.
@@ -357,9 +357,10 @@ class Remotes:
     (:class:`hmz.reach.daemons.Remotes`, which does it).
 
     Args:
-      install: What is done where a machine has no `hmz`: `False` puts nothing there, `True`
-        installs it, and `None` has the daemon `asking` until :meth:`answer`.
-      update: Whether an `hmz` of another version there is replaced with this one's.
+      install: What is done where a machine has nothing of Humanize: `False` puts nothing
+        there, `True` the programs of this release, and `None` has the daemon `asking` until
+        :meth:`answer`.
+      update: Whether they are put beside those of another release there.
       kind: What whoever reaches them is, as each session's `session.hello` says it.
     """
 

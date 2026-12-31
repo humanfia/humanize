@@ -14,7 +14,7 @@ In fifteen minutes, you install the app, chat with a coding agent, install a flo
 - A Mac with macOS 11 or later, or a PC with Windows 10 or later and WSL 2.
 - A project folder. This page uses `~/shop`. On Windows, keep it under your Linux home in WSL.
 - An account with one coding agent, such as Claude Code, and `npm` to install its CLI.
-- On a Mac: [uv](https://github.com/astral-sh/uv), to install the Humanize CLI.
+- [uv](https://github.com/astral-sh/uv), to install the Humanize CLI. On Windows, install it in WSL.
 
 ## 1. Install the Humanize CLI
 
@@ -22,7 +22,7 @@ Humanize Desktop is a window onto the Humanize CLI, `hmz`, which runs a coding a
 
 ![Humanize Desktop starts hmz, hmz runs the coding agent CLI, and the agent edits your project; on Windows the last three are inside WSL](/diagrams/tutorials-first-task-desktop-1.svg)
 
-On a Mac, install `hmz` in a terminal:
+Install `hmz` in a terminal, on Windows in a WSL terminal. If you do not have WSL yet, run `wsl --install` in PowerShell first.
 
 ```sh
 uv tool install --python '>=3.13' hmz
@@ -30,8 +30,6 @@ hmz update --programs
 ```
 
 The second command fetches the daemon so that the app need not wait for it later.
-
-On Windows, skip this step. The app installs `hmz` in WSL. If you do not have WSL yet, run `wsl --install` in PowerShell first.
 
 ## 2. Sign in to a coding agent
 
@@ -59,9 +57,7 @@ Open **Humanize Desktop** from Applications, or from the Start menu on Windows. 
 
 If macOS blocks the app on first launch, click **Done**, open **System Settings → Privacy & Security**, and click **Open Anyway**.
 
-On Windows, the first launch shows `Installing Humanize CLI` while the app installs `hmz` in WSL.
-
-![The launch window on Windows: Installing Humanize CLI, with a progress bar and the step Installing hmz](/shots/tutorials-first-task-desktop-installing.svg)
+On Windows, the first launch shows `Installing Humanize` while the app puts the daemon's programs in WSL, where they are not there yet.
 
 ## 5. Add an account
 
