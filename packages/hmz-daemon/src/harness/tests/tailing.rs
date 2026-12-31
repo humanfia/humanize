@@ -844,6 +844,124 @@ async fn req_hrndrv_064_a_last_copy_that_fails_is_tried_again() {
     };
     tokio::join!(far.ends(&process), back);
     assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
+    assert_eq!(far.said(&far.kept()), 0);
+}
+
+/// The end is told though the machine is out of reach, once that has lasted, and that the
+/// conversation is not here is said, but where it was said since it last was copied.
+#[tokio::test]
+async fn a_last_copy_of_a_machine_out_of_reach_is_given_up() {
+    let far = Far::new();
+    let process = far.starts().await;
+    adds(&far.there(LOG), b"one\n");
+    far.has(LOG, b"one\n").await;
+    far.gone.store(true, Ordering::SeqCst);
+    waited("its being said", || far.said(&far.kept()) == 1).await;
+    // It is back, and goes again as the CLI ends.
+    far.gone.store(false, Ordering::SeqCst);
+    adds(&far.there(LOG), b"two\n");
+    far.has(LOG, b"one\ntwo\n").await;
+    adds(&far.there(LOG), b"three\n");
+    far.gone.store(true, Ordering::SeqCst);
+    let since = Instant::now();
+    far.ends(&process).await;
+    let took = since.elapsed();
+    assert!(took >= Duration::from_secs(3) && took < SOON, "{took:?}");
+    assert_eq!(far.here(LOG).unwrap(), b"one\ntwo\n");
+    assert_eq!(far.said(&far.kept()), 2);
+
+    let process = far.starts().await;
+    far.ends(&process).await;
+    assert_eq!(far.said(&far.kept()), 2);
+}
+
+/// REQ-HRNDRV-064: what is read and cannot be written here is not copied: that is tried again, and
+/// given up where it goes on, however often it is read.
+#[tokio::test]
+async fn req_hrndrv_064_what_cannot_be_written_is_not_taken_for_copied() {
+    for lasts in [false, true] {
+        for (name, size) in [(LOG, 4), (LOG, 9 << 20), ("c-1.sqlite", 4)] {
+            let far = Far::new();
+            // Nothing can be made there before what this leads to is.
+            let (leads, to) = (far.at.path().join("leads"), far.at.path().join("to"));
+            std::os::unix::fs::symlink(&to, &leads).unwrap();
+            let kept = leads.join("kept");
+            lock(&far.side.afar).as_mut().unwrap().kept = kept.clone();
+            let process = far.starts().await;
+            let whole = vec![b'a'; size];
+            fs::write(far.there(name), &whole).unwrap();
+            let back = async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if !lasts {
+                    fs::create_dir(&to).unwrap();
+                }
+            };
+            tokio::join!(far.ends(&process), back);
+            let here = fs::read(kept.join(name)).ok();
+            assert_eq!(
+                here.is_some_and(|one| one == whole),
+                !lasts,
+                "{name} {size}"
+            );
+            assert_eq!(far.said(&kept), usize::from(lasts), "{name} {size}");
+        }
+    }
+}
+
+/// REQ-HRNDRV-064: a database that was read and could not be put in place is not here: it is copied
+/// anew, and given up where that goes on.
+#[tokio::test]
+async fn req_hrndrv_064_a_database_that_is_not_put_in_place_is_not_copied() {
+    for lasts in [false, true] {
+        let far = Far::new();
+        let process = far.starts().await;
+        let whole = vec![b'a'; 20 << 20];
+        fs::write(far.there("c-1.sqlite"), &whole).unwrap();
+        let (kept, mut fails) = (far.kept(), true);
+        // What it is written as first goes, before the last of it is read.
+        far.fates(move |_, _, to| {
+            if to == 20 << 20 && fails {
+                fails = lasts;
+                for one in fs::read_dir(&kept).unwrap().flatten() {
+                    if one.file_name().to_string_lossy().ends_with(".hmz-tmp") {
+                        fs::remove_file(one.path()).unwrap();
+                    }
+                }
+            }
+            None
+        });
+        far.ends(&process).await;
+        let here = far.here("c-1.sqlite");
+        assert_eq!(here.is_some_and(|one| one == whole), !lasts);
+        assert_eq!(far.said(&far.kept()), usize::from(lasts));
+    }
+}
+
+/// The next CLI waits for so long and no longer: what the last copy of the one before it was at is
+/// let be then, its end is told, and nothing is said of it.
+#[tokio::test]
+async fn a_last_copy_gives_way_to_the_next_cli() {
+    let far = Far::new();
+    far.has_free(1 << 40);
+    let process = far.starts().await;
+    let long = fs::File::create(far.there("c-1.sqlite")).unwrap();
+    long.set_len(1 << 30).unwrap();
+    far.fates(|_, _, _| Some(Fate::Late(after(Duration::from_secs(1)))));
+    let stops = json!({"process": process});
+    far.pair.asks("process.stop", stops).await.unwrap();
+    let since = Instant::now();
+    let is_told = || !lock(&far.pair.got).exited.is_empty();
+    let early = async {
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        assert!(!is_told());
+    };
+    let (next, ()) = tokio::join!(far.starts(), early);
+    assert!(since.elapsed() >= Duration::from_secs(15));
+    waited("the end of the first", is_told).await;
+    let told = lock(&far.pair.got).exited.clone();
+    assert!(told.len() == 1 && told[0]["process"] == process && process != next);
+    assert_eq!(far.here("c-1.sqlite"), None);
+    assert_eq!(far.said(&far.kept()), 0);
 }
 
 /// A session of this machine has nothing to copy, and one that is closed has what it had copied.

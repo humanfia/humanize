@@ -10,7 +10,8 @@
 //! logs of the conversation and one that reads what is new in them ([`scripts`], run by
 //! [`there`]). Only what the profile's globs name is copied, whatever else a listing holds, and
 //! nothing is read or written through a link ([`here`]). A copy that fails is tried again, and
-//! said once for each machine in the log of a run: it is no turn's business.
+//! where that goes on it is said once for each machine in the log of a run: it is no turn's
+//! business. A last copy that is given up says so unless that log does of its session already.
 //!
 //! How long a last copy may take is nowhere said, for all there is may be long: it goes on for as
 //! long as something comes of it, up to where each log ended as it began. Only once nobody waits for
@@ -43,7 +44,7 @@ use crate::wire::harness::Profile;
 /// How long after one copy the next is made: what is new is to be here within 2 seconds.
 const EVERY: Duration = Duration::from_millis(1500);
 /// How long a last copy that fails is tried again, from when it first did since anything last came
-/// of it, and how long after each time.
+/// of it, and how long after each time; and how long one fails beside a CLI before that is said.
 const TRYING: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 10 });
 const AGAIN: Duration = Duration::from_millis(500);
 /// How long the start of a CLI waits for the last copy of what the one before it kept.
@@ -285,6 +286,9 @@ struct Ended {
     copied: BTreeSet<String>,
     /// Cancelled as the next CLI is to start, beside which no database is copied: its own end does.
     next: CancellationToken,
+    /// Since when these cannot be copied, while the CLI runs, and whether the log of the run says so.
+    failing: Option<Instant>,
+    said: bool,
 }
 
 struct State {
@@ -346,6 +350,8 @@ struct Copying<'a> {
     room: Option<here::Room>,
     /// When it first failed since anything last came of it.
     failing: Option<Instant>,
+    /// How much of each file that is copied whole was read, however often it is begun with.
+    reached: HashMap<String, u64>,
 }
 
 impl Copying<'_> {
@@ -388,6 +394,7 @@ impl Copying<'_> {
     fn begins_anew(&mut self, of: &str) -> bool {
         let anew = self.anew.entry(of.to_owned()).or_default();
         *anew += 1;
+        self.reached.clear();
         if *anew > ANEW {
             self.passes(of, "a file changes as it is read".to_owned());
         }
@@ -545,41 +552,84 @@ impl Copies {
             missed: None,
             room: None,
             failing: None,
+            reached: HashMap::new(),
         }
     }
 
-    /// Copies to its end or until its time is over, and says whether it could.
+    /// Copies to its end or until its time is over, and says whether it could. Where it could not,
+    /// the log does as well, unless it was the next CLI that it was given up for.
     async fn finishes(&self, copying: &mut Copying<'_>, lapses: impl Future<Output = ()>) -> bool {
-        let (stop, afar) = (copying.stop.clone(), copying.afar);
-        let ends = async {
-            while !self.copies(copying).await {
-                if !copying.tries() {
-                    return false;
+        let (stop, mut lapsed) = (copying.stop.clone(), false);
+        let ended = {
+            let ends = async {
+                loop {
+                    match self.copies(copying).await {
+                        Err(_) if copying.tries() => tokio::time::sleep(AGAIN).await,
+                        ended => return ended,
+                    }
                 }
-                tokio::time::sleep(AGAIN).await;
+            };
+            tokio::pin!(ends);
+            tokio::select! {
+                biased;
+                ended = &mut ends => ended,
+                () = lapses => {
+                    lapsed = true;
+                    stop.cancel();
+                    ends.await
+                }
             }
-            copying.missed.is_none()
         };
-        tokio::pin!(ends);
-        tokio::select! {
-            biased;
-            done = &mut ends => return done,
-            () = lapses => stop.cancel(),
+        let why = match ended {
+            Ok(()) => copying.missed.take(),
+            Err(_) if lapsed => {
+                let within = LAST.as_secs();
+                Some(format!(
+                    "that was not done {within} s after nobody waited for it any more"
+                ))
+            }
+            Err(_) if stop.is_cancelled() => return false,
+            Err(why) => Some(why),
+        };
+        if let Some(why) = &why {
+            self.gives_up(copying.afar, why);
+        } else {
+            self.went(copying);
         }
-        let done = ends.await;
-        if !done {
-            let within = LAST.as_secs();
-            let why = format!("that was not done {within} s after nobody waited for it any more");
-            self.says(afar, &why);
-        }
-        done
+        why.is_none()
     }
 
-    /// Copies what there is, and says whether it could.
-    async fn copies(&self, copying: &mut Copying<'_>) -> bool {
+    /// Copies what is new: where that fails, there is another try soon.
+    async fn follows(&self, copying: &mut Copying<'_>) {
+        let copied = self.copies(copying).await;
+        if copying.stop.is_cancelled() {
+            return;
+        }
+        match copied.err().or_else(|| copying.missed.take()) {
+            Some(why) => {
+                let since = *lock(&self.ended).failing.get_or_insert_with(Instant::now);
+                // What passes is made up for.
+                if since.elapsed() > TRYING {
+                    self.says(copying.afar, &why);
+                }
+            }
+            None => self.went(copying),
+        }
+    }
+
+    /// Takes it that a copy could be made, of whatever there is.
+    fn went(&self, copying: &Copying<'_>) {
+        if !copying.patterns.is_empty() {
+            let mut ended = lock(&self.ended);
+            (ended.failing, ended.said) = (None, false);
+        }
+    }
+
+    /// Copies what there is, or answers why it could not.
+    async fn copies(&self, copying: &mut Copying<'_>) -> Result<(), String> {
         let mut state = tokio::select! {
             biased;
-            () = copying.stop.cancelled() => return false,
+            () = copying.stop.cancelled() => return Err("it was given up".to_owned()),
             state = self.state.lock() => state,
         };
         let copied = loop {
@@ -592,25 +642,33 @@ impl Copies {
             // Opened anew the next time, whatever it is that is wrong with it.
             state.anchor = None;
         }
-        drop(state);
-        let went = copied.is_ok();
-        let why = copied.err().or_else(|| copying.missed.clone());
-        if let Some(why) = why.filter(|_| !copying.stop.is_cancelled()) {
-            self.says(copying.afar, &why);
-        }
-        went
+        copied.map(|_| ())
     }
 
+    /// Has the log say that a machine's could not be copied, where it does not yet.
     fn says(&self, afar: &Afar, why: &str) {
-        let (kept, target) = (&afar.kept, &afar.target);
-        if lock(&SAID).insert((kept.clone(), target.clone())) {
-            #[cfg(test)]
-            lock(&SAYS).push((kept.clone(), why.to_owned()));
-            let name = &self.profile.name;
-            logs(format_args!(
-                "the conversations of {name} on {target} could not be copied: {why}"
-            ));
+        if lock(&SAID).insert((afar.kept.clone(), afar.target.clone())) {
+            self.logs(afar, why);
         }
+    }
+
+    /// Has the log say that the conversations of this session could not be, whatever it says of
+    /// others, or said before some were.
+    fn gives_up(&self, afar: &Afar, why: &str) {
+        if !lock(&self.ended).said {
+            lock(&SAID).insert((afar.kept.clone(), afar.target.clone()));
+            self.logs(afar, why);
+        }
+    }
+
+    fn logs(&self, afar: &Afar, why: &str) {
+        lock(&self.ended).said = true;
+        #[cfg(test)]
+        lock(&SAYS).push((afar.kept.clone(), why.to_owned()));
+        let (name, target) = (&self.profile.name, &afar.target);
+        logs(format_args!(
+            "the conversations of {name} on {target} could not be copied: {why}"
+        ));
     }
 
     /// Copies once what is new, and says whether there is more.
@@ -855,14 +913,15 @@ async fn writes(
             state.most.remove(&of);
         }
     }
-    if !more {
-        copying.done.insert(of);
-    }
     if !data.is_empty() || was != have {
-        copying.failing = None;
-        copying.counts(|one| one.writes(data.len() as u64));
+        let size = data.len() as u64;
         let writes = move |kept: &Path, path: &str| here::writes(kept, path, was, have, &data);
         unless_in_the_way(kept, &log.path, writes).await?;
+        copying.counts(|one| one.writes(size));
+        copying.failing = None;
+    }
+    if !more {
+        copying.done.insert(of);
     }
     Ok(more)
 }
@@ -908,13 +967,13 @@ async fn databased(
             more |= copying.begins_anew(&of);
             continue;
         }
-        copying.done.insert(of);
         copying.counts(here::Room::ends);
         let lands = move |_: &Path, _: &str| {
             let wholes: Option<Vec<_>> = wholes.into_iter().collect();
             wholes.map_or(Ok(()), here::Whole::land)
         };
         unless_in_the_way(&copying.afar.kept, path, lands).await?;
+        copying.done.insert(of);
     }
     Ok(more)
 }
@@ -932,6 +991,7 @@ async fn whole(
     let Some(mut whole) = unless_in_the_way(kept, &log.path, here::Whole::of).await? else {
         return Ok(Some(None));
     };
+    let of = copying.of(home, log);
     while whole.size < log.size {
         let piece = Piece {
             from: whole.size,
@@ -960,7 +1020,12 @@ async fn whole(
         let adds = move |_: &Path, _: &str| whole.adds(&data).map(|()| whole);
         whole = blocks(kept, &log.path, adds).await?;
         copying.counts(|one| one.writes(size));
-        copying.failing = None;
+        // What was read before, and is only read again, is nothing more.
+        let reached = copying.reached.entry(of.clone()).or_default();
+        if whole.size > *reached {
+            *reached = whole.size;
+            copying.failing = None;
+        }
     }
     Ok(Some(Some(whole)))
 }
@@ -1034,7 +1099,7 @@ impl Tail {
                 // From when it began: how long a copy takes is not to be waited beside.
                 next = Instant::now() + EVERY;
                 let mut copying = tail.copying(Takes::Some, over.clone());
-                tail.copies.copies(&mut copying).await;
+                tail.copies.follows(&mut copying).await;
             }
         });
         *lock(&tail.ticks) = Some(ticks);
@@ -1091,7 +1156,7 @@ impl Tail {
     pub async fn makes_up(&self, lapses: impl Future<Output = ()>) {
         if lock(&self.copies.ended).afar.is_none() {
             let why = "that was stopped for a CLI that did not start, and its home is gone";
-            return self.copies.says(&self.afar, why);
+            return self.copies.gives_up(&self.afar, why);
         }
         self.copies.catches_up(&self.controller, lapses).await;
     }
@@ -1102,7 +1167,7 @@ impl Tail {
         let (profile, patterns) = (self.copies.profile.clone(), copying.patterns);
         let landed = blocking(move || landed(&brought, &profile, &patterns, &kept));
         if let Some(why) = landed.await.unwrap_or_else(|why| Some(why.to_string())) {
-            self.copies.says(&self.afar, &why);
+            self.copies.gives_up(&self.afar, &why);
         }
     }
 
