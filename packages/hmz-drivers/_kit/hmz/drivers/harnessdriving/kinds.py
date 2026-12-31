@@ -6,19 +6,20 @@ otherwise wait for. A test holds each to what that class says.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
+
+from .finding import builtin
 
 if TYPE_CHECKING:
     from hmz.coganchor.harnessed import HarnessDriver
 
 __all__ = ["reported"]
 
-#: Where Humanize's own drivers are.
-_OWN = "hmz.harnessdrivers.builtin."
-
 _MOST = ("cache_read", "cache_write", "input", "output")
 
-#: By the package of the driver.
+#: By the directory of the driver, which its package is named after.
 _REPORTED: dict[str, tuple[str, ...]] = {
     "agy": ("cache_read", "input", "output", "reasoning"),
     "claude": _MOST,
@@ -40,7 +41,10 @@ _REPORTED: dict[str, tuple[str, ...]] = {
 
 def reported(driver: HarnessDriver) -> list[str]:
     """The kinds of token `driver` reports, sorted; none where that is not known."""
-    module = type(driver).__module__
-    if not module.startswith(_OWN):
+    package = type(driver).__module__.partition(".")[0]
+    name = package.removesuffix("_driver")
+    at = getattr(sys.modules.get(package), "__file__", None)
+    # One of the user's may be called as one of these is.
+    if at is None or not Path(at).is_relative_to(builtin() / name / package):
         return []
-    return sorted(_REPORTED.get(module.removeprefix(_OWN).partition(".")[0], ()))
+    return sorted(_REPORTED.get(name, ()))

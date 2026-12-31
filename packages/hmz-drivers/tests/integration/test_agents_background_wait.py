@@ -30,6 +30,9 @@ from typing import TYPE_CHECKING
 import psutil
 import pytest
 
+from codex_driver import server as codex_server
+from codex_driver.agent import CodexAgent
+from codex_driver.config import CodexAgentConfig
 from hmz.coganchor.agents import (
     AgentBase,
     AgentConfig,
@@ -38,10 +41,7 @@ from hmz.coganchor.agents import (
     StreamSessionBase,
     Unrecoverable,
 )
-from hmz.harnessdrivers.builtin.codex.codex_driver import server as codex_server
-from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
-from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
-from hmz.harnessdrivers.builtin.kimi.kimi_driver import kimi_agent
+from kimi_driver import kimi_agent
 from tests.support.doubles_agents import Standins, standins
 
 if TYPE_CHECKING:

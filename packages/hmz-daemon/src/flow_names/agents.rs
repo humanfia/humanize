@@ -263,10 +263,7 @@ mod tests {
 
     #[test]
     fn a_driver_of_ours_that_starts_no_program_is_known_by_its_manifest() {
-        let own = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../hmz-drivers/src/hmz/harnessdrivers/builtin"
-        );
+        let own = concat!(env!("CARGO_MANIFEST_DIR"), "/../hmz-drivers");
         let mut programless = Vec::new();
         for one in std::fs::read_dir(own).unwrap().flatten() {
             let Ok(manifest) = load_manifest(&one.path(), Kind::Harness) else {

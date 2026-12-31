@@ -30,8 +30,8 @@ impl Home {
         let said = json!({
             "hmz.flows": own.join("flows"),
             "hmz.drivers": own.join("drivers"),
-            "hmz.harnessdrivers": own.join("harnessdrivers"),
-            "hmz.envdrivers": own.join("envdrivers"),
+            "hmz.harnessdrivers": own.join("_kit/hmz/harnessdrivers"),
+            "hmz.envdrivers": own.join("_kit/hmz/envdrivers"),
             "version": PYTHON,
             "implementation": "cpython",
             "platform": "linux-x86_64",
@@ -636,7 +636,7 @@ fn req_daemon_016_the_nearest_driver_answers() {
     let mut client = home.client();
     let mine = home.data("harnessdrivers");
     let theirs = home.data("flowverses/theirs/harnessdrivers");
-    let shipped = home.at("own/harnessdrivers/builtin");
+    let shipped = home.at("own");
     package(
         &shipped.join("one"),
         "harness",
@@ -692,13 +692,7 @@ fn req_daemon_016_the_nearest_driver_answers() {
     assert_eq!(kept["removed"], false);
     assert!(theirs.join("three/hmz.toml").is_file());
 
-    package(
-        &home.at("own/envdrivers/builtin/x"),
-        "env",
-        "x",
-        "0",
-        OBJECT,
-    );
+    package(&home.at("own/x"), "env", "x", "0", OBJECT);
     let kept = client.call("envdrivers.remove", json!({ "id": "x" }));
     refused(
         &kept,

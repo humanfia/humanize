@@ -1,8 +1,8 @@
 """What the processes of drivers leave beside the modules they import.
 
 `protocol/harnessdriver/effects.yaml` and `protocol/envdriver/effects.yaml`: what Python compiled
-of Humanize's own, of what it stands on and of the standard library, and nothing beside a driver
-from elsewhere, what that one depends on, or a flow.
+of Humanize's own, of what it stands on and of the standard library, and nothing beside a driver,
+one of Humanize's own among them, what a driver depends on, or a flow.
 """
 
 from __future__ import annotations
@@ -12,12 +12,15 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 import hmz
 from tests.support.installed import Installation, compiled
+
+from ...support.harness_owner import BUILTIN
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -89,9 +92,10 @@ def ran(
         return "".join(answers) + process.communicate(timeout=60)[0]
 
 
-def asked(root: Path) -> str:
+def asked(root: Path, id_: str = "box") -> str:
     """The lines a driver's process is asked what it is with."""
-    plugin = {"id": "box", "root": str(root), "format": "0", "object": "box:Box"}
+    named = tomllib.loads((root / "hmz.toml").read_text())["driver"]["object"]
+    plugin = {"id": id_, "root": str(root), "format": "0", "object": named}
     owner = {"pid": os.getpid(), "started": "2026-01-01T00:00:00Z"}
     hello = {"protocol": "1", "owner": owner, "plugin": plugin}
     calls: list[tuple[str, dict[str, Any]]] = [
@@ -190,6 +194,26 @@ def test_an_installation_within_a_driver_from_elsewhere_is_one(
     serves = f"hmz/drivers/{kind.removesuffix('-driver')}driving/serving"
     assert {f"site-packages/{serves}", "tarfile"} <= kept
     assert len(compiled(root)) == len(kept)
+
+
+@pytest.mark.parametrize("own", ["claude", "ssh"])
+def test_a_driver_of_humanizes_own_is_left_as_any_other(
+    tmp_path: Path, own: str
+) -> None:
+    """INV-HRNDRV-006, INV-ENVDRV-006."""
+    drivers = tmp_path / "drivers"
+    for one in ("_kit", own):
+        shutil.copytree(
+            BUILTIN / one,
+            drivers / one,
+            ignore=shutil.ignore_patterns("__pycache__"),
+        )
+
+    said = ran(drivers / "_kit", "hmz.drivers", said=asked(drivers / own, own))
+
+    assert '"error"' not in said
+    assert "hmz/drivers/_internal/wire" in compiled(drivers / "_kit")
+    assert compiled(drivers / own) == set()
 
 
 def test_a_driver_s_process_compiles_nothing_for_the_worker_of_a_flow(

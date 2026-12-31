@@ -7,6 +7,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from claude_driver.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+)
+from codex_driver.agent import CodexAgent
+from codex_driver.config import CodexAgentConfig
 from hmz.coganchor import nous
 from hmz.coganchor.agents import (
     Budget,
@@ -15,12 +21,6 @@ from hmz.coganchor.agents import (
     Unrecoverable,
     Verdict,
 )
-from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
-)
-from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
-from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
 from tests.support.doubles_agents import standins
 
 if TYPE_CHECKING:

@@ -125,7 +125,7 @@ Then run `hmz flow source sync <name>` for a flowverse whose refs need it: what 
 
 ## Harness homes
 
-Humanize reads each harness's home variable to find its sessions, state, and credentials. When set, the home is the variable's value plus any listed subdirectory. When unset, Humanize uses the default. Each is its harness driver's profile (`home_var`, `home_in`, `home_dir`), in the driver's package under `packages/hmz-drivers/src/hmz/harnessdrivers/builtin/<harness>/`; a [harness driver](../builder/harness-drivers.md) of your own names its own.
+Humanize reads each harness's home variable to find its sessions, state, and credentials. When set, the home is the variable's value plus any listed subdirectory. When unset, Humanize uses the default. Each is its harness driver's profile (`home_var`, `home_in`, `home_dir`), in the driver's package under `packages/hmz-drivers/<harness>/`; a [harness driver](../builder/harness-drivers.md) of your own names its own.
 
 | Harness | Variable | Subdirectory | Default |
 | --- | --- | --- | --- |

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from hmz.harnessdrivers.builtin.mcode.mcode_driver import McodeDriver
+from mcode_driver import McodeDriver
 
 
 def test_an_answer_is_what_its_request_spent_and_a_prompt_is_nothing() -> None:

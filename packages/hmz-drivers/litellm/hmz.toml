@@ -11,7 +11,7 @@ description = "A model called directly through litellm: a chat completion a turn
 dependencies = ["litellm>=1.105", "boto3>=1.43.1,<2"]
 
 [driver]
-object = "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver"
+object = "litellm_driver:LiteLLMDriver"
 # A fork is the conversation's file copied under a new id, anywhere.
 agent-mixins = ["fork"]
 # The flow's tools as functions its completions call; there is no shell for a program.

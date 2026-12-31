@@ -7,7 +7,7 @@ name = "OpenCode"
 description = "opencode, driven one `opencode run` per turn."
 
 [driver]
-object = "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver"
+object = "opencode_driver:OpencodeDriver"
 # A session is forked as it is carried on, with `run --fork`.
 agent-mixins = ["fork-in-place"]
 reflective = ["cli", "mcp"]

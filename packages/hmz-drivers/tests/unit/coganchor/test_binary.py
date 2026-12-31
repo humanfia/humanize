@@ -38,7 +38,7 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
     root = tmp_path / "checkout"
-    module = root / "packages/hmz-drivers/src/hmz/coganchor/binary.py"
+    module = root / "packages/hmz-drivers/_kit/hmz/coganchor/binary.py"
     monkeypatch.setattr(binary, "__file__", str(module))
     # The suite has it name a stand-in.
     setting(binary.VARIABLE, value="")

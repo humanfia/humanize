@@ -7,7 +7,7 @@ name = "Grok Build"
 description = "xAI's coding agent CLI, held open over ACP for each conversation."
 
 [driver]
-object = "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver"
+object = "grok_driver:GrokDriver"
 # `grokbuild` among them because that is what the class driving it is called, and an agent
 # names its backend by its own class name.
 aliases = ["grok-build", "grokbuild"]

@@ -9,8 +9,7 @@ hides a module Humanize or its dependencies import.
 A driver's modules share this process's module namespace with every other's, so a driver
 names its own top-level modules after itself -- `docker_driver`, not `driver` -- and one whose
 module is already imported from somewhere else is refused rather than handed that other
-module. Humanize's own are modules of `hmz`, each named whole, and nothing is added to the
-path for them.
+module. Humanize's own are packages like any other, and are imported as any other is.
 """
 
 from __future__ import annotations
@@ -47,8 +46,6 @@ def imported(
     said: Driver | HarnessDriverTable,
     root: Path,
     site_at: Path | None,
-    *,
-    builtin: bool,
 ) -> object:
     """The object a driver's `[driver] object` names, imported: a class is not made here.
 
@@ -56,7 +53,6 @@ def imported(
       said: The driver's `[driver]` table.
       root: The directory holding its `hmz.toml`.
       site_at: Where what it depends on is installed, or None for nowhere.
-      builtin: Whether it is one of Humanize's own, a module of `hmz` named whole.
 
     Raises:
       ValueError: If a module of its top-level name is imported from elsewhere already, or
@@ -65,10 +61,7 @@ def imported(
     """
     if site_at is not None:
         put_last(str(site_at))
-    # Humanize's own are modules of `hmz` already, each named whole: their directory on the
-    # path would make each of their modules a top-level one besides, under names as plain as
-    # `agent`.
-    if not builtin and str(root) not in sys.path:
+    if str(root) not in sys.path:
         sys.path.append(str(root))
     named = said.module
     top = named.partition(".")[0]
@@ -98,14 +91,11 @@ def imported(
 
 
 def _within(module: object, root: Path) -> bool:
-    """Whether a module imported is one of the driver's own, or of Humanize's."""
+    """Whether a module imported is one of the driver's own."""
     where = getattr(module, "__file__", None) or ""
     held: list[str] = list(getattr(module, "__path__", None) or [])
     paths = [str(where), *held]
-    if any(Path(one).is_relative_to(root) for one in paths if one):
-        return True
-    # Humanize's own drivers are modules of `hmz`, imported long before any is loaded.
-    return getattr(module, "__name__", "") == "hmz"
+    return any(Path(one).is_relative_to(root) for one in paths if one)
 
 
 def forget_modules(root: Path) -> None:

@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from claude_driver import claude_agent as driver
+from claude_driver import claude_reading
+from claude_driver.background import Background
 from hmz.coganchor import nous
 from hmz.coganchor.agents import Budget, Failed, Moment, Unrecoverable, Verdict
 from hmz.coganchor.agents.session_process import StreamSessionBase
 from hmz.drivers._internal.model.accounts import Provider
 from hmz.drivers._internal.model.budget import Counting
-from hmz.harnessdrivers.builtin.claude.claude_driver import claude_agent as driver
-from hmz.harnessdrivers.builtin.claude.claude_driver import claude_reading
-from hmz.harnessdrivers.builtin.claude.claude_driver.background import Background
 from tests.support.doubles_agents import Standins, standins
 from tests.support.homes import setting
 
@@ -1105,7 +1105,7 @@ WORKER = agent(harness="claude", model="claude-haiku-4-5", effort="")
 #: Waits no longer than this for background work, until a file says that it is to wait on.
 WAITS = """
 import pathlib, threading, time
-from hmz.harnessdrivers.builtin.claude.claude_driver import claude_reading
+from claude_driver import claude_reading
 
 claude_reading.BACKGROUND_WAIT = {wait}
 

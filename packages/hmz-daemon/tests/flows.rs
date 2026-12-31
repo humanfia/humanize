@@ -106,11 +106,11 @@ impl Home {
 
     /// Installs Humanize's own env drivers, and one of somebody's.
     fn installs_envs(&self) {
-        let own =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../hmz-drivers/src/hmz/envdrivers/builtin");
+        let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../hmz-drivers");
         let installed = self.data.join("envdrivers");
         for one in fs::read_dir(own).unwrap().flatten() {
-            if let Ok(manifest) = fs::read_to_string(one.path().join("hmz.toml")) {
+            let manifest = fs::read_to_string(one.path().join("hmz.toml")).unwrap_or_default();
+            if manifest.contains("type = \"env-driver\"") {
                 let to = installed.join(one.file_name()).join("hmz.toml");
                 writes(&to, &manifest);
                 if one.file_name() == "ssh" {

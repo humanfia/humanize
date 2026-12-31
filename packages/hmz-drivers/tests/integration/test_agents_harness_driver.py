@@ -26,7 +26,7 @@ from hmz.coganchor import backends, harnessed, models, statepaths
 from hmz.coganchor.agents import AgentConfig, driver
 from hmz.coganchor.agents.base import identifying
 from hmz.drivers import harnessdriving
-from hmz.drivers.manifest import HarnessDriver, scan
+from hmz.drivers.manifest import HarnessDriver, own
 from tests.support.doubles_agents import kinds, standins
 
 from .placing import placed
@@ -51,7 +51,7 @@ BUILTIN = Path(harnessdriving.builtin())
 #: What each of them says of itself, by its id.
 MANIFESTS: dict[str, HarnessDriver] = {
     one.manifest.id: one.manifest
-    for one in scan(BUILTIN, ("harness-driver",))[0]
+    for one in own(BUILTIN, "harness-driver")[0]
     if isinstance(one.manifest, HarnessDriver)
 }
 
@@ -60,9 +60,9 @@ BUILTIN_IDS = sorted(MANIFESTS)
 
 #: Every module of every one of them, by its whole dotted name.
 BUILTIN_MODULES = sorted(
-    "hmz.harnessdrivers.builtin."
-    + ".".join(one.relative_to(BUILTIN).with_suffix("").parts)
-    for one in BUILTIN.glob("*/*.py")
+    ".".join(one.relative_to(at).with_suffix("").parts)
+    for at in BUILTIN.iterdir()
+    for one in at.glob("*_driver/*.py")
     if one.name != "__init__.py"
 )
 

@@ -8,7 +8,7 @@ holding an `hmz.toml`, and every archive holding one, is an entry -- for entries
    puts one given by a path or a URL;
 2. `flowverse`: those installed out of a flowverse, `flowverses/<verse>/envdrivers/` in the data
    directory;
-3. `builtin`: Humanize's own, `envdrivers/builtin/` inside the package.
+3. `builtin`: Humanize's own, a directory each beside this package's `_kit`.
 
 One id is answered by the nearest place in that order, and what a nearer one hides is kept
 apart as shadowed. Within one place, the first entry of an id in the order searched is taken
@@ -36,8 +36,10 @@ from hmz.drivers.manifest import (
     ManifestError,
     Skipped,
     opened,
+    own,
     scan,
 )
+from hmz.drivers.manifest import Found as Entry
 
 __all__ = [
     "DIRECTORIES",
@@ -56,6 +58,7 @@ __all__ = [
     "places",
     "project",
     "record",
+    "searched",
     "user",
     "verses",
 ]
@@ -150,8 +153,12 @@ def verses() -> Path:
 
 
 def builtin() -> Path:
-    """Humanize's own drivers, shipped in the package: one that is not there holds none."""
-    return Path(__file__).parents[2] / "envdrivers" / "builtin"
+    """Where Humanize's own drivers are, of either type: a directory not there holds none.
+
+    Beside the `_kit` this package is in. Installed as a wheel it is in none, and has none.
+    """
+    kit = Path(__file__).parents[3]
+    return kit.parent if kit.name == "_kit" else kit / "_kit"
 
 
 def record(at: Path) -> Installed | None:
@@ -243,6 +250,13 @@ def package_root(at: Path, origin: Origin) -> Path:
     return root
 
 
+def searched(
+    origin: Origin, place: Path, kind: DriverType
+) -> tuple[list[Entry], list[Skipped]]:
+    """The drivers of a type in a place, and what of it could not be taken."""
+    return own(place, kind) if origin == "builtin" else scan(place, (kind,))
+
+
 def drivers() -> Found:
     """Every driver in every place, the one each id is answered by, and what was skipped."""
     python = platform.python_version()
@@ -251,7 +265,7 @@ def drivers() -> Found:
     skipped: list[Skipped] = []
     for origin, place, verse in places("env-driver", builtin()):
         seen: dict[str, Path] = {}
-        found, passed = scan(place, ("env-driver",))
+        found, passed = searched(origin, place, "env-driver")
         skipped.extend(passed)
         for entry in found:
             said = entry.manifest

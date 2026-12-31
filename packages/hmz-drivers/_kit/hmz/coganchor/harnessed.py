@@ -3,7 +3,7 @@
 A harness -- one coding agent CLI, the `claude` of `-a coder=claude/...` -- is driven by a
 harness driver: a directory whose `hmz.toml` is of `type = "harness-driver"`, naming an object
 that implements :class:`HarnessDriver`. Humanize's own are the packages of
-:mod:`hmz.harnessdrivers.builtin`, found as any other is. A driver says what a CLI is (its
+the directories beside `_kit`, found as any other is. A driver says what a CLI is (its
 :class:`~hmz.harnessdrivers.profile.Profile`), what drives it (an :class:`AgentBase` and the
 :class:`AgentConfig` it is built from) and, through the optional `Can*` protocols below, each
 other thing Humanize can do with it. Whoever needs one of those asks the driver here; a

@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 import pydantic
 import pytest
 
-import hmz.envdrivers
 from hmz.coganchor import transport
 from hmz.envdrivers import (
     CanAddress,
@@ -28,7 +27,7 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 #: The package, as it is shipped.
-PACKAGE = Path(hmz.envdrivers.__file__).parent / "builtin" / "ssh"
+PACKAGE = Path(__file__).parents[3] / "ssh"
 
 
 def _module() -> ModuleType:
@@ -52,7 +51,7 @@ def test_the_package_says_what_it_is() -> None:
     said = tomllib.loads((PACKAGE / "hmz.toml").read_text())
 
     assert (said["type"], said["id"]) == ("env-driver", "ssh")
-    assert said["driver"]["object"] == "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver"
+    assert said["driver"]["object"] == "ssh_driver:SSHDriver"
     assert said["driver"]["pool"] == "accelerated"
     assert said["driver"]["here-default"] is False
 

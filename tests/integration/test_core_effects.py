@@ -47,22 +47,22 @@ PACKAGES = {
 
 #: The parts of a package held to other units than the rest of it: `hmz.coganchor` starts the
 #: program `coganchor` and speaks to it.
-PARTS = {"packages/hmz-drivers/src/hmz/coganchor/": ("coganchor",)}
+PARTS = {"packages/hmz-drivers/_kit/hmz/coganchor/": ("coganchor",)}
 
 #: The modules of a package that run in a program of another's, by the units that judge them.
 #: `hmz.coganchor.litellm_params` answers for the litellm harness driver, in its process; nothing
 #: of `hmz.coganchor` itself imports it.
 ELSEWHERE = {
-    "packages/hmz-drivers/src/hmz/coganchor/litellm_params.py": ("harnessdriver",),
+    "packages/hmz-drivers/_kit/hmz/coganchor/litellm_params.py": ("harnessdriver",),
 }
 
 #: The functions that ask an environment that is no process's own, but what a turn of an account
 #: is to run under, handed in. What they ask it for are the account's variables, which
 #: `protocol/harnessdriver/effects.yaml` gives as `{account:variables}`.
 HANDED = {
-    "packages/hmz-drivers/src/hmz/coganchor/backends.py": ("reachable",),
-    "packages/hmz-drivers/src/hmz/coganchor/homes.py": ("real",),
-    "packages/hmz-drivers/src/hmz/coganchor/models.py": ("_pointed", "_secret"),
+    "packages/hmz-drivers/_kit/hmz/coganchor/backends.py": ("reachable",),
+    "packages/hmz-drivers/_kit/hmz/coganchor/homes.py": ("real",),
+    "packages/hmz-drivers/_kit/hmz/coganchor/models.py": ("_pointed", "_secret"),
 }
 
 #: The variables that only some functions of a module read, which the packages hold a copy of
@@ -77,10 +77,10 @@ COPIED = {
 
 #: What a key that its source does not tell may be, all of it: each is judged by its name.
 TOLD = {
-    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/dsh/dsh_driver/skilling.py": {
+    "packages/hmz-drivers/dsh/dsh_driver/skilling.py": {
         "<key>": ("DSH_HOME", "DSH_AGENTS_HOME", "DSH_BUNDLED_SKILL_DIR"),
     },
-    "packages/hmz-drivers/src/hmz/harnessdrivers/_shared/opencode/opencode_agent.py": {
+    "packages/hmz-drivers/_kit/hmz/harnessdrivers/_shared/opencode/opencode_agent.py": {
         "<named>": ("OPENCODE_CONFIG_CONTENT", "MIMOCODE_CONFIG_CONTENT"),
         "<type(self).configures>": (
             "OPENCODE_CONFIG_CONTENT",
@@ -108,10 +108,10 @@ KNOWN = {
     "packages/hmz-cli/src/hmz/cli/commands/account.py": {
         "<held>": "the variable `--env` names: `{arg:var}` of protocol/cli/effects.yaml",
     },
-    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/grok/grok_driver/agent.py": {
+    "packages/hmz-drivers/grok/grok_driver/agent.py": {
         "XAI_API_KEY": "an account's own: `{account:variables}` of protocol/harnessdriver",
     },
-    "packages/hmz-drivers/src/hmz/harnessdrivers/_shared/opencode/opencode_agent.py": {
+    "packages/hmz-drivers/_kit/hmz/harnessdrivers/_shared/opencode/opencode_agent.py": {
         "<m[1]>": "what the configuration names: `{opencode:env}` of protocol/harnessdriver",
     },
     "packages/coganchor/src/anchor/sessions.rs": dict.fromkeys(

@@ -2,8 +2,8 @@
 
 A daemon starts a process for every driver there is, and each compiles again all that it imports
 and no earlier one kept: Humanize, what it stands on, and the standard library where its installer
-compiled none. A driver from elsewhere is imported into such a process too, with what it depends
-on, out of directories that nothing here writes to.
+compiled none. A driver is imported into such a process too, with what it depends on, out of
+directories that nothing here writes to.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 __all__ = ["keeps_none_of", "keeps_own"]
 
-#: The directories of drivers from elsewhere that this process imports.
+#: The directories of the drivers that this process imports.
 _elsewhere: list[str] = []
 
 
@@ -69,13 +69,12 @@ def keeps_own() -> None:
 
 
 def keeps_none_of(driver: Path) -> None:
-    """Has nothing kept of a driver from elsewhere, were it among the packages of this Python.
+    """Has nothing kept of a driver, were it among the packages of this Python.
 
-    One of Humanize's own is of the installation like the rest of it, and so is an installation
+    One of Humanize's own is a driver like any other. What is of the installation is kept where
     that is within the driver's directory. To be called before the driver is imported.
     """
-    if not any(driver.is_relative_to(one) for one in hmz.__path__):
-        _elsewhere.append(os.path.join(driver.absolute(), ""))  # noqa: PTH118
+    _elsewhere.append(os.path.join(driver.absolute(), ""))  # noqa: PTH118
 
 
 def _above(path: str, those: Iterable[str]) -> int:

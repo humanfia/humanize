@@ -368,7 +368,7 @@ fn uninstallable_at(
     let own = |name: &str| root.join("own").join(name);
     let said = json!({
         "hmz.flows": own("flows"), "hmz.drivers": own("drivers"),
-        "hmz.harnessdrivers": own("harnessdrivers"), "hmz.envdrivers": own("envdrivers"),
+        "hmz.harnessdrivers": own("_kit/hmz/harnessdrivers"), "hmz.envdrivers": own("_kit/hmz/envdrivers"),
         "version": "3.12.7", "implementation": "cpython", "platform": "linux-x86_64",
     });
     let asked = root.join("answers.json");
@@ -502,7 +502,7 @@ fn req_daemon_016_an_install_that_fails_is_tried_once() {
 fn req_daemon_016_one_of_humanizes_own_goes_without_what_cannot_be_installed() {
     let env = IsolatedEnv::new();
     let root = env.tmp.path().canonicalize().unwrap();
-    let at = root.join("own/harnessdrivers/builtin/needs");
+    let at = root.join("own/needs");
     let (env, daemon, client) = uninstallable_at(env, "needs", &at, &["driver.prepare"]);
     let says = at.join("says.json");
     let mut said: Value = serde_json::from_slice(&std::fs::read(&says).unwrap()).unwrap();

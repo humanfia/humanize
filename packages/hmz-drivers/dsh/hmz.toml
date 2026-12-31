@@ -10,7 +10,7 @@ description = "DeepSeek's coding agent, driven through its Python SDK."
 dependencies = ["deepseek-harness-sdk>=0.2.3a3,<0.2.4", "python-dotenv>=1.2.3"]
 
 [driver]
-object = "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver"
+object = "dsh_driver:DshDriver"
 aliases = ["deepseek-harness"]
 # `/goal`, which its runtime pursues on its own. Its SDK names a session and never makes a
 # second one out of the first, so it does not fork.

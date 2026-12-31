@@ -6,7 +6,7 @@ name = "Antigravity"
 description = "Google's Antigravity CLI, held open on its stream-json protocol."
 
 [driver]
-object = "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver"
+object = "agy_driver:AgyDriver"
 aliases = ["antigravity"]
 # It neither forks nor answers a hook a flow hangs: the whole of what it serves is a turn.
 agent-mixins = []

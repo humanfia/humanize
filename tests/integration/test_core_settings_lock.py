@@ -52,12 +52,12 @@ HOLD = {
     "packages/hmz-cli/src/hmz/cli/doctor.py": "names it in what it says",
     **dict.fromkeys(
         (
-            "packages/hmz-drivers/src/hmz/coganchor/agents/acp.py",
-            "packages/hmz-drivers/src/hmz/coganchor/machines/store.py",
+            "packages/hmz-drivers/_kit/hmz/coganchor/agents/acp.py",
+            "packages/hmz-drivers/_kit/hmz/coganchor/machines/store.py",
         ),
         "names it in what it says",
     ),
-    "packages/hmz-drivers/src/hmz/coganchor/backends.py": "looks whether it changed",
+    "packages/hmz-drivers/_kit/hmz/coganchor/backends.py": "looks whether it changed",
     "packages/hmz-connector/src/paths.rs": "reads it",
     "packages/hmz-daemon/src/places.rs": "writes by `update_settings`, under the lock",
     "packages/hmz-daemon/src/store/migration/plan.rs": "looks for what is to be migrated",

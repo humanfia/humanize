@@ -12,7 +12,6 @@ import subprocess
 import sys
 import threading
 import tomllib
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -27,9 +26,9 @@ KINDS = ("harness-driver", "env-driver")
 
 #: Every harness driver Humanize ships with.
 BUILTIN = sorted(
-    Path(str(one))
-    for one in files("hmz.harnessdrivers").joinpath("builtin").iterdir()
-    if one.joinpath("hmz.toml").is_file()
+    one.parent
+    for one in Path(__file__).parents[3].glob("*/hmz.toml")
+    if 'type = "harness-driver"' in one.read_text()
 )
 
 
@@ -217,7 +216,7 @@ def test_a_driver_only_asked_what_it_is_imports_nothing_it_drives_with(
         r"|hmz\.coganchor\.providers\.store"
         r"|hmz\.coganchor\.agents\.(?!event$)"
         r"|hmz\.drivers\.harnessdriving\.(opening|session|turn|accounts|adopting)"
-        r"|hmz\.harnessdrivers\.builtin\.\w+\.(\w+_)?agent$"
+        r"|\w+_driver\.(\w+_)?agent$"
         # What only another call reads, and what only an install runs.
         r"|hmz\.drivers\.harnessdriving\.params$|ctypes"
         r"|importlib\.resources\.readers$"

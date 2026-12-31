@@ -8,7 +8,7 @@ name = "Qwen Code"
 description = "Qwen Code, Alibaba's coding agent CLI, held open over stream-json."
 
 [driver]
-object = "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver"
+object = "qwen_driver:QwenDriver"
 aliases = ["qwen-code"]
 # What `hmz.flows.QwenCodeAgent` declares: a tool call it gates before it runs, and a session
 # forked by resuming it under `--fork-session`.

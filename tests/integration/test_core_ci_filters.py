@@ -56,6 +56,9 @@ PR_CHECK_PLAN = ROOT / ".github/scripts/pr-check-plan.sh"
 #: The full cross-platform verification workflow holding the configurable runtime map.
 FULL_CHECK = ROOT / ".github/workflows/full-check.yml"
 
+#: Where Humanize's own drivers are, and beside them what they share.
+DRIVERS = ROOT / "packages/hmz-drivers"
+
 #: What runs one check, here as on a runner.
 CI_RUN_TASK = ROOT / ".github/scripts/ci-run-task.sh"
 
@@ -155,7 +158,7 @@ def _module_owners() -> dict[str, str]:
     owners: dict[str, str] = {}
     for pyproj in sorted((ROOT / "packages").glob("hmz*/pyproject.toml")):
         pkg = pyproj.parent.name
-        hmz_dir = pyproj.parent / "src" / "hmz"
+        hmz_dir = pyproj.parent / ("_kit" if pkg == "hmz-drivers" else "src") / "hmz"
         if not hmz_dir.is_dir():
             continue
         for entry in hmz_dir.iterdir():
@@ -218,9 +221,16 @@ def _imported(file: Path, seen: set[Path]) -> set[str]:
             if not parts:
                 continue
             if parts[0] == "hmz" and len(parts) > 1:
-                for pkg_dir in (ROOT / "packages").glob(f"hmz*/src/hmz/{parts[1]}"):
+                for pkg_dir in (
+                    *(ROOT / "packages").glob(f"hmz*/src/hmz/{parts[1]}"),
+                    DRIVERS / "_kit" / "hmz" / parts[1],
+                ):
                     if pkg_dir.is_dir():
                         paths.add(f"{pkg_dir.relative_to(ROOT).as_posix()}/module.py")
+            # One of Humanize's own drivers, whose package is in a directory of its own.
+            own = DRIVERS / parts[0].removesuffix("_driver") / parts[0]
+            if parts[0].endswith("_driver") and own.is_dir():
+                paths.add(f"{own.relative_to(ROOT).as_posix()}/module.py")
             # Any helper of the tests' own, under `tests/` or a package's (except
             # `tests.support.homes`, `tests.support.unit`, and `tests.support.integration`,
             # which are checked directly as shared fixtures).

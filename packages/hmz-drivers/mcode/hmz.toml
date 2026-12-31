@@ -6,7 +6,7 @@ name = "MiniMax Code"
 description = "MiniMax's coding agent CLI, one run of `mcode exec` per turn."
 
 [driver]
-object = "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver"
+object = "mcode_driver:McodeDriver"
 aliases = ["minimax", "minimax-code"]
 # Its stream says when a turn starts an agent of its own and when that one has come back; it
 # cannot fork a conversation from its command line.

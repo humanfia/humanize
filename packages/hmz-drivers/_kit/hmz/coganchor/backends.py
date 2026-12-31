@@ -748,7 +748,7 @@ def profiles() -> tuple[Profile, ...]:
 
     Every one Humanize drives is a harness driver's (:mod:`hmz.coganchor.harnessed`), its
     profile its driver's own -- Humanize's own among them, each a built-in driver of
-    :mod:`hmz.harnessdrivers.builtin` -- in the order their `hmz.toml` files give them.
+    the drivers beside `_kit` -- in the order their `hmz.toml` files give them.
 
     Returns:
       The drivers' profiles, as :func:`harnesses` orders them, and then those of the CLIs

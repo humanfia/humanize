@@ -5,8 +5,7 @@ harness driver is into its own (:mod:`hmz.drivers.harnessdriving.loaded`), and t
 (:mod:`.importing`): after
 Humanize on the module path, its directory and the site what it depends on is installed into
 added at the end of `sys.path`, and one whose top-level module is already imported from
-somewhere else refused. Humanize's own are modules of `hmz.envdrivers.builtin`, each named
-whole.
+somewhere else refused. Humanize's own are loaded so as well.
 
 What it depends on is installed the first time it is loaded (`prepare`), as its environments
 are about to be opened. What its `hmz.toml` names is then imported and kept, as a class or an
@@ -110,9 +109,7 @@ def loaded(driver: Driver, *, prepare: bool = True) -> object:
         if held is not None:
             forget_modules(root)
         try:
-            found = imported(
-                said.driver, root, site_at, builtin=driver.origin == "builtin"
-            )
+            found = imported(said.driver, root, site_at)
         except (Exception, SystemExit) as why:
             refused = (
                 why

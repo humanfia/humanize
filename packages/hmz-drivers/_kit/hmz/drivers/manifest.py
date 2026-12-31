@@ -1178,6 +1178,31 @@ def scan(
     return found, skipped
 
 
+def own(root: Path, kind: str) -> tuple[list[Found], list[Skipped]]:
+    """Humanize's own drivers of a type, each a directory right under `root`.
+
+    Where they are holds the drivers of both types, and what they share: whatever is no driver
+    of `kind` is passed over unsaid, and nothing is searched any deeper.
+    """
+    found: list[Found] = []
+    skipped: list[Skipped] = []
+    try:
+        children = sorted(root.iterdir())
+    except OSError:
+        return found, skipped
+    for at in children:
+        if at.name.startswith((".", "_")) or not (at / FILE).is_file():
+            continue
+        try:
+            said = read(at)
+        except ManifestError as why:
+            skipped.append(Skipped(at, str(why)))
+            continue
+        if said.type == kind:
+            found.append(Found(at, said))
+    return found, skipped
+
+
 def _a(said: str) -> str:
     """A type, or what is said of one, with its article: `a flow`, `an env-driver`."""
     return f"an {said}" if said[:1] in "aeiou" else f"a {said}"

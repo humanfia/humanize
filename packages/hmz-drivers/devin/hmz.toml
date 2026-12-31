@@ -7,7 +7,7 @@ name = "Devin CLI"
 description = "Cognition's coding agent on the command line, held open over ACP for each conversation."
 
 [driver]
-object = "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver"
+object = "devin_driver:DevinDriver"
 aliases = ["devin-cli"]
 agent-mixins = []
 reflective = ["cli", "mcp"]

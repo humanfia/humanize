@@ -8,7 +8,7 @@ holding an `hmz.toml`, and every archive holding one, is an entry -- for entries
    `hmz driver harness install` puts one given by a path or a URL;
 2. `flowverse`: those installed out of a flowverse, `flowverses/<verse>/harnessdrivers/` in the
    data directory;
-3. `builtin`: Humanize's own, `harnessdrivers/builtin/` inside the package.
+3. `builtin`: Humanize's own, a directory each beside this package's `_kit`.
 
 One id is answered by the nearest place in that order, and what a nearer one hides is kept
 apart as shadowed. Within one place, the first entry of an id in the order searched is taken
@@ -23,15 +23,16 @@ from __future__ import annotations
 
 import platform
 from dataclasses import dataclass
-from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from hmz.drivers.envdriving.finding import (
     DIRECTORIES,
     Installed,
     Origin,
+    builtin,
     package_root,
     record,
+    searched,
     verses,
 )
 from hmz.drivers.envdriving.finding import places as driver_places
@@ -41,8 +42,10 @@ from hmz.drivers.manifest import (
     HarnessDriver,
     ManifestError,
     Skipped,
-    scan,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 __all__ = [
     "Found",
@@ -104,11 +107,6 @@ def user() -> Path:
     return driver_user("harness-driver")
 
 
-def builtin() -> Path:
-    """Humanize's own harness drivers, shipped in the package: one not there holds none."""
-    return Path(__file__).parents[2] / "harnessdrivers" / "builtin"
-
-
 def places() -> list[tuple[Origin, Path, str]]:
     """Every directory searched, nearest first, each with its place and flowverse."""
     return driver_places("harness-driver", builtin())
@@ -146,7 +144,7 @@ def harnesses() -> Found:
     skipped: list[Skipped] = []
     for origin, place, verse in places():
         seen: dict[str, Path] = {}
-        found, passed = scan(place, ("harness-driver",))
+        found, passed = searched(origin, place, "harness-driver")
         skipped.extend(passed)
         for entry in found:
             said = entry.manifest

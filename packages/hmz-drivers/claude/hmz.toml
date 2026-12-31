@@ -7,7 +7,7 @@ name = "Claude Code"
 description = "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time."
 
 [driver]
-object = "hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver"
+object = "claude_driver:ClaudeDriver"
 aliases = ["claude-code"]
 # Everything a harness agent can do: what `hmz.flows.ClaudeCodeAgent` declares.
 agent-mixins = [

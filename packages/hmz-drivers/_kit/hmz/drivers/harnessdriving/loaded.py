@@ -15,7 +15,7 @@ and it answers to every name the driver does.
 A driver's modules share this process's module namespace with every other's, so a driver
 names its own top-level modules after itself -- `claude_driver`, not `driver` -- and one whose
 module is already imported from somewhere else is refused rather than handed that other module.
-Humanize's own are modules of `hmz.harnessdrivers.builtin`.
+Humanize's own are loaded so as well.
 
 What a driver depends on is installed only where it is asked to be (`prepare`): by an install,
 and by the first turn of it. Asking what a driver is -- its profile, its capabilities -- loads
@@ -214,7 +214,7 @@ def refused(package: Package) -> Exception | None:
 def _made(package: Package, root: Path, site_at: Path | None) -> HarnessDriver:
     """Imports and makes a driver's object, and checks it against its `hmz.toml`."""
     said = package.manifest
-    found = imported(said.driver, root, site_at, builtin=package.origin == "builtin")
+    found = imported(said.driver, root, site_at)
     if isinstance(found, type):
         found = found()
     if not isinstance(found, HarnessDriver):

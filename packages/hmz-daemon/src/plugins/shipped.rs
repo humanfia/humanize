@@ -73,12 +73,9 @@ mod tests {
     /// The names are those the manifests in the sources give.
     #[test]
     fn every_name_of_its_own_drivers_is_known() {
-        let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../hmz-drivers/src/hmz");
-        for (kind, dir, held) in [
-            (Kind::Harness, "harnessdrivers", &HARNESSES[..]),
-            (Kind::Env, "envdrivers", &ENVS[..]),
-        ] {
-            let all = std::fs::read_dir(own.join(dir).join("builtin")).unwrap();
+        let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../hmz-drivers");
+        for (kind, held) in [(Kind::Harness, &HARNESSES[..]), (Kind::Env, &ENVS[..])] {
+            let all = std::fs::read_dir(&own).unwrap();
             let all = all.map(|one| one.unwrap().path());
             let read = all.filter_map(|at| load_manifest(&at, kind).ok());
             let names = read.flat_map(|one| {
@@ -87,7 +84,7 @@ mod tests {
             });
             let mut names: Vec<_> = names.collect();
             names.sort_unstable();
-            assert_eq!(names, held, "{dir}");
+            assert_eq!(names, held, "{kind:?}");
         }
     }
 }

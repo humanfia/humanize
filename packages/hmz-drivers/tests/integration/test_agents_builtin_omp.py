@@ -1,4 +1,4 @@
-"""`hmz.harnessdrivers.builtin.omp`: pi's driver speaking to omp, and where the two part.
+"""`omp_driver`: pi's driver speaking to omp, and where the two part.
 
 What is checked is what differs from pi -- the command line, the framing a process is told
 before its first prompt, the turn ending on a terminal `agent_end`, the tool named off what its
@@ -20,7 +20,7 @@ import yaml
 from hmz.coganchor import fence
 from hmz.coganchor.agents import Failed, driver
 from hmz.coganchor.fence import Fence
-from hmz.harnessdrivers.builtin.omp.omp_driver.agent import (
+from omp_driver.agent import (
     OhMyPiAgent,
     OhMyPiAgentConfig,
     OhMyPiSession,
@@ -645,7 +645,7 @@ def test_a_fence_that_cuts_the_network_is_not_said_to_omp(
 
 def test_pis_extension_prefixes_a_flows_tools_as_omp_does() -> None:
     from hmz.harnessdrivers._shared.pi import agent as pi
-    from hmz.harnessdrivers.builtin.omp.omp_driver import agent as omp
+    from omp_driver import agent as omp
 
     extension = Path(pi.__file__).with_name("pi_tools.cjs").read_text()
 
@@ -725,7 +725,7 @@ def test_a_native_bang_is_omps_own_bash(
 
 
 def test_ask_omp_reads_the_efforts_each_model_says_it_takes() -> None:
-    from hmz.harnessdrivers.builtin.omp.omp_driver import PROFILE, OmpDriver
+    from omp_driver import PROFILE, OmpDriver
 
     said = json.dumps(
         {

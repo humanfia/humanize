@@ -17,8 +17,8 @@ with a CLI -- ask which models it runs, read its logs into a trace, list its ses
 to carry one on, count what a run spent as it goes -- is an optional capability, one method
 each. A driver without one is a harness that simply does not do that.
 
-Every harness hmz drives is a driver of exactly this kind: hmz's own are shipped inside hmz,
-under `hmz/harnessdrivers/builtin/`. A driver you install under one of their ids drives that
+Every harness hmz drives is a driver of exactly this kind: hmz's own are the directories of
+[`packages/hmz-drivers/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers). A driver you install under one of their ids drives that
 id's agents in their place.
 
 A CLI that speaks the Agent Client Protocol needs no driver: add it at the prompt and it is
@@ -88,10 +88,8 @@ A driver runs in a process of its own, beside hmz's modules, which are found bef
 Name your top-level module after the driver -- `my_cli_driver`, not `driver` -- and import your
 other modules through it, so that none is taken for another.
 
-hmz's own drivers are modules of hmz: their `object` is written whole from hmz's root,
-`hmz.harnessdrivers.builtin.<pkg>.<pkg>_driver:<Name>Driver`, `<pkg>` being the id with its `-`
-written `_`: Claude Code's is `hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver`,
-in the package `claude_driver/` beside the `hmz.toml`.
+hmz's own drivers are named so too: Claude Code's `object` is `claude_driver:ClaudeDriver`, in the
+package `claude_driver/` beside its `hmz.toml`.
 
 ## The interface
 
@@ -245,7 +243,7 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
 | --- | --- | --- |
 | `user` | `~/.local/share/hmz/harnessdrivers/` | `hmz driver harness install` of a path or URL. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harnessdrivers/` | Not yet: flowverses do not list harness drivers. |
-| `builtin` | Inside hmz, `hmz/harnessdrivers/builtin/` | Shipped with it. |
+| `builtin` | hmz's own, `packages/hmz-drivers/` of its sources | Shipped with it. |
 
 - A name is an id or an alias. A driver naming one a nearer or earlier driver already answers
   to is skipped, with why; so is one that cannot be read or does not run on this Python.
@@ -490,7 +488,7 @@ in place. Neither command runs while an epic is going.
 ## Read hmz's own
 
 hmz's own drivers live in
-[`packages/hmz-drivers/src/hmz/harnessdrivers/builtin/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers/src/hmz/harnessdrivers/builtin),
+[`packages/hmz-drivers/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers),
 one directory per harness, each the `hmz.toml` and one package a driver of yours is too. What
 several of them share is in `hmz.harnessdrivers._shared`, which is hmz's own and may change in
 any release: copy what you want of it. `acp` is the protocol itself, the harness every CLI added by hand
@@ -505,7 +503,7 @@ The flow API's names for them -- `HarnessKind.CLAUDE` and the rest, and the prot
 `tests/integration/test_agents_harness_driver.py` fails unless every constant of
 `HarnessKind` is a built-in driver, each driver one, and each protocol serves exactly the
 `agent-mixins` its driver's `hmz.toml` names. Adding a harness to hmz is adding its directory
-under `builtin/`, its constant and its protocol, and its effects to
+under `packages/hmz-drivers/`, its constant and its protocol, and its effects to
 `protocol/harnessdriver/effects.yaml`.
 
 ## Next

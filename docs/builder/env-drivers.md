@@ -1064,7 +1064,7 @@ A ref's versions are its repository's `v<semver>` tags, as a ref to a flow has t
 ## Read hmz's own
 
 hmz's own drivers are short reads, in
-[`packages/hmz-drivers/src/hmz/envdrivers/builtin/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers/src/hmz/envdrivers/builtin):
+[`packages/hmz-drivers/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers), a directory each:
 
 | Driver | Read it for |
 | --- | --- |

@@ -17,7 +17,6 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -46,14 +45,12 @@ PLACES = {
 }
 
 BUILTIN = {
-    f"{kind.partition('-')[0]}drivers/{one.name}": (kind, Path(str(one)))
-    for kind in PLACES
-    for one in sorted(
-        files(f"hmz.{kind.partition('-')[0]}drivers").joinpath("builtin").iterdir(),
-        key=lambda at: at.name,
-    )
-    if one.joinpath("hmz.toml").is_file()
+    one.parent.name: (tomllib.loads(one.read_text())["type"], one.parent)
+    for one in sorted(Path(__file__).parents[3].glob("*/hmz.toml"))
 }
+
+#: The package of every one of them.
+OTHERS = "|".join(f"{one}_driver" for one in BUILTIN)
 
 every_driver = pytest.mark.parametrize("name", BUILTIN)
 
@@ -124,23 +121,25 @@ def test_it_names_no_module_of_humanizes_own_drivers(name: str) -> None:
 
     for source in _inner(root).rglob("*.py"):
         assert not re.search(r"\b(harness|env)drivers\.builtin\b", source.read_text())
+        assert not re.search(
+            rf"\b(?!{_inner(root).name})({OTHERS})\b", source.read_text()
+        )
 
 
 def _copied(root: Path, to: Path) -> dict[str, Any]:
-    """A driver's directory copied, its `object` said from there, as one from elsewhere says it.
+    """A driver's directory copied, as one from elsewhere is there.
 
     Its `dependencies` are left out: the Python here has them.
     """
     shutil.copytree(root, to, ignore=shutil.ignore_patterns("__pycache__"))
     text = (to / "hmz.toml").read_text()
-    text = re.sub(r'"hmz\.[a-z]+drivers\.builtin\.[a-z_]+\.', '"', text)
     text = re.sub(r"(?ms)^dependencies = \[.*?\]\n", "", text)
     (to / "hmz.toml").write_text(text)
     return tomllib.loads(text)
 
 
 #: Loads a copied driver as one the user put there, imports every module of its, and says which
-#: of Humanize's own were imported on the way.
+#: modules of other drivers were imported on the way.
 _LOADS = """
 import importlib, json, pkgutil, sys
 from pathlib import Path
@@ -164,7 +163,11 @@ for one in pkgutil.walk_packages(top.__path__, f"{top.__name__}."):
 print(json.dumps({
     "from": top.__file__,
     "made": [one.__module__ for one in made],
-    "own": sorted(one for one in sys.modules if "drivers.builtin." in one),
+    "others": sorted(
+        one
+        for one in {name.partition(".")[0] for name in sys.modules}
+        if one.endswith("_driver") and one != top.__name__
+    ),
 }))
 """
 
@@ -192,10 +195,10 @@ def test_a_copy_of_it_is_loaded_as_a_driver_from_elsewhere(
     # But where what drives its CLI is an agent several of Humanize's own drivers share.
     assert all(
         one.startswith((_inner(root).name, "hmz.harnessdrivers._shared."))
-        or name == "harnessdrivers/acp"
+        or name == "acp"
         for one in told["made"]
     )
-    assert told["own"] == []
+    assert told["others"] == []
 
 
 @every_driver

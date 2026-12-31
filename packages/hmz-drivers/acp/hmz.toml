@@ -7,7 +7,7 @@ name = "Agent Client Protocol"
 description = "Any CLI added by hand that speaks the Agent Client Protocol."
 
 [driver]
-object = "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver"
+object = "acp_driver:AcpDriver"
 # What hmz.flows' AcpAgent declares: a conversation of it can be picked back up, and so cut
 # in place.
 agent-mixins = ["fork-in-place"]

@@ -33,10 +33,8 @@ DOCUMENT = json.loads(
 )
 #: The longest line either side may send, its line feed included.
 LONGEST = 16_777_216
-#: The packages of Humanize's own harness drivers.
-BUILTIN = (
-    ROOT / "packages" / "hmz-drivers" / "src" / "hmz" / "harnessdrivers" / "builtin"
-)
+#: The packages of Humanize's own harness drivers, and of its env drivers.
+BUILTIN = ROOT / "packages" / "hmz-drivers"
 #: A harness that does what its prompt says, step by step.
 SCRIPTED = ROOT / "tests" / "support" / "harnessdrivers" / "scripted"
 

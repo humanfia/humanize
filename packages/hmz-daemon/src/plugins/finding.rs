@@ -10,7 +10,7 @@ use crate::catalog::archive::opened;
 use crate::catalog::installing::RECORD;
 use crate::catalog::manifest::Manifest;
 use crate::catalog::manifest::requirement::runs_on;
-use crate::catalog::scan::{Skipped, scan};
+use crate::catalog::scan::{Skipped, own, scan};
 use crate::catalog::source::name_of;
 use crate::catalog::verses::directories;
 use crate::places::Places;
@@ -108,18 +108,21 @@ pub fn recorded(at: &Path) -> Option<Installed> {
 /// no Python has Humanize's own, they are not among them.
 pub fn drivers(places: &Places, kind: Kind) -> Found {
     let python = python().ok();
-    let shipped = python.as_ref().map(|one| match kind {
-        Kind::Harness => one.harnessdrivers.join("builtin"),
-        _ => one.envdrivers.join("builtin"),
-    });
+    // Beside the `_kit/hmz/envdrivers` that its Python has.
+    let shipped = python
+        .as_ref()
+        .and_then(|one| one.envdrivers.ancestors().nth(3));
     let mut searched = vec![("user", user(places, kind), String::new())];
     let theirs = theirs(places, kind).into_iter();
     searched.extend(theirs.map(|(at, verse)| ("flowverse", at, verse)));
-    searched.extend(shipped.map(|at| ("builtin", at, String::new())));
+    searched.extend(shipped.map(|at| ("builtin", at.to_owned(), String::new())));
 
     let mut found = Found::default();
     for (origin, place, verse) in searched {
-        let (entries, skipped) = scan(&place, &[kind.as_str()], &[]);
+        let (entries, skipped) = match origin {
+            "builtin" => own(&place, kind.as_str()),
+            _ => scan(&place, &[kind.as_str()], &[]),
+        };
         found.skipped.extend(skipped);
         // Every name taken in this place, and by what. Only one that can be used takes its own.
         let mut taken: Vec<(String, PathBuf)> = Vec::new();

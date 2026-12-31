@@ -175,7 +175,7 @@ def test_what_a_harness_of_humanizes_own_serves_is_known_without_one(
     kind: HarnessKind,
 ) -> None:
     """REQ-FLOW-013: each as its driver's `hmz.toml` has it."""
-    at = Path(__file__).parents[3] / "hmz-drivers/src/hmz/harnessdrivers/builtin"
+    at = Path(__file__).parents[3] / "hmz-drivers"
     said = tomllib.loads((at / kind.replace("-", "_") / "hmz.toml").read_text("utf-8"))
     states = said["driver"]
     assert REFLECTIVE_MODES[kind] == set(states["reflective"])
