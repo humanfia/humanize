@@ -6,10 +6,16 @@ built on no Linux, is held to the one script here, and to what it does with it b
 
 from __future__ import annotations
 
+import contextlib
+import io
+import os
 import re
 import shutil
 import subprocess
+import threading
+import time
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -121,6 +127,95 @@ def test_nobody_said_to_install(host: Host) -> None:
         Client.named("box")
     assert not host.programs.exists()
     assert host.fetched() == []
+
+
+@pytest.mark.parametrize("update", [True, False])
+def test_an_hmz_of_this_release_carries_the_route_itself(
+    host: Host, update: bool
+) -> None:
+    """REQ-SDK-013, REQ-SDK-015, REQ-SDK-022: it is of no other release."""
+    host.has_hmz(VERSION)
+    with contextlib.suppress(OSError):
+        Client.named("box", update=update).close()
+    assert host.fetched() == []
+    assert host.held() == []
+    assert host.ran()[-1][0] == "connect"
+
+
+def test_a_download_here_ends_with_who_waits_for_it(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-019: an archive this machine fetches for one that cannot."""
+    host.cannot_fetch(monkeypatch)
+    read: list[int] = []
+    going = threading.Event()
+
+    class Slow(io.BytesIO):
+        headers: ClassVar[dict[str, str]] = {"Content-Length": str(1 << 28)}
+
+        def read1(self, size: int | None = -1, /) -> bytes:
+            time.sleep(0.02)
+            read.append(1)
+            if len(read) == 5:
+                going.set()
+            return b"x" * 1024
+
+    def opened(_: str) -> Slow:
+        return Slow()
+
+    monkeypatch.setattr("hmz.sdk.programs._opened", opened)
+    failed: list[str] = []
+    dialing: Dialing | None = None
+
+    def told(state: str, detail: str) -> None:
+        if state == "asking" and dialing is not None:
+            dialing.answer(True)
+
+    dialing = Dialing(Route.parse(BOX), "", told)
+
+    def opens() -> None:
+        try:
+            dialing.opens()
+        except Exception as why:  # noqa: BLE001 -- said where it is looked at
+            failed.append(str(why))
+
+    opening = threading.Thread(target=opens)
+    opening.start()
+    assert going.wait(60)
+    here = Path(os.environ["XDG_DATA_HOME"]) / "hmz" / "programs"
+    assert [one.name[:5] for one in here.iterdir()] == [".new-"]
+    dialing.close()
+    opening.join(5)
+    assert not opening.is_alive()
+    assert failed == ["Closed."]
+    assert list(here.iterdir()) == []
+
+
+@pytest.mark.parametrize("route", ["wsl", "wsl:Ubuntu"])
+def test_a_distribution_is_asked_about_by_its_name(
+    host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    """REQ-SDK-014."""
+    wsl = tmp_path / "bin" / "wsl.exe"
+    wsl.write_text(
+        '#!/bin/sh\nwhile [ "$1" != --exec ]; do shift; done; shift\n'
+        f'exec env -i HOME={host.home} PATH=/usr/bin:/bin SHELL=/bin/sh "$@"\n'
+    )
+    wsl.chmod(0o755)
+    monkeypatch.setattr("hmz.sdk._internal.reach.daemons.sys.platform", "win32")
+    said: list[tuple[str, str]] = []
+    dialing: Dialing | None = None
+
+    def told(state: str, detail: str) -> None:
+        said.append((state, detail))
+        if state == "asking" and dialing is not None:
+            dialing.answer(False)
+
+    dialing = Dialing(Route.parse(route), "", told)
+    missing = f"hmz is not installed on {route}."
+    with pytest.raises(Exception, match=re.escape(missing)):
+        dialing.opens()
+    assert ("asking", missing) in said
 
 
 @pytest.mark.parametrize("user", ["-oProxyCommand=touch owned", "me\nowned"])

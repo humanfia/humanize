@@ -1036,8 +1036,6 @@ class _Remote:
         self._pipes: list[Pipe] = []
         self._closed = threading.Event()
         self._again = threading.Event()
-        #: Set while its routes race: what a route that lost says after is said to nobody.
-        self._racing = threading.Event()
         self._thread: threading.Thread | None = None
 
     def seen(self) -> dict[str, str]:
@@ -1092,13 +1090,22 @@ class _Remote:
             self.state, self.detail = state, detail
             self._changed.notify_all()
 
-    def _tells(self, state: str, detail: str = "") -> None:
+    def _races(self) -> threading.Event:
+        """A new race of its routes: set until it is over, whatever race comes after.
+
+        What is begun in one is given it: what a route that lost says after is said to nobody.
+        """
+        racing = threading.Event()
+        racing.set()
+        return racing
+
+    def _tells(self, racing: threading.Event, state: str, detail: str = "") -> None:
         """Says how it stands from a route racing, where the race is not over.
 
         Nothing while the user is asked, which is how it stands until the answer.
         """
         with self._changed:
-            if self._racing.is_set() and self.state != ASKING:
+            if racing.is_set() and self.state != ASKING:
                 self._says(state, detail)
 
     def _keeps(self) -> None:
@@ -1160,7 +1167,7 @@ class _Remote:
         notes: dict[Route, str] = {}
 
         def opening(route: Route) -> Pipe:
-            notes[route] = self._installed(route)
+            notes[route] = self._installed(route, racing)
             pipe, until = _secured(route, secret, self.name, self._opened)
             routed[id(pipe)] = route, until
             return pipe
@@ -1169,13 +1176,13 @@ class _Remote:
             route, until = routed[id(pipe)]
             return _Session(pipe, route, self.name, kind=self._kind, until=until)
 
-        self._racing.set()
+        racing = self._races()
         try:
             routes = [Route.parse(one) for one in self.entry["routes"]]
             won = race(routes, opening, handshake)
         finally:
             with self._changed:
-                self._racing.clear()
+                racing.clear()
                 self._changed.notify_all()
                 children = list(self._children)
                 self._children.clear()
@@ -1199,7 +1206,7 @@ class _Remote:
             pipe.close()
             raise _Failed("Closed.")
 
-    def _installed(self, route: Route) -> str:
+    def _installed(self, route: Route, racing: threading.Event) -> str:
         """Has the programs of this release on the machine of a route, where they may be put there.
 
         Not where the route leads to a daemon and not to its machine, nor from a checkout, which
@@ -1209,7 +1216,8 @@ class _Remote:
           Why what is there is not this release's, where it is not; else "".
 
         Raises:
-          _Failed: If there is nothing that reaches a daemon, saying why.
+          _Failed: If there is nothing that reaches a daemon, saying why; `Closed.` where it was
+            let go of, or another route won.
         """
         from hmz.sdk._internal.reach import daemon, elsewhere
         from hmz.sdk._internal.reach.dialing import reachable
@@ -1223,7 +1231,10 @@ class _Remote:
         elif not (route.kind == "wsl" and sys.platform == "win32"):
             return ""
 
-        there = elsewhere.Machine(elsewhere.Commanded(route, self._started), str(route))
+        def starts(argv: list[str], stdin: IO[bytes] | None) -> subprocess.Popen[bytes]:
+            return self._started(racing, argv, stdin)
+
+        there = elsewhere.Machine(elsewhere.Commanded(route, starts), str(route))
         try:
             found = there.probe()
         except ProvisionError as why:
@@ -1231,32 +1242,43 @@ class _Remote:
         if found.connector == "own":
             return ""
         ours = daemon.version()
+        if found.connector == "earlier" and found.hmz == ours:
+            # The `hmz` of this very release, which brings its programs itself.
+            return ""
         released = ours != "0.0.0"
         held = f"hmz {found.carrier or found.hmz or ''}".rstrip()
         nothing = not found.connector and found.hmz is None
         if nothing:
-            self._asked()
+            self._asked(racing)
         if nothing or (released and self._replace):
-            self._tells(INSTALLING, f"hmz {ours}")
+            self._tells(racing, INSTALLING, f"hmz {ours}")
             try:
-                there.provision("auto", self._progress(ours), found)
+                there.provision("auto", self._progress(ours, racing), found)
             except ProvisionError as why:
                 if not found.connector:
                     raise _Failed(str(why)) from why
-                self._tells(CONNECTING)
+                self._tells(racing, CONNECTING)
                 return f"{held} is there: hmz {ours} could not be put there: {why}"
-            self._tells(CONNECTING)
+            self._tells(racing, CONNECTING)
             return ""
         if not found.connector:
             raise _Failed(f"{held} on {self._where} {_TOO_OLD}")
         return f"{held} is there, not replaced with hmz {ours}" if released else ""
 
-    def _progress(self, version: str) -> Callable[[Progress], None]:
-        """What tells how far putting the programs of a version there is, a line for each step."""
+    def _progress(
+        self, version: str, racing: threading.Event
+    ) -> Callable[[Progress], None]:
+        """What tells how far putting the programs of a version there is, a line for each step.
+
+        It ends that, by raising `Closed.`, once nobody waits for it: this machine may be what
+        downloads them.
+        """
         told = ""
 
         def tells(one: Progress) -> None:
             nonlocal told
+            if self._closed.is_set() or not racing.is_set():
+                raise _Failed("Closed.")
             if one.step == "probing":
                 return
             line = f"{one.step.capitalize()} hmz {version}"
@@ -1264,11 +1286,11 @@ class _Remote:
                 line += f": {100 * one.done // one.size}%"
             if line != told:
                 told = line
-                self._tells(INSTALLING, line)
+                self._tells(racing, INSTALLING, line)
 
         return tells
 
-    def _asked(self) -> None:
+    def _asked(self, racing: threading.Event) -> None:
         """Returns once programs may be put there, where there are none.
 
         At once where that was said beforehand or answered before; else the daemon is
@@ -1281,28 +1303,28 @@ class _Remote:
         missing = f"hmz is not installed on {self._where}."
         with self._changed:
             if self._install is None and not self._declined:
-                if self._racing.is_set():
+                if racing.is_set():
                     self._says(ASKING, missing)
                 self._changed.wait_for(
                     lambda: (
                         self._install
                         or self._declined
                         or self._closed.is_set()
-                        or not self._racing.is_set()
+                        or not racing.is_set()
                     )
                 )
-                if self._closed.is_set() or not self._racing.is_set():
+                if self._closed.is_set() or not racing.is_set():
                     raise _Failed("Closed.")
             if not self._install:
                 self._declined = True
                 raise _Failed(missing)
 
     def _started(
-        self, argv: list[str], stdin: IO[bytes] | None
+        self, racing: threading.Event, argv: list[str], stdin: IO[bytes] | None
     ) -> subprocess.Popen[bytes]:
         """A process, which is stopped as this daemon is closed or lost."""
         with self._changed:
-            if self._closed.is_set() or not self._racing.is_set():
+            if self._closed.is_set() or not racing.is_set():
                 raise _Failed("Closed.")
             try:
                 child = subprocess.Popen(
@@ -1357,7 +1379,7 @@ class Dialing(_Remote):
         told: Callable[[str, str], None],
     ) -> None:
         super().__init__(str(route), threading.Condition(), install=None)
-        self._where = route.host
+        self._where = route.host or str(route)
         self._route = route
         self._secret = secret
         self._told = told
@@ -1378,10 +1400,10 @@ class Dialing(_Remote):
 
         if self._closed.is_set():
             raise _Failed("Closed.")
-        self._racing.set()
+        racing = self._races()
         try:
             self._says(CONNECTING)
-            note = self._installed(self._route)
+            note = self._installed(self._route, racing)
             pipe, _ = _secured(
                 self._route, self._secret, self.name, self._opened, start
             )
@@ -1390,7 +1412,7 @@ class Dialing(_Remote):
             raise
         finally:
             with self._changed:
-                self._racing.clear()
+                racing.clear()
                 self._changed.notify_all()
                 children = list(self._children)
                 self._children.clear()

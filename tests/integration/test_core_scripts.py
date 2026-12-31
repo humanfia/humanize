@@ -123,7 +123,7 @@ class _Shell:
             self.reads(")")
         elif self._past(r"\{"):
             while not self._past(r"\}"):
-                if self.text[self.at] in "\"'$":
+                if self.text[self.at] in "\"'$\\":
                     self._part()
                 else:
                     self.at += 1
@@ -677,6 +677,7 @@ def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
         ("case \"$(a)\" in 'b)') ;; esac", {"a"}),
         ("case $x in\n  # b)\n  x) a ;;\n  # c\n  # d)\nesac; e", {"a", "e"}),
         ("x=$(a \"$(b 'c; d')\" | e) f", {"a", "b", "e", "f"}),
+        ('x=${y#*\\"z\\":}; case $x in *\\"z\\":*) a ;; esac', {"a"}),
         ('x=${y:-$(a)}; echo $((1 + 2)) "${z:-"$(b)"}"', {"a", "b"}),
         ("a 'b; c' \"d; e\" f\\; g # h; i\nj", {"a", "j"}),
         ("a >b 2>&1 <c 3<&-; >d e; 2>/dev/null f", {"a", "e", "f"}),

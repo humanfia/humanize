@@ -10,7 +10,9 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
+import signal
 import subprocess
 import tarfile
 import threading
@@ -495,6 +497,8 @@ def test_a_machine_with_wget_alone(
     assert Programs(far).provision(source="fetch").how == "fetched"
     assert github.asked == [released.url, f"https://{KEPT}/one?signed=yes"]
     _whole(far)
+    # Nor does it leave there what it keeps for itself.
+    assert [one.name for one in far.home.iterdir()] == [".local"]
 
 
 def test_a_proxy_s_password_is_on_no_command_line(
@@ -551,6 +555,23 @@ def test_a_machine_with_no_way_out(
     assert not any(one[5] == "send" for one in far.asked)
     assert far.left() == []
     assert Programs(far).provision().how == "pushed"
+    _whole(far)
+
+
+def test_a_machine_whose_programs_that_hash_do_not_run_is_sent_it(
+    released: Released, far: Far
+) -> None:
+    """REQ-SDK-025."""
+    far.lacks("sha256sum")
+    far.has("shasum", "echo no perl here >&2; exit 2")
+    assert Programs(far).provision().how == "pushed"
+    _whole(far)
+
+
+def test_what_a_profile_says_of_tar_is_not_heard(released: Released, far: Far) -> None:
+    """REQ-SDK-016."""
+    (far.home / ".profile").write_text("export TAR_OPTIONS=--no-such-option\n")
+    assert Programs(far).provision().how == "fetched"
     _whole(far)
 
 
@@ -767,19 +788,82 @@ def test_a_login_service_that_names_them(
 
 
 @pytest.mark.parametrize("name", ["hmz-daemon", "hmz-connector"])
-def test_the_release_the_user_s_commands_are_of_stays(
+def test_a_link_no_login_service_names_keeps_no_release(
     released: Released, far: Far, name: str
 ) -> None:
-    """REQ-SDK-021: what `~/.local/bin` leads to is started by whoever types it."""
+    """REQ-SDK-021: what stays is what runs or what that service names."""
     for days, version in enumerate(("0.5.3", "0.5.2", "0.5.1"), 1):
         far.unpacked(version, days)
     link = far.home / ".local" / "bin" / name
     link.parent.mkdir(parents=True)
     link.symlink_to(far.programs / "0.5.1" / name)
+    # Nor one that names the other of them.
+    other = {"hmz-daemon": "hmz-connector", "hmz-connector": "hmz-daemon"}[name]
+    unit = far.home / ".config" / "systemd" / "user" / "hmz-daemon.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text(f"[Service]\nExecStart={far.home}/.local/bin/{other} run\n")
     Programs(far).provision()
-    assert far.left() == ["0.5.1", "0.5.3", VERSION]
-    assert Programs(far).remove(keep=1) == ["0.5.3"]
-    assert far.left() == ["0.5.1", VERSION]
+    assert far.left() == ["0.5.3", VERSION]
+
+
+@pytest.mark.parametrize(
+    "way", ["relative", "chained", "directory", "dangling", "round"]
+)
+def test_a_login_service_s_link_is_followed_to_its_end(
+    released: Released, far: Far, way: str
+) -> None:
+    """REQ-SDK-021: as `Path.resolve` does on this machine."""
+    for days, version in enumerate(("0.5.3", "0.5.2", "0.5.1"), 1):
+        far.unpacked(version, days)
+    unit = far.home / ".config" / "systemd" / "user" / "hmz-daemon.service"
+    unit.parent.mkdir(parents=True)
+    link = far.home / ".local" / "bin" / "hmz-daemon"
+    link.parent.mkdir(parents=True)
+    unit.write_text(f"[Service]\nExecStart={link} run\n")
+    led = far.programs / "0.5.1" / "hmz-daemon"
+    if way == "relative":
+        link.symlink_to("../share/hmz/programs/0.5.1/hmz-daemon")
+    elif way == "chained":
+        (far.home / "opt").mkdir()
+        (far.home / "opt" / "one").symlink_to(led)
+        link.symlink_to("../../opt/one")
+    elif way == "directory":
+        (far.home / "opt").symlink_to(far.programs / "0.5.1")
+        link.symlink_to(far.home / "opt" / "hmz-daemon")
+    elif way == "dangling":
+        link.symlink_to(far.programs / "0.5.0" / "hmz-daemon")
+    else:
+        link.symlink_to(link)
+    Programs(far).provision()
+    if way == "round":
+        assert far.left() == ["0.5.1", "0.5.2", "0.5.3", VERSION]
+        with pytest.raises(ProvisionError, match="leads cannot be told"):
+            Programs(far).remove()
+    elif way == "dangling":
+        assert far.left() == ["0.5.3", VERSION]
+    else:
+        assert far.left() == ["0.5.1", "0.5.3", VERSION]
+
+
+@pytest.mark.parametrize("under", ["hmz-4000000", "humanize-4000000"])
+@pytest.mark.parametrize("what", ["fifo", "shared"])
+def test_a_record_another_user_could_have_made_is_not_read(
+    released: Released, far: Far, under: str, what: str
+) -> None:
+    """REQ-SDK-026: it could hold the probe, or say that a daemon runs."""
+    at = far.home.parent / "tmp" / under
+    at.mkdir()
+    if what == "fifo":
+        os.mkfifo(at / "daemon.json")
+    else:
+        at.chmod(0o777)
+        (at / "daemon.json").write_text(json.dumps({"pid": os.getpid()}))
+    began = time.monotonic()
+    assert Programs(far).probe().daemon == "none"
+    assert time.monotonic() - began < 20
+    if what == "shared":
+        at.chmod(0o700)
+        assert Programs(far).probe().daemon == "running"
 
 
 def test_a_shell_that_does_not_know_where_a_daemon_is_has_nothing_removed(
@@ -836,6 +920,103 @@ def test_a_machine_that_does_not_answer(
     with pytest.raises(Unreachable, match="did not answer in time"):
         Programs(far).probe()
     assert time.monotonic() - began < 2.5
+
+
+def _ssh(far: Far, monkeypatch: pytest.MonkeyPatch, does: str = "") -> str:
+    """The route to it by a stand-in `ssh`, or by one that `does` something else."""
+    at = far.home.parent / "ssh"
+    at.mkdir()
+    given = " ".join(shlex.quote(f"{one}={said}") for one, said in far.env.items())
+    does = does or f'for told; do :; done; exec env -i {given} /bin/sh -c "$told"'
+    for one in ("ssh", "wsl.exe"):
+        (at / one).write_text(f"#!/bin/sh\n{does}\n")
+        (at / one).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{at}{os.pathsep}{os.environ['PATH']}")
+    return "ssh://box"
+
+
+@pytest.mark.parametrize("by", ["channel", "ssh"])
+@pytest.mark.parametrize("source", ["fetch", "push"])
+def test_what_a_profile_leaves_running_is_not_waited_for(
+    released: Released, far: Far, monkeypatch: pytest.MonkeyPatch, by: str, source: Any
+) -> None:
+    """REQ-SDK-026: though it holds open what the command writes to."""
+    pids = far.home.parent / "pids"
+    (far.home / ".profile").write_text(
+        f"(/bin/sleep 45 >/dev/null 2>&1 & echo $! >>'{pids}')\n"
+    )
+    at: Any = far if by == "channel" else _ssh(far, monkeypatch)
+    began = time.monotonic()
+    try:
+        assert Programs(at).provision(source=source).how in {"fetched", "pushed"}
+        assert Programs(at).probe().ready
+        assert Programs(at).remove() == []
+        assert time.monotonic() - began < 30
+        _whole(far)
+        assert far.left() == [VERSION]
+    finally:
+        every = [int(one) for one in pids.read_text().split()]
+        gone = 0
+        for pid in every:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                gone += 1
+    # Nor ended: it is the user's.
+    assert (len(every), gone) == (5, 0)
+
+
+def test_a_machine_that_says_nothing_whole_is_let_go_of(
+    released: Released, far: Far, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-026: what a command left behind is waited for no longer than one that ended."""
+    pid = far.home.parent / "pid"
+    does = f"/bin/sleep 45 & echo $! >'{pid}'; echo Not today.; exit 3"
+    route = _ssh(far, monkeypatch, does)
+    began = time.monotonic()
+    try:
+        with pytest.raises(Unreachable, match="Not today"):
+            Programs(route).probe()
+        assert time.monotonic() - began < 10
+    finally:
+        os.kill(int(pid.read_text()), signal.SIGKILL)
+
+
+@pytest.mark.parametrize("does", ["exec cat /dev/zero", "exec yes 'Welcome to box'"])
+def test_a_machine_that_prints_without_end_is_let_go_of(
+    released: Released, far: Far, monkeypatch: pytest.MonkeyPatch, does: str
+) -> None:
+    """REQ-SDK-026."""
+    began = time.monotonic()
+    with pytest.raises(Unreachable, match="printed too much"):
+        Programs(_ssh(far, monkeypatch, does)).probe()
+    assert time.monotonic() - began < 20
+
+
+def test_a_channel_that_prints_without_end_is_let_go_of(
+    released: Released, far: Far
+) -> None:
+    """REQ-SDK-026."""
+    far.front = ("/bin/sh", "-c", "/usr/bin/yes 'Welcome to box' | head -c 3000000")
+    with pytest.raises(Unreachable, match="printed too much"):
+        Programs(far).probe()
+
+
+@pytest.mark.parametrize("ends", ["\r\n", "\r\n\r\n"])
+def test_what_wsl_says_of_itself_is_said(
+    released: Released, far: Far, monkeypatch: pytest.MonkeyPatch, ends: str
+) -> None:
+    """REQ-SDK-026: in UTF-16, as it does."""
+    said = far.home.parent / "said"
+    said.write_bytes(
+        f"There is no distribution with the supplied name.\r\nError: Wsl/Näme{ends}".encode(
+            "utf-16-le"
+        )
+    )
+    _ssh(far, monkeypatch, f"cat '{said}'; exit 255")
+    with pytest.raises(Unreachable) as failed:
+        Programs("wsl:Nope").probe()
+    assert str(failed.value) == "wsl:Nope could not be reached: Error: Wsl/Näme"
 
 
 def test_a_user_who_may_not_log_in(released: Released, far: Far) -> None:

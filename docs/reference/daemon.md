@@ -47,13 +47,13 @@ Join parameters with `&`. They apply in the order given. In an option that takes
 
 #### Over SSH and WSL {#over-ssh-and-wsl}
 
-On the machine a route leads to, the first there is of these is run, each with `stdio`, `~/.local/share` being `XDG_DATA_HOME` as the login shell there sets it:
+On the machine a route leads to, the first there is of these is run with `stdio`, `~/.local/share` being `XDG_DATA_HOME` as the login shell there sets it:
 
 1. The `hmz-connector` of the client's own version in `~/.local/share/hmz/programs/<version>/`.
 2. The first `hmz-connector` of that version on `PATH`.
 3. The `hmz-connector` of the newest release in `~/.local/share/hmz/programs/`.
 4. The first `hmz-connector` on `PATH`.
-5. `hmz connector`, of a release before 0.6. It goes with the next minor release.
+5. `hmz connector stdio`, of a release before 0.6. It goes with the next minor release.
 
 A client of a release puts the programs of its own version there first, beside the others, where they are missing: see [Connect to other machines](../user/daemons.md#choose-how-to-connect). `hmz-connector stdio --route` alone puts nothing anywhere.
 

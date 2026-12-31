@@ -48,6 +48,16 @@ _STOPPING: Final = 3.0
 #: What a shell ends with where there is no such program, or none it may run.
 _NO_PROGRAM: Final = (126, 127)
 
+#: The last thing the script says, whatever it did, but for a failure.
+_LAST: Final = ("end", "came")
+
+#: How long, in seconds, a command may take to end after that.
+_GRACE: Final = 1.0
+
+#: How many characters all that a command prints may have, and how many bytes are read as one line.
+_MOST: Final = 1 << 20
+_LINE: Final = 1 << 16
+
 #: What the script calls a failure, by which it is.
 _FAILURES: Final = {
     "lacks": programs.Unsupported,
@@ -115,15 +125,27 @@ class Commanded:
             child = self._child = self._starts(line, stdin)
         assert child.stdout is not None  # noqa: S101 -- it is started with one
         with child.stdout:
-            for one in child.stdout:
+            # A line of any length is one of several then.
+            while one := child.stdout.readline(_LINE):
                 if heard is not None:
-                    heard(one.decode(errors="replace").rstrip("\r\n"))
+                    heard(_said(one, wsl=self._route.kind == "wsl"))
         return child.wait()
+
+    def gone(self) -> int | None:
+        """What the process that runs ended with, though its output may be held open still."""
+        with self._lock:
+            child = self._child
+        return None if child is None else child.poll()
 
     def ends(self) -> None:
         """Ends what runs, or is about to, and has nothing run after it."""
         with self._lock:
             self._over = True
+        self.stops()
+
+    def stops(self) -> None:
+        """Ends what runs."""
+        with self._lock:
             child = self._child
         if child is None or child.poll() is not None:
             return
@@ -132,6 +154,14 @@ class Commanded:
             child.wait(_STOPPING)
         except subprocess.TimeoutExpired:
             child.kill()
+
+
+def _said(line: bytes, *, wsl: bool) -> str:
+    """A line as it was meant: `wsl.exe` says its own in UTF-16, of which a line end is half."""
+    if wsl and b"\0" in line:
+        line = line.removeprefix(b"\0").removesuffix(b"\n")
+        return line.decode("utf-16-le", errors="replace").strip("\0\r\n")
+    return line.decode(errors="replace").rstrip("\r\n")
 
 
 def _starts(line: list[str], stdin: IO[bytes] | None) -> subprocess.Popen[bytes]:
@@ -355,29 +385,53 @@ class Machine:
             token, arguments = _token(), (daemon.version(), *arguments)
         argv = script.asks(mode, token, *arguments)
         came: queue.SimpleQueue[str | int | BaseException] = queue.SimpleQueue()
+        channel = self._channel
+        over = threading.Event()
+
+        def heard(line: str) -> None:
+            if not over.is_set():
+                came.put(line)
 
         def runs() -> None:
             try:
-                came.put(self._channel.run(argv, stdin=stdin, heard=came.put))
+                came.put(channel.run(argv, stdin=stdin, heard=heard))
             except BaseException as why:  # noqa: BLE001 -- raised where it is waited for
                 came.put(why)
 
         threading.Thread(target=runs, daemon=True, name="hmz-programs").start()
         answers: list[str] = []
         otherwise = ""
+        size = 0
         status: int | None = None
+        # What a login profile started may hold the output open for as long as it runs: once the
+        # last answer is there, or the process is gone, its end is waited for no longer than this.
+        lasts: float | None = None
+        done = False
         try:
             while status is None:
-                left = until - time.monotonic()
-                if left <= 0:
+                now = time.monotonic()
+                if lasts is not None and now >= lasts:
+                    if isinstance(channel, Commanded):
+                        status = channel.gone()
+                        channel.stops()
+                    # Of one that is stopped, after all it had to say.
+                    status = 0 if done or status is None else status
+                    break
+                if now >= until:
                     raise programs.Unreachable(
                         f"{self._name} did not answer in time, and is let go of"
                     )
                 try:
-                    one = came.get(timeout=min(left, _TELLING) if idle else left)
+                    one = came.get(timeout=min(until - now, _TELLING))
                 except queue.Empty:
                     if idle:
                         idle()
+                    if (
+                        lasts is None
+                        and isinstance(channel, Commanded)
+                        and channel.gone() is not None
+                    ):
+                        lasts = now + _GRACE
                     continue
                 if isinstance(one, OSError):
                     raise self._unreached(" ".join(str(one).split())) from one
@@ -385,18 +439,24 @@ class Machine:
                     raise one
                 if not isinstance(one, str):
                     status = one
-                    continue
+                    break
+                size += len(one)
+                if size > _MOST:
+                    raise self._unreached("it printed too much")
                 mark, _, said = one.partition(" ")
                 if mark == token:
                     answers.append(said)
                     if hears is not None:
                         hears(said)
+                    if said in _LAST or said.startswith("failed "):
+                        done, lasts = True, now + _GRACE
                 elif one.strip():
                     otherwise = one.strip()
+            return self._answered(answers, status, otherwise, of)
         finally:
-            if status is None and isinstance(self._channel, Commanded):
-                self._channel.ends()
-        return self._answered(answers, status, otherwise, of)
+            over.set()
+            if status is None and isinstance(channel, Commanded):
+                channel.ends()
 
     def _answered(
         self, answers: list[str], status: int, otherwise: str, of: str

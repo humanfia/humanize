@@ -184,6 +184,7 @@ def serving(certificates: tuple[Path, Path]) -> Generator[GitHub]:
             if host == "github.com" and held.status == 200:
                 whole = held.ends.is_set()
                 self.send_response(302)
+                self.send_header("Strict-Transport-Security", "max-age=31536000")
                 self.send_header("Location", held.leads)
                 self.send_header("Content-Length", "0" if whole else str(1 << 40))
                 self.end_headers()
@@ -192,6 +193,7 @@ def serving(certificates: tuple[Path, Path]) -> Generator[GitHub]:
                     held.ends.wait(30)
                 return
             self.send_response(held.status)
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
             body = held.body if held.status == 200 else b""
             length = len(body) if held.length is None else held.length
             self.send_header("Content-Length", str(length))

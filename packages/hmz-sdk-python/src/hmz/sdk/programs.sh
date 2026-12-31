@@ -12,12 +12,13 @@
 # TOKEN is the seconds since 1970 by the caller's clock, an `x`, and letters and digits of its own:
 # every line that is meant for it begins with that, as a login shell may say anything besides. An
 # archive is put in place by a second command, which a caller that is gone never sends: `fetch` and
-# `send` leave none where nobody hears them end. `Programs("local")` of the SDK has the same rules,
+# `send` leave none where nobody hears them end. The last line of each is `end`, `came` or `failed`:
+# nothing it says comes after, though what a profile started may hold its output open for longer. `Programs("local")` of the SDK has the same rules,
 # in Python. Any POSIX shell runs this.
 #
 # What is sent is what its mode takes, without comments and what a line begins with: there are ssh
-# servers that take no command of 9000 characters. A line `#@` and modes says which of them take
-# what follows, up to the next; one with none, that all do.
+# servers that take no command of 9000 characters, and a single quote costs seventeen. A line `#@`
+# and modes says which of them take what follows, up to the next; one with none, that all do.
 
 if [ "$1" != inside ]; then
   # Again, in the login shell of the user: only that has their PATH and XDG_DATA_HOME. All of it
@@ -32,7 +33,7 @@ if [ "$1" != inside ]; then
       # Its standard input is a private file with one command, which adds the environment to it.
       file=$(command -p mktemp "${TMPDIR:-/tmp}/hmz-login.XXXXXXXXXX") || exit 1
       trap 'command -p rm -f "$file"' 0
-      printf '%s\n' "exec /bin/sh -c 'echo ready >&0; export -p >&0'" >"$file" || exit 1
+      printf "%s\n" "exec /bin/sh -c 'echo ready >&0; export -p >&0'" >"$file" || exit 1
       {
         command -p rm -f "$file" || exit 1
         trap - 0
@@ -42,7 +43,7 @@ if [ "$1" != inside ]; then
           echo "The login shell did not return its environment." >&2
           exit 1
         fi
-        printf '%s\n' "$inside" >&6 || exit 1
+        printf "%s\n" "$inside" >&6 || exit 1
         PATH=$(command -p getconf PATH) || exit 1
         exec env -i /bin/sh -s 3<&0 4>&1 <&5 5<&- 6<&- >&2
       } 5<"$file" 6<>"$file"
@@ -75,7 +76,7 @@ programs=$data/hmz/programs
 #@ connect probe place remove
 is_release() {
   case $1 in
-    '' | *[!0-9A-Za-z.+-]* | *[.+-] | *..*) return 1 ;;
+    "" | *[!0-9A-Za-z.+-]* | *[.+-] | *..*) return 1 ;;
   esac
   [ "${#1}" -le 60 ] || return 1
   case ${1%%[-+]*}. in
@@ -185,14 +186,15 @@ umask 022
 token=$3 version=$4 last=$5
 uid=$(id -u)
 work=$programs/.new-$token
-members='hmz-daemon hmz-connector bin/linux-x86_64/coganchor bin/linux-aarch64/coganchor bin/darwin-x86_64/coganchor bin/darwin-aarch64/coganchor'
+members="hmz-daemon hmz-connector bin/linux-x86_64/coganchor bin/linux-aarch64/coganchor bin/darwin-x86_64/coganchor bin/darwin-aarch64/coganchor"
 
-say() { printf '%s %s\n' "$token" "$*"; }
+say() { printf "%s %s\n" "$token" "$*"; }
 # KIND and why, on one line: what each kind is, the caller knows.
 fails() {
   kind=$1
   shift
-  say failed "$kind" "$(printf '%s' "$*" | sed -n '$p')"
+  rm -rf "$work" 2>/dev/null
+  say failed "$kind" "$(printf "%s" "$*" | tail -n 1)"
   exit 1
 }
 #@ fetch send place
@@ -203,7 +205,7 @@ unwritten() { fails other "the programs could not be put in $programs/$version: 
 releases() {
   ls -1t "$programs" 2>/dev/null | while IFS= read -r one; do
     if is_release "$one" && [ ! -L "$programs/$one" ] && [ -f "$programs/$one/hmz-daemon" ]; then
-      printf '%s\n' "$one"
+      printf "%s\n" "$one"
     fi
   done
 }
@@ -216,16 +218,8 @@ whole() {
   for one in $members; do runs "$1/$one" || return 1; done
 }
 
-#@ place
-hashes() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum <"$1"
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 <"$1"
-  else
-    return 1
-  fi
-}
+# By whichever there is that runs.
+hashes() { { sha256sum <"$1" || shasum -a 256 <"$1"; } 2>/dev/null; }
 
 #@ probe place remove
 # Which daemons and runners there are, and what they and the login service run.
@@ -239,12 +233,18 @@ machines() {
   done
 }
 
+# Whether a directory is this user's, and no other can write in it: another says nothing of them.
+ours() {
+  [ -d "$1" ] && [ -O "$1" ] || return 1
+  case $(ls -ld "$1") in ?????w* | ????????w*) return 1 ;; esac
+}
+
 # The process a record names, as `pid`, or "".
 names() {
   pid=
   while IFS= read -r line || [ -n "$line" ]; do
-    case $line in *'"pid":'*) ;; *) continue ;; esac
-    line=${line#*'"pid":'}
+    case $line in *\"pid\":*) ;; *) continue ;; esac
+    line=${line#*\"pid\":}
     line=${line#"${line%%[! ]*}"}
     pid=${line%%[!0-9]*}
     return
@@ -257,8 +257,9 @@ lives() { kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1; }
 #@ probe
 # Of 0.3 too, whose directory was called otherwise.
 runs_there() {
-  for record in "$1/daemon.json" "${1%/hmz-"$uid"}/humanize-$uid/daemon.json"; do
-    [ "$daemon" != running ] && [ -e "$record" ] || continue
+  for under in "$1" "${1%/hmz-"$uid"}/humanize-$uid"; do
+    record=$under/daemon.json
+    [ "$daemon" != running ] && ours "$under" && [ -f "$record" ] || continue
     names "$record" 2>/dev/null
     if [ -z "$pid" ]; then
       daemon=unknown
@@ -279,12 +280,25 @@ marks() {
   used="$used${one%%/*} "
 }
 
+# Sets `at` to where a path leads, by whatever links; not where it goes round or cannot be followed.
+# One that leads to nothing is as it is.
+leads() {
+  at=$1
+  for _ in 1 2 3 4 5 6 7 8 9; do
+    [ -L "$at" ] || break
+    to=$(readlink "$at") || return 1
+    case $to in /*) at=$to ;; *) at=${at%/*}/$to ;; esac
+  done
+  [ ! -L "$at" ] || return 1
+  to=${at%/*}/
+  [ ! -d "$to" ] || at=$(cd "$to" 2>/dev/null && pwd -P)/${at##*/}
+  [ "${at%/*}" ] || [ "$to" = / ]
+}
+
 started() {
-  # Another user's, or one that another can write, says nothing of this one's.
-  [ -d "$1" ] && [ -O "$1" ] || return 0
-  case $(ls -ld "$1") in ?????w* | ????????w*) return 0 ;; esac
+  ours "$1" || return 0
   for record in "$1/daemon.json" "$1"/hosts/*.json; do
-    [ -e "$record" ] || continue
+    [ -f "$record" ] || continue
     names "$record" 2>/dev/null
     if [ -z "$pid" ]; then
       unknown="$record names no process"
@@ -305,16 +319,12 @@ started() {
       hmz-daemon | */hmz-daemon) at= ;;
       *) continue ;;
     esac
-    if [ -z "$at" ] || [ -L "$at" ]; then unknown=$unsaid; fi
+    if [ -z "$at" ] || [ -L "$at" ] || ! leads "$at"; then unknown=$unsaid; fi
     marks "$at"
   done
 }
 
-# And what the user's own commands lead to, by the links that `hmz` makes on its machine.
 serviced() {
-  for one in hmz-daemon hmz-connector; do
-    marks "$(readlink "$HOME/.local/bin/$one" 2>/dev/null)"
-  done
   for unit in "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/hmz-daemon.service" \
     "$HOME/.config/systemd/user/hmz-daemon.service" \
     "$HOME/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist"; do
@@ -327,6 +337,9 @@ serviced() {
         case $line in
           *"/.local/bin/$one"*)
             told=yes
+            # A link that `hmz` makes, or the user.
+            leads "$HOME/.local/bin/$one" || unknown="where $HOME/.local/bin/$one leads cannot be told"
+            marks "$at"
             ;;
           *Exec*"$one"* | *string*"$one"*) named=yes ;;
         esac
@@ -345,12 +358,12 @@ serviced() {
 # Sets `used` to the releases in use, each between two spaces; `unknown` says why some may not be
 # known, and nothing is removed then.
 uses() {
-  used=' ' unknown='' real=$(cd "$programs" 2>/dev/null && pwd -P)
+  used=" " unknown= real=$(cd "$programs" 2>/dev/null && pwd -P)
   real=${real:-$programs}
   case $(uname -s):${XDG_RUNTIME_DIR-} in
     Linux:/*) [ -d "$XDG_RUNTIME_DIR" ] && [ -O "$XDG_RUNTIME_DIR" ] ;;
     Linux:*) false ;;
-  esac || unknown="XDG_RUNTIME_DIR names no directory of this user's, and a daemon started where it does would not be seen"
+  esac || unknown="XDG_RUNTIME_DIR names no directory of this user, and a daemon started where it does would not be seen"
   machines started
 }
 
@@ -390,7 +403,7 @@ clears() {
 # A signal, or a caller that hears no more, ends it, and what it was at is taken away.
 cleans() {
   trap 'rm -rf "$work" 2>/dev/null' 0
-  trap 'exit 1' HUP INT TERM PIPE
+  trap "exit 1" HUP INT TERM PIPE
 }
 
 #@ fetch send
@@ -407,10 +420,12 @@ begins() {
   why=$( (echo "$node $$" >"$work/owner") 2>&1) || unwritten "$why"
 }
 
-# Kept for `place` where the caller heard so, and taken away where it did not.
+# Kept for `place` where the caller heard so, and taken away where it did not. One that did ends
+# this with that, which is no reason to take it away.
 came() {
-  say came || exit 1
   : >"$work/ready" || exit 1
+  trap '' HUP INT TERM
+  say came || exit 1
   trap - 0
   exit 0
 }
@@ -422,10 +437,11 @@ unfetched() { fails unfetched "$url could not be fetched: $*"; }
 wgets() {
   at=$url
   for _ in 1 2 3 4 5; do
-    said=$(wget --no-config -nv -S --max-redirect=0 --tries=1 --connect-timeout=20 \
+    # In a home of its own: it writes `.wget-hsts` in one, and reads `.netrc`.
+    said=$(HOME=$work wget --no-config -nv -S --max-redirect=0 --tries=1 --connect-timeout=20 \
       --read-timeout=30 -O "$work/archive" "$at" 2>&1 </dev/null) && return
     code=$?
-    at=$(printf '%s\n' "$said" | sed -n 's/^ *[Ll]ocation: *\([^ ]*\).*$/\1/p' | tail -n 1)
+    at=$(printf "%s\n" "$said" | sed -n 's/^ *[Ll]ocation: *\([^ ]*\).*$/\1/p' | tail -n 1)
     case $at in
       '') unfetched "wget ended with $code" ;;
       https://*) ;;
@@ -501,9 +517,10 @@ case $mode in
     daemon=none
     machines runs_there
     say daemon "$daemon"
-    for one in tar curl wget sha256sum shasum; do
+    for one in tar curl wget; do
       ! command -v "$one" >/dev/null 2>&1 || say tool "$one"
     done
+    ! hashes /dev/null >/dev/null || say tool sha256sum
     say end
     ;;
   #@ fetch
@@ -546,8 +563,9 @@ case $mode in
     fi
     say unpacking
     why=$(mkdir "$new" 2>&1) || unwritten "$why"
-    # The programs and nothing else it holds, as this user's.
-    if ! why=$(cd "$new" && tar -xzof ../archive $members 2>&1 </dev/null); then
+    # The programs and nothing else it holds, as this user's, and by none of the options that a
+    # profile may have set for it.
+    if ! why=$(cd "$new" && env -i PATH="$PATH" tar -xzof ../archive $members 2>&1 </dev/null); then
       command -v gzip >/dev/null 2>&1 || fails lacks gzip
       unwritten "$why"
     fi
@@ -563,15 +581,16 @@ case $mode in
     say placed "$dest"
     uses
     serviced
-    [ -z "$unknown" ] || exit 0
     kept=
-    releases | while IFS= read -r one; do
+    [ -n "$unknown" ] || releases | while IFS= read -r one; do
       [ "$one" != "$version" ] || continue
       case $used in *" $one "*) in_use=yes ;; *) in_use= ;; esac
       # The one put there last of the others stays as well.
       [ -z "$kept" ] || [ -n "$in_use" ] || takes_away "$one"
       kept=yes
     done
+    rm -rf "$work" 2>/dev/null
+    say end
     ;;
   #@ remove
   remove)
