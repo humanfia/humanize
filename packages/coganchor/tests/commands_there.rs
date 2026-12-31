@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+#[path = "common/alone.rs"]
+mod alone;
 #[path = "common/session.rs"]
 mod session;
 
