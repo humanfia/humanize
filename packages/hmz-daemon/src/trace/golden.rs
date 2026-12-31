@@ -12,6 +12,7 @@ use super::profile::{Program, Thread};
 use super::{chrome, record, runs, timeline};
 use crate::epic::{Agent, Called, Had, Kept, tree};
 use crate::places::Places;
+use crate::worked::worked;
 
 fn text(of: &Value, name: &str) -> String {
     of[name].as_str().unwrap().to_owned()
@@ -295,20 +296,6 @@ const COMPACT: Style = Style {
     compact: true,
     ..Style::DEFAULT
 };
-
-/// The time this thread was at work, whatever else the machine had to do meanwhile.
-fn worked() -> std::time::Duration {
-    // SAFETY: a plain system call, which writes into what it is given.
-    let at = unsafe {
-        let mut at = std::mem::zeroed::<libc::timespec>();
-        assert_eq!(
-            libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut at),
-            0
-        );
-        at
-    };
-    std::time::Duration::new(at.tv_sec as u64, at.tv_nsec as u32)
-}
 
 /// REQ-DAEMON-038: an epic of many sessions is one document a client can hold, and need not wait
 /// for.
