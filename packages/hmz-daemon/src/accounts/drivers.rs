@@ -18,7 +18,7 @@ use super::profile::{added, program};
 use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::drivers::{Drivers as Pool, Stamp};
-use crate::plugins::{Unusable, Wanted, python};
+use crate::plugins::{Hosting, Unusable, Wanted};
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -87,8 +87,7 @@ impl Drivers {
             Source::Driver(nearest) => nearest,
             Source::Added(_) => return (harness.clone(), Ok(Arc::new(added(&harness.id)))),
         };
-        let python = tokio::task::spawn_blocking(python).await;
-        let python = python.unwrap_or_else(|why| Err(why.to_string()));
+        let python = Hosting::Brought(self.places.clone());
         let driven = self.pool.first(
             &self.places,
             nearest,

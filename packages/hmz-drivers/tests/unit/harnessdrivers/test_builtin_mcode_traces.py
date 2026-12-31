@@ -6,7 +6,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from hmz.harnessdrivers.builtin.mcode.mcode_driver import mcode_traces as mcode
+from mcode_driver import mcode_traces as mcode
 
 from .logs import ALL, jsonl
 

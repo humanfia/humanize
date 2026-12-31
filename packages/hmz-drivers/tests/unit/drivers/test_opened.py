@@ -72,8 +72,10 @@ def _ids() -> dict[str, str]:
     found: dict[str, str] = {}
     for one in sorted(BUILTIN.glob("*/hmz.toml")):
         said = read(one.parent)
-        assert isinstance(said, HarnessDriver)
-        if said.id != "acp":  # whose agents each name a CLI added by hand
+        # The env drivers are beside them.
+        if (
+            isinstance(said, HarnessDriver) and said.id != "acp"
+        ):  # whose agents each name a CLI added by hand
             found[one.parent.name] = said.id
     return found
 

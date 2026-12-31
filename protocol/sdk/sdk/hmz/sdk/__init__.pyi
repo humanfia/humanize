@@ -119,7 +119,10 @@ class Hmz:
         """Each backend present there without its Python extra, to the models it would offer."""
 
     def adding(self, backend: str) -> str:
-        """What the daemon's machine is missing for `backend`, and the command that adds it.
+        """What the daemon's machine is missing for `backend`, and how to install its CLI.
+
+        It never names a command that changes the daemon's own Python environment, and says
+        no way to install what the daemon installs itself.
 
         Raises:
             ValueError: A backend hmz does not drive.

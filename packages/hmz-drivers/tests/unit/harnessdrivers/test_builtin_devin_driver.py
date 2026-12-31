@@ -1,4 +1,4 @@
-"""`hmz.harnessdrivers.builtin.devin`: profile, model listing, traces, and session adoption."""
+"""`devin_driver`: profile, model listing, traces, and session adoption."""
 
 from __future__ import annotations
 
@@ -6,6 +6,17 @@ import json
 import sqlite3
 from typing import TYPE_CHECKING
 
+from devin_driver import PROFILE, DevinDriver
+from devin_driver.devin_agent import (
+    DevinAgent,
+    DevinAgentConfig,
+)
+from devin_driver.devin_listed import (
+    DATABASE,
+    FILE_GLOB,
+    listed,
+)
+from devin_driver.devin_traces import collect
 from hmz.harnessdrivers import (
     CanAdopt,
     CanListModels,
@@ -13,17 +24,6 @@ from hmz.harnessdrivers import (
     CanReadTraces,
     HarnessDriver,
 )
-from hmz.harnessdrivers.builtin.devin.devin_driver import PROFILE, DevinDriver
-from hmz.harnessdrivers.builtin.devin.devin_driver.devin_agent import (
-    DevinAgent,
-    DevinAgentConfig,
-)
-from hmz.harnessdrivers.builtin.devin.devin_driver.devin_listed import (
-    DATABASE,
-    FILE_GLOB,
-    listed,
-)
-from hmz.harnessdrivers.builtin.devin.devin_driver.devin_traces import collect
 
 if TYPE_CHECKING:
     from pathlib import Path

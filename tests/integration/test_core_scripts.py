@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import itertools
 import re
+import tomllib
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -430,10 +431,21 @@ _REACH = {
     'eval "$(printf %b "$@")"': "",
     '$(printf %b "$0")': "",
 }
-_COGANCHOR = "packages/hmz-drivers/src/hmz/coganchor"
+_COGANCHOR = "packages/hmz-drivers/_kit/hmz/coganchor"
 _ENVS = "packages/hmz-daemon/src/envs"
 _DESK = "packages/hmz-daemon/src/desk"
-_DRIVERS = "packages/hmz-drivers/src/hmz"
+_DRIVERS = "packages/hmz-drivers/_kit/hmz"
+
+
+def _own(kind: str) -> tuple[str, ...]:
+    """The files of Humanize's own drivers of a kind, each in a directory beside what they share."""
+    manifests = sorted((ROOT / "packages/hmz-drivers").glob("*/hmz.toml"))
+    return tuple(
+        f"packages/hmz-drivers/{at.parent.name}/*_driver/**/*.py"
+        for at in manifests
+        if tomllib.loads(at.read_text("utf-8"))["type"] == kind
+    )
+
 
 #: The units whose `effects.yaml` names what their scripts start.
 UNITS = {
@@ -494,6 +506,7 @@ UNITS = {
     "envdriver": Unit(
         "INV-ENVDRV-005",
         (
+            *_own("env-driver"),
             f"{_DRIVERS}/envdrivers/**/*.py",
             f"{_DRIVERS}/drivers/envdriving/**/*.py",
             f"{_COGANCHOR}/machines/**/*.py",
@@ -504,6 +517,7 @@ UNITS = {
     "harnessdriver": Unit(
         "INV-HRNDRV-005",
         (
+            *_own("harness-driver"),
             f"{_DRIVERS}/harnessdrivers/**/*.py",
             f"{_DRIVERS}/drivers/harnessdriving/**/*.py",
             f"{_COGANCHOR}/tailing.py",
@@ -656,6 +670,10 @@ def test_what_carries_a_route_starts_no_program_the_connector_does_not_declare()
 
 def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
     """INV-ENVDRV-005, INV-HRNDRV-005."""
+    for name in ("envdriver", "harnessdriver"):
+        # A place that has nothing in it is one that was moved: nothing would say so else.
+        empty = [one for one in UNITS[name].files if not any(ROOT.glob(one))]
+        assert empty == [], name
     given = {
         str(path.relative_to(ROOT))
         for unit in UNITS.values()
@@ -664,7 +682,7 @@ def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
     }
     starting = {
         str(path.relative_to(ROOT))
-        for package in (_COGANCHOR, _DRIVERS)
+        for package in (_COGANCHOR, _DRIVERS, "packages/hmz-drivers/*/*_driver")
         for path in ROOT.glob(f"{package}/**/*.py")
         if _starts_a_shell(path)
     }

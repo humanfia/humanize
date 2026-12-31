@@ -27,6 +27,7 @@ import ast
 import importlib.util
 import subprocess
 import sys
+import tomllib
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, TypeGuard, cast
@@ -38,9 +39,19 @@ from hmz.flows.engine import DEFAULT
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
-#: The repository root, and every Python package's `src/` tree under `packages/`.
+#: The repository root, and every Python package's `src/` tree under `packages/`: of
+#: `hmz-drivers`, `_kit/`, and the directory of each driver, which is a package of its own.
 ROOT = Path(__file__).resolve().parents[2]
-SRCS = tuple(sorted((ROOT / "packages").glob("hmz*/src")))
+DRIVERS = ROOT / "packages" / "hmz-drivers"
+MANIFESTS = {
+    f"{at.parent.name}_driver": tomllib.loads(at.read_text())["type"]
+    for at in sorted(DRIVERS.glob("*/hmz.toml"))
+}
+SRCS = (
+    *sorted((ROOT / "packages").glob("hmz*/src")),
+    DRIVERS / "_kit",
+    *(at.parent for at in sorted(DRIVERS.glob("*/hmz.toml"))),
+)
 
 #: Every package's private `_internal` subtree: may be imported ONLY by modules in its own
 #: distribution (never across packages).
@@ -62,13 +73,21 @@ ALLOWED: dict[str, set[str]] = {
     },
     # Humanize's own harness drivers, each found and loaded as any other is: the interface
     # and the engine, what several of them share there, and coganchor's public types.
-    "hmz.harnessdrivers.builtin": {"hmz.coganchor.types", "hmz.harnessdrivers"},
+    **{
+        one: {"hmz.coganchor.types", "hmz.harnessdrivers"}
+        for one, kind in MANIFESTS.items()
+        if kind == "harness-driver"
+    },
     # What an env driver imports: the interface with its errors, and the drivers' internal
     # helpers.
     "hmz.envdrivers": {"hmz.drivers._internal"},
     # Humanize's own env drivers, each a package found and run as any other is: the
     # interface, and coganchor's machines, targets and roads each reaches its machines through.
-    "hmz.envdrivers.builtin": {"hmz.coganchor", "hmz.envdrivers"},
+    **{
+        one: {"hmz.coganchor", "hmz.envdrivers"}
+        for one, kind in MANIFESTS.items()
+        if kind == "env-driver"
+    },
     # The process drivers run in: finding, loading and calling them.
     "hmz.drivers": {"hmz.coganchor", "hmz.envdrivers"},
     "hmz.drivers._internal": {"hmz.coganchor.types"},
@@ -99,6 +118,7 @@ SPLIT: dict[str, tuple[str, ...]] = {
         "hmz.envdrivers",
         "hmz.harnessdrivers",
         "hmz.harnessdrivers.profile",
+        *MANIFESTS,
     ),
     "sdk": ("hmz.sdk",),
     "hmz": ("hmz.cli", "hmz.tui"),
@@ -123,6 +143,10 @@ HANDOFFS: frozenset[tuple[str, str]] = frozenset(
 
 #: The modules each layer names outside its row of `ALLOWED`: empty now that every edge is gone.
 EDGES: dict[str, set[str]] = {}
+
+
+#: The top-level names that are Humanize's.
+OURS = frozenset({"hmz", *MANIFESTS})
 
 
 def _src_of(source: Path) -> Path:
@@ -202,7 +226,7 @@ def _named(node: ast.Import | ast.ImportFrom, package: str) -> set[str]:
         named = {one for one in inside if _is_module(one)}
         if len(named) < len(inside):
             named.add(module)
-    return {one for one in named if one.split(".")[0] == "hmz" and _is_module(one)}
+    return {one for one in named if one.split(".")[0] in OURS and _is_module(one)}
 
 
 def _within(
@@ -567,8 +591,9 @@ def _all_sources(pattern: str = "*.py") -> list[Path]:
     return sorted(
         source
         for src in SRCS
-        if (hmz_dir := src / "hmz").is_dir()
-        for source in hmz_dir.rglob(pattern)
+        for top in OURS
+        if (inside := src / top).is_dir()
+        for source in inside.rglob(pattern)
     )
 
 
@@ -602,14 +627,16 @@ def _imports() -> dict[str, frozenset[str]]:
 def test_the_tree_is_read_at_all() -> None:
     """A moved test reading an empty tree would pass every rule below."""
     assert "hmz.flows.engine" in _imports()
+    assert len(MANIFESTS) == 22
+    assert all("hmz." in " ".join(_imports()[one]) for one in ("claude_driver",))
     assert not (ROOT / "packages" / "hmz-core").exists()
     assert (ROOT / "packages" / "hmz-daemon" / "Cargo.toml").is_file()
     assert (ROOT / "packages" / "coganchor" / "Cargo.toml").is_file()
     for marker in (
         "packages/hmz-flowrt/src/hmz/flows/py.typed",
         "packages/hmz-sdk-python/src/hmz/sdk/py.typed",
-        "packages/hmz-drivers/src/hmz/coganchor/py.typed",
-        "packages/hmz-drivers/src/hmz/drivers/py.typed",
+        "packages/hmz-drivers/_kit/hmz/coganchor/py.typed",
+        "packages/hmz-drivers/_kit/hmz/drivers/py.typed",
         "packages/hmz/src/hmz/cli/py.typed",
         "packages/hmz/src/hmz/tui/py.typed",
         "packages/hmz-web/src/hmz/web/py.typed",

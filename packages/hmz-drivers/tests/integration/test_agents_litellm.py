@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed, ReflectiveTool
 from hmz.coganchor.fence import Fence
-from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
+from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )

@@ -1,10 +1,11 @@
 //! Where drivers are, and which one an id or an alias is. Read off their `hmz.toml` alone.
 
+use std::cell::LazyCell;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{DiscoveredPlugin, Kind, PluginManifest, python};
+use super::{DiscoveredPlugin, Kind, PluginManifest, own, there};
 use crate::api::workspace::resolved;
 use crate::catalog::archive::opened;
 use crate::catalog::installing::RECORD;
@@ -84,6 +85,17 @@ impl Found {
     pub fn behind<'a>(&'a self, one: &'a Driver) -> impl Iterator<Item = &'a Driver> {
         self.shadowed.iter().filter(|each| each.id() == one.id())
     }
+
+    /// Every one there is, or the one a name is answered by and those it hides.
+    pub fn of(&self, name: Option<&str>) -> Vec<&Driver> {
+        let Some(name) = name else {
+            return self.drivers.iter().chain(&self.shadowed).collect();
+        };
+        let found = self.find(name).into_iter();
+        found
+            .flat_map(|one| std::iter::once(one).chain(self.behind(one)))
+            .collect()
+    }
 }
 
 /// Where drivers of a kind given by a path or a URL are installed.
@@ -104,48 +116,50 @@ pub fn recorded(at: &Path) -> Option<Installed> {
     serde_json::from_slice(&std::fs::read(at.join(RECORD)).ok()?).ok()
 }
 
-/// Every driver in the user's place, each flowverse's and Humanize's own, the nearest first. Where
-/// no Python has Humanize's own, they are not among them.
+/// Every driver in the user's place, each flowverse's and Humanize's own, the nearest first. What
+/// Humanize's own are is known without them. One that does not run on all Pythons is held to the one
+/// there is, where there is one: none is made to look for drivers.
 pub fn drivers(places: &Places, kind: Kind) -> Found {
-    let python = python().ok();
-    let shipped = python.as_ref().map(|one| match kind {
-        Kind::Harness => one.harnessdrivers.join("builtin"),
-        _ => one.envdrivers.join("builtin"),
-    });
+    let python = LazyCell::new(|| there(places).map(|one| one.version));
     let mut searched = vec![("user", user(places, kind), String::new())];
     let theirs = theirs(places, kind).into_iter();
     searched.extend(theirs.map(|(at, verse)| ("flowverse", at, verse)));
-    searched.extend(shipped.map(|at| ("builtin", at, String::new())));
+    searched.push(("builtin", PathBuf::new(), String::new()));
 
     let mut found = Found::default();
     for (origin, place, verse) in searched {
-        let (entries, skipped) = scan(&place, &[kind.as_str()], &[]);
+        let (entries, skipped) = match origin {
+            "builtin" => own::manifests(places, kind),
+            _ => {
+                let (entries, skipped) = scan(&place, &[kind.as_str()], &[]);
+                let entries = entries.into_iter().filter_map(|one| match one.manifest {
+                    Manifest::Package(said) => Some((one.at, *said)),
+                    Manifest::Flowverse(_) | Manifest::Ref(_) => None,
+                });
+                (entries.collect(), skipped)
+            }
+        };
         found.skipped.extend(skipped);
         // Every name taken in this place, and by what. Only one that can be used takes its own.
         let mut taken: Vec<(String, PathBuf)> = Vec::new();
-        for entry in entries {
-            let Manifest::Package(manifest) = entry.manifest else {
-                continue;
-            };
-            let manifest = *manifest;
+        for (at, manifest) in entries {
             let names: Vec<String> = manifest.names().into_iter().map(str::to_owned).collect();
-            let version = python.as_ref().map(|one| one.version.as_str());
             let usable = already(&taken, &names, kind)
-                .and_then(|()| runs(&manifest, version))
+                .and_then(|()| runs(&manifest, || python.clone()))
                 .and_then(|()| match kind {
                     Kind::Harness => claimed(&found.drivers, &manifest),
                     _ => Ok(()),
                 })
-                .and_then(|()| root(places, &entry.at, origin));
+                .and_then(|()| root(places, &at, origin));
             let root = match usable {
                 Ok(root) => root,
                 Err(why) => {
-                    found.skipped.push(Skipped { at: entry.at, why });
+                    found.skipped.push(Skipped { at, why });
                     continue;
                 }
             };
-            taken.extend(names.into_iter().map(|name| (name, entry.at.clone())));
-            let installed = (origin != "builtin").then(|| recorded(&entry.at)).flatten();
+            taken.extend(names.into_iter().map(|name| (name, at.clone())));
+            let installed = (origin != "builtin").then(|| recorded(&at)).flatten();
             let hidden = found.drivers.iter().any(|one| one.id() == manifest.id);
             let one = Driver {
                 plugin: DiscoveredPlugin {
@@ -154,7 +168,7 @@ pub fn drivers(places: &Places, kind: Kind) -> Found {
                     root,
                 },
                 verse: verse.clone(),
-                at: entry.at,
+                at,
                 installed,
             };
             if hidden {
@@ -200,12 +214,19 @@ fn claimed(drivers: &[Driver], manifest: &PluginManifest) -> Result<(), String> 
     })
 }
 
-/// Refuses a driver that does not run on the Python there is.
-pub fn runs(manifest: &PluginManifest, python: Option<&str>) -> Result<(), String> {
-    let (Some(wanted), Some(python)) = (&manifest.requires_python, python) else {
+/// Refuses a driver that does not run on the Python there is, whose version is asked for one that
+/// says which it runs on alone.
+pub fn runs(
+    manifest: &PluginManifest,
+    python: impl FnOnce() -> Option<String>,
+) -> Result<(), String> {
+    let Some(wanted) = &manifest.requires_python else {
         return Ok(());
     };
-    if runs_on(wanted, python) {
+    let Some(python) = python() else {
+        return Ok(());
+    };
+    if runs_on(wanted, &python) {
         return Ok(());
     }
     let id = &manifest.id;
@@ -217,7 +238,7 @@ pub fn runs(manifest: &PluginManifest, python: Option<&str>) -> Result<(), Strin
 /// Opens a driver out of its own place alone, before it takes a name.
 fn root(places: &Places, at: &Path, origin: &str) -> Result<PathBuf, String> {
     if origin == "builtin" {
-        return opened(places, at);
+        return Ok(at.to_owned());
     }
     check_place(places, at)?;
     let root = opened(places, at)?;

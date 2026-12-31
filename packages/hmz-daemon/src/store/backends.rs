@@ -8,7 +8,7 @@ use tokio::runtime::Handle;
 
 use crate::places::Places;
 use crate::plugins::drivers::Drivers;
-use crate::plugins::{Kind, found};
+use crate::plugins::{Hosting, Kind, finding, waited};
 use crate::store::epics::{Harness, Harnesses};
 
 type Said = Result<Arc<DriverInfo>, String>;
@@ -36,9 +36,10 @@ impl Backends {
     /// What the driver of a harness says it is now, and what each package of its id last said here
     /// while it was usable, the nearest first; None where there is no harness of the name.
     fn asked(&self, name: &str) -> Option<(Said, Vec<Arc<DriverInfo>>)> {
-        let (found, python) = found(&self.places, Kind::Harness);
+        let found = waited(|| finding::drivers(&self.places, Kind::Harness));
         let nearest = found.find(name)?;
         let now = self.runtime.block_on(async {
+            let python = Hosting::Brought(self.places.clone());
             let driven = self.drivers.driven(&self.places, &found, name, &python);
             let (driver, said) = driven.await?;
             let said = match said {

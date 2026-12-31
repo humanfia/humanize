@@ -15,19 +15,19 @@ from typing import TYPE_CHECKING
 import pytest
 from pydantic import BaseModel, Field
 
+from claude_driver.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+)
+from cursor_agent_driver.agent import (
+    CursorAgent,
+    CursorAgentConfig,
+)
 from hmz.coganchor.agents import (
     AgentBase,
     ReflectiveCommand,
     ReflectiveTool,
     SessionBase,
-)
-from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
-)
-from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver.agent import (
-    CursorAgent,
-    CursorAgentConfig,
 )
 from tests.support.doubles_agents import standins
 

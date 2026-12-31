@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[3]
 COPIES = {
     "protocol/flow/openrpc.json": "packages/hmz-flowrt/src/hmz/flows/shapes.json",
     "protocol/harnessdriver/openrpc.json": (
-        "packages/hmz-drivers/src/hmz/drivers/_internal/shapes.json"
+        "packages/hmz-drivers/_kit/hmz/drivers/_internal/shapes.json"
     ),
 }
 
@@ -41,7 +41,7 @@ COPIES = {
 #: says how it stands to a flow.
 CODEC = (
     "packages/hmz-flowrt/src/hmz/flows/wire.py",
-    "packages/hmz-drivers/src/hmz/drivers/_internal/wire.py",
+    "packages/hmz-drivers/_kit/hmz/drivers/_internal/wire.py",
     "Not part of what a flow imports: `hmz.flows` does not re-export these.\n",
     "Written by `packages/hmz-flowrt/scripts/wire_shapes.py` from the copy `hmz-flowrt` ships.\n",
 )

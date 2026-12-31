@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.harnessdrivers.builtin.mimo import mimo_driver
-from hmz.harnessdrivers.builtin.opencode import opencode_driver
+import mimo_driver
+import opencode_driver
 
 from .logs import ALL
 

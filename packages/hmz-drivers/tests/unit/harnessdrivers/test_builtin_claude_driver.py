@@ -10,6 +10,11 @@ from pathlib import Path
 
 import pytest
 
+from claude_driver import ClaudeDriver
+from claude_driver.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+)
 from hmz.harnessdrivers import (
     CanAccount,
     CanAdopt,
@@ -21,11 +26,6 @@ from hmz.harnessdrivers import (
     CanTally,
     HarnessDriver,
     engine,
-)
-from hmz.harnessdrivers.builtin.claude.claude_driver import ClaudeDriver
-from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
 )
 
 #: A config to hand what changes one, as a flow's session hands its own.

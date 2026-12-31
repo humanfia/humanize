@@ -34,7 +34,8 @@
 # {git:lfs}: the Git LFS server of a repository
 # {tls:ca}: the certificates this system trusts, or those SSL_CERT_FILE, SSL_CERT_DIR or GIT_SSL_CAINFO name
 # {uv:index}: a package index that uv's or pip's own configuration names
-# {python}, {python:site}: the Python of hmz-daemon(1), "FINDING PYTHON", and where its packages are
+# {python}, {python:base}: the Python of the driver hosts, "PYTHON" in hmz-daemon(1), and the one it is made on
+# {checkout}: for a build of version 0.0.0, the checkout it lies in the `target` of or was built in
 # {python:flows}: the Python a flow worker runs on
 # {plugin:exec}, {plugin:setup}: the [exec].command and [exec].setup of a format 1 package
 # {import:archive}: a .hmzepic that a client uploads
@@ -86,7 +87,7 @@ filesystem:
     - "{import:archive}"
     # Humanize's own programs and drivers:
     - bin/*/coganchor
-    - "{python:site}/hmz/{envdrivers,harnessdrivers}/builtin/*/hmz.toml"
+    - "{checkout}/packages/hmz-drivers/**"
     # The system:
     - /etc/machine-id  # to tell this machine from others that share a home
     - /dev/tty  # whether `run` has a terminal; opened, never read
@@ -212,6 +213,8 @@ network:
     - https://o4511914126344192.ingest.us.sentry.io:443
     # The official flowverse, flows and the skills of roles, by git:
     - git+https://github.com:443/humanfia/flowverse
+    - git+https://github.com:443/humanfia/humanize  # its own drivers, at the tag of its release
+    - https://codeload.github.com:443/humanfia/humanize/tar.gz/refs/tags/*  # the same, where git cannot
     - https://github.com:443/{owner}/{repo}
     - "https://{role:skill}"
     - "ssh://{role:skill}"
@@ -386,8 +389,9 @@ subprocess:
     - rm  # the same
     - getconf  # the same
     - hmz-daemon  # itself: the detached daemon, each `runner`, and `run` under `serve`
-    - "{python}"  # the host of a format 0 or built-in driver; and to ask what that Python is, or read a time
+    - "{python}"  # the host of a format 0 driver; and to ask what that Python is, or read a time
     - "{python:flows}"  # a flow worker, through the coganchor controller, on its machine
+    - "{python:base}"  # to make the environment of the driver hosts
     - "{plugin:exec}"  # an env driver, a harness driver or a flow of format 1
     - "{plugin:setup}"  # as such a package is installed, in the copy that is installed
     - "{env:argv}"  # by a flow or a person
