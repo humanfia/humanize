@@ -18,7 +18,7 @@ from textual.widgets.option_list import Option
 from hmz.tui.words import t
 
 from .accounts import _CALLED
-from .calls import _UNREACHED, LOCAL_DAEMON, _registered, _rpc, remotes
+from .calls import _UNREACHED, LOCAL_DAEMON, _registered, _rpc, remotes, to_the_end
 from .form import _STEPS, Form, Question, _listed
 from .marks import _APART_MARK, _DOT, _NO, _TAKES_AWAY, _YES, _worded, bad, iffy
 from .pages import _DAEMONS, Pages
@@ -789,9 +789,7 @@ class Daemons(Pages):
                 return f"{name}: {why}"
             return t("{what}: {value}", what=name, value=t("Applied"))
 
-        said = await asyncio.gather(
-            *(asyncio.to_thread(applies, one) for one in daemons)
-        )
+        said = await asyncio.gather(*(to_the_end(applies, one) for one in daemons))
         self._said = escape(_DOT.join(said))
         self._told.append(f"[dim]{self._said}[/dim]")
         self._fill()

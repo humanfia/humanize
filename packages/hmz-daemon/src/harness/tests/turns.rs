@@ -462,16 +462,9 @@ async fn req_hrndrv_060_a_turn_that_is_given_up_is_over_for_what_it_calls_back()
     let session = bench.session().await;
     let stuck = does(json!([{"say": "at it"}, {"stuck": 1}]));
     let taken = bench.takes(&session, asks(&stuck), "text").await;
-    let harnesses = bench.harnesses();
-    let (plugin, ..) = harnesses
-        .finds("double", Wanted::Known)
-        .await
-        .unwrap()
-        .unwrap();
-    let driving = harnesses.driving(&plugin).await.unwrap();
     let asked = &bench.asked("double", "turn.start")[0];
     let text = |name: &str| asked[name].as_str().unwrap().to_owned();
-    let route = driving.route(&text("session_id")).unwrap();
+    let route = bench.route(&text("session_id")).await;
     let turning = route.turning(&text("session_id")).unwrap();
     assert_eq!(turning.turn_id, text("turn_id"));
     assert!(!turning.over.is_cancelled());

@@ -13,11 +13,12 @@ use tokio_util::sync::CancellationToken;
 
 use super::attending::Attending;
 use super::tree::{Marks, Tree};
-use super::{LEAVING, Tasks, broken};
+use super::{LEAVING, Of, Task, Tasks, broken};
 use crate::coganchor::running::{Running, Status, Stream};
 use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::session::lock;
+use crate::trace::own::Hosted;
 use crate::wire::harness::{
     ErrorKind, Looked, OUTPUT, ProcessExitedParams, ProcessLookResult, ProcessOutputParams,
     ProcessRunResult, ProcessStopResult, ProcessWriteResult, Reach, Written, method,
@@ -60,9 +61,13 @@ enum Whom {
 
 pub(super) struct Program {
     pub id: String,
+    /// The session it is of, where it is of one.
+    pub of: Option<Of>,
     pub running: Arc<Running>,
     /// Its processes, or None where they are not of this machine.
     tree: Option<Arc<Mutex<Tree>>>,
+    /// Counts it among what the run started, until it has ended.
+    hosted: Mutex<Option<Hosted>>,
     types: mpsc::UnboundedSender<Typed>,
     /// When what is left of it is killed, once it is being stopped.
     due: watch::Sender<Option<Instant>>,
@@ -76,9 +81,9 @@ pub(super) struct Program {
 
 impl Program {
     pub fn new(
-        id: String,
+        (id, of): (String, Option<Of>),
         running: Running,
-        tree: Option<Tree>,
+        (tree, hosted): (Option<Tree>, Option<Hosted>),
         tasks: Tasks,
         attending: Attending,
     ) -> Self {
@@ -88,8 +93,10 @@ impl Program {
         tokio::spawn(typing(running.clone(), typed));
         Self {
             id,
+            of,
             running,
             tree: tree.map(|tree| Arc::new(Mutex::new(tree))),
+            hosted: Mutex::new(hosted),
             types,
             due: watch::Sender::new(None),
             stopped: watch::Sender::new(None),
@@ -97,6 +104,17 @@ impl Program {
             tasks,
             attending: Arc::new(attending),
         }
+    }
+
+    /// Answers nothing of it more, and has all there is copied, as it has ended.
+    fn lets_go(&self) {
+        drop(lock(&self.hosted).take());
+        self.attending.ending(&self.tasks);
+    }
+
+    /// Waits for that, once it was stopped, for as long as it takes to copy what little is left.
+    pub async fn is_attended(&self) {
+        let _ = tokio::time::timeout(KILLED, self.attending.ends(&self.tasks)).await;
     }
 
     /// Has what tells its processes be known, which only the program itself says, just as it was
@@ -167,6 +185,7 @@ impl Program {
         }
         let _all = budget.acquire_many(UNACKNOWLEDGED as u32).await;
         let (code, signal) = ended(self.running.wait().await);
+        self.lets_go();
         // What is not here by then still comes.
         tokio::select! {
             () = self.attending.ends(&self.tasks) => {}
@@ -232,7 +251,7 @@ impl Program {
         let (code, signal) = ended(self.running.wait().await);
         // It may have been the CLI, whose log its driver reads next. One whose time is over, or whom
         // nobody waits for, does not wait for that either, and it comes all the same.
-        self.attending.ending(&self.tasks);
+        self.lets_go();
         if !timed_out {
             tokio::select! {
                 () = self.attending.ends(&self.tasks) => {}
@@ -332,7 +351,7 @@ impl Program {
             self.tasks.runs(async move {
                 let how = me.ends().await;
                 // Its driver may be gone, and nobody else see to that; or start the next at once.
-                me.attending.ending(&me.tasks);
+                me.lets_go();
                 me.stopped.send_replace(Some(how));
             });
         }
@@ -346,9 +365,10 @@ impl Program {
         Ok(ProcessStopResult { code, signal })
     }
 
-    /// Ends one that nobody asks of any more.
-    pub fn leaves(self: Arc<Self>) {
+    /// Ends one that nobody asks of any more, `starting` being held until it has.
+    pub fn leaves(self: Arc<Self>, starting: Option<Task>) {
         self.tasks.clone().runs(async move {
+            let _starting = starting;
             if let Err(why) = self.stops(LEAVING).await {
                 logs(format_args!("a program that was given up: {why}"));
             }

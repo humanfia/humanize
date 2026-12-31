@@ -277,8 +277,8 @@ _MDIR_/daemon.sock, _MDIR_/ingress.sock, _MDIR_/ai-\*.sock
 	Mode-0600 Unix-domain stream sockets served by *hmz-daemon*.
 
 _MDIR_/coganchor.sock
-	The *coganchor controller* every other machine, every fence and every flow
-	worker is reached through; started where none runs.
+	The *coganchor controller* every other machine, every fence, every flow worker
+	and every coding agent is reached through; started where none runs.
 
 _MDIR_/daemon.json, _MDIR_/daemon.lock
 	Presence record (pid, protocol) and startup exclusion lock.

@@ -24,6 +24,8 @@ use super::reach::Route;
 pub struct Skill {
     pub name: String,
     pub at: PathBuf,
+    /// The flow or the repository it was found in, as that led then: it is to lead nowhere else.
+    pub root: PathBuf,
 }
 
 /// What remains for one turn to spend, every budget it runs under taken together.

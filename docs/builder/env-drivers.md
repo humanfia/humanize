@@ -184,7 +184,7 @@ What `open` answers: the machine, and how to reach it.
 | `workdir` | The directory the environment works in, absolute or `~/…`. |
 | `resources` | What the machine was given, as a flow's resource mixins read it. |
 | `managed` | Whether hmz brought the machine up and so takes it down on close. Default `True`; `False` for a machine the runtime names, such as an ssh host, which close leaves running. |
-| `mirrored` | Whether an agent anchored to a machine hmz did not bring up still works in a mirror of its own, as on a machine it brought up. Set it for a machine whose files may be this machine's at the same paths. |
+| `mirrored` | Whether an agent anchored to a machine hmz did not bring up still works in a mirror of its own, as on a machine it brought up. Set it for a machine whose files may be this machine's at the same paths. Without it, hmz compares the two directories before a turn and mirrors apart where they are, or may be, the same one. |
 | `path` | Directories put ahead of the machine's own `PATH` for an agent's CLI installed there, each absolute or `~/…`. Default none. |
 
 `target` is any target coganchor reads. Once the machine is reached, files, commands and

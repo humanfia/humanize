@@ -142,6 +142,13 @@ KNOWN = {
     },
     "packages/hmz-daemon/src/desk/each.sh": {"GREP_OPTIONS": _DROPPED},
     "packages/hmz-daemon/src/flow/worker.rs": {"HMZ_FLOW_CALLBACK": _DROPPED},
+    "packages/hmz-daemon/src/harness/composing/hosts.rs": dict.fromkeys(
+        (
+            "KIMI_SEARCH_BASE_URL", "MOONSHOT_SEARCH_BASE_URL", "STENCIL_SEARCH_URL",
+            "STENCIL_SPOTLIGHT_URL",
+        ),
+        "of a CLI's own environment: the host it names is left out of those the CLI may reach",
+    ),
     "packages/hmz-daemon/src/harness/programs/starting.rs": {
         "HMZ_FLOW_CALLBACK": _DROPPED
     },

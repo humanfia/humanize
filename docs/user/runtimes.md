@@ -206,7 +206,11 @@ Unless the flow chooses, and in every chat:
 
 So a CLI missing on the runtime does not fail the turn: the CLI runs on this machine instead, except on a Mac (see [Good to know](#good-to-know)). A flow can also ask for the CLI installed on the runtime, or for Humanize's CLI on another machine; such a turn fails rather than moving elsewhere.
 
-When the CLI runs on this machine for work on a runtime, Humanize keeps a local copy of the project at the same path on this machine. That local path must be empty, missing, or an earlier copy from the same host. Humanize reads and updates the local copy beneath its root. If a mirror lookup would leave the copy through a link, the call fails with `EXDEV` and Humanize sends no filesystem request through that link. The link itself can still be inspected, renamed, or removed. No-follow time and mode changes on a symbolic link run locally. Creating a hard link to the symbolic link itself returns `EOPNOTSUPP`.
+When the CLI runs on this machine for work on a runtime, Humanize keeps a local copy of the project at the same path on this machine. That local path must be empty, missing, or an earlier copy from the same host.
+
+The path may also hold the project itself: your home directory is on a network file system both machines mount, or the runtime is this machine. Humanize then never makes the copy there. It keeps it under `${XDG_STATE_HOME:-~/.local/state}/hmz/envs/mirrors/` and removes it when the run closes its environment. It looks at both directories before a turn to tell, without writing to either, and also keeps the copy there when it cannot tell, such as when the path is on SSHFS, SMB or another FUSE file system. The CLI then works in a directory named for that run, so a CLI that can only continue a conversation in the directory it began in cannot continue one from an earlier run. A working directory that holds Humanize's own state, such as that home directory itself, is refused instead: install the CLI on the runtime to work in it.
+
+Humanize reads and updates the local copy beneath its root. If a mirror lookup would leave the copy through a link, the call fails with `EXDEV` and Humanize sends no filesystem request through that link. The link itself can still be inspected, renamed, or removed. No-follow time and mode changes on a symbolic link run locally. Creating a hard link to the symbolic link itself returns `EOPNOTSUPP`.
 
 The kernel resolves the CLI's own file calls with the CLI's permissions and any configured fence. Do not change the local copy from outside the session while a turn runs.
 
@@ -282,7 +286,7 @@ that machine in place of this one. See
 
 ## Clean up after a killed run
 
-When a run closes its environment, Humanize removes the container, swarm service, Apple container, or Slurm job it started. If a run is killed outright, those resources and the local mirror of the work directory stay behind. Start another run on this machine on the same `docker`, `swarm`, `apple-container`, or `slurm` runtime to remove the container, service, or job automatically. On a `slurm` runtime that also removes the local mirror. On the others the mirror stays if it holds any file: delete its directory under `${XDG_STATE_HOME:-~/.local/state}/hmz/envs/mirrors/` once no epic or chat is active.
+When a run closes its environment, Humanize removes the container, swarm service, Apple container, or Slurm job it started. If a run is killed outright, those resources and any local mirror kept under `hmz/envs/mirrors/` stay behind. Start another run on this machine on the same `docker`, `swarm`, `apple-container`, or `slurm` runtime to remove the container, service, or job automatically. On a `slurm` runtime that also removes the local mirror. On the others the mirror stays if it holds any file: delete its directory under `${XDG_STATE_HOME:-~/.local/state}/hmz/envs/mirrors/` once no epic or chat is active.
 
 Humanize checks its labels (`humanize=<uid>`, `humanize.host`, `humanize.pid`) and removes only resources that you started on this host from a process that is no longer running. It never removes resources for another user or host, or a running container named in **Container** on a Docker runtime.
 
