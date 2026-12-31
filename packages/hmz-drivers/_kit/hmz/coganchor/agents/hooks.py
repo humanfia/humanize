@@ -252,6 +252,8 @@ class Hooks:
         #: and None until something asks for it. Held here rather than on the agent so that
         #: it outlives a CLI process restarted mid-session, exactly as what is hung does.
         self._gate: Gate | None = None
+        #: What the CLI's own table is told to run to reach them.
+        self.relay: tuple[str, ...] = COMMAND
         # Hung and taken down from wherever the flow happens to be, and fired from the thread
         # a turn is running on, which is not that one.
         self._lock = threading.Lock()
@@ -277,6 +279,7 @@ class Hooks:
         """
         made = Hooks(moments, self.agent)
         made._hung, made._lock = self._hung, self._lock
+        made.relay = self.relay
         return made
 
     def on(self, moment: Moment, hook: Hook, *, tool: str = "") -> Hung:
@@ -657,9 +660,11 @@ class Gate:
 
         Returns:
           The relay, as argv: it carries the one call its CLI writes on a program's stdin to
-          the turn's cog, so that the hook runs in this process.
+          the turn's cog, so that the hook runs in this process -- or to the owner of the turn's
+          session, where that starts the turn.
         """
-        return list(COMMAND)
+        hooks = self._hooks()
+        return list(COMMAND if hooks is None else hooks.relay)
 
     def table(self, wait: int) -> dict[str, Any]:
         """These moments as the hook table a CLI's own settings hold.

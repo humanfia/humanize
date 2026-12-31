@@ -150,6 +150,7 @@ class Owner:
         env: Mapping[str, str] | None = None,
         hello: bool = True,
         before: str = "",
+        starts: bool = False,
     ) -> None:
         """Starts it.
 
@@ -158,6 +159,7 @@ class Owner:
           env: Variables of its environment, besides this test's.
           hello: Whether to say hello.
           before: Python it runs first, which shortens a wait that is not to be waited out.
+          starts: Whether its driver is one that has this owner start its CLIs, and says so.
         """
         import tomllib
 
@@ -199,7 +201,8 @@ class Owner:
         for reads in (self._reads, self._logs):
             threading.Thread(target=reads, daemon=True).start()
         if hello:
-            assert self.hello() == {"protocol": "1"}
+            said = {"starts": "owner"} if starts else {}
+            assert self.hello() == {"protocol": "1", **said}
 
     def __enter__(self) -> Self:
         return self

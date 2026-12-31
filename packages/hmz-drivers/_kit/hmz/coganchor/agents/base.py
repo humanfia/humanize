@@ -65,6 +65,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.homes import Home, Virtual
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.machines import MachineConfig
+    from hmz.coganchor.owned import Edits, Housed, Owned, Permit, Runs
     from hmz.coganchor.prices import Listing
     from hmz.coganchor.tailing import Tail
 
@@ -774,6 +775,41 @@ class AgentBase(ABC):
         #: What takes that directory and the one its virtual homes are built in away: called
         #: as the agent is stopped, and by the collector for one merely let go of.
         self._sweeping: list[weakref.finalize[..., Any]] = []
+        self._by_owner: Owned | None = None
+
+    @property
+    def owned(self) -> Owned | None:
+        """The session of the owner's that this agent drives, or None where it starts its CLI.
+
+        Set by whatever drives the flow before the agent opens anything, of a driver whose class
+        says `starts = "owner"`. The owner then knows where the CLI runs and what holds it: the
+        agent has no fence, machine or holder of its own, and asks :attr:`runs` and :attr:`permit`.
+        """
+        return self._by_owner
+
+    @owned.setter
+    def owned(self, owned: Owned | None) -> None:
+        self._by_owner = owned
+        if owned is not None:
+            self._toolbox.relay = owned.runs.tools
+            self._hooks.relay = owned.runs.hook
+
+    @property
+    def runs(self) -> Runs | None:
+        """Where and how the owner runs this agent's CLI, or None where the agent does."""
+        return None if self._by_owner is None else self._by_owner.runs
+
+    @property
+    def permit(self) -> Permit | None:
+        """What this agent's session is held to, or None where the agent holds itself to a fence."""
+        return None if self._by_owner is None else self._by_owner.permit
+
+    @property
+    def works_afar(self) -> bool:
+        """Whether its work is on another machine than this, wherever its CLI runs."""
+        return (
+            self.anchor is not None if self._by_owner is None else self._by_owner.afar
+        )
 
     @property
     def id(self) -> str:
@@ -1374,6 +1410,47 @@ class AgentBase(ABC):
                 sandbox=self._config.fence_backend,
             )
         return fence
+
+    def lets(self, *, write: bool) -> Callable[[str], bool]:
+        """What of this machine is read, or written, for this agent outside what holds it.
+
+        As its fence does (:func:`_within`); or, for a CLI the owner starts, where the owner keeps
+        the session's files and nowhere else, however a link there leads.
+        """
+        if self.runs is None:
+            return _within(self.fenced(), write=write)
+        kept = self.kept()
+        if kept is None:
+            return lambda _path: False
+        root = os.path.realpath(kept)
+        return lambda path: (
+            (at := os.path.realpath(path)) == root or at.startswith(f"{root}{os.sep}")
+        )
+
+    def permits(self, *, write: bool) -> Callable[[str], bool]:
+        """What of this machine its :attr:`permit` lets it read, or write, links followed.
+
+        For what this process does in the place of a CLI the owner starts here, outside what
+        holds that: judged as :func:`_within` judges a fence, and none of Humanize's stores.
+        """
+        from dataclasses import replace
+
+        from hmz.coganchor.fence import Fence, stores
+
+        permit, runs = self.permit, self.runs
+        if permit is None or runs is None or not permit.fenced:
+            return lambda _path: True
+        fence = Fence.of(
+            rules=permit.rules,
+            online=True,
+            workdir=runs.cwd,
+            home="",
+            read=[one for one in (runs.given, runs.skills) if one],
+            write=[one for one in (runs.home, runs.kept, runs.unpacked) if one],
+        )
+        if fence.open:
+            return lambda _path: True
+        return _within(replace(fence, deny=(*fence.deny, *stores())), write=write)
 
     def _drawn(self) -> tuple[Fence, bool] | None:
         """:meth:`fenced`, before Humanize's stores are carved out of it.
@@ -1988,6 +2065,7 @@ class AgentBase(ABC):
                 # turn was not moved would be a gate a failed account walks round. What a
                 # turn there stops to ask is put to whoever answers for this agent.
                 made._hooks = self._hooks.carried(type(made).moments)
+                made.owned = self._by_owner
                 made._stands_for = weakref.ref(self)
                 # Watched where this agent is, by nothing of its own: what it says comes back
                 # through this agent's turn and is shown as this agent's. A stand-in that
@@ -2169,10 +2247,14 @@ class AgentBase(ABC):
           is so: an agent no run drives, a machine set to `sessions_in_epic = false`, and a machine
           that cannot supervise a turn. For a backend nothing is written down about, its
           directory in :attr:`keeps`, or None where there is none and nothing says where its
-          CLI keeps them.
+          CLI keeps them. For a CLI the owner starts, where the owner says they are.
         """
+        from pathlib import Path
+
         from hmz.coganchor.backends import named
 
+        if (runs := self.runs) is not None:
+            return None if runs.kept is None else Path(runs.kept)
         profile = named(self.backend)
         if profile is None:
             return None if self.keeps is None else self.keeps / self.backend
@@ -2256,7 +2338,9 @@ class AgentBase(ABC):
         from hmz.coganchor.tailing import road
 
         profile = named(self.backend)
-        if profile is None or not profile.logs or self.keeps is None:
+        if self._by_owner is not None or profile is None or not profile.logs:
+            return False  # The owner copies what its CLI logs elsewhere.
+        if self.keeps is None:
             return False
         if _unkept():
             return False
@@ -2360,6 +2444,30 @@ class AgentBase(ABC):
         )
         return None if spec is None else replace(spec, merges=tuple(merges))
 
+    def housed(self, edits: Edits | None = None) -> Housed | None:
+        """A home for one process of this agent's CLI, built by the owner, or None for none.
+
+        Args:
+          edits: What is asked of it, or None for nothing beyond what the CLI's profile says --
+            and no home, for a CLI that :meth:`virtual` has none for.
+
+        Raises:
+          NotImplementedError: If this agent starts its CLI itself, which :meth:`homed` is for.
+          Refused: If it could not be built, or the CLI has no home that could be asked `edits` of.
+        """
+        from hmz.coganchor.owned import Edits, Refused
+
+        if self._by_owner is None:
+            raise NotImplementedError(f"{self._id}: no owner builds its CLI a home")
+        if edits is None and self.virtual() is None:
+            return None
+        try:
+            return self._by_owner.houses(edits or Edits())
+        except Refused as why:
+            if edits is None and why.kind == "UnsupportedOperation":
+                return None
+            raise
+
     def homed(
         self,
         skills: Iterable[Loaded] | None = None,
@@ -2431,10 +2539,22 @@ class AgentBase(ABC):
         there by a program of the agent's would lead wherever it pointed.
 
         Returns:
-          It, made with this agent's directory of homes and taken away with it.
+          It, made with this agent's directory of homes and taken away with it; or the one the
+          owner has for it, taken away with the session.
+
+        Raises:
+          NotImplementedError: If the owner runs its CLI on another machine, which reads none here.
         """
+        from pathlib import Path
+
         from hmz.coganchor import homes
 
+        if self._by_owner is not None:
+            if self._by_owner.runs.given is None:
+                raise NotImplementedError(
+                    f"{self.backend} is given files only where it runs on this machine"
+                )
+            return Path(self._by_owner.runs.given)
         return self._homing() / homes.GIVEN
 
     def give(self, source: str | os.PathLike[str], into: Path) -> None:
@@ -2460,6 +2580,13 @@ class AgentBase(ABC):
         """
         from hmz.coganchor import beneath
 
+        if self.permit is not None:
+            reads = self.permits(write=False)
+            real = os.path.realpath(source)
+            if not reads(real):
+                raise PermissionError(errno.EACCES, "it may not be read", str(source))
+            beneath.copied(real, into, reads)
+            return
         fence = self.fenced()
         if fence is not None and fence.open:
             fence = None
@@ -2481,10 +2608,20 @@ class AgentBase(ABC):
         copy this agent made.
 
         Returns:
-          It, made with this agent's directory of homes and taken away with it.
+          It, made with this agent's directory of homes and taken away with it; or the one the
+          owner has for it, as the CLI's machine names it.
+
+        Raises:
+          NotImplementedError: If the owner has none for it.
         """
+        from pathlib import Path
+
         from hmz.coganchor import homes
 
+        if self._by_owner is not None:
+            if self._by_owner.runs.unpacked is None:
+                raise NotImplementedError(f"{self.backend} has nowhere to unpack into")
+            return Path(self._by_owner.runs.unpacked)
         return self._homing() / homes.UNPACKED
 
     def _homing(self) -> Path:
@@ -2587,8 +2724,9 @@ class AgentBase(ABC):
         self,
         argv: list[str],
         cwd: str = "",
-        home: Home | None = None,
+        home: Home | Housed | None = None,
         virtual: Virtual | None = None,
+        **over: Any,
     ) -> Launch:
         """One turn of this agent, as what to actually start (:mod:`hmz.coganchor.launch`).
 
@@ -2631,6 +2769,8 @@ class AgentBase(ABC):
           virtual: What the virtual home is made of, for a CLI under a harness on another
             machine, whose anchor builds it there around the CLI (:meth:`virtual`); None for
             every skill this agent was given and nothing merged.
+          **over: For a CLI the owner starts, what else it is started with: what a
+            :class:`~hmz.coganchor.owned.Start` says. The rest is the owner's to add.
 
         Returns:
           The launch: `argv` under what the controller holds it under -- the anchor's cog,
@@ -2642,9 +2782,18 @@ class AgentBase(ABC):
           Unfenced: If the agent is fenced, its turns land on another machine, and that
             machine cannot fence the commands run on it.
         """
+        from hmz.coganchor import owned
         from hmz.coganchor.fence import Holder
         from hmz.coganchor.launch import Launch
 
+        if self._by_owner is not None:
+            if isinstance(home, owned.Housed):
+                over["home"] = home.id
+            settled = dict(self.provider.env) if self.provider is not None else {}
+            return Launch(argv, owned=self._by_owner.start(settled, **over))
+        if owned.bound() is not None:
+            raise RuntimeError(f"{self._id}: its owner opened no session for it")
+        assert not isinstance(home, owned.Housed)  # noqa: S101 -- the owner built none
         fence = self.fenced()
         if fence is not None and home is not None:
             # Its own virtual home, and none of the agent's others: not one another of its
@@ -2729,6 +2878,8 @@ class AgentBase(ABC):
         from hmz.coganchor import harnessed
         from hmz.coganchor.fence import Holder
 
+        if self._by_owner is not None:
+            return None  # Which its owner knows, and says itself.
         try:
             said = harnessed.find(self.backend)
         except Exception:  # noqa: BLE001 -- no registry: no harness is known to start nothing
@@ -3709,7 +3860,10 @@ class AgentBase(ABC):
         from hmz.coganchor.backends import named
 
         profile = named(self.backend)
-        if profile is not None and profile.sessions and not afar(self._config.machine):
+        there = afar(self._config.machine) or (
+            self.runs is not None and self.runs.where != "here"
+        )
+        if profile is not None and profile.sessions and not there:
             at = self.kept()
             if at is not None and not self.has(at, session_id):
                 raise RuntimeError(

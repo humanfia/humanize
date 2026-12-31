@@ -33,12 +33,13 @@ import psutil
 
 from hmz.coganchor._internal.model.figures import lasting
 from hmz.coganchor.launch import Carried
+from hmz.coganchor.owned import Process
 
 from .event import Unrecoverable
 
 if TYPE_CHECKING:
     import subprocess
-    from collections.abc import Callable
+    from collections.abc import Callable, Collection
 
     from .session import SessionBase
 
@@ -58,6 +59,10 @@ BACKGROUND_CLEANUP: float = 15.0
 
 #: Polling interval for child-process / process-group completion checks.
 _POLL_SECONDS: float = 0.05
+
+#: The same for a program the owner started, which is asked over the wire: first, and at the most.
+_LOOKS_SECONDS: float = 0.25
+_LOOKS_MOST: float = 1.0
 
 #: Fast teardown grace when a turn is cut off / interrupted / closed by the caller.
 _CUT_TEARDOWN_SECONDS: float = 2.0
@@ -83,6 +88,56 @@ def _descendants(proc: subprocess.Popen[str] | None) -> list[psutil.Process]:
     with contextlib.suppress(psutil.Error, OSError):
         return psutil.Process(proc.pid).children(recursive=True)
     return []
+
+
+def _offspring(proc: Process, *, whole: bool = False) -> frozenset[_ProcKey]:
+    """What a program the owner started has started that still runs, as the owner sees it.
+
+    Args:
+      proc: The program.
+      whole: Whether the program itself is counted too, for one that has ended: what is left is
+        then none of it.
+
+    Returns:
+      Each, or nothing where the owner cannot say, its machine being another.
+    """
+    try:
+        tree = proc.looks().tree or ()
+    except OSError:
+        return frozenset()
+    pids = {one.pid for one in tree}
+    return frozenset(
+        (one.pid, one.started)
+        for one in tree
+        if whole
+        or (
+            one.pid != proc.pid_here
+            if proc.pid_here is not None
+            else one.parent in pids
+        )
+    )
+
+
+def _terminate_offspring(
+    proc: Process, those: Collection[_ProcKey], grace: float
+) -> None:
+    """Asks some of what a program the owner started has started to end, then kills them."""
+    if proc.poll() is not None:
+        # Whose program has ended is signalled no more, and all it left is the turn's.
+        proc.cleans(grace)
+        return
+    pids = [pid for pid, _ in those]
+    with contextlib.suppress(OSError):
+        proc.signals(signal.SIGTERM, pids)
+        deadline = time.monotonic() + max(0.0, grace)
+        while left := _offspring(proc) & frozenset(those):
+            if proc.poll() is not None:
+                proc.cleans(max(0.0, deadline - time.monotonic()))
+                return
+            if (rest := deadline - time.monotonic()) <= 0:
+                proc.signals(signal.SIGKILL, [pid for pid, _ in left])
+                return
+            time.sleep(min(_LOOKS_SECONDS, rest))
 
 
 def _group_alive(pgid: int) -> bool:
@@ -309,6 +364,8 @@ class BackgroundWait:
     @staticmethod
     def snapshot_children(proc: subprocess.Popen[str] | None) -> frozenset[_ProcKey]:
         """Captures baseline live descendant process identities before a turn starts."""
+        if isinstance(proc, Process):
+            return _offspring(proc)
         return frozenset(
             key for child in _descendants(proc) if (key := _proc_key(child)) is not None
         )
@@ -334,6 +391,16 @@ class BackgroundWait:
           Unrecoverable: If turn-owned background processes are still running when the
             bounded wait deadline expires (after tearing them down).
         """
+        if isinstance(proc, Process):
+            cls._awaits(
+                session,
+                lambda: _offspring(proc) - baseline,
+                lambda those, grace: _terminate_offspring(proc, those, grace),
+                lambda pids: f"background child process(es) still running ({pids})",
+                limit=limit,
+                cleanup=cleanup,
+            )
+            return
         tracked: dict[_ProcKey, psutil.Process] = {}
         for child in _descendants(proc):
             key = _proc_key(child)
@@ -385,6 +452,84 @@ class BackgroundWait:
                         f"background child process(es) still running ({pids})",
                     ),
                 )
+
+    @classmethod
+    def await_tree(
+        cls,
+        session: SessionBase,
+        proc: Process,
+        *,
+        limit: float | None = None,
+        cleanup: float | None = None,
+    ) -> None:
+        """Waits for what a program the owner started has left running, bounded.
+
+        What :meth:`await_process_group` is to a command this process started.
+
+        Raises:
+          Unrecoverable: If some of it still runs when the bounded wait deadline expires (after
+            tearing it down).
+        """
+        cls._awaits(
+            session,
+            lambda: _offspring(proc, whole=True),
+            lambda _, grace: proc.cleans(grace),
+            lambda pids: f"background process(es) still running ({pids})",
+            limit=limit,
+            cleanup=cleanup,
+        )
+
+    @classmethod
+    def _awaits(
+        cls,
+        session: SessionBase,
+        left: Callable[[], frozenset[_ProcKey]],
+        ends: Callable[[frozenset[_ProcKey], float], None],
+        says: Callable[[str], str],
+        *,
+        limit: float | None,
+        cleanup: float | None,
+    ) -> None:
+        """Waits until nothing is left of what the owner started, however long is allowed.
+
+        Args:
+          session: The session taking the turn.
+          left: What is still there.
+          ends: Ends those, given so many seconds to go by themselves.
+          says: What is said of those that were still there in the end, by their numbers.
+          limit: Total wait budget in seconds.
+          cleanup: How long those still there after it are given.
+        """
+        if not (still := left()):
+            return
+        wait = cls(session, limit=limit, cleanup=cleanup)
+        wait.arm(waiting=True)
+        expired = ""
+        every = _LOOKS_SECONDS
+        try:
+            while still:
+                if session._cutting() or session._agent.stopped:
+                    return
+                if wait.cleaning or wait.overdue:
+                    expired = ", ".join(str(pid) for pid, _ in sorted(still))
+                    ends(still, wait.cleanup_limit)
+                    still = frozenset[_ProcKey]()
+                    break
+                wait.wait_tick(every)
+                every = min(_LOOKS_MOST, every * 1.5)
+                still = left()
+            else:
+                wait.settle(outstanding=False)
+        finally:
+            if still:
+                # Cut off, or let go of: a turn leaves nothing running.
+                ends(still, _CUT_TEARDOWN_SECONDS)
+            wait.finish()
+        if expired and not session._cutting() and not session._agent.stopped:
+            backend = session._agent.backend
+            raise Unrecoverable(
+                1, [backend], "", wait.timeout_message(backend, says(expired))
+            )
 
     @classmethod
     def await_process_group(

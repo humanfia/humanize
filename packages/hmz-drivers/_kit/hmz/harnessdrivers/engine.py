@@ -29,6 +29,13 @@ held closed as a strict structured output takes it -- beside :func:`supervises`,
 turn can be supervised on this machine at all, and :func:`open_everywhere`, whether a fence
 holds nothing on any machine it is drawn on, rather than on this one alone.
 
+A driver whose class says `starts = "owner"` in its body has the owner of its process start its
+CLIs, over the calls of `protocol/harnessdriver`: :func:`popen` and :func:`run` do so as they
+are, and answer a :class:`Process`. For it are :class:`Edits`, what a session's `_edits` asks of
+the home its CLI is started in; :class:`Runs` and :class:`Permit`, where that CLI runs and what it
+is held to, an agent's `runs` and `permit`; :func:`work_file`, a file where the work is; and
+:func:`relayed`, for a library that starts its CLI itself.
+
 Everything here is the very object Humanize's own drivers use, re-exported: a package
 importing it from here rather than from `hmz.coganchor` keeps working when the engine's
 modules move. The modules a driver reaches for whole -- the facts of every CLI
@@ -148,8 +155,11 @@ if TYPE_CHECKING:
     from hmz.coganchor.homes import Home, Virtual, merged, merger
     from hmz.coganchor.launch import popen, run, signalled, spawnable
     from hmz.coganchor.machines import AnchoredConfig
+    from hmz.coganchor.owned import Edits, Permit, Process, Runs, work_file
     from hmz.coganchor.providers.redirect import supervises
+    from hmz.coganchor.relaying import relayed
     from hmz.coganchor.statepaths import programs
+    from hmz.coganchor.types import Model, Way
     from hmz.drivers._internal import settings
     from hmz.drivers._internal.model.budget import Counting, Strictness
     from hmz.drivers.tracing.readers import _wire as wire
@@ -201,6 +211,7 @@ __all__ = [
     "Budget",
     "CommandSessionBase",
     "Counting",
+    "Edits",
     "Event",
     "Failed",
     "Fence",
@@ -212,12 +223,16 @@ __all__ = [
     "Loaded",
     "McpServer",
     "Meter",
+    "Model",
     "Moment",
     "NativeCommand",
     "Occasion",
+    "Permit",
+    "Process",
     "Question",
     "ReflectiveCommand",
     "ReflectiveTool",
+    "Runs",
     "Saying",
     "Session",
     "SessionBase",
@@ -234,6 +249,7 @@ __all__ = [
     "Verdict",
     "Virtual",
     "Watchdog",
+    "Way",
     "about",
     "acp_bridged",
     "anchored",
@@ -264,6 +280,7 @@ __all__ = [
     "providers",
     "reached",
     "records",
+    "relayed",
     "run",
     "rungs",
     "runs_elsewhere",
@@ -283,6 +300,7 @@ __all__ = [
     "unlinked",
     "wanted",
     "wire",
+    "work_file",
 ]
 
 #: Which module each of them is written in, imported the first time it is named: a driver that is
@@ -312,6 +330,7 @@ _WRITTEN = {
     "Counting": "hmz.drivers._internal.model.budget",
     "DRAIN_SECONDS": "hmz.coganchor.agents.base",
     "EVERYWHERE": "hmz.coganchor.agents.hooks",
+    "Edits": "hmz.coganchor.owned",
     "Event": "hmz.coganchor.agents.event",
     "Failed": "hmz.coganchor.agents.event",
     "Fence": "hmz.coganchor.fence",
@@ -326,15 +345,19 @@ _WRITTEN = {
     "Loaded": "hmz.coganchor.agents.skills",
     "McpServer": "hmz.coganchor.agents.acp",
     "Meter": "hmz.coganchor.agents.base",
+    "Model": "hmz.coganchor.types",
     "Moment": "hmz.coganchor.agents.hooks",
     "NativeCommand": "hmz.coganchor.agents.native",
     "OUTCOMES": "hmz.coganchor.agents.config",
     "Occasion": "hmz.coganchor.agents.hooks",
+    "Permit": "hmz.coganchor.owned",
+    "Process": "hmz.coganchor.owned",
     "Question": "hmz.coganchor.agents.event",
     "ReflectiveCommand": "hmz.coganchor.agents",
     "ReflectiveTool": "hmz.coganchor.agents",
     # Not offered: a driver written for an earlier release may import it by name.
     "ReflectiveToolProtocol": "hmz.coganchor.types",
+    "Runs": "hmz.coganchor.owned",
     "SERVICE_TIERS": "hmz.coganchor.agents.config",
     "SKILLS": "hmz.coganchor.agents.skills",
     "SUBAGENTS": "hmz.coganchor.agents.hooks",
@@ -356,6 +379,7 @@ _WRITTEN = {
     "WAITING": "hmz.coganchor.agents.hooks",
     "WINDOW": "hmz.coganchor.agents.base",
     "Watchdog": "hmz.coganchor.agents.watchdog",
+    "Way": "hmz.coganchor.types",
     "about": "hmz.coganchor.agents.hooks",
     "acp_bridged": "hmz.coganchor.agents.acp",
     "anchored": "hmz.coganchor.agents.config",
@@ -384,6 +408,7 @@ _WRITTEN = {
     "providers": "hmz.coganchor.providers",
     "reached": "hmz.coganchor.beneath",
     "records": "hmz.drivers.tracing.session",
+    "relayed": "hmz.coganchor.relaying",
     "run": "hmz.coganchor.launch",
     "runs_elsewhere": "hmz.coganchor.anchor",
     "say": "hmz.coganchor.agents.event",
@@ -402,6 +427,7 @@ _WRITTEN = {
     "unlinked": "hmz.coganchor.beneath",
     "wanted": "hmz.drivers.tracing.session",
     "wire": "hmz.drivers.tracing.readers._wire",
+    "work_file": "hmz.coganchor.owned",
 }
 
 #: What each is called there where that is not its name here, or "" for the module itself.
