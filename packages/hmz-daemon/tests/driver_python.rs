@@ -9,7 +9,7 @@ use std::process::{Command, Output};
 
 use serde_json::{Value, json};
 
-use common::pythons::{answer, checked_out, installed, script};
+use common::pythons::{answer, as_this_one, checked_out, installed, script};
 use common::{IsolatedEnv, RpcClient, double};
 
 /// A home with one driver of format 0, and a `PATH` that has nothing but the programs of a test.
@@ -222,7 +222,9 @@ fn req_daemon_018_one_that_lacks_a_package_by_now_is_made_again() {
     assert_eq!(home.drives(home.command())["loads"], true);
     let python = home.kept()[0].join("bin/python");
     let lacks = answer(&json!({ "met": false }));
-    script(&python, &format!("echo '{lacks}'"));
+    let asks = home.at("asks.py");
+    let does = format!("python3 '{}' '{lacks}' \"$0\"", asks.display());
+    script(&python, &as_this_one(&does));
     assert_eq!(home.drives(home.command())["loads"], true);
     assert_eq!(home.log().len(), 4, "{:?}", home.log());
 }
