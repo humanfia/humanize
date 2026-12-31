@@ -2,7 +2,7 @@
 
 mod declared;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -42,15 +42,19 @@ pub fn is_remote(said: &str) -> bool {
 pub fn named(at: &Path) -> Vec<String> {
     let files = walk(at).sort_by_file_name().into_iter().flatten();
     let files = files.filter(|one| one.path().extension().is_some_and(|end| end == "py"));
+    let files = files.filter(|one| one.path().is_file());
+    let read = files.filter_map(|one| {
+        let text = std::fs::read_to_string(one.path()).ok()?;
+        let module = one.path().strip_prefix(at).ok()?.with_extension("");
+        let module = module.iter().map(|one| one.to_string_lossy().into_owned());
+        let module = module.collect();
+        Some(declared::Source { module, text })
+    });
+    let sources: Vec<_> = read.collect();
     let mut all = Vec::new();
-    for file in files.filter(|one| one.path().is_file()) {
-        let Ok(text) = std::fs::read_to_string(file.path()) else {
-            continue;
-        };
-        for one in declared::skills(&text) {
-            if is_remote(&one) && !all.contains(&one) {
-                all.push(one);
-            }
+    for one in declared::skills(&sources) {
+        if is_remote(&one) && !all.contains(&one) {
+            all.push(one);
         }
     }
     all
@@ -113,27 +117,47 @@ impl Catalog {
 
     /// Fetches every skill a flow's roles name by a URL into the flow, which is a copy about to be
     /// installed. What it answers is what its record keeps: the names each URL brought.
+    ///
+    /// Two repositories may hold a skill of one name, and two roles name one each, while the flow
+    /// has room for one. The second is then left out of the record, and fetched as the flow runs.
     pub(super) fn packed(&self, at: &Path) -> Result<BTreeMap<String, Vec<String>>, String> {
-        let declared = named(at);
-        let one = |said: &String| (said.clone(), Vec::new());
-        let mut taken: BTreeMap<String, Vec<String>> = declared.iter().map(one).collect();
-        for one in self.skills(at, &declared)? {
-            let Some(names) = taken.get_mut(&one.whose) else {
+        // Each by itself, before any is put into the flow: what two bring is of both.
+        let mut brought = Vec::new();
+        for said in named(at) {
+            let mut all = self.skills(at, std::slice::from_ref(&said))?;
+            all.retain(|one| one.whose == said);
+            brought.push((said, all));
+        }
+        let mut taken = BTreeMap::new();
+        let mut placed = HashMap::<String, PathBuf>::new();
+        for (said, mut all) in brought {
+            let is_another = |one: &Skill| placed.get(&one.name).is_some_and(|at| *at != one.at);
+            if all.iter().any(is_another) {
                 continue;
-            };
-            let into = at.join(SKILLS);
-            // The flow may have written one that leads anywhere on this machine.
-            if into.is_symlink() && !is_within(&into, at) {
-                return Err(format!("its {SKILLS} is a link out of it"));
             }
-            std::fs::create_dir_all(&into).map_err(|why| why.to_string())?;
-            // Its repository is not there to be linked into: what a link leads to is brought.
-            let whole = one.at.parent().and_then(Path::parent).unwrap_or(&one.at);
-            copied(&one.at, &into.join(&one.name), &[], Links::Followed(whole))?;
-            names.push(one.name);
+            let names = all.iter().map(|one| one.name.clone()).collect();
+            taken.insert(said, names);
+            all.retain(|one| placed.insert(one.name.clone(), one.at.clone()).is_none());
+            put(at, &all)?;
         }
         Ok(taken)
     }
+}
+
+/// Copies skills into those of a flow.
+fn put(at: &Path, all: &[Skill]) -> Result<(), String> {
+    let into = at.join(SKILLS);
+    for one in all {
+        // The flow may have written one that leads anywhere on this machine.
+        if into.is_symlink() && !is_within(&into, at) {
+            return Err(format!("its {SKILLS} is a link out of it"));
+        }
+        std::fs::create_dir_all(&into).map_err(|why| why.to_string())?;
+        // Its repository is not there to be linked into: what a link leads to is brought.
+        let whole = one.at.parent().and_then(Path::parent).unwrap_or(&one.at);
+        copied(&one.at, &into.join(&one.name), &[], Links::Followed(whole))?;
+    }
+    Ok(())
 }
 
 /// The clone of a repository of skills that a flow names, of those kept in a directory, taken on to
