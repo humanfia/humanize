@@ -1,10 +1,8 @@
-//! A flow worker: started here or by the coganchor controller, its output passed on, and ended.
+//! A flow worker: what it is started with, its output passed on, and its end.
 
 use std::io;
-use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::pin::{Pin, pin};
-use std::process::{ExitStatus, Stdio};
+use std::pin::Pin;
 use std::sync::{Arc, Once};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
@@ -12,12 +10,9 @@ use std::time::Duration;
 use crate::wire::line::{Read, longest, next};
 use serde_json::{Map, Value};
 use tokio::io::{AsyncRead, BufReader, ReadBuf};
-use tokio::process::{Child, Command};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::watch;
 
-use super::descent;
 use super::provisioning;
-use super::socket::Socket;
 use super::talk::{Dispatch, Fate, Talk};
 use super::there::{Start, There};
 use super::workers::{Workers, over};
@@ -28,11 +23,10 @@ use crate::lifecycle::logs;
 use crate::places::Places;
 pub use crate::plugins::WORKS as PYTHON;
 use crate::plugins::for_flows::{self, FlowPython, Named};
-use crate::plugins::{is_our_worker, named, started};
+use crate::plugins::{is_our_worker, started};
 use crate::seam::Failure;
 use crate::seam::flow::Found;
 use crate::seam::reach::Clock;
-use crate::trace::own::{self, Own};
 
 /// How long a worker told to stop is given to go.
 const ENDING: Duration = Duration::from_secs(20);
@@ -63,23 +57,12 @@ pub fn unstarted(why: impl std::fmt::Display) -> Failure {
 pub struct Worker {
     talk: Arc<Talk>,
     ended: watch::Receiver<bool>,
-    process: Process,
+    there: There,
     clock: Arc<dyn Clock>,
-    /// Shut before the worker is waited for where it is to have no further answer.
-    socket: Option<Socket>,
     /// What it was started with, of one on this machine.
     launch: Option<Launch>,
     /// Has this process stay for it.
     held: Held,
-    /// What asks whether all it printed was passed on, of one on this machine.
-    catches: Option<mpsc::UnboundedSender<oneshot::Sender<()>>>,
-}
-
-enum Process {
-    /// Started here: its number, and what only its own environment says.
-    Here(i32, String),
-    /// Started by the controller, on this machine or another.
-    There(There),
 }
 
 /// What is run for a flow, and in which directory.
@@ -92,16 +75,14 @@ pub struct Launch {
     pub ours: Option<FlowPython>,
 }
 
-/// What a flow is run by on this machine, an environment for what it depends on kept under `places`:
-/// one that runs an epic, or is only asked what it declares.
+/// What a flow is run by on this machine, an environment for what it depends on kept under `places`.
 pub async fn launch(
     flow: &Found,
     workspace: Option<&Path>,
     places: &Places,
-    runs_epics: bool,
 ) -> Result<Launch, Failure> {
     if flow.format == "0" {
-        let python = python(&flow.dependencies, places, runs_epics).await?;
+        let python = python(&flow.dependencies, places).await?;
         return Ok(Launch {
             program: python.program.clone(),
             args: PYTHON.map(str::to_owned).into(),
@@ -112,7 +93,13 @@ pub async fn launch(
     let command = command(flow)?;
     let cwd = Some(flow.at.clone());
     if is_our_worker(&flow.at, command) {
-        let python = python(&[], places, false).await?;
+        // Any that is here with the package, where there is one. The first time it is looked for,
+        // one or more are started to ask.
+        let found = tokio::task::spawn_blocking(for_flows::find).await;
+        let python = match found.map_err(unstarted)? {
+            Ok(python) => python,
+            Err(_) => python(&[], places).await?,
+        };
         let works = PYTHON.map(str::to_owned).into_iter();
         return Ok(Launch {
             program: python.program.clone(),
@@ -130,22 +117,11 @@ pub async fn launch(
     })
 }
 
-/// The Python of the worker of a format 0 flow that depends on this much: that of an epic is the
-/// one the user names where it has the package, and else that of an environment made for it. One
-/// that is only asked something, and depends on nothing or for which the user names one, is any that
-/// is here with the package, where there is one.
-async fn python(
-    dependencies: &[String],
-    places: &Places,
-    runs_epics: bool,
-) -> Result<FlowPython, Failure> {
-    if !runs_epics && (dependencies.is_empty() || named().is_some()) {
-        // The first time it is looked for, one or more are started to ask.
-        let python = tokio::task::spawn_blocking(for_flows::find).await;
-        if let Ok(python) = python.map_err(unstarted)? {
-            return Ok(python);
-        }
-    }
+/// The Python of the worker of a format 0 flow that depends on this much: the one the user names
+/// where it has the package, for which nothing is installed, and else that of an environment made
+/// for it.
+async fn python(dependencies: &[String], places: &Places) -> Result<FlowPython, Failure> {
+    // The first time, the one the user names is started to ask.
     let named = tokio::task::spawn_blocking(for_flows::asked_named).await;
     match named.map_err(unstarted)?.map_err(unstarted)? {
         Some(Named::Has(python)) => Ok(python),
@@ -158,7 +134,7 @@ async fn python(
 
 /// Has what a flow that depends on nothing is run by here, where it is not there yet.
 pub async fn prepared(places: &Places) -> Result<(), String> {
-    let python = python(&[], places, true).await;
+    let python = python(&[], places).await;
     python.map(|_| ()).map_err(|why| why.message)
 }
 
@@ -208,40 +184,25 @@ impl Worker {
     pub async fn here(
         flow: &Found,
         workspace: Option<&Path>,
-        with: (&Places, Arc<dyn Clock>),
+        (places, clock): (&Places, Arc<dyn Clock>),
         serves: (Arc<Talk>, Arc<dyn Dispatch>),
         prints: Prints,
         workers: &Workers,
     ) -> Result<Self, Failure> {
         let held = workers.hold()?;
-        let launch = tokio::select! {
-            biased;
-            () = workers.over() => return Err(over()),
-            launch = launch(flow, workspace, with.0, workers.run_epics()) => launch?,
-        };
-        Self::starts(
-            (&flow.named, &launch),
-            with,
-            serves,
-            prints,
-            (workers, held),
-        )
-        .await
+        let launch = workers.launches(flow, workspace, places).await?;
+        let named = (flow.named.as_str(), &launch);
+        Self::starts(named, clock, serves, prints, (workers, held)).await
     }
 
-    /// Starts one for the flow it is `named` by, among the workers it is counted with by `held`:
-    /// through the controller where those are started so.
+    /// Starts one for the flow it is `named` by, among the workers it is counted with by `held`.
     pub(super) async fn starts(
         (named, launch): (&str, &Launch),
-        (places, clock): (&Places, Arc<dyn Clock>),
+        clock: Arc<dyn Clock>,
         serves: (Arc<Talk>, Arc<dyn Dispatch>),
         prints: Prints,
         (workers, held): (&Workers, Held),
     ) -> Result<Self, Failure> {
-        let Some(controller) = workers.controller.clone() else {
-            let whose = (workers.whose.as_str(), held);
-            return Self::on_its_own((named, launch), (places, clock), serves, prints, whose);
-        };
         let failed = |why: String| {
             let (named, program) = (plain(named), launch.program.display());
             unstarted(format!(
@@ -258,70 +219,19 @@ impl Worker {
             env: Some(environment()),
         };
         let with = (Some(launch.clone()), held);
+        let starting = async {
+            // Else a second is started, only to find the first there.
+            workers.comes_up().await;
+            let controller = workers.controller.clone();
+            Self::through(controller, start, clock, serves, prints, with).await
+        };
         tokio::select! {
             biased;
             () = workers.over() => Err(over()),
-            started = Self::through(controller, start, clock, serves, prints, with) => {
+            started = starting => {
                 started.map_err(|why| failed(why.to_string()))
             }
         }
-    }
-
-    /// Starts one on a socket of its own, `whose` names it.
-    fn on_its_own(
-        (named, launch): (&str, &Launch),
-        (places, clock): (&Places, Arc<dyn Clock>),
-        (talk, dispatch): (Arc<Talk>, Arc<dyn Dispatch>),
-        prints: Prints,
-        (whose, held): (&str, Held),
-    ) -> Result<Self, Failure> {
-        let socket = Socket::open(&places.machine, whose, talk.clone(), dispatch);
-        let socket = socket.map_err(|why| {
-            unstarted(format!(
-                "The socket of the flow's worker cannot be made: {why}"
-            ))
-        })?;
-        let mut command = Command::new(&launch.program);
-        command
-            .args(&launch.args)
-            .env(
-                CALLBACK,
-                format!("{}:{}", socket.token, socket.at.display()),
-            )
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            // Straight into the log of this process, which keeps it beside the record of the run.
-            .stderr(Stdio::inherit());
-        if let Some(cwd) = &launch.cwd {
-            command.current_dir(cwd);
-        }
-        // In the process group of this process. Nothing ends that of a daemon, which waits for the
-        // workers it asked instead.
-        let (mut child, own) = own::starts(&mut command).map_err(|why| {
-            let (named, program) = (plain(named), launch.program.display());
-            unstarted(format!(
-                "The worker of {named} cannot be started: {program}: {why}"
-            ))
-        })?;
-        let pid = child.id().and_then(|one| i32::try_from(one).ok());
-        let pid = pid.ok_or_else(|| unstarted("The worker of the flow ended as it started."))?;
-        let (catches, asked) = mpsc::unbounded_channel();
-        // One that went by itself was cut off in it: it may be what says why.
-        let fate = talk.fate();
-        let is_told = move || !matches!(*fate.borrow(), Fate::Stopped);
-        let printing = tokio::spawn(passes(child.stdout.take(), is_told, prints, asked));
-        let (tells, ended) = watch::channel(false);
-        tokio::spawn(attended((child, own), printing, talk.clone(), tells));
-        Ok(Self {
-            talk,
-            ended,
-            process: Process::Here(pid, socket.token.clone()),
-            clock,
-            socket: Some(socket),
-            catches: Some(catches),
-            launch: Some(launch.clone()),
-            held,
-        })
     }
 
     /// The worker of a flow that the controller started, on this machine by its `launch`.
@@ -335,10 +245,8 @@ impl Worker {
         Self {
             talk,
             ended,
-            process: Process::There(there),
+            there,
             clock,
-            socket: None,
-            catches: None,
             launch,
             held,
         }
@@ -378,26 +286,12 @@ impl Worker {
         }
     }
 
-    /// Waits until what it printed so far has been passed on, and answers whether it was: nothing
-    /// tells of a worker the controller started.
-    pub async fn catches_up(&self) -> bool {
-        let Some(catches) = &self.catches else {
-            return false;
-        };
-        let (tells, told) = oneshot::channel();
-        if catches.send(tells).is_ok() {
-            let _ = told.await;
-        }
-        true
-    }
-
     /// Has it stop, and waits until it is gone: killed where it is still there 20 s after, or at
     /// once where its flow `had_its_time` to unwind.
-    pub async fn ends(mut self, had_its_time: bool) {
+    pub async fn ends(self, had_its_time: bool) {
         self.talk.stops();
         if matches!(*self.talk.fate().borrow(), Fate::Gone(_)) {
             // What it still asks is not answered, which it goes by.
-            self.socket = None;
             self.lets_go().await;
         }
         let mut ended = self.ended.clone();
@@ -408,50 +302,25 @@ impl Worker {
             () = self.clock.sleep(ENDING) => false,
         };
         if !gone {
-            match &self.process {
-                Process::Here(pid, token) => {
-                    let (pid, token) = (*pid, token.clone());
-                    let killed =
-                        tokio::task::spawn_blocking(move || descent::kills(pid, Some(&token)));
-                    let _ = killed.await;
-                }
-                Process::There(there) => {
-                    // Its machine may answer nothing any more, and is lost then.
-                    let stops = async {
-                        there.stops().await;
-                        let _ = ended.wait_for(|one| *one).await;
-                    };
-                    tokio::select! {
-                        () = stops => {}
-                        () = self.clock.sleep(LOSING) => {}
-                    }
-                }
+            // Its machine may answer nothing any more, and is lost then.
+            let stops = async {
+                self.there.stops().await;
+                let _ = ended.wait_for(|one| *one).await;
+            };
+            tokio::select! {
+                () = stops => {}
+                () = self.clock.sleep(LOSING) => {}
             }
         }
-        match &self.process {
-            // Killed, it goes at once but where the machine cannot let go of it.
-            Process::Here(..) => {
-                tokio::select! {
-                    _ = ended.wait_for(|one| *one) => {}
-                    () = self.clock.sleep(LOSING) => {
-                        logs("the worker of a flow could not be killed");
-                    }
-                }
-            }
-            Process::There(there) => {
-                self.lets_go().await;
-                there.closes();
-            }
-        }
+        self.lets_go().await;
+        self.there.closes();
     }
 
     /// Has the controller pass on nothing more that it asks.
     async fn lets_go(&self) {
-        if let Process::There(there) = &self.process {
-            tokio::select! {
-                () = there.lets_go() => {}
-                () = self.clock.sleep(LOSING) => {}
-            }
+        tokio::select! {
+            () = self.there.lets_go() => {}
+            () = self.clock.sleep(LOSING) => {}
         }
     }
 }
@@ -481,63 +350,25 @@ impl<R: AsyncRead + Unpin, F: Fn() -> bool + Unpin> AsyncRead for Ending<R, F> {
 }
 
 /// Passes on what a worker prints, which is its standard output, a line at a time, and what it
-/// printed last with no end to it where that `is_told`. Whoever `asked` is told once there is no more
-/// of it to be read just then.
+/// printed last with no end to it where that `is_told`.
 pub async fn passes(
-    from: Option<impl AsyncRead + Unpin>,
+    from: impl AsyncRead + Unpin,
     is_told: impl Fn() -> bool + Unpin,
     prints: Prints,
-    mut asked: mpsc::UnboundedReceiver<oneshot::Sender<()>>,
 ) {
-    let Some(from) = from else { return };
     let mut from = BufReader::new(Ending {
         from,
         is_told,
         is_open: false,
     });
     loop {
-        let mut line = pin!(next(&mut from, PRINTED, true));
-        let line = loop {
-            tokio::select! {
-                biased;
-                line = &mut line => break line,
-                Some(tells) = asked.recv() => { let _ = tells.send(()); }
-            }
-        };
-        match line {
+        match next(&mut from, PRINTED, true).await {
             Ok(Read::Line(line)) => prints(&String::from_utf8_lossy(&line)),
             // Once it ends: the rest of a line this long is none anybody reads.
             Ok(Read::TooLong) => prints("(a line too long to be shown)"),
             Ok(Read::End) | Err(_) => return,
         }
     }
-}
-
-/// Waits for a worker to end, and has the conversation with it end then.
-async fn attended(
-    (mut child, own): (Child, Option<Own>),
-    printing: tokio::task::JoinHandle<()>,
-    talk: Arc<Talk>,
-    tells: watch::Sender<bool>,
-) {
-    let how = child.wait().await;
-    drop(own);
-    // What it printed last is still in its pipe, which a program it left behind may hold open.
-    let _ = tokio::time::timeout(DRAINING, printing).await;
-    talk.gone(Failure::new("FlowRuntimeError", went(&how)));
-    let _ = tells.send(true);
-}
-
-fn went(how: &io::Result<ExitStatus>) -> String {
-    let how = match how {
-        Ok(status) => match (status.code(), status.signal()) {
-            (Some(code), _) => format!("with status {code}"),
-            (_, Some(signal)) => format!("by signal {signal}"),
-            _ => status.to_string(),
-        },
-        Err(why) => format!("and cannot be waited for ({why})"),
-    };
-    ended(&how)
 }
 
 /// What is said of a worker that ended before it was told to.

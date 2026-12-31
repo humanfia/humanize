@@ -265,6 +265,28 @@ fn req_daemon_015_its_record_is_there_before_it_serves() {
     }
 }
 
+/// REQ-DAEMON-015, daemon-record.schema.json: whoever connects finds the daemon by its record,
+/// however soon after. Stopped as it is first connected to, it stays as that client found it.
+#[test]
+fn req_daemon_015_whoever_connects_finds_its_record() {
+    let env = IsolatedEnv::new();
+    for _ in 0..20 {
+        let mut command = env.cmd();
+        command.arg("run").stdout(Stdio::null());
+        let mut daemon = DaemonGuard(command.stderr(Stdio::null()).spawn().unwrap());
+        let until = Instant::now() + Duration::from_secs(60);
+        while !daemon.listens(&env.sock()) {
+            assert!(Instant::now() < until, "it does not listen");
+            std::hint::spin_loop();
+        }
+        let pid = i64::from(daemon.0.id());
+        signals(pid, libc::SIGSTOP);
+        assert_eq!(recorded(&env), pid);
+        // Leaves its files, which the next one is not to be taken for.
+        daemon.kill();
+    }
+}
+
 /// REQ-DAEMON-015: a daemon takes the place of a listener that a killed one left behind, where a
 /// connection is taken and answered by nobody. No test is to take that one for the daemon's own.
 #[test]

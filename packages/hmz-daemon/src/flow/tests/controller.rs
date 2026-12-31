@@ -10,7 +10,8 @@ use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::unix::OwnedReadHalf;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -19,6 +20,7 @@ use super::bench::Bench;
 use crate::seam::Failure;
 use crate::seam::reach::{Answers, Asked, Controller, ControllerSession};
 use crate::session::lock;
+use crate::wire::line::longest;
 
 /// The controller, whose workers are the test's.
 pub struct Reaches {
@@ -120,6 +122,45 @@ impl Reaches {
     }
 }
 
+/// The lines of one connection, read ahead of what is being answered: one that has hung up is seen
+/// behind all it said.
+struct Lines {
+    from: OwnedReadHalf,
+    ahead: Vec<u8>,
+    ended: bool,
+}
+
+impl Lines {
+    async fn more(&mut self) {
+        self.ended = !matches!(self.from.read_buf(&mut self.ahead).await, Ok(1..));
+    }
+
+    /// The next, or an error where it is longer than a line may be.
+    async fn next(&mut self) -> Option<Result<String, ()>> {
+        loop {
+            if let Some(at) = self.ahead.iter().position(|one| *one == b'\n') {
+                let line: Vec<u8> = self.ahead.drain(..=at).collect();
+                let line = String::from_utf8(line).unwrap().trim_end().to_owned();
+                return Some(if at < longest::FLOW {
+                    Ok(line)
+                } else {
+                    Err(())
+                });
+            }
+            if self.ended {
+                return None;
+            }
+            self.more().await;
+        }
+    }
+
+    async fn closes(&mut self) {
+        while !self.ended {
+            self.more().await;
+        }
+    }
+}
+
 /// Serves one connection of a worker by its `token`, until it hangs up or the session is over.
 /// Once nobody answers any more, the next line it sends ends it.
 pub async fn serves(
@@ -128,15 +169,27 @@ pub async fn serves(
     answers: Arc<Mutex<Option<Arc<dyn Answers>>>>,
 ) {
     let (from, mut to) = stream.into_split();
-    let mut lines = BufReader::new(from).lines();
-    let hello = lines.next_line().await.unwrap().unwrap_or_default();
+    let mut lines = Lines {
+        from,
+        ahead: Vec::new(),
+        ended: false,
+    };
+    let hello = lines.next().await.unwrap_or(Err(())).unwrap_or_default();
     assert!(hello.contains("callback.hello") && hello.contains(&token));
     loop {
         let line = tokio::select! {
             () = closed.cancelled() => return,
-            line = lines.next_line() => line,
+            line = lines.next() => line,
         };
-        let Ok(Some(line)) = line else { return };
+        let line = match line {
+            None => return,
+            Some(Ok(line)) => line,
+            Some(Err(())) => {
+                let why = json!({"jsonrpc": "2.0", "error": {"code": 413, "message": "too long"}});
+                let _ = to.write_all(format!("{why}\n").as_bytes()).await;
+                return;
+            }
+        };
         let cancelled = CancellationToken::new();
         let gone = cancelled.clone();
         let _gone = cancelled.clone().drop_guard();
@@ -152,13 +205,14 @@ pub async fn serves(
         let answering = answering.answer(asked);
         tokio::pin!(answering);
         let answered = tokio::select! {
+            biased;
             () = closed.cancelled() => return,
             said = &mut answering => said.unwrap(),
-            _ = lines.next_line() => {
+            () = lines.closes() => {
                 // It hung up on what it asked, which nobody waits for now.
                 gone.cancel();
                 let _ = answering.await;
-                return;
+                continue;
             }
         };
         if let Some(said) = answered

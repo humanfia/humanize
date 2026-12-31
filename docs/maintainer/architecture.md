@@ -88,7 +88,7 @@ three capabilities on a single persistent per-machine, per-user daemon:
 - `work`: workspace / anchor operations (files, commands, terminals, git, fenced execution).
 - `harness`: running coding agent CLI turns (supervised mirrors, fences, credentials, callbacks).
 - `flow`: running the worker of a flow: of every epic, on this machine or on that of its
-  `flow_env`. Only a worker that is asked what its flow declares is started by the daemon itself.
+  `flow_env`, and, on this machine, one that is asked what its flow declares or is started ahead.
 
 | Link | Between | Carried over | Speaks |
 | --- | --- | --- | --- |

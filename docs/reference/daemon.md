@@ -162,7 +162,7 @@ A line longer than 33 554 432 bytes closes the session. A line that is not JSON 
 | A flow of format `"0"` | A Python worker, on the machine and in the directory of the flow's [environment](environments.md) |
 | A driver of format `"0"`, and each driver Humanize ships | A Python process on the daemon's machine |
 
-A flow of format `"0"` runs in a virtual environment the daemon keeps under `~/.cache/hmz/flow-workers/`, on whichever machine it runs: it holds `hmz-flowrt` of the daemon's release and what the flow lists as [`dependencies`](hmz-toml.md#flow). The daemon makes it with [uv](https://docs.astral.sh/uv/), or with `venv` and `pip` where there is no uv, the first time such a flow runs, which takes a network. On the daemon's machine, a Python you name with `HMZ_PYTHON` that has `hmz-flowrt` is used as it is instead, and nothing is installed.
+A flow of format `"0"` runs in a virtual environment the daemon keeps under `~/.cache/hmz/flow-workers/`, on whichever machine it runs: it holds `hmz-flowrt` of the daemon's release and what the flow lists as [`dependencies`](hmz-toml.md#flow). The daemon makes it with [uv](https://docs.astral.sh/uv/), or with `venv` and `pip` where there is no uv, the first time such a flow runs or is asked what it declares, which takes a network. On the daemon's machine, a Python you name with `HMZ_PYTHON` that has `hmz-flowrt` is used as it is instead, and nothing is installed.
 
 The drivers Humanize ships are fetched from [its repository](https://github.com/humanfia/humanize), at the tag of the daemon's release, into `~/.local/share/hmz/drivers/<version>/`. The daemon fetches them in the background the first time it starts, with `git`, or as an archive where `git` cannot. It keeps them only where they have the SHA-256 it was built with, and gives up after 15 minutes. Those of the release before, and of any that still runs, are kept.
 
@@ -182,11 +182,9 @@ It prints the directory of the drivers, or says what failed and exits with `1`. 
 
 Without a network or such a Python, the daemon starts all the same. It refuses only what needs a driver it could not fetch or run, and says why. A fetch that failed is tried again by the next call that needs a driver, once 10 seconds have passed.
 
-A Python flow is asked what it declares on a Python that has `hmz-flowrt`: the one `HMZ_PYTHON` names, that of the `hmz` that started the daemon, or `python3` beside `hmz-daemon` or beside the `hmz` on `PATH`. Where none has it, the flow is asked in the environment it would run in.
-
 Coding agents, terminals and `!` commands are told of a Python only where you set `HMZ_PYTHON`.
 
-The worker of a flow on the daemon's machine, in any language, has the environment variables of the daemon. If the host of a flow is killed, its worker is ended before the run is listed as failed.
+The worker of a flow on the daemon's machine, in any language, whether it runs the flow or is asked what the flow declares, is started by [`coganchor`](files.md) and has the environment variables of the daemon. If the host of a flow is killed, its worker is ended before the run is listed as failed. No worker outlives the daemon or the host it was started for.
 
 ## Versions
 

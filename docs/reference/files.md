@@ -308,7 +308,6 @@ Humanize creates `<mdir>`, and `homes/` and `reported/` in it, with mode `0700`.
 | `daemon.log` | Standard output and standard error of the daemon, and of a host process that holds no epic. Mode `0600`. Appended, never rotated. | Never |
 | `ai-<hex>.sock` | The socket of one Ai-chan conversation. Mode `0600`. | When that conversation's host goes |
 | `name` | A name made at random for this machine directory, by which a client tells this daemon from any other. Mode `0600`. | Never |
-| `flow-<hex>.sock` | The socket one Python flow, or one asked what it declares, calls its host back on. Mode `0600`. | When that flow's process ends |
 | `hosts/<key>.json`, `hosts/<key>.json.lock` | The record of one host's flow runner: `pid`, `started`, `workspace`, `slot`, `state` (`running`, `ended`), `status`; and its lock, held while the runner runs. The runner connects to `daemon.sock` itself. Mode `0600`, in a directory of mode `0700`. | The record, once a daemon has found the runner gone and settled what it left; the lock, never |
 | `coganchor.sock` | The socket of this machine's `coganchor controller`, the one way the daemon and its hosts reach cogs and anchors. Mode `0600`. | When the controller exits, after it has served no client and no node for a while |
 | `coganchor.json`, `coganchor.json.lock` | The record of the `coganchor controller` and its lock, held while it runs. Whichever `hmz` process first needs the controller starts it; it outlives the daemon. Mode `0600`. | The record, when the controller exits; the lock, never |

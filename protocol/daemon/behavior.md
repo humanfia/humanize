@@ -222,7 +222,7 @@ WHEN a caller supplies an explicit `flow_env`, `-e`, or `-a` override, the daemo
 
 ### Requirement: REQ-DAEMON-014 Flow worker execution
 
-WHEN an epic starts, or a call needs what only a flow's code says, the daemon SHALL start a worker process for the flow, through the coganchor controller alone for an epic, the `[exec].command` of a format 1 flow or the `hmz-flowrt` worker of a format 0 flow, on the resolved `flow_env` for an epic and on this machine otherwise, and exchange every message of `protocol/flow/openrpc.json` with it over the socket and token `HMZ_FLOW_CALLBACK` names.
+WHEN an epic starts, or a call needs what only a flow's code says, the daemon SHALL start a worker process for the flow through the coganchor controller alone, the `[exec].command` of a format 1 flow or the `hmz-flowrt` worker of a format 0 flow, on the resolved `flow_env` for an epic and on this machine otherwise, and exchange every message of `protocol/flow/openrpc.json` with it over the socket and token `HMZ_FLOW_CALLBACK` names.
 
 #### Scenario: Running a format 0 flow on this machine
 - **GIVEN** an installed flow whose `hmz.toml` says `format = "0"` and has no `[exec]`, and a local `flow_env`
@@ -1910,11 +1910,11 @@ The daemon SHALL evaluate any machine record whose `auto` field is omitted as `a
 
 The daemon SHALL never auto-select any machine whose `auto` field is `false` or omitted for `flow_env` or any omitted environment role.
 
-### Invariant: INV-DAEMON-006 Control-plane isolation of remote flow workers
+### Invariant: INV-DAEMON-006 Control-plane isolation of flow workers
 - **Category:** `security`
 - **Verification:** `contract`
 
-The daemon SHALL accept remote `flow_env` worker control callbacks exclusively through `coganchor controller` and reject any direct connection from a remote flow worker.
+The daemon SHALL accept the calls of a flow worker, on whichever machine it runs, exclusively through `coganchor controller` and reject any direct connection from a flow worker.
 
 ### Invariant: INV-DAEMON-007 Zero in-process plugin code execution
 - **Category:** `security`

@@ -398,8 +398,7 @@ impl Flowing {
         let is_here = epic.launch.flow_env.is_none();
         let has_answered = epic.is_called() && !epic.talk().is_lost();
         if is_here && has_answered && self.workers.starts_after(After::Epics) {
-            let (places, clock) = (&epic.installed.places, epic.parts.clock.clone());
-            self.workers.starts_ahead(again, places, clock);
+            self.workers.starts_ahead(again, epic.parts.clock.clone());
         }
     }
 

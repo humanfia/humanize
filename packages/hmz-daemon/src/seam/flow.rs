@@ -73,14 +73,13 @@ pub trait Declares: Send + Sync {
         let spec = self.describe(flow).await?;
         Ok((spec, self.params(flow, given).await))
     }
-    /// The same, for an epic that starts: the worker that answered may be kept to run it, where it
-    /// `is_here` as far as anybody knows by then. What the flow printed as it was loaded is in
-    /// `printed`, whatever came of it.
+    /// The same, for an epic that starts: the worker that answered may be kept to run it. What the
+    /// flow printed as it was loaded is in `printed`, whatever came of it.
     async fn stays(
         &self,
         flow: &Found,
         given: Map<String, Value>,
-        (_printed, _is_here): (&Arc<Printed>, bool),
+        _printed: &Arc<Printed>,
     ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
         Ok((self.both(flow, given).await?, None))
     }

@@ -3,15 +3,18 @@
 
 mod common;
 
+use std::io::{Read, Write};
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use common::flows::{hears, leaves, offered, tasked};
-use common::processes::{children, directory, runs};
+use common::processes::{directory, runs, those_of};
 use common::pythons::{python_with, script};
-use common::{DaemonGuard, IsolatedEnv, RpcClient};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, listener};
 
 /// The command of a flow run by the worker Humanize brings, and of one that brings its own.
 const OURS: &str = r#"["hmz-flowrt-worker", "--package", "."]"#;
@@ -111,6 +114,16 @@ impl Home {
             (what.replace("it-", ""), pid.parse().unwrap())
         });
         all.collect()
+    }
+
+    /// Asks what the flow declares by a connection of its own, which is not waited for.
+    fn asks_another(&self) -> RpcClient {
+        let params = json!({"workspace": self.env.workspace, "name": "@local/tasked"});
+        let asked = json!({"jsonrpc": "2.0", "id": "g", "method": "flows.get", "params": params});
+        let mut client = RpcClient::connect(&self.env.sock());
+        client.hello();
+        client.send_raw(&asked.to_string());
+        client
     }
 
     fn declares(&self, description: &str) {
@@ -312,6 +325,131 @@ fn req_daemon_073_a_daemon_that_stops_leaves_none() {
     assert!(!runs(waits));
 }
 
+/// REQ-DAEMON-073: nor does one that is killed: coganchor ends what it had started for it, the
+/// worker that waits and one whose flow does not load among it.
+#[test]
+fn req_daemon_073_a_daemon_that_is_killed_leaves_none() {
+    let mut home = Home::new();
+    home.gets("tasked");
+    let waits = home.is_started(2);
+    std::fs::write(home.flow().join("hangs"), "").unwrap();
+    let other = home.asks_another();
+    let hangs = home.is_started(3);
+    assert!(runs(waits) || runs(hangs));
+    home.daemon.kill();
+    eventually("they are ended", || !runs(waits) && !runs(hangs));
+    drop(other);
+}
+
+/// REQ-DAEMON-072, REQ-DAEMON-014 (Asking what a flow declares): a flow that hangs as it is
+/// loaded holds no other call up, one about another flow included, and one that crashes neither.
+#[test]
+fn req_daemon_014_a_flow_that_hangs_holds_no_other_call_up() {
+    let mut home = Home::new();
+    let other = home.flow().with_file_name("other");
+    copies(&home.flow(), &other);
+    let manifest = std::fs::read_to_string(other.join("hmz.toml")).unwrap();
+    let manifest = manifest.replace("id = \"tasked\"", "id = \"other\"");
+    std::fs::write(other.join("hmz.toml"), manifest).unwrap();
+    std::fs::write(home.flow().join("hangs"), "").unwrap();
+    let mut asking = home.asks_another();
+    let hangs = home.is_started(1);
+    let began = Instant::now();
+    for _ in 0..3 {
+        assert_eq!(home.gets("other")["name"], "@local/other");
+        home.client.does("hosts.list", json!({}));
+    }
+    assert!(began.elapsed() < Duration::from_secs(20));
+    assert!(runs(hangs), "it is waited for all the while");
+    // SAFETY: it is of this test's own daemon.
+    unsafe { libc::kill(hangs, libc::SIGKILL) };
+    let said = asking.read_json();
+    let why = said["error"]["message"].as_str().unwrap_or_default();
+    assert!(why.contains("ended by signal 9"), "{said}");
+}
+
+/// REQ-DAEMON-014, REQ-DAEMON-072: coganchor's controller killed takes the worker that waits with
+/// it, and the next question is answered by one that another controller starts.
+#[test]
+fn req_daemon_072_a_controller_that_went_is_not_missed() {
+    let mut home = Home::new();
+    let controller = home.env.runtime().join("hmz/coganchor.sock");
+    for round in 0..2 {
+        home.gets("tasked");
+        let waits = home.is_started(2 * round + 2);
+        let listens = listener(&controller).expect("one runs");
+        assert_ne!(listens, home.daemon.0.id());
+        // SAFETY: it is of this test's own home.
+        unsafe { libc::kill(listens as i32, libc::SIGKILL) };
+        eventually("the one that waits goes", || !runs(waits));
+    }
+    home.gets("tasked");
+    assert_eq!(home.answered(3)[2].1, home.is_started(5));
+}
+
+/// INV-DAEMON-006, REQ-FLOW-013 (Worker on this machine), REQ-FLOW-014: a worker that is asked
+/// what its flow declares calls back on a socket of coganchor's, which answers nobody without its
+/// token. The daemon has none for it, and answers nothing of a worker that comes to its own.
+#[test]
+fn inv_daemon_006_a_worker_reaches_the_daemon_through_coganchor_alone() {
+    let home = Home::new();
+    let seen = home.env.tmp.path().join("seen");
+    // Written whole, as whoever reads it does so as soon as it is there.
+    let keeps = "printf %s \"$HMZ_FLOW_CALLBACK\" > ~/said; mv ~/said ~/seen";
+    let runs_it = ["/bin/sh", "-c", &format!("{keeps}; exec sleep 600")];
+    runs_by(&home.flow(), &json!(runs_it).to_string());
+    let _asks = home.asks_another();
+    eventually("the worker is up", || seen.exists());
+    let said = std::fs::read_to_string(&seen).unwrap();
+    let (token, socket) = said.split_once(':').unwrap();
+    let machine = home.env.runtime().join("hmz");
+    assert!(Path::new(socket).starts_with(machine.join("tmp")), "{said}");
+    let listens = listener(Path::new(socket)).unwrap();
+    assert_ne!(listens, home.daemon.0.id());
+    let own = std::fs::read_dir(&machine).unwrap().flatten();
+    let own = own.map(|one| one.file_name().into_string().unwrap());
+    let own: Vec<_> = own.filter(|one| one.starts_with("flow-")).collect();
+    assert!(own.is_empty(), "{own:?}");
+
+    let greets = |token: &str| {
+        let params = json!({"token": token});
+        json!({"jsonrpc": "2.0", "method": "callback.hello", "params": params}).to_string()
+    };
+    let takes = |id: &str| {
+        // What it is asked may come after this.
+        let params = json!({"protocol": "1", "wait": 10});
+        json!({"jsonrpc": "2.0", "id": id, "method": "worker.take", "params": params}).to_string()
+    };
+    // All a worker that says this first is answered on a socket.
+    let answered = |at: &Path, token: &str| {
+        let mut line = UnixStream::connect(at).unwrap();
+        line.set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        let said = format!("{}\n{}\n", greets(token), takes("t"));
+        // Closed as soon as the first is read, it takes no more.
+        let _ = line.write_all(said.as_bytes());
+        let _ = line.shutdown(Shutdown::Write);
+        let mut said = Vec::new();
+        let _ = line.read_to_end(&mut said);
+        String::from_utf8(said).unwrap()
+    };
+    assert_eq!(answered(Path::new(socket), &"0".repeat(token.len())), "");
+    // Its token is nothing to the daemon, on either of its sockets.
+    for one in [home.env.sock(), home.env.ingress_sock()] {
+        let said = answered(&one, token);
+        assert!(
+            !said.contains("\"result\"") && !said.contains("flow.describe"),
+            "{said}"
+        );
+    }
+    let mut own = RpcClient::connect(Path::new(socket));
+    own.send_raw(&greets(token));
+    own.send_raw(&takes("t"));
+    let took = own.read_json();
+    let asked = &took["result"]["calls"][0]["method"];
+    assert_eq!(asked, "flow.describe", "{took}");
+}
+
 /// REQ-DAEMON-072: an epic runs in the worker its runner started once the one before was over, and
 /// in no other; and its host leaves none.
 #[test]
@@ -413,19 +551,19 @@ fn req_daemon_072_the_first_package_of_a_user_is_found() {
     assert!(own.starts_with(&base) && !own.exists(), "{own:?}");
     let mut command = env.cmd();
     command.env("HMZ_PYTHON", &python);
-    let daemon = env.spawns(command);
+    let _daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
     let asked = |name: &str| json!({"workspace": env.workspace, "name": name});
     client.does("flows.get", asked("@local/plain"));
+    // The worker is no child of the daemon's: each names the home in its environment.
     let waits = || {
-        let all = children(daemon.0.id() as i32).into_iter();
-        let mut all = all.filter(|one| one.1.contains("hmz.flows.worker"));
-        all.next().map(|one| one.0)
+        let mut all = those_of(&env.tmp.path().to_string_lossy()).into_iter();
+        all.any(|one| one.1.contains("hmz.flows.worker"))
     };
     // The one that answered may be going yet.
     std::thread::sleep(NONE_COMES);
-    eventually("one is started ahead", || waits().is_some());
+    eventually("one is started ahead", waits);
     std::fs::create_dir_all(&own).unwrap();
     std::fs::write(own.join("brought.py"), "").unwrap();
     client.does("flows.get", asked("@local/needs"));

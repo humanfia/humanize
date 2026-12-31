@@ -1,6 +1,6 @@
-//! The Python that the worker of a flow of format 0 runs on, apart from that of the drivers: the one
-//! the user names, as it is (REQ-DAEMON-093), or one that an environment is made on; and, for a
-//! worker that is only asked what a flow declares, any that is here with `hmz-flowrt` in it.
+//! The Python that the worker of a flow of format 0 runs on, apart from that of the drivers
+//! (REQ-DAEMON-093): the one the user names, as it is, or one that an environment is made on; and,
+//! for a flow of format 1 that names Humanize's own worker, any that is here with `hmz-flowrt` in it.
 
 use std::env;
 use std::os::unix::fs::MetadataExt;
