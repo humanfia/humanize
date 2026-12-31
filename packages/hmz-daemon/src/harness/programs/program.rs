@@ -12,8 +12,9 @@ use tokio::time::Instant;
 
 use super::attending::Attending;
 use super::tree::{Marks, Tree};
-use super::{Tasks, broken};
+use super::{LEAVING, Tasks, broken};
 use crate::coganchor::running::{Running, Status, Stream};
+use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::session::lock;
 use crate::wire::harness::{
@@ -35,8 +36,9 @@ pub(super) const GRACE: Duration = Duration::from_secs(5);
 const AGAIN: Duration = Duration::from_millis(20);
 /// How long what was killed is waited for before that is said to have failed.
 const KILLED: Duration = Duration::from_secs(20);
-/// How many times a program that was just started is asked for what tells its processes.
-const LEARNING: usize = 100;
+/// How many times a program that was just started is asked for what tells its processes: a Mac never
+/// says it of a program that comes with the system.
+const LEARNING: usize = if cfg!(target_os = "macos") { 10 } else { 100 };
 
 /// What is typed at a program: some bytes, whether its input then ends, and whom to answer.
 type Typed = (Vec<u8>, bool, Option<Call>);
@@ -307,6 +309,15 @@ impl Program {
         Ok(ProcessStopResult { code, signal })
     }
 
+    /// Ends one that nobody asks of any more.
+    pub fn leaves(self: Arc<Self>) {
+        self.tasks.clone().runs(async move {
+            if let Err(why) = self.stops(LEAVING).await {
+                logs(format_args!("a program that was given up: {why}"));
+            }
+        });
+    }
+
     async fn ends(&self) -> Result<Status, String> {
         let mut due = self.due.subscribe();
         let over = |due: Option<Instant>| due.is_none_or(|due| Instant::now() >= due);
@@ -336,11 +347,11 @@ impl Program {
                 .looks(move |tree| {
                     let all = tree.looks();
                     for (one, _) in &all {
-                        let new = before.insert((one.pid, one.started));
+                        if before.insert((one.pid, one.started)) {
+                            tree.sends(one, libc::SIGTERM);
+                        }
                         if kills {
                             tree.sends(one, libc::SIGKILL);
-                        } else if new {
-                            tree.sends(one, libc::SIGTERM);
                         }
                     }
                     (all.len(), before)

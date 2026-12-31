@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use async_trait::async_trait;
 use serde_json::Value;
+use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 use super::failure;
@@ -67,6 +68,7 @@ pub struct FakeController {
     pub(super) files: Mutex<Files>,
     pub(super) calls: Mutex<Vec<(String, Value)>>,
     pub(super) failing: Mutex<HashMap<String, VecDeque<Failure>>>,
+    pub(super) keeping: Mutex<HashMap<String, Arc<Semaphore>>>,
     pub(super) answering: Mutex<HashMap<String, Arc<dyn Answers>>>,
     sessions: Mutex<Vec<Weak<FakeSession>>>,
     names: Mutex<u64>,
@@ -81,6 +83,7 @@ impl FakeController {
             files: Mutex::default(),
             calls: Mutex::default(),
             failing: Mutex::default(),
+            keeping: Mutex::default(),
             answering: Mutex::default(),
             sessions: Mutex::default(),
             names: Mutex::default(),
@@ -119,6 +122,14 @@ impl FakeController {
     pub fn fails(&self, method: &str, why: Failure) {
         let mut failing = lock(&self.failing);
         failing.entry(method.to_owned()).or_default().push_back(why);
+    }
+
+    /// Keeps the answers of a method to itself from now on, though what is asked is done: each is
+    /// said for one permit that is added.
+    pub fn keeps(&self, method: &str) -> Arc<Semaphore> {
+        let kept = Arc::new(Semaphore::new(0));
+        lock(&self.keeping).insert(method.to_owned(), kept.clone());
+        kept
     }
 
     /// Ends every connection open, as the controller's end does: what ran is lost and its

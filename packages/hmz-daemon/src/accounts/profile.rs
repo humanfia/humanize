@@ -178,16 +178,24 @@ pub fn program(command: &str) -> Option<PathBuf> {
 
 /// As [`program`], on this PATH.
 pub fn program_on(command: &str, path: &OsStr) -> Option<PathBuf> {
-    let runs = |at: &PathBuf| {
-        at.is_file() && nix::unistd::access(at, nix::unistd::AccessFlags::X_OK).is_ok()
-    };
     if command.contains('/') {
-        return Some(PathBuf::from(command)).filter(runs);
+        return Some(PathBuf::from(command)).filter(|at| runs(at));
     }
+    let mut within = env::split_paths(path).map(|one| one.join(command));
+    within.find(|at| runs(at)).or_else(|| installed(command))
+}
+
+/// The program of a command where installers put one, by its whole path, whatever PATH says.
+pub fn installed(command: &str) -> Option<PathBuf> {
     let local = home().join(".local/bin");
     let usual = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].map(PathBuf::from);
-    let within = env::split_paths(path).chain([local]).chain(usual);
-    within.map(|one| one.join(command)).find(runs)
+    let all = std::iter::once(local).chain(usual);
+    let mut all = all.map(|one| one.join(command));
+    all.find(|at| at.is_absolute() && runs(at))
+}
+
+fn runs(at: &Path) -> bool {
+    at.is_file() && nix::unistd::access(at, nix::unistd::AccessFlags::X_OK).is_ok()
 }
 
 /// What is known of a CLI added by hand: the protocol it speaks, and nothing of its models,
