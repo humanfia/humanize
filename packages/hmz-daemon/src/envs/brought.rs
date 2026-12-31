@@ -2,23 +2,25 @@
 //! sandbox says so, or another reached through an anchor. Closing it takes down what the driver
 //! brought up.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime};
 
 use crate::wire::env::{Capability, Config, Need, OpenRequest, Sandbox};
 use async_trait::async_trait;
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use super::drivers::Host;
 use super::far::{Far, Link};
 use super::here::{Here, LOCAL, placed};
 use super::holds::Claim;
-use super::machine::{Env, Machine, Running, Shared, Terminal};
+use super::machine::{Env, Machine, Running, Shared, Terminal, runs, script};
 use super::making::Making;
 use super::trouble::error;
 use super::work::Work;
-use super::{driver, names, paths};
+use super::{driver, names, paths, same};
 use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::env::{Entry, Hardware, Placement};
@@ -29,6 +31,9 @@ use crate::walking::walk;
 /// How long a machine's mirrors are left holding nothing before they are taken for ones a run
 /// that died left: far longer than an agent takes to mirror something there.
 const IDLE: Duration = Duration::from_secs(3600);
+
+/// How long a directory of this machine is looked at, which a server may have.
+const LOOKED_WITHIN: Duration = Duration::from_secs(10);
 
 /// What a machine is brought up from.
 pub struct Bringing {
@@ -54,6 +59,8 @@ pub struct Brought {
     given_up: CancellationToken,
     /// Where the agents working on it keep their mirrors of it.
     mirrors: String,
+    /// The workspaces looked at, and where each is mirrored here.
+    mirrored: Mutex<HashMap<String, Mirrored>>,
     me: Weak<Self>,
 }
 
@@ -107,6 +114,7 @@ impl Brought {
             here: Arc::new(Here::new(Path::new(&from.state), shared.clone())),
             mirrors: names::mirrors(&from.state, &request.name),
             state: Mutex::default(),
+            mirrored: Mutex::default(),
             given_up: CancellationToken::new(),
             request,
             shared,
@@ -253,6 +261,52 @@ impl Brought {
     }
 }
 
+/// Whether its mirrors are apart from the path it has a workspace at, whatever is there.
+fn is_apart(sandbox: &Sandbox) -> bool {
+    sandbox.is_managed() || sandbox.is_mirrored()
+}
+
+/// Where a workspace of a machine no driver says anything of is mirrored here.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mirrored {
+    /// At its own path: it is certain to be another directory than the one there, if any is.
+    There,
+    /// Apart from it, since it may be that one.
+    Apart,
+    /// At its own path, where it is refused as any directory that holds files is: it may be the
+    /// one there, and a mirror kept apart would be in it, and hold itself without end.
+    Nowhere,
+}
+
+/// Looks where a workspace of a machine is to be mirrored, whose mirrors are kept in `mirrors`.
+async fn looked(
+    on: &dyn Machine,
+    work: &Arc<Work>,
+    workspace: &str,
+    mirrors: &str,
+) -> Result<Mirrored, Failure> {
+    let (at, within) = (workspace.to_owned(), mirrors.to_owned());
+    let looks = move || (same::looks(&at), same::holds(&at, &within));
+    let looking = timeout(LOOKED_WITHIN, tokio::task::spawn_blocking(looks));
+    let here = work.while_wanted(async { Ok(looking.await) }).await?;
+    // What a server does not answer for in time cannot be told.
+    let unknown = || (same::Here::Unknown, paths::is_under(mirrors, workspace));
+    let (here, is_within) = here.ok().and_then(Result::ok).unwrap_or_else(unknown);
+    let is_another = match here {
+        same::Here::Another => true,
+        same::Here::Unknown => false,
+        same::Here::Seen { at, number } => {
+            let (status, said, _) = runs(on, work, &script(same::LOOK, &[&at]), "/").await?;
+            status == 0 && same::is_another(number, &said)
+        }
+    };
+    Ok(match (is_another, is_within) {
+        (true, _) => Mirrored::There,
+        (false, false) => Mirrored::Apart,
+        (false, true) => Mirrored::Nowhere,
+    })
+}
+
 /// A sandbox's own name, which is no other's: opening is idempotent by it.
 pub fn named(id: &str, provider: &str, role: &str) -> String {
     let runtime = if provider.is_empty() { id } else { provider };
@@ -350,12 +404,20 @@ impl Machine for Brought {
         placement.env = driver::spelled(self.id(), self.provider(), workdir);
         placement.wire.unfenced = up.unfenced;
         if let Some(anchor) = &mut placement.wire.anchor {
+            let is_apart = |workspace: &String| {
+                let mirrored = lock(&self.mirrored).get(workspace).copied();
+                let is_apart = is_apart(sandbox) || mirrored == Some(Mirrored::Apart);
+                // One that could not be looked at may be this machine's own, and hold the mirrors.
+                is_apart || mirrored.is_none() && !paths::is_under(&self.mirrors, workspace)
+            };
             if let Some(workspace) = &anchor.workspace
-                && (sandbox.is_managed() || sandbox.is_mirrored())
+                && is_apart(workspace)
             {
                 // Kept with the machine, whose target is its own: one kept between turns by the
                 // target would outlive it. So is one the driver says is mirrored apart, whose
-                // mirror at the same path here would be the very directory it holds.
+                // mirror at the same path here would be the very directory it holds, and one that
+                // may be that directory for all that is known. Any other is mirrored at its own
+                // path, where a CLI finds what it kept of a conversation it had there.
                 anchor.shadow = Some(paths::join(&self.mirrors, &names::digest(workspace)));
             }
             anchor.target_paths = sandbox.path.clone().filter(|one| !one.is_empty());
@@ -369,6 +431,38 @@ impl Machine for Brought {
 
     async fn probe(&self) -> Result<(), Failure> {
         self.on().await?.probe().await
+    }
+
+    async fn settles(&self, work: &Arc<Work>, workdir: &str) -> Result<(), Failure> {
+        let Some(up) = self.is_up().filter(|up| !up.is_here()) else {
+            return Ok(());
+        };
+        if is_apart(&up.sandbox) {
+            return Ok(());
+        }
+        let anchor = up.on.placement(&self.there(&up, workdir)).wire.anchor;
+        let Some(workspace) = anchor.and_then(|one| one.workspace) else {
+            return Ok(());
+        };
+        if lock(&self.mirrored).contains_key(&workspace) {
+            return Ok(());
+        }
+        let mirrored = looked(&*up.on, work, &workspace, &self.mirrors).await?;
+        let why = match mirrored {
+            Mirrored::There => None,
+            Mirrored::Apart => Some("what agents here work in is kept apart from it"),
+            Mirrored::Nowhere => {
+                Some("no agent here can work in it, since Humanize's own state is in it")
+            }
+        };
+        if let Some(why) = why {
+            logs(format_args!(
+                "{}: {workspace} may be this machine's own directory: {why}",
+                up.identity
+            ));
+        }
+        lock(&self.mirrored).insert(workspace, mirrored);
+        Ok(())
     }
 
     async fn absolute(&self, path: &str) -> Result<String, Failure> {

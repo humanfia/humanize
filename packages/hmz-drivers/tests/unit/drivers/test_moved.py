@@ -20,6 +20,7 @@ from .harness_here import (
     BOX,
     ENV,
     GPU,
+    HERE,
     NATIVE,
     SHADOW,
     Asking,
@@ -122,6 +123,26 @@ def test_a_copy_is_refused_where_its_harness_cannot_carry_it(
         "UnsupportedOperation",
     )
     assert said == why
+
+
+@pytest.mark.parametrize("harness", [ENV, GPU, HERE])
+def test_a_session_of_a_cli_run_there_goes_on_wherever_its_work_is_mirrored_here(
+    host: Host, asking: Asking, harness: dict[str, Any]
+) -> None:
+    """REQ-HRNDRV-009: two environments of one directory there have each its own mirror here."""
+    del asking
+    session = host.opens(SHADOW, harness)
+    host.turn(session)
+    other = {**SHADOW, "shadow": "/mirrors/other"}
+    if harness is HERE:
+        said = refusal(
+            lambda: host.opens(other, harness, forked=session.origin()),
+            "UnsupportedOperation",
+        )
+        assert "onto another machine" in said
+        return
+    assert host.opens(other, harness, forked=session.origin())
+    assert moves(session, other, harness)
 
 
 def test_a_copy_not_cut_yet_is_refused_once_its_original_goes_on(
