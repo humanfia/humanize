@@ -16,8 +16,7 @@ import pytest
 
 from hmz.coganchor.transport import Road, Target
 from hmz.drivers.envdriving import hosting, loaded, named, sites
-from hmz.envdrivers import OpenRequest
-from hmz.flows import EnvError, EnvUnavailable, ResourceUnmet
+from hmz.envdrivers import EnvError, EnvUnavailable, OpenRequest, ResourceUnmet
 
 from .placing import placed
 

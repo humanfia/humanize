@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Protocol, Self
 
 from hmz.drivers._internal.checked import Checked
-from hmz.flows.wire import INVALID_PARAMS, Fault
+from hmz.drivers._internal.wire import INVALID_PARAMS, Fault
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

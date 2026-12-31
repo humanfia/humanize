@@ -6,7 +6,7 @@ import os
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
-from hmz.flows.wire import Fault
+from hmz.drivers._internal.wire import Fault
 
 from . import fencing
 from .configuring import configured
@@ -18,7 +18,6 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.agents import AgentBase, AgentConfig
     from hmz.drivers._internal.peer import Cancelled
-    from hmz.flows import Permission
 
     from . import params
     from .configuring import Agent
@@ -90,7 +89,7 @@ def _counted(made: AgentBase) -> dict[str, Any]:
 
 
 def _drawn(
-    agent: Agent, permission: Permission, at: PurePosixPath
+    agent: Agent, permission: params.Permission, at: PurePosixPath
 ) -> AgentConfig | None:
     """What a session working somewhere on this machine is configured with, no hook hung.
 
@@ -105,7 +104,7 @@ def _drawn(
 def _unheld(
     agent: Agent,
     made: AgentBase,
-    permission: Permission,
+    permission: params.Permission,
     config: AgentConfig,
     dirs: Sequence[PurePosixPath],
     at: PurePosixPath,
@@ -158,7 +157,7 @@ def _unheld(
 def _predicted(
     agent: Agent,
     made: AgentBase,
-    permission: Permission,
+    permission: params.Permission,
     config: AgentConfig,
     *,
     elsewhere: bool,

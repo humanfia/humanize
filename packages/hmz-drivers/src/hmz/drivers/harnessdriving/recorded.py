@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.drivers._internal.peer import LostError
-from hmz.flows.wire import Fault
+from hmz.drivers._internal.wire import Fault
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

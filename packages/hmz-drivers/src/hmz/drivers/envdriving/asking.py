@@ -14,8 +14,8 @@ from pydantic import (
     model_validator,
 )
 
+from hmz.drivers._internal.wire import INVALID_PARAMS, Fault
 from hmz.envdrivers import OpenRequest, Sandbox
-from hmz.flows.wire import INVALID_PARAMS, Fault
 
 __all__ = [
     "Addressing",

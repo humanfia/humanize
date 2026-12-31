@@ -85,7 +85,7 @@ def test_its_pin_is_the_one_its_extra_installs() -> None:
         "optional-dependencies"
     ]
     assert LITELLM_SDK in extras["litellm"]
-    assert "dependencies" not in _manifest()
+    assert _manifest()["dependencies"] == extras["litellm"]
 
 
 def test_its_accounts_are_made_by_its_own_ways_alone() -> None:

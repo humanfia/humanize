@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from hmz.coganchor.types import Strictness
 from hmz.drivers._internal.steering import NotOpenError
-from hmz.flows.wire import Fault
+from hmz.drivers._internal.wire import Fault
 
 from .configuring import AUTO
 from .faults import (

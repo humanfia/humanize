@@ -6,7 +6,7 @@ import threading
 from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
-from hmz.flows.wire import Fault
+from hmz.drivers._internal.wire import Fault
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -27,9 +27,6 @@ from hmz.coganchor.agents import AgentConfig, driver
 from hmz.coganchor.agents.base import identifying
 from hmz.drivers import harnessdriving
 from hmz.drivers.manifest import HarnessDriver, scan
-from hmz.flows import (
-    HarnessKind,
-)
 from tests.support.doubles_agents import kinds, standins
 
 from .placing import placed
@@ -223,9 +220,9 @@ def test_a_builtin_agent_is_built_as_a_flow_session_builds_it(name: str) -> None
     assert built.agent(config, name="coder").id == "coder"
 
 
-@pytest.mark.parametrize("kind", list(HarnessKind), ids=str)
+@pytest.mark.parametrize("name", BUILTIN_IDS)
 def test_no_builtin_drivers_config_takes_a_setting_every_agent_has_for_its_own(
-    kind: HarnessKind,
+    name: str,
 ) -> None:
     """A driver's own option never shares its name with a setting of every agent's.
 
@@ -233,7 +230,7 @@ def test_no_builtin_drivers_config_takes_a_setting_every_agent_has_for_its_own(
     setting as the driver's option: Grok Build's `sandbox` profile once read the backend
     Ai-chan's fence is pinned to.
     """
-    _, made = driver(str(kind))
+    _, made = driver(name)
     own = {one.name: one for one in dataclasses.fields(made)}
     assert [
         one.name for one in dataclasses.fields(AgentConfig) if own[one.name] is not one

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from hmz.coganchor.types import Billing, Counting
 from hmz.drivers._internal.peer import Cancelled, LostError
-from hmz.flows.wire import Fault
+from hmz.drivers._internal.wire import Fault
 
 from .waiting import Late, waited
 
