@@ -1,6 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::worked::worked;
 
 fn ways(value: Value, schema: Value) -> Vec<(Value, String)> {
     let ways = misfits(&value, &schema).into_iter();
@@ -126,21 +127,6 @@ fn a_form_read_over_and_over_takes_no_more_room() {
     let wrong = json!((0..1000).collect::<Vec<_>>());
     let texts = json!({"items": {"type": "string"}});
     assert_eq!(ways(wrong, texts).len(), MOST);
-}
-
-/// How long this thread has run, whatever else the machine is busy with.
-fn worked() -> std::time::Duration {
-    let mut time = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // SAFETY: a plain system call that writes the time where it is told to.
-    let done = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut time) };
-    assert_eq!(done, 0);
-    std::time::Duration::new(
-        time.tv_sec.try_into().unwrap(),
-        time.tv_nsec.try_into().unwrap(),
-    )
 }
 
 /// An answer or a form as large as a frontend or a flow can make one is read in the time it is
