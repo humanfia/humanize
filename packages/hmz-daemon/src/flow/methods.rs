@@ -259,9 +259,7 @@ impl Epic {
             }
             method::ENV_SNAPSHOT => {
                 let said: EnvSnapshotParams = read(said)?;
-                let env = self.granted(&said.env, mixins::GIT, "snapshot");
-                let env = env.map_err(fault)?;
-                let taken = env.view.place.driver.snapshot(said.name.as_deref());
+                let taken = self.snapshot(&said.env, said.name.as_deref());
                 let r#ref = taken.await.map_err(fault)?;
                 written(EnvSnapshotResult { r#ref })
             }

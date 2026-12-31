@@ -35,6 +35,7 @@ use crate::seam::reach::{Controller, Envs, Need};
 
 use brought::{Bringing, Brought};
 use driver::Env;
+pub(crate) use driver::taken_now;
 use drivers::{Drivers, Host};
 use here::Here;
 pub(crate) use here::is_program;

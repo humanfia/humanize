@@ -59,7 +59,7 @@ with await workspace.derive_temp_clone("try-1"):
 
 This copies the workdir as it is now, including uncommitted and untracked files, and returns an environment at the copy. Use it for an attempt that must leave the project untouched, or when the workdir is not a git repository.
 
-Pass an id to name the copy. Requesting the same id from the same environment returns the existing copy, while requesting it from another environment raises `TempCloneBusy`. Call `await workspace.destroy_temp_clone("try-1")` to remove the copy early and free the id; removing a missing copy does nothing. A failed copy raises `EnvError`.
+Pass an id to name the copy. Requesting the same id from the same environment returns the existing copy, while requesting it from another environment of the epic raises `TempCloneBusy`. Another epic that uses the same id gets a copy of its own. Call `await workspace.destroy_temp_clone("try-1")` to remove the copy early and free the id; removing a missing copy does nothing. A failed copy raises `EnvError`.
 
 ## Make a scratch directory
 
@@ -86,9 +86,9 @@ Declare `GitEnvMixin` to snapshot and rewind the workdir using git:
 
 | Call | What it does |
 | --- | --- |
-| `snapshot(name=None)` | Records the whole worktree as a commit under `refs/hmz/snapshots/<name>` and returns that ref. Nothing checked out moves and no file changes. A name already used is replaced. Without a name, Humanize picks one from the UTC time. |
-| `rewind(ref)` | Puts the worktree back as the ref has it. Takes a snapshot's ref or any ref git knows, such as `HEAD~1`, a branch or a tag. |
-| `snapshots()` | Lists the snapshot refs kept in the repository, oldest first. Every worktree of the repository shares them. |
+| `snapshot(name=None)` | Records the whole worktree as a commit under `refs/hmz/snapshots/<epic>/<name>` and returns that ref. Nothing checked out moves and no file changes. `<epic>` is the name of the epic, or of the first one of its line where it was resumed. A name the line already used is replaced; that of another epic is not. Without a name, Humanize picks one from the UTC time. |
+| `rewind(ref)` | Puts the worktree back as the ref has it. Takes what `snapshot()` returned, or any ref git knows, such as `HEAD~1`, a branch or a tag. |
+| `snapshots()` | Lists the snapshot refs kept in the repository, oldest first, those of other epics too. Every worktree of the repository shares them. |
 
 This flow snapshots the project, runs the agent, and rewinds if the tests fail.
 
@@ -157,7 +157,7 @@ Run the flow on a task where the agent's edit breaks a test:
 hmz run -f @local/guarded -a coder=claude/claude-haiku-4-5 -p budget.duration=30m "Add a discount code to checkout"
 ```
 
-![hmz run running the guarded flow: the agent edits shop/cart.py and writes NOTES.md, then the flow prints that the check failed and it rewound to refs/hmz/snapshots/before-task](/shots/builder-worktrees-rewound.svg)
+![hmz run running the guarded flow: the agent edits shop/cart.py and writes NOTES.md, then the flow prints that the check failed and which snapshot it rewound to](/shots/builder-worktrees-rewound.svg)
 
 The rewind removes both the edit and the new file:
 
@@ -178,13 +178,15 @@ Humanize stores derived directories under `envs/` in its state directory, `~/.lo
 | Kind | Directory under `envs/<workdir name>-<digest>/` | Removed |
 | --- | --- | --- |
 | Worktree without `dir` | `worktrees/<ref>-<random>/` | Never. Remove it with `git worktree remove`. |
-| Temporary clone | `clones/<id>-<digest>/` | When the flow call that made it ends |
-| Scratch directory | `scratch/<id>-<digest>/` | When the flow call that made it ends |
+| Temporary clone | `clones/<id>-<epic>-<digest>/` | When the flow call that made it ends |
+| Scratch directory | `scratch/<id>-<epic>-<digest>/` | When the flow call that made it ends |
 | Snapshot | A ref in the repository, not a directory | Never. Remove it with `git update-ref -d`. |
 
 While the flow runs, all three directories exist on disk:
 
 ![find lists three directories under envs in the state directory while the flow runs: a clone try-1, a scratch directory notes and a worktree](/shots/builder-worktrees-kept-running.svg)
+
+`<epic>` is the first epic of the line, as in a snapshot's ref. A long name is cut off before the digest.
 
 When the flow ends, only the worktree remains:
 
@@ -192,7 +194,7 @@ When the flow ends, only the worktree remains:
 
 Clones and scratch directories stay until the flow call that created them and all child flows finish, or until you stop the epic. The flow waits up to 30 seconds for this cleanup; a slower one finishes in the background.
 
-A [resumable flow](resumable.md) keeps its clones and scratch directories when the epic ends. A resumed run that asks for the same id gets the same directory, so destroy unneeded directories yourself.
+A [resumable flow](resumable.md) keeps its clones and scratch directories when the epic ends. A resumed run that asks for the same id gets the same directory, and a run that is not resumed makes its own, so destroy unneeded directories yourself: Humanize does not remove those that no run resumes.
 
 ## Test it
 

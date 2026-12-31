@@ -9,8 +9,9 @@
 //!     worktrees/<ref>-<random>/    a worktree added with no directory of its own
 //! ```
 //!
-//! Every name but a worktree's follows from the workdir and the id, so a run that is resumed
-//! finds what it left.
+//! Every name but a worktree's follows from the workdir and the id, which for what a flow asks for
+//! is `<its own>/<first epic of the line>`: so a run that is resumed finds what it left, and no
+//! other does.
 
 use super::paths;
 

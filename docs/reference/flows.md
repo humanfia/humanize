@@ -549,7 +549,7 @@ A `Deriving` is a coroutine (every method of `collections.abc.Coroutine`) and an
 | `FilesEnvMixin` | `write` | Writes bytes to `path`, creating parent directories. Raises `EnvPermissionDenied`. |
 | `GitWorktreeEnvMixin` | `derive_worktree` | Returns an environment in a new git worktree detached at `ref` (`None` uses current HEAD) in `dir` (`None` uses a fresh directory). Requires `git`. Raises `WorktreeError`. |
 | `RewindableEnvMixin` | `snapshot`, `rewind`, `snapshots` | Interface implemented by `GitEnvMixin`. Declare `GitEnvMixin` on roles. |
-| `GitEnvMixin` | `snapshot` | Saves the working tree (including untracked files) as a commit under `refs/hmz/snapshots/<name>` without changing HEAD, and returns the ref. Raises `RewindError`. |
+| `GitEnvMixin` | `snapshot` | Saves the working tree (including untracked files) as a commit under `refs/hmz/snapshots/<first epic of the line>/<name>` without changing HEAD, and returns the ref. Raises `RewindError`. |
 | `GitEnvMixin` | `rewind` | Restores the working tree to match a snapshot or commit ref, as `git reset --hard` and `git clean` would. Raises `RewindError`. |
 | `GitEnvMixin` | `snapshots` | Lists saved snapshot refs from oldest to newest, shared across all worktrees of the repo. |
 | `TemporaryClonedDirEnvMixin` | `derive_temp_clone` | Returns an environment in a temporary copy of `workdir` keyed by `id`. Raises `TempCloneBusy` if another environment holds `id`. |

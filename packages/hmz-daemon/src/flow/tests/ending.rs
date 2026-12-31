@@ -235,7 +235,7 @@ async fn a_worker_that_dies_fails_the_epic_and_leaves_nothing_it_made() {
         bench
             .envs
             .log()
-            .contains(&"destroyed temp_clone copy".to_owned())
+            .contains(&"destroyed temp_clone copy-run-1".to_owned())
     );
     none_is_left(&bench);
 }
@@ -512,7 +512,7 @@ async fn no_worker_is_left_of_a_run_that_was_dropped() {
         () = until("a turn is under way", || !bench.agent.asked().is_empty()) => {}
     }
     let record = bench.record();
-    let gone = "destroyed temp_clone copy".to_owned();
+    let gone = "destroyed temp_clone copy-run-1".to_owned();
     until("what it made is let go of", || {
         bench.envs.log().contains(&gone)
     })
