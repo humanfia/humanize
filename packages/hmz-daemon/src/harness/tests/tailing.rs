@@ -909,18 +909,23 @@ async fn req_hrndrv_064_what_cannot_be_written_is_not_taken_for_copied() {
 }
 
 /// REQ-HRNDRV-064: a database that was read and could not be put in place is not here: it is copied
-/// anew, and given up where that goes on.
+/// anew, and given up where that goes on, for which another waits in no case.
 #[tokio::test]
 async fn req_hrndrv_064_a_database_that_is_not_put_in_place_is_not_copied() {
     for lasts in [false, true] {
         let far = Far::new();
+        // Enough for it once, at a half of this for one copy.
+        far.has_free(50 << 20);
         let process = far.starts().await;
+        let record = json!({"session_id": "one", "conversation": "c-2", "holder": null});
+        far.pair.asks("session.record", record).await.unwrap();
         let whole = vec![b'a'; 20 << 20];
         fs::write(far.there("c-1.sqlite"), &whole).unwrap();
+        fs::write(far.there("c-2.sqlite"), b"other").unwrap();
         let (kept, mut fails) = (far.kept(), true);
         // What it is written as first goes, before the last of it is read.
-        far.fates(move |_, _, to| {
-            if to == 20 << 20 && fails {
+        far.fates(move |path, _, to| {
+            if path == "c-1.sqlite" && to == 20 << 20 && fails {
                 fails = lasts;
                 for one in fs::read_dir(&kept).unwrap().flatten() {
                     if one.file_name().to_string_lossy().ends_with(".hmz-tmp") {
@@ -933,6 +938,7 @@ async fn req_hrndrv_064_a_database_that_is_not_put_in_place_is_not_copied() {
         far.ends(&process).await;
         let here = far.here("c-1.sqlite");
         assert_eq!(here.is_some_and(|one| one == whole), !lasts);
+        assert_eq!(far.here("c-2.sqlite").unwrap(), b"other");
         assert_eq!(far.said(&far.kept()), usize::from(lasts));
     }
 }
@@ -956,7 +962,8 @@ async fn a_last_copy_gives_way_to_the_next_cli() {
         assert!(!is_told());
     };
     let (next, ()) = tokio::join!(far.starts(), early);
-    assert!(since.elapsed() >= Duration::from_secs(15));
+    let waited_for = since.elapsed().as_secs();
+    assert!((15..30).contains(&waited_for), "{waited_for}");
     waited("the end of the first", is_told).await;
     let told = lock(&far.pair.got).exited.clone();
     assert!(told.len() == 1 && told[0]["process"] == process && process != next);

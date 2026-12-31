@@ -350,8 +350,10 @@ struct Copying<'a> {
     room: Option<here::Room>,
     /// When it first failed since anything last came of it.
     failing: Option<Instant>,
-    /// How much of each file that is copied whole was read, however often it is begun with.
-    reached: HashMap<String, u64>,
+    /// Why some file could not be written here, the last time the logs were gone over, and since
+    /// when each could not.
+    stuck: Option<String>,
+    sticking: HashMap<String, Instant>,
 }
 
 impl Copying<'_> {
@@ -394,7 +396,6 @@ impl Copying<'_> {
     fn begins_anew(&mut self, of: &str) -> bool {
         let anew = self.anew.entry(of.to_owned()).or_default();
         *anew += 1;
-        self.reached.clear();
         if *anew > ANEW {
             self.passes(of, "a file changes as it is read".to_owned());
         }
@@ -405,6 +406,17 @@ impl Copying<'_> {
     fn passes(&mut self, of: &str, why: String) {
         self.done.insert(of.to_owned());
         self.missed.get_or_insert(why);
+    }
+
+    /// Leaves a file that could not be written here for the next time, and where it is once that has
+    /// lasted. It is in the way of no other.
+    fn sticks(&mut self, of: &str, why: String) {
+        let since = self.sticking.entry(of.to_owned());
+        if since.or_insert_with(Instant::now).elapsed() > TRYING {
+            self.passes(of, why);
+        } else {
+            self.stuck = Some(why);
+        }
     }
 
     /// Takes room for what is yet to be written of a file, and passes it over where there is none.
@@ -552,7 +564,8 @@ impl Copies {
             missed: None,
             room: None,
             failing: None,
-            reached: HashMap::new(),
+            stuck: None,
+            sticking: HashMap::new(),
         }
     }
 
@@ -565,6 +578,7 @@ impl Copies {
                 loop {
                     match self.copies(copying).await {
                         Err(_) if copying.tries() => tokio::time::sleep(AGAIN).await,
+                        Ok(()) if copying.stuck.is_some() => tokio::time::sleep(AGAIN).await,
                         ended => return ended,
                     }
                 }
@@ -605,7 +619,8 @@ impl Copies {
         if copying.stop.is_cancelled() {
             return;
         }
-        match copied.err().or_else(|| copying.missed.take()) {
+        let here = copying.missed.take().or_else(|| copying.stuck.take());
+        match copied.err().or(here) {
             Some(why) => {
                 let since = *lock(&self.ended).failing.get_or_insert_with(Instant::now);
                 // What passes is made up for.
@@ -678,6 +693,7 @@ impl Copies {
         }
         // What failed before wrote no more.
         copying.counts(here::Room::ends);
+        copying.stuck = None;
         let homes = match copying.told {
             Some(told) => told.homes(&self.profile),
             None => vec![Home {
@@ -797,15 +813,22 @@ async fn copied(
             continue;
         }
         let ends = |kept: &Path, path: &str| here::ends(kept, path, 0);
-        let Some((was, _)) = unless_in_the_way(kept, &log.path, ends).await? else {
-            continue;
+        let was = match unless_in_the_way(kept, &log.path, ends).await {
+            Ok(Some((was, _))) => was,
+            Ok(None) => continue,
+            Err(why) => {
+                copying.sticks(&of, why);
+                continue;
+            }
         };
         if log.size == 0 {
             // There is nothing to be asked for.
             if was != 0 {
                 let empties = move |kept: &Path, path: &str| here::writes(kept, path, was, 0, &[]);
-                unless_in_the_way(kept, &log.path, empties).await?;
-                state.was.insert(of, log.is);
+                match unless_in_the_way(kept, &log.path, empties).await {
+                    Ok(_) => _ = state.was.insert(of, log.is),
+                    Err(why) => copying.sticks(&of, why),
+                }
             }
             continue;
         }
@@ -859,7 +882,7 @@ async fn copied(
         };
         for (piece, data) in asked.into_iter().zip(read) {
             more |= match data {
-                Some(data) => writes(state, piece, data, copying).await?,
+                Some(data) => writes(state, piece, data, copying).await,
                 // It is another file by now, or shorter.
                 None => copying.begins_anew(&piece.of),
             };
@@ -875,7 +898,7 @@ async fn writes(
     piece: Piece,
     mut data: Vec<u8>,
     copying: &mut Copying<'_>,
-) -> Result<bool, String> {
+) -> bool {
     let Piece {
         log,
         from,
@@ -888,13 +911,18 @@ async fn writes(
     let again: Vec<_> = data.drain(..(have - from) as usize).collect();
     let most = again.len() as u64;
     let ends = move |kept: &Path, path: &str| here::ends(kept, path, most);
-    let Some((_, last)) = unless_in_the_way(kept, &log.path, ends).await? else {
-        return Ok(false);
+    let last = match unless_in_the_way(kept, &log.path, ends).await {
+        Ok(Some((_, last))) => last,
+        Ok(None) => return false,
+        Err(why) => {
+            copying.sticks(&of, why);
+            return false;
+        }
     };
     if last != again {
         // The same file by its name, and not what it was: all of it is copied anew.
         state.was.insert(of.clone(), String::new());
-        return Ok(copying.begins_anew(&of));
+        return copying.begins_anew(&of);
     }
     state.was.insert(of.clone(), log.is);
     let mut more = to < log.size;
@@ -914,16 +942,20 @@ async fn writes(
         }
     }
     if !data.is_empty() || was != have {
+        copying.failing = None;
         let size = data.len() as u64;
         let writes = move |kept: &Path, path: &str| here::writes(kept, path, was, have, &data);
-        unless_in_the_way(kept, &log.path, writes).await?;
+        if let Err(why) = unless_in_the_way(kept, &log.path, writes).await {
+            copying.sticks(&of, why);
+            return false;
+        }
         copying.counts(|one| one.writes(size));
-        copying.failing = None;
+        copying.sticking.remove(&of);
     }
     if !more {
         copying.done.insert(of);
     }
-    Ok(more)
+    more
 }
 
 /// Copies the files that are written in place, each whole and with what is beside it, and says
@@ -956,11 +988,22 @@ async fn databased(
             continue;
         }
         let mut wholes = Vec::new();
+        let mut stuck = None;
         for log in &all {
-            match whole(state, home, log, copying).await? {
-                Some(whole) => wholes.push(whole),
-                None => break,
+            match whole(state, home, log, copying).await {
+                Ok(Some(whole)) => wholes.push(whole),
+                Ok(None) => break,
+                Err(Fails::Here(why)) => {
+                    stuck = Some(why);
+                    break;
+                }
+                Err(Fails::There(why)) => return Err(why),
             }
+        }
+        if let Some(why) = stuck {
+            copying.counts(|one| one.undoes(wrote));
+            copying.sticks(&of, why);
+            continue;
         }
         if wholes.len() < all.len() {
             copying.counts(|one| one.undoes(wrote));
@@ -972,10 +1015,21 @@ async fn databased(
             let wholes: Option<Vec<_>> = wholes.into_iter().collect();
             wholes.map_or(Ok(()), here::Whole::land)
         };
-        unless_in_the_way(&copying.afar.kept, path, lands).await?;
-        copying.done.insert(of);
+        match unless_in_the_way(&copying.afar.kept, path, lands).await {
+            Ok(_) => _ = copying.done.insert(of),
+            Err(why) => {
+                copying.counts(|one| one.undoes(wrote));
+                copying.sticks(&of, why);
+            }
+        }
     }
     Ok(more)
+}
+
+/// Why a file could not be copied whole: what is wrong with this machine, or with the other.
+enum Fails {
+    Here(String),
+    There(String),
 }
 
 /// Reads all of a file, None where it is another by now, or shorter, and nothing in it where
@@ -986,12 +1040,12 @@ async fn whole(
     home: &Home,
     log: &Log,
     copying: &mut Copying<'_>,
-) -> Result<Option<Option<here::Whole>>, String> {
+) -> Result<Option<Option<here::Whole>>, Fails> {
     let kept = copying.afar.kept.as_path();
-    let Some(mut whole) = unless_in_the_way(kept, &log.path, here::Whole::of).await? else {
+    let begun = unless_in_the_way(kept, &log.path, here::Whole::of).await;
+    let Some(mut whole) = begun.map_err(Fails::Here)? else {
         return Ok(Some(None));
     };
-    let of = copying.of(home, log);
     while whole.size < log.size {
         let piece = Piece {
             from: whole.size,
@@ -1011,21 +1065,16 @@ async fn whole(
                 tokio::time::sleep(AGAIN).await;
                 continue;
             }
-            said => said?,
+            said => said.map_err(Fails::There)?,
         };
         let Some(data) = said.and_then(|mut all| all.pop().flatten()) else {
             return Ok(None);
         };
         let size = data.len() as u64;
         let adds = move |_: &Path, _: &str| whole.adds(&data).map(|()| whole);
-        whole = blocks(kept, &log.path, adds).await?;
+        copying.failing = None;
+        whole = blocks(kept, &log.path, adds).await.map_err(Fails::Here)?;
         copying.counts(|one| one.writes(size));
-        // What was read before, and is only read again, is nothing more.
-        let reached = copying.reached.entry(of.clone()).or_default();
-        if whole.size > *reached {
-            *reached = whole.size;
-            copying.failing = None;
-        }
     }
     Ok(Some(Some(whole)))
 }
