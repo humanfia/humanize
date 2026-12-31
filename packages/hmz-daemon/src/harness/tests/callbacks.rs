@@ -1,14 +1,17 @@
 //! What a CLI calls back, answered by whoever started it: over sessions of the test's own, and a
 //! double of the controller that says what the CLI's programs do.
 
-use std::sync::atomic::Ordering;
+use std::sync::OnceLock;
 
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+use super::composed::{World, elsewhere, free};
 use super::programs::{Pair, Takes};
 use super::*;
 use crate::coganchor::fake::{Asks, Does};
+use crate::harness::composing::Place;
+use crate::harness::composing::session::Composer;
 use crate::harness::process::{Afar, Offers, Route, Turning};
 use crate::wire::Fault;
 use crate::wire::harness::{
@@ -19,7 +22,7 @@ use crate::wire::harness::{
 
 /// A session of a flow's: what its CLI may call, and what that comes to.
 #[derive(Default)]
-pub(super) struct Side {
+pub(in crate::harness) struct Side {
     pub turning: Mutex<Option<Turning>>,
     pub afar: Mutex<Option<Afar>>,
     /// Why nothing is to be started for it.
@@ -29,6 +32,9 @@ pub(super) struct Side {
     gated: bool,
     /// What the flow was asked, each as its session, its turn and what it is.
     asked: Mutex<Vec<(String, String, Value)>>,
+    pub(super) composer: OnceLock<(World, Arc<Composer>)>,
+    /// The same of a world that is the test's own.
+    pub composed: OnceLock<Arc<Composer>>,
 }
 
 impl Side {
@@ -129,6 +135,11 @@ impl Route for Side {
     async fn crosses(&self) -> Result<(), Failure> {
         lock(&self.refuses).clone().map_or(Ok(()), Err)
     }
+
+    fn composes(&self) -> Option<Arc<Composer>> {
+        let of_world = || self.composer.get().map(|one| one.1.clone());
+        self.composed.get().cloned().or_else(of_world)
+    }
 }
 
 /// A driver whose programs may be of sessions, and the sessions it has.
@@ -137,10 +148,21 @@ pub(super) fn pair(
     sides: &[(&str, &Arc<Side>)],
     script: impl Fn(&Asks) -> Does + Send + Sync + 'static,
 ) -> Pair {
-    let pair = Pair::of(also, Some(true), Takes::AtOnce, script);
-    let of_sessions = &pair.owning.programs.of_sessions;
-    of_sessions.store(true, Ordering::Relaxed);
+    let pair = Pair::of(also.clone(), Some(true), Takes::AtOnce, script);
     for (id, side) in sides {
+        let lacks = side.composed.get().is_none();
+        lacks.then(|| {
+            side.composer.get_or_init(|| {
+                let world = World::new(also.clone());
+                let target = lock(&side.afar).as_ref().map(|one| one.target.clone());
+                let composer = world.composes(free(), |opened| {
+                    if let Some(target) = &target {
+                        elsewhere(opened, target, Place::There);
+                    }
+                });
+                (world, composer)
+            })
+        });
         let side: Arc<dyn Route> = (*side).clone();
         pair.owning.routes.holds(id, Arc::downgrade(&side));
     }
@@ -161,12 +183,12 @@ fn echoes(_: &Asks) -> Does {
     Does::Echoes
 }
 
-fn calls_note(id: u32) -> String {
+pub(super) fn calls_note(id: u32) -> String {
     let params = json!({"name": "note", "arguments": {"text": "x"}});
     json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params}).to_string()
 }
 
-fn reaches_for(tool: &str) -> String {
+pub(super) fn reaches_for(tool: &str) -> String {
     let asked = json!({
         "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"command": "ls"},
     });
@@ -181,7 +203,7 @@ async fn says(pair: &Pair, to: &str, kind: &str, line: &str) -> Result<Value, Fa
 }
 
 /// Why a CLI's tool is refused, None where it is let through.
-fn denied(said: &Value) -> Option<&str> {
+pub(super) fn denied(said: &Value) -> Option<&str> {
     let said = &said["hookSpecificOutput"];
     (said["permissionDecision"] == "deny").then(|| said["permissionDecisionReason"].as_str())?
 }

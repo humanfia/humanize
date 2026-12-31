@@ -268,7 +268,6 @@ def distinct(rng: random.Random, count: int, made: Callable[[], Any]) -> list[An
 def table(rng: random.Random, count: int) -> dict[str, Any]:
     from hmz.coganchor import backends
     from hmz.coganchor._internal.model.agents import read_back, written
-    from hmz.coganchor._internal.model.machines import respelled
     from hmz.daemon._internal.model import AgentSpecError, role_items, verses
     from hmz.daemon._internal.model.kinds import where
     from hmz.daemon.api.flows import _saved
@@ -315,9 +314,6 @@ def table(rng: random.Random, count: int) -> dict[str, Any]:
     def back(said: str) -> str | None:
         read = read_back(said, harness=backends.named)
         return None if read is None else written(read)
-
-    def saved(driver: str, name: str) -> bool:
-        return (driver, name) in {("ssh", "gpu"), ("docker", "local")}
 
     def lists(slots: Sequence[Sequence[str]], pool: Sequence[str]) -> list[Any]:
         def one() -> str:
@@ -416,14 +412,6 @@ def table(rng: random.Random, count: int) -> dict[str, Any]:
                     **({"duration": lasting(rng)} if rng.random() < 0.9 else {}),
                     **rng.choice([{}, {"cost": 1.5}, {"graceful": False}]),
                 },
-            )
-        ],
-        "respelled": [
-            [one, respelled(one, saved)]
-            for one in distinct(
-                rng,
-                count,
-                lambda: slotted(rng, [ENV[1], [*ENV[2], "@gpu", "@ gpu "], ENV[3]]),
             )
         ],
     }

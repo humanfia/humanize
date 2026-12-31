@@ -96,8 +96,12 @@ class Agent:
         )
         return added[0] if added else command
 
-    def missing(self) -> str:
-        """Why no session of it can be opened here, its CLI not being installed, or ""."""
+    def missing(self, *, here: bool = True) -> str:
+        """Why no session of it can be opened here, its CLI not being installed, or "".
+
+        Args:
+          here: Whether its CLI runs here, rather than on another machine alone.
+        """
         import importlib.util
 
         from hmz.coganchor import backends
@@ -109,7 +113,7 @@ class Agent:
                 if importlib.util.find_spec(needs.modules[0]) is not None:
                     return ""
                 return self._uninstalled()
-        if backends.program(self.program) is not None:
+        if not here or backends.program(self.program) is not None:
             return ""
         return self._uninstalled()
 
@@ -127,6 +131,7 @@ class Agent:
         machine: MachineConfig | None,
         *,
         base: AgentConfig | None = None,
+        owned: bool = False,
     ) -> AgentConfig:
         """What a session's own agent is configured with.
 
@@ -137,9 +142,12 @@ class Agent:
           machine: The machine its turns land on: the placement's own until its harness is
             put somewhere, then the one it was put on.
           base: What it was configured with so far, or None for the agent's own.
+          owned: Whether the owner starts its CLI, and so holds it wherever it runs: it is
+            configured with neither a machine nor a fence.
 
         Raises:
-          Fault: HarnessUnrecoverable, where the CLI cannot be configured so.
+          Fault: HarnessUnrecoverable, where the CLI cannot be configured so; HarnessSandboxed,
+            where a CLI the owner starts will not be held so.
         """
         from hmz.coganchor.machines import AnchoredConfig
 
@@ -172,10 +180,15 @@ class Agent:
         said = self.flowing
         if said is not None and said.configure is not None:
             changes.update(said.configure(config, hung))
+        if owned:
+            changes |= {"machine": None, "fence": None}
         try:
-            return dataclasses.replace(config, **changes)
+            made = dataclasses.replace(config, **changes)
+            if owned and (why := self.asked(made).refuses(fence)):
+                raise told("HarnessSandboxed", f"{self.spelled}: {why}")
         except ValueError as refused:
             raise unrecoverable(str(refused)) from refused
+        return made
 
     def _environ(self, env_vars: Mapping[str, str | None]) -> Mapping[str, str]:
         """The environment its turns run under, its account's variables included."""

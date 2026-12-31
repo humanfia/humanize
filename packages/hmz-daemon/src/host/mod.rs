@@ -8,6 +8,7 @@
 //! is asked to do something. What a run answers of itself (`at`, `usage`, `between`, `calls`) is
 //! read under it, so a run calls its [`Told`](crate::seam::run::Told) holding no lock of its own.
 
+mod alone;
 mod asides;
 mod attach;
 mod board;
@@ -158,6 +159,7 @@ pub struct Host {
     runs: Arc<dyn Runs>,
     state: Mutex<State>,
     desk: Desk,
+    daemon: alone::Daemon,
 }
 
 struct State {
@@ -309,6 +311,7 @@ impl Host {
             runs,
             state: Mutex::new(state),
             desk: Desk::new(host.clone()),
+            daemon: watch::Sender::new(None),
         });
         let looks = Arc::downgrade(&host);
         tokio::spawn(async move {

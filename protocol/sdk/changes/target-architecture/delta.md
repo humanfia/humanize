@@ -11,9 +11,30 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ## Inbound Contract Diff
 
+### `protocol/daemon/hmz-daemon.1.scd`
+
+- `DESCRIPTION`, *run* (unit 30)
+
+````diff
+-	keeping its own *XDG_\** locations, *HUMANIZE_HOME*, *HMZ_PYTHON* and
+-	*HMZ_PYTHON_FOUND*; a shell
++	keeping its own *XDG_\** locations, *HUMANIZE_HOME* and *HMZ_PYTHON*; a shell
+ 	that has not answered within 5 seconds, or fails, leaves its own environment
+````
+
+- `ENVIRONMENT`, *HMZ_PYTHON_FOUND* (unit 30)
+
+````diff
+-*HMZ_PYTHON_FOUND*
+-	The same, as filled in where the user named none: by the client that starts
+-	the daemon, to its own Python, and by *hmz-daemon* for its runners. Handed
+-	to nothing else.
+-
+````
+
 ## Outbound Effects Diff
 
-All of it is of `protocol/sdk/effects.yaml`.
+All of it is of `protocol/sdk/effects.yaml`, but for what is under the name of another file.
 
 ### The Python of the caller (unit 30)
 
@@ -29,6 +50,20 @@ All of it is of `protocol/sdk/effects.yaml`.
 ```yaml
     - HMZ_PYTHON_FOUND  # where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
 ```
+
+### `protocol/daemon/effects.yaml`
+
+- `env.read` (unit 30)
+
+````diff
+-    - HMZ_PYTHON_FOUND  # the same, as the client that starts this daemon, or this daemon for a runner, fills it in
+````
+
+- `env.write` (unit 30)
+
+````diff
+-    - HMZ_PYTHON_FOUND  # the interpreter this daemon found, handed to its runners and unset for all else
+````
 
 ## REMOVED Requirements
 

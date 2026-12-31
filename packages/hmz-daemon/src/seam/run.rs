@@ -10,10 +10,11 @@ use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::agent::Watch;
-use super::env::EnvDriver;
+use super::env::{EnvDriver, Placement};
 use super::failure::Failure;
 use super::money::Usage;
 use super::reach::Parts;
+use crate::desk::Working;
 
 /// How a run came to an end of its own.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,7 +25,16 @@ pub enum Outcome {
     Stopped,
 }
 
+/// The turns others have open on a machine, none of theirs beginning there until this is dropped.
+#[derive(Default)]
+pub struct Others {
+    pub working: Vec<Working>,
+    /// What lets them begin as it is dropped.
+    pub waits: Option<Box<dyn Send + Sync>>,
+}
+
 /// Whoever is told what a run does besides its agents' words.
+#[async_trait]
 pub trait Told: Watch {
     /// Its record is in place.
     fn began(&self, at: &std::path::Path);
@@ -34,6 +44,9 @@ pub trait Told: Watch {
     fn printed(&self, text: &str);
     /// The calls going, or the environments held, are not as they were.
     fn changed(&self);
+    /// Has no turn of another epic or chat begin on the machine of an environment the run is to
+    /// rewind, and answers those open there. Refused where that cannot be said of every one.
+    async fn rewinds(&self, at: &Placement) -> Result<Others, Failure>;
 }
 
 /// The machine's monotonic clock in seconds, as every program on it reads it.

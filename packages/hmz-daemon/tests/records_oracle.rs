@@ -188,7 +188,7 @@ fn readings(root: &Path) -> Readings {
         let (workspace, kind) = (at.parent().unwrap(), at.ancestors().nth(2).unwrap());
         let of = format!("{}/{}/{}", name(kind), name(workspace), name(&at));
         let mut say = |what: &str, value: Value| said.insert(format!("{of} {what}"), value);
-        let lenient = epic::read_some(&places, &at);
+        let lenient = epic::read_some(&at);
         if let Some(one) = &lenient {
             let went = epic::ending(one, epic::going(&at)).to_owned();
             let finds = |how, flow, text| json!(epic::found(one, &went, how, flow, text));
@@ -202,7 +202,7 @@ fn readings(root: &Path) -> Readings {
             say("found", json!(found));
             runs.push(one.clone());
         }
-        let strict = epic::read(&places, &at);
+        let strict = epic::read(&at);
         let strict = strict.map_or_else(error, |one| one.as_ref().map_or(Value::Null, had));
         say("read", strict);
         say("read some", lenient.as_ref().map_or(Value::Null, had));

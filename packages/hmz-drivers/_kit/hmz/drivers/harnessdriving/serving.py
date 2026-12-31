@@ -34,11 +34,13 @@ from .faults import (
 from .listing import Listing
 from .reading import Nothing, read, unread
 from .served import Served, Unprepared
+from .switch import OWNER
 from .waiting import Turnstile, waited
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from hmz.coganchor.owned import Owner
     from hmz.drivers._internal.hello import Hello
     from hmz.drivers._internal.peer import Call, Peer
 
@@ -89,7 +91,12 @@ class _Held:
 
 
 class Harness:
-    """One harness driver's package, served to the process that started this one."""
+    """One harness driver's package, served to the process that started this one.
+
+    Attributes:
+      starts: What it answers `driver.hello` with: `owner`, where its driver has whoever started
+        this process start its CLIs; or None, where it starts them itself.
+    """
 
     def __init__(self, peer: Peer, hello: Hello) -> None:
         self._peer = peer
@@ -119,6 +126,24 @@ class Harness:
             "turn.start": self._starts,
             "turn.steer": self._steers,
             "agent.check": self._checks,
+        }
+        self.starts: str | None = None
+        self._owner: Owner | None = None
+        if self._served.starts:
+            self._has_started(peer)
+
+    def _has_started(self, peer: Peer) -> None:
+        """Has every program of this process's started by whoever started it, from now on."""
+        from hmz.coganchor.owned import bind
+
+        from . import owning
+
+        owner = self._owner = owning.owner(peer)
+        bind(owner)
+        self.starts = OWNER
+        self._claims |= {
+            "process.output": lambda call: owning.takes_output(owner, call),
+            "process.exited": lambda call: owning.takes_exited(owner, call),
         }
 
     # ----------------------------------------------------------------------- serving
@@ -247,7 +272,13 @@ class Harness:
             from .opening import opened
 
             made = opened(
-                self._served, asked, self._peer, self._asks(), given_up, origin
+                self._served,
+                asked,
+                self._peer,
+                self._asks(),
+                given_up,
+                origin,
+                self._owner,
             )
             with self._lock:
                 late, twice = bool(given_up), self._is_open(made)
@@ -339,7 +370,8 @@ class Harness:
         def does(
             session: Session, asked: params.SessionMove, given_up: Cancelled
         ) -> dict[str, Any]:
-            return {"renamed": session.moves(placed(asked.placement), given_up)}
+            to = placed(asked.placement)
+            return {"renamed": session.moves(to, given_up, asked.runs)}
 
         self._changes(call, params.SessionMove, "being moved", does)
 
@@ -361,6 +393,10 @@ class Harness:
         self._reads(call, lambda session: {"commands": session.natives()})
 
     def _fence(self, call: Call) -> None:
+        if self._owner is not None:
+            raise unsupported(
+                f"{self._served.id} is held to nothing by its driver: its owner starts it"
+            )
         self._reads(call, lambda session: {"fence": session.fence()})
 
     def _reads(self, call: Call, does: Callable[[Session], dict[str, Any]]) -> None:
@@ -466,7 +502,10 @@ class Harness:
     # ------------------------------------------------------------------------ ending
 
     def ends(self) -> None:
-        """Ends everything this process started."""
+        """Ends everything this process started, whoever started it being gone."""
+        if self._owner is not None:
+            # First, for a turn reads its CLI until this says that there is no more.
+            self._owner.lost()
         with self._lock:
             open_, self._sessions = list(self._sessions.values()), {}
             self._closing.update(open_)

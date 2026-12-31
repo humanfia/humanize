@@ -12,14 +12,14 @@ from .output import colours
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-__all__ = ["HELP", "SWITCHES", "Parser", "asks_help", "leading", "parted", "targets"]
+__all__ = ["HELP", "Parser", "leading", "parted", "targets"]
 
 #: What asks a command for its help.
 HELP: Final = ("-h", "--help")
 
 #: The options hmz(1) lists that take a value, and those that take none.
 _VALUED: Final = ("-t", "--target", "-w", "--workspace")
-SWITCHES: Final = (
+_SWITCHES: Final = (
     "--json",
     "-y",
     "--yes",
@@ -62,7 +62,7 @@ def leading(words: Sequence[str]) -> tuple[list[str], list[str]]:
     while left:
         word = left[0]
         name = word.partition("=")[0] if word.startswith("--") else word[:_SHORT]
-        if word in SWITCHES or (name in _VALUED and word != name):
+        if word in _SWITCHES or (name in _VALUED and word != name):
             given.append(left.pop(0))
         elif name in _VALUED:
             if len(left) == 1 or not _value(left[1]):
@@ -73,7 +73,7 @@ def leading(words: Sequence[str]) -> tuple[list[str], list[str]]:
                 )
                 raise ValueError(f"argument {both}: expected one argument")
             given += [left.pop(0), left.pop(0)]
-        elif name in SWITCHES and not word.startswith("--"):
+        elif name in _SWITCHES and not word.startswith("--"):
             given.append(name)
             left[0] = f"-{word[_SHORT:]}"
         else:
@@ -95,11 +95,6 @@ def parted(words: Sequence[str]) -> list[str]:
     except ValueError:
         return list(words)
     return [*given, *left] if left and left[0] in HELP else list(words)
-
-
-def asks_help(word: str) -> bool:
-    """Whether a word asks for help, alone or among letters written as one word."""
-    return any(one in HELP for one in parted([word]))
 
 
 def targets(given: Sequence[str]) -> int:

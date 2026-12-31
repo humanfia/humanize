@@ -46,7 +46,6 @@ filesystem:
     - /tmp/hmz-ssh-{uid}/  # the same
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe: whether a daemon runs there
     - ssh:{route:tmp}/hmz-{uid}/daemon.json
-    - ssh:{route:tmp}/humanize-{uid}/daemon.json
     - "ssh:${XDG_DATA_HOME}/hmz/programs/**"  # which programs are there
     - ssh:/proc/{pid}/exe  # which programs the daemon or a runner that runs there was started from
     - ssh:${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # which runners run there
@@ -164,7 +163,7 @@ subprocess:
     - getconf  # the probe: a Mac's own temporary directory; in that carrier: the standard search path, for csh and tcsh
     - gzip  # provisioning: started by tar
     - head  # the probe
-    - hmz  # the probe: which version of an earlier release is there; in the carrier: its `hmz connector stdio`
+    - hmz  # the probe: which version of an earlier release is there
     - id  # the probe: who the user is there
     - ls  # the probe, and removing the programs of earlier releases
     - mkdir  # provisioning

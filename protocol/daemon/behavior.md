@@ -1662,9 +1662,9 @@ WHEN `hmz-daemon service install` is run, `hmz-daemon` SHALL write, enable and s
 - **THEN** `hmz-daemon.service` is enabled and active, its daemon keeps its data in `/srv/data/hmz`, and `hmz-daemon service: installed <path>` is written to standard output
 
 #### Scenario: Another service is there
-- **GIVEN** an active service that runs `hmz serve`, with an epic going
+- **GIVEN** an active service, installed by an `hmz-daemon` in another place, with an epic going
 - **WHEN** `hmz-daemon service install` is run
-- **THEN** the service runs `hmz-daemon serve`, and that epic goes on
+- **THEN** the service runs `serve` of the program that was run, and that epic goes on
 
 #### Scenario: A location that cannot be written down
 - **GIVEN** a control character in `XDG_DATA_HOME`, on Linux
@@ -1870,6 +1870,67 @@ WHEN the daemon installs the `dependencies` of a flow, the daemon SHALL start th
 - **WHEN** an epic of it starts
 - **THEN** the start is aborted saying why, and that server got no token
 
+### Requirement: REQ-DAEMON-098 Programs of a harness driver started by the daemon
+
+WHEN a harness driver calls `process.start` or `process.run`, the daemon SHALL start that program through the coganchor controller, where the session it names is placed or, where it names none, on this machine.
+
+#### Scenario: A turn on this machine
+- **GIVEN** a session placed on this machine, and an epic started with `profile_environment` true
+- **WHEN** its driver asks for the CLI and the CLI runs a program that lasts a second
+- **THEN** the CLI runs in the session's working directory, and the epic's profile names that program
+
+#### Scenario: Asking for models
+- **GIVEN** no session
+- **WHEN** a driver answers `models.list` by running its CLI
+- **THEN** the CLI runs on this machine under the account the call named
+
+#### Scenario: A program that is missing
+- **WHEN** a driver asks for a program that is not there
+- **THEN** its call is refused `HarnessNotInstalled` naming the program
+
+#### Scenario: A driver that dials coganchor itself
+- **GIVEN** a format 1 harness driver written for protocol 1.1.0
+- **WHEN** a session is opened on it
+- **THEN** its `placement.anchor` is given as before, and its turns run
+
+### Requirement: REQ-DAEMON-099 Permission of a session held by the daemon
+
+WHEN it starts a program a harness driver asked for in a session, the daemon SHALL hold it to the session's permission, widened by nothing but the state directories, programs and hosts the harness's profile names, the files of the session's account, the skills and tools the session was opened with, the directory of the run's sessions, the home of the call, and what `needs` of the call names within REQ-HRNDRV-052.
+
+#### Scenario: A write outside the workspace
+- **GIVEN** a session whose permission is `workspace-write`
+- **WHEN** its CLI writes a file in the user's home outside its own state
+- **THEN** the write fails
+
+#### Scenario: A sign-in refreshed in a turn
+- **GIVEN** a session under an account whose token the CLI refreshes
+- **WHEN** the turn ends
+- **THEN** the account holds the new token
+
+#### Scenario: Nothing can hold it
+- **GIVEN** a machine on which no fence can be put up
+- **WHEN** a driver asks for the CLI of a session held to a permission there
+- **THEN** its call is refused `HarnessSandboxed` saying why, and nothing was started
+
+#### Scenario: Held by the CLI's own sandbox
+- **GIVEN** a harness that the setting `sandbox.native` names, and a permission that its own sandbox holds
+- **WHEN** its CLI is started
+- **THEN** the epic's record names the holder `native`
+
+### Requirement: REQ-DAEMON-100 Machine of a CLI recorded
+
+WHERE a session's work is on another machine and no `harness_env` was given, the daemon SHALL decide by REQ-FLOW-004 and REQ-HRNDRV-049 on which machine its CLI runs before it starts the first program of that session, and write in the epic's record whether that is the machine of the work or this one.
+
+#### Scenario: The CLI is installed on the machine of the work
+- **GIVEN** a session placed so on a machine where its CLI is installed and can be fenced
+- **WHEN** its first turn names the conversation
+- **THEN** the session's `harness` in the record is `env`
+
+#### Scenario: The CLI is only here
+- **GIVEN** a session placed so on a machine without its CLI
+- **WHEN** its first turn names the conversation
+- **THEN** the session's `harness` in the record is `local`
+
 ### Requirement: REQ-DAEMON-101 Project settings that would act elsewhere
 
 IF the CLI of a session is to run on another machine than its work, and a file of the project sets what the `launchers` of the harness's profile name, THEN the daemon SHALL start nothing and refuse the session, naming each such file and setting.
@@ -1878,6 +1939,34 @@ IF the CLI of a session is to run on another machine than its work, and a file o
 - **GIVEN** a project on another machine whose settings give the CLI a hook, and that CLI installed on this machine alone
 - **WHEN** a session is opened on it
 - **THEN** it is refused `UnsupportedOperation` naming that file and `hooks`, and the hook ran nowhere
+
+### Requirement: REQ-DAEMON-102 Account of a CLI set by the daemon
+
+WHEN it starts a program under an account, the daemon SHALL give it the variables of that account, and out of its own environment none of the other variables that the ways in of that harness name.
+
+#### Scenario: Another key in the daemon's environment
+- **GIVEN** a daemon with `ANTHROPIC_API_KEY` set, and an account of `claude` that signs in by a token
+- **WHEN** a turn runs under that account
+- **THEN** the environment of its CLI has that token and no `ANTHROPIC_API_KEY`
+
+#### Scenario: No account
+- **GIVEN** the same daemon and an agent on no account
+- **WHEN** a turn runs
+- **THEN** the environment of its CLI has `ANTHROPIC_API_KEY` as the daemon has it
+
+### Requirement: REQ-DAEMON-103 Home of an agent's CLI
+
+WHEN a harness driver calls `home.open`, the daemon SHALL have a home made for that agent's CLI alone, laid over the harness's real home, and remove it once `home.close` is called or its session or the driver process has ended.
+
+#### Scenario: A file written for the CLI
+- **GIVEN** a home opened for a session, and a file written into it by `home.write`
+- **WHEN** the CLI is started with that home
+- **THEN** the CLI reads that file, and the harness's real home has no such file
+
+#### Scenario: The driver dies
+- **GIVEN** a driver process with an open home
+- **WHEN** it is killed
+- **THEN** that home is removed, and the real home is as it was
 
 ### Requirement: REQ-DAEMON-104 Callbacks of a CLI
 

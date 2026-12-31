@@ -35,7 +35,6 @@ python -m hmz ...
 |  | `version` | Print version and installed plugin information. |
 |  | `doctor` | Diagnose local installation, sockets, connectors, and controller. |
 |  | `update` | Update hmz to its newest release. |
-|  | `migrate` | Copy data from earlier Humanize releases and report migration status. |
 | Interactive frontends | `tui` | Open the interactive terminal interface. |
 | Domain resources | `run` | Run, follow, and manage flows. |
 |  | `chat` | Start chats with an agent, send messages, and manage them. |
@@ -59,7 +58,7 @@ python -m hmz ...
 
 `hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](settings.md) changes where `hmz update` looks.
 
-`tui`, `run`, `update` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. The first of them on a machine fetches `hmz-daemon` before that, as [`hmz update --programs`](#hmz-update) does, and ends as where the daemon cannot be reached if it cannot be fetched. `migrate` and `help` do not start one, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--target <name>` for another machine's daemon.
+`tui`, `run`, `update` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. The first of them on a machine fetches `hmz-daemon` before that, as [`hmz update --programs`](#hmz-update) does, and ends as where the daemon cannot be reached if it cannot be fetched. `help` does not start one, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--target <name>` for another machine's daemon.
 
 When the terminal interface closes, it waits up to 15 seconds for queued backups.
 
@@ -69,9 +68,8 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | --- | --- |
 | `0` | The command succeeded. For `run`, the flow returned or spent its budget. |
 | `1` | Execution failed: the daemon refused, or is incompatible with `tui` or `run`, the flow or chat turn failed, a backup target failed, the update did not complete, or a delete was not confirmed. |
-| `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. Also a [command that moved](#commands-that-moved). |
+| `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. |
 | `3` | `tui`, `run` or a [declared command](#declared-commands) could not reach the daemon, or got no answer in time. |
-| `4` | `hmz connector stdio` and `hmz serve` alone: [the program they run](#commands-that-moved) is not there and could not be fetched. |
 | `126` | `coganchor internal fence` could not put the fence up. |
 | `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
 | `129` | `run` or `chat` ended on SIGHUP. |
@@ -232,40 +230,6 @@ A second SIGTERM or SIGHUP is ignored. Signals ignored at startup (such as SIGHU
 
 After the epic ends, the command waits up to 60 seconds for backups, unless stopped by a signal.
 
-## Commands that moved {#commands-that-moved}
-
-`hmz` 0.5 had commands that are programs of their own now. Each of these prints the line that does the same now on standard error, starts nothing, and exits 2. With `--json`, it prints that as an `error` document on standard output.
-
-| Was | Now |
-| --- | --- |
-| `hmz web` | `hmz-web`, which [`uv tool install hmz-web`](../user/install.md#install-the-browser-page) installs |
-| `hmz ctl run`, `hmz ctl status`, `hmz ctl stop` | `hmz-daemon run`, `hmz-daemon status`, `hmz-daemon stop` |
-| `hmz ctl runners` | [`hmz remote runners`](#hmz-remote-runners) |
-| `hmz service install`, `uninstall`, `status` | `hmz-daemon service install`, `uninstall`, `status` |
-| `hmz connector list` | `hmz doctor`, whose line `connectors` says it |
-| `hmz connector tcp`, `hmz connector p2p` | `hmz-connector tcp`, `hmz-connector p2p` |
-
-`hmz-daemon` and `hmz-connector` are links in `~/.local/bin`, made as `hmz` [fetches](#hmz-update) the programs. Where a program is not on your `PATH`, the line names it by its whole path.
-
-Two commands go on for this minor release, for clients and login services of earlier ones. The next has them no more:
-
-| Line | What it does |
-| --- | --- |
-| `hmz connector stdio` | Becomes [`hmz-connector stdio`](#hmz-connector), without `--no-color`, `-q`, `--quiet`, `-v` and `--verbose`, which that does not take. |
-| `hmz serve` | Becomes [`hmz-daemon serve`](#hmz-daemon). |
-
-Each says so in one line on standard error first, fetches the program where it is not there, and exits 4 where it cannot. Then the program has its process, and the exit status is the program's.
-
-## hmz migrate
-
-```text
-hmz migrate
-```
-
-In a terminal, review the earlier paths and their sizes, approve copying, then decide whether to remove the eligible originals. Run the same command after an interruption or to review cleanup later. With input or standard error redirected, or with a nonempty `CI`, the command reports status without asking for consent.
-
-See [Migrating from an earlier release](files.md#moving-from-hmz).
-
 ## hmz update
 
 Update this installation to the newest PyPI release using its original installer (`uv tool`, `pipx`, or `pip`).
@@ -313,7 +277,7 @@ Running daemons continue on the old release until restarted. See [Install and up
 
 ## Declared commands {#declared-commands}
 
-Every command but `version`, `doctor`, `run`, `tui`, `migrate` and `update` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--target`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
+Every command but `version`, `doctor`, `run`, `tui` and `update` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--target`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
 
 | Option | What it does |
 | --- | --- |
@@ -6352,7 +6316,7 @@ Either listener opens only while the daemon has at least one secret, and needs t
 | Command | What it does |
 | --- | --- |
 | `install` | Installs and starts the service, or on Linux restarts one that runs as an earlier unit had it. Prints `hmz-daemon service: installed <path>`. Exits 1 on any other system. |
-| `uninstall` | Stops and removes the service at the manager's current path. Prints `hmz-daemon service: uninstalled <path>`. Exits 1 if none is installed there. An earlier systemd unit at a different path stays available for cleanup through `hmz migrate`. |
+| `uninstall` | Stops and removes the service at the manager's current path. Prints `hmz-daemon service: uninstalled <path>`. Exits 1 if none is installed there. |
 | `status` | Prints whether the service is installed, active and enabled, its process ID where it runs, and its file. Exits 1 where the service manager does not say. |
 
 The service runs without `--listen`, using only the listeners of the settings. See [Run it at login](../user/daemon.md#run-it-at-login).

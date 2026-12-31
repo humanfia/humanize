@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Final, Literal, cast
 
 from hmz.coganchor import harnessed
 from hmz.drivers._internal.peer import Cancelled
+from hmz.drivers._internal.wire import Fault
 from hmz.drivers.envdriving.sites import prepared
 from hmz.drivers.manifest import FILE, HarnessDriver, read
 
@@ -15,6 +16,7 @@ from .faults import unrecoverable, unsupported
 from .finding import Package, builtin
 from .known import of
 from .loaded import loaded, site_of
+from .switch import OWNER, STARTS, says
 from .waiting import waited
 
 if TYPE_CHECKING:
@@ -86,6 +88,9 @@ class Served:
         self._installing: _Install | None = None
         #: Whether the last installing failed.
         self._lacks = False
+        #: Whether its owner starts its CLIs, and whether that could not be read.
+        self._starts: bool | None = None
+        self._unread = False
 
     # ------------------------------------------------------------------- the package
 
@@ -205,9 +210,19 @@ class Served:
         if self._made is None or self.own:
             package = self.package()
             try:
-                self._made = loaded(package, prepare=not self.own)
+                made = loaded(package, prepare=not self.own)
             except (OSError, ValueError) as why:
                 raise self.refusal(why) from why
+            if self.own and getattr(made, STARTS, None) == OWNER and not self.starts:
+                # As `driver.hello` was answered, which could not know.
+                raise self.refusal(
+                    f"{FILE} could not be read as this process was started, so its owner was "
+                    "not told that it starts its CLIs; start the driver again"
+                    if self._unread
+                    else f"{package.manifest.driver.object} says `{STARTS} = {OWNER!r}` other than "
+                    "in the body of its own class, in the module named, where it is looked for"
+                )
+            self._made = made
         return self._made
 
     def profile(self) -> Profile:
@@ -238,6 +253,24 @@ class Served:
     def works(self) -> bool:
         """Whether its turns work in an environment, rather than nowhere."""
         return self.package().manifest.driver.environment
+
+    @property
+    def starts(self) -> bool:
+        """Whether it is one of Humanize's own whose class says that its owner starts its CLIs.
+
+        Read off its source, and not read of a package from anywhere else, which starts its own.
+        As it was when it was first asked, which is what the owner was told. A package that cannot
+        be read says nothing of it: what needs it is refused with why.
+        """
+        if self._starts is None:
+            try:
+                package = self.package()
+                self._starts = self.own and says(
+                    package.root, package.manifest.driver.object
+                )
+            except Fault:
+                self._starts, self._unread = False, True
+        return self._starts
 
     @property
     def own(self) -> bool:

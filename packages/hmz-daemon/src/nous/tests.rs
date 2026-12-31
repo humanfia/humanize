@@ -504,7 +504,7 @@ proptest! {
     fn a_book_written_is_read_back_whole(rows in book()) {
         let known = &HARNESSES.known;
         let book = Book::read(&json!({"nous": rows}), known);
-        let mut settings = json!({"language": "en", "fallbacks": []});
+        let mut settings = json!({"language": "en"});
         book.write(&mut settings);
         let again = Book::read(&settings, known);
         prop_assert_eq!(again.iter().count(), book.iter().count());

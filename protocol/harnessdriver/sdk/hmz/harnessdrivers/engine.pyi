@@ -26,11 +26,17 @@ names, and what each is for, are:
 - Starting a CLI: `popen`, `run`, `signalled`, `spawnable`, `program`, `elsewhere`,
   `runs_elsewhere`, `named`, `NativeCommand`, `Watchdog`, `BackgroundWait`,
   `BACKGROUND_WAIT`, `BACKGROUND_CLEANUP`, `snapshot`, and
-  `supervises` (whether a turn can be supervised on this machine at all).
+  `supervises` (whether a turn can be supervised on this machine at all). Of a driver that says
+  `starts` in its answer to driver.hello, `popen` (one held open, a `Process`), `run` (one run
+  to its end) and `signalled` have the owner start or signal it (process.start, process.run and
+  process.signal of protocol/harnessdriver/openrpc.json), and never this process; `Runs` is
+  where and how it runs, as session.open says it; and `relayed` the command a library that
+  starts its CLI itself is given in place of the CLI, which has the owner start it.
 - Asking a CLI what it runs, what `CanListModels` answers: `loaded` (the one JSON object a
   CLI printed), `rungs` (the efforts one model takes: its CLI's ladder narrowed to what the
   CLI said of it, the whole ladder where it said nothing); and `strict` (a JSON Schema held
-  closed with every property required, as a strict structured output takes it).
+  closed with every property required, as a strict structured output takes it); and `Model` (one
+  model at the rungs it takes) and `Way` (one way an account is made).
 - Its home and the machine it works on: `Home`, `Virtual`, `merged`, `merger`, `Fence`,
   `inside`, `natives`, `AnchorConfig`, `AnchoredConfig`, and `fetched` (one file of the
   machine an anchor reaches, as that machine has it, or None where nothing is there). A
@@ -39,7 +45,13 @@ names, and what each is for, are:
   for an agent through no link, of it what a judge lets the agent read), and makes a
   directory among them only through `unlinked` (a directory reached from `/` through no
   link, one missing on the way made where a judge lets it). `open_everywhere` says whether a
-  fence holds nothing on any machine it is drawn on, rather than on this one alone.
+  fence holds nothing on any machine it is drawn on, rather than on this one alone. Of a driver
+  that says `starts`:
+  `Edits`, what a driver asks of the home its CLI is started in (home.open and home.write of
+  protocol/harnessdriver/openrpc.json: `reads`, `rewrites`, `without`, `scoped`, `bare`,
+  `files`, `own`, `copies`, `makes`); `Permit`, what the session is held to, asked by
+  `reads(path)`, `writes(path)`, `online` and `fenced`; and `work_file` (one file of the
+  machine of the work, or None where nothing is there).
 - The flow's own tools and skills: `Toolbox`, `serve`, `ReflectiveTool`, `ReflectiveCommand`,
   `Loaded`, `Skill` (one skill a CLI would load, what `CanListSkills.skills` answers),
   `SKILLS` (the directory of skills every CLI's home and project hold) and `shortened_skill`
@@ -194,6 +206,7 @@ __all__ = [
     "Budget",
     "CommandSessionBase",
     "Counting",
+    "Edits",
     "Event",
     "Failed",
     "Fence",
@@ -205,12 +218,16 @@ __all__ = [
     "Loaded",
     "McpServer",
     "Meter",
+    "Model",
     "Moment",
     "NativeCommand",
     "Occasion",
+    "Permit",
+    "Process",
     "Question",
     "ReflectiveCommand",
     "ReflectiveTool",
+    "Runs",
     "Saying",
     "Session",
     "SessionBase",
@@ -227,6 +244,7 @@ __all__ = [
     "Verdict",
     "Virtual",
     "Watchdog",
+    "Way",
     "about",
     "acp_bridged",
     "anchored",
@@ -257,6 +275,7 @@ __all__ = [
     "providers",
     "reached",
     "records",
+    "relayed",
     "run",
     "rungs",
     "runs_elsewhere",
@@ -276,6 +295,7 @@ __all__ = [
     "unlinked",
     "wanted",
     "wire",
+    "work_file",
 ]
 
 def __getattr__(name: str) -> Any:

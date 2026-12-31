@@ -77,6 +77,8 @@ class Toolbox:
 
     def __init__(self) -> None:
         """Initializes a toolbox nothing has been put in."""
+        #: What a coding agent is told to run to reach these.
+        self.relay: tuple[str, ...] = COMMAND
         #: What each conversation is offering, by the id of the conversation: a session that
         #: stops offering something takes it away, and one that never offered anything is not
         #: in here at all.
@@ -134,12 +136,13 @@ class Toolbox:
 
         The `coganchor` of the turn's own directory, first on the PATH of every program of a
         turn that takes callbacks, wherever its cog runs it: it relays the pipe the CLI speaks
-        the protocol over to the cog, which hands each line back here (:meth:`answer`).
+        the protocol over to the cog, which hands each line back here (:meth:`answer`). Or what
+        the owner of the turn's session says it is, where that starts the turn.
 
         Returns:
           The bridge, as argv.
         """
-        return list(COMMAND)
+        return list(self.relay)
 
     def config(self, named: str = _WHOSE) -> dict[str, Any]:
         """These callbacks as the entry a CLI's own MCP configuration holds.

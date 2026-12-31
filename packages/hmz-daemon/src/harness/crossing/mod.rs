@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 use tokio::sync::Semaphore;
 
+use super::site::Site;
 use crate::coganchor::anchor::Anchor;
 use crate::coganchor::failure::{errno, is_gone};
 use crate::envs::paths;
@@ -30,8 +31,6 @@ const WAITING: Duration = Duration::from_secs(30);
 const ABSENT: [i32; 3] = [libc::ENOENT, libc::ENOTDIR, libc::EISDIR];
 /// The settings whose table turns on all of its kind that a CLI has of its own, with nothing in it.
 const TURNS_ON: [&str; 2] = ["formatter", "lsp"];
-/// What the directory of a session is called where nothing but the machine knows its whole path.
-const WORKSPACE: &str = "/workspace";
 
 /// Refuses a session whose CLI runs on another machine than its work, where the project has such
 /// settings. `harness` is what the CLI is called.
@@ -84,31 +83,12 @@ async fn found(
     target: &str,
     launchers: &[Launcher],
 ) -> Result<Vec<String>, Failure> {
-    let anchor = placement.anchor.as_ref();
-    let workspace = anchor.and_then(|one| one.workspace.clone());
-    let there = anchor.and_then(|one| one.remote_path.clone());
-    // The path of a `local:` target is the directory that stands in for its machine.
-    let stands = target.strip_prefix("local:").map(str::to_owned);
-    let is_named = placement.workdir.starts_with('/');
-    let own = workspace
-        .clone()
-        .or_else(|| is_named.then(|| placement.workdir.clone()));
-    let named = own
-        .clone()
-        .map_or_else(|| WORKSPACE.to_owned(), |one| paths::normal(&one));
-    let real = there
-        .or(stands.filter(|one| !one.is_empty()))
-        .or(own)
-        .unwrap_or_else(|| placement.workdir.clone());
-    let within = paths::relative(&paths::normal(&placement.workdir), &named);
-    let within = within.filter(|_| is_named).unwrap_or_default();
-
-    let exports = [(named.as_str(), real.as_str())];
-    let anchor = Anchor::open(session, target, &exports, None).await?;
+    let site = Site::of(placement, target);
+    let anchor = Anchor::open(session, target, &site.exports(), None).await?;
     let mut said = Vec::new();
-    let mut at = within.as_str();
+    let mut at = site.within.as_str();
     loop {
-        let directory = paths::join(&named, at);
+        let directory = paths::join(&site.named, at);
         for launcher in launchers {
             let found = held(&anchor, &directory, launcher).await?;
             said.extend(found.into_iter().map(|one| match at {

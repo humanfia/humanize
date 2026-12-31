@@ -392,7 +392,12 @@ impl Serve for Served {
             return call.fail(RpcError::cancelled().into());
         }
         if let Some(runner) = session.runner.get() {
-            return runner.told(call);
+            return match session.app.upgrade() {
+                Some(app) if matches!(&*call.method, "rewinding" | "rewound") => {
+                    app.hosts.rewinds_for(runner, call);
+                }
+                _ => runner.told(call),
+            };
         }
         // Sent only by this end, or, of one never answered, no concern of anybody's.
         if call.id.is_none() {

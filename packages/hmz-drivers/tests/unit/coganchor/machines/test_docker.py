@@ -187,6 +187,9 @@ def test_a_container_gone_between_the_two_questions_is_passed_over(runs: Runs) -
     [
         (("ps",), 1, "", "cannot connect"),
         (("inspect",), 1, "", "permission denied"),
+        (("inspect",), 1, "", "dial unix /d.sock: connect: no such file or directory"),
+        (("inspect",), 1, "", "lookup box: no such host"),
+        (("inspect",), 137, "", ""),
         (("inspect",), 0, "not json", ""),
     ],
 )

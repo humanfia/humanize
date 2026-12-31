@@ -4,12 +4,18 @@ Textual closes whichever screen is on top, and not the one that is told to. A sc
 answers once something has been waited for may have another over it by then, or have answered
 already: :class:`Closes` has it close alone, and once. And a screen that is put up from one that
 has closed meanwhile is put up from nowhere: :class:`Stage` has it not be.
+
+And how the interface itself closes: at once, whatever it has asked for that is unanswered still
+(:class:`Unawaited`).
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any, cast, overload
+import threading
+import time
+from concurrent.futures import Future, ThreadPoolExecutor
+from typing import TYPE_CHECKING, Any, Final, cast, overload
 
 from textual.app import App
 from textual.await_complete import AwaitComplete
@@ -19,12 +25,70 @@ from textual.worker import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from textual.dom import DOMNode
     from textual.worker import Worker
 
-__all__ = ["Closes", "Stage"]
+__all__ = ["Closes", "Stage", "Unawaited"]
+
+#: How long what is under way on another thread has to end as the interface closes, in seconds:
+#: a write just asked for is made, and a daemon that does not answer is not waited for.
+_GRACE: Final = 1.0
+
+
+class Unawaited(ThreadPoolExecutor):
+    """The threads of `asyncio.to_thread`, which a program that ends does not wait out.
+
+    The ones a loop makes for itself are joined as it closes, and again as Python ends, however
+    long what they do takes. Each call has a thread of its own here, which ends with the program,
+    :data:`_GRACE` after it was told to at the latest.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(thread_name_prefix="humanize")
+        self._under_way: set[threading.Thread] = set()
+
+    def submit[**P, T](
+        self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs
+    ) -> Future[T]:
+        """Does something on a thread of its own.
+
+        Args:
+          fn: What to do.
+          args: What it takes.
+          kwargs: And what it takes by name.
+
+        Returns:
+          What it answers, or raises, once it has.
+        """
+        answered: Future[T] = Future()
+
+        def runs() -> None:
+            try:
+                if answered.set_running_or_notify_cancel():
+                    answered.set_result(fn(*args, **kwargs))
+            except BaseException as why:  # noqa: BLE001 -- raised where it is waited for
+                answered.set_exception(why)
+            finally:
+                self._under_way.discard(threading.current_thread())
+
+        thread = threading.Thread(target=runs, daemon=True, name="humanize-asks")
+        self._under_way.add(thread)
+        thread.start()
+        return answered
+
+    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:  # noqa: FBT001, FBT002 -- as the class it is spells it
+        """Waits for what is under way, no longer than :data:`_GRACE`.
+
+        Args:
+          wait: Whether to wait at all.
+          cancel_futures: Nothing here waits to be begun, so there is nothing to call off.
+        """
+        super().shutdown(wait=wait, cancel_futures=cancel_futures)
+        until = time.monotonic() + _GRACE
+        for one in list(self._under_way) if wait else ():
+            one.join(max(0.0, until - time.monotonic()))
 
 
 class Closes[R](Screen[R]):
@@ -100,6 +164,18 @@ class Closes[R](Screen[R]):
 
 class Stage[R](App[R]):
     """An interface on which a screen is opened from what is still up, and from nothing else."""
+
+    async def run_async(self, **how: Any) -> R | None:
+        """Runs the interface, which nothing unanswered keeps from ending.
+
+        Args:
+          how: How to, as Textual takes it.
+
+        Returns:
+          What it ended with.
+        """
+        asyncio.get_running_loop().set_default_executor(Unawaited())
+        return await super().run_async(**how)
 
     @overload
     async def push_screen_wait[T](

@@ -692,77 +692,91 @@ fn a_download_that_nobody_waits_for_or_that_stalls_ends() {
     assert_eq!(whole, Ok(()));
 }
 
-/// An `hmz` of a version that Python writes so, with nothing of its programs there.
-fn alone(world: &World, says: &str, connects: bool) {
-    let connects = match connects {
-        true => "'connector stdio'*) echo of it ;; ",
-        false => "",
-    };
+/// An `hmz` of a version that Python writes so, with nothing of its programs there, which writes
+/// down what it is asked. One of 0.5 would carry a pipe.
+fn alone(world: &World, says: &str) {
     let says = format!(
-        "#!/bin/sh\ncase $* in --version) echo hmz {says} ;; {connects}*) exit 2 ;; esac\n"
+        "#!/bin/sh\necho \"$*\" >>\"$HOME/../hmz-asked\"\n\
+         case $* in --version) echo hmz {says} ;; 'connector stdio'*) echo of it ;; esac\n"
     );
     program(&world.at.path().join("bin/hmz"), &says);
 }
 
-/// REQ-DESKTOP-003: an `hmz` of the app's own release without its programs is asked about, and
-/// carries the pipe where the user would not have them; a beta too, whose version Python writes
-/// in a way of its own.
+/// What that `hmz` was asked: its version, and nothing else.
+fn asked_its_version(world: &World) {
+    let asked = fs::read_to_string(world.at.path().join("hmz-asked")).unwrap();
+    assert!(asked.lines().all(|one| one == "--version"), "{asked}");
+}
+
+/// REQ-DESKTOP-003: an `hmz` alone, of whichever release, is asked about, and
+/// carries no pipe where the user would not have the programs; a beta too, whose version Python
+/// writes in a way of its own.
 #[test]
-fn req_desktop_003_an_hmz_of_the_app_s_own_release_is_given_its_programs() {
+fn req_desktop_003_a_host_with_an_hmz_alone_is_given_the_programs() {
     let detail = |of: &str| {
         (
             "asking".to_owned(),
-            format!("hmz {of} is there without its programs."),
+            format!("hmz {of} is there, and has no hmz-connector."),
         )
     };
     for (tag, says) in [
         (VERSION, VERSION),
         ("9.9.9-beta.2", "9.9.9b2"),
         ("9.9.9-alpha.1", "9.9.9a1"),
+        ("0.5.1", "0.5.1"),
     ] {
-        let mut world = World::new(false);
-        world.release.version = tag.into();
-        alone(&world, says, true);
-        let (opened, told) = world.opens(&world.there(), Some(&world.release), Some(false));
-        assert_eq!(opened.unwrap(), "of it");
-        assert_eq!((told, world.held()), (vec![detail(tag)], Vec::new()));
-        if tag != VERSION {
-            continue;
+        let world = World::new(true);
+        alone(&world, says);
+        // A no is not kept: with nothing to go on with, the next pipe asks again.
+        for _ in 0..2 {
+            let (opened, told) = world.opens(&world.there(), Some(&world.release), Some(false));
+            let why = format!("hmz {tag} on box has no hmz-connector, which a connection needs.");
+            assert_eq!(opened.unwrap_err(), why);
+            assert_eq!((told, world.held()), (vec![detail(tag)], Vec::new()));
         }
-        // A machine that can fetch none is sent them.
-        let world = World::new(false);
-        alone(&world, says, true);
         let (opened, told) = world.opens(&world.there(), Some(&world.release), Some(true));
         assert_eq!(opened.unwrap(), "stdio");
         assert_eq!(told[0], detail(tag));
         world.whole();
-        // Where they cannot be put there, that `hmz` carries it, and why is said.
-        let world = World::new(false);
-        world.spoils();
-        alone(&world, says, true);
-        let (opened, told) = world.opens(&world.there(), Some(&world.release), Some(true));
-        assert_eq!(opened.unwrap(), "of it");
-        let (_, last) = told.last().unwrap();
-        let why = "hmz 9.9.9 is there without its programs, which could not be put there: ";
-        assert!(last.starts_with(why), "{last}");
+        asked_its_version(&world);
     }
 }
 
-/// REQ-DESKTOP-003: an `hmz` that no pipe can be opened through is asked about as what it is.
+/// REQ-DESKTOP-003: where the programs cannot be put beside an `hmz` alone, nothing carries a pipe,
+/// and why is said; nor does anything for an app of no release, which has none to put there.
 #[test]
-fn req_desktop_003_an_hmz_too_old_to_be_reached_is_said_to_be() {
+fn req_desktop_003_an_hmz_alone_carries_nothing() {
     let world = World::new(true);
-    alone(&world, "0.2.0", false);
-    let (opened, told) = world.opens(&world.there(), Some(&world.release), Some(false));
+    world.spoils();
+    alone(&world, "0.5.1");
+    let (opened, _) = world.opens(&world.there(), Some(&world.release), Some(true));
+    let why = opened.unwrap_err();
+    assert!(
+        why.contains("is not the archive this app was released with"),
+        "{why}"
+    );
+    let (opened, told) = world.opens(&world.there(), None, Some(true));
     assert_eq!(
         opened.unwrap_err(),
-        "hmz 0.2.0 on box is too old to be reached: it has no daemon command."
+        "hmz 0.5.1 on box has no hmz-connector, which a connection needs."
     );
-    let detail = "hmz 0.2.0 is there, and is too old to be reached.";
-    assert_eq!(told, [("asking".into(), detail.into())]);
-    let (opened, _) = world.opens(&world.there(), Some(&world.release), Some(true));
-    assert_eq!(opened.unwrap(), "stdio");
-    world.whole();
+    assert_eq!((told, world.held()), (Vec::new(), Vec::new()));
+    asked_its_version(&world);
+}
+
+/// REQ-DESKTOP-003: on this machine and in WSL nobody is asked.
+#[test]
+fn req_desktop_003_an_hmz_alone_on_the_user_s_own_machine_is_joined_unasked() {
+    for in_wsl in [false, true] {
+        let world = World::new(true);
+        alone(&world, "0.5.1");
+        let place = if in_wsl { world.wsl() } else { world.here() };
+        let (opened, told) = world.opens(&place, Some(&world.release), None);
+        assert_eq!(opened.unwrap(), "stdio");
+        assert!(told.iter().all(|(state, _)| state != "asking"), "{told:?}");
+        world.whole();
+        asked_its_version(&world);
+    }
 }
 
 /// REQ-DESKTOP-003: a pipe ends with the `hmz-connector` on the host, though what a login profile
