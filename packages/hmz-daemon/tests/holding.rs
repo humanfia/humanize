@@ -40,6 +40,39 @@ struct Chat<'a> {
     sub: Value,
 }
 
+/// Where the places of a test are: in no temporary directory, since a CLI that writes its workspace
+/// writes those too, `/tmp` among them, and in one whose path is short enough for a socket. It is that
+/// of the golden records (`tests/differential/sides.py`).
+fn apart() -> PathBuf {
+    let named = std::env::var_os("HMZ_TEST_HOMES").map(PathBuf::from);
+    let home = || PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache/hd");
+    let at = named.unwrap_or_else(home);
+    fs::create_dir_all(&at).unwrap();
+    at
+}
+
+/// The settings by which each of what can put a fence up here does: the one that is chosen where none
+/// is named, and bubblewrap, which is seldom that one where there is Landlock.
+fn each_backend() -> Vec<&'static str> {
+    let mut all = vec![""];
+    if cfg!(target_os = "linux") {
+        // As `coganchor` probes it.
+        let probed = "--ro-bind / / --die-with-parent --unshare-pid --as-pid-1 --proc /proc \
+                      --cap-drop ALL -- true";
+        let ran = Command::new("bwrap")
+            .args(probed.split_whitespace())
+            .output();
+        if ran.is_ok_and(|ran| ran.status.success()) {
+            all.push("[sandbox]\nbackend = \"bwrap\"");
+        } else {
+            let required = std::env::var_os("HMZ_BUBBLEWRAP_REQUIRED");
+            assert!(required.is_none(), "bubblewrap puts no fence up here");
+            eprintln!("not held by bubblewrap: it puts no fence up here");
+        }
+    }
+    all
+}
+
 impl Lab {
     fn new() -> Self {
         Self::of("")
@@ -52,14 +85,15 @@ impl Lab {
 
     /// One whose daemon is begun with this done to its command.
     fn over(more: &str, does: impl FnOnce(&mut Command)) -> Self {
-        let env = IsolatedEnv::new();
+        let apart = apart();
+        let env = IsolatedEnv::within(&apart);
         let root = env.workspace.parent().unwrap().canonicalize().unwrap();
         for one in ["t", "outside", "bin", ".double"] {
             fs::create_dir(root.join(one)).unwrap();
         }
         fs::write(root.join(".double/config.toml"), "theirs").unwrap();
         pythons::script(&root.join("bin/double"), "exec /bin/sh -c \"$1\"");
-        let far = Home::new();
+        let far = Home::within(&apart);
         let settings = format!(
             "scan_harnesses = false\ncoganchor = {:?}\n{more}\n[chat]\ntitles = false\n",
             far::built(),
@@ -86,7 +120,7 @@ impl Lab {
         fs::write(at.join("profile.json"), profile.to_string()).unwrap();
         let mut command = env.cmd();
         let path = std::env::var("PATH").unwrap();
-        // What is temporary is any program's to write: none of the rest is in it.
+        // What is temporary is any program's to write: none of the rest is in it (`apart`).
         command
             .env("TMPDIR", root.join("t"))
             .env("HOME", &root)
@@ -309,9 +343,15 @@ fn quoted(at: impl AsRef<Path>) -> String {
 /// it changes nothing, and under `danger-full-access` it is held to nothing.
 #[test]
 fn req_daemon_099_req_hrndrv_050_a_cli_changes_what_its_permission_lets_it() {
-    let mut lab = Lab::new();
+    for backend in each_backend() {
+        changes_what_it_may(Lab::of(backend));
+    }
+}
+
+fn changes_what_it_may(mut lab: Lab) {
     let work = lab.env.workspace.canonicalize().unwrap();
     let (outside, home) = (lab.at("outside"), lab.at("."));
+    let temporary = lab.at("t/a");
     let writes = |at: &Path| format!("echo x > {}", quoted(at));
 
     let mut chat = lab.chat("workspace-write", "double/m", None);
@@ -319,10 +359,13 @@ fn req_daemon_099_req_hrndrv_050_a_cli_changes_what_its_permission_lets_it() {
     assert!(ran.is_done(), "{ran:?}");
     assert_eq!(ran.out.trim(), work.to_str().unwrap());
     assert!(work.join("in").is_file());
+    // Nor is what it writes thrown away: a temporary directory is there for all to see.
+    let ran = chat.runs(&writes(&temporary), json!({}));
+    assert!(ran.is_done() && temporary.is_file(), "{ran:?}");
     for at in [outside.join("a"), home.join("a"), home.join("config/hmz/a")] {
         let ran = chat.runs(&writes(&at), json!({}));
+        assert!(!at.exists(), "{}: {ran:?}", at.display());
         assert!(ran.refused.is_none() && !ran.is_done(), "{ran:?}");
-        assert!(!at.exists(), "{}", at.display());
     }
     // Nor by a link that leads there from the workspace, nor by one it makes itself.
     symlink(&outside, work.join("linked")).unwrap();
@@ -333,7 +376,7 @@ fn req_daemon_099_req_hrndrv_050_a_cli_changes_what_its_permission_lets_it() {
     assert!(!ran.is_done() && !outside.join("a").exists(), "{ran:?}");
     let needs = json!({"needs": {"write": [outside]}});
     let ran = chat.runs(&writes(&outside.join("needed")), needs);
-    assert!(ran.is_done(), "{ran:?}");
+    assert!(ran.is_done() && outside.join("needed").is_file(), "{ran:?}");
     drop(chat);
 
     let mut chat = lab.chat("read-only", "double/m", None);
@@ -344,7 +387,7 @@ fn req_daemon_099_req_hrndrv_050_a_cli_changes_what_its_permission_lets_it() {
 
     let mut chat = lab.chat("danger-full-access", "double/m", None);
     let ran = chat.runs(&writes(&outside.join("free")), json!({}));
-    assert!(ran.is_done(), "{ran:?}");
+    assert!(ran.is_done() && outside.join("free").is_file(), "{ran:?}");
 }
 
 /// REQ-DAEMON-099: a CLI that the settings leave to its own sandbox is held by that alone, and the
@@ -368,7 +411,12 @@ fn req_daemon_099_a_cli_held_by_its_own_sandbox_is_recorded_so() {
 /// no call has one do it.
 #[test]
 fn req_hrndrv_052_what_humanize_keeps_is_not_reached() {
-    let mut lab = Lab::new();
+    for backend in each_backend() {
+        reaches_nothing_kept(Lab::of(backend));
+    }
+}
+
+fn reaches_nothing_kept(mut lab: Lab) {
     let work = lab.env.workspace.canonicalize().unwrap();
     let secrets = lab.at("data/hmz/secrets.json");
     fs::write(&secrets, "{\"kept\": \"secret\"}").unwrap();
@@ -419,7 +467,12 @@ fn req_hrndrv_052_what_humanize_keeps_is_not_reached() {
 /// of Humanize's than the daemon's, by what its call says or by what a home of its own does.
 #[test]
 fn req_daemon_099_req_hrndrv_052_what_humanize_keeps_is_not_reached_by_another_environment() {
-    let mut lab = Lab::new();
+    for backend in each_backend() {
+        reaches_nothing_kept_by_another_environment(Lab::of(backend));
+    }
+}
+
+fn reaches_nothing_kept_by_another_environment(mut lab: Lab) {
     // One whose own directory is in what `XDG_DATA_HOME` moves.
     let at = lab.driver().join("profile.json");
     let mut profile: Value = serde_json::from_slice(&fs::read(&at).unwrap()).unwrap();
@@ -535,7 +588,12 @@ fn req_hrndrv_065_an_epic_nothing_can_hold_is_refused_before_any_prompt() {
 /// that it does not show either.
 #[test]
 fn req_hrndrv_056_a_home_has_no_copy_of_what_is_kept_from_its_cli() {
-    let mut lab = Lab::new();
+    for backend in each_backend() {
+        copies_nothing_kept_from_it(Lab::of(backend));
+    }
+}
+
+fn copies_nothing_kept_from_it(mut lab: Lab) {
     let config = lab.at(".double/config.toml");
     let spec = lab.env.workspace.join("tasked/spec.json");
     let does = json!([
@@ -575,7 +633,12 @@ fn lab_root(settings: &Path) -> PathBuf {
 /// a sign-in it refreshes is the account's.
 #[test]
 fn req_daemon_102_a_cli_is_signed_in_as_its_account() {
-    let mut lab = Lab::new();
+    for backend in each_backend() {
+        is_signed_in_as_its_account(Lab::of(backend));
+    }
+}
+
+fn is_signed_in_as_its_account(mut lab: Lab) {
     let given = json!({
         "cli": "double", "name": "work", "way": "token",
         "answers": {"DOUBLE_TOKEN": "ours"},
@@ -613,15 +676,23 @@ fn req_daemon_102_a_cli_is_signed_in_as_its_account() {
 /// REQ-HRNDRV-062: with the driver's process it is gone, and so is every program of it.
 #[test]
 fn req_daemon_103_req_hrndrv_062_a_home_is_the_sessions_and_goes_with_it() {
-    let mut lab = Lab::new();
-    let work = lab.env.workspace.canonicalize().unwrap();
+    for (nth, backend) in each_backend().into_iter().enumerate() {
+        // By which its programs are known from outside: the numbers they see of themselves are, under
+        // bubblewrap, those of a namespace of their own.
+        let word = format!("300.{}{nth}", std::process::id());
+        goes_with_its_driver(Lab::of(backend), &word);
+    }
+}
+
+fn goes_with_its_driver(mut lab: Lab, word: &str) {
     let real = lab.at(".double");
     let mut chat = lab.chat("workspace-write", "double/m", None);
     let files = json!([{"path": "config.toml", "text": "ours"}, {"path": "more", "text": "new"}]);
-    let lasts = "cat \"$DOUBLE_HOME/config.toml\" \"$DOUBLE_HOME/more\"; \
-                 mkdir -p \"$DOUBLE_HOME/sessions\"; \
-                 echo said > \"$DOUBLE_HOME/sessions/one.jsonl\"; echo $$ > pid; \
-                 sleep 300 & echo $! > child; wait";
+    let lasts = format!(
+        "cat \"$DOUBLE_HOME/config.toml\" \"$DOUBLE_HOME/more\"; \
+         mkdir -p \"$DOUBLE_HOME/sessions\"; \
+         echo said > \"$DOUBLE_HOME/sessions/one.jsonl\"; sleep {word} & wait"
+    );
     let said = chat.asks(&[
         ("home.open", json!({"reads": ["config.toml", "none"]})),
         ("home.write", json!({"home": "$home", "files": files})),
@@ -641,24 +712,21 @@ fn req_daemon_103_req_hrndrv_062_a_home_is_the_sessions_and_goes_with_it() {
     let at = PathBuf::from(said[0]["at"].as_str().unwrap());
     assert_eq!(decoded(&said[2]["out"]), "new", "{said:?}");
     assert_eq!(said[3]["holder"]["kind"], "fence", "{said:?}");
-    let pid = |name: &str| {
-        fs::read_to_string(work.join(name))
-            .ok()?
-            .trim()
-            .parse()
-            .ok()
-    };
-    until("its processes", || pid("pid").and(pid("child")).is_some());
-    let pids: [i32; 2] = [pid("pid").unwrap(), pid("child").unwrap()];
-    assert!(at.exists() && pids.iter().all(|one| processes::runs(*one)));
+    // The shell, and what it has begun in the background.
+    let ours = || processes::those_of(word);
+    let sleeps = format!("sleep {word}");
+    until("its processes", || {
+        let ours = ours();
+        let is_child = |one: &(i32, String)| one.1 == sleeps;
+        ours.iter().any(is_child) && ours.iter().any(|one| one.1.contains("sessions/one.jsonl"))
+    });
+    assert!(at.exists());
 
     let driver = chat.lab.driver().join("pid");
     let driver: i32 = fs::read_to_string(driver).unwrap().parse().unwrap();
     let driver = nix::unistd::Pid::from_raw(driver);
     nix::sys::signal::kill(driver, nix::sys::signal::Signal::SIGKILL).unwrap();
-    until("the end of all of it", || {
-        !at.exists() && !pids.iter().any(|one| processes::runs(*one))
-    });
+    until("the end of all of it", || !at.exists() && ours().is_empty());
     assert_eq!(
         fs::read_to_string(real.join("config.toml")).unwrap(),
         "theirs"

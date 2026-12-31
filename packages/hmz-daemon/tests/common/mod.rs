@@ -44,7 +44,12 @@ pub struct IsolatedEnv {
 
 impl IsolatedEnv {
     pub fn new() -> Self {
-        let tmp = TempDir::new().unwrap();
+        Self::within(&std::env::temp_dir())
+    }
+
+    /// One whose places are all in a directory of its own in this one.
+    pub fn within(under: &Path) -> Self {
+        let tmp = TempDir::new_in(under).unwrap();
         let root = tmp.path();
         let config = root.join("config");
         let data = root.join("data");
