@@ -89,6 +89,9 @@ const AGAIN: Duration = Duration::from_millis(20);
 
 /// How long those being started, and those being ended, are waited for once the driver is gone.
 const STARTING: Duration = Duration::from_secs(30);
+/// How long all of that is waited for by whoever closes a session of it: the time they have to end
+/// by themselves, to be killed, and to be let go of.
+const ENDING: Duration = Duration::from_secs(60);
 
 /// Whether a method is one of these.
 pub(super) fn serves(method: &str) -> bool {
@@ -234,6 +237,21 @@ struct State {
     programs: HashMap<String, Arc<Program>>,
     copies: HashMap<String, Arc<tailing::Copies>>,
     sessions: HashMap<String, Lasting>,
+}
+
+impl State {
+    /// What a session has, which is closed by now: its programs, which are none of these any more,
+    /// its homes, and what is being started of it.
+    fn leaves(&mut self, session: &str) -> (Vec<Arc<Program>>, Vec<Arc<Home>>, Tasks) {
+        let lasting = self.sessions.entry(session.to_owned()).or_default();
+        lasting.over.cancel();
+        let starting = lasting.starting.clone();
+        let is_its = |of: &Option<Of>| of.as_ref().is_some_and(|one| one.session == session);
+        let programs = self.programs.extract_if(|_, one| is_its(&one.of));
+        let programs = programs.map(|one| one.1).collect();
+        let homes = self.homes.values().filter(|one| is_its(&one.of));
+        (programs, homes.cloned().collect(), starting)
+    }
 }
 
 fn name() -> String {
@@ -984,22 +1002,12 @@ impl Programs {
 
     /// Ends all that a session has, now that it is closed.
     pub async fn leaves(&self, session: &str) {
-        let (programs, homes, starting) = {
+        let has = {
             let mut state = lock(&self.state);
-            if state.ended {
-                return;
-            }
-            let lasting = state.sessions.entry(session.to_owned()).or_default();
-            lasting.over.cancel();
-            let starting = lasting.starting.clone();
-            let is_its = |of: &Option<Of>| of.as_ref().is_some_and(|one| one.session == session);
-            let programs: Vec<_> = state
-                .programs
-                .extract_if(|_, one| is_its(&one.of))
-                .map(|one| one.1)
-                .collect();
-            let homes = state.homes.values().filter(|one| is_its(&one.of));
-            (programs, homes.cloned().collect::<Vec<_>>(), starting)
+            (!state.ended).then(|| state.leaves(session))
+        };
+        let Some((programs, homes, starting)) = has else {
+            return self.ended().await;
         };
         let stops = programs.iter().map(|one| one.stops(LEAVING));
         let stops = futures_util::future::join_all(stops);
@@ -1023,6 +1031,17 @@ impl Programs {
                     "a home of a session that is closed still closes"
                 )),
             }
+        }
+    }
+
+    /// Waits until all is ended that [`Programs::ends`] ends.
+    async fn ended(&self) {
+        let mut over = self.over();
+        let over = tokio::time::timeout(ENDING, over.wait_for(|over| *over)).await;
+        if over.is_err() {
+            logs(format_args!(
+                "the programs of a driver that is gone still end"
+            ));
         }
     }
 

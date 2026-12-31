@@ -338,6 +338,25 @@ async fn req_daemon_102_an_account_named_through_another_directory_is_used() {
     }
 }
 
+/// REQ-HRNDRV-062: a session that is closed as its driver is gone is over only once its programs
+/// are, which have the directories of that until then.
+#[tokio::test]
+async fn req_hrndrv_062_a_session_is_closed_after_the_programs_of_a_driver_that_is_gone() {
+    let outlives = |_: &crate::coganchor::fake::Asks| Does::Outlives;
+    let one = One::over(World::new(acme()), acme(), written(), outlives, |_, _| {});
+    one.starts(json!({})).await.unwrap();
+    one.pair.owning.programs.ends();
+    let killed = |one: &One| {
+        let calls = one.pair.far.calls().into_iter();
+        { calls }.any(|one| one.0 == "turns.signal" && one.1["sig"] == 9)
+    };
+    assert!(!killed(&one));
+    let leaves = one.pair.owning.programs.leaves("s");
+    let within = tokio::time::timeout(Duration::from_secs(30), leaves).await;
+    within.unwrap();
+    assert!(killed(&one) && *one.pair.owning.over().borrow());
+}
+
 /// REQ-HRNDRV-050, REQ-HRNDRV-051: a CLI that is said to start nothing, whose session works on
 /// another machine, is not started here: no directory of this machine is the one of its rules.
 #[tokio::test]
