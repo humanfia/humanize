@@ -69,7 +69,7 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | --- | --- |
 | `0` | The command succeeded. For `run`, the flow returned or spent its budget. |
 | `1` | Execution failed: the daemon refused, or is incompatible with `tui` or `run`, the flow or chat turn failed, a backup target failed, the update did not complete, or a delete was not confirmed. |
-| `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. Also a [command that moved](#commands-that-moved). |
+| `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. |
 | `3` | `tui`, `run` or a [declared command](#declared-commands) could not reach the daemon, or got no answer in time. |
 | `126` | `coganchor internal fence` could not put the fence up. |
 | `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
