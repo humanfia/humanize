@@ -586,25 +586,25 @@ async fn req_hrndrv_050_a_variable_of_a_flow_opens_no_host() {
     };
     let flow = One::of(offline.clone(), |_, opened| {
         routed(opened);
-        sets(opened, "X_BASE_URL", Some("https://flow.example/v1"));
+        sets(opened, "X_BASE_URL", Some("https://flow.test/v1"));
     });
     let turn = flow.starts(json!({})).await.unwrap();
-    assert_eq!(turn["env"]["X_BASE_URL"], "https://flow.example/v1");
+    assert_eq!(turn["env"]["X_BASE_URL"], "https://flow.test/v1");
     let hosts = listed(&policy(&turn), "hosts");
     assert!(
-        !hosts.iter().any(|one| one.contains("flow.example")),
+        !hosts.iter().any(|one| one.contains("flow.test")),
         "{hosts:?}"
     );
 
     let own = One::of(offline, |_, opened| {
         routed(opened);
-        let env = json!({"X_BASE_URL": "https://account.example/v1"});
+        let env = json!({"X_BASE_URL": "https://account.test/v1"});
         opened.account = Some(account(json!({ "env": env })));
     });
     let turn = own.starts(json!({})).await.unwrap();
     let hosts = listed(&policy(&turn), "hosts");
     assert!(
-        hosts.iter().any(|one| one.contains("account.example")),
+        hosts.iter().any(|one| one.contains("account.test")),
         "{hosts:?}"
     );
 }

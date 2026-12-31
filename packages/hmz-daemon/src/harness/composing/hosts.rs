@@ -150,21 +150,18 @@ mod tests {
     #[test]
     fn a_variable_names_a_host_or_nothing() {
         for (said, host) in [
-            ("https://Gateway.example/v1", Some("gateway.example")),
-            (
-                "https://one:two@a.example.:8443/x?y@z",
-                Some("a.example:8443"),
-            ),
-            ("a.example", Some("a.example")),
-            ("a.example:80", Some("a.example:80")),
-            ("a.example:", Some("a.example")),
+            ("https://Gateway.test/v1", Some("gateway.test")),
+            ("https://one:two@a.test.:8443/x?y@z", Some("a.test:8443")),
+            ("a.test", Some("a.test")),
+            ("a.test:80", Some("a.test:80")),
+            ("a.test:", Some("a.test")),
             ("http://[::1]:80/", Some("[::1]:80")),
             ("http://[::1]/", Some("::1")),
             ("", None),
             ("  ", None),
             ("https://", None),
-            ("a.example:x", None),
-            ("a.example:70000", None),
+            ("a.test:x", None),
+            ("a.test:70000", None),
             ("[oops]:1", None),
         ] {
             assert_eq!(place(said).as_deref(), host, "{said:?}");
@@ -187,6 +184,6 @@ mod tests {
             "bedrock-runtime.eu-west-1.amazonaws.com"
         );
         assert_eq!(reached("").len(), 3);
-        assert!(reached("evil.example/").is_empty());
+        assert!(reached("evil.test/").is_empty());
     }
 }
