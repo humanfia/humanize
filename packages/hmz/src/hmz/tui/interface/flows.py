@@ -1044,23 +1044,10 @@ class _Flows(_Chats):
         Args:
           task: What to start it on, which is already in the transcript.
         """
-        if not self._set_up and not self._agents_known.is_set():
-            self._starts_later(task)
-            return
         if not self._set_up:
             self.show(f"hmz: {t('No coding agent is installed.')}", "red")
             return
         self._flow(task)
-
-    @work(exclusive=True, group="starting")
-    async def _starts_later(self, task: str) -> None:
-        """Starts the flow that is chosen once it is known which agents there are.
-
-        Args:
-          task: What to start it on.
-        """
-        await self._agents_known.wait()
-        self._starts(task)
 
     @property
     def _set_up(self) -> bool:

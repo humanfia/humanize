@@ -61,6 +61,7 @@ from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.noticing import Noticed, local
 from hmz.tui.pick.accounts import asks
 from hmz.tui.pick.calls import (
+    _READING,
     _UNREACHED,
     LOCAL_DAEMON,
     _rpc,
@@ -125,6 +126,12 @@ _VIEWS = ("monitor", "home", "session", "outworlder")
 #: started -- anything else after the `$`, a space, a bracket, a figure, nothing at all, names
 #: no flow there could be, and is a line somebody happened to begin with a `$`.
 _NAMED = re.compile(r"(?:@[\w.-]+/)?(?=[A-Za-z])[\w.-]+(?::[\w.-]+)?")
+
+#: A command that starts a flow at once, which one naming no task does not.
+_STARTS_FLOW = re.compile(r"/flow\s+\S+\s+\S")
+
+#: How long the daemon has to say what is installed before the settings open without, in seconds.
+_SOON = 5.0
 
 
 #: How long a daemon that has only just started is given to hear from PyPI which release is the
@@ -429,10 +436,9 @@ class Humanize(_Flows):
         agent a role of the flow held ready falls back on.
         """
         kept = self._kept_here()
-        self._chat_runs = self._chat_agent(kept)
+        self._chooses_agent(kept)
         if self._prefer_from == "settings":
             self._prefer = _prefer_of(kept)
-        self._reads_agents(kept)
 
     def _role_named(self, agent: str) -> str:
         """The agent role one agent of the run going or the last one fills, or "" for none."""
@@ -552,7 +558,10 @@ class Humanize(_Flows):
 
         def asked() -> dict[str, str]:
             """When each installed CLI last said what it runs as the account nobody chose."""
-            said = cast("dict[str, Any]", _rpc(LOCAL_DAEMON, "flows.backends") or {})
+            said = cast(
+                "dict[str, Any]",
+                _rpc(LOCAL_DAEMON, "flows.backends", seconds=_READING) or {},
+            )
             clis = cast("dict[str, dict[str, Any]]", said.get("clis") or {})
 
             def own(held: dict[str, Any]) -> str:
@@ -989,6 +998,13 @@ class Humanize(_Flows):
             if (asked := self._answers_to()) is not None and self._form_of(asked):
                 self._opens_form(asked)
             return
+        if self._waits_for_agents(line):
+            self._unsent = line, self._place()
+            editor = self._prompt()
+            editor.text = line
+            editor.move_cursor(editor.document.end)
+            self._draw()
+            return
         # Written down whatever it turns out to be: a task, a word put into a running flow,
         # a command. All three were typed, and any of them may be worth typing again.
         self.history.add(line)
@@ -1033,6 +1049,57 @@ class Humanize(_Flows):
             self._said(line)
             return
         self._commands(line)
+
+    def _waits_for_agents(self, line: str) -> bool:
+        """Whether a line needs an agent before it is known which there are.
+
+        A flow to start does, what it was set up with here falling back on them, and the first
+        line of a chat with no agent of its own. Such a line stays in the editor, where it can
+        still be changed or taken back, and is sent once that is known.
+
+        Args:
+          line: The line, as it was typed.
+        """
+        if (
+            self._run is not None
+            or self._starting
+            or self._ai is not None
+            or self._ai_new is not None
+            or self._btw is not None
+        ):
+            return False
+        if line.startswith("$") or _STARTS_FLOW.match(line):
+            return not self._agents_read
+        return (
+            not self._agents_known
+            and self._chat_runs is None
+            and not line.startswith("/")
+            and not self._chat_id
+            and self._continuing is None
+            and self._afar is None
+        )
+
+    def _place(self) -> object:
+        """Where a line sent now goes, to be compared with where one sent later would."""
+        return (
+            self._afar,
+            self._slot,
+            self._chat_id,
+            self._continuing,
+            self._run is not None,
+        )
+
+    def _sends_held(self) -> None:
+        """Sends the line held, as enter would, unless it was changed or is of another place."""
+        if self._unsent is None:
+            return
+        (line, place), editor = self._unsent, self._prompt()
+        if editor.text.strip() != line or self._place() != place:
+            self._unsent = None
+        elif not self._waits_for_agents(line):
+            self._unsent = None
+            editor.text = ""
+            self._sent(Editor.Sent(line))
 
     def _natively(self, line: str) -> bool:
         """Serves a line of the chat that starts with a sigil as its harness would, if it is one.
@@ -1317,12 +1384,22 @@ class Humanize(_Flows):
 
     @work(exclusive=True, group="settings")
     async def _opens_settings(self, page: int | None) -> None:
-        """Opens the settings menu, once the daemon has said what is installed here.
+        """Opens the settings menu, on what the daemon says is installed here.
+
+        Or on what it last said, where it does not say in :data:`_SOON`: a daemon that cannot
+        bring the packages of the drivers may be one with a setting to change. And not over what
+        has been opened meanwhile.
 
         Args:
           page: Which page to open inside, or None for the screen of them all.
         """
-        agents, unavailable = await apart(agents_here)
+        asked_on = self.screen
+        try:
+            agents, unavailable = await asyncio.wait_for(apart(agents_here), _SOON)
+        except TimeoutError:
+            agents, unavailable = dict(self._agents), {}
+        if self.screen is not asked_on:
+            return
         agents.update(unavailable)
         self.push_screen(Adjusts(agents, page=page, unavailable=frozenset(unavailable)))
 
@@ -1341,10 +1418,9 @@ class Humanize(_Flows):
             # What the pages wrote for themselves is the next chat's, and with no chat had
             # here yet the next line starts it: a chat that is going keeps its own.
             kept = self._kept_here()
-            self._chat_runs = self._chat_agent(kept)
+            self._chooses_agent(kept)
             if self._prefer_from == "settings":
                 self._prefer = _prefer_of(kept)
-            self._reads_agents(kept)
             self._draw()
         if said.enable_sentry is not None:
             # Written down by the menu, on the daemon; reporting from this process starts or

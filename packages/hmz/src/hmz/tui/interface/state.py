@@ -40,7 +40,7 @@ from hmz.tui.history import History
 from hmz.tui.model.figures import short
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.agents import Held, opens_on, settled
-from hmz.tui.pick.calls import LOCAL_DAEMON, agents_here, apart, kept_here
+from hmz.tui.pick.calls import _READING, LOCAL_DAEMON, agents_here, apart, kept_here
 from hmz.tui.pick.flowsetup import budget_from, declaration, declared_of, params_of
 from hmz.tui.pick.runtimes import opened_in
 from hmz.tui.selecting import Transcript
@@ -478,13 +478,17 @@ class _State(Stage[None]):
         #: The lines said to a chat while the daemon is asked which host holds it, in the
         #: order typed, or None while it is not being asked.
         self._chat_looking: list[str] | None = None
-        #: The coding agents installed here, as the daemon last said (`_reads_agents`);
-        #: whether each has been asked what it runs, which one just installed has not; and
-        #: whether it is known by now what there is to open on. A daemon may first have the
-        #: packages of the agents' drivers to bring, which takes it minutes.
+        #: The coding agents installed here, as the daemon last said (`_reads_agents`), and
+        #: whether it has said: it may first have the packages of the agents' drivers to
+        #: bring, which takes it minutes.
         self._agents: dict[str, tuple[Model, ...]] = {}
-        self._models_asked = False
-        self._agents_known = asyncio.Event()
+        self._agents_read = False
+        #: Whether each of them has been asked what it runs, which one just installed has not;
+        #: and whether it is known by now which there is to open on.
+        self._models_asked = self._agents_known = False
+        #: The line entered before that was known, which stays in the editor until it is
+        #: (`_waits_for_agents`), with the place it was sent from; or None.
+        self._unsent: tuple[str, object] | None = None
         #: What `/env` named of a chat no host held yet, and that chat: opened once its host
         #: lists its envs, and forgotten where it is not carried on.
         self._env_wanted: tuple[str, str] | None = None
@@ -811,6 +815,17 @@ class _State(Stage[None]):
         spare = opens_on(self._agents)
         return spare[0] if spare else None
 
+    def _chooses_agent(self, kept: Mapping[str, Any]) -> None:
+        """Chooses the agent the next chat talks to, and has what is installed read again.
+
+        Args:
+          kept: What the daemon answered `settings.get` with just now.
+        """
+        self._chat_runs = self._chat_agent(kept)
+        if self._chat_runs is None:
+            self._agents_known = False
+        self._reads_agents(kept)
+
     @work(exclusive=True, group="agents")
     async def _reads_agents(self, kept: Mapping[str, Any] | None = None) -> None:
         """Asks the daemon what is installed here, for what falls back on it.
@@ -822,15 +837,21 @@ class _State(Stage[None]):
           kept: What `settings.get` answered just now, to choose the agent of the next chat
             by, or None to choose one only where there is none yet.
         """
-        self._agents, _ = await apart(agents_here)
+        self._agents, _ = await apart(agents_here, _READING)
+        self._agents_read = True
         if self._declared is not None:
             self._models = settled(self._models, self._declared.agents, self._agents)
         begun = bool(self._chat_id) or self._starting
         if self._chat_runs is None or (kept is not None and not begun):
             self._chat_runs = self._chat_agent(kept or {})
         if not self._agents or self._models_asked or opens_on(self._agents):
-            self._agents_known.set()
+            self._agents_known = True
+        self._sends_held()
         self._draw()
+
+    def _sends_held(self) -> None:
+        """Sends the line held, where what it waited for is known: the interface's to say."""
+        raise NotImplementedError
 
     @property
     def _monitor(self) -> Figures:

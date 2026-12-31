@@ -19,6 +19,7 @@ from hmz.tui.envs.reach import Desk, Reach
 from hmz.tui.envs.sheets import Diff
 from hmz.tui.exomyth.screen import Exomyth
 from hmz.tui.flows import shelf
+from hmz.tui.pick.calls import apart, to_the_end
 from hmz.tui.pick.questions import Installs
 from hmz.tui.pick.runs import ran_of
 from hmz.tui.views import chips, transfers
@@ -198,3 +199,10 @@ def test_a_loop_ends_with_what_was_begun_done_and_what_never_ends_left() -> None
 
 def _refuses() -> None:
     raise LookupError("refused")
+
+
+@pytest.mark.parametrize(("asks", "left"), [(apart, True), (to_the_end, False)])
+async def test_a_program_leaves_what_may_go_unanswered_and_ends_after_what_it_writes(
+    asks: Callable[..., Any], left: bool
+) -> None:
+    assert await asks(lambda: threading.current_thread().daemon) is left

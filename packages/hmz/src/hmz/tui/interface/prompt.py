@@ -656,7 +656,12 @@ class _Prompt(_State):
         chat = self.chatting()
         waits = self._waits_on() if self._run is not None and not working else ""
         bar = _SPINNER[int(time.monotonic() / _REFRESH) % len(_SPINNER)]
-        if self._starting or self._chat_looking is not None:
+        # Entered and not sent: it is in the editor still, unless it was changed since.
+        unsent = (
+            self._unsent is not None
+            and self.query_one("#editor", Editor).text.strip() == self._unsent[0]
+        )
+        if self._starting or unsent:
             # Asked to start and not yet started: a host may be coming up and a flow being
             # imported, and a line that still read as idle would be a line typed into nothing.
             left = f"[$secondary]{bar}[/] {t('Starting…')}"
@@ -669,7 +674,7 @@ class _Prompt(_State):
                 self._chat_runs.spec
                 if self._chat_runs is not None
                 else t("No agent")
-                if self._agents_known.is_set()
+                if self._agents_known
                 else t("Reading…")
             )
             left = (
@@ -935,7 +940,6 @@ class _Prompt(_State):
             ("", str(one.get("text")), self._by(one), idx if numbered else 0)
             for idx, one in enumerate(self._queued, 1)
         ]
-        held += [("", text, "", 0) for text in self._chat_looking or ()]
         if not held:
             return []
         # One line of the pin is one row of the screen: what is over is cut with an ellipsis
