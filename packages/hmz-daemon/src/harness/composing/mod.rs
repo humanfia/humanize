@@ -152,11 +152,18 @@ impl Held<'_> {
         }
         // One of no home that is known would be read as all of the user's.
         if !(profile.home_dir.is_empty() && profile.home_var.is_empty()) {
+            let is_told = |name: &str| self.env.get(name).is_some_and(|one| !one.is_empty());
+            if !is_told("HOME") && !is_told(&profile.home_var) {
+                self.machine.home()?;
+            }
             let said = |name: &str| (name.to_owned(), self.env.get(name).cloned());
             let said = [said("HOME"), said(&profile.home_var)]
                 .into_iter()
                 .collect();
             writes.push(text(&directory(profile, &said))?);
+        }
+        if profile.creds.iter().flatten().any(|one| one.starts_with('~')) {
+            self.machine.home()?;
         }
         let roots = writes.clone();
         for (one, _) in credentials(profile) {
@@ -185,7 +192,7 @@ impl Held<'_> {
         }
         if cfg!(target_os = "macos") {
             // Where a CLI keeps its sign-in there, which it renews by itself.
-            writes.push(text(&self.machine.home.join("Library/Keychains"))?);
+            writes.push(text(&self.machine.home()?.join("Library/Keychains"))?);
         }
         Ok((reads, writes))
     }

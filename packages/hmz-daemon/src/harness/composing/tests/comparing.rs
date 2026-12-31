@@ -122,9 +122,9 @@ impl Recorded {
         };
         let state = mirror.map(|one| one.state_paths).unwrap_or_default();
         recorded.own = Own {
-            state: placed(&state, &recorded.machine),
-            programs: placed(&programs(0), &recorded.machine),
-            anywhere: placed(&programs(1), &recorded.machine),
+            state: placed(&state, &recorded.machine).unwrap(),
+            programs: placed(&programs(0), &recorded.machine).unwrap(),
+            anywhere: placed(&programs(1), &recorded.machine).unwrap(),
         };
         recorded
     }

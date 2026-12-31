@@ -533,7 +533,10 @@ impl Composer {
             &self.machine,
         )?;
         let theirs = self.env.get("HOME").filter(|one| !one.is_empty());
-        let theirs = theirs.map_or_else(|| self.machine.home.clone(), PathBuf::from);
+        let theirs = match theirs {
+            Some(theirs) => PathBuf::from(theirs),
+            None => self.machine.home()?.to_owned(),
+        };
         let outside = self.profile.outside.iter().flatten();
         let outside = outside.map(|(_, at)| theirs.join(at));
         let home = self.runs.home.iter().map(PathBuf::from);

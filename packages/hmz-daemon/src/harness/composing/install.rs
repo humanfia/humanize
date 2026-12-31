@@ -137,7 +137,8 @@ impl Installed {
 /// npm package it is in, the prefix whose `bin` it is in, or else the directory it is in. Never the
 /// user's home, nor a directory that is in.
 fn trees(all: impl IntoIterator<Item = PathBuf>, machine: &Machine) -> Vec<PathBuf> {
-    let homes = [machine.home.clone(), real(&machine.home)];
+    let homes = machine.home.iter().flat_map(|one| [one.clone(), real(one)]);
+    let homes: Vec<_> = homes.collect();
     let holds_home = |at: &Path| homes.iter().any(|home| home.starts_with(at));
     let mut found = Vec::new();
     for one in all.into_iter().filter(|one| is_there(one)) {
@@ -259,9 +260,17 @@ pub fn kept(
 }
 
 /// The directories a driver says, with the user's home where they name it.
-pub fn placed(all: &[String], machine: &Machine) -> Vec<PathBuf> {
-    let all = all.iter().map(|one| said(one, &machine.home));
-    all.filter(|one| one.is_absolute()).collect()
+pub fn placed(all: &[String], machine: &Machine) -> Result<Vec<PathBuf>, Fault> {
+    let mut found = Vec::new();
+    for one in all {
+        let home = match one.starts_with('~') {
+            true => machine.home()?,
+            false => Path::new("/"),
+        };
+        found.push(said(one, home));
+    }
+    found.retain(|one| one.is_absolute());
+    Ok(found)
 }
 
 /// The program a CLI's command is here, with this `PATH`.

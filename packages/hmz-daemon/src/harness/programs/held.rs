@@ -246,9 +246,9 @@ impl Programs {
         let anywhere = self.beside(peer, none).await?;
         let machine = composer.machine();
         Ok(Arc::new(Own {
-            state: placed(&mirror.state_paths, machine),
-            programs: placed(&programs, machine),
-            anywhere: placed(&anywhere, machine),
+            state: placed(&mirror.state_paths, machine)?,
+            programs: placed(&programs, machine)?,
+            anywhere: placed(&anywhere, machine)?,
         }))
     }
 

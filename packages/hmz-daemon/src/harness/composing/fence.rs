@@ -100,6 +100,8 @@ const DEVICES: &[&str] = &[
 const ACCELERATORS: [&str; 3] = ["/dev/dri", "/dev/kfd", "/dev/infiniband"];
 
 const EVERYWHERE: &str = "/";
+/// Where a home is that is not known.
+const NOWHERE: &str = "/~";
 
 /// The controller's own keys, each path absolute and normal.
 ///
@@ -146,7 +148,8 @@ pub struct Fence {
 /// What of this machine a fence is drawn by.
 #[derive(Debug, Clone)]
 pub struct Machine {
-    pub home: PathBuf,
+    /// The home of the user, where that is known.
+    pub home: Option<PathBuf>,
     /// The temporary directories, by each name each has.
     temporary: Vec<String>,
     /// What this process's user may change: everything, but for root, who is held to less.
@@ -160,6 +163,16 @@ impl Machine {
 
     pub fn temporary(&self) -> &[String] {
         &self.temporary
+    }
+
+    /// The home of the user. Refused where that is not known: what a permission says of it could
+    /// not be held.
+    pub fn home(&self) -> Result<&Path, Fault> {
+        self.home.as_deref().ok_or_else(|| {
+            let why = "the home of the user of this machine is not known, and what is in it could \
+                       not be held to its permission";
+            ErrorKind::HarnessSandboxed.fault(why)
+        })
     }
 
     /// The same, as root here or as anybody else.
@@ -185,7 +198,7 @@ impl Machine {
             false => vec![EVERYWHERE.to_owned()],
         };
         Self {
-            home: crate::places::home().unwrap_or_else(|| EVERYWHERE.into()),
+            home: crate::places::home(),
             temporary,
             theirs,
         }
@@ -219,7 +232,7 @@ pub fn holds_nothing(rules: &[(String, Access)], online: bool) -> bool {
 /// Whether rules of a session that works at `/` come to nothing on any machine.
 pub fn is_open_at_root(rules: &[(String, Access)], online: bool) -> bool {
     // What a home is there is not known, and no rule may lean on it.
-    let laid = laid(rules, EVERYWHERE, "/~");
+    let laid = laid(rules, EVERYWHERE, NOWHERE);
     let writes = laid.iter().all(|one| one.1 == Access::Write);
     online && writes && deepest(&laid, EVERYWHERE) == Access::Write
 }
@@ -273,7 +286,13 @@ impl Fence {
         hosts: Vec<String>,
         machine: &Machine,
     ) -> Result<Self, Fault> {
-        let (at, home) = (text(at)?, text(&machine.home)?);
+        let is_named = rules.iter().any(|one| one.0.starts_with('~'));
+        let home = match &machine.home {
+            // By no name that one could have.
+            None if !is_named => NOWHERE.to_owned(),
+            _ => text(machine.home()?)?,
+        };
+        let at = text(at)?;
         let laid_out = laid(&rules, &at, &home);
         let works = deepest(&laid_out, &at) == Access::Write;
         let mut writes = Vec::new();
@@ -427,4 +446,38 @@ fn developer() -> Vec<String> {
 #[cfg(not(target_os = "macos"))]
 fn developer() -> Vec<String> {
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// REQ-HRNDRV-051: where no home of the user's is known, what a permission says of one is
+    /// refused and never drawn anywhere else. One that says nothing of it is held as ever.
+    #[test]
+    fn a_home_that_is_not_known_is_not_guessed() {
+        let known = Machine::of(false);
+        let unknown = Machine {
+            home: None,
+            ..known.clone()
+        };
+        let draws = |machine: &Machine, own: &[(&str, Access)]| {
+            let preset = [("/", Access::Read), (".", Access::Write)];
+            let rules = preset.iter().chain(own);
+            let rules = rules.map(|(path, access)| ((*path).to_owned(), *access));
+            Fence::of(rules.collect(), true, Path::new("/w"), Vec::new(), machine)
+        };
+        for rule in [("~/.ssh", Access::None), ("~", Access::Write)] {
+            assert!(draws(&known, &[rule]).is_ok());
+            let refused = draws(&unknown, &[rule]).unwrap_err();
+            assert_eq!(refused.kind(), "HarnessSandboxed");
+        }
+        for own in [&[][..], &[("/srv", Access::None)]] {
+            assert_eq!(draws(&unknown, own).unwrap(), draws(&known, own).unwrap());
+        }
+        let state = ["~/.x".to_owned()];
+        let placed = |machine| super::super::install::placed(&state, machine);
+        assert_eq!(placed(&unknown).unwrap_err().kind(), "HarnessSandboxed");
+        assert_eq!(placed(&known).unwrap(), [known.home.clone().unwrap().join(".x")]);
+    }
 }
