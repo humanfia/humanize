@@ -218,6 +218,82 @@ async fn req_daemon_099_a_skill_of_a_fetched_repository_is_read() {
     }
 }
 
+/// REQ-HRNDRV-056, REQ-HRNDRV-063: a skill that another session replaced by a link has a session
+/// that writes nothing read nothing more by it: no file of the work or of its home that its
+/// permission keeps, and no program is started for it, whenever the link was put there.
+#[tokio::test]
+async fn req_hrndrv_063_a_skill_replaced_by_another_session_grants_nothing() {
+    let skill = "work/.hmz/flows/x/skills/note";
+    let opens = || {
+        One::of(written(), |world, opened| {
+            for one in [skill, "home/.ssh"] {
+                fs::create_dir_all(world.at(one)).unwrap();
+            }
+            fs::write(world.at("home/.ssh/id"), "secret").unwrap();
+            symlink("../home/.ssh/id", world.at("work/led")).unwrap();
+            symlink("../.ssh/id", world.at("home/.x/led")).unwrap();
+            opened.skills = vec![noted(&world.at(skill))];
+            let kept = json!({
+                "preset": "read-only", "network": true,
+                "granular": [{"path": world.at("home/.ssh"), "access": "none"}],
+            });
+            opened.permission = serde_json::from_value(kept).unwrap();
+        })
+    };
+    let leads = |one: &One| {
+        fs::remove_dir(one.at(skill)).unwrap();
+        symlink(one.at("home/.ssh"), one.at(skill)).unwrap();
+    };
+    let one = opens();
+    one.starts(json!({})).await.unwrap();
+    leads(&one);
+    for path in ["led", ".hmz/flows/x/skills/note/id", "../home/.ssh/id"] {
+        let asked = json!({"session_id": "s", "path": path});
+        let refused = one.pair.asks("work.read", asked).await;
+        assert_eq!(refused.map(drop).unwrap_err(), "HarnessSandboxed", "{path}");
+    }
+    let asked = json!({"session_id": "s", "reads": ["led"]});
+    let home = one.pair.asks("home.open", asked).await.unwrap();
+    assert_eq!(home["files"], json!({"led": null}));
+
+    // Between its being judged and its start.
+    let one = opens();
+    let kept = one.pair.far.keeps("fence.able");
+    let starts = one.starts(json!({}));
+    let replaces = async {
+        waited("being asked", || one.pair.far.called("fence.able") == 1).await;
+        leads(&one);
+        kept.add_permits(1);
+    };
+    let (said, ()) = tokio::join!(starts, replaces);
+    assert_eq!(said.map(drop).unwrap_err(), "HarnessSandboxed");
+    assert_eq!(turns(&one.pair.far).len(), 0);
+}
+
+/// REQ-DAEMON-099: a skill in what the permission keeps is still what the session was given.
+#[tokio::test]
+async fn req_daemon_099_a_skill_beneath_what_is_kept_is_read() {
+    let skill = "work/.hmz/flows/x/skills/note";
+    let one = One::of(written(), |world, opened| {
+        fs::create_dir_all(world.at(skill)).unwrap();
+        fs::write(world.at(&format!("{skill}/SKILL.md")), "note").unwrap();
+        fs::write(world.at("work/.hmz/kept"), "kept").unwrap();
+        opened.skills = vec![noted(&world.at(skill))];
+        let kept = json!([{"path": "./.hmz", "access": "none"}]);
+        opened.permission.granular = serde_json::from_value(kept).unwrap();
+    });
+    let turn = one.starts(json!({})).await.unwrap();
+    assert!(listed(&policy(&turn), "read").contains(&one.at(skill)));
+    let reads = |path: &str| {
+        let asked = json!({"session_id": "s", "path": path});
+        one.pair.asks("work.read", asked)
+    };
+    let held = reads(".hmz/flows/x/skills/note/SKILL.md").await.unwrap();
+    assert!(held["data"].is_string());
+    let refused = reads(".hmz/kept").await;
+    assert_eq!(refused.map(drop).unwrap_err(), "HarnessSandboxed");
+}
+
 /// REQ-HRNDRV-050, REQ-HRNDRV-051: a CLI that is said to start nothing, whose session works on
 /// another machine, is not started here: no directory of this machine is the one of its rules.
 #[tokio::test]

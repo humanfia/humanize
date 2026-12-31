@@ -645,13 +645,19 @@ impl Composer {
     }
 
     /// The fence of the session itself, as what of it may be read here is judged by. None where
-    /// nothing holds it to anything here.
+    /// nothing holds it to anything here. A skill that none would be started with is not of it.
     pub fn sees(&self, own: &Own) -> Result<Option<Fence>, Fault> {
         if self.is_free() || !self.place.is_here() {
             return Ok(None);
         }
         let made = Made { own, cli: None };
-        Ok(Some(self.held().draws(made)?.fence))
+        let skills = self.skills.iter().filter(|one| self.led(one).is_ok());
+        let skills: Vec<_> = skills.map(|one| one.at.clone()).collect();
+        let held = Held {
+            skills: &skills,
+            ..self.held()
+        };
+        Ok(Some(held.draws(made)?.fence))
     }
 }
 

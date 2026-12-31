@@ -719,7 +719,15 @@ impl Programs {
             attending,
         } = composed;
         let is_here = self.here && of.as_ref().is_none_or(|one| one.composer.place.is_here());
-        let (turn, home) = match self.turn(taking, holding.as_ref(), home, is_here).await {
+        let began = async {
+            if let Some(of) = &of {
+                // Judged as it was composed, a skill may have been replaced since.
+                let composer = of.composer.clone();
+                blocks(move || composer.loads()).await?;
+            }
+            self.turn(taking, holding.as_ref(), home, is_here).await
+        };
+        let (turn, home) = match began.await {
             Ok(began) => began,
             Err(why) => {
                 attending.unstarted(&self.tasks);
