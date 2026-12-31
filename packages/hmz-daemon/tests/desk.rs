@@ -433,7 +433,8 @@ fn req_daemon_075_a_secret_gives_the_users_rights() {
     let no = paired.call("secrets.list", json!({}));
     assert_eq!(no["error"]["code"], 403, "{no}");
     let runner = json!({
-        "workspace": at["workspace"], "slot": "", "pid": 1, "started": "x", "protocol": "4.16.0",
+        "workspace": at["workspace"], "slot": "", "pid": 1, "started": "x", "protocol": "5.0.0",
+        "version": "9999.0",
     });
     let no = paired.call("runners.hello", runner);
     assert_eq!(no["error"]["code"], 403, "{no}");
@@ -443,7 +444,7 @@ fn req_daemon_075_a_secret_gives_the_users_rights() {
     assert_eq!(no["error"]["code"], 409, "{no}");
 
     // A hello as a runner is refused it for how it came in, and for nothing else.
-    let hello = json!({"protocol": "4.16.0", "client": {"name": "test", "kind": "runner"}});
+    let hello = json!({"protocol": "5.0.0", "client": {"name": "test", "kind": "runner"}});
     let no = phone().call("session.hello", hello.clone());
     assert_eq!(no["error"]["code"], 403, "{no}");
     RpcClient::connect(&env.sock()).does("session.hello", hello);

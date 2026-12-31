@@ -144,23 +144,15 @@ impl Hosts {
     ) -> Result<Rewinding, RpcError> {
         let on = match by.peer.call("env_on", json!({ "env": env })).await {
             Ok(said) => accepted(said)?["on"].clone(),
-            // Of an earlier release, which does not say: it may be any machine.
-            Err(CallError::Refused(_)) => Value::Null,
+            Err(CallError::Refused(why)) => return Err(why.into()),
             Err(CallError::Unsent | CallError::Closed) => {
                 return Err(RpcError::conflict(super::CLOSED));
             }
         };
         // From here on it is let go of however this ends.
-        let mut rewinding = self.holds(by, new_hold(), on.clone());
+        let mut rewinding = self.holds(by, new_hold(), on);
         let working = self.works_elsewhere(by, &rewinding.id).await?;
         rewinding.working = json!(working);
-        if let Some(one) = working.first().filter(|_| on.is_null()) {
-            return Err(RpcError::conflict(format!(
-                "The host (pid {}) runs an earlier release of hmz, which cannot tell whether {} \
-                 of another host is working here; rewind once that turn has ended.",
-                by.said["pid"], one.role
-            )));
-        }
         Ok(rewinding)
     }
 
@@ -295,6 +287,9 @@ impl Hosts {
             let Some(silent) = self.unheard(&heard) else {
                 return Ok(working);
             };
+            if let Some(why) = self.foreign(&silent) {
+                return Err(why);
+            }
             if Instant::now() > until {
                 let said = recorded(&silent);
                 return Err(unknown(&said["workspace"], &said["pid"]));
@@ -336,21 +331,7 @@ impl Hosted {
                 working.map(Stands::Working).map_err(|_| silent())
             }
             Err(CallError::Unsent | CallError::Closed) => Ok(Stands::Gone),
-            Err(CallError::Refused(_)) => self.stands_still().await,
-        }
-    }
-
-    /// Of a runner of an earlier release, which says no more than whether something is going.
-    async fn stands_still(&self) -> Result<Stands, RpcError> {
-        let status = self.status().await;
-        match (status["state"].as_str(), status["turn"].as_str()) {
-            (None, _) => Err(unknown(&json!(self.workspace), &self.said["pid"])),
-            (Some("idle"), _) | (_, Some("done")) => Ok(Stands::Working(Vec::new())),
-            _ => Err(RpcError::conflict(format!(
-                "The host of {} (pid {}) runs an earlier release of hmz, which cannot tell \
-                 whether a turn of its is open here; rewind once what it runs has ended.",
-                self.workspace, self.said["pid"]
-            ))),
+            Err(CallError::Refused(why)) => Err(why.into()),
         }
     }
 }

@@ -19,7 +19,7 @@ use hmz_daemon::{lifecycle, plugins, reach, runner, server};
 #[derive(Parser)]
 #[command(
     name = "hmz-daemon",
-    version = concat!(env!("CARGO_PKG_VERSION"), " (protocol 4.16.0)"),
+    version = concat!(env!("CARGO_PKG_VERSION"), " (protocol 5.0.0)"),
     about = "This machine's Humanize daemon, and the runner of one host"
 )]
 struct Cli {

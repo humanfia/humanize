@@ -17,8 +17,13 @@ const RUNNER: &str = "runner";
 const AI: &str = "ai-chan";
 
 async fn hello(ask: Ask) -> RpcResult {
-    check_protocol_compat(ask.text("protocol"))?;
     let client = &ask.params["client"];
+    if let Err(why) = check_protocol_compat(ask.text("protocol")) {
+        if ask.session.local() && client["kind"] == RUNNER {
+            ask.app.hosts.refuses(client["name"].as_str().unwrap_or(""));
+        }
+        return Err(why);
+    }
     let (Some(name), Some(kind)) = (client["name"].as_str(), client["kind"].as_str()) else {
         let why = "session.hello takes client as {name, kind}.";
         return Err(RpcError::invalid_params(why));

@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 #: session is refused before it calls anything is held by the cases of `session`.
 FAMILIES = {
     "talk": ("epic.", "chat.", "aichan.", "btw."),
-    "places": ("env.", "hosts.", "machines.", "runtimes.", "envdrivers.", "harnessdrivers."),
+    "places": ("env.", "hosts.", "machines.", "envdrivers.", "harnessdrivers."),
 }  # fmt: skip
 HELD = ("session.",)
 

@@ -926,14 +926,12 @@ class Run:
         self._epic = ""
         self._usage: Any = None
         # Whether its cost is all the run spent, exactly and where what is accounted counts
-        # too, as the same snapshot says beside it: an older daemon, which says nothing of
-        # it, counted nothing it could not price apart, and nothing accounted at all.
+        # too, as the same snapshot says beside it.
         self._complete = True
         self._accounted = True
         # What of its cost is API-equivalent, as the snapshot says beside it, which a usage
-        # reads as it reads the cost: None from a daemon that says nothing of it, which tells
-        # no subscription apart.
-        self._equivalent: Any = None
+        # reads as it reads the cost.
+        self._equivalent: Any = 0.0
         # The budget the run is held to, as its `usage` snapshots say it, once they do.
         self._held_to: Any = None
         self._sub = ""
@@ -1016,8 +1014,7 @@ class Run:
         """What the epic has spent so far, as the latest `usage` snapshot says.
 
         Its `cost_complete`, `cost_accounted` and `api_equivalent` as the snapshot says beside
-        it; an older daemon's, which says no `cost_accounted`, as `cost_complete` says, and
-        one that says no `api_equivalent`, 0.
+        it.
         """
         from hmz.sdk._internal.model.budget import Usage
 
@@ -1031,7 +1028,7 @@ class Run:
                 **usage,
                 "cost_complete": complete,
                 "cost_accounted": accounted,
-                "api_equivalent": equivalent or 0.0,
+                "api_equivalent": equivalent,
             }
         )
 
@@ -1433,9 +1430,8 @@ class Run:
             elif kind == "usage" and message.get("usage") is not None:
                 self._usage = message["usage"]
                 self._complete = message.get("cost_complete") is not False
-                said = message.get("cost_accounted")
-                self._accounted = self._complete if said is None else said is True
-                self._equivalent = message.get("api_equivalent")
+                self._accounted = message.get("cost_accounted") is not False
+                self._equivalent = message.get("api_equivalent", 0.0)
                 self._held_to = message.get("budget") or self._held_to
         if kind == "started" and not self._runner.checked:
             self._claims_late([str(one) for one in message.get("outworlders") or ()])
@@ -1639,9 +1635,9 @@ def _raised(message: dict[str, Any], how: str, why: str) -> BaseException | None
 
     The class of the flow API the end names, with the fields it carried, where the end is of
     that branch: the limit a budget ran out of, a harness's failing, and -- as a refusal's
-    cause -- what refused it. An end that names none of its branch -- an older runner's
-    budget, a flow's failing nothing names -- as its kind, or as words alone; and a crash as
-    words alone, whatever it names.
+    cause -- what refused it. An end that names none of its branch, as a flow's failing that
+    nothing names, as its kind, or as words alone; and a crash as words alone, whatever it
+    names.
     """
     if how == "done":
         return None

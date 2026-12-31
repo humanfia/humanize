@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 __all__ = ["PROTOCOL", "admit", "hello"]
 
 #: The protocol version this implementation speaks.
-PROTOCOL = "4.16.0"
+PROTOCOL = "5.0.0"
 
 #: What a client is.
 type Kind = Literal[

@@ -44,8 +44,7 @@ impl Machine {
 /// A session whose turn is open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Working {
-    /// The epic or chat it is of, as a person reads it. "" from a runner of an earlier release.
-    #[serde(default)]
+    /// The epic or chat it is of, as a person reads it.
     pub of: String,
     pub role: String,
     pub workdir: String,

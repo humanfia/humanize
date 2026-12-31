@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -1052,6 +1052,7 @@
      "no protocol": "-32602 runners.hello needs protocol.",
      "no slot": "-32602 runners.hello needs slot.",
      "no started": "-32602 runners.hello needs started.",
+     "no version": "-32602 runners.hello needs version.",
      "no workspace": "-32602 runners.hello needs workspace.",
      "nobody": "403 Only a runner on this daemon's own socket says hello as a runner.",
      "nothing": "-32602 runners.hello needs workspace.",
