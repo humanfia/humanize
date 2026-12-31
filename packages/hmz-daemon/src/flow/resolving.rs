@@ -88,7 +88,7 @@ impl Installed {
     }
 
     /// Refuses a flow that depends on what the one it is loaded by does not say it does, whose
-    /// worker it is to run in (REQ-FLOW-039).
+    /// worker it is to run in.
     fn lists(&self, found: &Found) -> Result<(), Failure> {
         let (at, listed) = &self.caller;
         let missing = found.dependencies.iter().find(|one| !listed.contains(one));

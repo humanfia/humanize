@@ -39,7 +39,6 @@ def runtime(tmp_path: Path) -> Iterator[Path]:
 
 @pytest.mark.parametrize("kind", STARTED)
 def test_a_record_is_as_its_schema_states(runtime: Path, kind: str) -> None:
-    """INV-COGANCHOR-001."""
     schema: dict[str, Any] = json.loads(
         (SCHEMAS / f"{kind}-record.schema.json").read_text()
     )

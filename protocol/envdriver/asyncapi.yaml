@@ -20,7 +20,9 @@ info:
 
     Lifetime: driver.hello comes first. One process serves every call its owner makes of one
     package, for as many runs as the owner holds. End of standard input tells it to cancel what
-    it is doing, close each managed sandbox it opened and has not closed, and exit 0.
+    it is doing, close each managed sandbox it opened and has not closed, and exit 0. Where the
+    process cannot be started, or ends with calls unanswered, its owner fails each as
+    EnvUnavailable, reads env.unfenced as null, and starts a new one for its next call.
 
     Starting: the process has its owner's environment, and runs in a session of its own, so that
     an interrupt or a signal to the owner's process group does not cut that closing short. No

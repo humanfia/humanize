@@ -366,8 +366,8 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-047 (A flow installed before with such a skill, A skill of a repository on this
-    /// machine): what installing brought is there whatever its scheme, and a path is a repository.
+    /// REQ-DAEMON-047: what installing brought is there whatever its scheme, and a path is a
+    /// repository.
     #[tokio::test]
     async fn req_daemon_047_what_is_held_is_not_fetched_and_a_path_is() {
         let home = tempfile::tempdir().unwrap();

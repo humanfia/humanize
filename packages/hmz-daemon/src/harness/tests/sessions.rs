@@ -10,10 +10,10 @@ use crate::coganchor::fake::{Does, FakeController};
 
 const CARRIES: &str = r#"["steering", "fork", "memory"]"#;
 
-/// REQ-HRNDRV-027: a turn whose driver process ended fails as one dropped, and the conversation
+/// A turn whose driver process ended fails as one dropped, and the conversation
 /// goes on in a new process.
 #[tokio::test]
-async fn req_hrndrv_027_a_conversation_outlives_its_process() {
+async fn a_conversation_outlives_its_process() {
     let bench = Bench::new();
     let session = bench.session().await;
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
@@ -33,9 +33,9 @@ async fn req_hrndrv_027_a_conversation_outlives_its_process() {
     assert_eq!(bench.count("opened"), 1);
 }
 
-/// REQ-HRNDRV-027, REQ-DAEMON-043: within one turn, too, where its nous tries again.
+/// Within one turn, too, where its nous tries again.
 #[tokio::test]
-async fn req_hrndrv_027_an_attempt_dropped_is_made_again() {
+async fn an_attempt_dropped_is_made_again() {
     let mut roots = HashMap::new();
     let here = "double/m:high";
     roots.insert(here, vec![take(here), wait(1), take(here)]);
@@ -66,7 +66,7 @@ async fn req_hrndrv_027_an_attempt_dropped_is_made_again() {
     }
 }
 
-/// INV-DAEMON-002: a session named again is a fork of what its driver was given to carry on in a
+/// A session named again is a fork of what its driver was given to carry on in a
 /// copy, and of nothing where its harness only began anew, though it went on in its place before.
 #[tokio::test]
 async fn a_session_named_again_is_a_fork_only_of_what_it_carries_on() {
@@ -93,9 +93,9 @@ async fn a_session_named_again_is_a_fork_only_of_what_it_carries_on() {
     assert_eq!(named.len(), 4);
 }
 
-/// REQ-HRNDRV-017: a fork goes on from the conversation as it stands, and only of its own agent.
+/// A fork goes on from the conversation as it stands, and only of its own agent.
 #[tokio::test]
-async fn req_hrndrv_017_a_conversation_is_forked() {
+async fn a_conversation_is_forked() {
     let bench = Bench::new();
     let agent = bench.agent("double/m").await;
     let session = agent.open(bench.opening()).await.unwrap();
@@ -142,10 +142,10 @@ async fn req_hrndrv_017_a_conversation_is_forked() {
     assert_eq!(refused.message, "the session to fork is closed");
 }
 
-/// REQ-HRNDRV-017: a copy of an agent forks the sessions of the one it is a copy of, and goes on
+/// A copy of an agent forks the sessions of the one it is a copy of, and goes on
 /// in that fork.
 #[tokio::test]
-async fn req_hrndrv_017_a_copy_forks_the_sessions_of_its_agent() {
+async fn a_copy_forks_the_sessions_of_its_agent() {
     let bench = Bench::new();
     let session = bench.session().await;
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
@@ -168,9 +168,9 @@ async fn req_hrndrv_017_a_copy_forks_the_sessions_of_its_agent() {
     assert_eq!(opened[1]["fork_of"], opened[0]["session_id"]);
 }
 
-/// REQ-HRNDRV-017: a fork of what was had elsewhere is of the conversation there.
+/// A fork of what was had elsewhere is of the conversation there.
 #[tokio::test]
-async fn req_hrndrv_017_a_fork_is_of_what_answered_last() {
+async fn a_fork_is_of_what_answered_last() {
     let here = "double/m:high";
     let there = "other/n:low";
     let mut roots = HashMap::new();
@@ -202,11 +202,11 @@ async fn req_hrndrv_017_a_fork_is_of_what_answered_last() {
     assert_eq!((own.get("fork_of"), own.get("carry_on")), (None, None));
 }
 
-/// REQ-HRNDRV-017, REQ-DAEMON-034: another agent like the one of a session that moved goes on
+/// REQ-DAEMON-034: another agent like the one of a session that moved goes on
 /// from where that answered last, by its own fork while it is open and from what was kept once
 /// it has closed.
 #[tokio::test]
-async fn req_hrndrv_017_an_agent_like_one_that_moved_forks_where_it_answered() {
+async fn an_agent_like_one_that_moved_forks_where_it_answered() {
     let here = "double/m:high";
     let there = "other/n:low";
     let mut roots = HashMap::new();
@@ -254,10 +254,10 @@ async fn req_hrndrv_017_an_agent_like_one_that_moved_forks_where_it_answered() {
     }
 }
 
-/// REQ-HRNDRV-017, REQ-HRNDRV-018: a conversation kept is gone on with, and written down again
+/// A conversation kept is gone on with, and written down again
 /// only as something new.
 #[tokio::test]
-async fn req_hrndrv_017_a_conversation_is_kept_and_carried_on() {
+async fn a_conversation_is_kept_and_carried_on() {
     let bench = Bench::new();
     let session = bench.session().await;
     let unnamed = session
@@ -302,9 +302,9 @@ async fn req_hrndrv_017_a_conversation_is_kept_and_carried_on() {
     assert_eq!(refused.message, said);
 }
 
-/// REQ-HRNDRV-025: a session goes on somewhere else, under another id where its harness says so.
+/// A session goes on somewhere else, under another id where its harness says so.
 #[tokio::test]
-async fn req_hrndrv_025_a_session_is_moved() {
+async fn a_session_is_moved() {
     let bench = Bench::new();
     let session = bench.session().await;
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
@@ -401,10 +401,10 @@ async fn an_agent_closes_its_sessions() {
     assert_eq!(closed.message, "the agent's driver is closed");
 }
 
-/// REQ-HRNDRV-017: a fork whose original went on before it did is refused, in whatever process it
+/// A fork whose original went on before it did is refused, in whatever process it
 /// is opened again, and one whose original did not is not.
 #[tokio::test]
-async fn req_hrndrv_017_a_fork_is_refused_what_came_after_it() {
+async fn a_fork_is_refused_what_came_after_it() {
     let here = "double/m:high";
     let mut roots = HashMap::new();
     roots.insert(here, vec![take(here), take("other/n:low")]);
@@ -520,10 +520,10 @@ async fn a_harness_that_works_nowhere_is_asked_to_run_nowhere() {
     );
 }
 
-/// REQ-HRNDRV-017: a harness that forks nothing is asked for no fork, also where only the turns of
+/// A harness that forks nothing is asked for no fork, also where only the turns of
 /// an agent whose own does went on to it, and whatever became of its process.
 #[tokio::test]
-async fn req_hrndrv_017_no_fork_is_asked_of_a_harness_that_makes_none() {
+async fn no_fork_is_asked_of_a_harness_that_makes_none() {
     let here = "double/m:high";
     let mut roots = HashMap::new();
     roots.insert(here, vec![take(here), take("plain/n:low")]);
@@ -555,7 +555,7 @@ async fn req_hrndrv_017_no_fork_is_asked_of_a_harness_that_makes_none() {
     assert_eq!(bench.asked("plain", "session.open").len(), 1);
 }
 
-/// REQ-HRNDRV-017: a conversation is kept between two turns: once the one given up is answered.
+/// A conversation is kept between two turns: once the one given up is answered.
 #[tokio::test]
 async fn a_conversation_is_kept_once_its_turn_is_answered() {
     let bench = Bench::new();
@@ -576,10 +576,10 @@ async fn a_conversation_is_kept_once_its_turn_is_answered() {
     assert_eq!(keeping.await.unwrap().harness, "double");
 }
 
-/// REQ-DAEMON-016: a driver that takes no notice of a machine that cannot fence is not asked for a
+/// A driver that takes no notice of a machine that cannot fence is not asked for a
 /// session there that its permission holds to anything.
 #[tokio::test]
-async fn req_daemon_016_nothing_is_run_where_nothing_would_hold_it() {
+async fn nothing_is_run_where_nothing_would_hold_it() {
     let bench = Bench::new();
     let agent = bench.agent("double/m:high").await;
     let opening = |preset: Preset, unfenced: bool, anchored: bool| {
@@ -647,7 +647,7 @@ fn given(bench: &Bench, variables: Value) -> Opening {
     opening
 }
 
-/// REQ-DAEMON-028: one that is to rest has its turn, and whatever has it, ended at once; it can
+/// One that is to rest has its turn, and whatever has it, ended at once; it can
 /// still be kept, and gone on with.
 #[tokio::test]
 async fn a_conversation_that_rests_can_be_kept() {
@@ -671,7 +671,7 @@ async fn a_conversation_that_rests_can_be_kept() {
     assert_eq!(opened(), 2);
 }
 
-/// REQ-DAEMON-028: one that is being kept as it is to rest is kept to the end.
+/// One that is being kept as it is to rest is kept to the end.
 #[tokio::test]
 async fn a_conversation_being_kept_rests_after() {
     let bench = Bench::new();
@@ -699,7 +699,7 @@ async fn a_conversation_being_kept_rests_after() {
 
 /// A conversation is written down, and told, where its CLI keeps it: with those of its run where
 /// that can be had of the CLI and nobody has set otherwise, and in the CLI's own home if not. That
-/// is where the variables it is started with put it (REQ-FLOW-006).
+/// is where the variables it is started with put it.
 #[tokio::test]
 async fn a_conversation_is_written_down_where_its_harness_keeps_it() {
     let mut bench = Bench::new();

@@ -120,28 +120,28 @@ fn binds(passwd: &str, secret_in: &str, home: Option<&str>) {
     assert!(said.contains("127.0.0.1:"), "{said}");
 }
 
-/// REQ-CON-010: with no `HOME` the home is the one of the user's entry in `/etc/passwd`.
+/// With no `HOME` the home is the one of the user's entry in `/etc/passwd`.
 #[test]
-fn req_con_010_a_listener_without_home() {
+fn a_listener_without_home() {
     binds(&passwd("/home/dana"), "/home/dana", None);
 }
 
-/// REQ-CON-010: a `HOME` that is set counts, whatever `/etc/passwd` has.
+/// A `HOME` that is set counts, whatever `/etc/passwd` has.
 #[test]
-fn req_con_010_home_set() {
+fn a_home_that_is_set_counts() {
     binds(&passwd("/home/dana"), "/srv/other", Some("/srv/other"));
 }
 
-/// REQ-CON-010: an empty home is `/`, in the entry as in `HOME`.
+/// An empty home is `/`, in the entry as in `HOME`.
 #[test]
-fn req_con_010_an_empty_home() {
+fn an_empty_home() {
     binds(&passwd(""), "/", None);
     binds(&passwd("/home/dana"), "/", Some(""));
 }
 
-/// REQ-CON-010: a user of whom there is no entry has `/`, as has one where there is no such file.
+/// A user of whom there is no entry has `/`, as has one where there is no such file.
 #[test]
-fn req_con_010_a_user_without_an_entry() {
+fn a_user_without_an_entry() {
     let others = "root:x:0:0:root:/root:/bin/sh\nother:x:2050:20500::/home/other:/bin/sh\n";
     binds(others, "/", None);
     let system = system(others, "/");

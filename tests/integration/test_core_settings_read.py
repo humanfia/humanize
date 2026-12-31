@@ -190,7 +190,7 @@ fallback = ["ssh:gpu"]
 def test_machines_under_the_table_of_earlier_releases_are_there_once_it_is_renamed() -> (
     None
 ):
-    """settings.schema.json, REQ-DAEMON-008: `machines` is the one table read.
+    """settings.schema.json: `machines` is the one table read.
 
     `runtimes` is kept as every key the schema does not name; renamed by hand, each entry in it
     is good as it is.
@@ -244,7 +244,7 @@ def _attached(peer: Peer, workspace: Path) -> str:
 def test_a_session_admitted_by_a_secret_has_a_terminal_only_where_the_setting_is_true(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-DAEMON-033: a paired device is refused with 409, and nothing is started."""
+    """A paired device is refused with 409, and nothing is started."""
     at = project(tmp_path, monkeypatch)
     written(at, "holds", HOLDS)
     size = {"cols": 80, "rows": 24}

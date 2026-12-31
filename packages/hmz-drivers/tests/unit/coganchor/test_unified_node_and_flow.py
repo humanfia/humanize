@@ -1,9 +1,9 @@
 """Black-box acceptance and PBT tests for Phase 2 & Phase 3 (`protocol/coganchor/`).
 
 Covers:
-- REQ-COGANCHOR-012: Controller flow lifecycle and scope grant RPCs
-- REQ-COGANCHOR-013: Bounded flow.callback relay over control channel (65536-byte cap, 413)
-- REQ-COGANCHOR-014: Scope grants of a running flow
+- Controller flow lifecycle and scope grant RPCs
+- Bounded flow.callback relay over control channel (65536-byte cap, 413)
+- Scope grants of a running flow
 - INV-COGANCHOR-005: Control channel bounded payload and zero direct daemon path
 """
 
@@ -102,12 +102,12 @@ def _opened(
 
 
 # ---------------------------------------------------------------------------
-# REQ-COGANCHOR-012: Controller flow lifecycle and scope grant RPCs
+# Controller flow lifecycle and scope grant RPCs
 # ---------------------------------------------------------------------------
 
 
-def test_req_coganchor_012_flows_start_stop_and_subscription_lifecycle() -> None:
-    """REQ-COGANCHOR-012: flows_start and flows_stop relay through controller RPCs."""
+def test_flows_start_stop_and_subscription_lifecycle() -> None:
+    """flows_start and flows_stop relay through controller RPCs."""
 
     def answer(method: str, params: dict[str, Any]) -> Any:
         if method == "callbacks.open":
@@ -160,12 +160,12 @@ def test_req_coganchor_012_flows_start_stop_and_subscription_lifecycle() -> None
 
 
 # ---------------------------------------------------------------------------
-# REQ-COGANCHOR-013 & INV-COGANCHOR-005: Bounded flow.callback relay (65536 B)
+# INV-COGANCHOR-005: Bounded flow.callback relay (65536 B)
 # ---------------------------------------------------------------------------
 
 
-def test_req_coganchor_013_and_inv_coganchor_005_bounded_flow_callback() -> None:
-    """REQ-COGANCHOR-013 / INV-COGANCHOR-005: bounded flows.callback relay and 413 cap."""
+def test_inv_coganchor_005_bounded_flow_callback() -> None:
+    """INV-COGANCHOR-005: bounded flows.callback relay and 413 cap."""
     assert controller.FLOW_CALLBACK_MAX_BYTES == 65536
 
     received: list[tuple[str, str]] = []
@@ -206,12 +206,12 @@ def test_req_coganchor_013_and_inv_coganchor_005_bounded_flow_callback() -> None
 
 
 # ---------------------------------------------------------------------------
-# REQ-COGANCHOR-014: Scope grants of a running flow
+# Scope grants of a running flow
 # ---------------------------------------------------------------------------
 
 
-def test_req_coganchor_014_flows_grant_scope_returns_data_edge_binding() -> None:
-    """REQ-COGANCHOR-014: flows_grant_scope returns {grant, edge, scope, authority}."""
+def test_flows_grant_scope_returns_data_edge_binding() -> None:
+    """flows_grant_scope returns {grant, edge, scope, authority}."""
 
     def answer(method: str, params: dict[str, Any]) -> Any:
         if method == "flows.grant_scope":
@@ -233,12 +233,12 @@ def test_req_coganchor_014_flows_grant_scope_returns_data_edge_binding() -> None
 
 
 # ---------------------------------------------------------------------------
-# INV-COGANCHOR-005, REQ-COGANCHOR-014 (PBT >= 100 trials): bounded control & scope grants
+# INV-COGANCHOR-005 (PBT >= 100 trials): bounded control & scope grants
 # ---------------------------------------------------------------------------
 
 
 def test_inv_coganchor_005_pbt_bounded_control_and_scope_grants() -> None:
-    """INV-COGANCHOR-005, REQ-COGANCHOR-014: calls are bounded, and each grant answered."""
+    """INV-COGANCHOR-005: calls are bounded, and each grant answered."""
     rng = random.Random(0xC06A_0006)  # noqa: S311 -- deterministic PBT seed
     seen_grants: dict[tuple[str, str], dict[str, str]] = {}
 

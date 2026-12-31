@@ -42,7 +42,7 @@ fn recorded() -> Vec<PathBuf> {
     all
 }
 
-/// REQ-DAEMON-099, REQ-DAEMON-102, REQ-HRNDRV-050 and REQ-HRNDRV-051.
+/// REQ-DAEMON-102 and REQ-HRNDRV-050.
 #[test]
 fn what_is_composed_reaches_no_more_than_the_engine_let_it() {
     let recorded = recorded();

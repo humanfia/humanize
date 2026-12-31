@@ -4,8 +4,8 @@
 //! Beside the samples, every member the document declares is left out, made each other type and
 //! joined by a stranger, and a type has to take just what its schema does.
 //!
-//! - `REQ-ENVDRV-003`, `INV-ENVDRV-002`: `machine` and its legacy spelling
-//! - `REQ-ENVDRV-010`: error kinds and their codes
+//! - `machine` and its legacy spelling
+//! - Error kinds and their codes
 
 use std::collections::BTreeSet;
 use std::fmt::Debug;
@@ -459,7 +459,6 @@ fn everything_the_document_names_is_here() {
     assert_eq!(serde_json::to_value(Protocol::V1).unwrap(), env::PROTOCOL);
 }
 
-/// REQ-ENVDRV-010
 #[test]
 fn error_kinds_are_the_documents() {
     let kinds: Vec<&str> = ErrorKind::ALL.iter().map(|kind| kind.as_str()).collect();
@@ -618,7 +617,6 @@ fn config_and_amounts() {
     );
 }
 
-/// REQ-ENVDRV-003
 #[test]
 fn open_request() {
     let schema = schema("OpenRequest");
@@ -645,7 +643,6 @@ fn open_request() {
     );
 }
 
-/// REQ-ENVDRV-004.
 #[test]
 fn sandbox_as_it_was() {
     let schema = schema("Sandbox");
@@ -910,7 +907,7 @@ fn notifications() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(200))]
 
-    /// INV-ENVDRV-002: whichever spelling a request comes in, it is written with `machine`, and
+    /// Whichever spelling a request comes in, it is written with `machine`, and
     /// that reads and writes the same again.
     #[test]
     fn a_machine_is_written_as_one(

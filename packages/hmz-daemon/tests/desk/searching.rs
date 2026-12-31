@@ -397,11 +397,11 @@ async fn a_glob_is_read_by_a_real_rg() {
     assert!(no.contains("error parsing glob '['"), "{no}");
 }
 
-/// REQ-DAEMON-063: `env.search` answers matches in no file git ignores, be a glob given that fits
+/// `env.search` answers matches in no file git ignores, be a glob given that fits
 /// it, and be its name not UTF-8; on a machine with ripgrep, which a glob has find them, and on
 /// one without.
 #[tokio::test]
-async fn req_daemon_063_a_glob_brings_back_no_ignored_file() {
+async fn a_glob_brings_back_no_ignored_file() {
     let root = tempfile::tempdir().unwrap();
     let work = root.path().join("work");
     std::fs::create_dir(&work).unwrap();

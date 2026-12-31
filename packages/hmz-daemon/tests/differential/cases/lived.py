@@ -112,7 +112,7 @@ STARTED = _NODES | {
     ),
 }
 #: What a daemon leaves that asked what a flow declares, for which it had no controller before.
-_ASKED = "REQ-DAEMON-014: whoever asks what a flow declares has the controller start its worker"
+_ASKED = "whoever asks what a flow declares has the controller start its worker"
 ASKED = _NODES | {
     r"/calls/\d+/found/run/hmz/coganchor\.json": (_ASKED, "written"),
     r"/calls/\d+/found/run/hmz/coganchor\.sock": (

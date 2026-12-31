@@ -1876,7 +1876,7 @@ async fn req_daemon_034_a_working_tree_is_one_place() {
         // Nor does what is ignored in it save it.
         ("work/nested/ignored/tree", true),
         ("work/nested/deep/ignored", true),
-        // REQ-DAEMON-065: every `.hmz/` is left be, that of another workspace too.
+        // Every `.hmz/` is left be, that of another workspace too.
         ("work/other/.hmz/own", false),
         ("work/.hmz/own/sub", false),
         ("work/sub/.hmz/own", false),

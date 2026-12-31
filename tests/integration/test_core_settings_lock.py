@@ -92,17 +92,11 @@ def _ends(process: subprocess.Popen[str]) -> None:
     assert process.returncode == 0, said
 
 
-@pytest.mark.parametrize(
-    "unit",
-    [
-        pytest.param("cli", id="REQ-CLI-015"),
-        pytest.param("sdk", id="REQ-SDK-009"),
-    ],
-)
+@pytest.mark.parametrize("unit", ["cli", "sdk"])
 def test_two_programs_that_write_the_settings_at_once_both_do(
     unit: str, tmp_path: Path
 ) -> None:
-    """REQ-CLI-015, REQ-SDK-009: neither writes back what it read before the other wrote."""
+    """Neither writes back what it read before the other wrote."""
     machine = Machine(tmp_path / "home")
     kept = Path(machine.env["XDG_CONFIG_HOME"]) / "hmz"
     with Writer(kept) as writer:
@@ -115,17 +109,11 @@ def test_two_programs_that_write_the_settings_at_once_both_do(
     assert (held["details"], held["daemons"]) == (True, KEPT)
 
 
-@pytest.mark.parametrize(
-    "unit",
-    [
-        pytest.param("cli", id="REQ-CLI-015"),
-        pytest.param("sdk", id="REQ-SDK-009"),
-    ],
-)
+@pytest.mark.parametrize("unit", ["cli", "sdk"])
 def test_the_first_write_of_the_settings_leaves_them_and_their_lock(
     unit: str, tmp_path: Path
 ) -> None:
-    """REQ-CLI-015, REQ-SDK-009: each for this user alone, the lock empty, and nothing else."""
+    """Each for this user alone, the lock empty, and nothing else."""
     machine = Machine(tmp_path / "home")
     kept = Path(machine.env["XDG_CONFIG_HOME"]) / "hmz"
     assert not kept.exists()
@@ -143,7 +131,7 @@ def test_the_first_write_of_the_settings_leaves_them_and_their_lock(
 def test_a_writer_that_has_stopped_is_waited_for_no_longer_than_30_seconds(
     unit: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-CLI-015, REQ-SDK-009, REQ-TUI-005: by a clock that goes on as it is slept by."""
+    """By a clock that goes on as it is slept by."""
     settings: Any = importlib.import_module(f"hmz.{unit}._internal.settings")
     slept: list[float] = []
     clock = SimpleNamespace(monotonic=lambda: sum(slept), sleep=slept.append)

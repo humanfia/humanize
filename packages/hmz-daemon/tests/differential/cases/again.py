@@ -33,7 +33,7 @@ TWICE: tuple[tuple[str, dict[str, Any]], ...] = (
 
 
 #: The empty key and the one of 65 characters.
-LENGTH = "REQ-DAEMON-003: an idem key is of 1 to 64 characters"
+LENGTH = "an idem key is of 1 to 64 characters"
 
 
 @case(

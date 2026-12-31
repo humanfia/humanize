@@ -24,7 +24,7 @@ fn theirs(places: &Places) -> Known {
     Known::new(known.iter().filter(theirs).cloned().collect())
 }
 
-/// REQ-DAEMON-016 (A driver that does not answer): a driver that fails to say what it needs is
+/// A driver that fails to say what it needs is
 /// asked once more in a fresh process, and that it failed is no answer to keep.
 #[tokio::test]
 async fn a_driver_that_fails_to_say_what_it_needs_is_asked_again() {

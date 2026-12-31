@@ -12,7 +12,7 @@ mod common;
 use std::path::Path;
 use std::process::Command;
 
-/// REQ-DAEMON-001 REQ-DAEMON-002 INV-DAEMON-001 INV-DAEMON-002: none ends the daemon or is left
+/// None ends the daemon or is left
 /// unanswered, each is answered as its method states, and one that is not as its schema has it is
 /// refused as bad params.
 #[test]

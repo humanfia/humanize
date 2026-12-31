@@ -188,7 +188,7 @@ mod tests {
 
     use super::*;
 
-    /// REQ-FLOW-023: whatever Python writes as JSON is a value, and nothing else is.
+    /// Whatever Python writes as JSON is a value, and nothing else is.
     #[test]
     fn what_is_json_is_told_from_what_is_not() {
         let deep = format!("{}1{}", "[".repeat(100_000), "]".repeat(100_000));
@@ -268,7 +268,7 @@ mod tests {
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(200))]
 
-        /// INV-FLOW-007 pbt: the value of a record is read as the text it was written as, and cut short it is
+        /// The value of a record is read as the text it was written as, and cut short it is
         /// no record.
         #[test]
         fn a_value_is_kept_as_it_stands(value in some(), pretty in any::<bool>(), cut in any::<prop::sample::Index>()) {

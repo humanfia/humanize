@@ -62,7 +62,6 @@ def _pi(role: str, **usage: float) -> dict[str, Any]:
 
 
 def test_an_answer_is_counted_by_the_model_that_gave_it_and_no_other_row_is() -> None:
-    """REQ-HRNDRV-008."""
     dsh = {
         "message": {"source": {"model": "deepseek-v3"}},
         "usage": {"inputTokens": 3, "outputTokens": 4},
@@ -109,7 +108,6 @@ def test_an_answer_is_counted_by_the_model_that_gave_it_and_no_other_row_is() ->
 
 
 def test_claude_says_which_request_it_was_what_was_kept_an_hour_and_its_tier() -> None:
-    """REQ-HRNDRV-008."""
     usage = {
         "input_tokens": 6,
         "output_tokens": 1,
@@ -239,7 +237,6 @@ def test_only_a_program_named_whole_is_let_run_beside_a_mirror(
 
 
 def test_what_a_harness_cannot_do_is_refused(host: Host, tmp_path: Path) -> None:
-    """REQ-HRNDRV-021."""
     said = refusal(
         lambda: asks(host, "skills.list", workspace=str(tmp_path)),
         "UnsupportedOperation",
@@ -265,7 +262,6 @@ def test_a_skill_is_told_of_on_one_line(
 def test_a_trace_is_asked_for_as_it_was_and_said_in_what_json_has(
     host: Host, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-008."""
     asked: list[tuple[object, ...]] = []
     given: dict[Any, Any] = {
         "at": tmp_path,

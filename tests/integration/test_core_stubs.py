@@ -40,9 +40,9 @@ STUBS = (
     "package", ["hmz.flows", "hmz.sdk", "hmz.envdrivers", "hmz.harnessdrivers"]
 )
 def test_the_runtime_is_what_its_stub_states(package: str, tmp_path: Path) -> None:
-    """REQ-FLOW-001, REQ-SDK-001, REQ-ENVDRV-001 and REQ-HRNDRV-001, a package apiece."""
+    """A package apiece."""
     # `hmz.sdk` and `hmz.flows` are checked against their own stub trees alone to guarantee
-    # zero cross-package stub dependency between `hmz-sdk` and `hmz-flowrt` (REQ-SDK-003).
+    # zero cross-package stub dependency between `hmz-sdk` and `hmz-flowrt`.
     trees = (
         (ROOT / "protocol" / "sdk" / "sdk",)
         if package == "hmz.sdk"
@@ -81,7 +81,7 @@ def _reexported() -> dict[str, ast.ClassDef]:
 
 @pytest.mark.parametrize("name", sorted(_reexported()))
 def test_a_type_the_frontend_offers_has_what_the_sdk_states_of_it(name: str) -> None:
-    """REQ-SDK-001: stubtest looks into no class that one stub imports out of another."""
+    """Stubtest looks into no class that one stub imports out of another."""
     frontend = importlib.import_module("hmz.sdk.frontend")
     offered = getattr(frontend, name)
     has = set(dir(offered))
@@ -99,7 +99,7 @@ def test_a_type_the_frontend_offers_has_what_the_sdk_states_of_it(name: str) -> 
 
 @pytest.mark.parametrize("module", ["__init__", "engine", "profile"])
 def test_a_harness_driver_is_handed_the_names_its_stub_lists(module: str) -> None:
-    """REQ-HRNDRV-001: the allowlist says nothing of the engine's names to stubtest."""
+    """The allowlist says nothing of the engine's names to stubtest."""
     package = "hmz/harnessdrivers"
     stub = ROOT / "protocol" / "harnessdriver" / "sdk" / package / f"{module}.pyi"
     (listed,) = (

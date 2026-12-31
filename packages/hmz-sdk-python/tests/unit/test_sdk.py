@@ -135,9 +135,8 @@ def test_a_name_nobody_has_is_an_attribute_error(name: str) -> None:
         getattr(hmz.sdk, name)
 
 
-# REQ-SDK-003
-def test_req_sdk_003_sdk_is_standalone_with_zero_internal_hmz_dependencies() -> None:
-    """REQ-SDK-003: hmz-sdk has zero hmz-* package dependencies and never imports hmz.flows."""
+def test_sdk_is_standalone_with_zero_internal_hmz_dependencies() -> None:
+    """hmz-sdk has zero hmz-* package dependencies and never imports hmz.flows."""
     import ast
     import tomllib
     from pathlib import Path

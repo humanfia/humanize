@@ -190,10 +190,10 @@ fn of(told: &Told_, kind: &str) -> Vec<Value> {
         .collect()
 }
 
-/// REQ-DAEMON-039: when a question was asked is said to a daemon that asks for that, and is no part
+/// When a question was asked is said to a daemon that asks for that, and is no part
 /// of how the host stands.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_039_when_a_question_was_asked_is_said_apart() {
+async fn when_a_question_was_asked_is_said_apart() {
     let held = held("", [flow("attempt-1", true)]);
     let (client, _) = held.attach(None);
     let run = held.starts(&client, "attempt-1").await;
@@ -211,10 +211,10 @@ async fn req_daemon_039_when_a_question_was_asked_is_said_apart() {
     assert!(pending[0]["at"].as_f64().unwrap() >= before);
 }
 
-/// REQ-DAEMON-019: a start is among the host's starting from its taking until its run has put
+/// A start is among the host's starting from its taking until its run has put
 /// its epic in place, or ended.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_019_a_start_is_said_until_it_is_settled() {
+async fn a_start_is_said_until_it_is_settled() {
     let (one, two) = (flow("attempt-1", true), flow("attempt-2", false));
     let held = held("", [one.clone(), two.clone()]);
     let (client, _) = held.attach(None);
@@ -255,10 +255,10 @@ async fn req_daemon_019_a_start_is_said_until_it_is_settled() {
     assert_eq!(starting(), json!([]));
 }
 
-/// REQ-DAEMON-019: how far a call is is said as its flow said it, as text where it is no finite
+/// How far a call is is said as its flow said it, as text where it is no finite
 /// number: null is of one that has said nothing.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_019_how_far_a_call_is_is_said_whatever_it_is() {
+async fn how_far_a_call_is_is_said_whatever_it_is() {
     let one = flow("attempt-1", false);
     let far = |done: Option<f64>, total: Option<f64>| LiveCall {
         done,
@@ -294,10 +294,10 @@ async fn req_daemon_019_how_far_a_call_is_is_said_whatever_it_is() {
     }
 }
 
-/// REQ-DAEMON-019: the calls of every run still going are said, the oldest run's first, each
+/// The calls of every run still going are said, the oldest run's first, each
 /// naming the one it is of by its place among them all, and how far it says it is.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_019_every_call_going_is_said() {
+async fn every_call_going_is_said() {
     // Of a run that keeps no journal, every call is told as 0.
     let call = |number: u64, id: u64, parent: Option<u64>, since: f64| LiveCall {
         number,
@@ -366,10 +366,10 @@ async fn req_daemon_019_every_call_going_is_said() {
     assert_eq!(calls["calls"][1]["parent"], json!(0), "{calls}");
 }
 
-/// REQ-DAEMON-019: what a run spent is said once a second at most, and at once where what it is
+/// What a run spent is said once a second at most, and at once where what it is
 /// held to changes; a snapshot that has not changed is not said again.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_019_snapshots_are_said_as_they_change() {
+async fn snapshots_are_said_as_they_change() {
     let one = flow("attempt-1", true);
     let held = held("", [one.clone()]);
     let (client, told) = held.attach(None);
@@ -393,7 +393,7 @@ async fn req_daemon_019_snapshots_are_said_as_they_change() {
     assert_eq!(of(&told, "run").pop().unwrap()["epic"], json!("one"));
 }
 
-/// REQ-DAEMON-028: a run that is forced is stopping until it has ended, to whoever asks and to
+/// A run that is forced is stopping until it has ended, to whoever asks and to
 /// every frontend: nobody takes it for over while its flow unwinds.
 #[tokio::test(start_paused = true)]
 async fn a_forced_run_is_stopping_until_it_has_ended() {
@@ -444,9 +444,9 @@ async fn req_daemon_026_closing_waits_once() {
     assert!(held.host.attach("late", "cli", heard, true, None).is_none());
 }
 
-/// REQ-DAEMON-019: a run that ended with nobody there is kept for whoever comes first.
+/// A run that ended with nobody there is kept for whoever comes first.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_019_an_end_nobody_saw_is_kept() {
+async fn an_end_nobody_saw_is_kept() {
     let one = flow("attempt-1", true);
     let held = held("", [one.clone()]);
     let (client, _) = held.attach(None);
@@ -461,10 +461,10 @@ async fn req_daemon_019_an_end_nobody_saw_is_kept() {
     assert!(held.host.is_idle());
 }
 
-/// REQ-DAEMON-019: records past what is kept go, the oldest first, and are counted; a place no
+/// Records past what is kept go, the oldest first, and are counted; a place no
 /// longer kept is answered with all there is.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_019_the_oldest_records_go() {
+async fn the_oldest_records_go() {
     let held = held("", []);
     let text = "x".repeat(1 << 18);
     for _ in 0..140 {
@@ -556,10 +556,10 @@ impl Follows {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
-    /// REQ-DAEMON-019: however often a frontend is cut off and attaches again from where it was,
+    /// However often a frontend is cut off and attaches again from where it was,
     /// it is told every record once and in order, and ends with every snapshot as it stands.
     #[test]
-    fn req_daemon_019_no_record_is_lost_or_told_twice(steps in steps()) {
+    fn no_record_is_lost_or_told_twice(steps in steps()) {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
             let held = held("", []);

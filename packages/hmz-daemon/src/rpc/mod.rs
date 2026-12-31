@@ -215,7 +215,7 @@ fn param_spec(doc: &Value, param: &Value) -> ParamSpec {
 }
 
 /// Refuses what a method does not take, what it needs and was not given, and what is of another
-/// JSON type (`REQ-DAEMON-002`). What a schema says beneath its type is the method's to refuse.
+/// JSON type. What a schema says beneath its type is the method's to refuse.
 pub fn validate_params(spec: &MethodSpec, params: &Map<String, Value>) -> Result<(), RpcError> {
     let method = &spec.name;
     let extra: Vec<&str> = params

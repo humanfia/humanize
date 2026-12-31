@@ -863,7 +863,6 @@ class Unpooled(EnvPoolCollection):
 
 
 def test_a_pool_role_that_is_an_environment_is_no_pool() -> None:
-    """REQ-FLOW-013."""
     with pytest.raises(
         FlowDefinitionError, match=r"Unpooled\.one: .*Boxed.* is not an EnvPool"
     ):

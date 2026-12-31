@@ -171,7 +171,7 @@ pub const WITHHELD: &str = "; as somebody else than you named it, git was not gi
 
 const IDS: [&str; 2] = ["tagged", "named"];
 
-/// REQ-DAEMON-053 (The host of a flowverse's ref): what answers any question gets the flowverse and
+/// REQ-DAEMON-053: what answers any question gets the flowverse and
 /// is not asked for the host that only its author chose, which gets no token; what cannot be read
 /// for that is told of. The refs of a directory of the user's own are the user's (REQ-DAEMON-052).
 #[test]
@@ -251,7 +251,7 @@ fn req_daemon_053_a_host_a_ref_names_gets_no_password() {
     }
 }
 
-/// REQ-DAEMON-053 (A private flow behind a ref): what a helper of the user's keeps for a host signs
+/// REQ-DAEMON-053: what a helper of the user's keeps for a host signs
 /// in to it for a ref too, and so does GitHub's token where that has the repository.
 #[test]
 fn req_daemon_053_a_private_flow_behind_a_ref_is_installed_by_a_saved_sign_in() {

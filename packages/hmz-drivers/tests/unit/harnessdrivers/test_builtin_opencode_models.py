@@ -101,7 +101,7 @@ def test_a_model_listed_twice_is_one_model() -> None:
 
 
 def test_current_opencode_lists_models_without_a_shared_service() -> None:
-    """REQ-HRNDRV-005 REQ-HRNDRV-006: use v2's private server for its catalogue."""
+    """Use v2's private server for its catalogue."""
     asked: list[list[str]] = []
 
     def run(argv: list[str]) -> str:

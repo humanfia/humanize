@@ -43,7 +43,7 @@ fn nested(deep: usize) -> String {
     "[".repeat(deep) + &"]".repeat(deep)
 }
 
-/// REQ-FLOW-022, REQ-FLOW-023, REQ-FLOW-032: what a run saved is what the next one, held to every
+/// What a run saved is what the next one, held to every
 /// check there is of a pick-up, goes on from; and one alone does.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_is_picked_up_from_the_records_of_this_machine() {
@@ -161,7 +161,7 @@ async fn a_run_is_picked_up_from_the_records_of_this_machine() {
     assert_eq!(ended.unwrap(), Outcome::Done(json!({"n": "NaN"})));
 }
 
-/// REQ-DAEMON-014: the record of an epic says what it was asked for, and the run what is left.
+/// The record of an epic says what it was asked for, and the run what is left.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_record_says_what_the_epic_was_admitted_with() {
     let flow = json!({"agents": [agent("worker", json!(null))]});
@@ -244,7 +244,7 @@ async fn a_strict_cap_is_held_by_an_accounted_cost_where_that_is_enough() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(192))]
 
-    /// INV-FLOW-007 pbt: a journal is read alike by the engine and by whatever asks whether it
+    /// A journal is read alike by the engine and by whatever asks whether it
     /// can be picked up, but for a value nested deeper than a call may keep.
     #[test]
     fn a_journal_is_read_alike_by_all_who_read_it(

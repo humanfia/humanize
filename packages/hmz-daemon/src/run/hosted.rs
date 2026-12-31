@@ -81,7 +81,7 @@ async fn an_epics_derived_environments_are_told_from_its_roots() {
     assert_eq!(outside, 1);
 }
 
-/// REQ-DAEMON-005: an epic starting or going refuses another start, and goes on as it was; one
+/// An epic starting or going refuses another start, and goes on as it was; one
 /// stopping does not.
 #[tokio::test]
 async fn a_host_takes_one_epic_at_a_time() {
@@ -136,7 +136,7 @@ async fn a_host_takes_one_epic_at_a_time() {
     assert_eq!(status(&one).await["state"], "running");
 }
 
-/// REQ-DAEMON-005: what a host of another kind, or one gone, starts.
+/// What a host of another kind, or one gone, starts.
 #[tokio::test]
 async fn a_host_starts_what_its_slot_is_for() {
     let house = House::new("chat:x", "", true);
@@ -316,7 +316,7 @@ async fn a_start_is_told_whole() {
     );
 }
 
-/// REQ-DAEMON-028: each client is told once how an epic ended.
+/// Each client is told once how an epic ended.
 #[tokio::test]
 async fn an_epic_ends_in_one_way_told_once() {
     let house = House::new("", "", true);
@@ -373,7 +373,7 @@ async fn an_epic_ends_in_one_way_told_once() {
     assert_eq!((one.left("ended"), two.left("ended")), (0, 0));
 }
 
-/// REQ-DAEMON-028: stopped, it is said to be stopping, and to have stopped once it has unwound;
+/// Stopped, it is said to be stopping, and to have stopped once it has unwound;
 /// or as it returned, where it returned.
 #[tokio::test]
 async fn an_epic_stopped_ends_as_it_unwinds() {
@@ -408,7 +408,7 @@ async fn an_epic_stopped_ends_as_it_unwinds() {
     }
 }
 
-/// REQ-DAEMON-028: forced, it reads as stopping until its flow has unwound, and is said to have
+/// Forced, it reads as stopping until its flow has unwound, and is said to have
 /// ended then.
 #[tokio::test]
 async fn an_epic_forced_is_stopping_until_it_ends() {
@@ -431,7 +431,7 @@ async fn an_epic_forced_is_stopping_until_it_ends() {
     }
 }
 
-/// REQ-DAEMON-028: forcing one closes the sessions with a turn open, and says how many.
+/// Forcing one closes the sessions with a turn open, and says how many.
 #[tokio::test]
 async fn forcing_says_how_many_turns_it_closed() {
     let house = House::new("", "", false);
@@ -481,7 +481,7 @@ async fn forcing_says_how_many_turns_it_closed() {
     assert_eq!(one.hears("ended").await["how"], "stopped");
 }
 
-/// REQ-DAEMON-028: one stopped or forced right after it started, or while the price list is on its
+/// One stopped or forced right after it started, or while the price list is on its
 /// way, runs nothing and lets go of what loading it opened.
 #[tokio::test]
 async fn an_epic_stopped_before_it_runs_lets_go_of_what_it_was_given() {
@@ -647,7 +647,7 @@ async fn a_start_that_will_not_load_is_a_conflict() {
     }
 }
 
-/// REQ-DAEMON-014: what a flow prints as it is loaded is told before its epic starts, and of a
+/// What a flow prints as it is loaded is told before its epic starts, and of a
 /// start that is refused after that too.
 #[tokio::test]
 async fn what_a_flow_prints_as_it_is_loaded_is_told_first() {
@@ -662,7 +662,7 @@ async fn what_a_flow_prints_as_it_is_loaded_is_told_first() {
     assert_eq!(one.left("printed"), 0);
 }
 
-/// REQ-DAEMON-014: it is told first, once, of an epic that runs in another worker than its flow was
+/// It is told first, once, of an epic that runs in another worker than its flow was
 /// asked in too, and of one that comes to nothing as it is loaded.
 #[tokio::test]
 async fn what_a_flow_prints_as_it_is_loaded_is_told_first_wherever_it_runs() {

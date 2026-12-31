@@ -1,4 +1,4 @@
-"""REQ-TUI-007: every way the interface has to a daemon is `hmz.sdk`'s, and none its own."""
+"""Every way the interface has to a daemon is `hmz.sdk`'s, and none its own."""
 
 from __future__ import annotations
 
@@ -78,7 +78,6 @@ def opened() -> Iterator[list[str]]:
 def test_nothing_is_opened_where_the_sdk_reaches_nothing(
     where: str, opened: list[str]
 ) -> None:
-    """REQ-TUI-007."""
     refuses = OSError("no way to a daemon")
     with contextlib.ExitStack() as held:
         ways = [
@@ -103,7 +102,6 @@ def _named(source: Path) -> Iterator[tuple[str, str]]:
 
 
 def test_only_what_the_sdk_makes_public_is_taken_of_it() -> None:
-    """REQ-TUI-007."""
     public = {
         "hmz.sdk": hmz.sdk.__all__,
         "hmz.sdk.frontend": hmz.sdk.frontend.__all__,

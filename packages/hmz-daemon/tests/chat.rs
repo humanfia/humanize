@@ -179,10 +179,10 @@ impl Chat {
     }
 }
 
-/// REQ-DAEMON-016, REQ-DAEMON-025: a chat's turns are taken by its driver's process, everything
+/// REQ-DAEMON-025: a chat's turns are taken by its driver's process, everything
 /// it says reaches whoever is attached, and its record says all of it.
 #[test]
-fn req_daemon_016_a_chat_from_start_to_end() {
+fn a_chat_from_start_to_end() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "echo hello");
     assert_eq!(chat.hears("begins")["text"], json!("echo hello"));
@@ -256,10 +256,10 @@ fn req_daemon_016_a_chat_from_start_to_end() {
     assert_eq!(prompts, [&json!("echo hello"), &json!("echo again")]);
 }
 
-/// REQ-DAEMON-001: the flows a workspace offers are among what a chat may be told to do, by the
+/// The flows a workspace offers are among what a chat may be told to do, by the
 /// names they are run by, whether or not each can be loaded.
 #[test]
-fn req_daemon_001_the_flows_on_offer_are_commands_of_a_chat() {
+fn the_flows_on_offer_are_commands_of_a_chat() {
     let home = Home::new();
     for (at, about) in [
         (home.env.workspace.join(".hmz/flows/own"), "the workspace's"),
@@ -323,10 +323,10 @@ fn req_daemon_031_a_question_goes_with_its_turn() {
     assert_eq!(chat.hears("result")["text"], json!("on with it"));
 }
 
-/// REQ-DAEMON-032: a line said during a turn is given to it where its harness takes lines, and a
+/// A line said during a turn is given to it where its harness takes lines, and a
 /// turn stopped leaves the chat between turns.
 #[test]
-fn req_daemon_032_a_turn_is_steered_and_stopped() {
+fn a_turn_is_steered_and_stopped() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "wait");
     let said = chat.hears("text");
@@ -413,10 +413,10 @@ fn req_daemon_025_a_chat_outlives_its_daemon() {
     assert!(again.is_empty(), "{again:#?}");
 }
 
-/// REQ-DAEMON-016: a turn its driver fails is said to have failed, and the first turn of a chat
+/// A turn its driver fails is said to have failed, and the first turn of a chat
 /// failing ends it; an answer longer than a line comes whole.
 #[test]
-fn req_daemon_016_failures_and_long_answers() {
+fn failures_and_long_answers() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "fail HarnessUnrecoverable The CLI said no.");
     let ended = chat.until("end", |one| one["type"] == "ended");

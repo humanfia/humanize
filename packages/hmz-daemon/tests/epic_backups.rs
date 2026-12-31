@@ -242,7 +242,7 @@ fn ended(record: &Path) -> Value {
     })
 }
 
-/// REQ-DAEMON-037: an epic goes to each of its targets as that target's policies say: as a
+/// An epic goes to each of its targets as that target's policies say: as a
 /// session closes, every so often as it runs, and once it has ended and its record says so.
 #[test]
 fn an_epic_is_backed_up_as_it_runs() {
@@ -296,7 +296,7 @@ fn an_epic_is_backed_up_as_it_runs() {
     assert_eq!(backed(&record).len(), 3, "backed up after it ended");
 }
 
-/// REQ-DAEMON-037: a target that cannot be reached is said so of each backup there, and is no
+/// A target that cannot be reached is said so of each backup there, and is no
 /// business of the epic's end nor of another target.
 #[test]
 fn a_backup_that_fails_is_no_fault_of_the_epic() {
@@ -325,7 +325,7 @@ fn a_backup_that_fails_is_no_fault_of_the_epic() {
     on.stops();
 }
 
-/// REQ-DAEMON-037: an epic stopped, or forced to end, while a backup of it is held up ends as it
+/// An epic stopped, or forced to end, while a backup of it is held up ends as it
 /// is told to, and is backed up once more for its end, which its runner waits for before it goes.
 fn ends_while_one_is_queued(by: &str) {
     let mut on = Backed::new(&[("slow", "\"session\", \"end\"")]);
@@ -373,7 +373,7 @@ fn an_epic_forced_while_a_backup_is_queued_is_backed_up() {
     ends_while_one_is_queued("epic.force");
 }
 
-/// REQ-DAEMON-037, REQ-DAEMON-050 (A hook that never ends): a backup its runner cannot wait for any
+/// A backup its runner cannot wait for any
 /// longer is said to have failed, as is the one behind it, and nothing of it is left at work:
 /// neither the hook that held it up nor what that started.
 #[test]
@@ -399,7 +399,7 @@ fn a_backup_that_never_ends_is_said_to_have_failed() {
     assert_eq!(on.at_work("slow"), [0; 0], "it left something at work");
 }
 
-/// REQ-DAEMON-050 (A hook that starts one program after another): none of them is running once the
+/// None of them is running once the
 /// backup was given up, however many it was about to start.
 #[test]
 fn a_backup_given_up_leaves_none_of_what_its_hook_goes_on_starting() {

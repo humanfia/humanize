@@ -224,7 +224,7 @@ def loaded(on: Side) -> None:
     differs={
         r"/calls/5/error/message": (
             (
-                "REQ-FLOW-027: params refused are told by path and message, without the values, "
+                "params refused are told by path and message, without the values, "
                 "which may be secrets"
             ),
             NO_VALUES,
@@ -438,7 +438,7 @@ def checked_out(worker: str, holder: str) -> Callable[[Any], object]:
     drives=True,
     differs={
         r"/calls/4/error/message": (
-            "REQ-FLOW-027: params refused are told by path and message, without the values",
+            "params refused are told by path and message, without the values",
             NO_VALUES,
         ),
         r"/calls/1[36]/error": (ITS_ENV, lambda _: ABSENT),

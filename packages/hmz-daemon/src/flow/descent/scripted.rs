@@ -124,7 +124,7 @@ impl Machine for Table {
     }
 }
 
-/// REQ-DAEMON-050: what one starts as it is being looked for is found, since it is killed only
+/// What one starts as it is being looked for is found, since it is killed only
 /// once nobody new comes.
 #[test]
 fn what_is_started_meanwhile_is_ended_too() {
@@ -164,7 +164,7 @@ fn a_number_given_again_is_another_process() {
     assert!(!sent.contains(&(21, libc::SIGKILL)) && !table.told().contains(&23));
 }
 
-/// REQ-DAEMON-050: one that waits may do so in the midst of starting another, whichever of those it
+/// One that waits may do so in the midst of starting another, whichever of those it
 /// started before are stopped: the signal it was sent gets to it only after that. It is not killed
 /// until then, as what it started would have lost its parent before it was seen.
 #[test]
@@ -218,7 +218,7 @@ fn one_that_never_comes_to_rest_is_killed() {
     }
 }
 
-/// REQ-DAEMON-050: however long each look takes, as on a machine with too much to do, one is killed
+/// However long each look takes, as on a machine with too much to do, one is killed
 /// only once it was stopped, since what it started after a look would have lost its parent.
 #[test]
 fn none_is_left_where_a_look_takes_longer_than_all_of_it_may() {
@@ -357,7 +357,7 @@ fn drawn(seed: &Cell<u64>, below: u64) -> u64 {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(400))]
 
-    /// REQ-DAEMON-050: whatever starts others, and whenever, none of them is left in the group;
+    /// Whatever starts others, and whenever, none of them is left in the group;
     /// and nothing else is told anything.
     #[test]
     fn none_is_left_whatever_is_started_when(

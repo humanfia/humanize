@@ -118,7 +118,7 @@ mod tests {
     use super::*;
     use crate::plugins::{Kind, load_manifest};
 
-    /// REQ-DAEMON-008, REQ-DAEMON-016: a driver is asked again once the program its command names is
+    /// A driver is asked again once the program its command names is
     /// another, though that is no file of its package, and after a while whatever became of it.
     #[tokio::test(start_paused = true)]
     async fn one_is_asked_again_once_its_program_is_another() {

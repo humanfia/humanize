@@ -454,7 +454,7 @@ KEPT = (
             lambda mine: str(mine).replace('"<root>/home"', '"sessions/plain"'),
         ),
         r"/told/[01]/records/10/because": (
-            "REQ-HRNDRV-015: only what kind of refusal it is is settled, not its words",
+            "only what kind of refusal it is is settled, not its words",
             "acp cannot be steered",
         ),
     },

@@ -34,10 +34,10 @@ async fn a_folderless_workspace_is_its_hosts() {
     .await;
 }
 
-/// REQ-DAEMON-019: a start is reserved on a host whose runner spells this store through a link,
+/// A start is reserved on a host whose runner spells this store through a link,
 /// and on none that says no whole path of it.
 #[tokio::test]
-async fn req_daemon_019_a_store_is_the_same_through_a_link() {
+async fn a_store_is_the_same_through_a_link() {
     let daemon = Daemon::new();
     let hosts = daemon.hosts();
     let (_runner, _asked) = daemon.dials("", "9999.0");
@@ -62,10 +62,10 @@ async fn req_daemon_019_a_store_is_the_same_through_a_link() {
     assert!(hosts.attempted("/work", "attempt-1"));
 }
 
-/// REQ-DAEMON-019: an epic told again before the subscription is answered is what was, which ends
+/// An epic told again before the subscription is answered is what was, which ends
 /// no scope; the next to start does.
 #[tokio::test]
-async fn req_daemon_019_an_earlier_epic_told_again_ends_no_scope() {
+async fn an_earlier_epic_told_again_ends_no_scope() {
     let daemon = Daemon::new();
     let (_runner, _asked) = daemon.dials("", "9999.0");
     let hosted = daemon.hosts().get("/work", "").unwrap();
@@ -124,11 +124,11 @@ async fn req_daemon_025_an_answer_lost_is_said_apart() {
     }
 }
 
-/// REQ-DAEMON-020; asyncapi.yaml, `EpicEvent`: what is told as a session falls behind, before the
+/// asyncapi.yaml, `EpicEvent`: what is told as a session falls behind, before the
 /// end of its subscription is, is sent no more than what that dropped: a record sent past those
 /// missed would have its client attach again from there, and never hear of them.
 #[tokio::test]
-async fn req_daemon_020_one_behind_is_told_nothing_past_what_it_missed() {
+async fn one_behind_is_told_nothing_past_what_it_missed() {
     let daemon = Daemon::new();
     let (_runner, _asked) = daemon.dials("", "9999.0");
     let hosted = daemon.hosts().get("/work", "").unwrap();

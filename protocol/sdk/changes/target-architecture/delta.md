@@ -42,13 +42,13 @@ All of it is of `protocol/sdk/effects.yaml`, but for what is under the name of a
   <!-- beyond the plan; approved with pull request 1827 -->
 
 ```yaml
-    - HMZ_PYTHON  # where it is set already, handed on as it is
+    - HMZ_PYTHON  # handed on as it is
 ```
 
 - Remove (unit 30)
 
 ```yaml
-    - HMZ_PYTHON_FOUND  # where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
+    - HMZ_PYTHON_FOUND  # on that daemon, where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
 ```
 
 ### `protocol/daemon/effects.yaml`
@@ -56,17 +56,11 @@ All of it is of `protocol/sdk/effects.yaml`, but for what is under the name of a
 - `env.read` (unit 30)
 
 ````diff
--    - HMZ_PYTHON_FOUND  # the same, as the client that starts this daemon, or this daemon for a runner, fills it in
+-    - HMZ_PYTHON_FOUND  # the same, as whoever starts this process found it
 ````
 
 - `env.write` (unit 30)
 
 ````diff
--    - HMZ_PYTHON_FOUND  # the interpreter this daemon found, handed to its runners and unset for all else
+-    - HMZ_PYTHON_FOUND  # for the runners, and unset for all else
 ````
-
-## REMOVED Requirements
-
-### Requirement: REQ-SDK-007 Python of a daemon it starts (unit 30)
-- **Reason:** the daemon makes its own Python. `HMZ_PYTHON` still reaches it, as the rest of the caller's environment does.
-- **Migration:** none for a program that calls the SDK. A flow that used other packages of the caller's Python states them in `dependencies` of its `hmz.toml`, or `HMZ_PYTHON` names that Python.

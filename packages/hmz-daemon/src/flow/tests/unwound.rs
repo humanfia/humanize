@@ -138,7 +138,7 @@ async fn turning(entry: &str) -> (Bench, Arc<Flowing>, tokio::task::JoinHandle<R
 
 type Ran = Result<Outcome, crate::seam::Failure>;
 
-/// REQ-DAEMON-028: a flow that is forced unwinds as one that is stopped: what it does with its
+/// A flow that is forced unwinds as one that is stopped: what it does with its
 /// environments and what it saves then is done and saved, a conversation too, and the epic has
 /// ended after. What its agents run is ended at once, and it has no turn more, in one conversation
 /// or in another.
@@ -185,7 +185,7 @@ async fn a_forced_flow_unwinds_and_spends_no_more() {
     }
 }
 
-/// REQ-DAEMON-028: a turn a flow goes on waiting for as it unwinds fails for it, and one that
+/// A turn a flow goes on waiting for as it unwinds fails for it, and one that
 /// catches its being forced and returns is done.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_still_waited_for_fails_as_its_flow_is_forced() {
@@ -201,7 +201,7 @@ async fn a_turn_still_waited_for_fails_as_its_flow_is_forced() {
     .await;
 }
 
-/// REQ-DAEMON-028: what a flow raises as it unwinds is what its epic failed with, forced or not.
+/// What a flow raises as it unwinds is what its epic failed with, forced or not.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_forced_flow_that_raises_has_failed() {
     limited(async {
@@ -217,7 +217,7 @@ async fn a_forced_flow_that_raises_has_failed() {
     .await;
 }
 
-/// REQ-DAEMON-028: a flow that does not unwind is ended 15 s after it was first forced, however
+/// A flow that does not unwind is ended 15 s after it was first forced, however
 /// often it is, and no agent of its works meanwhile.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_forced_flow_that_does_not_unwind_is_ended() {
@@ -249,7 +249,7 @@ async fn a_forced_flow_that_does_not_unwind_is_ended() {
     .await;
 }
 
-/// REQ-DAEMON-028: 15 s after it was forced an epic has ended, though its flow keeps its worker
+/// 15 s after it was forced an epic has ended, though its flow keeps its worker
 /// from hearing anything, or what it hung on the end of a conversation does not return. Nothing
 /// more of it is run then.
 #[tokio::test(flavor = "multi_thread")]

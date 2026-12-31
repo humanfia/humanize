@@ -58,7 +58,7 @@ async fn gives_up(worker: &Arc<Worker>, wire: &mut Wire) -> Value {
     asked
 }
 
-// REQ-COGANCHOR-012: a stop is answered once its worker's exit was told of, which says how the
+// A stop is answered once its worker's exit was told of, which says how the
 // worker ended: by the stop, or by itself just before it.
 #[tokio::test]
 async fn a_worker_stopped_ended_as_its_exit_says() {
@@ -152,7 +152,7 @@ async fn opens(
     (opens, asked)
 }
 
-// REQ-COGANCHOR-013: nobody else could close a handle that nobody was told of.
+// Nobody else could close a handle that nobody was told of.
 #[tokio::test]
 async fn a_callbacks_handle_nobody_waited_for_is_closed() {
     let far = Scripted::new();
@@ -170,7 +170,7 @@ async fn a_callbacks_handle_nobody_waited_for_is_closed() {
     assert_eq!(said["error"]["code"], 404);
 }
 
-// REQ-COGANCHOR-013: a handle is gone with the connection it was opened on, and one another
+// A handle is gone with the connection it was opened on, and one another
 // session opened is the controller's to know.
 #[tokio::test]
 async fn a_callbacks_handle_ends_with_its_connection() {

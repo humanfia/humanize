@@ -81,7 +81,7 @@ fn stops(around: &[(Budget, Sum)], own: (Budget, Sum)) -> Option<&'static str> {
     of(around).or(of(&[own]))
 }
 
-/// REQ-DAEMON-044: a limit that is not graceful cuts a turn off as it is reached, whether of a
+/// A limit that is not graceful cuts a turn off as it is reached, whether of a
 /// call around it or of the turn itself, though a graceful one of its call was spent before.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hard_limit_holds_around_a_tighter_graceful_one() {
@@ -137,7 +137,7 @@ async fn a_hard_limit_holds_around_a_tighter_graceful_one() {
     }
 }
 
-/// REQ-DAEMON-044: a turn is never sent where another reached a hard limit since it was looked at.
+/// A turn is never sent where another reached a hard limit since it was looked at.
 #[test]
 fn a_turn_that_begins_as_a_limit_is_reached_is_stopped_first() {
     let own = Budget {
@@ -191,7 +191,7 @@ impl Turn {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
 
-    /// REQ-DAEMON-044, pbt: no turn goes on past the booking, of any turn, that spent a hard limit
+    /// No turn goes on past the booking, of any turn, that spent a hard limit
     /// over it, whatever a graceful one has left, none is stopped before, and each call has spent what was booked under it, once.
     #[test]
     fn none_goes_on_past_the_booking_that_reached_a_limit(
@@ -271,7 +271,7 @@ proptest! {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
-    /// REQ-DAEMON-044, pbt: turns that book at the very same time are stopped alike, and each
+    /// Turns that book at the very same time are stopped alike, and each
     /// booking of theirs is counted once.
     #[test]
     fn turns_that_book_at_once_are_stopped_together(

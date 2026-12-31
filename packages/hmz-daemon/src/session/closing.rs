@@ -81,9 +81,9 @@ async fn req_daemon_023_a_secret_that_goes_as_its_session_is_admitted() {
     daemon.served_nothing(client).await;
 }
 
-/// REQ-DAEMON-015: nor is one being admitted, or that comes later, as the daemon stops.
+/// Nor is one being admitted, or that comes later, as the daemon stops.
 #[tokio::test]
-async fn req_daemon_015_no_session_is_taken_on_as_the_daemon_stops() {
+async fn no_session_is_taken_on_as_the_daemon_stops() {
     let daemon = Daemon::new();
     let client = daemon.admits("", || daemon.app.sessions.closes()).await;
     daemon.served_nothing(client).await;
@@ -91,10 +91,10 @@ async fn req_daemon_015_no_session_is_taken_on_as_the_daemon_stops() {
     daemon.served_nothing(client).await;
 }
 
-/// REQ-DAEMON-022: a call waiting behind another of its `sub` is given up there and then, and
+/// A call waiting behind another of its `sub` is given up there and then, and
 /// answered once.
 #[tokio::test]
-async fn req_daemon_022_a_call_waiting_its_turn_is_given_up() {
+async fn a_call_waiting_its_turn_is_given_up() {
     let daemon = Daemon::new();
     let (session, client) = daemon.admits("", || ()).await;
     let mut client = BufReader::new(client);
@@ -206,10 +206,10 @@ impl Serve for Breaks {
     }
 }
 
-/// REQ-DAEMON-003; asyncapi.yaml, JSON-RPC: a call that breaks as it is carried out is answered
+/// asyncapi.yaml, JSON-RPC: a call that breaks as it is carried out is answered
 /// -32603, a repeat of it the same with nothing carried out again, and its session goes on.
 #[tokio::test]
-async fn req_daemon_003_a_call_that_breaks_is_answered_and_its_session_goes_on() {
+async fn a_call_that_breaks_is_answered_and_its_session_goes_on() {
     let daemon = Daemon::new();
     let (session, _admitted) = daemon.admits("", || ()).await;
     let serve = Breaks {
@@ -235,10 +235,10 @@ async fn req_daemon_003_a_call_that_breaks_is_answered_and_its_session_goes_on()
     assert!(said.get("result").is_some(), "{said}");
 }
 
-/// REQ-DAEMON-020; asyncapi.yaml, `NoticesEvent`: a client that reads too little loses its
+/// asyncapi.yaml, `NoticesEvent`: a client that reads too little loses its
 /// subscriptions to notices, is told so of each, and may subscribe again.
 #[tokio::test]
-async fn req_daemon_020_a_client_too_far_behind_is_told_no_more_notices() {
+async fn a_client_too_far_behind_is_told_no_more_notices() {
     let daemon = Daemon::new();
     let (session, client) = daemon.admits("", || ()).await;
     let session = session.unwrap();
@@ -267,10 +267,10 @@ async fn req_daemon_020_a_client_too_far_behind_is_told_no_more_notices() {
     assert!(hears(&mut client).await["result"]["sub"].is_string());
 }
 
-/// REQ-DAEMON-020; asyncapi.yaml, `NoticesEvent`: a notice made as a client falls behind is sent
+/// asyncapi.yaml, `NoticesEvent`: a notice made as a client falls behind is sent
 /// past none that dropped, which it would never hear of again, asking for those after that one.
 #[tokio::test]
-async fn req_daemon_020_a_client_behind_is_told_no_notice_past_one_it_missed() {
+async fn a_client_behind_is_told_no_notice_past_one_it_missed() {
     let daemon = Daemon::new();
     let (session, client) = daemon.admits("", || ()).await;
     let session = session.unwrap();
@@ -316,10 +316,10 @@ async fn req_daemon_020_a_client_behind_is_told_no_notice_past_one_it_missed() {
     assert!(made.starts_with(&heard), "{heard:?} of {made:?}");
 }
 
-/// REQ-DAEMON-020; asyncapi.yaml, `NoticesEvent` and `EpicEvent`: what ended a subscription is
+/// asyncapi.yaml, `NoticesEvent` and `EpicEvent`: what ended a subscription is
 /// still told where the client falls behind once more before it read that, beside what this ends.
 #[tokio::test]
-async fn req_daemon_020_a_client_behind_twice_is_told_of_every_end() {
+async fn a_client_behind_twice_is_told_of_every_end() {
     let daemon = Daemon::new();
     let (session, client) = daemon.admits("", || ()).await;
     let session = session.unwrap();

@@ -176,7 +176,7 @@ def test_starting_attaches_a_new_exec_slot_sets_everyone_away_and_starts(
 def test_the_environment_of_a_flow_is_checked_and_started_as_it_was_given(
     monkeypatch: pytest.MonkeyPatch, daemon: _Daemon, given: str | None
 ) -> None:
-    """REQ-CLI-009: as `flow_env`, and with no such member where none was given."""
+    """As `flow_env`, and with no such member where none was given."""
     session = mock.MagicMock(daemon={}, call=daemon.call)
     session.__enter__.return_value = session
     monkeypatch.setattr(Runner, "client", mock.Mock(return_value=session))

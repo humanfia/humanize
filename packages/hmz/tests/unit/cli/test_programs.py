@@ -97,7 +97,7 @@ def _said(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
 def test_the_programs_of_the_release_are_fetched_once(
     released: Released, github: GitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-017, and hmz-update(1): `version`, `path` and `fetched`."""
+    """hmz-update(1): `version`, `path` and `fetched`."""
     umask = os.umask(0o002)
     assert main(["update", "--programs", "--json"]) == 0
     said = capsys.readouterr()
@@ -175,7 +175,7 @@ def test_what_is_there_and_cannot_be_run_is_put_right(
 def test_a_checkout_has_no_programs_to_fetch(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-017, of `hmz` run from a checkout: this one."""
+    """Of `hmz` run from a checkout: this one."""
     assert main(["update", "--programs", "--json"]) == 1
     error = _said(capsys)["error"]
     assert error["code"] == 0
@@ -195,7 +195,6 @@ def test_a_machine_nothing_is_built_for_is_said(
 def test_an_archive_with_one_byte_changed_is_not_unpacked(
     released: Released, github: GitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-018."""
     released.unpacked("0.5.0")
     half = len(github.body) // 2
     changed = bytes([github.body[half] ^ 1])
@@ -286,7 +285,7 @@ def test_one_file_alone_says_who_is_trusted(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-CLI-017, and `{tls:ca}` of protocol/cli/effects.yaml, as sentry-sdk chooses it."""
+    """And `{tls:ca}` of protocol/cli/effects.yaml, as sentry-sdk chooses it."""
     files = {"github": str(github.authority), "another": another, "": ""}
     for name, one in (("SSL_CERT_FILE", file), ("REQUESTS_CA_BUNDLE", bundle)):
         if one is None:
@@ -395,7 +394,6 @@ def test_an_archive_laid_out_otherwise_is_not_taken(
 def test_the_programs_of_two_releases_are_kept(
     released: Released, github: GitHub
 ) -> None:
-    """REQ-CLI-019."""
     for number in ("0.6.0-beta.1", "0.6.0-beta.2", "0.6.0"):
         github.body = packed(*PROGRAMS, number)
         released.becomes(number)
@@ -412,7 +410,7 @@ def test_the_programs_of_two_releases_are_kept(
 def test_the_programs_are_there_by_their_names(
     released: Released, github: GitHub, tmp_path: Path
 ) -> None:
-    """REQ-CLI-025, of a later release."""
+    """Of a later release."""
     links = [tmp_path / "home/.local/bin" / one for one in PROGRAMS[:2]]
     for number in ("0.6.0", "0.6.1"):
         github.body = packed(*PROGRAMS, number)
@@ -428,7 +426,7 @@ def test_the_programs_are_there_by_their_names(
 def test_a_program_of_the_users_own_stays_as_it_is(
     is_link: bool, name: str, released: Released, github: GitHub, tmp_path: Path
 ) -> None:
-    """REQ-CLI-025, of what is there by that name and leads to none of the programs."""
+    """Of what is there by that name and leads to none of the programs."""
     links = tmp_path / "home/.local/bin"
     links.mkdir(parents=True)
     mine = tmp_path / "mine" if is_link else links / name
@@ -651,7 +649,7 @@ def test_a_command_that_needs_the_daemon_says_why_there_is_none(
     github: GitHub,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-CLI-017: it tries to fetch one, and ends as the page of the command says."""
+    """It tries to fetch one, and ends as the page of the command says."""
     github.status = 404
     assert _ends(*argv) == 3
     assert github.asked == [released.url]
@@ -666,7 +664,7 @@ def test_a_command_that_needs_the_daemon_says_why_there_is_none(
 def test_a_command_fetches_the_daemon_before_it_starts_one(
     argv: list[str], released: Released, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-CLI-017. What starts it is stood in for, and looks at what is there by then."""
+    """What starts it is stood in for, and looks at what is there by then."""
     there: list[bool] = []
 
     def starts(*_: Any, **__: Any) -> None:
@@ -753,7 +751,6 @@ def test_a_daemon_met_by_p2p_has_the_connector_fetched(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-CLI-017."""
     from hmz.sdk import Hmz
 
     Hmz().daemons.write("far", {"routes": routes})

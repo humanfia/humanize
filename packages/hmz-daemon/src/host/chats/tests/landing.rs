@@ -72,7 +72,7 @@ async fn a_chat_listens_though_a_word_never_lands() {
     assert_eq!(texts(&alice.last("dropped")["given"]), ["a word"]);
 }
 
-/// REQ-DAEMON-030, "The epic ends first": an empty line said before the chat listens ends it after
+/// REQ-DAEMON-030: an empty line said before the chat listens ends it after
 /// the turn it is in, and what waits for the next is dropped, be it given back.
 #[tokio::test]
 async fn an_empty_line_said_before_a_chat_listens_ends_it_with_its_turn() {
@@ -221,7 +221,7 @@ async fn comes_out(all: Vec<(Does, u64)>) -> Result<(), TestCaseError> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
-    /// REQ-DAEMON-030, REQ-DAEMON-032: in whatever order lines, an empty one, a stop and a delete
+    /// REQ-DAEMON-030: in whatever order lines, an empty one, a stop and a delete
     /// come while words are slow to land, each line comes to one thing, those taken are taken in the
     /// order they were said, and a chat told to end asks nothing more.
     #[test]

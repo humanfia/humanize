@@ -255,7 +255,7 @@ mod tests {
         assert_eq!(programless, ["dsh", "litellm"]);
     }
 
-    /// REQ-DAEMON-057: nothing is said of the daemon's own Python, which nobody is to change.
+    /// Nothing is said of the daemon's own Python, which nobody is to change.
     #[test]
     fn what_a_harness_lacks_is_said_with_how_it_is_added() {
         let root = tempfile::tempdir().unwrap();

@@ -12,9 +12,9 @@ use crate::{MIB, b64, bytes};
 /// How often what was printed is waited for: far more often than any of it takes.
 const ROUNDS: usize = 200;
 
-/// REQ-DAEMON-033: a terminal is told to whoever opened it and whoever came back to it.
+/// A terminal is told to whoever opened it and whoever came back to it.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_033_a_terminal_is_shown_to_each_who_looks_at_it() {
+async fn a_terminal_is_shown_to_each_who_looks_at_it() {
     let root = tempfile::tempdir().unwrap();
     let (doing, alice) = going(Machine::typed(root.path())).await;
     let bob = alice.beside("bob");
@@ -96,9 +96,9 @@ async fn a_terminal_has_the_size_it_is_listed_with() {
     assert_eq!(listed["terms"][0]["rows"], rows);
 }
 
-/// REQ-DAEMON-033: one that ends by itself says its status, and is listed while it is looked at.
+/// One that ends by itself says its status, and is listed while it is looked at.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_033_a_terminal_that_ended_says_how() {
+async fn a_terminal_that_ended_says_how() {
     let root = tempfile::tempdir().unwrap();
     let (doing, alice) = going(Machine::typed(root.path())).await;
     let term = alice
@@ -135,9 +135,9 @@ async fn req_daemon_033_a_terminal_that_ended_says_how() {
     );
 }
 
-/// REQ-DAEMON-033: what nobody has room for is not read, and is all told once it is drawn.
+/// What nobody has room for is not read, and is all told once it is drawn.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_033_a_client_that_reads_slowly_is_sent_a_mebibyte() {
+async fn a_client_that_reads_slowly_is_sent_a_mebibyte() {
     let root = tempfile::tempdir().unwrap();
     let (doing, alice) = going(Machine::typed(root.path())).await;
     let term = alice
@@ -180,9 +180,9 @@ async fn req_daemon_033_a_client_that_reads_slowly_is_sent_a_mebibyte() {
     assert_eq!(longest, Some(64 << 10));
 }
 
-/// REQ-DAEMON-033: of more than 1 MiB printed at once, none is lost to the only client there.
+/// Of more than 1 MiB printed at once, none is lost to the only client there.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_033_a_burst_past_a_mebibyte_is_told_whole() {
+async fn a_burst_past_a_mebibyte_is_told_whole() {
     let root = tempfile::tempdir().unwrap();
     let (doing, alice) = going(Machine::typed(root.path())).await;
     let term = alice
@@ -212,10 +212,10 @@ async fn req_daemon_033_a_burst_past_a_mebibyte_is_told_whole() {
     );
 }
 
-/// REQ-DAEMON-033: one who reads slowly holds up nobody else, and keeps the newest of what it
+/// One who reads slowly holds up nobody else, and keeps the newest of what it
 /// was not sent.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_033_a_slow_client_holds_up_no_other() {
+async fn a_slow_client_holds_up_no_other() {
     let root = tempfile::tempdir().unwrap();
     let (doing, alice) = going(Machine::typed(root.path())).await;
     let bob = alice.beside("bob");
@@ -248,9 +248,9 @@ async fn req_daemon_033_a_slow_client_holds_up_no_other() {
     );
 }
 
-/// REQ-DAEMON-033: coming back, a client gets the output kept, the last 256 KiB, and then the new.
+/// Coming back, a client gets the output kept, the last 256 KiB, and then the new.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_033_a_terminal_outlives_its_viewer() {
+async fn a_terminal_outlives_its_viewer() {
     let root = tempfile::tempdir().unwrap();
     let (doing, alice) = going(Machine::typed(root.path())).await;
     let term = alice
@@ -285,9 +285,9 @@ async fn req_daemon_033_a_terminal_outlives_its_viewer() {
     assert!(!pty.is_killed());
 }
 
-/// REQ-DAEMON-033: nobody comes back for 600 seconds.
+/// Nobody comes back for 600 seconds.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_033_a_terminal_nobody_comes_back_to_is_ended() {
+async fn a_terminal_nobody_comes_back_to_is_ended() {
     let root = tempfile::tempdir().unwrap();
     let (doing, alice) = going(Machine::typed(root.path())).await;
     let term = alice
@@ -314,10 +314,10 @@ async fn req_daemon_033_a_terminal_nobody_comes_back_to_is_ended() {
     );
 }
 
-/// REQ-DAEMON-033: a terminal ends as its environment closes, as its host does, and as it is
+/// A terminal ends as its environment closes, as its host does, and as it is
 /// closed, however far behind whoever looks at it is.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_033_a_terminal_ends_with_its_environment_or_host() {
+async fn a_terminal_ends_with_its_environment_or_host() {
     for how in ["environment", "host", "closing"] {
         let root = tempfile::tempdir().unwrap();
         let (doing, alice) = going(Machine::typed(root.path())).await;
@@ -399,10 +399,10 @@ async fn a_real_shell_is_typed_into() {
     );
 }
 
-/// REQ-DAEMON-033: a client let go of for falling behind looks at a terminal no more, and holds
+/// A client let go of for falling behind looks at a terminal no more, and holds
 /// it up no longer.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_033_a_client_that_falls_behind_holds_up_no_terminal() {
+async fn a_client_that_falls_behind_holds_up_no_terminal() {
     let root = tempfile::tempdir().unwrap();
     let (doing, alice) = going(Machine::typed(root.path())).await;
     let term = alice
@@ -427,10 +427,10 @@ async fn req_daemon_033_a_client_that_falls_behind_holds_up_no_terminal() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(100))]
 
-    /// REQ-DAEMON-033: whatever is printed, drawn, left and come back to, what each client is
+    /// Whatever is printed, drawn, left and come back to, what each client is
     /// told is what was printed, in order, and never more than 1 MiB ahead of what it drew.
     #[test]
-    fn req_daemon_033_output_is_told_in_order(
+    fn output_is_told_in_order(
         steps in proptest::collection::vec((0u8..5, 1usize..200_000), 1..40),
     ) {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().start_paused(true).build().unwrap();

@@ -344,7 +344,6 @@ mod tests {
         assert_eq!(read("pipe").unwrap(), None);
     }
 
-    /// REQ-HRNDRV-063.
     #[test]
     fn the_deeper_rule_decides_whatever_its_path_is_spelled_as() {
         use Access::{None as Never, Read, Write};

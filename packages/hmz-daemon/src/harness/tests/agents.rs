@@ -23,9 +23,9 @@ async fn refused(bench: &Bench, spec: &str) -> Failure {
     opened.err().unwrap()
 }
 
-/// REQ-HRNDRV-020: an agent that cannot be configured is refused as it is opened.
+/// An agent that cannot be configured is refused as it is opened.
 #[tokio::test]
-async fn req_hrndrv_020_an_agent_is_refused_before_it_runs() {
+async fn an_agent_is_refused_before_it_runs() {
     let bench = Bench::new();
     let failed = refused(&bench, "double/m:odd").await;
     assert_eq!(failed.kind, "HarnessUnrecoverable");
@@ -43,7 +43,7 @@ async fn req_hrndrv_020_an_agent_is_refused_before_it_runs() {
     assert_eq!(agent.reflective(), ["cli", "mcp"].map(str::to_owned).into());
 }
 
-/// REQ-HRNDRV-020: a refusal of its driver names an agent as whoever gave it knows it: by its role,
+/// A refusal of its driver names an agent as whoever gave it knows it: by its role,
 /// as `-a` spells it.
 #[tokio::test]
 async fn a_refusal_names_an_agent_by_its_role() {
@@ -78,7 +78,7 @@ async fn a_refusal_names_an_agent_by_its_role() {
     assert_eq!(refused.message, format!("worker=double/m:high: {no}"));
 }
 
-/// REQ-HRNDRV-008: its driver is told that it keeps no memory of its own unless it is to, and how
+/// Its driver is told that it keeps no memory of its own unless it is to, and how
 /// the fence of its turns is put up where that is pinned, as it is for a chat.
 #[tokio::test]
 async fn an_agent_is_opened_with_its_memory_off_and_its_fence_as_it_is_pinned() {
@@ -127,9 +127,9 @@ async fn an_agent_runs_as_its_account() {
     assert_eq!((failed.code, failed.message.as_str()), (Some(400), said));
 }
 
-/// REQ-HRNDRV-020: every route a turn may take is asked, and nothing is started for it.
+/// Every route a turn may take is asked, and nothing is started for it.
 #[tokio::test]
-async fn req_hrndrv_020_every_route_is_asked() {
+async fn every_route_is_asked() {
     let here = "double/m:high";
     let mut roots = HashMap::new();
     let steps = [take(here), take("other/refused"), take("gone/x")];
@@ -156,7 +156,7 @@ async fn req_hrndrv_020_every_route_is_asked() {
     assert!(bench.asked("double", "session.open").is_empty());
 }
 
-/// REQ-HRNDRV-020: an agent whose own harness works nowhere has no turn of it work on another
+/// An agent whose own harness works nowhere has no turn of it work on another
 /// machine, and one whose harness does has them all.
 #[tokio::test]
 async fn a_route_is_asked_where_the_agent_works() {
@@ -301,10 +301,10 @@ async fn an_added_harness_is_driven_by_its_protocol() {
     assert_eq!(checked["command"], json!(["run-mine", "--acp"]));
 }
 
-/// REQ-HRNDRV-026: a harness is told the models its account was last offered, which a refusal of
+/// A harness is told the models its account was last offered, which a refusal of
 /// one is explained by.
 #[tokio::test]
-async fn req_hrndrv_026_a_model_refused_is_told_by_the_list() {
+async fn a_model_refused_is_told_by_the_list() {
     let mut bench = Bench::new();
     let model: Model = serde_json::from_value(json!({"name": "k", "efforts": []})).unwrap();
     bench.means.models = Some(Arc::new(Offers(Offered {
@@ -376,10 +376,10 @@ while True:
     }
 }
 
-/// REQ-HRNDRV-029: a client is told the kinds of token a CLI reports as its driver says them, and
+/// A client is told the kinds of token a CLI reports as its driver says them, and
 /// none where it says nothing of them.
 #[tokio::test]
-async fn req_hrndrv_029_what_a_cli_counts_is_told_as_its_driver_says_it() {
+async fn what_a_cli_counts_is_told_as_its_driver_says_it() {
     let bench = Bench::new();
     bench.installs("plain", |said| said);
     let counts = json!(["input", "output"]);

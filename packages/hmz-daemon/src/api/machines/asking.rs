@@ -147,7 +147,7 @@ mod tests {
         tokio::time::resume();
     }
 
-    /// REQ-ENVDRV-020: one asked something takes as long as it needs to go once its input ended.
+    /// One asked something takes as long as it needs to go once its input ended.
     #[tokio::test]
     async fn one_asked_something_is_let_finish() {
         let (held, plugin) = double(&["closing"]);
@@ -164,7 +164,7 @@ mod tests {
         until("it was ended", || held.path().join("closed").exists()).await;
     }
 
-    /// REQ-DAEMON-016: a driver that does not say what it is in thirty seconds is told of without
+    /// A driver that does not say what it is in thirty seconds is told of without
     /// a schema and with why, and nobody waits for it any longer.
     #[tokio::test]
     async fn one_that_does_not_say_what_it_is_is_waited_for_thirty_seconds() {
@@ -185,7 +185,7 @@ mod tests {
         until("it was not given up", || heard().contains("rpc.cancel")).await;
     }
 
-    /// REQ-DAEMON-008: one that never said hello is not left behind by who no longer waits.
+    /// One that never said hello is not left behind by who no longer waits.
     #[tokio::test]
     async fn one_that_says_no_hello_is_ended() {
         let (held, plugin) = double(&["mute", "closing"]);

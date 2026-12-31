@@ -17,7 +17,7 @@ In the entry `--home`:
 
 - `*own*, *scoped*, *files*, *merges* and` becomes `*own*, *scoped*, *files* and`. (unit 29)
 - `*scoped*, *files*, *merges* and *records* may be left out,` becomes `*scoped*, *files* and *records* may be left out,`. (unit 29)
-- Appended to the entry: `A non-empty *merges*, of an earlier release, is refused.` (unit 29)
+- Appended to the entry: `A non-empty *merges*, of an earlier release, is refused, by *turns.start* with error 400, naming *merges*.` (unit 29)
 
 #### DESCRIPTION, a turn with a target (unit 29)
 
@@ -37,34 +37,21 @@ Paths the agent names inside the workspace are
 
 ## Outbound Effects Diff
 
-`protocol/coganchor/effects.yaml`. Every line is given whole.
+`protocol/coganchor/effects.yaml`. Every line is given whole; a comment above a group goes with the last line of it.
 
 ### What the mergers did (unit 29)
 
 Out of `filesystem.create` (unit 29):
 
 ```old
-    - "{harness:home}/v2/sqlite/"  # the same: where its databases are, made where the home's v2 link led -- the harness's real home, or where its sessions are kept -- before that link is replaced
+    - "{harness:home}/v2/sqlite/"  # for a virtual home of MiniMax Code's, where missing
 ```
 
 Out of `filesystem.delete` (unit 29):
 
 ```old
-    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2  # a virtual home of MiniMax Code's: the link to the real home's runtime state, replaced by a directory of the home's own
-    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2/migration/migration.lock*  # the same: a migration lock copied in with the migrations
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2/migration/migration.lock*
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2/migration/migration.lock*
 ```
-
-## ADDED Requirements
-
-<!-- It goes before REQ-COGANCHOR-029. -->
-
-### Requirement: REQ-COGANCHOR-028 No merger by name (unit 29)
-
-IF a virtual home holds a non-empty `merges`, THEN the cog SHALL refuse the turn with error `400` that names `merges`.
-
-#### Scenario: A home written for an earlier release
-- **GIVEN** a home whose `merges` holds one pair
-- **WHEN** a client calls `turns.start` with it
-- **THEN** it is refused with `400`, and no program runs

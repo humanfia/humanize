@@ -55,7 +55,6 @@ ENCODED = base64.urlsafe_b64encode(IDENT.encode()).decode().rstrip("=")
 def test_one_whose_files_are_named_for_it_is_there(
     tmp_path: Path, driver: Any, file: str
 ) -> None:
-    """REQ-HRNDRV-028."""
     held = driver().agent
     assert not held.has(tmp_path / "home", IDENT)
     at = tmp_path / "home" / file
@@ -78,7 +77,6 @@ def test_one_whose_files_are_named_for_it_is_there(
 def test_one_that_is_only_a_row_of_a_database_is_there(
     tmp_path: Path, driver: Any, database: str, table: str
 ) -> None:
-    """REQ-HRNDRV-028."""
     held = driver().agent
     at = tmp_path / database
     at.parent.mkdir(exist_ok=True)
@@ -91,7 +89,6 @@ def test_one_that_is_only_a_row_of_a_database_is_there(
 
 
 def test_a_database_that_cannot_be_read_leaves_it_to_its_cli(tmp_path: Path) -> None:
-    """REQ-HRNDRV-028."""
     (tmp_path / "opencode.db").write_text("not one at all, by any reading of it\n" * 9)
 
     assert OpencodeDriver().agent.has(tmp_path, IDENT)

@@ -213,7 +213,7 @@ async fn an_effort_is_asked_of_where_the_conversation_is() {
     assert_eq!(began(&bench, "double") + began(&bench, "other"), before);
 }
 
-/// REQ-DAEMON-043: a model whose own name ends as one with an effort does is the agent's own to
+/// A model whose own name ends as one with an effort does is the agent's own to
 /// ask and to take turns at, and where another route is of such a one, a fork begins there too.
 #[tokio::test]
 async fn a_model_named_as_with_an_effort_is_no_other() {

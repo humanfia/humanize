@@ -15,9 +15,9 @@ pub(super) fn book(roots: &[(&'static str, &[Step])]) -> Book {
 
 const HERE: &str = "double/m:high";
 
-/// REQ-DAEMON-043: an attempt that failed is made again after a wait, in the same session.
+/// An attempt that failed is made again after a wait, in the same session.
 #[tokio::test]
-async fn req_daemon_043_a_failed_attempt_is_made_again() {
+async fn a_failed_attempt_is_made_again() {
     let steps = [take(HERE), wait(30), take(HERE)];
     let mut book = book(&[(HERE, &steps)]);
     book.again = Some(Again::Route { taken: 1, goes: 2 });
@@ -47,10 +47,10 @@ async fn req_daemon_043_a_failed_attempt_is_made_again() {
     assert_eq!(*lock(&landed), 1);
 }
 
-/// REQ-DAEMON-043: a nous walked again says where each of its steps goes, the route it came from
+/// A nous walked again says where each of its steps goes, the route it came from
 /// included.
 #[tokio::test]
-async fn req_daemon_043_a_nous_walked_again_says_where_it_goes() {
+async fn a_nous_walked_again_says_where_it_goes() {
     let steps = [take(HERE), wait(0), take(HERE), take(HERE)];
     let mut book = book(&[(HERE, &steps)]);
     let (name, goes) = ("deep".to_owned(), 1);
@@ -70,10 +70,10 @@ async fn req_daemon_043_a_nous_walked_again_says_where_it_goes() {
     assert_eq!(bench.said("notice"), [again, onward, onward]);
 }
 
-/// REQ-DAEMON-043, REQ-HRNDRV-011: a turn goes on elsewhere in a conversation of its own, and the
+/// A turn goes on elsewhere in a conversation of its own, and the
 /// next begins where its nous does.
 #[tokio::test]
-async fn req_daemon_043_a_turn_goes_on_at_another_route() {
+async fn a_turn_goes_on_at_another_route() {
     let steps = [take(HERE), take("other@work/n:low")];
     let mut bench = Bench::new().walked(book(&[(HERE, &steps)]));
     bench.means.accounts = Some(Arc::new(Saved));
@@ -124,10 +124,10 @@ impl Accounts for Removable {
     }
 }
 
-/// REQ-DAEMON-043: an account removed after an agent took a turn as it is still that agent's, there
+/// An account removed after an agent took a turn as it is still that agent's, there
 /// as at its own route, and no other's.
 #[tokio::test]
-async fn req_daemon_043_an_agent_goes_on_as_an_account_removed_since() {
+async fn an_agent_goes_on_as_an_account_removed_since() {
     let steps = [take(HERE), take("other@work/n:low")];
     let mut bench = Bench::new().walked(book(&[(HERE, &steps)]));
     let accounts = Arc::new(Removable::default());
@@ -190,9 +190,9 @@ async fn what_a_fence_takes_away_is_said_once() {
     assert_eq!(said()[3..], ["Landlock", "Another", "Another"]);
 }
 
-/// REQ-DAEMON-043: the last failure is the turn's, with what a person does about it.
+/// The last failure is the turn's, with what a person does about it.
 #[tokio::test]
-async fn req_daemon_043_a_nous_spent_fails_with_the_last_failure() {
+async fn a_nous_spent_fails_with_the_last_failure() {
     let steps = [take(HERE), take("other/n")];
     let bench = Bench::new().walked(book(&[(HERE, &steps)]));
     bench.installs("other", |said| said);
@@ -210,9 +210,9 @@ async fn req_daemon_043_a_nous_spent_fails_with_the_last_failure() {
     assert_eq!(session.runs_at(), ("m".into(), "high".into()));
 }
 
-/// REQ-DAEMON-043, REQ-HRNDRV-010: no other attempt is made after a failure none could help.
+/// No other attempt is made after a failure none could help.
 #[tokio::test]
-async fn req_daemon_043_a_final_failure_ends_the_turn() {
+async fn a_final_failure_ends_the_turn() {
     let steps = [take(HERE), take(HERE)];
     let bench = Bench::new().walked(book(&[(HERE, &steps)]));
     let session = bench.session().await;
@@ -226,9 +226,9 @@ async fn req_daemon_043_a_final_failure_ends_the_turn() {
     assert!(bench.said("notice").is_empty());
 }
 
-/// REQ-DAEMON-043: a turn cut off while it waits to be tried again is not.
+/// A turn cut off while it waits to be tried again is not.
 #[tokio::test]
-async fn req_daemon_043_a_wait_is_cut_off() {
+async fn a_wait_is_cut_off() {
     let steps = [take(HERE), wait(3600), take(HERE)];
     let bench = Bench::new().walked(book(&[(HERE, &steps)])).still();
     let session = bench.session().await;
@@ -245,9 +245,9 @@ async fn req_daemon_043_a_wait_is_cut_off() {
     assert_eq!(bench.turn(&session, "echo next").await, text("next"));
 }
 
-/// REQ-DAEMON-043: nor is one whose time runs out while it waits.
+/// Nor is one whose time runs out while it waits.
 #[tokio::test]
-async fn req_daemon_043_a_wait_ends_with_the_time_there_was() {
+async fn a_wait_ends_with_the_time_there_was() {
     let steps = [take(HERE), wait(3600), take(HERE)];
     let bench = Bench::new().walked(book(&[(HERE, &steps)])).still();
     let session = bench.session().await;
@@ -276,9 +276,9 @@ async fn req_daemon_043_a_wait_ends_with_the_time_there_was() {
     assert_eq!(bench.prompts("double").len(), 1);
 }
 
-/// REQ-DAEMON-043: a route this turn cannot be taken at is passed over, and nothing asked of it.
+/// A route this turn cannot be taken at is passed over, and nothing asked of it.
 #[tokio::test]
-async fn req_daemon_043_a_route_that_cannot_take_the_turn_is_passed_over() {
+async fn a_route_that_cannot_take_the_turn_is_passed_over() {
     let steps = [
         "nothing/x",
         "other@gone/n",
@@ -315,10 +315,10 @@ async fn req_daemon_043_a_route_that_cannot_take_the_turn_is_passed_over() {
     assert!(bench.prompts("plain").is_empty() && bench.prompts("other").is_empty());
 }
 
-/// REQ-DAEMON-043: a route whose harness is not installed is one the turn fails at, said as it goes
+/// A route whose harness is not installed is one the turn fails at, said as it goes
 /// on from it, and the last failure where it goes on nowhere.
 #[tokio::test]
-async fn req_daemon_043_a_harness_not_installed_fails_the_turn_there() {
+async fn a_harness_not_installed_fails_the_turn_there() {
     let steps = [take(HERE), take("other/absent:high"), take("other/n:low")];
     for steps in [&steps[..], &steps[..2]] {
         let book = book(&[(HERE, steps)]);
@@ -346,10 +346,10 @@ async fn req_daemon_043_a_harness_not_installed_fails_the_turn_there() {
     }
 }
 
-/// REQ-DAEMON-043: a harness that works nowhere has no shell for a program of the flow's, whether or
+/// A harness that works nowhere has no shell for a program of the flow's, whether or
 /// not its manifest says so, and takes no turn of an agent offered one.
 #[tokio::test]
-async fn req_daemon_043_a_route_with_no_shell_is_passed_over() {
+async fn a_route_with_no_shell_is_passed_over() {
     let steps = [take(HERE), take("called/n"), take(HERE)];
     let mut bench = Bench::new().walked(book(&[(HERE, &steps)]));
     bench.means.accounts = Some(Arc::new(Saved));
@@ -383,7 +383,7 @@ async fn a_nous_of_no_agent_here_says_so() {
     assert!(bench.prompts("double").is_empty());
 }
 
-/// REQ-DAEMON-043: the rung of the agent goes with the turn, in the words of the harness there.
+/// The rung of the agent goes with the turn, in the words of the harness there.
 #[tokio::test]
 async fn a_rung_is_carried_to_another_harness() {
     let steps = [take(HERE), take("other/n")];
@@ -453,10 +453,10 @@ async fn a_turn_is_taken_at_a_rung_of_its_own() {
     assert_eq!(usual.get("effort"), None);
 }
 
-/// REQ-DAEMON-043: in a nous somebody wrote, the entry's rung is the entry's alone: the same model
+/// In a nous somebody wrote, the entry's rung is the entry's alone: the same model
 /// at none is another route, in a conversation of its own.
 #[tokio::test]
-async fn req_daemon_043_an_entry_with_a_rung_is_not_the_route_without() {
+async fn an_entry_with_a_rung_is_not_the_route_without() {
     let steps = [take("double/m:max"), take("double/m")];
     let bench = Bench::new().walked(book(&[("mine", &steps)]));
     let agent = bench.agent("mine").await;
@@ -525,7 +525,7 @@ async fn a_rung_the_agent_itself_does_not_take_is_passed_over() {
     );
 }
 
-/// REQ-DAEMON-032, REQ-DAEMON-043: a conversation lost at a route the turns have come back from is
+/// A conversation lost at a route the turns have come back from is
 /// begun from nothing there alone: the one they are taken in is not lost with it.
 #[tokio::test]
 async fn a_conversation_lost_at_another_route_leaves_the_one_there_is() {

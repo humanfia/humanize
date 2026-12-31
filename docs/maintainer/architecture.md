@@ -41,7 +41,11 @@ tests run are in `tests/support/flows/`.
 `.agents/skills/protocol-coding/` (symlinked into `.claude/skills/`) states it. It has one directory a unit, each holding that unit's
 inbound interfaces, including what the other units of hmz call, in the standard spec of their
 kind, and its outbound effects in `effects.yaml`: the files it reads and writes, the network it
-reaches and listens on, the environment variables it reads, and the programs it starts. What
+reaches and listens on, the environment variables it reads, and the programs it starts. The
+manifests of `cli`, `tui` and `web` say in their header which entries of `sdk` they take. A clause of
+`behavior.md` is written only for a promise that the other side of an interface relies on and that
+none of those files can say: one sentence and a scenario, with a test that names its id. An id that
+was given up is never given again. What
 happens inside a unit, and everything a user only looks at (screens, layout, keys, menus,
 texts), is not in it.
 
@@ -52,7 +56,7 @@ texts), is not in it.
 | `protocol/cli/` | one man page per command (`hmz.1.scd`, `hmz-<command>.1.scd`) and JSON schemas (`schemas/`) |
 | `protocol/web/` | the man page of `hmz-web` (`hmz-web.1.scd`) and every path it serves (`openapi.yaml`) |
 | `protocol/connector/` | the unified standalone Rust transport connector (`hmz-connector`: `stdio`, `tcp`, `p2p`), bridging stdio to `daemon.sock` or dialing remote routes, terminating TLS 1.3 PSK over TCP and WebRTC + 5-media signaling against read-only `secrets.json`, and forwarding with the downgrade preamble to `ingress.sock` (`hmz-connector.1.scd`, `asyncapi.yaml`, `behavior.md`, `effects.yaml`) |
-| `protocol/tui/`, `protocol/desktop/` | the terminal interface and Humanize Desktop: their launch man pages (`hmz-tui.1.scd`, `hmz-desktop.1.scd`), behavioral contracts (`behavior.md`), and effects (`effects.yaml`); visual UI stays inside the black box |
+| `protocol/tui/`, `protocol/desktop/` | the terminal interface and Humanize Desktop: their launch man pages (`hmz-tui.1.scd`, `hmz-desktop.1.scd`), what the page of the desktop app may call (`sdk/page.d.ts`), behavioral contracts (`behavior.md`), and effects (`effects.yaml`); visual UI stays inside the black box |
 | `protocol/flow/` | the language-agnostic `format = "1"` Flow Worker protocol (`openrpc.json`, `asyncapi.yaml`, `schemas/flow.schema.json`, `schemas/ref.schema.json`) plus the optional Python authoring API `hmz.flows` (`sdk/hmz/**/*.pyi`) implemented by `hmz-flowrt` |
 | `protocol/sdk/` | the pure thin RPC Python SDK `hmz.sdk`, a client of the daemon that runs flows, every public signature in `sdk/hmz/**/*.pyi` (no `fakes` and no in-process `Private` daemon) |
 | `protocol/sdk-js/` | the JavaScript/TypeScript RPC client `@humanfia/hmz-sdk` (`sdk/index.d.ts`, `behavior.md`, `effects.yaml`) |
@@ -274,13 +278,13 @@ answer `cli`, `tui` and `web` take.
 
 The drivers of a release come by no package index: `hmz-daemon` fetches `packages/hmz-drivers/`, but
 for its tests and its `pyproject.toml`, at the tag of its release into
-`${XDG_DATA_HOME}/hmz/drivers/<version>/` (`REQ-DAEMON-085`). `packages/hmz-daemon/build.rs` puts two
+`${XDG_DATA_HOME}/hmz/drivers/<version>/`. `packages/hmz-daemon/build.rs` puts two
 things of them into the program: the SHA-256 of the tree, which what is fetched is held to before any
 of it is in place, and the `hmz.toml` of each, by which the daemon knows them all while there is
 none. So a tag must be of the very commit its programs were built from. It hosts drivers in an
 environment of its own under `${XDG_DATA_HOME}/hmz/python/`, with what
-`packages/hmz-drivers/_kit/requirements.lock` names (`REQ-DAEMON-018`). A build of a checkout,
-`0.0.0`, fetches none (`REQ-DAEMON-089`): it uses `packages/hmz-drivers/` of the checkout its program
+`packages/hmz-drivers/_kit/requirements.lock` names. A build of a checkout,
+`0.0.0`, fetches none: it uses `packages/hmz-drivers/` of the checkout its program
 lies in the `target` of, unless another user than its own and root may write in that checkout, its
 `packages/`, `hmz-drivers/` or `_kit/`, or, where there is none, of the checkout it was built in. It
 runs the drivers on the Python that `HMZ_PYTHON` names where that has all of the lock file.
@@ -360,8 +364,8 @@ found as `builtin`:
    `protocol/flow/`. `packages/hmz-drivers/tests/integration/test_agents_harness_driver.py` holds the two to the
    driver.
 3. **Declare what it does.** Every file, variable, program and host it touches, in
-   `protocol/harnessdriver/effects.yaml`, each line saying it is used by hmz's built-in `<id>`
-   driver.
+   `protocol/harnessdriver/effects.yaml`, each line or group of lines naming the driver by its
+   id.
 4. **Test it.** Unit tests of what it does alone in `packages/hmz-drivers/tests/unit/harnessdrivers/`, other
    hmz packages mocked. A fake of the CLI, its flags read off the real `--help`, and
    `packages/hmz-drivers/tests/integration/test_agents_<name>.py` driving it.

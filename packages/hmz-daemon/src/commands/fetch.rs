@@ -1,4 +1,4 @@
-//! Bringing what drivers and flows need here before anybody asks for it (REQ-DAEMON-091).
+//! Bringing what drivers and flows need here before anybody asks for it.
 
 use serde_json::Value;
 

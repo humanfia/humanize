@@ -102,10 +102,10 @@ const NAMED: [&str; 6] = [
     "round",
 ];
 
-/// REQ-DAEMON-018: an agent whose harness needs a Python there is none of is refused saying which
+/// An agent whose harness needs a Python there is none of is refused saying which
 /// were tried, wherever it is named, and one nobody knows as it ever is.
 #[test]
-fn req_daemon_018_an_agent_that_needs_a_python_says_which_were_tried() {
+fn an_agent_that_needs_a_python_says_which_were_tried() {
     let mut home = Home::new(SETTINGS);
     // An account that was saved while there was a Python.
     let saved = home.env.data.join("hmz/providers/claude/work");
@@ -170,10 +170,10 @@ fn a_driver_that_cannot_be_started_is_not_an_unknown_one() {
     assert!(why.contains("broken"), "{why}");
 }
 
-/// REQ-DAEMON-088: what is asked of such a harness says so, and what only names it is taken: an
+/// What is asked of such a harness says so, and what only names it is taken: an
 /// account of it is forgotten, and it is written into a nous or as the agent of a workspace's chats.
 #[test]
-fn req_daemon_088_only_what_needs_a_driver_is_refused() {
+fn only_what_needs_a_driver_is_refused() {
     let mut home = Home::new(SETTINGS);
     let here = json!(home.env.workspace);
     let account = json!({"cli": "claude", "name": "work", "way": "key", "answers": {}});
@@ -193,9 +193,9 @@ fn req_daemon_088_only_what_needs_a_driver_is_refused() {
     }
 }
 
-/// REQ-DAEMON-088 (A format 1 driver): a driver that is a program loads all the same.
+/// A driver that is a program loads all the same.
 #[test]
-fn req_daemon_088_a_format_1_driver_loads_all_the_same() {
+fn a_format_1_driver_loads_all_the_same() {
     let mut home = Home::new("");
     let source = json!({ "source": double("harness") });
     home.client.does("harnessdrivers.install", source);
@@ -214,9 +214,9 @@ fn req_daemon_088_a_format_1_driver_loads_all_the_same() {
     );
 }
 
-/// REQ-DAEMON-091 (It fails): a fetch says which were tried too.
+/// A fetch says which were tried too.
 #[test]
-fn req_daemon_091_a_fetch_that_fails_says_why() {
+fn a_fetch_that_fails_says_why() {
     let home = Home::new("");
     let mut command = started_as(built().as_ref(), &home.env.cmd());
     command.env("HMZ_PYTHON", &home.python).arg("fetch");
@@ -229,11 +229,11 @@ fn req_daemon_091_a_fetch_that_fails_says_why() {
     );
 }
 
-/// REQ-DAEMON-018 (No usable Python), REQ-DAEMON-088 (No network): a client is served, and told of
+/// A client is served, and told of
 /// each driver Humanize brings and of each of format 0 that it cannot say what it is, and which
 /// Pythons were tried.
 #[test]
-fn req_daemon_018_the_drivers_that_need_a_python_are_listed_with_which_were_tried() {
+fn the_drivers_that_need_a_python_are_listed_with_which_were_tried() {
     let mut home = Home::new("");
     let kept = home.env.data.join("hmz/envdrivers");
     for (id, rest) in [
@@ -348,10 +348,10 @@ impl Slow {
     }
 }
 
-/// REQ-DAEMON-018 (No usable Python): however many ask at once, an interpreter that is slow to
+/// However many ask at once, an interpreter that is slow to
 /// say nothing is waited out once, and each is answered with it.
 #[test]
-fn req_daemon_018_an_interpreter_that_says_nothing_is_waited_out_once() {
+fn an_interpreter_that_says_nothing_is_waited_out_once() {
     let slow = Slow::new();
     let mut clients: Vec<_> = (0..4).map(|_| slow.client()).collect();
     let since = Instant::now();
@@ -365,10 +365,10 @@ fn req_daemon_018_an_interpreter_that_says_nothing_is_waited_out_once() {
     assert!(took < Duration::from_secs(6), "{took:?}");
 }
 
-/// REQ-DAEMON-018: an interpreter put in the place of one that hosts none is found by the
+/// An interpreter put in the place of one that hosts none is found by the
 /// next call.
 #[test]
-fn req_daemon_018_an_interpreter_that_is_replaced_is_found_at_once() {
+fn an_interpreter_that_is_replaced_is_found_at_once() {
     let slow = Slow::new();
     let mut client = slow.client();
     assert!(!slow.finds(&mut client));
@@ -376,9 +376,9 @@ fn req_daemon_018_an_interpreter_that_is_replaced_is_found_at_once() {
     assert!(slow.finds(&mut client));
 }
 
-/// REQ-DAEMON-018: so is that of a virtual environment made anew, a link to the same file.
+/// So is that of a virtual environment made anew, a link to the same file.
 #[test]
-fn req_daemon_018_an_interpreter_that_is_linked_anew_is_found_at_once() {
+fn an_interpreter_that_is_linked_anew_is_found_at_once() {
     let slow = Slow::new();
     let mut client = slow.client();
     assert!(!slow.finds(&mut client));
@@ -388,10 +388,10 @@ fn req_daemon_018_an_interpreter_that_is_linked_anew_is_found_at_once() {
     assert!(slow.finds(&mut client));
 }
 
-/// REQ-DAEMON-018: so is one that has what hosts need later, as it is installed for it, with
+/// So is one that has what hosts need later, as it is installed for it, with
 /// nothing of its own file changed.
 #[test]
-fn req_daemon_018_an_interpreter_that_is_mended_where_it_is_is_found_soon() {
+fn an_interpreter_that_is_mended_where_it_is_is_found_soon() {
     let slow = Slow::new();
     let mut client = slow.client();
     assert!(!slow.finds(&mut client));

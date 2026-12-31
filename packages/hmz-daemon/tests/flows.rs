@@ -123,7 +123,7 @@ impl Home {
     }
 }
 
-/// REQ-DAEMON-001: every flow on offer is listed by the name it is run by, none of them loaded.
+/// Every flow on offer is listed by the name it is run by, none of them loaded.
 #[test]
 fn flows_on_offer_are_listed_where_they_are_from() {
     let home = Home::new();
@@ -227,7 +227,7 @@ fn flows_on_offer_are_listed_where_they_are_from() {
     assert!(!gone.exists());
 }
 
-/// REQ-DAEMON-001: one that is not on offer is told of by what would explain it.
+/// One that is not on offer is told of by what would explain it.
 #[test]
 fn a_flow_not_on_offer_is_refused_by_what_explains_it() {
     let home = Home::new();
@@ -259,7 +259,7 @@ fn a_flow_not_on_offer_is_refused_by_what_explains_it() {
     assert_eq!(why, "@local/only is not a flow on offer here.");
 }
 
-/// REQ-DAEMON-001: a flow is copied whole among the workspace's own, once.
+/// A flow is copied whole among the workspace's own, once.
 #[test]
 fn a_flow_is_forked_whole_and_once() {
     let home = Home::new();
@@ -315,7 +315,7 @@ fn a_flow_is_forked_whole_and_once() {
     assert_eq!(called(&mut client, "flows.fork", gone).unwrap_err().0, 404);
 }
 
-/// REQ-DAEMON-001: a copy that cannot be made leaves nothing of itself.
+/// A copy that cannot be made leaves nothing of itself.
 #[test]
 fn a_fork_that_fails_leaves_nothing() {
     let home = Home::new();
@@ -335,7 +335,7 @@ fn a_fork_that_fails_leaves_nothing() {
     assert_eq!(left, ["goal", "many"]);
 }
 
-/// REQ-DAEMON-001: a link within a flow is copied as what it leads to, and one out of the flow and
+/// A link within a flow is copied as what it leads to, and one out of the flow and
 /// of the workspace is refused, whatever it is a link to: a fork reads what is in those two alone.
 #[test]
 fn a_fork_reads_nothing_out_of_the_flow() {
@@ -423,7 +423,7 @@ fn a_fork_copies_what_a_flow_links_to_in_the_workspace() {
     assert_eq!(theirs, "theirs");
 }
 
-/// REQ-DAEMON-001: the links a virtual environment has to its interpreter are kept as they are,
+/// The links a virtual environment has to its interpreter are kept as they are,
 /// and nothing they lead to is read. A flow that holds one is held to its own links as any is.
 #[test]
 fn a_flow_with_an_environment_in_it_is_forked() {
@@ -479,7 +479,7 @@ fn a_flow_with_an_environment_in_it_is_forked() {
     }
 }
 
-/// INV-DAEMON-001; effects.yaml, filesystem: a fork reads the flow and the workspace alone. A link
+/// effects.yaml, filesystem: a fork reads the flow and the workspace alone. A link
 /// out of both is refused, but for one among the programs of an environment, which stays a link:
 /// an environment exempts none of its other links, nor of the flow's.
 #[test]
@@ -530,7 +530,7 @@ fn a_fork_keeps_no_link_out_of_the_flow_but_to_programs() {
     }
 }
 
-/// REQ-DAEMON-001: a fork shares nothing with what it is a copy of: a link of an environment is
+/// A fork shares nothing with what it is a copy of: a link of an environment is
 /// kept only where it leads to the same in the copy. And an environment is one however it is
 /// come to.
 #[test]
@@ -642,7 +642,7 @@ fn a_forked_environment_leads_nowhere_into_the_original() {
     }
 }
 
-/// REQ-DAEMON-001: a link of an environment to what is not there is kept where it would lead to the
+/// A link of an environment to what is not there is kept where it would lead to the
 /// same from the copy, and refused where that is the original or another place.
 #[test]
 fn a_fork_keeps_no_link_to_what_is_not_in_the_original() {
@@ -689,7 +689,7 @@ fn is_told(at: &Path) -> bool {
     all.flatten().any(|one| is_told(&one.path()))
 }
 
-/// REQ-DAEMON-001: nothing that turns into a link while a flow is copied is read through: a file
+/// Nothing that turns into a link while a flow is copied is read through: a file
 /// of it, a directory, one on the way to where a link of it leads, nor the flow's own directory.
 #[test]
 fn what_is_swapped_for_a_link_is_not_read_by_a_fork() {
@@ -751,7 +751,7 @@ fn what_is_swapped_for_a_link_is_not_read_by_a_fork() {
     }
 }
 
-/// REQ-DAEMON-001: a flow whose directory holds the workspace's own flows is copied without the
+/// A flow whose directory holds the workspace's own flows is copied without the
 /// copy being made of it.
 #[test]
 fn a_workspace_that_is_a_flow_is_forked_into_itself_once() {
@@ -773,7 +773,7 @@ fn a_workspace_that_is_a_flow_is_forked_into_itself_once() {
     assert_eq!(held, ["goal", "many"]);
 }
 
-/// REQ-FLOW-002, REQ-FLOW-012: a manifest its schema refuses is passed over, and a ref of either
+/// REQ-FLOW-012: a manifest its schema refuses is passed over, and a ref of either
 /// format is taken.
 #[test]
 fn manifests_are_held_to_their_schemas() {
@@ -895,7 +895,7 @@ fn manifests_are_held_to_their_schemas() {
     }
 }
 
-/// REQ-DAEMON-001: a repository's name is refused without what is signed into it.
+/// A repository's name is refused without what is signed into it.
 #[test]
 fn a_refusal_strikes_what_is_signed_into_a_repository() {
     let home = Home::new();
@@ -919,7 +919,7 @@ fn a_refusal_strikes_what_is_signed_into_a_repository() {
     }
 }
 
-/// REQ-DAEMON-001: where a workspace's `.hmz` is an earlier installation's home, a copy is the
+/// Where a workspace's `.hmz` is an earlier installation's home, a copy is the
 /// user's.
 #[test]
 fn a_fork_beside_an_earlier_home_is_the_users() {
@@ -935,7 +935,7 @@ fn a_fork_beside_an_earlier_home_is_the_users() {
     assert_eq!(said["at"], json!(home.data.join("flows/review")));
 }
 
-/// REQ-DAEMON-001: `-a` and `-e` are read over the drivers this machine has.
+/// `-a` and `-e` are read over the drivers this machine has.
 #[test]
 fn agents_and_environments_are_parsed() {
     let home = Home::new();
@@ -994,7 +994,7 @@ fn agents_and_environments_are_parsed() {
     }
 }
 
-/// REQ-DAEMON-010: what a check is given is held to its shape before any flow is looked for.
+/// What a check is given is held to its shape before any flow is looked for.
 #[test]
 fn a_check_is_refused_for_what_it_is_given() {
     let home = Home::new();
@@ -1248,7 +1248,7 @@ fn why(said: RpcResult) -> (i64, String) {
     (why.code, why.message)
 }
 
-/// REQ-DAEMON-014: what a flow declares is asked of its worker, and answered role by role.
+/// What a flow declares is asked of its worker, and answered role by role.
 #[tokio::test]
 async fn a_flow_is_answered_as_it_declares_itself() {
     let served = Served::new();
@@ -1344,7 +1344,7 @@ async fn a_flow_is_answered_as_it_declares_itself() {
     assert_eq!(why(answers("flows.get", broken)), (404, said));
 }
 
-/// REQ-DAEMON-001: one of several entry points is named by its key, and the only one there is may
+/// One of several entry points is named by its key, and the only one there is may
 /// be, whoever the flow is from and whether or not its name says so.
 #[tokio::test]
 async fn an_entry_point_is_named_where_there_are_several() {
@@ -1418,7 +1418,7 @@ fn packed(at: &Path, id: &str) {
     made.into_inner().unwrap().finish().unwrap();
 }
 
-/// REQ-DAEMON-014: a flow kept as an archive is on offer by its id and found by its path, and is
+/// A flow kept as an archive is on offer by its id and found by its path, and is
 /// opened to be run; what only has the name of one is no flow.
 #[tokio::test]
 async fn a_flow_kept_as_an_archive_is_opened() {
@@ -1448,7 +1448,7 @@ async fn a_flow_kept_as_an_archive_is_opened() {
     assert_eq!(why, "./junk.tar.gz: there is no flow at ./junk.tar.gz");
 }
 
-/// REQ-DAEMON-014: an archive whose headers say more of a file than any file has said of it is told
+/// An archive whose headers say more of a file than any file has said of it is told
 /// of where flows are listed, and the others are on offer.
 #[tokio::test]
 async fn an_archive_that_says_too_much_is_skipped() {
@@ -1478,7 +1478,7 @@ async fn an_archive_that_says_too_much_is_skipped() {
     );
 }
 
-/// REQ-DAEMON-014: params are read by the flow's own class, the first one refused said.
+/// Params are read by the flow's own class, the first one refused said.
 #[tokio::test]
 async fn params_are_read_through_the_flow() {
     let served = Served::new();
@@ -1499,7 +1499,7 @@ async fn params_are_read_through_the_flow() {
     );
 }
 
-/// REQ-DAEMON-001: a set-up is written down as it is read back, and refused whole.
+/// A set-up is written down as it is read back, and refused whole.
 #[tokio::test]
 async fn a_flow_is_set_up_and_remembered() {
     let served = Served::new();
@@ -1658,7 +1658,7 @@ async fn a_set_up_keeps_what_no_answer_has_room_for() {
     }
 }
 
-/// REQ-DAEMON-001: a flow a flowverse lists and nobody installed is told of before the
+/// A flow a flowverse lists and nobody installed is told of before the
 /// workspace's own of that name, as Python tells it (`flows-not-installed` of the goldens).
 #[tokio::test]
 async fn a_missing_install_is_told_of_first() {
@@ -1689,7 +1689,7 @@ async fn a_missing_install_is_told_of_first() {
     }
 }
 
-/// REQ-DAEMON-001: a clone of the URL a flowverse had before is none of the one it has now, and
+/// A clone of the URL a flowverse had before is none of the one it has now, and
 /// lists nothing for it.
 #[tokio::test]
 async fn a_clone_of_another_url_is_not_the_flowverses() {
@@ -1726,7 +1726,7 @@ async fn a_clone_of_another_url_is_not_the_flowverses() {
     assert_eq!(asked().await, unfetched);
 }
 
-/// REQ-DAEMON-024: settings that cannot be read are neither written over nor taken for written.
+/// Settings that cannot be read are neither written over nor taken for written.
 #[tokio::test]
 async fn a_set_up_is_refused_over_broken_settings() {
     let served = Served::new();
@@ -1740,7 +1740,7 @@ async fn a_set_up_is_refused_over_broken_settings() {
     assert_eq!(fs::read_to_string(&at).unwrap(), "[broken\n");
 }
 
-/// REQ-DAEMON-010: a check hands everything given to what admits a start, and answers with it.
+/// A check hands everything given to what admits a start, and answers with it.
 #[tokio::test]
 async fn a_check_is_admitted_and_answered() {
     let served = Served::new();
@@ -1864,7 +1864,7 @@ async fn a_flow_env_on_another_driver_is_refused() {
     check("").await.unwrap();
 }
 
-/// REQ-DAEMON-010: an environment is `<driver>[@<machine>][/<workdir>]`, so an `@` after the first
+/// An environment is `<driver>[@<machine>][/<workdir>]`, so an `@` after the first
 /// `/` is the workdir's own and names no machine.
 #[test]
 fn an_at_sign_in_a_workdir_names_no_machine() {
@@ -1893,7 +1893,7 @@ fn an_at_sign_in_a_workdir_names_no_machine() {
     assert!(why.contains("ssh has nothing on this machine"), "{why}");
 }
 
-/// REQ-DAEMON-001: the env drivers there are, Humanize's own in the order they are told of.
+/// The env drivers there are, Humanize's own in the order they are told of.
 #[tokio::test]
 async fn environments_are_listed_with_what_was_added_last() {
     let served = Served::new();
@@ -1925,7 +1925,7 @@ fn works(at: &Path, spec: &Value) {
     writes(&at.join("spec.json"), &spec.to_string());
 }
 
-/// REQ-DAEMON-001: each CLI here is told of with its accounts, one that lacks what its driver
+/// Each CLI here is told of with its accounts, one that lacks what its driver
 /// needs with the way to add it, and one that is not here with that alone.
 #[test]
 fn coding_agents_are_told_of_with_their_accounts() {
@@ -1996,7 +1996,7 @@ fn coding_agents_are_told_of_with_their_accounts() {
     assert_eq!(asked, Some(json!({"workspace": at})));
 }
 
-/// REQ-DAEMON-014: a flow is loaded by a worker of its own, whichever language it is written in,
+/// A flow is loaded by a worker of its own, whichever language it is written in,
 /// and each role answered with the CLIs here that serve it.
 #[test]
 fn a_flow_is_loaded_by_the_worker_it_brings() {
@@ -2089,7 +2089,7 @@ fn worked(home: &Home, marks: &[&str]) -> PathBuf {
     at
 }
 
-/// REQ-DAEMON-014: as the daemon stops, the worker of a question is told to stop, and ended with
+/// As the daemon stops, the worker of a question is told to stop, and ended with
 /// all it started where it is still there 20 s after.
 #[test]
 fn a_question_that_hangs_ends_with_the_daemon() {
@@ -2124,7 +2124,7 @@ fn stops(daemon: &mut common::DaemonGuard) {
     assert!(daemon.0.wait().unwrap().success());
 }
 
-/// REQ-DAEMON-014: a question is answered once its worker said, though that is slow to go, and
+/// A question is answered once its worker said, though that is slow to go, and
 /// the daemon stops at once where no worker is left. What one that went by itself left running is
 /// let be.
 #[test]
@@ -2189,7 +2189,7 @@ impl Drop for Detached<'_> {
     }
 }
 
-/// REQ-DAEMON-027: a worker slow to go keeps the daemon there, which serves whoever comes
+/// A worker slow to go keeps the daemon there, which serves whoever comes
 /// meanwhile, and goes once the worker did.
 #[test]
 fn a_worker_slow_to_go_keeps_the_daemon_serving() {
@@ -2228,7 +2228,7 @@ fn a_worker_slow_to_go_keeps_the_daemon_serving() {
     }
 }
 
-/// REQ-DAEMON-014: the code of a flow is run once for a call, whatever is asked of it.
+/// The code of a flow is run once for a call, whatever is asked of it.
 #[test]
 fn a_call_starts_one_worker() {
     let home = Home::new();
@@ -2343,7 +2343,7 @@ impl Served {
     }
 }
 
-/// REQ-DAEMON-014: a ref comes to one flow, read from where it is asked.
+/// A ref comes to one flow, read from where it is asked.
 #[tokio::test]
 async fn a_ref_comes_to_a_flow() {
     let served = Served::new();
@@ -2539,7 +2539,7 @@ async fn a_ref_comes_to_a_flow() {
     assert!(offered.contains(&("@local/many:do".into(), "does".into())));
 }
 
-/// REQ-DAEMON-014: a flow of a repository is fetched at the commit its rev stands at, once.
+/// A flow of a repository is fetched at the commit its rev stands at, once.
 #[tokio::test]
 async fn a_flow_of_a_repository_is_pinned() {
     let served = Served::new();
@@ -2623,7 +2623,7 @@ async fn a_flow_of_a_repository_is_pinned() {
     );
 }
 
-/// REQ-DAEMON-014: two asking for a flow of one repository at once make one clone between them.
+/// Two asking for a flow of one repository at once make one clone between them.
 #[tokio::test]
 async fn one_clone_is_made_for_two_at_once() {
     // Run again by itself with a `git` before the real one that says what it was asked.
@@ -2746,12 +2746,12 @@ async fn req_daemon_047_a_named_flow_is_fetched_as_the_user_reaches_it() {
     assert!(!told.iter().any(|one| one.starts_with("OF_THE_USERS_OWN")));
 }
 
-/// REQ-DAEMON-014: why a repository over ssh is not fetched is said without what signs in to it,
+/// Why a repository over ssh is not fetched is said without what signs in to it,
 /// though ssh names where it was going by no URL.
 #[tokio::test]
-async fn req_daemon_014_what_ssh_says_is_shown_without_what_signs_in() {
+async fn what_ssh_says_is_shown_without_what_signs_in() {
     // Run again by itself, as which ssh there is is told by the environment.
-    const NAME: &str = "req_daemon_014_what_ssh_says_is_shown_without_what_signs_in";
+    const NAME: &str = "what_ssh_says_is_shown_without_what_signs_in";
     if std::env::var_os("SSH_REFUSES").is_none() {
         let root = tempfile::tempdir().unwrap();
         let ssh = root.path().join("ssh");
@@ -2795,9 +2795,9 @@ async fn req_daemon_014_what_ssh_says_is_shown_without_what_signs_in() {
     );
 }
 
-/// REQ-DAEMON-014: a ref that is none is refused without what signs its URL in.
+/// A ref that is none is refused without what signs its URL in.
 #[tokio::test]
-async fn req_daemon_014_a_ref_written_wrong_is_shown_without_what_signs_in() {
+async fn a_ref_written_wrong_is_shown_without_what_signs_in() {
     let served = Served::new();
     for said in [
         "git+ftp://me:TOKEN@h.test/r",
@@ -2816,7 +2816,7 @@ async fn req_daemon_014_a_ref_written_wrong_is_shown_without_what_signs_in() {
     }
 }
 
-/// REQ-DAEMON-014: a commit says what a flow of it is, so a link out of its checkout is no flow.
+/// A commit says what a flow of it is, so a link out of its checkout is no flow.
 #[tokio::test]
 async fn a_link_out_of_a_checkout_is_no_flow_of_it() {
     use std::os::unix::fs::symlink;
@@ -2846,7 +2846,7 @@ async fn a_link_out_of_a_checkout_is_no_flow_of_it() {
     }
 }
 
-/// REQ-DAEMON-014: a rev is the branch or tag of that very name, not one whose name ends in it,
+/// A rev is the branch or tag of that very name, not one whose name ends in it,
 /// and a tag that is an object of its own is fetched but once.
 #[tokio::test]
 async fn a_rev_is_named_whole() {
@@ -2905,7 +2905,7 @@ fn referred(at: &Path) -> impl Fn(&str) -> String {
     }
 }
 
-/// REQ-DAEMON-014: a rev is a branch of the repository's before a tag, and a tag before any other
+/// A rev is a branch of the repository's before a tag, and a tag before any other
 /// ref of that name; what a repository that is a clone keeps of its remote comes last. A commit may
 /// be written short, unless a branch has that name.
 #[tokio::test]
@@ -2943,7 +2943,7 @@ async fn a_rev_is_a_branch_before_any_other_ref() {
     }
 }
 
-/// REQ-DAEMON-014: a rev that is no ref or commit of the repository is none, whatever a clone of it
+/// A rev that is no ref or commit of the repository is none, whatever a clone of it
 /// would make of the name, and nothing is cloned to find out.
 #[tokio::test]
 async fn a_rev_the_repository_has_not_is_refused() {
@@ -2981,7 +2981,7 @@ async fn a_rev_the_repository_has_not_is_refused() {
     assert!(kept.is_empty(), "{kept:?}");
 }
 
-/// REQ-DAEMON-014: what is in the way of a checkout is neither run nor removed, and the clone made
+/// What is in the way of a checkout is neither run nor removed, and the clone made
 /// for it is gone.
 #[tokio::test]
 async fn what_is_in_the_way_of_a_checkout_is_not_taken_for_one() {
@@ -3010,7 +3010,7 @@ async fn what_is_in_the_way_of_a_checkout_is_not_taken_for_one() {
     assert!(at.join("hmz.toml").exists());
 }
 
-/// REQ-DAEMON-014: a checkout there is nowhere to keep says what the system said of it.
+/// A checkout there is nowhere to keep says what the system said of it.
 #[tokio::test]
 async fn a_checkout_there_is_nowhere_to_keep_says_why() {
     let served = Served::new();
@@ -3031,7 +3031,7 @@ async fn a_checkout_there_is_nowhere_to_keep_says_why() {
     );
 }
 
-/// REQ-DAEMON-014: a checkout is taken from no directory another user could have written.
+/// A checkout is taken from no directory another user could have written.
 #[tokio::test]
 async fn a_checkout_somebody_could_have_planted_is_refused() {
     let served = Served::new();
@@ -3052,7 +3052,7 @@ async fn a_checkout_somebody_could_have_planted_is_refused() {
     assert!(!message.contains("key"), "{message}");
 }
 
-/// REQ-DAEMON-014: a rev is never an option of git's.
+/// A rev is never an option of git's.
 #[tokio::test]
 async fn a_rev_is_no_option() {
     let served = Served::new();

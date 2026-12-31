@@ -368,7 +368,7 @@ fn req_desktop_003_the_programs_of_the_release_are_put_on_this_machine() {
     assert_eq!(asked.lines().count(), 1, "{asked}");
 }
 
-/// REQ-DESKTOP-003, REQ-SDK-021: the release that the user's `hmz-daemon` is of stays on another
+/// REQ-DESKTOP-003: the release that the user's `hmz-daemon` is of stays on another
 /// machine; on this one no link alone keeps a release.
 #[test]
 fn req_desktop_003_what_a_link_leads_to_stays_on_another_machine() {
@@ -532,7 +532,7 @@ fn req_desktop_003_what_fetches_them_ends_with_the_pipe() {
     assert_eq!(world.held(), Vec::<String>::new());
 }
 
-/// REQ-DESKTOP-003 (WSL with neither Python nor uv): as the app starts, and as it opens a pipe.
+/// REQ-DESKTOP-003: as the app starts, and as it opens a pipe.
 #[test]
 fn req_desktop_003_the_programs_of_the_release_are_put_in_wsl() {
     let world = World::new(true);

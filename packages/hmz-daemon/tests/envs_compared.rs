@@ -253,7 +253,7 @@ fn here(then: &Value) -> Value {
     json!({"error": [then["error"][0], said]})
 }
 
-/// The `env.*` calls of `protocol/flow/openrpc.json`, and REQ-FLOW-019 for what they refuse with.
+/// The `env.*` calls of `protocol/flow/openrpc.json`, and what they refuse with.
 #[test]
 fn the_local_environment_does_to_random_trees_what_the_python_one_did() {
     // Every file there is, so that more may be recorded beside the ones kept.

@@ -1,4 +1,4 @@
-"""Which `hmz-connector` the SDK runs: one of its own version, wherever that is (REQ-SDK-011)."""
+"""Which `hmz-connector` the SDK runs: one of its own version, wherever that is."""
 
 from __future__ import annotations
 

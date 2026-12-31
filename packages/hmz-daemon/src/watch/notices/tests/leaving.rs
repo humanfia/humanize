@@ -28,7 +28,7 @@ impl AsyncWrite for Gone {
     }
 }
 
-/// REQ-DAEMON-039: the end of a run whose host went as it ended is noticed though the daemon asked
+/// The end of a run whose host went as it ended is noticed though the daemon asked
 /// that host how it stands as it went, and could not, before it read what it had said last.
 #[tokio::test(start_paused = true)]
 async fn an_end_is_noticed_of_a_host_asked_as_it_goes() {

@@ -209,7 +209,7 @@ mod tests {
         assert!(skipped[1].why.contains("name: Field required"));
     }
 
-    /// REQ-DAEMON-016: one place holds Humanize's own of both types.
+    /// One place holds Humanize's own of both types.
     #[test]
     fn humanizes_own_of_another_type_are_passed_over_unsaid() {
         let held = tempfile::tempdir().unwrap();

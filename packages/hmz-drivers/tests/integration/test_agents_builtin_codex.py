@@ -1679,7 +1679,7 @@ def test_interjecting_with_no_turn_running_is_refused(tmp_path: Path) -> None:
 def test_a_word_put_in_before_the_turn_is_open_is_the_next_one_s(
     spawner: Spawner, server: _Server, tmp_path: Path, asked: str
 ) -> None:
-    """REQ-HRNDRV-015: nothing of it is sent, and it can be put in once the turn is open."""
+    """Nothing of it is sent, and it can be put in once the turn is open."""
     session = _agent().new(tmp_path)
     early: list[str] = []
     heard = spawner.heard
@@ -1791,7 +1791,7 @@ def test_a_goal_is_set_on_the_thread_and_pursued_until_met(
 def test_a_word_put_in_where_codex_takes_none_is_refused(
     spawner: Spawner, server: _Server, tmp_path: Path, asked: str
 ) -> None:
-    """REQ-HRNDRV-015: not as one that comes too early, which would be put in again."""
+    """Not as one that comes too early, which would be put in again."""
     session = _agent().new(tmp_path)
     late, refused = False, list[RuntimeError]()
     heard = spawner.heard

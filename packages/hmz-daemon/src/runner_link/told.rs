@@ -72,9 +72,9 @@ mod tests {
         fn serve(&self, _: Call) {}
     }
 
-    /// REQ-DAEMON-020: one that fell behind while it was told what it missed is let go of too.
+    /// One that fell behind while it was told what it missed is let go of too.
     #[tokio::test]
-    async fn req_daemon_020_one_behind_as_it_attaches_is_let_go_of() {
+    async fn one_behind_as_it_attaches_is_let_go_of() {
         let held = idle();
         let (near, _far) = tokio::io::duplex(1024);
         let (from, to) = tokio::io::split(near);

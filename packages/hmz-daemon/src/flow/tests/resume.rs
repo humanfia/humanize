@@ -24,7 +24,6 @@ fn begins(parent: &Value, digest: &str) -> Value {
     })
 }
 
-/// REQ-FLOW-022, REQ-FLOW-023, REQ-FLOW-032.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_epic_picked_up_goes_on_from_what_its_calls_kept() {
     let mut bench = Bench::new(json!({"resumable": true}));
@@ -409,7 +408,7 @@ async fn files_a_flow_registers_are_kept_once_by_what_is_in_them() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-022: calls of one digest begun at once are read back.
+/// Calls of one digest begun at once are read back.
 #[tokio::test(flavor = "multi_thread")]
 async fn calls_begun_at_once_are_written_down_in_their_order() {
     let bench = Bench::new(json!({"resumable": true}));
@@ -499,7 +498,7 @@ pub fn changes() -> impl Strategy<Value = Vec<(String, Option<String>)>> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(192))]
 
-    /// INV-FLOW-007: what was set last is read back as it was written, by the epic that picks
+    /// What was set last is read back as it was written, by the epic that picks
     /// this one up and by the one after it. A key set again keeps its place, and one deleted and
     /// set again comes last.
     #[test]

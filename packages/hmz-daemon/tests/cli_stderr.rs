@@ -113,10 +113,10 @@ fn texts(told: &[Value]) -> Vec<String> {
         .collect()
 }
 
-/// REQ-DAEMON-054: each client is told each line, of a turn or of none, in the order they came,
+/// Each client is told each line, of a turn or of none, in the order they came,
 /// and nothing of who wrote it.
 #[test]
-fn req_daemon_054_a_line_of_a_cli_is_told_to_every_client() {
+fn a_line_of_a_cli_is_told_to_every_client() {
     let mut epic = Epic::new();
     let mut other = RpcClient::connect(&epic.env.sock());
     other.hello();
@@ -149,10 +149,10 @@ fn req_daemon_054_a_line_of_a_cli_is_told_to_every_client() {
     assert!(!said.any(|one| one["text"] == "last"));
 }
 
-/// REQ-DAEMON-054: a client that attaches later is told it among what was, in its place, and it is
+/// A client that attaches later is told it among what was, in its place, and it is
 /// written nowhere beside the epic's record.
 #[test]
-fn req_daemon_054_a_client_that_attaches_later_is_told_it() {
+fn a_client_that_attaches_later_is_told_it() {
     let mut epic = Epic::new();
     let steps = json!([{"printed": "warn: one"}, {"say": "hi"}, {"printed": "warn: two"}]);
     assert_eq!(epic.printed("double/m", &steps), ["warn: one", "warn: two"]);
@@ -175,17 +175,17 @@ fn req_daemon_054_a_client_that_attaches_later_is_told_it() {
     }
 }
 
-/// REQ-DAEMON-054: with a driver that sends none, nothing its CLI writes is told.
+/// With a driver that sends none, nothing its CLI writes is told.
 #[test]
-fn req_daemon_054_a_driver_that_sends_none_is_as_it_was() {
+fn a_driver_that_sends_none_is_as_it_was() {
     let mut epic = Epic::new();
     let none: [&str; 0] = [];
     assert_eq!(epic.printed("double/m", &json!([{"say": "hi"}])), none);
 }
 
-/// REQ-DAEMON-054: a line of a session no epic has is told to nobody, and the turn goes on.
+/// A line of a session no epic has is told to nobody, and the turn goes on.
 #[test]
-fn req_daemon_054_a_line_of_a_session_nobody_has_is_told_to_nobody() {
+fn a_line_of_a_session_nobody_has_is_told_to_nobody() {
     let mut epic = Epic::new();
     let steps = json!([
         {"printed": "whose?", "in": "nobody's"},

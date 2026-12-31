@@ -340,7 +340,7 @@ mod tests {
         assert!(files(home, &globs, "").is_empty());
     }
 
-    /// REQ-DAEMON-001: the sessions of a harness are listed however long its driver takes to come up,
+    /// The sessions of a harness are listed however long its driver takes to come up,
     /// as long as it does: they are not said to be none.
     #[tokio::test]
     async fn a_driver_that_is_long_in_coming_up_is_waited_for() {

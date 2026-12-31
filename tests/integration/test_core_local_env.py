@@ -1,7 +1,7 @@
 """A flow's `LocalEnv` role, given an environment on the line of `hmz run`.
 
 Each run here is a real `python -m hmz run` of a flow with two such roles, one of which `-e`
-names. Covers REQ-CLI-010, REQ-DAEMON-013 and REQ-FLOW-009.
+names. Covers REQ-DAEMON-013.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ def there(tmp_path: Path) -> Path:
     return at.resolve()
 
 
-def test_req_cli_010_a_local_env_role_works_where_the_line_says(
+def test_a_local_env_role_works_where_the_line_says(
     tmp_path: Path, named: str, there: Path
 ) -> None:
     out, base = tmp_path / "out.json", tmp_path / "base"
@@ -216,7 +216,7 @@ def test_req_daemon_011_a_role_goes_nowhere_that_says_it_lacks_a_mixin_of_it(
     assert out.read_text() == str(there)
 
 
-def test_req_cli_010_a_local_env_role_is_given_once(
+def test_a_local_env_role_is_given_once(
     tmp_path: Path, named: str, there: Path
 ) -> None:
     out = tmp_path / "out.json"

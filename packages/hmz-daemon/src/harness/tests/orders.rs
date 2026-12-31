@@ -32,10 +32,10 @@ fn holds<T: std::fmt::Debug>(
     runtime.block_on(async { bench.harnesses().close().await });
 }
 
-/// INV-HRNDRV-003: whoever follows a turn hears what its agent said in the order it was said,
+/// Whoever follows a turn hears what its agent said in the order it was said,
 /// all of it between the turn's beginning and its result.
 #[test]
-fn inv_hrndrv_003_what_is_said_is_told_in_order() {
+fn what_is_said_is_told_in_order() {
     let kind = prop_oneof![
         Just("text"),
         Just("tool"),
@@ -65,10 +65,10 @@ fn inv_hrndrv_003_what_is_said_is_told_in_order() {
     });
 }
 
-/// INV-HRNDRV-004, REQ-HRNDRV-014: each turn comes to one answer, whatever is done to it
+/// Each turn comes to one answer, whatever is done to it
 /// meanwhile and in whatever order, and the session takes the next.
 #[test]
-fn inv_hrndrv_004_a_turn_is_answered_once() {
+fn a_turn_is_answered_once() {
     let one = prop_oneof![
         Just(Does::Interrupts),
         Just(Does::Leaves),

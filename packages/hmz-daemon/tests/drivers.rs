@@ -126,9 +126,9 @@ fn refused(said: &Value, code: i64, why: &str) {
     assert!(message.contains(why), "{message}");
 }
 
-/// REQ-DAEMON-016 (Listing a format 1 driver): every field of both kinds, from the manifest.
+/// Every field of both kinds, from the manifest.
 #[test]
-fn req_daemon_016_a_driver_is_listed_with_all_its_package_says() {
+fn a_driver_is_listed_with_all_its_package_says() {
     let home = Home::new();
     let mut client = home.client();
     let env = home.at("env");
@@ -199,10 +199,10 @@ fn req_daemon_016_a_driver_is_listed_with_all_its_package_says() {
     );
 }
 
-/// REQ-ENVDRV-009, REQ-DAEMON-042: what a format 0 driver depends on is installed by its host
+/// REQ-DAEMON-042: what a format 0 driver depends on is installed by its host
 /// before it is put in place, where `envdrivers.list` says.
 #[test]
-fn req_envdrv_009_dependencies_are_installed_before_the_driver() {
+fn dependencies_are_installed_before_the_driver() {
     let home = Home::new();
     let mut client = home.client();
     let from = home.at("from");
@@ -377,10 +377,10 @@ fn req_daemon_042_a_name_that_is_no_text_is_listed() {
     assert!(at.ends_with("/caf\u{fffd}.zip"), "{at}");
 }
 
-/// REQ-ENVDRV-002, REQ-HRNDRV-002: a manifest that is not as its schema states is refused before
+/// A manifest that is not as its schema states is refused before
 /// any process is started.
 #[test]
-fn req_envdrv_002_req_hrndrv_002_a_bad_manifest_starts_nothing() {
+fn a_bad_manifest_starts_nothing() {
     let home = Home::new();
     let mut client = home.client();
     for kind in ["env", "harness"] {
@@ -417,7 +417,7 @@ fn req_envdrv_002_req_hrndrv_002_a_bad_manifest_starts_nothing() {
     assert_eq!(home.heard(), Vec::<String>::new());
 }
 
-/// REQ-DAEMON-016 (Drivers found in a workspace), INV-ENVDRV-001, INV-HRNDRV-001, INV-DAEMON-007:
+/// INV-ENVDRV-001, INV-HRNDRV-001, INV-DAEMON-007:
 /// a driver nobody installed is told by its manifest, and nothing of it is run.
 #[test]
 fn inv_envdrv_001_inv_hrndrv_001_inv_daemon_007_a_workspaces_drivers_never_run() {
@@ -466,10 +466,10 @@ fn inv_envdrv_001_inv_hrndrv_001_inv_daemon_007_a_workspaces_drivers_never_run()
     assert_eq!(home.heard(), Vec::<String>::new());
 }
 
-/// REQ-DAEMON-016 (Listing harness drivers): one that cannot be used says why, and the others are
+/// One that cannot be used says why, and the others are
 /// listed all the same, each by a process of its own.
 #[test]
-fn req_daemon_016_a_harness_that_will_not_load_says_why() {
+fn a_harness_that_will_not_load_says_why() {
     let home = Home::new();
     let mut client = home.client();
     let place = home.data("harnessdrivers");
@@ -552,9 +552,9 @@ fn req_daemon_016_a_harness_that_will_not_load_says_why() {
     assert_eq!(count("raises driver.hello"), 1);
 }
 
-/// REQ-DAEMON-016: a package put in place of another is asked in a process of its own.
+/// A package put in place of another is asked in a process of its own.
 #[test]
-fn req_daemon_016_an_installed_driver_is_started_anew() {
+fn an_installed_driver_is_started_anew() {
     let home = Home::new();
     let mut client = home.client();
     let from = home.at("from");
@@ -591,9 +591,9 @@ fn the_python_is_asked_without_a_trace() {
     assert!(asked.lines().all(|one| one == "-BPc unset"), "{asked}");
 }
 
-/// REQ-DAEMON-018 (No usable interpreter, A driver for another Python).
+/// No usable interpreter, A driver for another Python.
 #[test]
-fn req_daemon_018_drivers_are_listed_whatever_python_there_is() {
+fn drivers_are_listed_whatever_python_there_is() {
     let home = Home::new();
     let place = home.data("envdrivers");
     let rest = format!("requires-python = \">=4\"\n{OBJECT}");
@@ -629,9 +629,9 @@ fn req_daemon_018_drivers_are_listed_whatever_python_there_is() {
     );
 }
 
-/// REQ-DAEMON-016: of one id the nearest driver answers, and those it hides are said apart.
+/// Of one id the nearest driver answers, and those it hides are said apart.
 #[test]
-fn req_daemon_016_the_nearest_driver_answers() {
+fn the_nearest_driver_answers() {
     let home = Home::new();
     let mut client = home.client();
     let mine = home.data("harnessdrivers");
@@ -977,7 +977,7 @@ fn req_daemon_047_a_driver_over_a_connection_nothing_protects_is_refused() {
     assert_eq!(ids(&said["env_drivers"]), [""; 0]);
 }
 
-/// REQ-DAEMON-047 (Over ssh with a key an agent holds): git reaches a host as the user does, with
+/// REQ-DAEMON-047: git reaches a host as the user does, with
 /// the agent, the proxies and the certificates of the user's own, and is told nothing else.
 #[test]
 fn req_daemon_047_a_driver_is_installed_over_ssh_by_a_key_an_agent_holds() {
@@ -1070,7 +1070,7 @@ fn harnesses_say_where_their_users_skills_are() {
     );
 }
 
-/// REQ-DAEMON-016, REQ-DAEMON-042: nothing is installed or removed while anything is going.
+/// REQ-DAEMON-042: nothing is installed or removed while anything is going.
 #[test]
 fn drivers_change_once_nothing_is_going() {
     let mut home = Home::new();
@@ -1130,11 +1130,11 @@ fn drivers_change_once_nothing_is_going() {
     home.daemon.take();
 }
 
-/// REQ-DAEMON-016: a harness whose nearest package will not load is what the next package of its id
+/// A harness whose nearest package will not load is what the next package of its id
 /// says it is, whatever the settings add under that name; one that only waits for its dependencies
 /// is not given up for another.
 #[test]
-fn req_daemon_016_the_next_package_answers_where_the_nearest_will_not_load() {
+fn the_next_package_answers_where_the_nearest_will_not_load() {
     let mut home = Home::new();
     home.daemon.take();
     let mine = home.data("harnessdrivers");
@@ -1189,10 +1189,10 @@ fn req_daemon_016_the_next_package_answers_where_the_nearest_will_not_load() {
     );
 }
 
-/// REQ-DAEMON-022: what installs the dependencies of an install given up is told so, and let take
+/// What installs the dependencies of an install given up is told so, and let take
 /// away what it had so far.
 #[test]
-fn req_daemon_022_a_prepare_given_up_leaves_nothing() {
+fn a_prepare_given_up_leaves_nothing() {
     let home = Home::new();
     let (from, half) = (home.at("from"), home.at("half"));
     let wants = format!("dependencies = [\"six\"]\n{OBJECT}");
@@ -1276,10 +1276,10 @@ fn stops(home: &mut Home) -> Duration {
     since.elapsed()
 }
 
-/// REQ-DAEMON-016 (Listing harness drivers): the process of a driver that was only asked what it is
+/// The process of a driver that was only asked what it is
 /// ends soon after, though the client that asked is still there, and what it said is answered on.
 #[test]
-fn req_daemon_016_a_driver_only_asked_what_it_is_is_soon_let_go() {
+fn a_driver_only_asked_what_it_is_is_soon_let_go() {
     let home = Home::new();
     let at = lingers(&home, "harness", &json!({}), "true");
     let mut client = home.client();
@@ -1296,10 +1296,10 @@ fn req_daemon_016_a_driver_only_asked_what_it_is_is_soon_let_go() {
     assert_eq!(hellos.count(), 1, "{heard:?}");
 }
 
-/// REQ-DAEMON-016: a driver the daemon asked something is waited for as the daemon stops, whether
+/// A driver the daemon asked something is waited for as the daemon stops, whether
 /// or not it was answering still.
 #[test]
-fn req_daemon_016_a_driver_is_waited_for_as_the_daemon_stops() {
+fn a_driver_is_waited_for_as_the_daemon_stops() {
     let mut left = Vec::new();
     for (kind, method) in [("harness", "driver.info"), ("env", "env.open")] {
         let mut home = Home::new();
@@ -1327,10 +1327,10 @@ fn req_daemon_016_a_driver_is_waited_for_as_the_daemon_stops() {
     assert_eq!(left, [""; 0], "not waited for");
 }
 
-/// REQ-ENVDRV-020: one that takes longer does not keep the daemon there for ever, and an env
+/// One that takes longer does not keep the daemon there for ever, and an env
 /// driver goes on taking down what it opened.
 #[test]
-fn req_envdrv_020_a_driver_that_takes_longer_keeps_no_daemon() {
+fn a_driver_that_takes_longer_keeps_no_daemon() {
     for (kind, method) in [("harness", "driver.info"), ("env", "env.open")] {
         let mut home = Home::new();
         let half = home.at("half");

@@ -180,7 +180,7 @@ def test_remove_asks_first(
 def test_the_help_of_install_says_what_a_package_may_run(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-CLI-001: the help, on standard output, says what installing one gives it."""
+    """The help, on standard output, says what installing one gives it."""
     with pytest.raises(SystemExit) as ended:
         main(["driver", "harness", "install", "--help"])
     assert ended.value.code == 0

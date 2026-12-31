@@ -185,7 +185,7 @@ mod tests {
 
     use super::*;
 
-    /// REQ-DAEMON-001: a tool of hers given up lets go of the host it attached to, whether it had
+    /// A tool of hers given up lets go of the host it attached to, whether it had
     /// attached by then or not.
     #[tokio::test]
     async fn what_is_given_up_lets_go_of_its_host() {
@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(heard, "");
     }
 
-    /// REQ-DAEMON-001: a daemon that takes her link up and says nothing fails the tool that waits
+    /// A daemon that takes her link up and says nothing fails the tool that waits
     /// on it, and the next is called over another session.
     #[tokio::test(start_paused = true)]
     async fn a_daemon_that_says_no_hello_is_not_waited_on_for_ever() {

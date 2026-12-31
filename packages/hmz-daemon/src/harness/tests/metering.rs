@@ -60,10 +60,10 @@ impl crate::seam::money::UsageSink for Steps {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(200))]
 
-    /// INV-HRNDRV-002, REQ-HRNDRV-012: what is known of an attempt never grows, and each report
+    /// What is known of an attempt never grows, and each report
     /// stands in place of the attempt's last.
     #[test]
-    fn inv_hrndrv_002_an_attempt_is_counted_once_and_never_better(all in reports()) {
+    fn an_attempt_is_counted_once_and_never_better(all in reports()) {
         let meter = Meter::new(FakeClock::new(false), Some(Arc::new(List)));
         let sink = Arc::new(Steps::default());
         meter.begin(sink.clone(), Limits::default());
@@ -101,9 +101,9 @@ proptest! {
         prop_assert!(meter.ends().is_ok());
     }
 
-    /// REQ-DAEMON-044: a turn is past its limit from the first report that brings it there.
+    /// A turn is past its limit from the first report that brings it there.
     #[test]
-    fn req_daemon_044_a_limit_is_reached_once(all in reports(), most in 1..200u32) {
+    fn a_limit_is_reached_once(all in reports(), most in 1..200u32) {
         let meter = Meter::new(FakeClock::new(false), Some(Arc::new(List)));
         let limits = Limits { cost: Some(most.into()), cost_graceful: false, ..Limits::default() };
         meter.begin(Arc::new(Steps::default()), limits);
@@ -131,7 +131,7 @@ fn metered(prices: Option<Arc<dyn Prices>>) -> (Meter, Arc<Spent>) {
     (meter, sink)
 }
 
-/// REQ-DAEMON-044: a turn is over only once all that was charged to it is where it is added up.
+/// A turn is over only once all that was charged to it is where it is added up.
 #[test]
 fn a_turn_waits_for_what_was_charged_to_it() {
     struct Slow {
@@ -171,7 +171,7 @@ fn a_turn_waits_for_what_was_charged_to_it() {
     assert_eq!(*lock(&sink.taken), [3, 0]);
 }
 
-/// REQ-DAEMON-044: what is priced is each model's tokens as its driver counted them: those that
+/// What is priced is each model's tokens as its driver counted them: those that
 /// went to a one-hour cache and those a dearer price applies to, beside the rest.
 #[test]
 fn tokens_are_priced_as_their_driver_counted_them() {
@@ -201,7 +201,7 @@ fn tokens_are_priced_as_their_driver_counted_them() {
     assert_eq!(asked, models);
 }
 
-/// REQ-DAEMON-044: what has no price is no money, and is not said to be all that was spent.
+/// What has no price is no money, and is not said to be all that was spent.
 #[test]
 fn what_has_no_price_is_not_known() {
     let told = |model: &str| {
@@ -329,7 +329,7 @@ impl crate::seam::money::UsageSink for Slow {
     }
 }
 
-/// REQ-DAEMON-044: a turn is over only once what was charged to it has reached its books, so that
+/// A turn is over only once what was charged to it has reached its books, so that
 /// a run closes them with all it spent.
 #[test]
 fn a_turn_ends_after_the_charges_on_their_way_to_its_sink() {

@@ -81,7 +81,7 @@ fn node(id: &str, uses: &str, on: Value) -> Value {
     json!({"id": id, "use": uses, "balance": "", "among": [], "spread": 0, "on": on})
 }
 
-/// REQ-DAEMON-041: written whole to the settings, for this and every later daemon.
+/// Written whole to the settings, for this and every later daemon.
 #[test]
 fn a_nous_is_kept_whole_for_every_later_daemon() {
     let mut home = Home::new("");
@@ -134,7 +134,7 @@ fn a_nous_is_kept_whole_for_every_later_daemon() {
     assert_eq!(named(&again, "smart"), &whole);
 }
 
-/// INV-DAEMON-002: what is written is as `settings.schema.json` states.
+/// What is written is as `settings.schema.json` states.
 fn conforms(written: &toml::Value) {
     let schema = include_str!("../../../protocol/daemon/schemas/settings.schema.json");
     let schema: Value = serde_json::from_str(schema).unwrap();
@@ -147,7 +147,7 @@ fn conforms(written: &toml::Value) {
     assert!(whys.is_empty(), "{whys:#?}");
 }
 
-/// REQ-DAEMON-041: an invalid one is refused, and leaves the settings as they were.
+/// An invalid one is refused, and leaves the settings as they were.
 #[test]
 fn an_invalid_nous_is_refused_and_changes_nothing() {
     let home = Home::new("[nous.a]\ngraph = \"one/m\"\n");
@@ -225,7 +225,7 @@ fn an_invalid_nous_is_refused_and_changes_nothing() {
     assert_eq!(home.settings(), was);
 }
 
-/// REQ-DAEMON-041: one in use is not cleared.
+/// One in use is not cleared.
 #[test]
 fn a_nous_in_use_is_not_cleared() {
     let home = Home::new("");
@@ -357,7 +357,7 @@ fn what_names_a_harness_that_is_away_is_not_lost() {
     assert_eq!(nodes[0]["use"], "away@work/m:high");
 }
 
-/// REQ-DAEMON-041: an entry whose driver is away is one written down as any other: what it names
+/// An entry whose driver is away is one written down as any other: what it names
 /// is not cleared under it, a rename follows into it, and its own name is taken.
 #[test]
 fn an_entry_that_is_away_still_names_and_is_named() {
@@ -433,7 +433,7 @@ fn an_entry_that_is_away_still_names_and_is_named() {
     client.does("nous.clear", json!({"name": "frugal"}));
 }
 
-/// REQ-DAEMON-041: a nous that would come round once a driver is back is refused before it is, by
+/// A nous that would come round once a driver is back is refused before it is, by
 /// an entry written against the nous it names or against that one without its effort.
 #[test]
 fn what_comes_round_through_an_entry_that_is_away_is_refused() {
@@ -451,7 +451,7 @@ fn what_comes_round_through_an_entry_that_is_away_is_refused() {
     client.does("nous.set", json!({"name": "cheap", "graph": "one/m:high"}));
 }
 
-/// REQ-DAEMON-024: settings that cannot be read are never written over.
+/// Settings that cannot be read are never written over.
 #[test]
 fn settings_that_cannot_be_read_are_left_alone() {
     let home = Home::new("");
@@ -586,7 +586,7 @@ fn a_daemon_that_starts_asks_what_is_stale() {
     assert_eq!(listed["concrete"], json!(["new/m", "one/m"]));
 }
 
-/// REQ-DAEMON-045 (No network): told not to, a daemon that starts asks no harness for its models,
+/// REQ-DAEMON-045: told not to, a daemon that starts asks no harness for its models,
 /// which a scan that is asked for does all the same.
 #[test]
 fn req_daemon_045_a_daemon_told_not_to_asks_nobody() {

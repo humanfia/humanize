@@ -157,10 +157,10 @@ def _ran(at: Path, *steps: list[str], **how: Any) -> tuple[str, list[Any]]:
     return run.epic, said
 
 
-def test_req_daemon_134_a_snapshot_is_kept_by_the_line_that_took_it(
+def test_a_snapshot_is_kept_by_the_line_that_took_it(
     repository: Path,
 ) -> None:
-    """REQ-DAEMON-134: no epic replaces another line's snapshot; a resumed one keeps its own."""
+    """No epic replaces another line's snapshot; a resumed one keeps its own."""
     first, said = _ran(repository, ["write", "of the first"], ["snapshot", "before"])
     ref = f"{SNAPSHOTS}/{first}/before"
     assert said[1] == ref
@@ -186,10 +186,10 @@ def test_req_daemon_134_a_snapshot_is_kept_by_the_line_that_took_it(
     assert "is not a name git keeps a ref under" in said[1]["refused"]
 
 
-def test_req_daemon_134_snapshots_of_others_and_of_the_earlier_form_are_listed(
+def test_snapshots_of_others_and_of_the_earlier_form_are_listed(
     repository: Path,
 ) -> None:
-    """REQ-DAEMON-134: every ref below `refs/hmz/snapshots/` is listed, and rewound to."""
+    """Every ref below `refs/hmz/snapshots/` is listed, and rewound to."""
     first, said = _ran(repository, ["write", "of the first"], ["snapshot", "before"])
     old = f"{SNAPSHOTS}/before"
     # What was kept before each line had its own.
@@ -221,10 +221,10 @@ def test_req_daemon_134_snapshots_of_others_and_of_the_earlier_form_are_listed(
     assert set(listed) == {*all_kept, f"{SNAPSHOTS}/{run.epic}/mine"}
 
 
-def test_req_daemon_134_a_snapshot_of_the_earlier_form_named_as_the_epic_stays(
+def test_a_snapshot_of_the_earlier_form_named_as_the_epic_stays(
     repository: Path,
 ) -> None:
-    """REQ-DAEMON-134: git keeps no ref below another, so the epic is told, and nothing is lost."""
+    """Git keeps no ref below another, so the epic is told, and nothing is lost."""
     first, said = _ran(repository, ["snapshot", "before"])
     kept = _git(repository, "rev-parse", said[0])
     old = f"{SNAPSHOTS}/{first}"
@@ -237,10 +237,10 @@ def test_req_daemon_134_a_snapshot_of_the_earlier_form_named_as_the_epic_stays(
     assert _git(repository, "rev-parse", old) == kept
 
 
-def test_req_daemon_134_a_line_keeps_its_snapshots_on_another_machine(
+def test_a_line_keeps_its_snapshots_on_another_machine(
     repository: Path,
 ) -> None:
-    """REQ-DAEMON-134: a snapshot taken on a machine reached over ssh is its line's too."""
+    """A snapshot taken on a machine reached over ssh is its line's too."""
     there: dict[str, Any] = {
         "entry": "away",
         "envs": {"code": f"ssh@[there]{repository}"},

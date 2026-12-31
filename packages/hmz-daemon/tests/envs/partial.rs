@@ -9,7 +9,7 @@ use crate::common::partial::{Partial, older};
 use crate::far::there;
 use crate::home::Home;
 
-/// REQ-DAEMON-060: as a client asks for it.
+/// As a client asks for it.
 #[tokio::test]
 async fn nothing_is_fetched_to_rewind_a_partial_clone() {
     let home = Home::new("");
@@ -89,9 +89,9 @@ async fn nothing_is_fetched_to_snapshot_a_partial_clone_or_list_its_snapshots() 
     env.close().await;
 }
 
-/// REQ-DAEMON-061: a flow's own rewind gets what it needs, as every flow has had it.
+/// A flow's own rewind gets what it needs, as every flow has had it.
 #[tokio::test]
-async fn req_daemon_061_a_flow_rewinds_a_partial_clone_to_what_it_left_out() {
+async fn a_flow_rewinds_a_partial_clone_to_what_it_left_out() {
     let home = Home::new("");
     let work = home.work();
     fs::remove_dir(&work).unwrap();
@@ -105,9 +105,9 @@ async fn req_daemon_061_a_flow_rewinds_a_partial_clone_to_what_it_left_out() {
     env.close().await;
 }
 
-/// REQ-DAEMON-061: and so does a worktree a flow derives, of whichever commit.
+/// And so does a worktree a flow derives, of whichever commit.
 #[tokio::test]
-async fn req_daemon_061_a_flow_derives_a_worktree_of_what_a_partial_clone_left_out() {
+async fn a_flow_derives_a_worktree_of_what_a_partial_clone_left_out() {
     let home = Home::new("");
     let work = home.work();
     fs::remove_dir(&work).unwrap();

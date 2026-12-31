@@ -394,7 +394,7 @@ def _connector(at: Path, platform: str = "linux-x86_64") -> None:
 
 
 def test_the_daemon_is_packed_with_what_the_other_jobs_built() -> None:
-    """Each `coganchor`, and the `hmz-connector` of its platform (REQ-SDK-016)."""
+    """Each `coganchor`, and the `hmz-connector` of its platform."""
     assert {"coganchor", "connector"} <= _needs("daemon")
     coganchors, connector = (
         one["with"]

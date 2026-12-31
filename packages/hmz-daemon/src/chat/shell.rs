@@ -170,7 +170,7 @@ mod tests {
         (ran.unwrap(), here.ran(), asked.map(|one| one.1).collect())
     }
 
-    /// REQ-DAEMON-016: what an assistant held to something is typed goes to the controller with
+    /// What an assistant held to something is typed goes to the controller with
     /// its fence, and never to its environment, which would run it held to nothing.
     #[tokio::test]
     async fn a_command_of_a_fenced_assistant_is_the_controllers_alone() {
@@ -181,7 +181,7 @@ mod tests {
         assert!(asked.iter().any(|one| one["fence"] == held), "{asked:?}");
     }
 
-    /// REQ-DAEMON-016: a command that cannot be held as its assistant is runs nowhere, and says
+    /// A command that cannot be held as its assistant is runs nowhere, and says
     /// so as one that failed.
     #[tokio::test]
     async fn a_command_nothing_can_hold_is_not_run() {
@@ -201,7 +201,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-016: only for an assistant its harness says is held to nothing does the
+    /// Only for an assistant its harness says is held to nothing does the
     /// environment itself run it, wherever that is.
     #[tokio::test]
     async fn a_command_of_an_assistant_held_to_nothing_is_run_where_it_works() {
@@ -213,7 +213,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-016: a command of an assistant held to something runs inside its fence, where it
+    /// A command of an assistant held to something runs inside its fence, where it
     /// works, and says how it ended; and one that cannot be is not run.
     #[tokio::test]
     async fn a_command_is_run_inside_the_fence_of_its_assistant() {

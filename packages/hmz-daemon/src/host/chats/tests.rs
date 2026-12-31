@@ -189,7 +189,7 @@ fn looks(host: &Host, ago: Duration) -> bool {
     state.folded
 }
 
-/// REQ-DAEMON-001: on a host of hers no chat is started but by the daemon, with her reach.
+/// On a host of hers no chat is started but by the daemon, with her reach.
 #[tokio::test]
 async fn a_chat_is_started_by_nobody_on_a_host_of_ai_chans() {
     let agent = FakeAgent::new("Otter", []);
@@ -203,7 +203,7 @@ async fn a_chat_is_started_by_nobody_on_a_host_of_ai_chans() {
     assert_eq!(agent.asked().len(), 0);
 }
 
-/// REQ-DAEMON-032: a chat between turns that nobody looks at folds away, and only then.
+/// A chat between turns that nobody looks at folds away, and only then.
 #[tokio::test]
 async fn a_chat_nobody_looks_at_folds_away_after_a_minute() {
     let kept = tempfile::tempdir().unwrap();

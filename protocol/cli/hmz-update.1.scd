@@ -92,7 +92,9 @@ _MDIR_/daemon.sock
 
 _DATA_/programs/_VERSION_/
 	The programs of a release. An archive of the release unpacked here is used as
-	it is.
+	it is. Once those of a release are fetched, those of every other are removed,
+	but the one fetched last before it and those that a running daemon, a running
+	flow runner or the login service uses.
 
 _~/.local/bin/hmz-daemon_, _~/.local/bin/hmz-connector_
 	Links to the programs of the installed release. Whatever else is there by

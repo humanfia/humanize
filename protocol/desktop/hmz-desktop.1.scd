@@ -16,8 +16,8 @@ that hosts the *hmz-web* frontend and bridges daemon sessions by spawning
 window chrome, menus, and copy are inside the black box and are not part of
 the external protocol.
 
-On macOS, launching a second instance hands over to the running instance via
-the single-instance Unix socket and exits.
+On macOS, launching a second instance hands its arguments over to the running
+instance via the single-instance Unix socket and exits.
 
 # OPTIONS
 

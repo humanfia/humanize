@@ -86,7 +86,6 @@ def test_a_flow_s_tools_and_skills_are_offered_wherever_its_harness_runs(
     asked: dict[str, Any],
     at: tuple[str, bool, str, str | None] | None,
 ) -> None:
-    """REQ-HRNDRV-008."""
     del asking
     homed(tmp_path, monkeypatch, "claude", "omp")
     skill = {"name": "review", "at": str(tmp_path / "review")}
@@ -108,7 +107,7 @@ def test_a_flow_s_tools_and_skills_are_offered_wherever_its_harness_runs(
 def test_a_harness_on_an_environment_leaves_the_directory_it_was_named_by(
     host: Host, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-008: it has that environment's variables, and writes nothing in it."""
+    """It has that environment's variables, and writes nothing in it."""
     kept = tmp_path / "other"
     kept.mkdir()
     (kept / "keep.txt").write_text("untouched")
@@ -132,7 +131,7 @@ def test_a_harness_on_an_environment_leaves_the_directory_it_was_named_by(
 def test_a_machine_reached_by_another_route_is_the_machine_of_the_work(
     host: Host, asking: Asking, machine: str, at: tuple[str, bool, str, str | None]
 ) -> None:
-    """REQ-HRNDRV-008: by its id and who the work is done as, whatever the way there."""
+    """By its id and who the work is done as, whatever the way there."""
     del asking
     on = {**GPU["on"], "machine_id": machine, "uid": 1000}
 
@@ -147,7 +146,6 @@ def test_a_machine_reached_by_another_route_is_the_machine_of_the_work(
 def test_a_harness_that_starts_no_program_stays_as_it_was_for_a_hook_hung_later(
     package: Path, host: Host, asking: Asking, hung: str
 ) -> None:
-    """REQ-HRNDRV-008."""
     del asking
     manifest = package / "hmz.toml"
     said = manifest.read_text(encoding="utf-8")
@@ -172,7 +170,7 @@ def test_a_harness_whose_memory_the_run_keeps_stays_where_the_run_is(
     scoped: bool,
     at: tuple[str, bool, str, str | None],
 ) -> None:
-    """REQ-HRNDRV-008: the directory of it is on this machine."""
+    """The directory of it is on this machine."""
     del asking
     homed(tmp_path, monkeypatch, "claude")
     memory = str(tmp_path / "memory") if scoped else None
@@ -187,7 +185,7 @@ def test_a_harness_whose_memory_the_run_keeps_stays_where_the_run_is(
 def test_the_cli_a_session_moved_away_from_is_stopped_as_it_closes(
     host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-025: until then its conversation may still be forked from."""
+    """Until then its conversation may still be forked from."""
     first, second = tmp_path / "one", tmp_path / "two"
     first.mkdir()
     second.mkdir()
@@ -220,7 +218,7 @@ def test_the_cli_a_session_moved_away_from_is_stopped_as_it_closes(
 def test_a_turn_of_a_harness_that_cannot_say_what_it_spends_is_known_of_nothing(
     host: Host, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-029: from its start, and whatever its CLI reports after."""
+    """From its start, and whatever its CLI reports after."""
     spend = steps(["spend", "small", {"output": 3}])
     for model, counting in (("counted-one", "exact"), ("one", "unknown")):
         host.peer.told.clear()
@@ -236,7 +234,7 @@ def test_a_turn_of_a_harness_that_cannot_say_what_it_spends_is_known_of_nothing(
 def test_a_report_says_no_better_than_its_harness_can(
     host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-029: one that accounts for its tokens calls none of them exact."""
+    """One that accounts for its tokens calls none of them exact."""
     session = host.opens(None, workdir=str(tmp_path))
     accounts = property(lambda _: Counting.ACCOUNTED)
     monkeypatch.setattr(type(session.engine), "counting", accounts)
@@ -248,7 +246,7 @@ def test_a_report_says_no_better_than_its_harness_can(
 def test_a_turn_started_onward_is_told_to_its_engine_as_going_on(
     host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008: which keeps the deadline of what the turn before still waits for."""
+    """Which keeps the deadline of what the turn before still waits for."""
     session = host.opens(None, workdir=str(tmp_path))
     took = session.conversation.attempt
     heard: list[bool] = []

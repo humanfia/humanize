@@ -1,7 +1,4 @@
-"""The process a driver runs in, up to the driver: its hello, its pipes and its end.
-
-REQ-HRNDRV-008, REQ-HRNDRV-009, REQ-HRNDRV-022, REQ-ENVDRV-007 and REQ-ENVDRV-008.
-"""
+"""The process a driver runs in, up to the driver: its hello, its pipes and its end."""
 
 from __future__ import annotations
 
@@ -172,7 +169,7 @@ def test_a_hello_that_is_refused_may_be_said_again(tmp_path: Path) -> None:
 def test_a_hello_the_document_does_not_allow_is_refused(
     tmp_path: Path, changed: dict[str, Any]
 ) -> None:
-    """REQ-HRNDRV-008. A plugin is served where only what is changed of it is wrong."""
+    """A plugin is served where only what is changed of it is wrong."""
     root = package(tmp_path, "harness-driver")
     if (plugin := changed.get("plugin")) is not None and plugin["root"] == "/":
         changed = {"plugin": {**plugin, "root": str(root)}}
@@ -187,7 +184,6 @@ def test_a_hello_the_document_does_not_allow_is_refused(
 
 
 def test_a_call_of_no_parameters_that_has_some_is_refused(tmp_path: Path) -> None:
-    """REQ-HRNDRV-008."""
     _, refused = told(
         ("driver.hello", hello(package(tmp_path, "harness-driver"))),
         ("driver.info", {"more": 1}),

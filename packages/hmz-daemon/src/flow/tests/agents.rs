@@ -255,7 +255,7 @@ async fn a_memory_is_of_the_role_that_asks_for_it() {
     }
 }
 
-/// REQ-FLOW-006: a turn as it is asked for: its env, its harness's, its effort, its commands.
+/// A turn as it is asked for: its env, its harness's, its effort, its commands.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_works_where_and_how_it_is_asked_to() {
     let bench = Bench::with(
@@ -316,7 +316,7 @@ async fn a_turn_works_where_and_how_it_is_asked_to() {
     assert_eq!(asked[1].prompt, "/goals are");
 }
 
-/// REQ-FLOW-033, and a steer that reaches the turn under way.
+/// And a steer that reaches the turn under way.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_steer_reaches_the_turn_under_way_and_none_that_ended() {
     let bench = Bench::with(
@@ -359,7 +359,7 @@ async fn a_steer_reaches_the_turn_under_way_and_none_that_ended() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-017: a turn given up is interrupted, and its session goes on.
+/// A turn given up is interrupted, and its session goes on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_given_up_is_interrupted() {
     let bench = Bench::with(
@@ -404,7 +404,7 @@ async fn a_turn_given_up_is_interrupted() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-017: a turn given up while the efforts of its model are asked for has begun nothing,
+/// A turn given up while the efforts of its model are asked for has begun nothing,
 /// and its session, which took no other meanwhile, takes the next.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_given_up_while_its_effort_is_asked_about_starts_no_harness() {
