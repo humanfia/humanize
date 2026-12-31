@@ -62,3 +62,81 @@ async fn req_daemon_099_a_fence_is_told_what_humanize_keeps() {
     }
 }
 
+/// REQ-DAEMON-099, REQ-HRNDRV-052: a skill of a flow in the workspace is read by its name. In the
+/// place of one that led to an account or to what the permission keeps, whenever that was put
+/// there, none is started; and no file of the work is read through it.
+#[tokio::test]
+async fn req_daemon_099_req_hrndrv_052_a_skill_replaced_by_a_link_grants_nothing() {
+    let skill = "work/.hmz/flows/x/skills/note";
+    let opens = || {
+        One::of(written(), |world, opened| {
+            for one in [skill, "home/.ssh", "data/hmz/providers/x/other/home"] {
+                fs::create_dir_all(world.at(one)).unwrap();
+            }
+            fs::create_dir_all(world.at("work/.hmz/flows/x/more")).unwrap();
+            fs::write(world.at("home/.ssh/id"), "secret").unwrap();
+            opened.skills = vec![GivenSkill {
+                name: "note".into(),
+                at: world.at(skill),
+            }];
+            let kept = json!([{"path": world.at("home/.ssh"), "access": "none"}]);
+            opened.permission.granular = serde_json::from_value(kept).unwrap();
+        })
+    };
+    let one = opens();
+    let turn = one.starts(json!({})).await.unwrap();
+    assert!(listed(&policy(&turn), "read").contains(&one.at(skill)));
+    // One that leads to another of the same flow is as it was found.
+    fs::remove_dir(one.at(skill)).unwrap();
+    symlink("../more", one.at(skill)).unwrap();
+    one.starts(json!({})).await.unwrap();
+
+    for led in ["data/hmz/providers/x/other", "home/.ssh", "outside", "data/hmz"] {
+        let one = opens();
+        fs::create_dir_all(one.at("outside")).unwrap();
+        fs::remove_dir(one.at(skill)).unwrap();
+        symlink(one.at(led), one.at(skill)).unwrap();
+        let refused = one.starts(json!({})).await;
+        assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{led}");
+        assert_eq!(turns(&one.pair.far).len(), 0, "{led}");
+    }
+
+    // One there as the session is opened.
+    let one = One::of(written(), |world, opened| {
+        for one in ["work/.hmz/flows/x/skills", "home/.ssh"] {
+            fs::create_dir_all(world.at(one)).unwrap();
+        }
+        fs::write(world.at("home/.ssh/id"), "secret").unwrap();
+        symlink(world.at("home/.ssh"), world.at(skill)).unwrap();
+        opened.skills = vec![GivenSkill {
+            name: "note".into(),
+            at: world.at(skill),
+        }];
+        let kept = json!([{"path": world.at("home/.ssh"), "access": "none"}]);
+        opened.permission.granular = serde_json::from_value(kept).unwrap();
+    });
+    let refused = one.starts(json!({})).await;
+    assert_eq!(refused.unwrap_err(), "HarnessSandboxed");
+    for path in [".hmz/flows/x/skills/note/id", "../home/.ssh/id"] {
+        let asked = json!({"session_id": "s", "path": path});
+        let refused = one.pair.asks("work.read", asked).await;
+        assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{path}");
+    }
+}
+
+/// REQ-DAEMON-099: what Humanize itself fetched or installed is still read, though it keeps that.
+#[tokio::test]
+async fn req_daemon_099_a_skill_of_a_fetched_repository_is_read() {
+    for at in ["run/hmz/skills/one/skills/note", "data/hmz/flows/x/skills/note"] {
+        let one = One::of(written(), |world, opened| {
+            fs::create_dir_all(world.at(at)).unwrap();
+            opened.skills = vec![GivenSkill {
+                name: "note".into(),
+                at: world.at(at),
+            }];
+        });
+        let turn = one.starts(json!({})).await.unwrap();
+        assert!(listed(&policy(&turn), "read").contains(&one.at(at)), "{at}");
+    }
+}
+

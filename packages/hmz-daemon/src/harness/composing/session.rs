@@ -250,7 +250,8 @@ impl Composer {
             accounts: places.data.join("providers"),
             anchor: crate::coganchor::program::find(settings).ok(),
             machine: Machine::known(),
-            reads: skills.iter().map(|one| real(one.at.as_ref())).collect(),
+            // As they are named: a link in the way of one is whoever puts the fence up's to judge.
+            reads: skills.iter().map(|one| PathBuf::from(&one.at)).collect(),
             skills,
             permission,
             kept,
@@ -384,8 +385,39 @@ impl Composer {
         self.guard.refuses(what, Path::new(path), also)
     }
 
+    /// Refuses a skill that by now leads out of the flow, or the repository, it came from, or to
+    /// what Humanize keeps besides those: each was looked at once, as its epic began, and may be
+    /// where a session writes.
+    fn loads(&self) -> Result<(), Fault> {
+        let places = &self.places;
+        // What Humanize itself put there for flows to be of.
+        let mut brought = vec![
+            places.machine.join("skills"),
+            places.flows_dir(),
+            places.flowverses_dir(),
+            places.programs_dir(),
+        ];
+        // One of the project's, which in the user's home is beside what earlier releases kept.
+        let project = Path::new(".hmz/flows");
+        let theirs = self.at.join(project);
+        brought.extend((real(&theirs) == real(&self.at).join(project)).then_some(theirs));
+        for one in self.skills.iter().filter(|_| self.place.is_here()) {
+            let at = Path::new(&one.at);
+            // `skills/<name>` in it.
+            let root = at.ancestors().nth(2).or(at.parent()).unwrap_or(at);
+            if !real(at).starts_with(real(root)) {
+                let why = format!("the skill {} leads out of {}", one.name, root.display());
+                return Err(ErrorKind::HarnessSandboxed.fault(why));
+            }
+            let what = format!("the skill {}", one.name);
+            self.refuses(&what, &one.at, &brought)?;
+        }
+        Ok(())
+    }
+
     /// The same of all that a program is to have beside its permission.
     pub fn judges(&self, wants: &Wants, also: &[PathBuf]) -> Result<(), Fault> {
+        self.loads()?;
         let needs = wants.needs;
         let read = needs.read.iter().flatten().map(|one| ("needs.read", one));
         let written = needs.write.iter().flatten();
