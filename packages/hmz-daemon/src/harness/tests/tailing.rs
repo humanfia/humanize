@@ -30,7 +30,10 @@ struct Far {
 
 /// Does what is asked of the other machine as it would.
 fn runs(asks: &Asks) -> Does {
-    let ran = Command::new(&asks.argv[0]).args(&asks.argv[1..]).current_dir(&asks.cwd).output();
+    let ran = Command::new(&asks.argv[0])
+        .args(&asks.argv[1..])
+        .current_dir(&asks.cwd)
+        .output();
     let ran = ran.unwrap();
     Does::Ends(ran.status.code().unwrap_or(-1), ran.stdout, ran.stderr)
 }
@@ -82,7 +85,9 @@ impl Far {
     async fn has(&self, name: &str, want: &[u8]) {
         let since = Instant::now();
         while self.here(name).as_deref() != Some(want) {
-            let has = self.here(name).map(|one| String::from_utf8_lossy(&one).into_owned());
+            let has = self
+                .here(name)
+                .map(|one| String::from_utf8_lossy(&one).into_owned());
             assert!(since.elapsed() < SOON, "{name} is {has:?}");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -98,7 +103,11 @@ impl Far {
 }
 
 fn adds(path: &Path, more: &[u8]) {
-    let mut file = fs::OpenOptions::new().append(true).create(true).open(path).unwrap();
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)
+        .unwrap();
     file.write_all(more).unwrap();
 }
 
@@ -122,7 +131,10 @@ async fn req_daemon_105_a_log_grows_by_whole_lines_and_is_whole_at_the_end() {
     far.ends(&process).await;
     assert_eq!(far.here(LOG).unwrap(), b"one\ntwo\nthree\nfour");
     let kept = far.at.path().join("kept");
-    let all: Vec<_> = fs::read_dir(kept).unwrap().map(|one| one.unwrap().file_name()).collect();
+    let all: Vec<_> = fs::read_dir(kept)
+        .unwrap()
+        .map(|one| one.unwrap().file_name())
+        .collect();
     assert_eq!(all, ["sessions"]);
     assert_eq!(far.here("sessions/a/c-2.jsonl"), None);
 }
@@ -205,7 +217,10 @@ async fn nothing_is_written_through_a_link() {
     fs::hard_link(mine.join("file"), kept.join("sessions/c/c-1.jsonl")).unwrap();
     for name in ["a", "b", "c", "d"] {
         fs::create_dir_all(far.there("sessions").join(name)).unwrap();
-        adds(&far.there("sessions").join(name).join("c-1.jsonl"), b"log\n");
+        adds(
+            &far.there("sessions").join(name).join("c-1.jsonl"),
+            b"log\n",
+        );
     }
     let process = far.starts().await;
     far.has("sessions/d/c-1.jsonl", b"log\n").await;
@@ -279,7 +294,8 @@ enum Step {
 }
 
 fn steps() -> impl Strategy<Value = Vec<Step>> {
-    let some = || proptest::collection::vec(prop_oneof![3 => 97_u8..100, 1 => Just(b'\n')], 0..3000);
+    let some =
+        || proptest::collection::vec(prop_oneof![3 => 97_u8..100, 1 => Just(b'\n')], 0..3000);
     let step = prop_oneof![
         4 => some().prop_map(Step::Adds),
         1 => some().prop_map(Step::Rewrites),

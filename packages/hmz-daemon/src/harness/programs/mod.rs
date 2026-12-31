@@ -23,7 +23,7 @@ mod starting;
 mod tailing;
 mod tree;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -422,7 +422,11 @@ impl Programs {
     ) -> Result<(Arc<Program>, Option<i32>), Fault> {
         self.sessionless(asked.session_id.as_ref())?;
         asked.checked()?;
-        let account = named(asked.account.as_ref())?;
+        let account = match asked.session_id {
+            // The one its session was opened with.
+            Some(_) => asked.account.as_ref().and_then(Option::as_ref),
+            None => named(asked.account.as_ref())?,
+        };
         let profile = match account {
             Some(_) => Some(self.about(peer).await?),
             None => None,
@@ -453,11 +457,13 @@ impl Programs {
         let (running, pid) = (turn.running, turn.pid);
         let tasks = self.tasks.clone();
         let marks = attending.answered.is_some().then(|| self.marks.clone());
-        let tree = pid.map(|pid| Tree::new(pid, &mark, marks));
+        let tree = pid.map(|pid| Tree::new(pid, &mark));
         let program = Arc::new(Program::new(id, running, tree, tasks, attending));
-        program.learns();
         if let Some(home) = home {
             home.is_of(&program);
+        }
+        if let Some(marks) = marks {
+            program.learns(marks).await;
         }
         Ok((program, pid))
     }
@@ -622,12 +628,11 @@ impl Programs {
 
     /// Kills what its programs left behind that had ended before.
     async fn sweeps(&self) {
-        let mut marks: HashSet<String> = lock(&self.marks).clone();
-        marks.insert(self.mark.clone());
+        let (mark, given) = (self.mark.clone(), lock(&self.marks).clone());
         let sweeps = tokio::task::spawn_blocking(move || {
             // One that starts another as it is found is found again, with that.
             for _ in 0..100 {
-                if tree::swept(&marks) == 0 {
+                if tree::swept(&mark, &given) == 0 {
                     return;
                 }
                 std::thread::sleep(AGAIN);
