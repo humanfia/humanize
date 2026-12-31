@@ -194,7 +194,7 @@ class Check(pydantic.BaseModel):
     `ok`: a machine can be brought up now. `message`: one line, "" by default.
     `resources`: what the runtime may hand out all told, or None (default) where unknown.
     `details`: what else was found, by name, JSON values (default empty); hmz's
-    `runtimes.check` answers `version` (string), `short`, `gpus`, `usable` (or null),
+    `machines.check` answers `version` (string), `short`, `gpus`, `usable` (or null),
     `runtimes`, `nodes` (lists of strings) and `home` (string) from it, and ignores any other.
     """
 

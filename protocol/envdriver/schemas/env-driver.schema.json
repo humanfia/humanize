@@ -24,7 +24,7 @@
     "id": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]*$",
-      "description": "The driver: what -e <id>@<runtime>/<path> and runtimes.<id> name. Of two drivers found under one id, the user's wins over a flowverse's, and a flowverse's over hmz's own."
+      "description": "The driver: what -e <id>@<runtime>/<path> and machines.<id> name. Of two drivers found under one id, the user's wins over a flowverse's, and a flowverse's over hmz's own."
     },
     "name": {
       "type": "string",
