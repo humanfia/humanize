@@ -1,4 +1,4 @@
-"""`hmz web` and the flowverses: adding one, installing out of it, updating and taking it away.
+"""`hmz-web` and the flowverses: adding one, installing out of it, updating and taking it away.
 
 A flowverse here is a real one, on this machine: a directory whose `hmz.toml` says it is one,
 holding a flow of two entry points, pointing with a ref to a flow at another -- `demo`, of two entry

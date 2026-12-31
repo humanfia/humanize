@@ -29,7 +29,7 @@ import { bar, keep, kept } from '../shell.js'
 
 export function mount(root, { query }) {
   // Where the chat works: the workspace the address names, or none -- a directory of its own made
-  // as it starts, offered the agent remembered where `hmz web` started.
+  // as it starts, offered the agent remembered where `hmz-web` started.
   let scratch = query.get('scratch') === '1'
   let workspace = scratch ? '' : query.get('workspace') || ''
   const place = workspacePicker(scratch ? null : workspace, (path) => {

@@ -30,7 +30,7 @@ needs. It ships no flow of its own.
 
 ### Humanize Desktop
 
-Humanize Desktop is the page of `hmz web` in a window of its own. Download it from the
+Humanize Desktop is the page of `hmz-web` in a window of its own. Download it from the
 [latest release](https://github.com/humanfia/humanize/releases/latest):
 `humanize-<version>-macos-universal.dmg` on macOS, where you install Humanize CLI as below
 too, or `humanize-<version>-windows-x64-setup.exe` on Windows, where the app installs `hmz`
@@ -55,54 +55,57 @@ macOS 11 or later on Apple silicon and Intel.
 [the daemon's programs](https://humanfia.ai/humanize/user/install#programs) says how to put them
 on a machine that cannot reach GitHub.
 
-The default `hmz` install includes the command line and the Python SDK. Install optional extras
-for interfaces or Python-packaged agent backends:
-
-- Interfaces: `[tui]` for the terminal interface, `[web]` for the browser page server.
-- Agent backends: `[dsh]` for DeepSeek Harness, `[kimi]` for Kimi Code, `[litellm]` for litellm.
-- `[all]` for every extra above.
+`hmz` is the command line, the terminal interface and the Python SDK. The browser interface is a
+program of its own, `hmz-web`, which needs no `hmz`:
 
 ```sh
-uv tool install --python '>=3.13' 'hmz[tui,web]'
+uv tool install --python '>=3.13' hmz-web
+```
+
+Install optional extras of `hmz` for Python-packaged agent backends, or for the colours of code:
+
+- Agent backends: `[dsh]` for DeepSeek Harness, `[kimi]` for Kimi Code, `[litellm]` for litellm.
+- `[tui]` for syntax highlighting where the terminal interface edits a file.
+- `[all]` for every extra there is.
+
+```sh
 uv tool install --python '>=3.13' 'hmz[all]'
 ```
 
 `hmz update` moves it to the newest release, with that release's programs, keeping the extras it
 was installed with.
-Running a plugin command whose extra is not installed exits with status `4` and prints the
-install hint.
 
 Or run it without installing, from a copy uv caches -- `@latest` asks for the newest release:
 
 ```sh
 uvx --python '>=3.13' hmz@latest version
-uvx --python '>=3.13' --from 'hmz[web]' hmz web
+uvx --python '>=3.13' hmz-web@latest
 ```
 
 ## Usage
 
-Run `hmz` with no arguments for the command and installed-plugin overview, `hmz version` for
-versions, and `hmz doctor` to check this machine's setup.
+Run `hmz` with no arguments for the commands there are, `hmz version` for versions, and
+`hmz doctor` to check this machine's setup.
 
-Open the terminal interface in a repository (with `hmz[tui]`), on a chat with your coding agent;
+Open the terminal interface in a repository, on a chat with your coding agent;
 `$<flow>` or `/flow <flow> <task>` starts a flow from there, and `/chat` comes back to the chat:
 
 ```sh
 hmz tui
 ```
 
-Or open every epic on this machine in a browser (with `hmz[web]`):
+Or open every epic on this machine in a browser, with `hmz-web` installed:
 
 ```sh
-hmz web
+hmz-web
 ```
 
 Or keep the daemon running, with listeners for your other machines, in the foreground or as a
 login service:
 
 ```sh
-hmz serve
-hmz service install
+hmz-daemon serve
+hmz-daemon service install
 ```
 
 Ask another machine's daemon instead of this one's with `-t` / `--target`:

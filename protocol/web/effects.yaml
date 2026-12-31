@@ -5,9 +5,12 @@
 # Dialling a route: {route:tmp} each temporary directory the host of an ssh route may name
 # (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp). A p2p route is dialled by
 # hmz-connector, whose effects are in protocol/connector/effects.yaml.
+# {proxy:url} is the proxy a proxy variable or, on macOS, the system's settings name; {tls:ca}
+# certifi's certificates, or those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names.
 # {python:hmz} is each directory Humanize's own Python packages are imported from, {python:site}
 # the one the packages of the Python this process runs on are installed in, and {python:stdlib}
 # the one of its standard library.
+# {pid} is the process that a daemon.json or the record of a runner (hosts/*.json) names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: web
@@ -16,7 +19,7 @@ filesystem:
   read:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `ssh_reuse` and `connector` alone
     - ${XDG_STATE_HOME}/hmz/web-port
-    - ${XDG_DATA_HOME}/hmz/programs/*/hmz-daemon
+    - ${XDG_DATA_HOME}/hmz/programs/**
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
@@ -25,6 +28,13 @@ filesystem:
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe: whether a daemon runs there
     - ssh:{route:tmp}/hmz-{uid}/daemon.json
     - ssh:{route:tmp}/humanize-{uid}/daemon.json
+    - "{tls:ca}"  # to fetch the programs of its release
+    - /proc/{pid}/exe  # which programs the daemon or a runner that runs was started from
+    - ${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # which runners run
+    - ${TMPDIR}/hmz-{uid}/hosts/*.json
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # which programs the login service names
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
+    - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # whether each is a link to the programs of a release, or something of the user's
   write:
     - ${XDG_STATE_HOME}/hmz/web-port
     - ${XDG_RUNTIME_DIR}/hmz/web-*.html
@@ -36,6 +46,10 @@ filesystem:
     - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
   create:
     - ${XDG_STATE_HOME}/hmz/
+    - "${XDG_DATA_HOME}{,/hmz}/"
+    - "${XDG_DATA_HOME}/hmz/programs/**"  # the programs of its own release, first beside where they are put
+    - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # links to the programs of its release, where nothing but such a link is there
+    - ${HOME}/.local/bin/  # where there is none, for those links
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
@@ -47,6 +61,8 @@ filesystem:
   delete:
     - ${XDG_RUNTIME_DIR}/hmz/web-*.html
     - ${TMPDIR}/hmz-{uid}/web-*.html
+    - "${XDG_DATA_HOME}/hmz/programs/**"  # those of earlier releases, and what a fetch that did not end well left
+    - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # such a link to the programs of another release
   tmpdir: true  # the effective temporary directory, where an ssh control directory may go
 
 network:
@@ -54,7 +70,9 @@ network:
     - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
     - ssh://{route:host}:*
     - https://astral.sh:443/uv/0.13.17/install.sh  # fetched by the ssh host, installing hmz there
-    - https://github.com:443/humanfia/humanize/releases/download/*  # fetched by the ssh host, installing hmz there
+    - https://github.com:443/humanfia/humanize/releases/download/*  # the programs of its own release, and where GitHub redirects them; also fetched by the ssh host, installing hmz there
+    - "https://{proxy:url}"  # to fetch the programs of its release
+    - "http://{proxy:url}"
   listen:
     - tcp://127.0.0.1:{arg:port}  # HTTP/1.1 and WebSocket, no TLS; else the kept port, else any
     - tcp://[::1]:{arg:port}  # where this machine has IPv6
@@ -86,6 +104,13 @@ env:
     - WEBSOCKETS_MAX_LOG_SIZE
     - WEBSOCKETS_USER_AGENT
     - WEBSOCKETS_SERVER
+    - HTTP_PROXY  # by Python's urllib, to fetch the programs of its release: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
+    - HTTPS_PROXY
+    - ALL_PROXY
+    - NO_PROXY
+    - REQUEST_METHOD  # by Python's urllib, beside those
+    - SSL_CERT_FILE  # to fetch the programs of its release
+    - REQUESTS_CA_BUNDLE  # the same, where SSL_CERT_FILE is not set
   write:
     - TMPDIR  # on the daemon it starts
     - HMZ_PYTHON_FOUND  # where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set

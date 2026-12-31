@@ -9,7 +9,7 @@ info:
     - `stdio`: bridges standard input/output to local `daemon.sock` (or remote `unix:`, `tcp://`,
       `ssh://`, `wsl`, `p2p` routes), emitting `{"hmz":"stdio/1"}\n` once ready.
     - `tcp`: listens on TCP while `secrets.json` holds at least one secret, terminates TLS 1.3
-      External PSK against read-only `secrets.json`, connects to `hmz ctl`'s local mode-0600
+      External PSK against read-only `secrets.json`, connects to `hmz-daemon`'s local mode-0600
       `ingress.sock`, writes the downgrade preamble `{"trusted":false,"device":"<secret_name>"}`,
       and splices NDJSON session lines bidirectionally.
     - `p2p`: watches `secrets.json` (read-only) and `settings.toml` (`ice_servers`), watches
@@ -18,8 +18,8 @@ info:
       TLS 1.3 External PSK against read-only `secrets.json`, connects to `ingress.sock`, writes
       the downgrade preamble, and splices NDJSON session lines bidirectionally.
 
-    Neither `tcp` nor `p2p` ever writes `secrets.json` or starts `hmz ctl`, and both survive
-    `hmz ctl` restarts. Carriers are never half-closed: when either side ends, both directions
+    Neither `tcp` nor `p2p` ever writes `secrets.json` or starts `hmz-daemon`, and both survive
+    `hmz-daemon` restarts. Carriers are never half-closed: when either side ends, both directions
     close.
   license:
     name: Apache-2.0
@@ -87,7 +87,7 @@ servers:
     pathname: /{mdir}/ingress.sock
     protocol: unix
     description: |
-      Outbound connection to `hmz ctl`'s local mode-0600 `ingress.sock` (peer UID verified before
+      Outbound connection to `hmz-daemon`'s local mode-0600 `ingress.sock` (peer UID verified before
       sending any bytes). Writes the downgrade preamble
       `{"trusted":false,"device":"<secret_name>"}` as the first line, then splices NDJSON
       session lines directly.

@@ -111,6 +111,20 @@ The options that `hmz-web` takes SHALL be those that the synopsis of `protocol/w
 - **WHEN** `hmz-web --unknown-flag` is executed
 - **THEN** it writes a usage diagnostic to `stderr`, serves nothing, and exits with status `2`
 
+### Requirement: REQ-WEB-010 Programs of its release
+
+WHEN a released `hmz-web` is to start this machine's daemon and finds no `hmz-daemon` of its version, `hmz-web` SHALL fetch the archive for this machine from that version's GitHub release into `${XDG_DATA_HOME}/hmz/programs/<version>/`.
+
+#### Scenario: Installed without hmz
+- **GIVEN** a released `hmz-web`, no `hmz`, no programs, and no daemon running
+- **WHEN** `hmz-web --no-open` is executed
+- **THEN** the `hmz-daemon` of its version runs, and the page is served
+
+#### Scenario: It cannot be fetched
+- **GIVEN** the same, and no way to GitHub
+- **WHEN** `hmz-web --no-open` is executed
+- **THEN** nothing is served, and it exits with status `3`
+
 ### Requirement: REQ-WEB-011 Daemons through the SDK alone
 
 The `hmz-web` program SHALL dial, start and provision daemons through the public members of `hmz.sdk` alone.

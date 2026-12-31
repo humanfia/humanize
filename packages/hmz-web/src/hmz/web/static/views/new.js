@@ -33,7 +33,7 @@ const flowsAt = () => hash('/flows?tab=verses')
 export function mount(root, { query }) {
   const resume = query.get('resume') || ''
   // Where the epic runs: the workspace the address names, or the one an epic picked up ran in --
-  // or none, a directory of its own made as it starts, set up as where `hmz web` started is.
+  // or none, a directory of its own made as it starts, set up as where `hmz-web` started is.
   let scratch = query.get('scratch') === '1'
   let workspace = scratch ? '' : query.get('workspace') || ''
   const place = workspacePicker(scratch ? null : workspace, (path) => {

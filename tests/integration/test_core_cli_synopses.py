@@ -26,7 +26,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.cli import main
-from hmz.sdk._internal.reach import connector as connector_bin
 from tests.support.core.copies import finds_no_daemon
 
 if TYPE_CHECKING:
@@ -40,18 +39,10 @@ NOTHING = "--taken-by-nothing"
 #: What asks for the help, which every command takes.
 HELP = {"-h", "--help"}
 
-#: The commands of a page whose lines the program of `hmz-connector` reads.
-PASSED_ON = {("connector", kind) for kind in ("stdio", "tcp", "p2p")}
-
 #: What a synopsis names, and the command takes, and its help does not say.
 UNSAID: dict[tuple[str, ...], set[str]] = {
     # Its help is that of the line the SDK reads, which writes nothing in colour.
     ("run",): {"--no-color"},
-    # The help is that of `hmz-connector`, and `hmz` takes these off the line before it.
-    **{
-        one: {"--no-color", "-q", "--quiet", "-v", "--verbose"}
-        for one in sorted(PASSED_ON)
-    },
 }
 
 #: The commands whose line is read with a word fewer than their synopsis names, and which say
@@ -338,8 +329,6 @@ def _command(line: Line) -> tuple[str, ...]:
         if word.kind != "word":
             break
         words.append(word.text)
-    if words[:1] in (["ctl"], ["service"], ["connector"]):
-        return tuple(words[:2])
     while words and tuple(words) not in _said():
         words.pop()
     return tuple(words)
@@ -378,15 +367,6 @@ def types(
     monkeypatch.chdir(tmp_path)
 
     def typed(words: Sequence[str]) -> Refused:
-        if tuple(words[:2]) in PASSED_ON:
-            done = subprocess.run(
-                [sys.executable, "-m", "hmz", *words],
-                capture_output=True,
-                text=True,
-                check=False,
-                stdin=subprocess.DEVNULL,
-            )
-            return Refused(done.returncode, done.stderr)
         capsys.readouterr()
         try:
             status: int | str | None = main(list(words))
@@ -410,8 +390,6 @@ def _unread(refused: Refused, options: set[str]) -> str:
         return f"ended with {refused.status}: {refused.why.strip()}"
     if found := re.search(r"unrecognized arguments: (.*)", refused.why):
         return "" if found[1].split() == [NOTHING] else found[0]
-    if found := re.search(r"unexpected argument '([^']*)'", refused.why):
-        return "" if found[1] == NOTHING else found[0]
     # What was put for the value of an option is not one it takes: the option is.
     if found := re.search(r"argument ([^:]*): (.*)", refused.why):
         known = {name for one in found[1].split("/") for name in one.split()}
@@ -457,8 +435,6 @@ def test_every_form_of_a_synopsis_is_taken_as_it_is_written(
     for form in _synopsis(page):
         if page == "hmz.1.scd":
             break
-        if _command(form.lines[0]) in PASSED_ON and connector_bin.found() is None:
-            continue
         for words, options in _lines(form, page):
             typed += 1
             if options & HELP:
@@ -494,21 +470,6 @@ def test_every_command_is_in_a_synopsis() -> None:
     assert set(_said()) - named == set()
 
 
-@pytest.mark.parametrize("group", ["ctl", "service", "connector"])
-def test_every_command_of_a_group_that_reads_its_own_line_is_in_its_synopsis(
-    group: str, types: Types
-) -> None:
-    """REQ-CLI-014 -- A command in no synopsis."""
-    listed = re.search(
-        r"(?:expected one of: |choose from )([^)]*)\)", types([group, "nothing"]).why
-    )
-    assert listed is not None
-
-    assert {one.strip("' ") for one in listed[1].split(",")} == {
-        words[1] for words in _by_command() if words[0] == group and len(words) > 1
-    }
-
-
 def _helped(command: tuple[str, ...]) -> dict[str, bool]:
     """The options the help of a command that reads its own line names, and which take a value."""
     done = subprocess.run(
@@ -540,8 +501,6 @@ def test_no_command_takes_an_option_that_its_synopsis_does_not_name(page: str) -
     """REQ-CLI-014."""
     wrong: list[str] = []
     for command, lines in _of_page(page).items():
-        if command in PASSED_ON and connector_bin.found() is None:
-            continue
         named: dict[str, bool] = {}
         several: set[str] = set()
         for form, line in lines:

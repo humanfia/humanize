@@ -1,6 +1,6 @@
 """The pictures of `docs/tutorials/browser-and-phone.md`: the page in a browser and on a phone.
 
-`hmz web` as it says where it serves; a chat started in the browser; the page at a phone's
+`hmz-web` as it says where it serves; a chat started in the browser; the page at a phone's
 width, its sidebar a drawer; the Notifications settings; and a second machine, `devbox`, whose
 daemon is real, listens on a port of loopback and is added to the page by its secret.
 
@@ -27,6 +27,7 @@ import psutil
 import pytest
 from playwright.sync_api import expect
 
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from tests.e2e.docs import shots
 from tests.e2e.docs.conftest import keeps_quiet
 from tests.e2e.web.doubles_browser import again, go, holds
@@ -81,9 +82,9 @@ def _in_view(part: Locator) -> bool:
 
 
 def _interrupted(told: str, after: float = 1.5) -> threading.Thread:
-    """Interrupts the `hmz` started from here whose command line holds `told`, once it serves.
+    """Interrupts the `hmz-web` started from here whose command line holds `told`, once it serves.
 
-    `hmz web` serves until it is stopped, and a picture is of a command that ended: it is
+    `hmz-web` serves until it is stopped, and a picture is of a command that ended: it is
     stopped as ctrl+c stops it, a moment after it has said where it listens.
     """
 
@@ -108,7 +109,7 @@ def _interrupted(told: str, after: float = 1.5) -> threading.Thread:
 def test_hmz_web_says_where_it_serves(world: World) -> None:
     stopping = _interrupted("--no-open")
     shots.cli(
-        ["hmz", "web", "--port", str(_PORT), "--no-open"], f"{_PAGE}-serve", columns=72
+        ["hmz-web", "--port", str(_PORT), "--no-open"], f"{_PAGE}-serve", columns=72
     )
     stopping.join(10)
 
@@ -237,7 +238,7 @@ def test_a_chat_answered_elsewhere_is_marked_unread(world: World) -> None:
 
 @dataclasses.dataclass(frozen=True)
 class _Devbox:
-    """`hmz serve` on a machine called `devbox`, under a home of its own."""
+    """`hmz-daemon serve` on a machine called `devbox`, under a home of its own."""
 
     env: dict[str, str]
     port: int
@@ -285,13 +286,12 @@ def _devbox(world: World) -> Generator[_Devbox]:
         PYTHONPATH=str(site),
         TMPDIR=short,
         XDG_RUNTIME_DIR=short,
+        HMZ_PYTHON_FOUND=sys.executable,
     )
     _free(_LISTENS)
     serving = subprocess.Popen(
         [
-            sys.executable,
-            "-m",
-            "hmz",
+            str(daemon_bin.found()),
             "serve",
             "--listen",
             f"tcp://127.0.0.1:{_LISTENS}",

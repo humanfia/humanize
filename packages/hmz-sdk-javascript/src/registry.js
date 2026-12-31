@@ -51,7 +51,7 @@ export function migrated(route) {
 const LOCAL = /** @type {const} */ ({ web: 'unix:', macos: 'unix:', windows: 'wsl' })
 
 /**
- * Where the page is shown: `web`, served by `hmz web`, or the desktop application on `macos` or
+ * Where the page is shown: `web`, served by `hmz-web`, or the desktop application on `macos` or
  * `windows`.
  *
  * @returns {keyof typeof LOCAL}
@@ -63,7 +63,7 @@ function shown() {
 
 /**
  * Local, the daemon of the machine the page is served from or shown on, as the page keeps it:
- * reached over `unix:`, through `/rpc` in `hmz web` and through the app on macOS, and over `wsl`
+ * reached over `unix:`, through `/rpc` in `hmz-web` and through the app on macOS, and over `wsl`
  * on Windows in the desktop application.
  *
  * @param {keyof typeof LOCAL} [where] Where the page is shown; found out where not given.

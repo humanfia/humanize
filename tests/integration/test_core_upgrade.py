@@ -5,8 +5,11 @@ takes the old one of each away as it comes to it. So a file that is another dist
 put there and then taken away with its old owner, unless the old owner is upgraded first: what
 takes a file over depends on what had it. From 0.4.5, all of it one distribution that nothing
 depends on, no order saves them, and `hmz` says what does. And one that nothing needs any more, as
-`hmz-daemon` and `hmz-coganchor` are from 0.6.0 on, is not taken away at all: what took its files
-over keeps them, for as long as nobody uninstalls it.
+`hmz-cli`, `hmz-tui`, `hmz-daemon` and `hmz-coganchor` are from 0.6.0 on, is not taken away at all:
+what took its files over keeps them, for as long as nobody uninstalls it.
+
+uv takes every old one away before it puts a new one there, so it loses nothing; and it leaves what
+nothing needs any more as pip does, but in an environment that is a tool's, which it makes anew.
 
 The wheels are of this checkout's own distributions, by what each needs of the others and which
 part of `hmz` it ships, with next to nothing in them; those of the releases are by what PyPI has.
@@ -22,22 +25,25 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import sysconfig
 import tomllib
 import zipfile
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 
 from hmz.__main__ import lost, mends
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Sequence
 
 ROOT = Path(__file__).resolve().parents[2]
+#: Found before a test's own `PATH` is set, which has none of what the suite is run with.
+UV = shutil.which("uv")
 NEW, NEWER = "0.6.0", "0.7.0"
 
 #: What each release has of `hmz`, by the distribution it is in, and what those need of another.
@@ -94,7 +100,15 @@ def _wheel(
             ROOT / "packages/hmz/src/hmz/__main__.py"
         ).read_text()
     if "hmz/cli/__init__.py" in files:
-        files["hmz/cli/__init__.py"] = f"def main():\n    print('hmz {version}')\n"
+        # What it needs of the others it imports as it runs, as the command line does.
+        files["hmz/cli/__init__.py"] = (
+            "import sys\n"
+            "def main():\n"
+            "    import hmz.sdk\n"
+            "    if sys.argv[1:] == ['tui']:\n"
+            "        import hmz.tui\n"
+            f"    print('hmz {version}')\n"
+        )
     extras = sorted({one for need in needs for one in re.findall(r"== '(.*)'", need)})
     files[f"{about}.dist-info/METADATA"] = "\n".join(
         [
@@ -173,36 +187,66 @@ def index(tmp_path_factory: pytest.TempPathFactory) -> Path:
 type Runs = Callable[..., subprocess.CompletedProcess[str]]
 
 
-@pytest.fixture
-def environment(tmp_path: Path) -> Path:
-    """An environment with pip in it, and nothing else."""
-    at = tmp_path / "env"
-    subprocess.run([sys.executable, "-m", "venv", str(at)], check=True, timeout=120)
+@pytest.fixture(params=["pip", "uv"])
+def by(request: pytest.FixtureRequest) -> str:
+    """What installs there."""
+    if request.param == "uv" and UV is None:
+        pytest.skip("uv is not on PATH")
+    return request.param
+
+
+def _made(at: Path, by: str) -> Path:
+    """An environment with nothing in it, but pip where that installs there."""
+    line = [sys.executable, "-m", "venv", *([] if by == "pip" else ["--without-pip"])]
+    subprocess.run([*line, str(at)], check=True, timeout=120)
     return at
 
 
 @pytest.fixture
-def runs(environment: Path, index: Path, tmp_path: Path) -> Runs:
-    """Runs a program of the environment, whose pip knows of those wheels alone."""
-    env = {
-        "HOME": str(tmp_path),
+def environment(tmp_path: Path) -> Path:
+    """An environment with pip in it, and nothing else."""
+    return _made(tmp_path / "env", "pip")
+
+
+def _env(home: Path, index: Path) -> dict[str, str]:
+    """An environment whose pip and uv know of the wheels of `index` alone."""
+    return {
+        "HOME": str(home),
         "PATH": "/usr/bin:/bin",
         "PIP_CONFIG_FILE": os.devnull,
         "PIP_DISABLE_PIP_VERSION_CHECK": "1",
         "PIP_FIND_LINKS": str(index),
         "PIP_NO_INDEX": "1",
+        "UV_CACHE_DIR": str(home / "uv"),
+        "UV_FIND_LINKS": str(index),
+        "UV_NO_CONFIG": "1",
+        "UV_NO_INDEX": "1",
+        "UV_OFFLINE": "1",
+        "UV_PYTHON_DOWNLOADS": "never",
+        "UV_TOOL_BIN_DIR": str(home / "tools/bin"),
+        "UV_TOOL_DIR": str(home / "tools"),
     }
 
+
+def _ran(line: Sequence[str], env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        line,
+        env=env,
+        cwd=env["HOME"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+@pytest.fixture
+def runs(environment: Path, index: Path, tmp_path: Path) -> Runs:
+    """Runs a program of the environment, whose pip knows of those wheels alone."""
+
     def runs(program: str, *argv: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [str(environment / "bin" / program), *argv],
-            env=env,
-            cwd=tmp_path,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
+        line = [str(environment / "bin" / program), *argv]
+        return _ran(line, _env(tmp_path, index))
 
     return runs
 
@@ -235,47 +279,144 @@ def _there(environment: Path) -> dict[str, str]:
     }
 
 
+#: What the beta had that nothing needs from 0.6.0 on, and is left where it is.
+_LEFT = {"hmz-cli", "hmz-coganchor", "hmz-core", "hmz-daemon"}
+
+
+class Machine(NamedTuple):
+    """An environment that pip or uv installs in."""
+
+    by: str
+    environment: Path
+    env: dict[str, str]
+
+    def runs(self, program: str, *argv: str) -> subprocess.CompletedProcess[str]:
+        """What a program of the environment says."""
+        return _ran([str(self.environment / "bin" / program), *argv], self.env)
+
+    def installs(self, *argv: str) -> None:
+        self._asks("install", *argv)
+
+    def uninstalls(self, *names: str) -> None:
+        self._asks("uninstall", *(["--yes"] if self.by == "pip" else []), *names)
+
+    def _asks(self, doing: str, *argv: str) -> None:
+        python = str(self.environment / "bin/python")
+        line = [python, "-m", "pip", doing, *argv]
+        if self.by == "uv":
+            line = [str(UV), "pip", doing, "--python", python, *argv]
+        done = _ran(line, self.env)
+        assert done.returncode == 0, done.stderr
+
+
+@pytest.fixture
+def machine(by: str, index: Path, tmp_path: Path) -> Machine:
+    return Machine(by, _made(tmp_path / "env", by), _env(tmp_path, index))
+
+
 @pytest.mark.parametrize("wanted", ["hmz", "hmz[dsh]", "hmz[tui,web]", "hmz[all]"])
-def test_pip_loses_nothing_from_the_beta_on(
-    wanted: str, environment: Path, runs: Runs
-) -> None:
-    _installs(runs, f"{wanted}==0.5.0b1")
+def test_nothing_is_lost_from_the_beta_on(wanted: str, machine: Machine) -> None:
+    machine.installs(f"{wanted}==0.5.0b1")
+    left = _LEFT | (
+        {"hmz-tui"} if wanted in ("hmz[tui,web]", "hmz[all]") else set[str]()
+    )
     for version in (NEW, NEWER):
-        _installs(runs, "--upgrade", f"{wanted}=={version}")
-        assert _lost(environment) == set()
-        assert runs("hmz").stdout == f"hmz {version}\n"
-        there = _there(environment)
-        # What had the drivers then is needed by nothing now, and pip leaves it where it is.
-        assert there.pop("hmz-daemon") == "0.5.0b1"
-        assert there.pop("hmz-core") == "0.5.0b1"
-        assert there.pop("hmz-coganchor") == "0.5.0b1"
-        assert {"hmz", "hmz-cli", "hmz-drivers", "hmz-flowrt"} <= set(there)
+        machine.installs("--upgrade", f"{wanted}=={version}")
+        assert _lost(machine.environment) == set()
+        for line in ([], ["tui"]):
+            assert machine.runs("hmz", *line).stdout == f"hmz {version}\n"
+        there = _there(machine.environment)
+        # What had them then is needed by nothing now, and is left where it is.
+        assert {there.pop(one) for one in left} == {"0.5.0b1"}
+        assert {"hmz", "hmz-drivers", "hmz-flowrt", "hmz-sdk"} <= set(there)
+        assert not {"hmz-cli", "hmz-tui"} & set(there)
         assert set(there.values()) == {version}
+
+
+@pytest.mark.parametrize(
+    ("left", "line"),
+    [(["hmz-cli"], []), (["hmz-tui"], ["tui"]), (["hmz-cli", "hmz-tui"], [])],
+    ids=" ".join,
+)
+def test_the_command_line_is_put_back_where_what_is_left_behind_took_it_along(
+    left: list[str], line: list[str], machine: Machine
+) -> None:
+    """REQ-CLI-003: what mends it is said, wherever the command line fails."""
+    machine.installs("hmz[tui]==0.5.0b1")
+    machine.installs("--upgrade", f"hmz[tui]=={NEW}")
+    machine.uninstalls(*left)
+
+    said = machine.runs("hmz", *line)
+    assert (said.returncode, said.stdout) == (1, "")
+    assert said.stderr.startswith(f"hmz: files of hmz=={NEW} are missing here")
+    assert "Traceback" not in said.stderr
+    program, *argv = shlex.split(said.stderr.splitlines()[-1])
+    if machine.by == "uv":
+        assert program == "uv"
+        program = str(UV)
+    mended = _ran([program, *argv], machine.env)
+    assert mended.returncode == 0, mended.stderr
+    assert _lost(machine.environment) == set()
+    assert machine.runs("hmz", *line).stdout == f"hmz {NEW}\n"
+
+
+@pytest.mark.skipif(UV is None, reason="uv is not on PATH")
+@pytest.mark.parametrize("was", ["0.4.5", "0.5.0b1"])
+def test_a_tool_of_uv_has_nothing_left_behind(
+    was: str, index: Path, tmp_path: Path
+) -> None:
+    env = _env(tmp_path, index)
+    python = ["--python", sys.executable]
+    for version in (was, NEW, NEWER):
+        done = _ran([str(UV), "tool", "install", *python, f"hmz=={version}"], env)
+        assert done.returncode == 0, done.stderr
+    environment = tmp_path / "tools/hmz"
+    assert _lost(environment) == set()
+    there = _there(environment)
+    assert set(there) == {"hmz", "hmz-drivers", "hmz-flowrt", "hmz-sdk"}
+    assert set(there.values()) == {NEWER}
+    for line in ([], ["tui"]):
+        ran = _ran([str(tmp_path / "tools/bin/hmz"), *line], env)
+        assert ran.stdout == f"hmz {NEWER}\n"
+
+
+@pytest.mark.skipif(UV is None, reason="uv is not on PATH")
+def test_uv_loses_nothing_of_the_one_distribution_there_was(
+    index: Path, tmp_path: Path
+) -> None:
+    machine = Machine("uv", _made(tmp_path / "env", "uv"), _env(tmp_path, index))
+    machine.installs("hmz==0.4.5")
+    machine.installs("--upgrade", f"hmz=={NEW}")
+    assert _lost(machine.environment) == set()
+    assert machine.runs("hmz").stdout == f"hmz {NEW}\n"
 
 
 @pytest.mark.parametrize(
     "left", [["hmz-daemon", "hmz-core"], ["hmz-coganchor"]], ids=["daemon", "coganchor"]
 )
 def test_what_is_left_behind_takes_the_drivers_along_where_it_is_uninstalled(
-    left: list[str], environment: Path, runs: Runs
+    left: list[str], machine: Machine
 ) -> None:
     """It still counts their files its own, so they are to be put back once it is gone."""
-    _installs(runs, "hmz==0.5.0b1")
-    _installs(runs, "--upgrade", f"hmz=={NEW}")
-    gone = runs("python", "-m", "pip", "uninstall", "--yes", *left)
-    assert gone.returncode == 0, gone.stderr
+    machine.installs("hmz==0.5.0b1")
+    machine.installs("--upgrade", f"hmz=={NEW}")
+    machine.uninstalls(*left)
     asks = "from hmz.__main__ import lost; print(lost())"
-    assert "hmz-drivers==" in runs("python", "-c", asks).stdout
-    for one in runs("python", "-c", asks).stdout.strip("[]\n").split(", "):
-        _installs(runs, "--force-reinstall", "--no-deps", one.strip("'"))
-    assert _lost(environment) == set()
-    assert runs("hmz").stdout == f"hmz {NEW}\n"
+    said = machine.runs("python", "-c", asks).stdout
+    assert "hmz-drivers==" in said
+    again = "--force-reinstall" if machine.by == "pip" else "--reinstall"
+    for one in said.strip("[]\n").split(", "):
+        machine.installs(again, "--no-deps", one.strip("'"))
+    assert _lost(machine.environment) == set()
+    assert machine.runs("hmz").stdout == f"hmz {NEW}\n"
 
 
 def test_hmz_says_what_mends_what_pip_lost(environment: Path, runs: Runs) -> None:
     _installs(runs, "hmz==0.4.5")
     _installs(runs, "--upgrade", f"hmz=={NEW}")
-    assert "hmz/cli/__init__.py" in _lost(environment)
+    # The command line is there, and what it stands on is not.
+    assert "hmz/sdk/__init__.py" in _lost(environment)
+    assert "hmz/cli/__init__.py" not in _lost(environment)
 
     said = runs("hmz")
     assert said.returncode == 1
@@ -373,16 +514,16 @@ def test_what_mends_a_managed_python_says_that_it_may(
     monkeypatch.setattr(sys, "prefix", str(tmp_path / ("env" if made else "base")))
     monkeypatch.setattr(sysconfig, "get_path", stdlib)
     monkeypatch.setattr(importlib.util, "find_spec", found)
-    line = shlex.split(mends([f"hmz-cli=={NEW}"]))
-    assert line[-1] == f"hmz-cli=={NEW}"
+    line = shlex.split(mends([f"hmz-sdk=={NEW}"]))
+    assert line[-1] == f"hmz-sdk=={NEW}"
     assert ("--break-system-packages" in line) is breaks
 
 
 def _installed(site: Path, record: str | None) -> None:
     """Puts a distribution's metadata there, with that record of its files, or none."""
-    about = site / f"hmz_cli-{NEW}.dist-info"
+    about = site / f"hmz_sdk-{NEW}.dist-info"
     about.mkdir(parents=True)
-    (about / "METADATA").write_text(f"Name: hmz-cli\nVersion: {NEW}\n")
+    (about / "METADATA").write_text(f"Name: hmz-sdk\nVersion: {NEW}\n")
     if record is not None:
         (about / "RECORD").write_text(record)
 
@@ -390,13 +531,13 @@ def _installed(site: Path, record: str | None) -> None:
 @pytest.mark.parametrize(
     ("record", "broken"),
     [
-        ("hmz/cli/__init__.py,,\n", [f"hmz-cli=={NEW}"]),
+        ("hmz/sdk/__init__.py,,\n", [f"hmz-sdk=={NEW}"]),
         # As pip writes down what it compiled, which anybody may clear away.
-        ("hmz/cli/__pycache__/__init__.cpython-313.pyc,,\n", []),
+        ("hmz/sdk/__pycache__/__init__.cpython-313.pyc,,\n", []),
         # A program a distribution keeps elsewhere than pip does.
         ("../../../bin/hmz,,\n", []),
         # An install from a checkout, whose record has no module.
-        (f"_editable.pth,,\nhmz_cli-{NEW}.dist-info/METADATA,,\n", []),
+        (f"_editable.pth,,\nhmz_sdk-{NEW}.dist-info/METADATA,,\n", []),
         # And one with no record at all, as Linux distributions leave them.
         (None, []),
     ],
@@ -416,5 +557,5 @@ def test_only_a_module_that_was_installed_is_missed(
 def test_nothing_is_missed_in_an_archive(
     index: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(sys, "path", [str(index / f"hmz_cli-{NEW}-py3-none-any.whl")])
+    monkeypatch.setattr(sys, "path", [str(index / f"hmz_sdk-{NEW}-py3-none-any.whl")])
     assert lost() == []

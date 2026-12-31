@@ -192,6 +192,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from tests.e2e.docs import disguise
 from tests.e2e.web.doubles_browser import CHROMIUM
 
@@ -1953,12 +1954,18 @@ def _run(
 ) -> _Ran:
     """Runs a command in a terminal of its own, under the environment as it is staged.
 
-    `hmz` is this checkout's, run by this Python, whatever `PATH` holds.
+    `hmz`, `hmz-web` and `hmz-daemon` are this checkout's, the first two run by this Python,
+    whatever `PATH` holds.
 
     Raises:
       AssertionError: If it has not ended within `patience` seconds, or not with `status`.
     """
-    run = [sys.executable, "-m", "hmz", *argv[1:]] if argv[0] == "hmz" else list(argv)
+    ours_run = {
+        "hmz": [sys.executable, "-m", "hmz"],
+        "hmz-web": [sys.executable, "-m", "hmz.web"],
+        "hmz-daemon": [str(daemon_bin.found())],
+    }
+    run = [*ours_run.get(argv[0], argv[:1]), *argv[1:]]
     ours, theirs = pty.openpty()
     fcntl.ioctl(theirs, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
     env = {

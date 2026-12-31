@@ -65,7 +65,7 @@ A `p2p` route needs no address. Both ends derive a room from the secret, a new o
 | --- | --- |
 | `hmz` in a terminal, the SDK | Every kind. `wsl` only on Windows. |
 | Humanize Desktop | `unix:` (not on Windows), `wsl` (Windows only), `ssh`, `tcp` and `p2p`. For `tcp` and `p2p` the app runs `hmz connector stdio --route <route>` and hands it the secret. |
-| A browser page, through `hmz web` | This machine's daemon, and every kind except `unix:` |
+| A browser page, through `hmz-web` | This machine's daemon, and every kind except `unix:` |
 
 ### Opening and reconnecting
 
@@ -79,7 +79,7 @@ A `p2p` route needs no address. Both ends derive a room from the secret, a new o
 
 ## Listeners
 
-The daemon itself listens only on its local sockets. `hmz serve`, which the installed service runs, starts a connector beside it for each listener: a process of the [`hmz-connector`](../user/install.md#install-the-connector) program, which listens on an address and carries each client to the daemon. The listeners are those of the `listen` key of [settings.toml](settings.md) and of the repeatable `hmz serve --listen SPEC`. A daemon started on demand, by any other command, runs no connector and listens on no network. Every listener is untrusted.
+The daemon itself listens only on its local sockets. `hmz-daemon serve`, which the installed service runs, starts a connector beside it for each listener: a process of the [`hmz-connector`](../user/install.md#install-the-connector) program, which listens on an address and carries each client to the daemon. The listeners are those of the `listen` key of [settings.toml](settings.md) and of the repeatable `hmz-daemon serve --listen SPEC`. A daemon started on demand, by any other command, runs no connector and listens on no network. Every listener is untrusted.
 
 | Spec | Listens |
 | --- | --- |
@@ -91,13 +91,13 @@ listen = ["tcp://0.0.0.0:41817", "p2p"]
 ```
 
 - Any other spec is refused by `--listen`: `<spec> is not a listener.` In the `listen` setting it is skipped.
-- Without `hmz-connector`, `hmz serve --listen` exits 4, and a listener of the `listen` setting is skipped and said on standard error.
+- Without `hmz-connector`, `hmz-daemon serve --listen` exits 4, and a listener of the `listen` setting is skipped and said on standard error.
 - A listener opens once the daemon has at least one secret, and closes when it has none.
-- `hmz serve` reads the `listen` setting as it starts.
+- `hmz-daemon serve` reads the `listen` setting as it starts.
 - If a listener fails to open, its connector says so on standard error and retries after 1 second, doubling up to 60 seconds.
-- As each listener opens, `hmz serve` writes `hmz serve: listening on <route>` to its standard output.
+- As each listener opens, `hmz-daemon serve` writes `hmz-daemon serve: listening on <route>` to its standard output.
 - A connector that ends by itself is started again after 1 second, doubling up to 60 seconds.
-- A daemon started by `hmz serve` never exits when idle. If it ends by itself, `hmz serve` stops the connectors and exits 1.
+- A daemon started by `hmz-daemon serve` never exits when idle. If it ends by itself, `hmz-daemon serve` stops the connectors and exits 1.
 
 ## Named secrets
 
