@@ -448,7 +448,7 @@ mod tests {
         use std::os::unix::process::CommandExt;
         use std::time::{Duration, Instant};
 
-        const WAITS: &str = "HMZ_TEST_WAITS_AS_AN_ORPHAN";
+        const WAITS: &str = "WAITS_AS_AN_ORPHAN";
         if std::env::var_os(WAITS).is_some() {
             std::thread::sleep(Duration::from_secs(60));
             return;

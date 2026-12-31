@@ -9,6 +9,7 @@ workspace the CLI is given is the target's own copy.
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import shutil
@@ -21,8 +22,8 @@ from pathlib import Path
 
 import pytest
 
-from hmz.coganchor import AnchorConfig, launch
-from hmz.coganchor.fence import NONE, READ, WRITE, Fence, enforceable
+from hmz.coganchor import AnchorConfig, controller, launch
+from hmz.coganchor.fence import AUTO, LANDLOCK, NONE, READ, WRITE, Fence, enforceable
 from hmz.coganchor.homes import Virtual
 from tests.support.doubles_anchor import Fakes, fakes
 from tests.support.homes import setting
@@ -538,9 +539,12 @@ def test_a_program_a_fenced_native_cli_replaced_in_its_home_is_never_written_bac
     # them.
     fence = _readonly(home)
     fence = replace(fence, keep=(*fence.keep, str(real / "packages")))
+    selected = controller.shared().fence_able(
+        policy=json.loads(fence.dumps()), sandbox=AUTO
+    )["backend"]
     script = (
         'at="$CODEX_HOME"; '
-        # A sign-in saved by renaming over its link: written back, as the CLI may write it.
+        # A sign-in saved by renaming over its link.
         'printf "refreshed\\n" > "$at/a.tmp"; mv "$at/a.tmp" "$at/auth.json"; '
         # Its releases replaced in its home by a directory of its own.
         'rm "$at/packages"; mkdir -p "$at/packages/standalone/bin"; '
@@ -558,8 +562,18 @@ def test_a_program_a_fenced_native_cli_replaced_in_its_home_is_never_written_bac
     )
 
     assert said.returncode == 0, said.stderr
-    assert (real / "auth.json").read_text() == "refreshed\n"
     assert program.read_text() == "installed\n"
+    # The sign-in is written back, as the CLI may write it, but where Landlock holds the fence:
+    # it grants what is beside the releases entry by entry, so that the home itself takes nothing
+    # new, as what is written back is at first.
+    assert (real / "auth.json").read_text() == (
+        "a token\n" if selected == LANDLOCK else "refreshed\n"
+    )
+    assert {one.name for one in real.iterdir()} == {
+        "auth.json",
+        "config.toml",
+        "packages",
+    }
 
 
 def test_nothing_a_fenced_native_cli_planted_is_read_past_its_fence(
