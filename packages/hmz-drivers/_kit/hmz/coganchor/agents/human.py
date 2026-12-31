@@ -134,7 +134,7 @@ def _asking(name: str, field: FieldInfo, about: str = "") -> Question:
     if not offered:
         if _listed(field.annotation):
             hint = _SEVERAL
-        elif field.annotation in (int, float):
+        elif field.annotation is int or field.annotation is float:
             hint = _NUMBER
     if not field.is_required():
         said_default = _says(field.get_default(call_default_factory=True))
