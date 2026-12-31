@@ -63,7 +63,7 @@ fn wrong(why: impl Into<String>) -> Fault {
 impl Asked {
     /// Checks what can be told of it by itself.
     pub fn checked(&self) -> Result<(), Fault> {
-        if self.callbacks == Some(true) {
+        if self.session_id.is_none() && self.callbacks == Some(true) {
             return Err(wrong("A program of no session has no callbacks."));
         }
         let odd = |name: &String| name.is_empty() || name.contains(['=', '\0']);

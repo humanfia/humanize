@@ -2,6 +2,7 @@
 //! `protocol/harnessdriver/openrpc.json` states it.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -11,7 +12,7 @@ use crate::wire::harness::{
     BlobCloseParams, BlobCreateParams, BlobCreateResult, BlobReadParams, BlobReadResult,
     BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, ErrorData, ErrorKind, Event,
     HookInvokeParams, Owner, Printed, Protocol, SessionRecordParams, ToolInvokeParams,
-    ToolInvokeResult, TurnProcess, Verdict, method,
+    ToolInvokeResult, ToolOffer, TurnProcess, Verdict, method,
 };
 use crate::wire::line::{self, longest};
 use crate::wire::peer::{CallError, Pending};
@@ -22,6 +23,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 use super::programs::{self, Programs};
 use crate::lifecycle::logs;
@@ -51,15 +53,71 @@ pub trait Route: Send + Sync {
     fn recorded(&self, record: SessionRecordParams) -> Result<(), Fault>;
     async fn hook(&self, asked: HookInvokeParams) -> Result<Verdict, Fault>;
     async fn tool(&self, asked: ToolInvokeParams) -> Result<ToolInvokeResult, Fault>;
+    /// What the programs of its CLI may call.
+    fn offers(&self) -> Offers;
+    /// The turn its CLI takes now in one of its driver's sessions, None between two.
+    fn turning(&self, session: &str) -> Option<Turning>;
+    /// Where its CLI has the conversation, where that is another machine.
+    fn afar(&self) -> Option<Afar>;
+    /// Refuses to start a program of it, where the project's settings would have that act on
+    /// another machine than the project's.
+    async fn crosses(&self) -> Result<(), Failure>;
 }
 
-type Routes = Mutex<HashMap<String, Weak<dyn Route>>>;
+/// What a session was opened with that a program of its CLI may call.
+#[derive(Debug, Clone, Default)]
+pub struct Offers {
+    /// Over MCP.
+    pub tools: Vec<ToolOffer>,
+    /// The programs on its PATH.
+    pub clis: Vec<String>,
+    /// Whether a hook hangs before each tool now.
+    pub gated: bool,
+}
+
+/// A turn in flight.
+#[derive(Debug, Clone)]
+pub struct Turning {
+    pub turn_id: String,
+    /// Set once it is given up, or answered.
+    pub over: CancellationToken,
+}
+
+/// Where a CLI on another machine keeps the conversation, and where the copy of it here goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Afar {
+    /// The machine, as the controller is told it.
+    pub target: String,
+    /// The CLI's own home there.
+    pub home: String,
+    pub kept: PathBuf,
+    /// What the CLI calls it, once that is known.
+    pub conversation: Option<String>,
+}
+
+/// The sessions of a driver's process, each until it is closed.
+#[derive(Default)]
+pub(super) struct Routes(Mutex<HashMap<String, Weak<dyn Route>>>);
+
+impl Routes {
+    pub fn finds(&self, session: &str) -> Option<Arc<dyn Route>> {
+        lock(&self.0).get(session).and_then(Weak::upgrade)
+    }
+
+    pub fn holds(&self, session: &str, to: Weak<dyn Route>) {
+        lock(&self.0).insert(session.to_owned(), to);
+    }
+
+    pub fn drops(&self, session: &str) {
+        lock(&self.0).remove(session);
+    }
+}
 
 /// This end of the conversation: what the driver calls, carried out.
 pub(crate) struct Owning {
     blobs: Arc<Blobs>,
-    routes: Arc<Routes>,
-    programs: Arc<Programs>,
+    pub(super) routes: Arc<Routes>,
+    pub(super) programs: Arc<Programs>,
 }
 
 pub(super) fn dumps(value: &Value) -> String {
@@ -86,10 +144,11 @@ impl Owning {
     /// One that has yet to say hello, whose programs are started by this controller.
     pub(crate) fn new(controller: Option<Arc<dyn Controller>>) -> Self {
         let blobs = Arc::new(Blobs::new(KEPT));
+        let routes = Arc::<Routes>::default();
         Self {
-            programs: Programs::new(controller, blobs.clone()),
+            programs: Programs::new(controller, blobs.clone(), routes.clone()),
             blobs,
-            routes: Arc::default(),
+            routes,
         }
     }
 
@@ -106,7 +165,7 @@ impl Owning {
     fn route(&self, params: &Map<String, Value>) -> Result<Arc<dyn Route>, Fault> {
         let id = params.get("session_id").and_then(Value::as_str);
         let id = id.unwrap_or("");
-        let found = lock(&self.routes).get(id).and_then(Weak::upgrade);
+        let found = self.routes.finds(id);
         found.ok_or_else(|| ErrorKind::NotFound.fault(format!("There is no session {id}.")))
     }
 
@@ -182,8 +241,18 @@ impl Owning {
         };
         let params = std::mem::take(&mut call.params);
         if call.method == method::SESSION_RECORD {
+            let session = params.get("session_id").and_then(Value::as_str);
+            let session = session.unwrap_or_default().to_owned();
             let done = read(params).and_then(|record| route.recorded(record));
-            return call.settled(done.map(|()| json!({})));
+            let programs = self.programs.clone();
+            if done.is_err() || !programs.is_behind(&session) {
+                return call.settled(done.map(|()| json!({})));
+            }
+            tokio::spawn(async move {
+                programs.catches_up(&session).await;
+                call.answer(json!({}));
+            });
+            return;
         }
         let blobs = self.blobs.clone();
         tokio::spawn(async move {
@@ -360,11 +429,11 @@ impl Driving {
 
     /// Has what the driver says of a session reach it, for as long as there is anybody to.
     pub fn routes(&self, session: &str, to: Weak<dyn Route>) {
-        lock(&self.routes).insert(session.to_owned(), to);
+        self.routes.holds(session, to);
     }
 
     pub fn unroutes(&self, session: &str) {
-        lock(&self.routes).remove(session);
+        self.routes.drops(session);
     }
 
     /// Makes a call, whose answer is waited for by [`Driving::answer`].

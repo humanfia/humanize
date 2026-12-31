@@ -470,7 +470,10 @@ async fn a_program_reads_the_sign_in_of_its_account() {
     fs::write(theirs.join("home/auth.json"), "the account's").unwrap();
     let (from, to) = (driver.writes("cache", "old"), theirs.join("cache"));
     fs::write(&to, "new").unwrap();
-    let does = format!("cat \"$HOME/.acme/auth.json\"; echo; cat '{}'", from.display());
+    let does = format!(
+        "cat \"$HOME/.acme/auth.json\"; echo; cat '{}'",
+        from.display()
+    );
     let asked = json!({
         "account": {"cli": "acme", "name": "work", "directory": theirs},
         "argv": ["/bin/sh", "-c", does], "answered": [[from, to]],

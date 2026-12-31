@@ -8,16 +8,22 @@
 //! - `starting` composes what a program is started with, from what is asked and its account;
 //! - `homes` holds what a home is made of, and says it to the controller;
 //! - `program` is one that runs: what it writes, is typed and sent, and its end;
-//! - `tree` knows its processes, for them to be looked at and ended.
+//! - `tree` knows its processes, for them to be looked at and ended;
+//! - `attending` has one of a session answered what it calls back (`answering`), its tools over
+//!   MCP (`mcp`), and what its CLI keeps on another machine copied here (`tailing`).
 //!
 //! What names a session is refused: nothing holds a program to a session's permission here yet.
 
+mod answering;
+mod attending;
 mod homes;
+mod mcp;
 mod program;
 mod starting;
+mod tailing;
 mod tree;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -26,7 +32,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, watch};
 
-use super::process::{dumps, read};
+use super::process::{Routes, dumps, read};
 use crate::coganchor::failure::{errno, is_gone};
 use crate::coganchor::homes::Home as Kept;
 use crate::coganchor::turns::Turn;
@@ -45,9 +51,11 @@ use crate::wire::harness::{
 use crate::wire::line::longest;
 use crate::wire::shape::Contract;
 use crate::wire::{Call, Fault, Peer};
+use attending::Attending;
 use homes::{Home, Use};
 use program::Program;
 use starting::Asked;
+use tree::Tree;
 
 /// The variable every program is told by, and all it starts: what a command under it reaches its
 /// turn by where that has callbacks. Nothing answers at the one said here.
@@ -111,16 +119,22 @@ pub(super) struct Programs {
     me: Weak<Self>,
     controller: Option<Arc<dyn Controller>>,
     blobs: Arc<Blobs>,
+    routes: Arc<Routes>,
     /// Whether the driver has its owner start its CLIs, once it said hello.
     starts: watch::Sender<Option<bool>>,
     session: OnceCell<Arc<dyn ControllerSession>>,
     about: OnceCell<Arc<Profile>>,
     state: Mutex<State>,
     tasks: Tasks,
-    /// What the mark of each of its programs begins with.
+    /// What the mark of each of its programs without callbacks begins with.
     mark: String,
+    /// The marks of those with callbacks, which the controller gives them.
+    marks: tree::Marks,
     /// Whether nothing is left of it.
     over: watch::Sender<bool>,
+    /// Has the tests start what is of a session, for what is done beside it to be tested.
+    #[cfg(test)]
+    pub of_sessions: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Default)]
@@ -128,6 +142,7 @@ struct State {
     ended: bool,
     homes: HashMap<String, Arc<Home>>,
     programs: HashMap<String, Arc<Program>>,
+    copies: HashMap<String, Arc<tailing::Copies>>,
 }
 
 fn name() -> String {
@@ -174,25 +189,37 @@ fn named(account: Option<&Option<Account>>) -> Result<Option<&Account>, Fault> {
     })
 }
 
-/// Refuses what names a session.
-fn sessionless(session: Option<&String>) -> Result<(), Fault> {
-    let why = "This Humanize starts no program and opens no home of a session yet.";
-    session.map_or(Ok(()), |_| Err(unsupported(why)))
-}
-
 impl Programs {
-    pub fn new(controller: Option<Arc<dyn Controller>>, blobs: Arc<Blobs>) -> Arc<Self> {
+    /// Refuses what names a session.
+    fn sessionless(&self, session: Option<&String>) -> Result<(), Fault> {
+        #[cfg(test)]
+        if self.of_sessions.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(());
+        }
+        let why = "This Humanize starts no program and opens no home of a session yet.";
+        session.map_or(Ok(()), |_| Err(unsupported(why)))
+    }
+
+    pub fn new(
+        controller: Option<Arc<dyn Controller>>,
+        blobs: Arc<Blobs>,
+        routes: Arc<Routes>,
+    ) -> Arc<Self> {
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             controller,
             blobs,
+            routes,
             starts: watch::Sender::new(None),
             session: OnceCell::new(),
             about: OnceCell::new(),
             state: Mutex::default(),
             tasks: Tasks::default(),
             mark: name(),
+            marks: tree::Marks::default(),
             over: watch::Sender::new(false),
+            #[cfg(test)]
+            of_sessions: std::sync::atomic::AtomicBool::default(),
         })
     }
 
@@ -298,7 +325,7 @@ impl Programs {
                         }
                         _ => {
                             let asked: WorkReadParams = read(params)?;
-                            sessionless(Some(&asked.session_id))?;
+                            me.sessionless(Some(&asked.session_id))?;
                             Ok(json!({}))
                         }
                     }
@@ -393,7 +420,7 @@ impl Programs {
         asked: Asked,
         peer: &Peer,
     ) -> Result<(Arc<Program>, Option<i32>), Fault> {
-        sessionless(asked.session_id.as_ref())?;
+        self.sessionless(asked.session_id.as_ref())?;
         asked.checked()?;
         let account = named(asked.account.as_ref())?;
         let profile = match account {
@@ -404,19 +431,31 @@ impl Programs {
             Some(id) => Some(self.home(id)?.uses()?),
             None => None,
         };
+        let session = asked.session_id.clone();
+        let calls = asked.callbacks != Some(false);
         let id = name();
         let mark = format!("{}{id}:/dev/null", self.mark);
         let marked = mark.clone();
-        let (taking, home) = blocks(move || {
+        let (mut taking, home) = blocks(move || {
             let taking = asked.composed(profile.as_deref(), home.as_ref().map(Use::home), &marked);
             Ok((taking?, home))
         })
         .await?;
+        let attending = match session {
+            Some(session) => {
+                let profile = self.about(peer).await?;
+                self.attends(&session, calls, &profile, &mut taking).await?
+            }
+            None => Attending::default(),
+        };
         let turn = Turn::start(self.session().await?, taking).await;
         let turn = turn.map_err(unstarted)?;
         let (running, pid) = (turn.running, turn.pid);
         let tasks = self.tasks.clone();
-        let program = Arc::new(Program::new(id, running, pid, &mark, tasks));
+        let marks = attending.answered.is_some().then(|| self.marks.clone());
+        let tree = pid.map(|pid| Tree::new(pid, &mark, marks));
+        let program = Arc::new(Program::new(id, running, tree, tasks, attending));
+        program.learns();
         if let Some(home) = home {
             home.is_of(&program);
         }
@@ -474,7 +513,7 @@ impl Programs {
     }
 
     async fn opens(&self, asked: HomeOpenParams, peer: &Peer) -> Result<HomeOpenResult, Fault> {
-        sessionless(asked.session_id.as_ref())?;
+        self.sessionless(asked.session_id.as_ref())?;
         named(asked.account.as_ref())?;
         let profile = self.about(peer).await?;
         homes::checked(&asked, &profile)?;
@@ -583,11 +622,12 @@ impl Programs {
 
     /// Kills what its programs left behind that had ended before.
     async fn sweeps(&self) {
-        let mark = self.mark.clone();
+        let mut marks: HashSet<String> = lock(&self.marks).clone();
+        marks.insert(self.mark.clone());
         let sweeps = tokio::task::spawn_blocking(move || {
             // One that starts another as it is found is found again, with that.
             for _ in 0..100 {
-                if tree::swept(&mark) == 0 {
+                if tree::swept(&marks) == 0 {
                     return;
                 }
                 std::thread::sleep(AGAIN);

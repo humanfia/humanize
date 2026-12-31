@@ -21,6 +21,8 @@ const STEERED: &str = "steered";
 pub(super) struct Running {
     pub live: Live,
     pub turn_id: String,
+    /// Set once it is cut off, or answered.
+    pub over: CancellationToken,
 }
 
 #[derive(Default)]
@@ -107,7 +109,9 @@ impl Flight {
 
     pub fn runs(&self, running: Option<Running>) {
         let mut state = lock(&self.state);
-        state.running = running;
+        if let Some(was) = std::mem::replace(&mut state.running, running) {
+            was.over.cancel();
+        }
         state.hosted.clear();
     }
 
