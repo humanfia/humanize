@@ -66,6 +66,11 @@ const MEMBERS: [&str; 6] = [
 /// `PATH` there.
 const SSH: &str = r#"#!/bin/sh
 for told; do host=$there there=$told; done
+if [ -e "$host/../lasts" ]; then
+  # As `sshd` does, for as long as anything there may write to the session.
+  /usr/bin/env -i HOME="$host" SHELL=/bin/sh PATH="$host/../bin" /bin/sh -c "$told" | cat
+  exit
+fi
 exec /usr/bin/env -i HOME="$host" SHELL=/bin/sh PATH="$host/../bin" /bin/sh -c "$told"
 "#;
 
@@ -252,6 +257,24 @@ impl World {
         }
     }
 
+    /// Starts what carries a pipe at `place`, where the programs are.
+    fn reaches(&self, kids: &Kids, place: &Place) -> Result<std::sync::Arc<child::Child>, String> {
+        let reached = Reached {
+            machine: Machine {
+                kids,
+                place,
+                name: "box",
+            },
+            host: "box",
+            version: VERSION,
+            release: None,
+            fetches: &|_, _: Instant, _| Err("not fetched".to_owned()),
+            say: &|_, _| {},
+            asked: None,
+        };
+        reached.opened(None)
+    }
+
     /// Opens a pipe at `place`, as the app does: what `hmz-connector stdio` says first, and
     /// each state the page was told.
     fn opens(
@@ -272,7 +295,7 @@ impl World {
                 name: &route,
             },
             host: "box",
-            version: VERSION,
+            version: &self.release.version,
             release,
             fetches: &|url, _: Instant, told| {
                 assert!(url.starts_with("https://github.com/humanfia/humanize/releases/download/v9.9.9/hmz-daemon-9.9.9-"), "{url}");
@@ -647,17 +670,122 @@ fn a_download_that_nobody_waits_for_or_that_stalls_ends() {
     assert_eq!(whole, Ok(()));
 }
 
-/// REQ-DESKTOP-003: the user is not asked whether to have beside an `hmz` its own release.
-#[test]
-fn req_desktop_003_an_hmz_of_the_app_s_own_version_carries_the_pipe() {
-    let world = World::new(true);
+/// An `hmz` of a version that Python writes so, with nothing of its programs there.
+fn alone(world: &World, says: &str, connects: bool) {
+    let connects = match connects {
+        true => "'connector stdio'*) echo of it ;; ",
+        false => "",
+    };
     let says = format!(
-        "#!/bin/sh\ncase $* in --version) echo hmz {VERSION} ;; 'connector stdio') echo of it ;; esac\n"
+        "#!/bin/sh\ncase $* in --version) echo hmz {says} ;; {connects}*) exit 2 ;; esac\n"
     );
     program(&world.at.path().join("bin/hmz"), &says);
+}
+
+/// REQ-DESKTOP-003: an `hmz` of the app's own release without its programs is asked about, and
+/// carries the pipe where the user would not have them; a beta too, whose version Python writes
+/// in a way of its own.
+#[test]
+fn req_desktop_003_an_hmz_of_the_app_s_own_release_is_given_its_programs() {
+    let detail = |of: &str| {
+        (
+            "asking".to_owned(),
+            format!("hmz {of} is there without its programs."),
+        )
+    };
+    for (tag, says) in [
+        (VERSION, VERSION),
+        ("9.9.9-beta.2", "9.9.9b2"),
+        ("9.9.9-alpha.1", "9.9.9a1"),
+    ] {
+        let mut world = World::new(false);
+        world.release.version = tag.into();
+        alone(&world, says, true);
+        let (opened, told) = world.opens(&world.there(), Some(&world.release), Some(false));
+        assert_eq!(opened.unwrap(), "of it");
+        assert_eq!((told, world.held()), (vec![detail(tag)], Vec::new()));
+        if tag != VERSION {
+            continue;
+        }
+        // A machine that can fetch none is sent them.
+        let world = World::new(false);
+        alone(&world, says, true);
+        let (opened, told) = world.opens(&world.there(), Some(&world.release), Some(true));
+        assert_eq!(opened.unwrap(), "stdio");
+        assert_eq!(told[0], detail(tag));
+        world.whole();
+        // Where they cannot be put there, that `hmz` carries it, and why is said.
+        let world = World::new(false);
+        world.spoils();
+        alone(&world, says, true);
+        let (opened, told) = world.opens(&world.there(), Some(&world.release), Some(true));
+        assert_eq!(opened.unwrap(), "of it");
+        let (_, last) = told.last().unwrap();
+        let why = "hmz 9.9.9 is there without its programs, which could not be put there: ";
+        assert!(last.starts_with(why), "{last}");
+    }
+}
+
+/// REQ-DESKTOP-003: an `hmz` that no pipe can be opened through is asked about as what it is.
+#[test]
+fn req_desktop_003_an_hmz_too_old_to_be_reached_is_said_to_be() {
+    let world = World::new(true);
+    alone(&world, "0.2.0", false);
     let (opened, told) = world.opens(&world.there(), Some(&world.release), Some(false));
-    assert_eq!(opened.unwrap(), "of it");
-    assert_eq!((told, world.held()), (Vec::new(), Vec::new()));
+    assert_eq!(
+        opened.unwrap_err(),
+        "hmz 0.2.0 on box is too old to be reached: it has no daemon command."
+    );
+    let detail = "hmz 0.2.0 is there, and is too old to be reached.";
+    assert_eq!(told, [("asking".into(), detail.into())]);
+    let (opened, _) = world.opens(&world.there(), Some(&world.release), Some(true));
+    assert_eq!(opened.unwrap(), "stdio");
+    world.whole();
+}
+
+/// REQ-DESKTOP-003: a pipe ends with the `hmz-connector` on the host, though what a login profile
+/// left there holds the session open, and with it `ssh`; why it ended is what that said last.
+#[test]
+fn a_pipe_over_ssh_ends_with_its_carrier() {
+    let world = World::new(true);
+    fs::write(world.at.path().join("lasts"), "").unwrap();
+    let leaves = "(sleep 60 >/dev/null 2>&1 & echo $! >>\"$HOME/../pids\")\n";
+    fs::write(world.home().join(".profile"), leaves).unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread();
+    let runtime = { runtime }.enable_all().build().unwrap();
+    let mut took = Vec::new();
+    for (does, hears, why) in [
+        (
+            "echo '{\"hmz\":\"stdio/1\"}'; read one; echo \"$one\"; echo it stopped >&2; exit 3",
+            "hi\n",
+            "it stopped",
+        ),
+        ("echo no daemon >&2; exit 1", "", "no daemon"),
+    ] {
+        let says = format!(
+            "#!/bin/sh\n[ \"$1\" = stdio ] || {{ echo hmz-connector {VERSION}; exit; }}\n{does}\n"
+        );
+        program(&world.programs().join(VERSION).join("hmz-connector"), &says);
+        let begun = Instant::now();
+        let (kids, place, said) = (Kids::new(), world.there(), pipes::stdio::Said::default());
+        let heard = runtime.block_on(async {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let kid = world.reaches(&kids, &place).unwrap();
+            let mut pipe = pipes::stdio::carried(&kid, &said, Some(place), None).unwrap();
+            pipe.write_all(b"hi\n").await.unwrap();
+            let mut heard = String::new();
+            pipe.read_to_string(&mut heard).await.unwrap();
+            heard
+        });
+        assert_eq!((heard.as_str(), lock(&said).as_str()), (hears, why));
+        took.push(begun.elapsed().as_secs());
+        kids.end();
+    }
+    let pids = fs::read_to_string(world.at.path().join("pids")).unwrap();
+    for pid in pids.lines() {
+        let _ = Command::new("kill").arg(pid).status().unwrap();
+    }
+    assert!(took.iter().all(|took| *took < 15), "{took:?} s");
 }
 
 /// REQ-DESKTOP-003: several pipes to this machine at once, of which one puts them there: the

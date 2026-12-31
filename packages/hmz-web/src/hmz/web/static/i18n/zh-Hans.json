@@ -209,6 +209,8 @@
   "// installs.js: asking before hmz is installed on a remote daemon's machine.": "",
   "hmz is not installed on {name}. Install it?": "{name} 上尚未安装 hmz。要现在安装吗？",
   "{there} is on {name}, and not {ours}. Install {ours} beside it? {there} stays, and \"Not now\" connects through it.": "{name} 上有 {there}，没有 {ours}。要在旁边安装 {ours} 吗？{there} 会保留，选择“暂不安装”则通过它连接。",
+  "{there} is on {name} without its programs. Install them? \"Not now\" connects through that hmz, which has to fetch them itself.": "{name} 上有 {there}，但没有它的程序。要安装这些程序吗？选择“暂不安装”则通过该 hmz 连接，由它自行下载。",
+  "{there} on {name} is too old to be reached. Install a newer release beside it? {there} stays.": "{name} 上的 {there} 版本过旧，无法连接。要在旁边安装较新的版本吗？{there} 会保留。",
   "Not now": "暂不安装",
   "// hmz-sdk/*: why a daemon was not reached, or a call not made or answered -- what @humanfia/hmz-sdk itself says.": "",
   "Given up.": "已放弃。",

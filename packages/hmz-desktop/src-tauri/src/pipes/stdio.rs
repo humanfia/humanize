@@ -8,8 +8,9 @@ use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,7 +21,7 @@ use super::Stream;
 use super::place::Place;
 use crate::child::{self, Child};
 use crate::lock;
-use crate::programs::{Carrier, Fetches, Found, Machine, Release, script};
+use crate::programs::{self, Carrier, Fetches, Found, Machine, Release, script};
 use crate::shell_env::Env;
 
 /// The processes a pipe started; none more once it is closed.
@@ -93,6 +94,10 @@ fn synced(out: &mut impl Read) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
+/// What the script says last on its standard error where it carries a pipe over `ssh`, before
+/// ` end`.
+static OVER: LazyLock<String> = LazyLock::new(programs::token);
+
 /// The carrier a started process's standard input and output are, from after the line
 /// [`SYNC`], its standard error logged line by line and its last line kept. On Windows, the
 /// first line a `wsl.exe` says there is the pid in WSL of what it runs, for what runs at `place`.
@@ -113,6 +118,8 @@ pub fn carried(
     let said = said.clone();
     let id = kid.id();
     let (ended, errors) = mpsc::channel::<()>();
+    let over = Arc::new(AtomicBool::new(false));
+    let is_over = over.clone();
     thread::spawn(move || {
         let _ended = ended;
         let mut place = place;
@@ -125,6 +132,10 @@ pub fn carried(
             }
             // What `wsl.exe` says of itself is UTF-16.
             let line = line.replace('\0', "");
+            if line.strip_prefix(OVER.as_str()) == Some(" end") {
+                is_over.store(true, Ordering::SeqCst);
+                break;
+            }
             log::info!("pipe: {line}");
             if !line.trim().is_empty() {
                 *lock(&said) = line.trim().to_owned();
@@ -167,7 +178,8 @@ pub fn carried(
                     if gone.is_some_and(|gone| gone.elapsed() >= child::LINGERING) {
                         break;
                     }
-                    if gone.is_none() && !matches!(ending.try_wait(), Ok(None)) {
+                    let over = over.load(Ordering::SeqCst);
+                    if gone.is_none() && (over || !matches!(ending.try_wait(), Ok(None))) {
                         gone = Some(Instant::now());
                     }
                 }
@@ -221,7 +233,12 @@ fn connected(
     version: &str,
     route: Option<&str>,
 ) -> Result<Arc<Child>, String> {
-    let argv = script::asks("connect", &[version, route.unwrap_or_default()]);
+    // That it ended, `ssh` may not tell.
+    let over = match place {
+        Place::Ssh(_) => OVER.as_str(),
+        _ => "",
+    };
+    let argv = script::asks("connect", &[version, route.unwrap_or_default(), over]);
     kids.spawn(piped(&mut place.command(&argv)))
 }
 
@@ -300,8 +317,14 @@ impl Reached<'_> {
                     log::warn!("{why}");
                     let there = found.named();
                     let ours = &release.version;
-                    let kept =
-                        format!("{there} is there: hmz {ours} could not be put there: {why}");
+                    let kept = if self.lacks_its_programs(&found) {
+                        format!(
+                            "{there} is there without its programs, which could not be put there: \
+                             {why}"
+                        )
+                    } else {
+                        format!("{there} is there: hmz {ours} could not be put there: {why}")
+                    };
                     (self.say)("connecting", &kept);
                 }
             }
@@ -328,17 +351,19 @@ impl Reached<'_> {
         };
         let name = self.machine.name;
         let goes_on = found.carrier != Carrier::None;
-        if goes_on && found.version.as_deref() == Some(self.version) {
-            // The `hmz` of this very release, which brings its programs itself.
-            return false;
-        }
         if goes_on && lock(&DECLINED).iter().any(|one| one == name) {
             return false;
         }
         let ours = &self.version;
-        let why = match goes_on {
-            true => format!("{} is there, and not hmz {ours}.", found.named()),
-            false => self.missing(),
+        let there = found.named();
+        let why = if self.lacks_its_programs(found) {
+            format!("{there} is there without its programs.")
+        } else if goes_on {
+            format!("{there} is there, and not hmz {ours}.")
+        } else if found.version.is_some() {
+            format!("{there} is there, and is too old to be reached.")
+        } else {
+            self.missing()
         };
         (self.say)("asking", &why);
         let yes = asked();
@@ -348,6 +373,12 @@ impl Reached<'_> {
             lock(&DECLINED).push(name.to_owned());
         }
         yes
+    }
+
+    /// Whether what is there is the `hmz` of the app's own release alone: it can carry a pipe only
+    /// once it has fetched the programs itself.
+    fn lacks_its_programs(&self, found: &Found) -> bool {
+        found.carrier == Carrier::Other && found.version.as_deref() == Some(self.version)
     }
 
     fn missing(&self) -> String {

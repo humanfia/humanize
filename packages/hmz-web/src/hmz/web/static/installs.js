@@ -1,7 +1,8 @@
 // Asking before hmz is installed on a remote daemon's machine: while a daemon is `asking`, a dialog
-// over whatever the page shows, one daemon at a time. Humanize Desktop asks as well where another
-// release is there, which it says in the detail. `Install` answers yes; `Not now`, Escape and a press beside it answer no; and it
-// goes, unanswered, once the daemon is no longer asking.
+// over whatever the page shows, one daemon at a time. Humanize Desktop asks as well where there is
+// an hmz and not the programs of its own release, which it says in the detail. `Install` answers
+// yes; `Not now`, Escape and a press beside it answer no; and it goes, unanswered, once the daemon
+// is no longer asking.
 
 import { answer, onState } from './api.js'
 import { h } from './dom.js'
@@ -13,8 +14,12 @@ const asking = new Map()
 /** The dialog shown, and the daemon it asks about. */
 let shown = null
 
-/** What is asked about a daemon: with another release there, `detail` says which, and which is not. */
+/** What is asked about a daemon: with an hmz there, `detail` says which, and why that is not enough. */
 function question(name, detail) {
+  const [, bare] = /^(hmz\b.*) is there without its programs\.$/.exec(detail) ?? []
+  if (bare) return t('{there} is on {name} without its programs. Install them? "Not now" connects through that hmz, which has to fetch them itself.', { there: bare, name })
+  const [, old] = /^(hmz\b.*) is there, and is too old to be reached\.$/.exec(detail) ?? []
+  if (old) return t('{there} on {name} is too old to be reached. Install a newer release beside it? {there} stays.', { there: old, name })
   const [, there, ours] = /^(hmz\b.*) is there, and not (hmz .+)\.$/.exec(detail) ?? []
   if (!there) return t('hmz is not installed on {name}. Install it?', { name })
   return t('{there} is on {name}, and not {ours}. Install {ours} beside it? {there} stays, and "Not now" connects through it.', { there, name, ours })

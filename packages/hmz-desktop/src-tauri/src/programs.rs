@@ -113,7 +113,8 @@ impl Found {
             "own" => Carrier::Own,
             _ => Carrier::Other,
         };
-        let version = named.split_whitespace().last().or(last("hmz"));
+        let version = named.split_whitespace().last().map(ToOwned::to_owned);
+        let version = version.or_else(|| last("hmz").map(tagged));
         let machine = last("machine").unwrap_or_default();
         let arch = match machine {
             "amd64" => "x86_64",
@@ -127,7 +128,7 @@ impl Found {
             ),
             whole: last("whole").unwrap_or_default().to_owned(),
             carrier,
-            version: version.map(ToOwned::to_owned),
+            version,
             tools: lines
                 .iter()
                 .filter_map(|line| said(line, "tool"))
@@ -153,6 +154,22 @@ fn said<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     match rest.strip_prefix(' ') {
         Some(rest) => Some(rest.trim()),
         None => rest.is_empty().then_some(""),
+    }
+}
+
+/// A version as `hmz --version` says it, as its release's tag does: Python writes the pre-releases
+/// `0.6.0-alpha.1` and `0.6.0-beta.1` as `0.6.0a1` and `0.6.0b1`.
+fn tagged(said: &str) -> String {
+    let release = said.trim_end_matches(|one: char| one.is_ascii_digit());
+    let number = &said[release.len()..];
+    let (stage, before) = match release.as_bytes() {
+        [.., b'0'..=b'9', b'a'] => ("alpha", &release[..release.len() - 1]),
+        [.., b'0'..=b'9', b'b'] => ("beta", &release[..release.len() - 1]),
+        _ => return said.to_owned(),
+    };
+    match number {
+        "" => said.to_owned(),
+        _ => format!("{before}-{stage}.{number}"),
     }
 }
 
@@ -489,7 +506,7 @@ fn lines<E>(out: impl Read, mut each: impl FnMut(String) -> Result<(), E>) {
 
 /// Letters and digits no other command has, after the seconds since 1970: what the script is told
 /// its own lines by, and the age of what it leaves.
-fn token() -> String {
+pub fn token() -> String {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.unwrap_or_default();
