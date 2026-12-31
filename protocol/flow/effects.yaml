@@ -1,21 +1,18 @@
-# {source:name} is a value known only at run time: {flow:dir} the directory of a flow's own
-# files, as the daemon placed them on the worker's machine (`at` in openrpc.json),
-# {env:HMZ_FLOW_CALLBACK} the socket that variable names. These are the effects of a flow
-# worker, the process the daemon starts for the flows of one run: hmz's Python host for a
-# format 0 flow, which is what is declared here; what a format 1 worker or a flow's own code does
-# beyond it is that flow's, and is in no manifest of hmz's. What a flow's envs, agents and
-# sessions do is done by the daemon and is in protocol/daemon/effects.yaml, as are starting the
-# worker, placing the files and installing what the worker needs.
-# What is marked `script` is done by no worker, but by a program of the user's that asks what a
-# flow it loaded declares; {workspace} is then its working directory, and {flowverse:url} the
-# directory a ref to a flowverse names by its path.
+# The effects of a flow worker: hmz's Python host for a format 0 flow. What a format 1 worker or a
+# flow's own code does beyond it is that flow's, and is in no manifest of hmz's. Importing hmz.flows
+# and declaring a flow has none of these effects.
+# script: done by no worker, but by a program of the user's that reads what a flow it loaded declares
+# {flow:dir}: the directory of a flow's own files on the worker's machine
+# {workspace}: the working directory of a script
+# {flowverse:url}: the directory that a ref to a flowverse names by its path
+# {env:HMZ_FLOW_CALLBACK}: the socket which that variable names
 version: 1
 unit: flow
 
 filesystem:
   read:
-    - "{flow:dir}/**"  # its hmz.toml, its modules, imported, and `Face.file`, a relative path from the flow's own directory
-    - ${XDG_CACHE_HOME}/hmz/flow-workers/*/**  # the environment it runs in: hmz-flowrt and what `dependencies` names, imported
+    - "{flow:dir}/**"  # the flow's own files
+    - ${XDG_CACHE_HOME}/hmz/flow-workers/*/**  # the Python environment it runs in
     - "{workspace}/.hmz/flows/**"  # script: the project's flows
     - ${XDG_DATA_HOME}/hmz/flows/**  # script: the user's own flows, and refs to flowverses
     - ${XDG_DATA_HOME}/hmz/flowverses/**  # script: installed flows
@@ -39,7 +36,7 @@ env:
 subprocess:
   exec: []
   ipc:
-    - unix://{env:HMZ_FLOW_CALLBACK}  # coganchor's node of the worker's machine: all a worker says or is told
+    - unix://{env:HMZ_FLOW_CALLBACK}  # all a worker says or is told
 
 system:
   clock: true  # timeouts, and what `profile_flow` samples

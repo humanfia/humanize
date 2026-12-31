@@ -26,11 +26,11 @@ from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
 )
-from hmz.harnessdrivers.builtin.mimo.mimo_driver.mimo_agent import (
+from hmz.harnessdrivers.engine import Unrecoverable
+from mimo_driver.mimo_agent import (
     MimoCodeAgent,
     MimoCodeAgentConfig,
 )
-from hmz.harnessdrivers.engine import Unrecoverable
 from tests.support.doubles_agents import (
     Standins,
     kinds,
@@ -85,7 +85,7 @@ def test_a_turn_says_what_it_did_and_what_it_spent(
 def test_each_turn_is_a_run_resuming_the_session_it_opened(
     backend: tuple[Standins, AgentBase, str],
 ) -> None:
-    """REQ-HRNDRV-005 REQ-HRNDRV-007: the v1 CLI and MiMo keep their dialect."""
+    """The v1 CLI and MiMo keep their dialect."""
     stands, agent, _ = backend
     session = agent.new()
 
@@ -131,7 +131,7 @@ def test_a_run_that_says_nothing_or_exits_non_zero_is_a_failed_turn(
 def test_a_failed_run_is_not_replayed_in_another_dialect(
     backend: tuple[Standins, AgentBase, str],
 ) -> None:
-    """REQ-HRNDRV-005: a failed run has already received its prompt."""
+    """A failed run has already received its prompt."""
     stands, agent, _ = backend
     stands.install(
         agent.backend,
@@ -154,7 +154,7 @@ sys.exit(1)
 def test_absent_legacy_session_stops_before_input(
     backend: tuple[Standins, AgentBase, str],
 ) -> None:
-    """REQ-HRNDRV-007: a missing v1 or MiMo session is not a fresh conversation."""
+    """A missing v1 or MiMo session is not a fresh conversation."""
     stands, agent, _ = backend
     session = agent.new()
     assert session("first") == "first"
@@ -194,7 +194,7 @@ if "--fork" in argv:
 
 
 def test_current_opencode_turns(current: Standins, tmp_path: Path) -> None:
-    """REQ-HRNDRV-005 REQ-HRNDRV-007: first turn, resume and fork on the v2 CLI."""
+    """First turn, resume and fork on the v2 CLI."""
     work = tmp_path / "my workspace"
     work.mkdir()
     session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="high")).new(
@@ -222,7 +222,7 @@ def test_current_opencode_turns(current: Standins, tmp_path: Path) -> None:
 
 
 def test_v2_missing_session_is_not_created(current: Standins) -> None:
-    """REQ-HRNDRV-007: v2 run --session creates missing IDs, so check before input."""
+    """v2 run --session creates missing IDs, so check before input."""
     session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="")).new()
     assert session("first") == "first"
     (current.bin / "missing").touch()
@@ -235,7 +235,7 @@ def test_v2_missing_session_is_not_created(current: Standins) -> None:
 def test_an_opencode_that_is_not_installed_is_said_to_be_missing(
     current: Standins, *, there: bool
 ) -> None:
-    """REQ-HRNDRV-010: not as an incompatible version, which no other agent may take over."""
+    """Not as an incompatible version, which no other agent may take over."""
     (current.bin / "opencode").unlink()
     if there:
         (current.bin / "opencode").write_text("half installed")
@@ -249,7 +249,7 @@ def test_an_opencode_that_is_not_installed_is_said_to_be_missing(
 def test_a_version_that_could_not_be_asked_fails_as_the_cli_did(
     current: Standins,
 ) -> None:
-    """REQ-HRNDRV-010: one failed probe says nothing of what the CLI supports."""
+    """One failed probe says nothing of what the CLI supports."""
     (current.bin / "opencode").write_text("#!/bin/sh\necho disk full >&2\nexit 3\n")
     session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="")).new()
     with pytest.raises(Failed, match="disk full") as caught:
@@ -261,7 +261,7 @@ def test_a_version_that_could_not_be_asked_fails_as_the_cli_did(
 def test_a_version_too_slow_to_be_told_is_asked_again(
     current: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-010: a slow machine is no incompatible CLI."""
+    """A slow machine is no incompatible CLI."""
 
     def slow(argv: list[str], **kwargs: Any) -> None:
         raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
@@ -277,7 +277,7 @@ def test_a_version_too_slow_to_be_told_is_asked_again(
 
 
 def test_v2_no_silent_pure_downgrade(current: Standins) -> None:
-    """REQ-HRNDRV-005: don't load plugins after an explicit request not to."""
+    """Don't load plugins after an explicit request not to."""
     session = OpencodeAgent(
         OpencodeAgentConfig(model="vendor/m", effort="", pure=True)
     ).new()
@@ -287,7 +287,7 @@ def test_v2_no_silent_pure_downgrade(current: Standins) -> None:
 
 
 def test_v2_restricted_turn(current: Standins, monkeypatch: pytest.MonkeyPatch) -> None:
-    """REQ-HRNDRV-006: v2 reads config permissions, not the v1 environment table."""
+    """v2 reads config permissions, not the v1 environment table."""
 
     def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
         del sandbox
@@ -320,7 +320,7 @@ def test_v2_restricted_turn(current: Standins, monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_v2_rejects_a_conflicting_policy(current: Standins) -> None:
-    """REQ-HRNDRV-006: an earlier policy must not silently undo a web restriction."""
+    """An earlier policy must not silently undo a web restriction."""
     (current.bin / "override").touch()
     session = OpencodeAgent(
         OpencodeAgentConfig(model="vendor/m", effort="", web_search=False)
@@ -333,7 +333,7 @@ def test_v2_rejects_a_conflicting_policy(current: Standins) -> None:
 def test_v2_cannot_discard_invalid_permissions(
     current: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-006: reject a restriction that cannot be merged before submission."""
+    """Reject a restriction that cannot be merged before submission."""
     monkeypatch.setenv("OPENCODE_CONFIG_CONTENT", '{"permission": ["deny"]}')
     session = OpencodeAgent(
         OpencodeAgentConfig(model="vendor/m", effort="", web_search=False)

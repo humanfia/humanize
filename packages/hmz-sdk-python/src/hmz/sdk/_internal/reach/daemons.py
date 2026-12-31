@@ -2,10 +2,8 @@
 
 `Local` is always there and never written down. Every other daemon is kept in Humanize's one
 settings file under `daemons`: its name, its routes, in the order they are tried, and the
-secret of the daemon's that an untrusted one is opened with, where it has one. An entry 0.2
-or 0.3 wrote is read as what it reached is now written -- an ssh host as its `ssh` route, a
-`stdio:` route as the route it now is, without the daemon id it pinned and without the routes
-there are no longer -- and written so at the next write.
+secret of the daemon's that an untrusted one is opened with, where it has one. An entry that is
+none of these is not read, and is left as it stands by every write.
 
 A daemon is reached when it is first asked for, or is told to connect, by racing its routes
 (`hmz.reach`, `hmz.p2p`), TLS keyed by its secret on an untrusted one (`hmz.trust`), and
@@ -70,32 +68,9 @@ _NAMED = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 #: What an entry holds beside its name: its routes, and the secret it is reached with, if any.
 _FIELDS = frozenset({"routes", "secret"})
 
-#: What an entry 0.3 wrote holds beside its name: the daemon id it pinned, and its routes.
-_PINNED = frozenset({"id", "routes"})
-
-#: The route texts 0.3 wrote that are written otherwise now, by what each began with.
-_RENAMED = (("stdio:ssh://", "ssh://"), ("stdio:wsl", "wsl"), ("stdio:local", "unix:"))
-
-#: The kinds of route 0.3 wrote that there are no longer, by what each began with.
-_GONE = ("ws:", "wss:", "easytier:", "relay:", "webrtc:")
-
-#: What an entry 0.2 or 0.3 wrote holds beside its name.
-_EARLIER = frozenset(
-    {
-        "host",
-        "user",
-        "port",
-        "identity_file",
-        "proxy_jump",
-        "options",
-        "alias",
-        "config",
-    }
-)
-
 #: The settings a batch apply carries from one daemon to others, by the page each is set on:
 #: never the accounts, which only a secret sets.
-CARRIED = ("general", "nous", "runtimes", "backup")
+CARRIED = ("general", "nous", "machines", "backup")
 
 
 def carried(
@@ -103,12 +78,12 @@ def carried(
     *,
     settings: Mapping[str, Any],
     nous: Mapping[str, Any],
-    runtimes: Mapping[str, Any],
+    machines: Mapping[str, Any],
 ) -> list[tuple[str, dict[str, Any]]]:
     """The RPC calls that write one daemon's settings to another, of the pages asked for.
 
     Made of what the daemon carried from answers -- `settings.get`, `nous.list` and
-    `runtimes.list` -- so that a frontend builds them as a client of it. A backup target's URL
+    `machines.list` -- so that a frontend builds them as a client of it. A backup target's URL
     goes as `settings.get` shows it, with nothing signed into it, so that a target that signs
     in is refused there rather than its secret carried.
 
@@ -116,7 +91,7 @@ def carried(
       pages: Which of :data:`CARRIED`.
       settings: What `settings.get` answered there.
       nous: What `nous.list` answered there.
-      runtimes: What `runtimes.list` answered there.
+      machines: What `machines.list` answered there.
 
     Returns:
       Each method and its parameters, in the order they are called.
@@ -144,25 +119,21 @@ def carried(
             # only nous the daemon already has.
             for one in _named_first(nous["nous"])
         ]
-    if "runtimes" in pages:
+    if "machines" in pages:
         sent.extend(
             (
-                "runtimes.set",
+                "machines.set",
                 {
                     "driver": one["driver"],
                     "name": one["name"],
-                    "config": dict(one.get("config") or {}),
-                    "workdir": one.get("workdir") or "",
-                    "fallback": list(one.get("fallback") or ()),
+                    "config": one["config"],
+                    "workdir": one["workdir"],
+                    "fallback": one["fallback"],
+                    "auto": one["auto"],
                     "replace": True,
                 },
             )
-            for one in (
-                runtimes["machines"] if "machines" in runtimes else runtimes["runtimes"]
-            )
-            # One a daemon of an earlier release answered, its fields beside its name, is
-            # none to write over another's: its config would be sent as nothing.
-            if isinstance(one.get("config"), dict)
+            for one in machines["machines"]
         )
     if "backup" in pages:
         backup = settings["backup"]
@@ -268,96 +239,42 @@ def _checked(name: str, fields: Mapping[str, Any]) -> dict[str, Any]:
     return {"name": name, "routes": list(said)} | ({"secret": secret} if secret else {})
 
 
-def _migrated(name: str, fields: Mapping[str, Any]) -> dict[str, Any]:
-    """An entry 0.2 or 0.3 wrote, as the entry its ssh host reached.
+def _entries(held: Mapping[str, Any]) -> list[tuple[dict[str, Any] | None, object]]:
+    """Every entry a reading of the settings file holds, in order, as it stands there.
 
-    Raises:
-      ValueError: If it reached nothing.
-    """
-    from hmz.sdk._internal.reach import Route
-
-    options: Any = fields.get("options") or []
-    pairs = (
-        cast("dict[Any, Any]", options).items()
-        if isinstance(options, dict)
-        else options
-    )
-    said = [
-        (keyword, str(fields.get(field) or ""))
-        for keyword, field in (
-            ("IdentityFile", "identity_file"),
-            ("ProxyJump", "proxy_jump"),
-        )
-    ]
-    try:
-        route = Route(
-            "ssh",
-            host=str(fields.get("alias") or fields.get("host") or ""),
-            port=int(fields.get("port") or 0) or None,
-            user="" if fields.get("alias") else str(fields.get("user") or ""),
-            options=tuple(
-                (str(keyword), str(value))
-                for keyword, value in [*said, *pairs]
-                if value
-            ),
-        )
-    except (TypeError, ValueError) as why:
-        raise ValueError(f"{name} names no ssh host.") from why
-    return _checked(name, {"routes": [str(route)]})
-
-
-def _renamed(route: object) -> object:
-    """A route as 0.3 wrote it, as it is written now; None for one there is no longer."""
-    if not isinstance(route, str):
-        return route
-    if route.startswith(_GONE):
-        return None
-    for was, now in _RENAMED:
-        if route.startswith(was):
-            return now + route.removeprefix(was)
-    return route
-
-
-def _read(held: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Every daemon a reading of the settings file holds, in order, each checked.
-
-    One that cannot be one -- written wrong by hand, or under a name taken before it -- is
-    left out, and so is gone the next time the daemons are written.
+    One under a name taken before it is left out, and so is gone the next time the daemons are
+    written.
 
     Returns:
-      The daemons.
+      Each with the daemon it is, checked, or None where it is none.
     """
     there: object = held.get(_KEY)
-    kept: list[dict[str, Any]] = []
+    entries: list[tuple[dict[str, Any] | None, object]] = []
+    names: set[str] = set()
     for one in cast("list[object]", there) if isinstance(there, list) else []:
         fields = dict(cast("dict[str, Any]", one)) if isinstance(one, dict) else {}
         name = fields.pop("name", None)
-        if not isinstance(name, str) or any(name == each["name"] for each in kept):
-            continue
-        try:
-            if set(fields) <= _EARLIER:
-                entry = _migrated(name, fields)
-            elif frozenset(fields) == _PINNED:
-                routes: object = fields["routes"]
-                if isinstance(routes, list):
-                    renamed = (_renamed(one) for one in cast("list[object]", routes))
-                    routes = [one for one in renamed if one is not None]
-                entry = _checked(name, {"routes": routes})
-            elif "routes" in fields and set(fields) <= _FIELDS:
-                entry = _checked(name, fields)
-            else:
+        daemon = None
+        if isinstance(name, str):
+            with contextlib.suppress(ValueError):
+                daemon = _checked(name, fields)
+        if daemon is not None:
+            if daemon["name"] in names:
                 continue
-        except ValueError:
-            continue
-        kept.append(entry)
-    return kept
+            names.add(daemon["name"])
+        entries.append((daemon, cast("object", one)))
+    return entries
+
+
+def _read(held: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Every daemon a reading of the settings file holds, in order, each checked."""
+    return [daemon for daemon, _ in _entries(held) if daemon is not None]
 
 
 def _changes(change: Callable[[list[dict[str, Any]]], None]) -> None:
     """Makes one change to the daemons written down, and to nothing else in the file.
 
-    An entry 0.2 or 0.3 wrote is written as it is read, and one that reaches nothing now is
-    gone.
+    An entry that is no daemon stays where it stands, as it stands.
 
     Raises:
       OSError: If the file cannot be written.
@@ -367,7 +284,13 @@ def _changes(change: Callable[[list[dict[str, Any]]], None]) -> None:
     def changing(held: dict[str, Any]) -> None:
         daemons = _read(held)
         change(daemons)
-        held[_KEY] = daemons
+        now = {one["name"]: one for one in daemons}
+        kept = [
+            one if daemon is None else now.pop(daemon["name"])
+            for daemon, one in _entries(held)
+            if daemon is None or daemon["name"] in now
+        ]
+        held[_KEY] = [*kept, *now.values()]
 
     settings.changes(changing)
 
@@ -542,9 +465,6 @@ IDLE, CONNECTING, ASKING, INSTALLING, UP, FAILED = (
     "up",
     "failed",
 )
-
-#: What an `hmz` that is no `hmz-connector`, and of another release, is said to be.
-_TOO_OLD = "is too old to be reached: it has no daemon command."
 
 #: How long whoever asks for a daemon not yet reached waits for it.
 _WAITING = 30.0
@@ -1210,7 +1130,7 @@ class _Remote:
         """Has the programs of this release on the machine of a route, where they may be put there.
 
         Not where the route leads to a daemon and not to its machine, nor from a checkout, which
-        has none. Where there are none of any release, the user has to say so first.
+        has none. Where there are none of any release, nor an `hmz`, the user has to say so first.
 
         Returns:
           Why what is there is not this release's, where it is not; else "".
@@ -1242,9 +1162,6 @@ class _Remote:
         if found.connector == "own":
             return ""
         ours = daemon.version()
-        if found.connector == "earlier" and found.hmz == ours:
-            # The `hmz` of this very release, which brings its programs itself.
-            return ""
         released = ours != "0.0.0"
         held = f"hmz {found.carrier or found.hmz or ''}".rstrip()
         nothing = not found.connector and found.hmz is None
@@ -1262,7 +1179,9 @@ class _Remote:
             self._tells(racing, CONNECTING)
             return ""
         if not found.connector:
-            raise _Failed(f"{held} on {self._where} {_TOO_OLD}")
+            raise _Failed(
+                f"{held} on {self._where} has no hmz-connector, which a connection needs."
+            )
         return f"{held} is there, not replaced with hmz {ours}" if released else ""
 
     def _progress(

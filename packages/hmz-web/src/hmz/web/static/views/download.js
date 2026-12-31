@@ -4,6 +4,7 @@
 // epics, as an import would, opening it. What the target holds is fetched afresh as it opens,
 // which can take a while.
 
+import { unread } from '../again.js'
 import { call, hash, refresh } from '../api.js'
 import { go, shut, stays } from '../app.js'
 import { ago, badge, empty, fill, flowName, h, headline, icon, iconButton, problem, when } from '../dom.js'
@@ -20,7 +21,7 @@ export function mount(root, { query }) {
   let asking = ''
   let gone = false
 
-  call('settings.get').then((settings) => {
+  const targets = () => call('settings.get').then((settings) => {
     const names = settings.backup.targets.map((one) => one.name)
     if (!names.length) {
       fill(body, empty(t('No backup target.'), t(' Add one, and the epics it holds are downloaded from here.'), h('a', { class: 'btn primary', href: hash('/settings/backup') }, t('Backup'))))
@@ -32,7 +33,8 @@ export function mount(root, { query }) {
     picker.hidden = names.length < 2
     picker.addEventListener('change', () => read(picker.value))
     read(chosen)
-  }, (error) => fill(body, problem(error)))
+  }, (error) => fill(body, unread(error, targets)))
+  targets()
 
   async function read(target) {
     asking = target
@@ -42,7 +44,7 @@ export function mount(root, { query }) {
     try {
       answer = await call('backups.epics', { target })
     } catch (error) {
-      if (!gone && asking === target) fill(body, problem(error))
+      if (!gone && asking === target) fill(body, unread(error, () => read(target)))
       return
     }
     if (gone || asking !== target) return

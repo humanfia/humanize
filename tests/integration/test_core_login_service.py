@@ -1,6 +1,6 @@
 """The login service under a systemd user manager: what is installed runs, and what outlives it.
 
-By `hmz-daemon service`, and as `hmz service` of an earlier release wrote it into the same file.
+By `hmz-daemon service`, and over what `hmz service` of 0.5 wrote into the same file.
 
 The manager is the test's own, a `systemd --user` with the test's home and runtime directory, in a
 control group that this user's manager lends it: neither that manager's units nor its files are
@@ -183,6 +183,16 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return at
 
 
+def _given(pid: int, name: str) -> str | None:
+    """What a process was started with for one variable.
+
+    Of the others nothing: an assertion that fails prints what it compared.
+    """
+    held = Path(f"/proc/{pid}/environ").read_text().split("\0")
+    said = [one.removeprefix(f"{name}=") for one in held if one.startswith(f"{name}=")]
+    return said[0] if said else None
+
+
 def _going() -> local.Daemon:
     """A host with an epic going, which ends once there is a file `go`."""
     held = local.host()
@@ -213,7 +223,7 @@ def _finishes(workspace: Path) -> None:
 
 
 def test_it_is_installed_started_told_of_and_removed(login: Login) -> None:
-    """hmz-daemon(1), under the manager itself. REQ-DAEMON-083, REQ-DAEMON-084."""
+    """hmz-daemon(1), under the manager itself."""
     nothing = {"manager": "systemd", "installed": False, "enabled": False}
     nothing |= {"active": False, "pid": None, "path": str(login.unit)}
     assert login.status() == nothing
@@ -318,7 +328,7 @@ def test_installed_anew_it_runs_as_it_is_written_now(
     path = f"/opt/of-the-installer:{os.environ['PATH']}"
     assert login.service("install", PATH=path).returncode == 0
     now = login.main(was)
-    assert f"PATH={path}" in Path(f"/proc/{now}/environ").read_text().split("\0")
+    assert _given(now, "PATH") == path
     _daemon(first)
     _goes_on(held, workspace)
 
@@ -328,12 +338,12 @@ def test_installed_anew_it_runs_as_it_is_written_now(
     _finishes(workspace)
 
 
-def test_one_of_an_earlier_release_goes_on_and_is_taken_over(
-    login: Login, workspace: Path
-) -> None:
-    """REQ-CLI-021 (A login service of an earlier release), REQ-DAEMON-083, REQ-DAEMON-084."""
-    hmz = Path(sys.executable).parent / "hmz"
-    # As `hmz service install` of 0.5.0-beta.1 wrote it.
+def _running(pid: int) -> list[str]:
+    return Path(f"/proc/{pid}/cmdline").read_text().split("\0")[:-1]
+
+
+def _runs(login: Login, program: Path) -> None:
+    """Has the service there be one that runs `serve` of a program, as `hmz` 0.5 wrote it."""
     environment = "\n".join(
         f'Environment="{name}={os.environ[name]}"'
         for name in ("PATH", "TMPDIR", "XDG_RUNTIME_DIR", *homes.BASES)
@@ -342,28 +352,32 @@ def test_one_of_an_earlier_release_goes_on_and_is_taken_over(
     login.unit.write_text(
         "[Unit]\nDescription=hmz service\n\n"
         f"[Service]\n{environment}\n"
-        f'ExecStart="/bin/sh" "-c" "exec \\"$$0\\" \\"$$@\\"" "{hmz}" "serve"\n'
+        f'ExecStart="/bin/sh" "-c" "exec \\"$$0\\" \\"$$@\\"" "{program}" "serve"\n'
         "Restart=always\nRestartSec=5\nKillMode=process\nOOMPolicy=continue\n\n"
         "[Install]\nWantedBy=default.target\n"
     )
     assert login.systemctl("daemon-reload").returncode == 0
     assert login.systemctl("enable", "--now", _UNIT).returncode == 0
 
-    def running(pid: int) -> list[str]:
-        return Path(f"/proc/{pid}/cmdline").read_text().split("\0")[:-1]
 
-    daemon = str(daemon_bin.found())
-    was = login.main()
-    assert until(lambda: running(was) == [daemon, "serve"])
-    before = _daemon()
+def test_one_of_an_hmz_daemon_in_another_place_is_taken_over(
+    login: Login, workspace: Path, tmp_path: Path
+) -> None:
+    daemon = daemon_bin.found()
+    assert daemon is not None
+    elsewhere = tmp_path / "elsewhere" / "hmz-daemon"
+    elsewhere.parent.mkdir()
+    elsewhere.symlink_to(daemon)
+    _runs(login, elsewhere)
+    was, before = login.main(), _daemon()
+    assert _running(was) == [str(elsewhere), "serve"]
     assert _parent(before) == was
-    assert login.main() == was, "it was started anew"
     held = _going()
 
     assert login.service("install").returncode == 0
     now, after = login.main(was), _daemon(before)
     assert _parent(after) == now
-    assert running(now) == [daemon, "serve"]
+    assert _running(now) == [str(daemon), "serve"]
     _goes_on(held, workspace)
 
     assert login.service("uninstall").returncode == 0
@@ -371,6 +385,22 @@ def test_one_of_an_earlier_release_goes_on_and_is_taken_over(
     assert until(lambda: not where.alive(after))
     _goes_on(held, workspace)
     _finishes(workspace)
+
+
+def test_one_of_0_5_that_no_longer_starts_runs_once_it_is_installed_again(
+    login: Login,
+) -> None:
+    """`hmz` has no such command any more: installed anew, the service runs."""
+    _runs(login, Path(sys.executable).parent / "hmz")
+    ended = ("show", "--property=ExecMainStatus", "--value", _UNIT)
+    assert until(lambda: login.systemctl(*ended).stdout.strip() == "2")
+
+    assert login.service("install").returncode == 0
+    pid = login.main()
+    assert _running(pid) == [str(daemon_bin.found()), "serve"]
+    assert _parent(_daemon()) == pid
+    told = login.status()
+    assert (told["enabled"], told["active"]) == (True, True)
 
 
 def test_one_installed_half_way_is_started_anew_by_the_next_install(
@@ -397,7 +427,7 @@ def test_one_installed_half_way_is_started_anew_by_the_next_install(
     said = login.service("install", PATH=path)
     assert (said.returncode, said.stderr) == (0, "")
     now = login.main(was)
-    assert f"PATH={path}" in Path(f"/proc/{now}/environ").read_text().split("\0")
+    assert _given(now, "PATH") == path
     _daemon(first)
     asked = login.systemctl("show", "--property=NeedDaemonReload", _UNIT)
     assert asked.stdout == "NeedDaemonReload=no\n"
@@ -418,8 +448,7 @@ def test_installed_by_several_at_once_it_runs_as_it_is_written(login: Login) -> 
 
     written = login.unit.read_text()
     (path,) = [one for one in paths if f'Environment="PATH={one}"' in written]
-    now = Path(f"/proc/{login.main()}/environ").read_text().split("\0")
-    assert f"PATH={path}" in now
+    assert _given(login.main(), "PATH") == path
     # As a whole: the same install once more finds nothing to do.
     was = login.main()
     assert login.service("install", PATH=path).returncode == 0

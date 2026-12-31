@@ -65,7 +65,6 @@ if TYPE_CHECKING:
 def test_a_failure_of_the_engine_s_is_answered_as_its_harness_error(
     error: BaseException, kind: str
 ) -> None:
-    """REQ-HRNDRV-010."""
     said = faults.raised(error, "claude")
 
     assert said.kind == kind
@@ -75,7 +74,6 @@ def test_a_failure_of_the_engine_s_is_answered_as_its_harness_error(
 def test_a_failure_the_engine_did_not_classify_is_read_off_what_the_cli_wrote(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """REQ-HRNDRV-010."""
     read: list[tuple[str, str, str, int]] = []
 
     def trouble(backend: str, err: str, out: str, *, status: int) -> str:

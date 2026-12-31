@@ -45,7 +45,6 @@ if TYPE_CHECKING:
     from hmz.sdk.lines import Line
     from hmz.sdk.machines import Machines
     from hmz.sdk.nous import NousBook
-    from hmz.sdk.runtimes import Runtimes
     from hmz.sdk.settings import Settings
 
 __all__ = ["BACKING", "Hmz", "Opened", "Run", "Runner", "backed", "located"]
@@ -565,7 +564,6 @@ class Hmz:
         self._nous: NousBook | None = None
         self._accounts: Accounts | None = None
         self._machines: Machines | None = None
-        self._runtimes: Runtimes | None = None
         self._daemons: Daemons | None = None
 
     @property
@@ -660,15 +658,6 @@ class Hmz:
         return self._machines
 
     @property
-    def runtimes(self) -> Runtimes:
-        """The runtimes envs are put on, as this machine's daemon has them written down."""
-        if self._runtimes is None:
-            from hmz.sdk.runtimes import Runtimes
-
-            self._runtimes = Runtimes()
-        return self._runtimes
-
-    @property
     def daemons(self) -> Daemons:
         """The daemons of other machines a program may reach, as they are written down here."""
         if self._daemons is None:
@@ -698,7 +687,9 @@ class Hmz:
         return dict(_backends().installable)
 
     def adding(self, backend: str) -> str:
-        """What the daemon's machine is missing for a harness, and the command that adds it.
+        """What the daemon's machine is missing for a harness.
+
+        And, where the daemon does not install it itself, how to install the CLI.
 
         Raises:
           ValueError: For a harness Humanize does not drive.

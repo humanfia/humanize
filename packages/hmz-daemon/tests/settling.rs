@@ -117,7 +117,7 @@ impl Home {
 
     /// How an epic ended, or "" where its record says no end.
     fn how(&self, epic: &Path) -> String {
-        epic::read(&self.places(), epic).unwrap().unwrap().how
+        epic::read(epic).unwrap().unwrap().how
     }
 }
 
@@ -323,10 +323,10 @@ fn req_daemon_026_a_log_that_cannot_be_written_keeps_nobody_out() {
     assert_ne!(opens(), pid);
 }
 
-/// REQ-DAEMON-015: a runner that cannot hold its slot says why to whoever started it, though its
+/// A runner that cannot hold its slot says why to whoever started it, though its
 /// log cannot be written.
 #[test]
-fn req_daemon_015_a_runner_says_why_it_goes_with_no_log() {
+fn a_runner_says_why_it_goes_with_no_log() {
     let home = Home::new();
     let said = home.client().does("hosts.open", home.at(""));
     // The descriptor it tells is one of its own, above the three every program has.
@@ -455,7 +455,7 @@ fn req_daemon_026_what_a_killed_runner_had_started_goes_first() {
     }
 }
 
-/// REQ-DAEMON-026 (It died while no daemon ran): the next daemon waits for what is there of it in
+/// REQ-DAEMON-026: the next daemon waits for what is there of it in
 /// the same way.
 #[test]
 fn req_daemon_026_the_next_daemon_waits_for_what_a_killed_runner_had_started() {

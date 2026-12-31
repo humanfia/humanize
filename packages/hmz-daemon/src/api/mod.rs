@@ -156,7 +156,6 @@ pub trait Part: Send + Sync + 'static {
 
 /// What is begun as the daemon starts, beside what it is asked.
 pub const BEGUN: &[fn(&Arc<DaemonApp>)] = &[
-    crate::store::migration::begins,
     crate::nous::scan::begins,
     flowverses::begins,
     crate::catalogue::begins,
@@ -227,7 +226,7 @@ mod tests {
         assert!(Arc::ptr_eq(&app.part::<Counted>(), &app.part::<Counted>()));
     }
 
-    /// REQ-DAEMON-001: each method the contract declares is one family's, and no other is served.
+    /// Each method the contract declares is one family's, and no other is served.
     #[test]
     fn every_declared_method_is_served_by_one_family() {
         let named: Vec<&str> = FAMILIES

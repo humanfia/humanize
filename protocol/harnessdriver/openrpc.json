@@ -3,7 +3,7 @@
   "info": {
     "title": "Humanize HarnessDriver Wire Protocol",
     "version": "1.2.0",
-    "description": "JSON-RPC 2.0, one object per line, that hmz and a harness-driver process speak over the process's standard input and output (transport: asyncapi.yaml). The owner -- the hmz process that drives agents of the harness -- starts the process. `x-direction` says who calls each method: `owner-to-driver`, or `driver-to-owner` for what a turn needs of the flow and the run. The process is the `[exec].command` of a format 1 package, or hmz's Python driver host for a format 0 package, and speaks this document alike in both cases. A driver whose answer to driver.hello says starts \"owner\" has its owner start every CLI, by process.start and process.run; one that does not say it starts the CLI itself through the coganchor controller (protocol/coganchor/openrpc.json), as in 1.1.0. What is marked x-since 1.2.0 passes only between an owner and a driver that says it. Every error is {code, message, data} with data.kind one of ErrorKind; a caller decides by kind and data, never by code or message.",
+    "description": "JSON-RPC 2.0, one object per line, that hmz and a harness-driver process speak over the process's standard input and output (transport: asyncapi.yaml). The owner -- the hmz process that drives agents of the harness -- starts the process. `x-direction` says who calls each method: `owner-to-driver`, or `driver-to-owner` for what a turn needs of the flow and the run. The process is the `[exec].command` of a format 1 package, or hmz's Python driver host for a format 0 package, and speaks this document alike in both cases. A driver whose answer to driver.hello says starts \"owner\" has its owner start every CLI, by process.start and process.run; one that does not say it starts the CLI itself through the coganchor controller (protocol/coganchor/openrpc.json), as in 1.1.0. What is marked x-since 1.2.0 passes only between an owner and a driver that says it; called by any other, it is refused UnsupportedOperation. Every error is {code, message, data} with data.kind one of ErrorKind; a caller decides by kind and data, never by code or message.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -870,7 +870,7 @@
     {
       "name": "session.open",
       "summary": "Open a session: fresh, forked from an open one, or carrying a kept conversation on.",
-      "description": "Starts the CLI, or leaves that to the first turn, as the harness needs. The conversation of a fork, or of one carried on without `regain`, is the CLI's own copy: what it goes on to say never reaches the original. Failed or cancelled, it leaves no process and no session.",
+      "description": "Starts the CLI, or leaves that to the first turn, as the harness needs. The conversation of a fork, or of one carried on without `regain`, is the CLI's own copy: what it goes on to say never reaches the original. Failed or cancelled, it leaves no process and no session. Where a driver refuses `runs.where` `there` with UnsupportedOperation, the owner opens the session again with `here` if `placement.harness` is absent or its kind is `auto`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -901,7 +901,7 @@
           "schema": {
             "$ref": "#/components/schemas/Permission"
           },
-          "description": "What the session is held to. Drawn into a fence by whoever starts the CLI, or held by the CLI's own sandbox."
+          "description": "What the session is held to. Drawn into a fence by whoever starts the CLI, or held by the CLI's own sandbox. Where neither can hold it, no prompt is sent: HarnessSandboxed."
         },
         {
           "name": "skills",
@@ -1472,7 +1472,7 @@
             "type": "boolean",
             "default": false
           },
-          "description": "The prompt is the objective of the harness's own goal command (without `/goal `), and the call answers once the goal is over. A prompt beginning `/loop ` is the harness's own loop command."
+          "description": "The prompt is the objective of the harness's own goal command (without `/goal `), and the call answers once the goal is over. A prompt beginning `/loop ` is the harness's own loop command. Refused UnsupportedOperation where the driver's mixins do not name `goal-command`."
         },
         {
           "name": "native",
@@ -1675,7 +1675,7 @@
     {
       "name": "process.output",
       "summary": "Bytes a program wrote.",
-      "description": "The answer is the acknowledgement.",
+      "description": "The answer is the acknowledgement: at most 1048576 bytes of a program, both streams together, wait for one, and the rest is held back until then.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1863,7 +1863,7 @@
     {
       "name": "tool.invoke",
       "summary": "The agent called one of the role's tools, or ran one of its programs.",
-      "description": "The driver waits without limit, and cancels the call where the CLI gave it up.",
+      "description": "The driver waits without limit, and cancels the call where the CLI gave it up. A driver that says starts sends only what its CLI asks for in its own stream: what comes by `runs.tools` or `clis` the owner answers itself.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2083,7 +2083,7 @@
     {
       "name": "home.open",
       "summary": "Build a home of the CLI's own.",
-      "description": "UnsupportedOperation: the CLI has no such home. TooLarge: past 67108864 bytes of the files of `reads` together.",
+      "description": "Each entry of the user's home is a link to it there, unless the profile's `rewrites`, or the call's `rewrites`, `without`, `scoped` or `bare`, says otherwise. UnsupportedOperation: the CLI has no such home. TooLarge: past 67108864 bytes of the files of `reads` together.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2313,7 +2313,7 @@
                 "back": {
                   "type": "boolean",
                   "default": false,
-                  "description": "What is new or changed goes back as the home closes."
+                  "description": "What is new or changed goes back as the home closes, unless what is there is newer or the permission forbids it. Nothing of `files` or `copies` does."
                 }
               }
             },
@@ -3038,7 +3038,7 @@
     {
       "name": "process.stop",
       "summary": "Stop a program and all it started.",
-      "description": "Idempotent.",
+      "description": "SIGTERM, then SIGKILL to what is left after `grace_ms`; answered once none of them is left. Idempotent.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3212,6 +3212,7 @@
     {
       "name": "work.read",
       "summary": "Read a file of the machine of the work.",
+      "description": "HarnessSandboxed: the session's permission withholds the file. HarnessDropped: that machine cannot be reached.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3674,7 +3675,7 @@
     {
       "name": "turn.printed",
       "summary": "Driver to owner: a line a session's CLI wrote to its standard error.",
-      "description": "Whole lines, in the order written, after credentials were struck out. A driver may send none. A CLI's answer and its protocol are never sent so, nor is what the driver logs, nor what a CLI writes that was started for no session, as for models.list. A line of a CLI that serves several sessions is sent once, for the one it was started for. What the driver writes to its own standard error is unchanged.",
+      "description": "Whole lines, in the order written. Credentials are struck out before a line is cut: what is shaped as one, and each line of 8 or more characters of a value of the account's `env`. A driver may send none. A CLI's answer and its protocol are never sent so, nor is what the driver logs, nor what a CLI writes that was started for no session, as for models.list. A line of a CLI that serves several sessions is sent once, for the one it was started for. What the driver writes to its own standard error is unchanged.",
       "params": [
         {
           "name": "session_id",
@@ -3778,7 +3779,7 @@
           "final": {
             "type": "boolean",
             "default": false,
-            "description": "Whether taking the turn again at the same route cannot help: the engine's Unrecoverable."
+            "description": "Whether taking the turn again at the same route cannot help: the engine's Unrecoverable. The owner then tries no other route either."
           },
           "said": {
             "type": "string",
@@ -3852,7 +3853,7 @@
           },
           "object": {
             "type": "string",
-            "description": "[driver] object, `<module>:<attr>`, as hmz.toml says it: a module under root, or for one of Humanize's own drivers a module of hmz named whole. Sent for format 0 alone."
+            "description": "[driver] object, `<module>:<attr>`, as hmz.toml says it: a module under root. Sent for format 0 alone."
           }
         },
         "if": {
@@ -5199,7 +5200,7 @@
           "accounted",
           "unknown"
         ],
-        "description": "exact: every token, at the model that served it. accounted: from the backend's own per-response records under controls verified for the session. unknown: some of it cannot be said."
+        "description": "exact: every token, at the model that served it. accounted: from the backend's own per-response records under controls verified for the session. unknown: some of it cannot be said. Within one attempt it never gets better again."
       },
       "Charge": {
         "type": "object",
@@ -5744,7 +5745,7 @@
                 "type": "null"
               }
             ],
-            "description": "The directory of this machine the conversation's files are in; null where the CLI keeps none."
+            "description": "The directory of this machine the conversation's files are in; null where the CLI keeps none. Those of a CLI on another machine are copied there as they grow, a database only once the CLI ended, and all are there before `process.exited`, unless the turn is cancelled meanwhile or they cannot be copied: then some may be short or missing."
           },
           "given": {
             "oneOf": [
@@ -5806,7 +5807,7 @@
               "type": "string"
             },
             "minItems": 1,
-            "description": "The command a CLI's hook table runs."
+            "description": "The command a CLI's hook table runs; the owner answers it, with no `hook.invoke`."
           }
         },
         "x-since": "1.2.0"

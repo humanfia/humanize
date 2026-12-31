@@ -11,6 +11,7 @@ mod machine;
 mod making;
 mod names;
 pub(crate) mod paths;
+mod same;
 mod scripts;
 mod spec;
 #[cfg(test)]
@@ -35,6 +36,7 @@ use crate::seam::reach::{Controller, Envs, Need};
 
 use brought::{Bringing, Brought};
 use driver::Env;
+pub(crate) use driver::taken_now;
 use drivers::{Drivers, Host};
 use here::Here;
 pub(crate) use here::is_program;
@@ -56,8 +58,8 @@ impl Environments {
     /// Opens environments for `owner`, which is this process.
     pub fn new(places: Places, owner: Owner, controller: Option<Arc<dyn Controller>>) -> Self {
         Self {
+            drivers: Drivers::new(&places, owner),
             places,
-            drivers: Drivers::new(owner),
             controller,
         }
     }

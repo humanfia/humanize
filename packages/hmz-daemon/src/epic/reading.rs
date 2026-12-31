@@ -26,14 +26,12 @@ use super::lineage::before;
 use super::replay::{Lined, framed, lines};
 use super::sessions::calls;
 use super::spend::{figures, says, tallied};
-use super::{CHATTED, LOCAL, MIGRATED, journal};
-use crate::places::Places;
+use super::{CHATTED, MIGRATED, journal};
 use crate::seam::money::Counting;
-use crate::store::settings::{effective_machines, read_settings_json};
 
 pub use super::sessions::{Called, Kept, is_record, records, session, sessions, tree, where_kept};
 
-/// The spelling of `envs` and `used` in a record that says it: an `@` is before a runtime alone.
+/// The spelling of `envs` and `used` as a record says it: an `@` is before a runtime alone.
 pub(super) const SPELLING: u64 = 2;
 
 /// One line of a record.
@@ -90,7 +88,7 @@ impl Agent {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Had {
     pub at: PathBuf,
-    /// Whether it is a chat's: one recorded as an epic by an earlier release among them.
+    /// Whether it is a chat's.
     pub chat: bool,
     /// The flow as it was named, or "" for a chat's.
     pub flow: String,
@@ -113,7 +111,7 @@ pub struct Had {
     /// The flows it called itself, in that order.
     pub called: Vec<Called>,
     pub resumable: bool,
-    /// Each environment as it was given and where it was put, as `-e` spells one now.
+    /// Each environment as it was given and where it was put, as `-e` spells one.
     pub envs: Vec<String>,
     pub used: Vec<String>,
     pub params: Map<String, Value>,
@@ -246,30 +244,27 @@ fn told(why: &io::Error) -> io::Error {
 }
 
 /// What the record one directory holds says it was; see the module.
-pub fn read(places: &Places, at: &Path) -> io::Result<Option<Had>> {
-    strictly(at, journal(at), &|spec| respelled(places, spec))
+pub fn read(at: &Path) -> io::Result<Option<Had>> {
+    strictly(at, journal(at))
 }
 
 /// What a chat was: None for a directory that holds no chat, and an error for a record there
 /// that cannot be read.
 pub fn read_chat(at: &Path) -> io::Result<Option<Had>> {
-    // No environment is written down in the way `-e` once spelled one: a chat never had any.
-    strictly(at, at.join(CHATTED), &str::to_owned)
+    strictly(at, at.join(CHATTED))
 }
 
 /// As [`read_chat`], as far as the record can be read.
 pub fn read_chat_some(at: &Path) -> Option<Had> {
-    told_by(at, &record(&at.join(CHATTED)).ok()?, &str::to_owned)
+    told_by(at, &record(&at.join(CHATTED)).ok()?)
 }
 
 /// As [`read`], as far as the record can be read: None where it does not even say it began.
-pub fn read_some(places: &Places, at: &Path) -> Option<Had> {
-    told_by(at, &record(&journal(at)).ok()?, &|spec| {
-        respelled(places, spec)
-    })
+pub fn read_some(at: &Path) -> Option<Had> {
+    told_by(at, &record(&journal(at)).ok()?)
 }
 
-fn strictly(at: &Path, from: PathBuf, spelled: &dyn Fn(&str) -> String) -> io::Result<Option<Had>> {
+fn strictly(at: &Path, from: PathBuf) -> io::Result<Option<Had>> {
     let read = match record(&from) {
         Err(why) if matches!(why.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
             return Ok(None);
@@ -278,17 +273,7 @@ fn strictly(at: &Path, from: PathBuf, spelled: &dyn Fn(&str) -> String) -> io::R
         Ok(read) => read.whole(),
     };
     let read = read.map_err(|why| io::Error::new(ErrorKind::InvalidData, why))?;
-    Ok(told_by(at, &read, spelled))
-}
-
-/// Whether an epic's `began` is a chat's: one that says no kind was written when a chat was the
-/// flow `chat`.
-pub(super) fn chat_began(began: &Event) -> bool {
-    match began.get("kind") {
-        Some(Value::String(kind)) if kind == "chat" => true,
-        None | Some(Value::Null) => began.get("flow").and_then(Value::as_str) == Some("chat"),
-        _ => false,
-    }
+    Ok(told_by(at, &read))
 }
 
 /// Where in a record's events this machine's own begin: after the last import, if any.
@@ -308,7 +293,7 @@ pub fn first_line(said: &str) -> &str {
         .trim_end_matches(space)
 }
 
-fn told_by(at: &Path, read: &Record, spelled: &dyn Fn(&str) -> String) -> Option<Had> {
+fn told_by(at: &Path, read: &Record) -> Option<Had> {
     let events = &read.events[..];
     let began = events.iter().find(|one| is(one, "began"))?;
     let (sessions, unread) = sessions(at);
@@ -323,7 +308,7 @@ fn told_by(at: &Path, read: &Record, spelled: &dyn Fn(&str) -> String) -> Option
         let mut said = events.iter().rev().filter(|one| is(one, "set"));
         said.find_map(|one| one.get(name)).or(began.get(name))
     };
-    let chat = journal(at) == at.join(CHATTED) || chat_began(began);
+    let chat = journal(at) == at.join(CHATTED);
     let of_chat = |name: &str| if chat { text(set(name)) } else { String::new() };
     let said = |name: &str| text(began.get(name));
     let task = said("task");
@@ -337,18 +322,6 @@ fn told_by(at: &Path, read: &Record, spelled: &dyn Fn(&str) -> String) -> Option
     }
     let list = |said: Option<&Value>| said.and_then(Value::as_array).cloned();
     let agents = list(set("agents")).unwrap_or_default();
-    // What one written before its spelling was said means by an env turns on what is saved now.
-    let now = began.get("spelling").and_then(Value::as_f64) == Some(SPELLING as f64);
-    let env = |one: &Value| {
-        let one = match one {
-            Value::String(one) => one.clone(),
-            one => super::json::repr(one),
-        };
-        match one.split_once('=') {
-            Some((role, spec)) if !now => format!("{role}={}", spelled(spec)),
-            _ => one,
-        }
-    };
     let envs = list(began.get("envs")).unwrap_or_default();
     let used = list(began.get("used"));
     let own = here(events);
@@ -375,8 +348,13 @@ fn told_by(at: &Path, read: &Record, spelled: &dyn Fn(&str) -> String) -> Option
         unread,
         called: calls(events),
         resumable: says(began, "resumable"),
-        used: used.as_ref().unwrap_or(&envs).iter().map(env).collect(),
-        envs: envs.iter().map(env).collect(),
+        used: used
+            .as_ref()
+            .unwrap_or(&envs)
+            .iter()
+            .map(said_whole)
+            .collect(),
+        envs: envs.iter().map(said_whole).collect(),
         params: table("params").unwrap_or_default(),
         budget: table("budget"),
         picked_up: said("picked_up"),
@@ -416,41 +394,6 @@ fn said_whole(said: &Value) -> String {
     match said {
         Value::String(one) => one.clone(),
         one => super::json::repr(one),
-    }
-}
-
-/// An `-e` kept from before an `@` was before a runtime alone, as `-e` spells it now: beside the
-/// runtimes saved here, `ssh@gpu/x` is the one called `gpu`, or else the host `ssh@[gpu]/x`.
-fn respelled(places: &Places, spec: &str) -> String {
-    let whole = || spec.to_owned();
-    let said = spec.trim();
-    let Some((driver, rest)) = said.split_once('@').filter(|one| !one.0.contains('/')) else {
-        return whole();
-    };
-    let (driver, cut) = (driver.trim(), rest.find('/').unwrap_or(rest.len()));
-    let (runtime, workdir) = (rest[..cut].trim(), &rest[cut..]);
-    if driver == LOCAL && runtime.is_empty() && !workdir.is_empty() {
-        return format!("{driver}{workdir}");
-    }
-    let known = ["ssh", "docker", "swarm", "apple-container", "slurm"];
-    if !known.contains(&driver) || runtime.is_empty() || runtime.starts_with('[') {
-        return whole();
-    }
-    // One whose name no runtime may have is none.
-    let plain = |one: char| one.is_ascii_alphanumeric() || "._-".contains(one);
-    let named =
-        runtime.chars().all(plain) && runtime.starts_with(|one: char| one.is_alphanumeric());
-    let saved = named && {
-        let held = read_settings_json(&places.settings_toml()).unwrap_or_default();
-        let held = effective_machines(&held);
-        let one = held.get(driver).and_then(|all| all.get(runtime));
-        one.is_some_and(Value::is_object)
-    };
-    match driver {
-        _ if saved => whole(),
-        "ssh" => format!("{driver}@[{runtime}]{workdir}"),
-        _ if runtime == LOCAL => format!("{driver}{workdir}"),
-        _ => whole(),
     }
 }
 
@@ -507,7 +450,7 @@ mod tests {
             let updated = text(every.last().and_then(|one| one.get("at")));
             let every = Record { events: every, updated, lined: read.lined };
             let at = Path::new("/nowhere/20260101T000000.000Z-abcdef");
-            let told = |read: &Record| told_by(at, read, &str::to_owned);
+            let told = |read: &Record| told_by(at, read);
             prop_assert_eq!(told(&read), told(&every));
             let whole = |read: Record| read.whole().map(|_| ());
             prop_assert_eq!(whole(read), whole(every));

@@ -1,5 +1,5 @@
 //! The program `config.json` names for Local, in place of what the app finds or puts there: an
-//! `hmz`, or an `hmz-connector`; on Windows a path in WSL.
+//! `hmz-connector`; on Windows a path in WSL.
 
 use std::path::Path;
 use std::process::Command;

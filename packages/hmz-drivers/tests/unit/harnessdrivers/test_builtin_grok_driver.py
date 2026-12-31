@@ -1,10 +1,15 @@
-"""`hmz.harnessdrivers.builtin.grok.grok_driver`: Grok Build's profile and capabilities."""
+"""`grok_driver`: Grok Build's profile and capabilities."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
+from grok_driver import PROFILE, GrokDriver
+from grok_driver.agent import (
+    GrokBuildAgent,
+    GrokBuildAgentConfig,
+)
 from hmz.harnessdrivers import (
     CanAdopt,
     CanHarnessFlows,
@@ -12,11 +17,6 @@ from hmz.harnessdrivers import (
     CanMirror,
     CanReadTraces,
     HarnessDriver,
-)
-from hmz.harnessdrivers.builtin.grok.grok_driver import PROFILE, GrokDriver
-from hmz.harnessdrivers.builtin.grok.grok_driver.agent import (
-    GrokBuildAgent,
-    GrokBuildAgentConfig,
 )
 from hmz.harnessdrivers.engine import Fence
 

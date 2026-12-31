@@ -152,7 +152,7 @@
   {
    "error": {
     "code": 409,
-    "message": "works:works: 1 validation error for Params\nhow\n  Input should be a valid string [type=string_type, input_value=3, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/string_type"
+    "message": "works:works: 1 validation error for Params\nhow\n  Input should be a valid string [type=string_type, input_value=3, input_type=int]\n    For further information visit https://errors.pydantic.dev/<version>/v/string_type"
    },
    "method": "epic.start",
    "params": {
@@ -191,7 +191,7 @@
   {
    "error": {
     "code": 409,
-    "message": "the budget is invalid: 1 validation error for Budget\ncost\n  Input should be greater than or equal to 0 [type=greater_than_equal, input_value=-1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/greater_than_equal"
+    "message": "the budget is invalid: 1 validation error for Budget\ncost\n  Input should be greater than or equal to 0 [type=greater_than_equal, input_value=-1, input_type=int]\n    For further information visit https://errors.pydantic.dev/<version>/v/greater_than_equal"
    },
    "method": "epic.start",
    "params": {
@@ -210,7 +210,7 @@
   {
    "error": {
     "code": 409,
-    "message": "the budget is invalid: 1 validation error for Budget\nzed\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden"
+    "message": "the budget is invalid: 1 validation error for Budget\nzed\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/<version>/v/extra_forbidden"
    },
    "method": "epic.start",
    "params": {

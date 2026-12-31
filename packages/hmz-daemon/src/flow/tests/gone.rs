@@ -16,7 +16,7 @@ use crate::seam::record::Ending;
 use crate::seam::run::Outcome;
 use crate::session::lock;
 
-/// REQ-DAEMON-014: nothing a controller does not answer as a worker is started there holds a run
+/// Nothing a controller does not answer as a worker is started there holds a run
 /// up that is stopped or forced, nor any run for more than two minutes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_there_that_hangs_gives_way() {
@@ -112,7 +112,7 @@ async fn a_printed_line_is_told_as_it_is_and_one_without_an_end_is_not_kept_whol
     assert!(printed == told, "{sizes:?}");
 }
 
-/// REQ-FLOW-016: a worker there that hangs up on the `worker.take` it waits for is taken for
+/// A worker there that hangs up on the `worker.take` it waits for is taken for
 /// dead, whether or not its process goes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_there_that_hangs_up_is_taken_for_dead() {

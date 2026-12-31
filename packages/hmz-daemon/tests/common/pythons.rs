@@ -4,9 +4,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::daemon_bin;
+use super::{IsolatedEnv, daemon_bin};
 
 /// Puts a program at a place, which a shell runs.
 pub fn script(at: &Path, text: &str) {
@@ -45,7 +45,7 @@ pub fn ran(bin: &Path) -> Option<String> {
     Some(said.trim_end().to_owned())
 }
 
-/// Has the directory of an environment hold an interpreter that says it has both packages, and that
+/// Has the directory of an environment hold an interpreter that says it has Humanize's packages, and that
 /// is a worker where it is told to be. Where its packages are nobody finds.
 pub fn python(bin: &Path) {
     interpreter(bin, "/x", &[]);
@@ -62,12 +62,46 @@ pub fn python_with(bin: &Path, site: &Path) -> PathBuf {
     module
 }
 
-fn interpreter(bin: &Path, flows: &str, path: &[&Path]) {
-    let answer = json!({
-        "hmz.flows": flows, "hmz.drivers": "/x", "hmz.harnessdrivers": "/x",
-        "hmz.envdrivers": "/x", "path": path, "version": "3.12.0", "implementation": "cpython",
-        "platform": "linux-x86_64",
+/// What a Python that a build of a checkout takes as it is says of itself, and this beside it: one
+/// that has all that the hosts of drivers need.
+pub fn answer(more: &Value) -> Value {
+    let mut said = json!({
+        "version": "3.13.7", "implementation": "cpython", "platform": "linux-x86_64",
+        "home": "/x", "path": [], "met": true,
     });
+    let more = more.as_object().unwrap().clone();
+    said.as_object_mut().unwrap().extend(more);
+    said
+}
+
+/// Makes a checkout with none of Humanize's own drivers, which nobody but its user can write in
+/// whatever the umask is: a daemon runs none that another user may have put there.
+pub fn keeps(checkout: &Path) {
+    let kit = checkout.join("packages/hmz-drivers/_kit");
+    std::fs::create_dir_all(&kit).unwrap();
+    for one in kit.ancestors().take(4) {
+        std::fs::set_permissions(one, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// The same command of a daemon that was built in a checkout whose drivers of Humanize's own are
+/// those that are put there: none yet, but what hosts one. Answers where they go too.
+pub fn checked_out(checkout: &Path, command: &Command) -> (Command, PathBuf) {
+    let own = checkout.join("packages/hmz-drivers");
+    keeps(checkout);
+    std::fs::write(own.join("_kit/requirements.lock"), "").unwrap();
+    (installed(&checkout.join("target/debug"), command), own)
+}
+
+/// The same with a home's own command, whose drivers are hosted on a Python that has all they need.
+pub fn hosting(env: &IsolatedEnv, python: &Path) -> Command {
+    let (mut command, _) = checked_out(&env.tmp.path().join("checkout"), &env.cmd());
+    command.env("HMZ_PYTHON", python);
+    command
+}
+
+fn interpreter(bin: &Path, flows: &str, path: &[&Path]) {
+    let answer = answer(&json!({ "hmz.flows": flows, "path": path }));
     let text = format!(
         "if [ \"$1 $2\" = \"-Pm hmz.flows.worker\" ]; then\n{}\nfi\necho '{answer}'",
         works(bin)
@@ -94,8 +128,12 @@ pub fn installed_alone(bin: &Path, command: &Command) -> Command {
 /// Puts a program that was built, if it was, in a directory.
 fn puts(built: &Path, bin: &Path) {
     let at = bin.join(built.file_name().unwrap());
+    // It was put there for an earlier command of the same test, or was not built.
+    if at.exists() || !built.exists() {
+        return;
+    }
     // Not a symbolic link, which is followed to tell where a daemon is.
-    if built.exists() && std::fs::hard_link(built, &at).is_err() {
+    if std::fs::hard_link(built, &at).is_err() {
         copied(built, &at);
     }
 }

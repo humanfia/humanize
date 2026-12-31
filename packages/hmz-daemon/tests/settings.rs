@@ -699,7 +699,7 @@ fn a_number_there_is_no_room_for_is_refused_everywhere() {
     );
 }
 
-/// REQ-DAEMON-024 is for what cannot be read. A file the Python daemon wrote can be, whatever the
+/// A file the Python daemon wrote can be, whatever the
 /// numbers in it, which stay as they are.
 #[test]
 fn settings_keep_a_number_past_64_bits() {
@@ -1182,10 +1182,10 @@ fn has_open(pid: u32, path: &std::path::Path) -> bool {
         .any(|one| one == named)
 }
 
-/// REQ-DAEMON-062: what another program writes while it holds the lock is there still once the
+/// What another program writes while it holds the lock is there still once the
 /// daemon has written, which reads the settings only once it has the lock.
 #[test]
-fn req_daemon_062_two_programs_that_write_at_once_both_do() {
+fn two_programs_that_write_at_once_both_do() {
     let mut home = home("");
     let at = home.env.settings_toml().canonicalize().unwrap();
     let lock = at.with_file_name(".settings.toml.lock");
@@ -1219,10 +1219,10 @@ fn req_daemon_062_two_programs_that_write_at_once_both_do() {
     );
 }
 
-/// REQ-DAEMON-062: the first write leaves the settings and their lock, each for this user alone
+/// The first write leaves the settings and their lock, each for this user alone
 /// and the lock empty, and nothing else beside them.
 #[test]
-fn req_daemon_062_the_first_write_leaves_the_settings_and_their_lock() {
+fn the_first_write_leaves_the_settings_and_their_lock() {
     let mut home = home_with(None);
     let directory = home.env.config.join("hmz");
     let names = || -> Vec<String> {
@@ -1295,10 +1295,11 @@ fn settings_remember_and_forget_a_flow() {
     assert_eq!(again["forgot"], json!(false));
 }
 
-/// settings.schema.json (`clis`, `spelling`): what an older Humanize wrote is read as it is meant,
-/// and written so by the next change of anything, never by a read.
+/// settings.schema.json (`clis`): a slip of the hand is read as it is meant, and written so by the
+/// next change of anything, never by a read. `spelling`: every write sets it to 2, and an
+/// environment is read as it stands whatever the file says there.
 #[test]
-fn older_settings_are_fixed_by_a_write() {
+fn slips_are_fixed_by_a_write_and_environments_stay_as_they_are() {
     let old = "\
 [clis.mine]
 command = [\"mine\"]
@@ -1315,7 +1316,7 @@ c = \"docker@local/x\"
     let mut home = home(old);
     let here = home.here.clone();
     let said = home.does("settings.get", json!({ "workspace": here, "flow": "f" }));
-    let envs = json!({ "a": "ssh@lab/x", "b": "ssh@[gpu]/x", "c": "docker/x" });
+    let envs = json!({ "a": "ssh@lab/x", "b": "ssh@gpu/x", "c": "docker@local/x" });
     assert_eq!(said["remembered"]["envs"], envs);
     for method in ["accounts.list", "nous.list"] {
         home.does(method, json!({}));
@@ -1325,17 +1326,17 @@ c = \"docker@local/x\"
     let kept = home.kept();
     for line in [
         "hosts = [\"api.example\"]",
-        "b = \"ssh@[gpu]/x\"",
-        "c = \"docker/x\"",
+        "b = \"ssh@gpu/x\"",
+        "c = \"docker@local/x\"",
         "spelling = 2",
     ] {
         assert!(kept.contains(line), "{line}: {kept}");
     }
 }
 
-/// REQ-DAEMON-024: what is there and cannot be opened is not taken for nothing set.
+/// What is there and cannot be opened is not taken for nothing set.
 #[test]
-fn req_daemon_024_settings_that_cannot_be_opened_are_kept() {
+fn settings_that_cannot_be_opened_are_kept() {
     let mut home = home_with(None);
     let here = home.here.clone();
     // Whoever runs the test may be one no mode keeps out.
@@ -1352,9 +1353,9 @@ fn req_daemon_024_settings_that_cannot_be_opened_are_kept() {
     assert!(home.env.settings_toml().is_dir());
 }
 
-/// REQ-DAEMON-024: broken settings are read as none, and every change refused naming the file.
+/// Broken settings are read as none, and every change refused naming the file.
 #[test]
-fn req_daemon_024_broken_settings_are_kept() {
+fn broken_settings_are_kept() {
     let broken = "details = true\n[look\n";
     let mut home = home(broken);
     let here = home.here.clone();

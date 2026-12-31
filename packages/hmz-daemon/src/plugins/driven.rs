@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::drivers::{Drivers, PREPARING};
 use super::finding::{Driver, Found};
 use super::site::site;
-use super::{PluginManifest, Python};
+use super::{Hosting, PluginManifest, Python};
 use crate::catalog::names::plain;
 use crate::lifecycle::logs;
 use crate::places::Places;
@@ -65,7 +65,7 @@ impl Drivers {
         places: &Places,
         found: &'a Found,
         name: &str,
-        python: &Result<Python, String>,
+        python: &Hosting,
     ) -> Option<(&'a Driver, Result<Arc<DriverInfo>, Unusable>)> {
         let nearest = found.find(name)?;
         let behind = found.behind(nearest);
@@ -82,7 +82,7 @@ impl Drivers {
         places: &Places,
         nearest: &'a Driver,
         behind: impl IntoIterator<Item = &'a Driver>,
-        python: &Result<Python, String>,
+        python: &Hosting,
         wanted: Wanted,
     ) -> (&'a Driver, Result<Arc<DriverInfo>, Unusable>) {
         let refused = match self.looked(places, nearest, python, wanted).await {
@@ -131,10 +131,10 @@ impl Drivers {
         &self,
         places: &Places,
         one: &Driver,
-        python: &Result<Python, String>,
+        python: &Hosting,
         wanted: Wanted,
     ) -> Result<Arc<DriverInfo>, Unusable> {
-        if wanted == Wanted::Driven && is_unprepared(places, one, python) {
+        if wanted == Wanted::Driven && is_unprepared(places, one, &python.python(one).await) {
             let (does, nothing) = (method::DRIVER_PREPARE, json!({}));
             let done = self
                 .call::<Value>(&one.plugin, does, &nothing, PREPARING)
@@ -164,18 +164,23 @@ impl Drivers {
     /// dependencies are not installed is not loaded, which would install them: but one of
     /// Humanize's own, which says what it is without them.
     ///
-    /// `python` is what it would run on, or why there is none.
+    /// `python` is what it would be hosted on.
     pub async fn profiled(
         &self,
         places: &Places,
         one: &Driver,
-        python: &Result<Python, String>,
+        python: &Hosting,
     ) -> Result<Arc<DriverInfo>, Unusable> {
         let manifest = &one.plugin.manifest;
-        if let (Err(why), "0") = (python, manifest.format.as_str()) {
-            return Err(Unusable::Refused(why.clone()));
+        let python = python.python(one).await;
+        if let (Err(lacks), "0") = (&python, manifest.format.as_str()) {
+            let why = lacks.why.clone();
+            return Err(match lacks.passes {
+                true => Unusable::Dropped(why),
+                false => Unusable::Refused(why),
+            });
         }
-        if !one.is_builtin() && is_unprepared(places, one, python) {
+        if !one.is_builtin() && is_unprepared(places, one, &python) {
             let id = &manifest.id;
             let wanted: Vec<_> = manifest.dependencies.iter().map(|one| plain(one)).collect();
             let wanted = wanted.join(", ");
@@ -204,7 +209,7 @@ impl Drivers {
 }
 
 /// Whether what a driver depends on is still to be installed for the Python it would run on.
-pub fn is_unprepared(places: &Places, one: &Driver, python: &Result<Python, String>) -> bool {
+pub fn is_unprepared<E>(places: &Places, one: &Driver, python: &Result<Python, E>) -> bool {
     let site = python.as_ref().ok().map(|python| site(places, one, python));
     site.flatten().is_some_and(|at| !at.is_dir())
 }

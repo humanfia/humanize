@@ -56,10 +56,10 @@ fn holds(tree: &mut Tree, count: usize) {
     }
 }
 
-/// REQ-HRNDRV-058: one with callbacks is told by the value the controller gave it, and so is
+/// One with callbacks is told by the value the controller gave it, and so is
 /// each program it left behind.
 #[test]
-fn req_hrndrv_058_what_one_with_callbacks_left_behind_is_told_and_ended() {
+fn what_one_with_callbacks_left_behind_is_told_and_ended() {
     let marks = Marks::default();
     let mut ran = Ran::new(&value(), "(setsid sleep 60 &)");
     let mut tree = learnt(&ran, &marks);
@@ -73,10 +73,10 @@ fn req_hrndrv_058_what_one_with_callbacks_left_behind_is_told_and_ended() {
     holds(&mut tree, 0);
 }
 
-/// REQ-DAEMON-104: a process that another program, or a user, starts with a copy of the value
+/// A process that another program, or a user, starts with a copy of the value
 /// is that one's, and is neither told to be of the first nor ended with it.
 #[test]
-fn req_daemon_104_a_copy_of_the_value_does_not_make_a_process_of_another_its_own() {
+fn a_copy_of_the_value_does_not_make_a_process_of_another_its_own() {
     let marks = Marks::default();
     let own = value();
     let first = Ran::new(&own, ":");
@@ -95,9 +95,9 @@ fn req_daemon_104_a_copy_of_the_value_does_not_make_a_process_of_another_its_own
     }
 }
 
-/// REQ-DAEMON-104: a program that says it has the value of another that runs is not believed.
+/// A program that says it has the value of another that runs is not believed.
 #[test]
-fn req_daemon_104_a_program_that_says_the_value_of_another_has_none() {
+fn a_program_that_says_the_value_of_another_has_none() {
     let own = value();
     let first = Ran::new(&own, ":");
     std::thread::sleep(Duration::from_millis(50));

@@ -15,7 +15,7 @@ import socket
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from sides import ORACLE, PYTHON, REPO
+from sides import ORACLE, PYTHON, REPO, RUST
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -79,6 +79,13 @@ _LOOPLESS = re.compile(
 #: has it left out, and it is matched by nothing.
 _TOP = re.compile(r'("parent":0,"digest":")[0-9a-f]*(")')
 
+#: The interpreter of the environment that drivers are hosted in, which is the one it is made on.
+_HOSTED = re.compile(
+    r"<root>/data/hmz/python/[0-9a-f]{24}/hosts/[0-9a-f]{12}/bin/python"
+)
+#: Which pydantic says what a value is refused for: another with each lock file.
+_PYDANTIC = re.compile(r"(?<=errors\.pydantic\.dev/)\d+\.\d+(?=/)")
+
 
 @functools.cache
 def _version(python: Path) -> str:
@@ -116,6 +123,9 @@ class _Settles:
                 (str(beside / one), "<python>") for one in ("python3", "python")
             ]
             self._own.append((str(oracle), "<daemon>"))
+        # The `coganchor` a daemon runs is the one beside it.
+        for beside in dict.fromkeys((RUST.parent, RUST.resolve().parent)):
+            self._own.append((str(beside / "coganchor"), "<coganchor>"))
         # Which version that is: another on each machine.
         runs_on = PYTHON if on.side == "rust" else ORACLE / ".venv/bin/python"
         self._version = _version(runs_on)
@@ -141,6 +151,7 @@ class _Settles:
     def text(self, said: str) -> str:
         for own, called in self._own:
             said = said.replace(own, called)
+        said = _PYDANTIC.sub("<version>", _HOSTED.sub("<python>", said))
         if self._version:
             said = re.sub(
                 rf"(?<![\w.]){re.escape(self._version)}(?![\w.])", "<version>", said

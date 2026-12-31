@@ -1,4 +1,4 @@
-"""`builtin.dsh.dsh_driver.agent`: DeepSeek Harness, driven through its Python SDK."""
+"""`dsh_driver.agent`: DeepSeek Harness, driven through its Python SDK."""
 
 from __future__ import annotations
 
@@ -13,6 +13,13 @@ from typing import TYPE_CHECKING, Any, Self, cast
 import pytest
 import yaml
 
+from dsh_driver.agent import (
+    DshAgent,
+    DshAgentConfig,
+    DshSession,
+    native_ready,
+)
+from dsh_driver.skilling import configuration
 from hmz.coganchor import fence
 from hmz.coganchor.agents import (
     AgentBase,
@@ -27,13 +34,6 @@ from hmz.coganchor.fence import Fence
 from hmz.coganchor.holding import Reporter
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import (
-    DshAgent,
-    DshAgentConfig,
-    DshSession,
-    native_ready,
-)
-from hmz.harnessdrivers.builtin.dsh.dsh_driver.skilling import configuration
 from tests.support import standing
 from tests.support.coganchor.doubles_core import Run
 from tests.support.coganchor.doubles_u4 import fenceable
@@ -186,7 +186,7 @@ _CARRIER = "hmz.coganchor.launch"
 
 
 def _option(argv: tuple[str, ...], flag: str) -> str:
-    if argv[1:3] == ("-Pm", _CARRIER):
+    if argv[1:3] == ("-EPm", _CARRIER):
         # A runtime the controller holds, carried by a process the SDK spawns.
         argv = tuple(json.loads(argv[3])["argv"])
     return argv[argv.index(flag) + 1]
@@ -791,7 +791,7 @@ def test_the_base_url_of_the_dsh_home_env_file_reaches_the_runtime(
     dsh_home: Path,
     linked: bool,
 ) -> None:
-    """REQ-HRNDRV-033 (The user's own file).
+    """The user's own file.
 
     From a project of its own as from the dsh home itself, by its path or a link.
     """
@@ -822,7 +822,7 @@ def test_a_project_env_file_names_no_base_url_for_the_runtime(
     key: str,
     afar: bool,
 ) -> None:
-    """REQ-HRNDRV-033 (A project that names an address).
+    """A project that names an address.
 
     Whichever layer the key is from, and whether the work is here or on another machine.
     """
@@ -857,7 +857,7 @@ def test_the_users_own_base_url_stands_over_a_project_env_file(
     dsh_home: Path,
     said: str,
 ) -> None:
-    """REQ-HRNDRV-033 (A project that names an address): the user's own address stands."""
+    """The user's own address stands."""
     if said == "home":
         (dsh_home / ".env").write_text("DEEPSEEK_BASE_URL=https://mine.example/v1\n")
     else:

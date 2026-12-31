@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from hmz.harnessdrivers.builtin.opencode.opencode_driver import DATABASE, OpencodeDriver
+from opencode_driver import DATABASE, OpencodeDriver
 
 from .logs import ALL
 
@@ -65,7 +65,7 @@ def store(tmp_path: Path) -> Path:
 
 
 def test_reads_recorded_turns_and_usage_once(store: Path) -> None:
-    """REQ-HRNDRV-007: preserve the conversation without counting idle or session totals."""
+    """Preserve the conversation without counting idle or session totals."""
     before = store.read_bytes()
     [session, child] = OpencodeDriver().collect(store.parent, WORKSPACE, None, ALL)
     assert session.key == "opencode:ses_main"
@@ -95,7 +95,7 @@ def test_reads_recorded_turns_and_usage_once(store: Path) -> None:
 
 
 def test_reads_only_selected_history(store: Path) -> None:
-    """REQ-HRNDRV-007: select the right session and include both window boundaries."""
+    """Select the right session and include both window boundaries."""
     driver = OpencodeDriver()
     assert driver.collect(store.parent, None, ("opencode:ses_missing",), ALL) == []
     [session] = driver.collect(store.parent, None, ("opencode:ses_main",), (3, 3))
@@ -108,7 +108,7 @@ def test_reads_only_selected_history(store: Path) -> None:
 
 
 def test_lists_only_top_level_conversations(store: Path) -> None:
-    """REQ-HRNDRV-007: expose the original IDs and models without touching the store."""
+    """Expose the original IDs and models without touching the store."""
     before = store.read_bytes()
     stored = OpencodeDriver().adoption().stored
     assert stored is not None
@@ -126,7 +126,7 @@ def test_lists_only_top_level_conversations(store: Path) -> None:
 
 
 def test_lists_a_linked_home_but_not_a_linked_database(store: Path) -> None:
-    """REQ-HRNDRV-007: read the selected home, never a link planted inside it."""
+    """Read the selected home, never a link planted inside it."""
     stored = OpencodeDriver().adoption().stored
     assert stored is not None
     home = store.parent / "home"
@@ -144,7 +144,7 @@ def test_lists_a_linked_home_but_not_a_linked_database(store: Path) -> None:
 
 
 def test_a_store_that_cannot_be_read_is_not_an_empty_one(store: Path) -> None:
-    """REQ-HRNDRV-007: whoever lists them is told, and can say why there are none."""
+    """Whoever lists them is told, and can say why there are none."""
     stored = OpencodeDriver().adoption().stored
     assert stored is not None
     store.write_bytes(b"half written" * 100)
@@ -153,7 +153,7 @@ def test_a_store_that_cannot_be_read_is_not_an_empty_one(store: Path) -> None:
 
 
 def test_live_session_in_the_write_ahead_log(store: Path) -> None:
-    """REQ-HRNDRV-007: a committed session is visible even while the CLI is open."""
+    """A committed session is visible even while the CLI is open."""
     driver = OpencodeDriver()
     stored = driver.adoption().stored
     assert stored is not None

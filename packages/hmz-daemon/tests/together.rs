@@ -17,7 +17,7 @@ fn holds(first: u32, only: &str) {
         .arg(scripts)
         .args(["--jobs", "2", "--sequences", "80", "--only", only])
         .args(["--from", &first.to_string()])
-        .env("HMZ_DAEMON", common::daemon_bin())
+        .env("HMZ_DAEMON", common::built())
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .output()
         .unwrap();
@@ -27,9 +27,9 @@ fn holds(first: u32, only: &str) {
     assert!(ran.status.success(), "{said}\n{why}");
 }
 
-/// REQ-DAEMON-033: whoever looks at a terminal, leaves it and comes back is told all it prints.
+/// Whoever looks at a terminal, leaves it and comes back is told all it prints.
 #[test]
-fn req_daemon_033_terminals_are_told_whole_to_everybody() {
+fn terminals_are_told_whole_to_everybody() {
     holds(1, "screens");
 }
 

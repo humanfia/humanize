@@ -90,7 +90,7 @@ const GENERIC = 'server'
 let KINDS = new Map()
 
 /**
- * Learns the drivers there are, as `envdrivers.list` or `runtimes.drivers` answers them: what
+ * Learns the drivers there are, as `envdrivers.list` or `machines.drivers` answers them: what
  * each is called and where it was found, which `kindSaid` says them by from then on.
  *
  * @param {{id: string, name?: string, source?: string, origin?: string}[]} drivers
@@ -185,7 +185,7 @@ export function environmentChip({ now, home, pick, failed = () => {}, worktree =
   let runtimes = []
   const read = () =>
     Promise.all([call('machines.list'), learn()]).then(([saved]) => saved).then(
-      (saved) => (runtimes = saved.machines || saved.runtimes || []),
+      (saved) => (runtimes = saved.machines),
       () => {},
     )
 

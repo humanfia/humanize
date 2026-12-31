@@ -192,9 +192,9 @@ fn called(client: &mut RpcClient, env: &IsolatedEnv) -> String {
     last.unwrap()["name"].as_str().unwrap().to_owned()
 }
 
-/// REQ-DAEMON-067: a home by a user's name.
+/// A home by a user's name.
 #[test]
-fn req_daemon_067_a_home_by_a_users_name() {
+fn a_home_by_a_users_name() {
     let system = System::new();
     let _daemon = system.env.spawns(system.cmd());
     let said = lists(&mut system.client(), "~dana/project");
@@ -203,9 +203,9 @@ fn req_daemon_067_a_home_by_a_users_name() {
     assert_eq!(system.asked(), ["passwd dana"]);
 }
 
-/// REQ-DAEMON-067: a workspace by a user's name.
+/// A workspace by a user's name.
 #[test]
-fn req_daemon_067_a_workspace_by_a_users_name() {
+fn a_workspace_by_a_users_name() {
     let system = System::new();
     let _daemon = system.env.spawns(system.cmd());
     let mut client = system.client();
@@ -217,10 +217,10 @@ fn req_daemon_067_a_workspace_by_a_users_name() {
     client.does("hosts.stop", json!({"workspace": whole}));
 }
 
-/// REQ-DAEMON-067: with no `HOME`, or an empty one, the daemon's own home is the entry's, and what
+/// With no `HOME`, or an empty one, the daemon's own home is the entry's, and what
 /// it keeps is there.
 #[test]
-fn req_daemon_067_no_home_in_the_environment() {
+fn no_home_in_the_environment() {
     for home in [None, Some("")] {
         let system = System::new();
         system.moves_in();
@@ -251,9 +251,9 @@ fn req_daemon_067_no_home_in_the_environment() {
     }
 }
 
-/// REQ-DAEMON-067: with no `SHELL`, the login shell asked is the entry's.
+/// With no `SHELL`, the login shell asked is the entry's.
 #[test]
-fn req_daemon_067_no_shell_in_the_environment() {
+fn no_shell_in_the_environment() {
     let system = System::new();
     let shell = format!(
         "echo \"$1\" >> '{}'\nexec '{}' \"$@\"",
@@ -272,9 +272,9 @@ fn req_daemon_067_no_shell_in_the_environment() {
     assert_eq!(shelled, "-ilc\n-ilc\n");
 }
 
-/// REQ-DAEMON-067: with no name in the environment, a client is called by the entry's.
+/// With no name in the environment, a client is called by the entry's.
 #[test]
-fn req_daemon_067_no_name_in_the_environment() {
+fn no_name_in_the_environment() {
     let system = System::new();
     for empty in [false, true] {
         let mut command = system.hers(&["LOGNAME", "USER"]);
@@ -288,9 +288,9 @@ fn req_daemon_067_no_name_in_the_environment() {
     }
 }
 
-/// REQ-DAEMON-067: the home, the shell and the name of the daemon's own user are one question.
+/// The home, the shell and the name of the daemon's own user are one question.
 #[test]
-fn req_daemon_067_all_of_ones_own_is_asked_once() {
+fn all_of_ones_own_is_asked_once() {
     let system = System::new();
     script(
         &system.at("bin/bash"),
@@ -305,9 +305,9 @@ fn req_daemon_067_all_of_ones_own_is_asked_once() {
     leaves(&system.env, &mut client);
 }
 
-/// REQ-DAEMON-067: a user of `/etc/passwd` has the home it says, and `getent` is not asked.
+/// A user of `/etc/passwd` has the home it says, and `getent` is not asked.
 #[test]
-fn req_daemon_067_a_user_of_etc_passwd() {
+fn a_user_of_etc_passwd() {
     let all = fs::read_to_string("/etc/passwd").unwrap();
     let mut all = all.lines().map(|line| line.split(':').collect::<Vec<_>>());
     let readable = |home: &str| home.len() > 1 && fs::read_dir(home).is_ok();
@@ -321,9 +321,9 @@ fn req_daemon_067_a_user_of_etc_passwd() {
     assert!(system.asked().is_empty(), "{:?}", system.asked());
 }
 
-/// REQ-DAEMON-067: `getent` is not asked where the environment says it all.
+/// `getent` is not asked where the environment says it all.
 #[test]
-fn req_daemon_067_everything_set() {
+fn with_every_variable_set_no_directory_is_asked() {
     let system = System::new();
     let _daemon = system.env.spawns(system.hers(&[]));
     let mut client = system.client();
@@ -334,9 +334,9 @@ fn req_daemon_067_everything_set() {
     assert!(system.asked().is_empty(), "{:?}", system.asked());
 }
 
-/// REQ-DAEMON-068: a system without `getent`.
+/// A system without `getent`.
 #[test]
-fn req_daemon_068_no_getent() {
+fn a_user_is_looked_up_without_getent() {
     let system = System::new();
     fs::remove_file(system.at("bin/getent")).unwrap();
     // As `daemon` it has the `PATH` it was given, and no directory of the system's beside it.
@@ -351,9 +351,9 @@ fn req_daemon_068_no_getent() {
     assert_eq!(refused(&said), (404, unknown("~dana").as_str()));
 }
 
-/// REQ-DAEMON-068: a name nobody has, and an entry that a `getent` which fails says all the same.
+/// A name nobody has, and an entry that a `getent` which fails says all the same.
 #[test]
-fn req_daemon_068_a_getent_that_fails() {
+fn a_getent_that_fails() {
     for fails in ["", "echo \"$2:x:7:7::/tmp:/bin/sh\"; "] {
         let system = System::answering(&format!("{fails}exit 2"));
         let _daemon = system.env.spawns(system.cmd());
@@ -365,10 +365,10 @@ fn req_daemon_068_a_getent_that_fails() {
     }
 }
 
-/// REQ-DAEMON-067: a service may know a user by more names than the one of the entry, as one does
+/// A service may know a user by more names than the one of the entry, as one does
 /// that passes over capitals, or takes a domain with the name: the entry it gives is theirs.
 #[test]
-fn req_daemon_067_a_user_by_another_of_their_names() {
+fn a_user_by_another_of_their_names() {
     let system = System::new();
     let answers = format!("echo \"$*\" >> '{}'\n", system.at("asked").display());
     let answers = format!("{answers}echo '{}'", system.entry());
@@ -383,10 +383,10 @@ fn req_daemon_067_a_user_by_another_of_their_names() {
     assert_eq!(system.asked().len(), 4);
 }
 
-/// REQ-DAEMON-068: what is no entry, or one among others that are not of the name asked for, is
+/// What is no entry, or one among others that are not of the name asked for, is
 /// none.
 #[test]
-fn req_daemon_068_an_answer_that_is_no_entry_of_hers() {
+fn an_answer_that_is_no_entry_of_hers() {
     let system = System::answering(". \"${0%/*}/answer\"");
     let _daemon = system.env.spawns(system.cmd());
     let mut client = system.client();
@@ -447,10 +447,10 @@ fn meanwhile(system: &System, method: &str, params: &Value) -> (bool, Value, Rpc
     (waited && in_time, said, first)
 }
 
-/// REQ-DAEMON-068: a directory service that does not answer holds up whoever asked for a user of
+/// A directory service that does not answer holds up whoever asked for a user of
 /// it, for 5 seconds, and nobody else, even where the daemon works on one processor.
 #[test]
-fn req_daemon_068_a_service_that_does_not_answer() {
+fn a_service_that_does_not_answer() {
     // It lets a request to end be, as does what it started.
     let system = System::answering(
         "trap '' TERM INT HUP\nsleep 1000 &\n\
@@ -486,10 +486,10 @@ fn req_daemon_068_a_service_that_does_not_answer() {
     leaves(&system.env, &mut client);
 }
 
-/// REQ-DAEMON-068: a number is no name, though `getent` finds its user, and a name that reads as
+/// A number is no name, though `getent` finds its user, and a name that reads as
 /// an option is not asked for at all.
 #[test]
-fn req_daemon_068_what_is_no_name() {
+fn what_is_no_name() {
     let system = System::new();
     let _daemon = system.env.spawns(system.cmd());
     let mut client = system.client();
@@ -512,9 +512,9 @@ fn req_daemon_068_what_is_no_name() {
     assert_eq!(system.asked(), before);
 }
 
-/// REQ-DAEMON-068: with no home at all `run` does not start, and leaves nothing behind.
+/// With no home at all `run` does not start, and leaves nothing behind.
 #[test]
-fn req_daemon_068_no_home_at_all() {
+fn no_home_at_all() {
     let system = System::new();
     let home = system.home();
     let erins = format!("echo 'erin:x:7:7::{home}:/bin/sh'");
@@ -547,10 +547,10 @@ fn req_daemon_068_no_home_at_all() {
     }
 }
 
-/// REQ-DAEMON-069: what the daemon starts has the home it found, where it was told none, coganchor
+/// What the daemon starts has the home it found, where it was told none, coganchor
 /// and an agent's own processes among it.
 #[test]
-fn req_daemon_069_everything_started_has_the_home_that_was_found() {
+fn everything_started_has_the_home_that_was_found() {
     // Each in a machine of its own: the controller of the one would be there for the other.
     for home in [None, Some("")] {
         let system = System::new();
@@ -605,9 +605,9 @@ fn req_daemon_069_everything_started_has_the_home_that_was_found() {
     }
 }
 
-/// REQ-DAEMON-069: a `HOME` that is set is handed on as it is.
+/// A `HOME` that is set is handed on as it is.
 #[test]
-fn req_daemon_069_home_set() {
+fn a_home_that_is_set_is_the_home() {
     let system = System::new();
     let other = system.at("other").display().to_string();
     let mut command = system.hers(&[]);

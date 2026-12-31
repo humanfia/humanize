@@ -125,7 +125,7 @@ impl Driver {
             started: "20260101000000000000".into(),
             run: None,
         };
-        let drivers = Drivers::of(owner, None).reaching(Arc::new(home.client()));
+        let drivers = Drivers::of(&home.places, owner, None).reaching(Arc::new(home.client()));
         let using = drivers.using(&plugin).await.unwrap();
         let told = Arc::<Mutex<Told>>::default();
         let hears = Hears {
@@ -147,7 +147,12 @@ impl Driver {
     }
 
     async fn asks(&self, method: &str, params: Value) -> Result<Value, String> {
-        let said = within(self.peer.call(method, params)).await;
+        within(self.asked(method, params)).await
+    }
+
+    /// The same, for as long as it takes.
+    async fn asked(&self, method: &str, params: Value) -> Result<Value, String> {
+        let said = self.peer.call(method, params).await;
         said.map_err(|why| match why {
             CallError::Refused(fault) => format!("{}: {}", fault.kind(), fault.message),
             why => why.to_string(),
@@ -263,10 +268,37 @@ async fn until(what: &str, is: impl Fn() -> bool) {
     waited.unwrap_or_else(|_| panic!("{what} never came"));
 }
 
-/// REQ-HRNDRV-057, INV-HRNDRV-007, INV-HRNDRV-008 (Output and an exit together): all of it, in
+/// Waits for what is long, for as long as `far` says that more of it has come: how fast it comes is
+/// the machine's to say, and that it goes on is not.
+async fn while_it_goes_on<T>(does: impl Future<Output = T>, far: impl Fn() -> usize) -> T {
+    let mut does = std::pin::pin!(does);
+    let mut was = far();
+    loop {
+        if let Ok(said) = tokio::time::timeout(PATIENCE, &mut does).await {
+            return said;
+        }
+        let now = far();
+        assert!(now > was, "nothing more came after {now}");
+        was = now;
+    }
+}
+
+/// Waits until every one of these has come so far.
+async fn all_read(most: usize, read: impl Fn() -> Vec<usize>) {
+    // One that has all it is waited for does not hide another that has come to a stand.
+    let far = || read().iter().map(|one| *one.min(&most)).sum();
+    let waits = async {
+        while read().iter().any(|one| *one < most) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    while_it_goes_on(waits, far).await;
+}
+
+/// INV-HRNDRV-007: all of it, in
 /// order and never more than a mebibyte of it unacknowledged, and then the end.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_hrndrv_057_all_a_program_wrote_comes_ahead_of_its_end() {
+async fn all_a_program_wrote_comes_ahead_of_its_end() {
     let driver = Driver::of(json!({}), Duration::from_millis(5)).await;
     let does = "python3 -c 'import os, sys\n\
                 for one in range(3 << 10):\n \
@@ -294,22 +326,23 @@ async fn req_hrndrv_057_all_a_program_wrote_comes_ahead_of_its_end() {
     driver.ends().await;
 }
 
-/// INV-HRNDRV-007, INV-HRNDRV-008: a flood without an end is held for as long as its driver takes,
+/// INV-HRNDRV-007: a flood without an end is held for as long as its driver takes,
 /// time and again, with nothing lost and all else going on.
 #[tokio::test(flavor = "multi_thread")]
-async fn inv_hrndrv_008_a_flood_waits_for_its_reader() {
+async fn a_flood_waits_for_its_reader() {
     let driver = Driver::of(json!({}), Duration::from_millis(20)).await;
     let (id, _) = driver.starts("yes 0123456").await;
     let read = || {
         let told = driver.told.lock().unwrap();
-        told.said.get(&format!("{id} stdout")).map_or(0, Vec::len)
+        let said = told.said.get(&format!("{id} stdout"));
+        vec![said.map_or(0, Vec::len)]
     };
-    until("a mebibyte", || read() >= MOST).await;
+    all_read(MOST, read).await;
     let beside = driver.shell("echo beside");
     let said = driver.does("process.run", beside).await;
     assert_eq!(decoded(&said["out"]), "beside\n");
     // Longer than all the controller lets wait for this end before it gives a session up.
-    until("much more", || read() >= 64 * MOST).await;
+    all_read(64 * MOST, read).await;
     let stops = json!({"process": id, "grace_ms": 0});
     let how = driver.does("process.stop", stops).await;
     assert!([json!(15), json!(9)].contains(&how["signal"]), "{how}");
@@ -325,10 +358,10 @@ async fn inv_hrndrv_008_a_flood_waits_for_its_reader() {
     driver.ends().await;
 }
 
-/// INV-HRNDRV-008: several floods at once each wait for their reader, none loses anything, and what
+/// Several floods at once each wait for their reader, none loses anything, and what
 /// else the driver has started goes on beside them.
 #[tokio::test(flavor = "multi_thread")]
-async fn inv_hrndrv_008_several_floods_wait_beside_a_quiet_program() {
+async fn several_floods_wait_beside_a_quiet_program() {
     let driver = Driver::of(json!({}), Duration::from_millis(20)).await;
     let (quiet, _) = driver.starts("while read x; do echo \"$x\"; done").await;
     let mut floods = Vec::new();
@@ -341,10 +374,7 @@ async fn inv_hrndrv_008_several_floods_wait_beside_a_quiet_program() {
     };
     // More of them all than the controller lets wait for this end before it gives a session up.
     for (nth, most) in [8, 16, 24, 32].into_iter().enumerate() {
-        until("much more of each", || {
-            floods.iter().all(|id| read(id) >= most * MOST)
-        })
-        .await;
+        all_read(most * MOST, || floods.iter().map(|id| read(id)).collect()).await;
         let typed = json!({"process": quiet, "data": STANDARD.encode(format!("{nth}\n"))});
         let said = driver.does("process.write", typed).await;
         assert_eq!(said, json!({"open": true}));
@@ -449,21 +479,28 @@ async fn what_is_never_read_is_answered_as_it_is_given_up_or_the_program_ends() 
 async fn a_program_that_writes_more_than_is_answered_is_stopped() {
     let driver = Driver::new().await;
     let pid = driver.root.join("pid");
+    let far = driver.root.join("far");
+    // A mebibyte at a time, for it to say how far it is.
     let does = format!(
-        "echo $$ > '{}'; head -c 33554432 /dev/zero; head -c 33554433 /dev/zero >&2; exec sleep 600",
-        pid.display()
+        "echo $$ > '{}'; far() {{ echo >> '{}'; }}; \
+         for one in $(seq 32); do head -c 1048576 /dev/zero; far; done; \
+         for one in $(seq 32); do head -c 1048576 /dev/zero >&2; far; done; \
+         head -c 1 /dev/zero >&2; exec sleep 600",
+        pid.display(),
+        far.display()
     );
-    let ran = driver.asks("process.run", driver.shell(&does)).await;
+    let ran = driver.asked("process.run", driver.shell(&does));
+    let ran = while_it_goes_on(ran, || fs::read(&far).map_or(0, |one| one.len())).await;
     let why = ran.unwrap_err();
     assert!(why.starts_with("TooLarge"), "{why}");
     assert!(!processes::runs(read(&pid).trim().parse().unwrap()));
     driver.ends().await;
 }
 
-/// REQ-HRNDRV-057: the end of a program is told though something it left behind, in a session of its
+/// The end of a program is told though something it left behind, in a session of its
 /// own, goes on writing where it wrote.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_hrndrv_057_what_is_left_writing_does_not_keep_the_end() {
+async fn what_is_left_writing_does_not_keep_the_end() {
     let driver = Driver::new().await;
     let writes = "import os, time; os.setsid(); print(os.getpid(), flush=True); \
                   [(os.write(1, b\"0\\n\" * 32768), time.sleep(.02)) for _ in range(5000)]";
@@ -480,10 +517,10 @@ async fn req_hrndrv_057_what_is_left_writing_does_not_keep_the_end() {
     until("the end of what was left", || !processes::runs(left)).await;
 }
 
-/// REQ-HRNDRV-058 (A child that ignores the signal, Stopped twice): the child is in a session of
+/// The child is in a session of
 /// its own, which its parent did not wait for.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_hrndrv_058_a_program_is_stopped_with_all_it_started() {
+async fn a_program_is_stopped_with_all_it_started() {
     let driver = Driver::new().await;
     let child = "trap \"\" TERM; echo $$; while :; do sleep 0.05; done";
     let does = format!("echo $$; {APART} sh -c '{child}' & sleep 60; wait");
@@ -509,7 +546,7 @@ async fn req_hrndrv_058_a_program_is_stopped_with_all_it_started() {
 
 /// A program that cleans up as it is asked to end has its time to.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_hrndrv_058_a_program_that_is_stopped_ends_by_itself_where_it_does() {
+async fn a_program_that_is_stopped_ends_by_itself_where_it_does() {
     let driver = Driver::new().await;
     let does = "trap 'sleep 0.3; echo 0; exit 9' TERM; echo $$; while :; do sleep 0.05; done";
     let (id, _) = driver.starts(does).await;
@@ -521,9 +558,9 @@ async fn req_hrndrv_058_a_program_that_is_stopped_ends_by_itself_where_it_does()
     driver.ends().await;
 }
 
-/// REQ-HRNDRV-058: what a program started is asked to end as it is, and has its time to.
+/// What a program started is asked to end as it is, and has its time to.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_hrndrv_058_what_a_program_started_ends_by_itself_where_it_does() {
+async fn what_a_program_started_ends_by_itself_where_it_does() {
     let driver = Driver::new().await;
     let child = "trap \"echo 0; exit\" TERM; echo $$; while :; do sleep 0.05; done";
     let does = format!("{APART} sh -c '{child}' & wait");
@@ -540,9 +577,9 @@ async fn req_hrndrv_058_what_a_program_started_ends_by_itself_where_it_does() {
     driver.ends().await;
 }
 
-/// REQ-HRNDRV-058: with no time to end at all, a program is still asked to first.
+/// With no time to end at all, a program is still asked to first.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_hrndrv_058_one_with_no_time_to_end_is_asked_to_first() {
+async fn one_with_no_time_to_end_is_asked_to_first() {
     let driver = Driver::new().await;
     let (id, _) = driver.starts("echo 1; exec sleep 60").await;
     driver.numbers(&id, 1).await;
@@ -553,11 +590,11 @@ async fn req_hrndrv_058_one_with_no_time_to_end_is_asked_to_first() {
     driver.ends().await;
 }
 
-/// REQ-HRNDRV-058: one whose parent ended before anybody looked, in a session of its own, is the
+/// One whose parent ended before anybody looked, in a session of its own, is the
 /// program's as well, told by nothing but what it was started with. It is no program that comes with
 /// the system, of which a Mac does not say that.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_hrndrv_058_an_orphan_in_a_session_of_its_own_is_stopped_too() {
+async fn an_orphan_in_a_session_of_its_own_is_stopped_too() {
     let driver = Driver::new().await;
     let orphan = "import os, sys, time\n\
                   if os.fork(): sys.exit()\n\
@@ -573,10 +610,10 @@ async fn req_hrndrv_058_an_orphan_in_a_session_of_its_own_is_stopped_too() {
     driver.ends().await;
 }
 
-/// REQ-HRNDRV-058: what a program starts just as it is told to end is ended as well.
+/// What a program starts just as it is told to end is ended as well.
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
-async fn req_hrndrv_058_what_is_started_as_a_program_ends_is_stopped_too() {
+async fn what_is_started_as_a_program_ends_is_stopped_too() {
     let driver = Driver::new().await;
     for number in 0..10 {
         let helper = format!("5{number}.{}", std::process::id());
@@ -728,9 +765,9 @@ async fn a_program_reads_the_sign_in_of_its_account() {
     driver.ends().await;
 }
 
-/// REQ-HRNDRV-053 (Reading a configuration): what is read, copied, left out and led on.
+/// What is read, copied, left out and led on.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_hrndrv_053_a_home_stands_in_for_the_users() {
+async fn a_home_stands_in_for_the_users() {
     let driver = Driver::new().await;
     let config = driver.writes("config.toml", "model = \"a\"\n");
     let mcp = driver.writes("mcp.json", "{}");
@@ -762,10 +799,10 @@ async fn req_hrndrv_053_a_home_stands_in_for_the_users() {
     driver.ends().await;
 }
 
-/// REQ-HRNDRV-054 (Tools written into a configuration): neither files, copies nor an own that is
+/// Neither files, copies nor an own that is
 /// not to go back change what the user has.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_hrndrv_054_the_users_home_is_as_it_was() {
+async fn the_users_home_is_as_it_was() {
     let driver = Driver::new().await;
     let users = [
         driver.writes("mcp.json", "mine"),
@@ -793,9 +830,9 @@ async fn req_hrndrv_054_the_users_home_is_as_it_was() {
     driver.ends().await;
 }
 
-/// REQ-HRNDRV-055 (A conversation begun, Newer in the user's home).
+/// A conversation begun, Newer in the user's home.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_hrndrv_055_what_a_home_brings_back_is_the_users() {
+async fn what_a_home_brings_back_is_the_users() {
     let driver = Driver::new().await;
     let changed = driver.writes("v2/sessions/b.json", "b");
     let same = driver.writes("v2/sessions/c.json", "c");
@@ -861,10 +898,10 @@ async fn a_bare_home_holds_nothing_of_the_users_beneath_either() {
     driver.ends().await;
 }
 
-/// REQ-HRNDRV-053: what `without` names is absent wherever its glob leads, whatever else is said of
+/// What `without` names is absent wherever its glob leads, whatever else is said of
 /// what is beside it; what `less` leaves out of the files copied is the user's as before.
 #[tokio::test(flavor = "multi_thread")]
-async fn req_hrndrv_053_what_a_glob_leaves_out_is_left_out() {
+async fn what_a_glob_leaves_out_is_left_out() {
     let driver = Driver::new().await;
     for name in [
         "agents/cache",
@@ -980,10 +1017,10 @@ async fn a_directory_that_is_to_be_there_is_made_for_the_user() {
     driver.ends().await;
 }
 
-/// What names a session is refused, with nothing started: nothing here holds a program to the
-/// permission of one yet.
+/// What names a session that is not there is refused, with nothing started: nothing says what a
+/// program of it is held to.
 #[tokio::test(flavor = "multi_thread")]
-async fn nothing_is_started_for_a_session() {
+async fn nothing_is_started_for_a_session_there_is_not() {
     let driver = Driver::new().await;
     let ran = driver.root.join("ran");
     for (method, params) in [
@@ -995,10 +1032,7 @@ async fn nothing_is_started_for_a_session() {
         let mut params = params;
         params["session_id"] = "s".into();
         let refused = driver.asks(method, params).await.unwrap_err();
-        assert!(
-            refused.starts_with("UnsupportedOperation"),
-            "{method} {refused}"
-        );
+        assert!(refused.starts_with("NotFound"), "{method} {refused}");
     }
     assert!(!ran.exists());
     assert_eq!(driver.home.pid(), None, "a controller was started");

@@ -42,11 +42,11 @@ fn logged(home: &Home, ident: &str, more: Value) -> PathBuf {
     at
 }
 
-/// REQ-DAEMON-016, REQ-DAEMON-032: an assistant is held to the permission its chat was given,
+/// An assistant is held to the permission its chat was given,
 /// `workspace-write` where none was, which is not written down; it reaches the web, is given no
 /// skills, and remembers nothing of other conversations; and all that was opened is closed.
 #[test]
-fn req_daemon_016_an_assistant_is_opened_as_its_chat_says() {
+fn an_assistant_is_opened_as_its_chat_says() {
     let home = Home::new();
     for (given, held) in [
         (json!({}), "workspace-write"),
@@ -90,10 +90,10 @@ fn req_daemon_016_an_assistant_is_opened_as_its_chat_says() {
     }
 }
 
-/// REQ-DAEMON-032: a conversation carried on that cannot take its first turn is put down for a new
+/// A conversation carried on that cannot take its first turn is put down for a new
 /// one, which says why and is given what was said.
 #[test]
-fn req_daemon_032_a_conversation_that_cannot_go_on_loses_no_message() {
+fn a_conversation_that_cannot_go_on_loses_no_message() {
     let home = Home::new();
     let chat = home.had(&["echo one"]);
     home.told("stale");
@@ -104,9 +104,9 @@ fn req_daemon_032_a_conversation_that_cannot_go_on_loses_no_message() {
     assert!(last["carry_on"].is_null(), "{last}");
 }
 
-/// REQ-DAEMON-032: a conversation lost is said to be, wherever it was, and only where one was.
+/// A conversation lost is said to be, wherever it was, and only where one was.
 #[test]
-fn req_daemon_032_a_conversation_is_said_lost_only_where_one_was() {
+fn a_conversation_is_said_lost_only_where_one_was() {
     let home = Home::new();
     // Set before anything was said to it: there is none yet to lose.
     let mut chat = Chat::start(&home, "!true");
@@ -146,9 +146,9 @@ fn req_daemon_032_a_conversation_is_said_lost_only_where_one_was() {
     assert!(!said.contains("echo two"), "{said}");
 }
 
-/// REQ-DAEMON-032: a chat of another workspace is not carried on, nor made anew.
+/// A chat of another workspace is not carried on, nor made anew.
 #[test]
-fn req_daemon_032_a_chat_of_another_workspace_is_not_carried_on() {
+fn a_chat_of_another_workspace_is_not_carried_on() {
     let home = Home::new();
     let chat = home.had(&["echo one"]);
     let other = home.env.tmp.path().join("other");
@@ -165,10 +165,10 @@ fn req_daemon_032_a_chat_of_another_workspace_is_not_carried_on() {
     assert_eq!(home.prompts(), ["echo one"]);
 }
 
-/// REQ-DAEMON-001: a chat going whose harness has no `/model` is opened again at the new one, with
+/// A chat going whose harness has no `/model` is opened again at the new one, with
 /// its conversation.
 #[test]
-fn req_daemon_001_a_harness_that_keeps_its_model_is_opened_again() {
+fn a_harness_that_keeps_its_model_is_opened_again() {
     let home = Home::new();
     let given = json!({"agent": "talker/fixed:high", "task": "echo one"});
     let mut chat = Chat::with(&home, given);
@@ -187,11 +187,11 @@ fn req_daemon_001_a_harness_that_keeps_its_model_is_opened_again() {
     assert_eq!(home.get(&chat.chat)["agent"], json!("talker/n:low"));
 }
 
-/// REQ-DAEMON-032: a chat its host lets go of ends stopped, with what it cost written down, and
+/// A chat its host lets go of ends stopped, with what it cost written down, and
 /// nothing is written after its end; one carried on with nothing said leaves its record as it was,
 /// and one set to what it is writes nothing.
 #[test]
-fn req_daemon_032_what_the_end_of_a_chat_leaves_in_its_record() {
+fn what_the_end_of_a_chat_leaves_in_its_record() {
     let lists = tempfile::tempdir().unwrap();
     let source = lists.path().join("published.json");
     let list = json!({"currency": "USD", "unit": "per 1M tokens", "versions": [
@@ -251,11 +251,11 @@ fn req_daemon_032_what_the_end_of_a_chat_leaves_in_its_record() {
     assert_eq!(home.written(&name), written);
 }
 
-/// REQ-DAEMON-001: a session is not made a chat where its log is a link or is gone, where it says
+/// A session is not made a chat where its log is a link or is gone, where it says
 /// no model and none is given, or by an agent of another harness; another model is taken, and the
 /// harness's own log is left as it was. One that says no line is titled by its name.
 #[test]
-fn req_daemon_001_a_session_that_cannot_go_on_is_made_no_chat() {
+fn a_session_that_cannot_go_on_is_made_no_chat() {
     let home = Home::new();
     let own = logged(&home, "own-1", json!({"title": ""}));
     let gone = logged(&home, "own-2", json!({}));
@@ -309,11 +309,11 @@ fn req_daemon_001_a_session_that_cannot_go_on_is_made_no_chat() {
     assert_eq!(std::fs::read(&own).unwrap(), was);
 }
 
-/// REQ-DAEMON-001: the sessions of every harness are one list, last written first, a page of it at
+/// The sessions of every harness are one list, last written first, a page of it at
 /// a time; one that cannot say its own does not keep the others off it; and one no copy of which
 /// can be carried on is listed so, and is made no chat.
 #[test]
-fn req_daemon_001_the_sessions_of_every_harness_are_one_list() {
+fn the_sessions_of_every_harness_are_one_list() {
     let home = Home::new();
     let tmp = home.env.tmp.path();
     for (id, was, is) in [
@@ -376,10 +376,10 @@ fn req_daemon_001_the_sessions_of_every_harness_are_one_list() {
     assert_eq!(refused(&said), (409, why.to_owned()));
 }
 
-/// REQ-DAEMON-001: a chat keeps the harness and the account it runs as, and says what to do for
+/// A chat keeps the harness and the account it runs as, and says what to do for
 /// another; one that a process of no host has open keeps its model as well.
 #[test]
-fn req_daemon_001_a_chat_keeps_its_harness_and_its_account() {
+fn a_chat_keeps_its_harness_and_its_account() {
     let home = Home::new();
     let mut client = home.client();
     client.does(
@@ -416,10 +416,10 @@ fn req_daemon_001_a_chat_keeps_its_harness_and_its_account() {
     assert_eq!(home.get(&chat)["agent"], json!("talker/m:high"));
 }
 
-/// REQ-DAEMON-016: what a `$` name that is a flow and a skill is read as is what the chat prefers,
+/// What a `$` name that is a flow and a skill is read as is what the chat prefers,
 /// as it was started with, set to or carried on with, and else what the person does.
 #[test]
-fn req_daemon_016_a_name_that_is_both_goes_by_what_is_preferred() {
+fn a_name_that_is_both_goes_by_what_is_preferred() {
     let said = "prefer = \"native\"";
     let home = Home::set(&format!("[chat]\ntitles = false\n{said}\n"));
     let at = home.env.workspace.join(".hmz/flows/own");
@@ -490,10 +490,10 @@ mod with_hers {
         (chat, made["id"].as_i64().unwrap())
     }
 
-    /// REQ-DAEMON-016: a harness is given only what its driver says it takes: no question of its own
+    /// A harness is given only what its driver says it takes: no question of its own
     /// to ask where it cannot, and none of her tools where it takes none.
     #[test]
-    fn req_daemon_016_a_harness_is_given_only_what_it_takes() {
+    fn a_harness_is_given_only_what_it_takes() {
         let home = Home::new();
         let manifest = home.env.data.join("hmz/harnessdrivers/talker/hmz.toml");
         let said = std::fs::read_to_string(&manifest).unwrap();
@@ -516,11 +516,11 @@ mod with_hers {
         assert_eq!(least["tools"], json!([]), "{least}");
     }
 
-    /// REQ-DAEMON-001: what a chat of any workspace, an epic or Ai-chan opened is no session of the
+    /// What a chat of any workspace, an epic or Ai-chan opened is no session of the
     /// harness's own, by the harness it was opened at; and a conversation of hers that her host alone
     /// says is hers is on no list of chats.
     #[test]
-    fn req_daemon_001_what_was_opened_here_is_no_session_of_the_harness() {
+    fn what_was_opened_here_is_no_session_of_the_harness() {
         let home = Home::new();
         let sessions = |chat: &str| {
             let written = home.written(chat).into_iter();
@@ -578,10 +578,10 @@ mod with_hers {
         one.ends();
     }
 
-    /// REQ-DAEMON-032: she is briefed ahead of the first words of every conversation, one put in for
+    /// She is briefed ahead of the first words of every conversation, one put in for
     /// one that is lost among them, and never ahead of a command of her harness's own.
     #[test]
-    fn req_daemon_032_she_is_briefed_at_the_first_words_of_every_conversation() {
+    fn she_is_briefed_at_the_first_words_of_every_conversation() {
         let home = Home::new();
         let (mut chat, _) = hers(&home, "/echo hello");
         assert_eq!(home.prompts(), ["/echo hello"]);
@@ -604,10 +604,10 @@ mod with_hers {
         assert_eq!(chat.answered("echo three"), "three");
     }
 
-    /// REQ-DAEMON-001: a conversation her host refuses remembers no nous and is not kept; a title she
+    /// A conversation her host refuses remembers no nous and is not kept; a title she
     /// is given is cut at what one holds; and the setting she is shown to write is one there is.
     #[test]
-    fn req_daemon_001_what_is_kept_of_a_conversation_of_hers() {
+    fn what_is_kept_of_a_conversation_of_hers() {
         let home = Home::new();
         let given = |nous: &str| json!({"scope": "daemon", "nous": nous, "task": "echo one"});
         let settings = std::fs::read(home.env.settings_toml()).unwrap();

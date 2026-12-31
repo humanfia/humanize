@@ -14,7 +14,17 @@ fn answers(installed: bool, ready: bool) -> Option<InstallCheckResult> {
     })
 }
 
-/// REQ-DAEMON-016 (A driver that does not answer): a driver that fails to say what it needs is
+/// The harnesses that are the user's: Humanize's own are always there, and none of them is a double.
+fn theirs(places: &Places) -> Known {
+    let theirs = |one: &&Harness| match &one.source {
+        Source::Driver(driver) => !driver.is_builtin(),
+        Source::Added(_) => true,
+    };
+    let known = Known::read(places);
+    Known::new(known.iter().filter(theirs).cloned().collect())
+}
+
+/// A driver that fails to say what it needs is
 /// asked once more in a fresh process, and that it failed is no answer to keep.
 #[tokio::test]
 async fn a_driver_that_fails_to_say_what_it_needs_is_asked_again() {
@@ -43,7 +53,7 @@ async fn a_driver_that_fails_to_say_what_it_needs_is_asked_again() {
         ["driver.hello", "install.check"].map(|one| heard.matches(one).count())
     };
     let drivers = Drivers::new(places.clone(), Pool::own());
-    let known = Known::read(&places);
+    let known = theirs(&places);
     let one = &drivers.told(&known).await[0];
     let (mine, other) = (Path::new("/mine"), Path::new("/other"));
     let soon = Duration::from_secs(5);
@@ -100,7 +110,7 @@ async fn those_that_are_not_ready_are_waited_for_together() {
     let [ready, cat, one] = ["ready", "cat", "one"].map(|id| holds_back(&places, id));
     std::fs::remove_file(ready.join("info.wait")).unwrap();
     let drivers = Drivers::new(places.clone(), Pool::own());
-    let known = Known::read(&places);
+    let known = theirs(&places);
     // What this one says is kept.
     drivers.tell(known.named("ready").unwrap()).await.unwrap();
     let moves = async {

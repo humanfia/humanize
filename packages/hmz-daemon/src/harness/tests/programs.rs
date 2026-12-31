@@ -20,7 +20,7 @@ const MOST: usize = 1_048_576;
 
 /// How a driver acknowledges what it is sent.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Takes {
+pub(in crate::harness) enum Takes {
     AtOnce,
     /// Each after so many milliseconds of its own.
     Late(u64),
@@ -31,7 +31,7 @@ pub(super) enum Takes {
 }
 
 #[derive(Default)]
-pub(super) struct Got {
+pub(in crate::harness) struct Got {
     pub out: [Vec<u8>; 2],
     /// What was sent and not acknowledged, now and at the most.
     open: usize,
@@ -105,6 +105,19 @@ impl Serve for Driver {
                 call.answer(json!({}));
             }
             "driver.info" => call.answer(info(&self.also)),
+            // By what was found of the CLI, as its driver was recorded to say.
+            "mirror.programs" => {
+                let mut beside = self.also["beside"].as_array().into_iter().flatten();
+                let of = beside.find(|one| {
+                    ["program", "shebang"]
+                        .iter()
+                        .all(|name| one[name] == call.params[*name])
+                });
+                match of {
+                    Some(of) => call.answer(json!({"programs": of["programs"]})),
+                    None => call.fail(Fault::of(404, "NotFound", "Which program is that?")),
+                }
+            }
             method => panic!("nobody asks a driver {method} here"),
         }
     }
@@ -120,13 +133,17 @@ fn info(also: &Value) -> Value {
         "install": null, "traces": false, "skills": false,
     });
     for (name, one) in also.as_object().unwrap() {
-        info["profile"][name] = one.clone();
+        match name.as_str() {
+            "beside" => {}
+            "mirror" => info["mirror"] = one.clone(),
+            name => info["profile"][name] = one.clone(),
+        }
     }
     info
 }
 
 /// A driver, and its owner, which starts programs by the double where it said that it does.
-pub(super) struct Pair {
+pub(in crate::harness) struct Pair {
     driver: Peer,
     owner: Peer,
     pub owning: Arc<Owning>,
@@ -204,6 +221,14 @@ impl Pair {
         })
     }
 
+    /// The kind of a refusal, and why.
+    pub async fn refuses(&self, method: &str, params: Value) -> (String, String) {
+        match self.driver.call(method, params).await.unwrap_err() {
+            CallError::Refused(fault) => (fault.kind().to_owned(), fault.message),
+            why => panic!("{why}"),
+        }
+    }
+
     async fn starts(&self) -> String {
         let said = self.asks("process.start", program()).await.unwrap();
         said["process"].as_str().unwrap().to_owned()
@@ -257,10 +282,10 @@ fn whole(all: &[(u8, Vec<u8>)]) -> [Vec<u8>; 2] {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
-    /// INV-HRNDRV-007, INV-HRNDRV-008, REQ-HRNDRV-057: all a program writes reaches its driver once
+    /// INV-HRNDRV-007: all a program writes reaches its driver once
     /// and in order, a mebibyte at most of it unacknowledged, and then how it ended.
     #[test]
-    fn inv_hrndrv_007_008_output_is_whole_in_order_and_held(
+    fn inv_hrndrv_007_output_is_whole_in_order_and_held(
         all in pieces(), takes in takes(), code in 0_i32..256,
     ) {
         runs(async move {
@@ -279,10 +304,10 @@ proptest! {
         })?;
     }
 
-    /// INV-HRNDRV-007, INV-HRNDRV-008: one stopped amid what it writes is told of in order up to
+    /// INV-HRNDRV-007: one stopped amid what it writes is told of in order up to
     /// there, with no gap, and its end last.
     #[test]
-    fn inv_hrndrv_007_008_output_cut_short_has_no_gap(
+    fn inv_hrndrv_007_output_cut_short_has_no_gap(
         all in pieces(), takes in takes(), after in 0_usize..400_000,
     ) {
         runs(async move {
@@ -349,9 +374,9 @@ fn calls() -> [(&'static str, Value); 10] {
     ]
 }
 
-/// REQ-HRNDRV-048: a driver that does not say `starts` has nothing started for it.
+/// A driver that does not say `starts` has nothing started for it.
 #[tokio::test]
-async fn req_hrndrv_048_a_driver_of_before_is_refused_what_is_new() {
+async fn a_driver_of_before_is_refused_what_is_new() {
     let pair = Pair::new(Some(false), Takes::AtOnce, echoes);
     for (method, params) in calls() {
         let refused = pair.asks(method, params).await;
@@ -360,9 +385,9 @@ async fn req_hrndrv_048_a_driver_of_before_is_refused_what_is_new() {
     assert_eq!(pair.far.calls(), []);
 }
 
-/// REQ-HRNDRV-048: what is asked ahead of the answer to a hello waits for what that says.
+/// What is asked ahead of the answer to a hello waits for what that says.
 #[tokio::test]
-async fn req_hrndrv_048_what_is_asked_ahead_of_hello_waits_for_it() {
+async fn what_is_asked_ahead_of_hello_waits_for_it() {
     for says in [true, false] {
         let pair = Pair::new(None, Takes::AtOnce, echoes);
         let asked = pair.asks("process.start", program());
@@ -375,10 +400,10 @@ async fn req_hrndrv_048_what_is_asked_ahead_of_hello_waits_for_it() {
     }
 }
 
-/// Nothing holds a program to the permission of a session yet: none is started, and no home is
-/// opened, for one.
+/// Nothing says what a program of a session nobody has is held to: none is started, and no home
+/// is opened, for one.
 #[tokio::test]
-async fn what_names_a_session_is_refused() {
+async fn what_names_a_session_there_is_not_is_refused() {
     let pair = Pair::new(Some(true), Takes::AtOnce, echoes);
     for (method, mut params) in calls() {
         let takes = ["process.start", "process.run", "home.open", "work.read"];
@@ -388,7 +413,7 @@ async fn what_names_a_session_is_refused() {
         params["session_id"] = "s".into();
         params.as_object_mut().unwrap().remove("account");
         let refused = pair.asks(method, params).await;
-        assert_eq!(refused.unwrap_err(), "UnsupportedOperation", "{method}");
+        assert_eq!(refused.unwrap_err(), "NotFound", "{method}");
     }
     assert_eq!(pair.far.calls(), []);
 }
@@ -581,9 +606,9 @@ async fn nothing_is_left_of_a_driver_that_is_gone() {
     assert_eq!(pair.far.called("homes.close"), 1);
 }
 
-/// REQ-HRNDRV-053, REQ-HRNDRV-054: what a home is said to be is what the controller is to build.
+/// What a home is said to be is what the controller is to build.
 #[tokio::test]
-async fn req_hrndrv_053_a_home_is_built_of_what_was_said_of_it() {
+async fn a_home_is_built_of_what_was_said_of_it() {
     let pair = Pair::new(Some(true), Takes::AtOnce, echoes);
     let asked = json!({
         "account": null, "rewrites": ["mcp.json"], "without": ["*.db"],
@@ -644,6 +669,63 @@ async fn req_hrndrv_053_a_home_is_built_of_what_was_said_of_it() {
     }
     let refused = pair.asks("process.start", asked).await;
     assert_eq!(refused.unwrap_err(), "NotFound");
+}
+
+/// REQ-DAEMON-102: for a home of no session, the sign-in of the account it was
+/// asked for is read, and nothing that a link in the place of that, or in it, leads to.
+#[tokio::test]
+async fn a_home_of_no_session_shows_no_sign_in_of_another() {
+    let at = tempfile::tempdir().unwrap();
+    let root = at.path().canonicalize().unwrap();
+    let also = json!({"creds": ["auth.json", "credentials"]});
+    let pair = Pair::of(also, Some(true), Takes::AtOnce, echoes);
+    let made = |name: &str| {
+        let home = root.join(name).join("home");
+        std::fs::create_dir_all(home.join("credentials")).unwrap();
+        for one in ["auth.json", "credentials/a.json"] {
+            std::fs::write(home.join(one), name).unwrap();
+        }
+        home
+    };
+    made("personal");
+    let reads = async |name: &str| {
+        let asked = json!({
+            "account": {"name": name, "cli": "acme", "directory": root.join(name)},
+            "reads": ["auth.json", "credentials/a.json", "credentials/none.json"],
+        });
+        pair.asks("home.open", asked).await
+    };
+    let files = json!({
+        "auth.json": "work", "credentials/a.json": "work", "credentials/none.json": null,
+    });
+    made("work");
+    assert_eq!(reads("work").await.unwrap()["files"], files);
+    for (name, linked, to) in [
+        ("file", "auth.json", "../../personal/home/auth.json"),
+        (
+            "directory",
+            "credentials",
+            "../../personal/home/credentials",
+        ),
+        (
+            "within",
+            "credentials/a.json",
+            "../../../personal/home/credentials/a.json",
+        ),
+        ("all", "", "../personal/home"),
+    ] {
+        let home = made(name);
+        let place = match linked {
+            "" => home.clone(),
+            linked => home.join(linked),
+        };
+        match place.is_dir() {
+            true => std::fs::remove_dir_all(&place).unwrap(),
+            false => std::fs::remove_file(&place).unwrap(),
+        }
+        std::os::unix::fs::symlink(to, &place).unwrap();
+        assert_eq!(reads(name).await.unwrap_err(), "HarnessSandboxed", "{name}");
+    }
 }
 
 /// A home is used by a program whose start was given up until that is over, for it is started all

@@ -36,7 +36,7 @@ async fn words_an_agent_never_took_are_told_as_its_turn_ends() {
     assert!(run.begins(&seat).await.is_empty());
 }
 
-/// REQ-DAEMON-030, "Taking a line back": one on its way into a turn is taken back no more than one
+/// REQ-DAEMON-030: one on its way into a turn is taken back no more than one
 /// the agent has.
 #[tokio::test(start_paused = true)]
 async fn a_line_on_its_way_into_a_turn_is_not_taken_back() {
@@ -58,7 +58,7 @@ async fn a_line_on_its_way_into_a_turn_is_not_taken_back() {
     assert!(alice.of("unsaid").is_empty());
 }
 
-/// REQ-DAEMON-019: a session that opens, and each thing it says, are told with all that is known of
+/// A session that opens, and each thing it says, are told with all that is known of
 /// them, each session numbered for its agent.
 #[tokio::test(start_paused = true)]
 async fn a_session_and_what_it_says_are_told_whole() {

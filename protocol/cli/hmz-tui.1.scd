@@ -39,8 +39,7 @@ local controller where none runs). It starts no epic on its own.
 
 *1*
 	Refused or runtime error, including an incompatible controller protocol
-	version, the controller closing the connection first, or earlier settings
-	still to be put in place by *hmz migrate*.
+	version, or the controller closing the connection first.
 
 *2*
 	Usage error.
@@ -54,13 +53,23 @@ local controller where none runs). It starts no epic on its own.
 
 # ENVIRONMENT
 
+*XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*, *TMPDIR*, *TEMP*, *TMP*, *HOME*
+	Locate the settings, state and cache of Humanize, and the machine
+	directory.
+
 *NO_COLOR*, *FORCE_COLOR*, *TERM*
 	Control terminal color capabilities.
+
+*TEXTUAL_THEME*
+	The theme the interface is shown in, over the one the settings name.
 
 *TMUX*, *TERM_PROGRAM*, *LC_TERMINAL*, *TEXTUAL_DISABLE_KITTY_KEY*
 	Control the keyboard protocol used by the terminal interface.
 
 # FILES
+
+_$XDG_CONFIG_HOME/hmz/settings.toml_
+	The settings, and the remote controllers *-t* names.
 
 _MDIR_/daemon.sock
 	The Unix socket of this machine's controller.

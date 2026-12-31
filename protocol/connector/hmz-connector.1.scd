@@ -34,7 +34,7 @@ combining the *stdio*, *tcp*, and *p2p* transport connectors in one executable
 	Over *ssh* and in WSL it runs there the first there is of: the
 	*hmz-connector* of its own version in _DATA_/programs/_VERSION_/, the first of
 	its own version on *PATH*, the one of the newest release in _DATA_/programs/,
-	the first *hmz-connector* on *PATH*, and *hmz connector*, each with *stdio*;
+	and the first *hmz-connector* on *PATH*, with *stdio*;
 	_DATA_ and *PATH* are those of the user's login shell there.
 	For an untrusted route (*tcp://* or *p2p*), reads one first line
 	*{"secret": "*_SECRET_*"}* from standard input (never forwarded to the
@@ -133,7 +133,8 @@ and both survive *hmz-daemon* restarts.
 *HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
 	Proxy settings respected by signaling medium HTTP/WebSocket clients. The
 	same names in small letters are read where these are not set; one of those
-	that names neither an http nor an https proxy is left aside with a warning.
+	that names neither an http nor an https proxy is left aside with a warning,
+	but one in capitals is refused: no connection it is for goes straight.
 
 # FILES
 

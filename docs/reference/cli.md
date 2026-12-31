@@ -35,7 +35,6 @@ python -m hmz ...
 |  | `version` | Print version and installed plugin information. |
 |  | `doctor` | Diagnose local installation, sockets, connectors, and controller. |
 |  | `update` | Update hmz to its newest release. |
-|  | `migrate` | Copy data from earlier Humanize releases and report migration status. |
 | Interactive frontends | `tui` | Open the interactive terminal interface. |
 | Domain resources | `run` | Run, follow, and manage flows. |
 |  | `chat` | Start chats with an agent, send messages, and manage them. |
@@ -49,7 +48,6 @@ python -m hmz ...
 |  | `backup` | Back epics up to git repositories, and download them again. |
 |  | `config` | Read and write the settings this controller keeps. |
 |  | `machine` | List, write, check and remove saved execution machines. |
-|  | `runtime` | Deprecated compatibility alias for `hmz machine`. |
 |  | `account` | List, add and remove the accounts agents run as. |
 |  | `agent` | List, scan and write agents (nous): models, tries and fallbacks. |
 |  | `secret` | List, create, rotate and revoke the secrets that admit clients. |
@@ -59,7 +57,7 @@ python -m hmz ...
 
 `hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](settings.md) changes where `hmz update` looks.
 
-`tui`, `run`, `update` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. The first of them on a machine fetches `hmz-daemon` before that, as [`hmz update --programs`](#hmz-update) does, and ends as where the daemon cannot be reached if it cannot be fetched. `migrate` and `help` do not start one, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--target <name>` for another machine's daemon.
+`tui`, `run`, `update` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. The first of them on a machine fetches `hmz-daemon` before that, as [`hmz update --programs`](#hmz-update) does, and ends as where the daemon cannot be reached if it cannot be fetched. `help` does not start one, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--target <name>` for another machine's daemon.
 
 When the terminal interface closes, it waits up to 15 seconds for queued backups.
 
@@ -69,9 +67,8 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | --- | --- |
 | `0` | The command succeeded. For `run`, the flow returned or spent its budget. |
 | `1` | Execution failed: the daemon refused, or is incompatible with `tui` or `run`, the flow or chat turn failed, a backup target failed, the update did not complete, or a delete was not confirmed. |
-| `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. Also a [command that moved](#commands-that-moved). |
+| `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. |
 | `3` | `tui`, `run` or a [declared command](#declared-commands) could not reach the daemon, or got no answer in time. |
-| `4` | `hmz connector stdio` and `hmz serve` alone: [the program they run](#commands-that-moved) is not there and could not be fetched. |
 | `126` | `coganchor internal fence` could not put the fence up. |
 | `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
 | `129` | `run` or `chat` ended on SIGHUP. |
@@ -232,40 +229,6 @@ A second SIGTERM or SIGHUP is ignored. Signals ignored at startup (such as SIGHU
 
 After the epic ends, the command waits up to 60 seconds for backups, unless stopped by a signal.
 
-## Commands that moved {#commands-that-moved}
-
-`hmz` 0.5 had commands that are programs of their own now. Each of these prints the line that does the same now on standard error, starts nothing, and exits 2. With `--json`, it prints that as an `error` document on standard output.
-
-| Was | Now |
-| --- | --- |
-| `hmz web` | `hmz-web`, which [`uv tool install hmz-web`](../user/install.md#install-the-browser-page) installs |
-| `hmz ctl run`, `hmz ctl status`, `hmz ctl stop` | `hmz-daemon run`, `hmz-daemon status`, `hmz-daemon stop` |
-| `hmz ctl runners` | [`hmz remote runners`](#hmz-remote-runners) |
-| `hmz service install`, `uninstall`, `status` | `hmz-daemon service install`, `uninstall`, `status` |
-| `hmz connector list` | `hmz doctor`, whose line `connectors` says it |
-| `hmz connector tcp`, `hmz connector p2p` | `hmz-connector tcp`, `hmz-connector p2p` |
-
-`hmz-daemon` and `hmz-connector` are links in `~/.local/bin`, made as `hmz` [fetches](#hmz-update) the programs. Where a program is not on your `PATH`, the line names it by its whole path.
-
-Two commands go on for this minor release, for clients and login services of earlier ones. The next has them no more:
-
-| Line | What it does |
-| --- | --- |
-| `hmz connector stdio` | Becomes [`hmz-connector stdio`](#hmz-connector), without `--no-color`, `-q`, `--quiet`, `-v` and `--verbose`, which that does not take. |
-| `hmz serve` | Becomes [`hmz-daemon serve`](#hmz-daemon). |
-
-Each says so in one line on standard error first, fetches the program where it is not there, and exits 4 where it cannot. Then the program has its process, and the exit status is the program's.
-
-## hmz migrate
-
-```text
-hmz migrate
-```
-
-In a terminal, review the earlier paths and their sizes, approve copying, then decide whether to remove the eligible originals. Run the same command after an interruption or to review cleanup later. With input or standard error redirected, or with a nonempty `CI`, the command reports status without asking for consent.
-
-See [Migrating from an earlier release](files.md#moving-from-hmz).
-
 ## hmz update
 
 Update this installation to the newest PyPI release using its original installer (`uv tool`, `pipx`, or `pip`).
@@ -313,7 +276,7 @@ Running daemons continue on the old release until restarted. See [Install and up
 
 ## Declared commands {#declared-commands}
 
-Every command but `version`, `doctor`, `run`, `tui`, `migrate` and `update` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--target`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
+Every command but `version`, `doctor`, `run`, `tui` and `update` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--target`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
 
 | Option | What it does |
 | --- | --- |
@@ -3623,8 +3586,8 @@ hmz env git rewind REF [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz env git rewind refs/hmz/snapshots/3` | Rewind to a snapshot after asking. |
-| `hmz env git rewind refs/hmz/snapshots/3 --yes --json` | Rewind without asking, and answer as JSON. |
+| `hmz env git rewind refs/hmz/snapshots/20260314T091500.120Z-a1b2c3/before` | Rewind to a snapshot after asking. |
+| `hmz env git rewind refs/hmz/snapshots/20260314T091500.120Z-a1b2c3/before --yes --json` | Rewind without asking, and answer as JSON. |
 
 Prints the question on standard error, and then that the environment was rewound.
 
@@ -3867,7 +3830,7 @@ Under Installed, one line per harness, account and model, written as `-a` takes 
 | `clis.&lt;harness>.accounts[].asked` | `string` | When the harness was last asked for its models, or empty if never. |
 | `clis.&lt;harness>.ready` | `boolean` | Whether the harness may be picked to fall back on without anyone picking it. |
 | `installable` | `object` | The harnesses that can be installed, by name, each a list of models with `name` and `efforts`. |
-| `adding` | `object` | Every harness hmz drives, by name, to what is missing for it and the command that adds it. |
+| `adding` | `object` | Every harness hmz drives, by name, to what is missing for it and, where the daemon does not install it itself, how to install the CLI. |
 | `envs` | `list` | The env drivers an environment can be put on, as `-e` writes each. |
 | `swarms` | `list` | The harnesses, installed or not, whose turns can run wide, as a fleet. |
 
@@ -5632,273 +5595,6 @@ A table of flows, costliest first, a table of the days something ran, then the t
 | `whole.tokens` | `string` | The output tokens as text, such as `12.5k`. |
 | `whole.worked` | `string` | The time working as text, such as `3m 20s`. |
 
-## hmz runtime
-
-Deprecated compatibility alias for `hmz machine`. Forwards every subcommand to `hmz machine` with a stderr warning.
-
-```text
-hmz runtime list
-hmz runtime drivers
-hmz runtime show DRIVER [NAME]
-hmz runtime add DRIVER NAME [FIELD=VALUE...] [options]
-hmz runtime rm DRIVER NAME
-hmz runtime check DRIVER NAME
-hmz runtime discover DRIVER [options]
-hmz runtime import DRIVER [NAME...] [options]
-```
-
-### hmz runtime list
-
-List saved machines and this machine.
-
-```text
-hmz runtime list
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz runtime list` | List saved machines. |
-| `hmz runtime list --json` | Print local machine and saved machines as JSON. |
-
-Local machine first, then one line per saved machine.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `local` | `object` | Daemon machine host, cpus, and memory. |
-| `machines` | `list` | Every saved machine after this command. |
-| `machines[].driver` | `string` | Env driver id. |
-| `machines[].name` | `string` | Saved machine name. |
-| `machines[].config` | `object` | Driver config fields. |
-| `machines[].workdir` | `string` | Default working directory, or empty. |
-| `machines[].fallback` | `list` | Fallback machines as `&lt;driver>:&lt;name>`. |
-| `machines[].auto` | `boolean` | Whether auto-selection may pick this machine. |
-
-### hmz runtime drivers
-
-Every env driver except `local`, with its config JSON Schema.
-
-```text
-hmz runtime drivers
-```
-
-| Example | What it does |
-| --- | --- |
-| `hmz runtime drivers` | List available env drivers. |
-| `hmz runtime drivers --json` | Print driver schemas as JSON. |
-
-One line per driver: id, source, description, and discovers.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `env_drivers` | `list` | Available env drivers. |
-| `env_drivers[].id` | `string` | Driver id. |
-| `env_drivers[].source` | `string` | Builtin, user, or flowverse. |
-| `env_drivers[].schema` | `object\|null` | Driver config JSON Schema. |
-| `env_drivers[].discovers` | `boolean` | Whether discover is supported. |
-
-### hmz runtime show
-
-Prints fields as `field=value` lines. Omit NAME for driver defaults.
-
-```text
-hmz runtime show DRIVER [NAME]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
-| `NAME` | Machine to show; omit for driver defaults. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runtime show ssh gpu-box` | Show ssh machine `gpu-box`. |
-| `hmz runtime show docker` | Show default fields for docker. |
-
-One `field=value` line per field.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `driver` | `string` | Env driver id. |
-| `name` | `string\|null` | Machine name or null. |
-| `fields` | `object` | Machine fields with defaults. |
-
-### hmz runtime add
-
-Save a machine with typed fields, `workdir=...`, `fallback=...`, and `auto=true\|false`.
-
-```text
-hmz runtime add DRIVER NAME [FIELD=VALUE...] [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
-| `NAME` | Saved machine name, as `hmz machine list` prints it. |
-| `FIELD=VALUE` | Typed config field, `workdir=...`, `fallback=...`, or `auto=true\|false`. |
-| `--replace` | Update an existing machine, keeping unspecified fields. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runtime add ssh gpu-box host=gpu-box auto=true` | Add ssh machine `gpu-box` with auto-selection enabled. |
-| `hmz runtime add ssh gpu-box --replace workdir=/srv/repo` | Update `gpu-box` workdir while keeping other fields. |
-
-The word `Saved`.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `machines` | `list` | Every saved machine after this command. |
-| `machines[].driver` | `string` | Env driver id. |
-| `machines[].name` | `string` | Saved machine name. |
-| `machines[].config` | `object` | Driver config fields. |
-| `machines[].workdir` | `string` | Default working directory, or empty. |
-| `machines[].fallback` | `list` | Fallback machines as `&lt;driver>:&lt;name>`. |
-| `machines[].auto` | `boolean` | Whether auto-selection may pick this machine. |
-| `targets` | `list` | With `-t`/`--target` given more than once, one entry per target in the order named, in place of the fields above. |
-| `targets[].target` | `string` | The target, as `-t`/`--target` named it. |
-| `targets[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
-| `targets[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
-
-| Status | Meaning |
-| --- | --- |
-| `1` | A target controller refused the request and its reason was printed. |
-| `3` | A target controller could not be reached. |
-
-### hmz runtime rm
-
-Remove a saved machine.
-
-```text
-hmz runtime rm DRIVER NAME
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
-| `NAME` | Saved machine name, as `hmz machine list` prints it. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runtime rm ssh gpu-box` | Remove ssh machine `gpu-box`. |
-
-The word `Removed`.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `machines` | `list` | Every saved machine after this command. |
-| `machines[].driver` | `string` | Env driver id. |
-| `machines[].name` | `string` | Saved machine name. |
-| `machines[].config` | `object` | Driver config fields. |
-| `machines[].workdir` | `string` | Default working directory, or empty. |
-| `machines[].fallback` | `list` | Fallback machines as `&lt;driver>:&lt;name>`. |
-| `machines[].auto` | `boolean` | Whether auto-selection may pick this machine. |
-
-### hmz runtime check
-
-Verify reachability and readiness through the machine's driver.
-
-```text
-hmz runtime check DRIVER NAME
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
-| `NAME` | Saved machine name, as `hmz machine list` prints it. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runtime check ssh gpu-box` | Check ssh machine `gpu-box`. |
-| `hmz runtime check docker lab --json` | Check docker machine as JSON. |
-
-One line per field of the check result.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `reached` | `boolean` | Whether the machine answered. |
-| `said` | `string` | Driver check message. |
-| `home` | `string` | Remote login home directory. |
-| `cpus` | `number` | CPU count. |
-| `memory` | `integer` | Memory in bytes. |
-| `gpus` | `list` | GPU device ids. |
-| `usable` | `list\|null` | Usable GPUs or null. |
-| `gpu_memory` | `integer` | Smallest GPU memory in bytes. |
-| `runtimes` | `list` | Available OCI runtimes. |
-| `version` | `string` | Driver-reported version. |
-| `short` | `list` | Missing declared capabilities. |
-| `nodes` | `list` | Cluster node hostnames. |
-
-| Status | Meaning |
-| --- | --- |
-| `1` | Machine check failed or unreachable. |
-
-### hmz runtime discover
-
-Ask the driver for machines already configured on the daemon host.
-
-```text
-hmz runtime discover DRIVER [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
-| `--source PATH` | Path on the daemon machine (for ssh, an alternate SSH config). |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runtime discover ssh` | Discover SSH config hosts. |
-| `hmz runtime discover ssh --source ~/lab/ssh_config` | Discover hosts from an alternate SSH config. |
-
-One line per discovered machine.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `found` | `list` | Discovered machines. |
-| `found[].name` | `string` | Machine name. |
-| `found[].config` | `object` | Discovered config. |
-| `found[].saved` | `boolean` | Whether already saved. |
-
-### hmz runtime import
-
-Import discovered machines.
-
-```text
-hmz runtime import DRIVER [NAME...] [options]
-```
-
-| Argument or option | What it is |
-| --- | --- |
-| `DRIVER` | Env driver id, as `hmz machine drivers` lists them. |
-| `NAME` | Machines to import by name or alias; omit for all. |
-| `--source PATH` | Path on the daemon machine (for ssh, an alternate SSH config). |
-| `--update` | Refresh previously imported machines, keeping workdir, fallback, and auto. |
-
-| Example | What it does |
-| --- | --- |
-| `hmz runtime import ssh gpu-box` | Import `gpu-box` from SSH config. |
-| `hmz runtime import ssh --update` | Refresh imported SSH machines. |
-
-The word `Imported`.
-
-| `--json` field | Type | What it holds |
-| --- | --- | --- |
-| `machines` | `list` | Every saved machine after this command. |
-| `machines[].driver` | `string` | Env driver id. |
-| `machines[].name` | `string` | Saved machine name. |
-| `machines[].config` | `object` | Driver config fields. |
-| `machines[].workdir` | `string` | Default working directory, or empty. |
-| `machines[].fallback` | `list` | Fallback machines as `&lt;driver>:&lt;name>`. |
-| `machines[].auto` | `boolean` | Whether auto-selection may pick this machine. |
-| `targets` | `list` | With `-t`/`--target` given more than once, one entry per target in the order named, in place of the fields above. |
-| `targets[].target` | `string` | The target, as `-t`/`--target` named it. |
-| `targets[].ok` | `boolean` | Whether it did what was asked; where it did, the fields above follow. |
-| `targets[].error` | `object` | Where it did not, why: its `code` and `message`, as a refusal says them. |
-
-| Status | Meaning |
-| --- | --- |
-| `1` | A target controller refused the request and its reason was printed. |
-| `3` | A target controller could not be reached. |
-
 ## hmz secret
 
 A client reaching this daemon over TCP or p2p is let in by a named secret made here and typed into the client. Managed over a trusted route only.
@@ -6352,7 +6048,7 @@ Either listener opens only while the daemon has at least one secret, and needs t
 | Command | What it does |
 | --- | --- |
 | `install` | Installs and starts the service, or on Linux restarts one that runs as an earlier unit had it. Prints `hmz-daemon service: installed <path>`. Exits 1 on any other system. |
-| `uninstall` | Stops and removes the service at the manager's current path. Prints `hmz-daemon service: uninstalled <path>`. Exits 1 if none is installed there. An earlier systemd unit at a different path stays available for cleanup through `hmz migrate`. |
+| `uninstall` | Stops and removes the service at the manager's current path. Prints `hmz-daemon service: uninstalled <path>`. Exits 1 if none is installed there. |
 | `status` | Prints whether the service is installed, active and enabled, its process ID where it runs, and its file. Exits 1 where the service manager does not say. |
 
 The service runs without `--listen`, using only the listeners of the settings. See [Run it at login](../user/daemon.md#run-it-at-login).

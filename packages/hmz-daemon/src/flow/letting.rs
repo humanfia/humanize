@@ -212,7 +212,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-028: one session that goes wrong in closing keeps none after it open.
+    /// One session that goes wrong in closing keeps none after it open.
     #[tokio::test]
     async fn what_goes_wrong_in_closing_keeps_nothing_after_it_open() {
         let closed = Arc::default();

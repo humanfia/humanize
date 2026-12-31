@@ -17,7 +17,7 @@ use super::reach::Reach;
 use super::store::{Conversations, Entry, ident, text};
 use super::{heard, kept};
 use crate::api::{DaemonApp, Part};
-use crate::chat::shelf::{Shelf, left};
+use crate::chat::shelf::Shelf;
 use crate::hosts::{Conversations as Keeps, Hosted};
 use crate::lifecycle::{Log, logs};
 use crate::places::{Places, reached};
@@ -135,23 +135,10 @@ impl Links {
     }
 
     /// Where the chat of a conversation is carried on from, by its name, or None to begin one.
-    fn picked(&self, one: &Entry) -> Result<Option<String>, RpcError> {
+    fn picked(&self, one: &Entry) -> Option<String> {
         let record = text(one, "record");
-        if record.is_empty() {
-            return Ok(None);
-        }
-        let shelf = lock(&self.app).upgrade().map(|app| app.part::<Shelf>());
-        if shelf.is_some_and(|shelf| shelf.holds(record)) {
-            return Ok(Some(record.to_owned()));
-        }
-        if left(&self.places, record) {
-            // Not begun anew either, which would name another record and lose this one.
-            return Err(RpcError::not_found(format!(
-                "There is no chat {record}: an earlier hmz kept it as an epic, and it is moved \
-                 among the chats the next time the daemon starts."
-            )));
-        }
-        Ok(None)
+        let shelf = lock(&self.app).upgrade()?.part::<Shelf>();
+        (!record.is_empty() && shelf.holds(record)).then(|| record.to_owned())
     }
 
     /// Closes a host whose conversation was forgotten without it, which nobody else would, and
@@ -235,7 +222,7 @@ impl Keeps for Links {
         }
         let slot = &hosted.slot;
         let one = self.kept.of(slot).ok_or_else(|| missing(slot))?;
-        let picked = self.picked(&one)?;
+        let picked = self.picked(&one);
         let task = lock(&self.tasks).get(slot).cloned();
         let task = task.filter(|_| picked.is_none()).unwrap_or_default();
         let key = |name: &str| one.get(name).cloned().unwrap_or(Value::Null);
@@ -312,7 +299,7 @@ mod tests {
         assert!(is_answered(&at).await);
     }
 
-    /// REQ-DAEMON-001: her link is reached however long the path of the machine directory is,
+    /// Her link is reached however long the path of the machine directory is,
     /// which no socket's own may be, and is nobody's but the user's.
     #[tokio::test]
     async fn a_scoped_link_is_reached_in_a_directory_too_deep_for_a_socket() {

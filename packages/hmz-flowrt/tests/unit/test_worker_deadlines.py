@@ -139,7 +139,7 @@ def runs(tmp_path: Path, step: str, method: str, *, before: bool) -> Any:
 def test_what_a_flow_does_at_once_is_not_cut_off_by_a_graceful_deadline(
     tmp_path: Path, what: str, *, before: bool
 ) -> None:
-    """REQ-FLOW-029: what the last turn said reaches the caller."""
+    """What the last turn said reaches the caller."""
     method, step = AT_ONCE[what]
     added = {
         "a flow begun": "!",
@@ -155,7 +155,6 @@ def test_what_a_flow_does_at_once_is_not_cut_off_by_a_graceful_deadline(
 def test_what_a_flow_waits_for_is_cut_off_by_a_graceful_deadline(
     tmp_path: Path, what: str, *, before: bool
 ) -> None:
-    """REQ-FLOW-029."""
     method, step = WAITS[what]
     with pytest.raises(Failed) as failed:
         runs(tmp_path, step, method, before=before)

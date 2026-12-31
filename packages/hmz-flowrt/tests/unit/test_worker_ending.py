@@ -74,7 +74,7 @@ def flow(at: Path, body: str, *rest: str) -> Path:
 def test_a_turn_that_ends_as_its_time_is_up_hands_over_its_answer(
     tmp_path: Path, *, nested: bool
 ) -> None:
-    """REQ-FLOW-029: 100 calls, each told its time is up around the answer of its last turn."""
+    """100 calls, each told its time is up around the answer of its last turn."""
     seed, dice = seeded()
     at = package(
         tmp_path / "demo",
@@ -133,7 +133,7 @@ async def inner(task, *, agents: Agents, envs: EnvCollection, params: FlowParams
 
 
 def test_a_turn_that_goes_on_past_its_time_is_given_up_soon(tmp_path: Path) -> None:
-    """REQ-FLOW-029: and so is what the flow does after one that ended in time."""
+    """And so is what the flow does after one that ended in time."""
     at = flow(
         tmp_path,
         """
@@ -232,7 +232,7 @@ def lasting(seconds: float, *, graceful: bool) -> Callable[[Ask], Any]:
 def test_a_turn_cut_off_by_the_time_of_its_call_is_a_cancel(
     tmp_path: Path, way: str, *, told: str, nested: bool
 ) -> None:
-    """REQ-FLOW-029: the flow is cancelled, and its caller sees `DurationExceeded`.
+    """The flow is cancelled, and its caller sees `DurationExceeded`.
 
     The turn is answered on another connection than the deadline is told on.
     """
@@ -281,7 +281,7 @@ def test_a_turn_cut_off_by_the_time_of_its_call_is_a_cancel(
 def test_a_turn_that_failed_by_itself_as_its_time_is_up_says_why(
     tmp_path: Path, kind: str, who: str, *, nested: bool
 ) -> None:
-    """REQ-FLOW-029: it ended in time, as one that is answered did, and says so first."""
+    """It ended in time, as one that is answered did, and says so first."""
     at = flow(tmp_path, CUT)
 
     def fails(ask: Ask) -> Any:
@@ -301,7 +301,7 @@ def test_a_turn_that_failed_by_itself_as_its_time_is_up_says_why(
 
 
 def test_a_turn_out_of_its_own_time_is_the_flows_to_catch(tmp_path: Path) -> None:
-    """REQ-FLOW-029: at once, as the call it is taken in has time left."""
+    """At once, as the call it is taken in has time left."""
     at = flow(tmp_path, CUT)
 
     def cuts(ask: Ask) -> Any:
@@ -321,7 +321,7 @@ def test_a_turn_out_of_its_own_time_is_the_flows_to_catch(tmp_path: Path) -> Non
 def test_a_turn_refused_after_a_graceful_deadline_says_so(
     tmp_path: Path, told: str, who: str, *, nested: bool
 ) -> None:
-    """REQ-FLOW-029: the flow may catch it, and what it returns reaches its caller."""
+    """The flow may catch it, and what it returns reaches its caller."""
     at = flow(tmp_path, TWICE)
 
     def tells() -> None:
@@ -356,7 +356,7 @@ def test_a_turn_refused_after_a_graceful_deadline_says_so(
 def test_a_flow_that_goes_on_after_a_graceful_deadline_is_cancelled(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-029: it may catch a refusal, and yet has no more time."""
+    """It may catch a refusal, and yet has no more time."""
     at = flow(
         tmp_path,
         """
@@ -387,7 +387,7 @@ await asyncio.sleep(3600)
 def test_an_outworlder_the_flow_made_is_refused_by_the_cancel_too(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-029: while the answer of another turn is still waited for."""
+    """While the answer of another turn is still waited for."""
     at = flow(
         tmp_path,
         """
@@ -425,7 +425,7 @@ except BudgetExceeded:
 def test_a_turn_asked_for_when_time_is_up_is_refused_at_once(
     tmp_path: Path, since: str
 ) -> None:
-    """REQ-FLOW-029: no deadline is still to be told, or none before another turn ends."""
+    """No deadline is still to be told, or none before another turn ends."""
     at = flow(
         tmp_path,
         """
@@ -477,7 +477,6 @@ return [refused, loop.time() - before]
 def test_a_stop_as_the_run_ends_does_not_cut_its_tasks_way_out_short(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-032, REQ-FLOW-017."""
     at = flow(
         tmp_path,
         """
@@ -509,7 +508,6 @@ return "done"
 def test_a_turn_under_way_in_a_task_answers_nothing_once_the_run_ends(
     tmp_path: Path, who: str
 ) -> None:
-    """REQ-FLOW-032."""
     at = flow(
         tmp_path,
         f"""
@@ -537,7 +535,7 @@ while "asked" not in ctx.state:
 def test_a_turn_taken_after_a_cancel_was_caught_is_given_up_as_the_run_ends(
     tmp_path: Path, who: str
 ) -> None:
-    """REQ-FLOW-032: though its task was cancelled before, and is not cancelled again."""
+    """Though its task was cancelled before, and is not cancelled again."""
     at = flow(
         tmp_path,
         f"""
@@ -562,7 +560,7 @@ await asyncio.sleep(0.3)
 def test_a_hook_asked_after_a_cancel_was_caught_is_cut_as_the_run_ends(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-032: that of an outworlder the flow made, which no daemon is asked for."""
+    """That of an outworlder the flow made, which no daemon is asked for."""
     at = flow(
         tmp_path,
         """
@@ -589,7 +587,7 @@ await asyncio.sleep(0.3)
 
 
 def test_a_task_on_its_way_out_already_is_not_cancelled_again(tmp_path: Path) -> None:
-    """REQ-FLOW-032: nor one that comes to be while the others end."""
+    """Nor one that comes to be while the others end."""
     at = flow(
         tmp_path,
         """
@@ -621,7 +619,7 @@ await asyncio.sleep(0)
 def test_a_hook_that_leaves_with_a_status_fails_the_question(
     tmp_path: Path, *, caught: bool
 ) -> None:
-    """REQ-FLOW-017: as the flow's own code would, and not the process."""
+    """As the flow's own code would, and not the process."""
     at = flow(
         tmp_path,
         """
@@ -650,7 +648,6 @@ except SystemExit as error:
 
 
 def test_a_task_waiting_on_a_repository_flow_ends_with_the_run(tmp_path: Path) -> None:
-    """REQ-FLOW-032, REQ-FLOW-017."""
     at = flow(
         tmp_path,
         """
@@ -673,7 +670,7 @@ await asyncio.sleep(0.3)
 def test_a_hook_on_the_end_of_a_session_is_let_finish_as_the_run_ends(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-032, REQ-FLOW-025: it is none of what the flow left running."""
+    """It is none of what the flow left running."""
     at = flow(
         tmp_path,
         """
@@ -711,7 +708,6 @@ await asyncio.sleep(0.3)
 def test_an_outworlder_the_flow_made_answers_nothing_once_the_run_ends(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-032."""
     at = flow(
         tmp_path,
         """
@@ -742,7 +738,6 @@ await asked.wait()
 def test_a_hook_cancelled_with_its_asker_ends_its_way_out_as_the_run_ends(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-032."""
     at = flow(
         tmp_path,
         """
@@ -779,7 +774,7 @@ await cleaning.wait()
 def test_what_a_worker_imported_itself_is_left_out_of_every_collection(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-016: so that its end does not wait for all of it to be gone through."""
+    """So that its end does not wait for all of it to be gone through."""
     at = flow(tmp_path, "import gc\nreturn gc.get_freeze_count() > 0")
 
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
@@ -789,7 +784,7 @@ def test_what_a_worker_imported_itself_is_left_out_of_every_collection(
 def test_what_a_flow_leaves_behind_is_still_let_go_of_as_its_worker_ends(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-016: as at the end of any other Python program."""
+    """As at the end of any other Python program."""
     at = flow(
         tmp_path,
         """

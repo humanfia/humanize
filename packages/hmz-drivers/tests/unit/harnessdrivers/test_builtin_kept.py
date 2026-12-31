@@ -9,23 +9,23 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.harnessdrivers.builtin.agy.agy_driver import AgyDriver
-from hmz.harnessdrivers.builtin.claude.claude_driver import ClaudeDriver
-from hmz.harnessdrivers.builtin.codex.codex_driver import CodexDriver
-from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver import (
+from agy_driver import AgyDriver
+from claude_driver import ClaudeDriver
+from codex_driver import CodexDriver
+from cursor_agent_driver import (
     CursorAgentDriver,
 )
-from hmz.harnessdrivers.builtin.devin.devin_driver import DevinDriver
-from hmz.harnessdrivers.builtin.dsh.dsh_driver import DshDriver
-from hmz.harnessdrivers.builtin.grok.grok_driver import GrokDriver
-from hmz.harnessdrivers.builtin.kimi.kimi_driver import KimiDriver
-from hmz.harnessdrivers.builtin.litellm.litellm_driver import LiteLLMDriver
-from hmz.harnessdrivers.builtin.mcode.mcode_driver import McodeDriver
-from hmz.harnessdrivers.builtin.mimo.mimo_driver import MimoDriver
-from hmz.harnessdrivers.builtin.omp.omp_driver import OmpDriver
-from hmz.harnessdrivers.builtin.opencode.opencode_driver import OpencodeDriver
-from hmz.harnessdrivers.builtin.pi.pi_driver import PiDriver
-from hmz.harnessdrivers.builtin.qwen.qwen_driver import QwenDriver
+from devin_driver import DevinDriver
+from dsh_driver import DshDriver
+from grok_driver import GrokDriver
+from kimi_driver import KimiDriver
+from litellm_driver import LiteLLMDriver
+from mcode_driver import McodeDriver
+from mimo_driver import MimoDriver
+from omp_driver import OmpDriver
+from opencode_driver import OpencodeDriver
+from pi_driver import PiDriver
+from qwen_driver import QwenDriver
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -55,7 +55,6 @@ ENCODED = base64.urlsafe_b64encode(IDENT.encode()).decode().rstrip("=")
 def test_one_whose_files_are_named_for_it_is_there(
     tmp_path: Path, driver: Any, file: str
 ) -> None:
-    """REQ-HRNDRV-028."""
     held = driver().agent
     assert not held.has(tmp_path / "home", IDENT)
     at = tmp_path / "home" / file
@@ -78,7 +77,6 @@ def test_one_whose_files_are_named_for_it_is_there(
 def test_one_that_is_only_a_row_of_a_database_is_there(
     tmp_path: Path, driver: Any, database: str, table: str
 ) -> None:
-    """REQ-HRNDRV-028."""
     held = driver().agent
     at = tmp_path / database
     at.parent.mkdir(exist_ok=True)
@@ -91,7 +89,6 @@ def test_one_that_is_only_a_row_of_a_database_is_there(
 
 
 def test_a_database_that_cannot_be_read_leaves_it_to_its_cli(tmp_path: Path) -> None:
-    """REQ-HRNDRV-028."""
     (tmp_path / "opencode.db").write_text("not one at all, by any reading of it\n" * 9)
 
     assert OpencodeDriver().agent.has(tmp_path, IDENT)

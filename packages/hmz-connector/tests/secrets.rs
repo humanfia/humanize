@@ -53,10 +53,10 @@ fn entry(secret: &str) -> Value {
     json!({"secret": secret, "created": "2026-01-02T03:04:05Z", "used": null})
 }
 
-/// REQ-CON-003, REQ-CON-004: an entry that is not as the schema has it admits nobody, and takes
+/// REQ-CON-003: an entry that is not as the schema has it admits nobody, and takes
 /// nobody else's way in.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn req_con_003_004_a_bad_entry_admits_nobody_and_leaves_the_others_alone() {
+async fn req_con_003_a_bad_entry_admits_nobody_and_leaves_the_others_alone() {
     let tmp = TempDir::new().unwrap();
     let hmz = tmp.path().join("hmz");
     std::fs::create_dir(&hmz).unwrap();

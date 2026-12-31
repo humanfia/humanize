@@ -1,7 +1,7 @@
 """Which Python a coding agent, a terminal and a `!` command are told of: the user's own alone.
 
-REQ-DAEMON-057, REQ-DAEMON-018, REQ-CON-009, REQ-CLI-011 and REQ-SDK-007, end to end: a daemon is
-started by each that starts one, and what runs under it writes down the environment it was given.
+End to end: a daemon is started by each that starts one, and what runs under it writes down the
+environment it was given.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -34,6 +35,22 @@ pytestmark = [
 ]
 
 NAMED, FOUND = "HMZ_PYTHON", "HMZ_PYTHON_FOUND"
+
+#: A `uv` that makes the environment of drivers on this Python, of the packages this one has: no
+#: network is asked, and what is made is an environment all the same.
+_UV = """#!{python}
+import pathlib, subprocess, sys
+
+if sys.argv[1] == "venv":
+    make = ["-m", "venv", "--without-pip", sys.argv[-1]]
+    sys.exit(subprocess.run([{python!r}, *make]).returncode)
+assert sys.argv[1:3] == ["pip", "install"], sys.argv
+made = pathlib.Path(sys.argv[sys.argv.index("--python") + 1]).parent.parent
+(site,) = made.glob("lib/python*/site-packages")
+for one in pathlib.Path({packages!r}).iterdir():
+    if one.suffix != ".pth" and not (site / one.name).exists():
+        (site / one.name).symlink_to(one)
+"""
 
 
 def _shell(at: Path, profile: str = "") -> str:
@@ -79,6 +96,10 @@ def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Insta
     program = daemons.program(os.environ["XDG_DATA_HOME"])
     program.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built, program)
+    uv = tmp_path / "bin" / "uv"
+    packages = sysconfig.get_path("purelib")
+    uv.write_text(_UV.format(python=sys.executable, packages=packages))
+    uv.chmod(0o755)
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, sys.path))}
     one = Installed(python, project, env, [])
     with hosting():
@@ -126,9 +147,12 @@ def _seen(project: Path) -> dict[str, dict[str, str]]:
         assert until((project / "terminal").exists, 60)
     finally:
         link.close()
-    return {
-        one: _env((project / one).read_text()) for one in ("agent", "bang", "terminal")
-    }
+    said = {one: (project / one).read_text() for one in ("agent", "bang", "terminal")}
+    for one in said.values():
+        # Nor of the Python the drivers are hosted on.
+        (path,) = [line for line in one.splitlines() if line.startswith("PATH=")]
+        assert "/hmz/python/" not in path
+    return {name: _env(one) for name, one in said.items()}
 
 
 def _is_up() -> bool:
@@ -166,10 +190,10 @@ def _runner() -> dict[str, str]:
         ),
     ],
 )
-def test_req_daemon_057_what_runs_under_the_daemon_is_told_of_the_users_python_alone(
+def test_what_runs_under_the_daemon_is_told_of_the_users_python_alone(
     installed: Installed, told: dict[str, str], seen: dict[str, str]
 ) -> None:
-    """REQ-DAEMON-057, REQ-DAEMON-018: and flows and drivers have the one filled in all the same."""
+    """And flows and drivers have the one filled in all the same."""
     daemon = daemon_bin.found()
     assert daemon is not None
     installed.runs(daemon, "run", **told)
@@ -181,10 +205,10 @@ def test_req_daemon_057_what_runs_under_the_daemon_is_told_of_the_users_python_a
         assert ran[FOUND]
 
 
-def test_req_daemon_057_a_python_the_login_shell_exports_is_the_users(
+def test_a_python_the_login_shell_exports_is_the_users(
     installed: Installed, tmp_path: Path
 ) -> None:
-    """REQ-DAEMON-057, REQ-DAEMON-018: it is no longer hidden by the one filled in."""
+    """It is no longer hidden by the one filled in."""
     profile = f"export {NAMED}={sys.executable} {FOUND}=/of/the/profile"
     shell = _shell(tmp_path / "shell", profile)
     daemon = daemon_bin.found()
@@ -194,8 +218,6 @@ def test_req_daemon_057_a_python_the_login_shell_exports_is_the_users(
 
 
 _STARTS: dict[str, Callable[[Installed], list[str | Path]]] = {
-    "hmz serve": lambda at: [at.python, "-m", "hmz", "serve"],
-    "hmz connector": lambda at: [at.python, "-m", "hmz", "connector", "stdio"],
     "a command": lambda at: [at.python, "-m", "hmz", "chat", "list"],
     "hmz-connector": lambda _: [connector_bin.found() or "", "stdio"],
     "the SDK": lambda at: [
@@ -212,10 +234,10 @@ _STARTS: dict[str, Callable[[Installed], list[str | Path]]] = {
 def test_an_agent_is_told_of_no_python_whoever_starts_the_daemon(
     installed: Installed, route: str, named: str | None
 ) -> None:
-    """REQ-DAEMON-057, REQ-CLI-011, REQ-SDK-007, REQ-CON-009: but of the one its user named."""
+    """But of the one its user named."""
     told = {NAMED: str(installed.python)} if named else {}
     if route == "hmz-connector" and not named:
-        # As `hmz connector stdio` hands it on.
+        # As whoever has found one for it hands it on.
         told = {FOUND: str(installed.python)}
     installed.runs(*_STARTS[route](installed), **told)
     seen = {NAMED: str(installed.python)} if named else {}

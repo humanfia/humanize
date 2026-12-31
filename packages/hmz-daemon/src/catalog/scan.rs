@@ -50,6 +50,26 @@ pub fn scan(root: &Path, allowed: &[&str], refs: &[&str]) -> (Vec<Found>, Vec<Sk
     (search.found, search.skipped)
 }
 
+/// Humanize's own drivers of a type, each a directory right under `root`, and those of them that
+/// cannot be read.
+///
+/// Where they are holds the drivers of both types, and what they share: whatever is no driver of
+/// `kind` is passed over unsaid, and nothing is searched any deeper.
+pub fn own(root: &Path, kind: &str) -> (Vec<Found>, Vec<Skipped>) {
+    let (mut found, mut skipped) = (Vec::new(), Vec::new());
+    for at in children(root) {
+        if !at.join(FILE).is_file() {
+            continue;
+        }
+        match read(&at) {
+            Ok(manifest) if manifest.kind() == kind => found.push(Found { at, manifest }),
+            Ok(_) => {}
+            Err(why) => skipped.push(Skipped { at, why }),
+        }
+    }
+    (found, skipped)
+}
+
 struct Search<'a> {
     root: PathBuf,
     seen: HashSet<PathBuf>,
@@ -187,6 +207,38 @@ mod tests {
         assert_eq!(names(&at, &root), ["b.zip", "bad"]);
         assert!(skipped[0].why.contains("is not an archive"));
         assert!(skipped[1].why.contains("name: Field required"));
+    }
+
+    /// One place holds Humanize's own of both types.
+    #[test]
+    fn humanizes_own_of_another_type_are_passed_over_unsaid() {
+        let held = tempfile::tempdir().unwrap();
+        let root = held.path();
+        for (at, kind) in [
+            ("b", "env-driver"),
+            ("a", "env-driver"),
+            ("c", "harness-driver"),
+            ("_kit", "env-driver"),
+            ("tests/x", "env-driver"),
+        ] {
+            fs::create_dir_all(root.join(at)).unwrap();
+            let id = at.replace(['/', '_'], "");
+            let text = format!(
+                "format = \"0\"\ntype = \"{kind}\"\nid = \"{id}\"\nname = \"{id}\"\n\
+                 driver.object = \"a:b\"\n"
+            );
+            fs::write(root.join(at).join(FILE), text).unwrap();
+        }
+        fs::create_dir(root.join("bad")).unwrap();
+        fs::write(root.join("bad").join(FILE), "type = \"env").unwrap();
+
+        for (kind, ids) in [("env-driver", &["a", "b"][..]), ("harness-driver", &["c"])] {
+            let (found, skipped) = own(root, kind);
+            let found: Vec<PathBuf> = found.into_iter().map(|one| one.at).collect();
+            assert_eq!(names(&found, root), ids);
+            let skipped: Vec<PathBuf> = skipped.into_iter().map(|one| one.at).collect();
+            assert_eq!(names(&skipped, root), ["bad"]);
+        }
     }
 
     #[test]

@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.harnessdrivers.builtin.mimo import mimo_driver
-from hmz.harnessdrivers.builtin.mimo.mimo_driver.mimo_profile import PROFILE as MIMO
-from hmz.harnessdrivers.builtin.opencode.opencode_driver import read_models
-from hmz.harnessdrivers.builtin.opencode.opencode_driver.opencode_profile import (
+import mimo_driver
+from mimo_driver.mimo_profile import PROFILE as MIMO
+from opencode_driver import read_models
+from opencode_driver.opencode_profile import (
     PROFILE,
     VARIANTS,
 )
@@ -101,7 +101,7 @@ def test_a_model_listed_twice_is_one_model() -> None:
 
 
 def test_current_opencode_lists_models_without_a_shared_service() -> None:
-    """REQ-HRNDRV-005 REQ-HRNDRV-006: use v2's private server for its catalogue."""
+    """Use v2's private server for its catalogue."""
     asked: list[list[str]] = []
 
     def run(argv: list[str]) -> str:

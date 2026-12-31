@@ -120,8 +120,7 @@ the model does not declare is refused, so a misspelt setting is said rather than
 `Config.name` is the machine's name, filled in by hmz.
 
 The model's JSON Schema is the form the terminal interface and the web page draw for a machine:
-the daemon's `machines.drivers` (`hmz machine drivers`, with `hmz runtime drivers` as a
-deprecated alias) hands it out for every driver.
+the daemon's `machines.drivers` (`hmz machine drivers`) hands it out for every driver.
 `hmz machine add <id> <name> FIELD=VALUE...` and `machines.set` write a machine once the
 `Config` has read it, refusing it in the `Config`'s own words otherwise. Saved machines also
 support hmz-managed `auto = true|false` (default `false`) to opt into automatic selection,
@@ -185,7 +184,7 @@ What `open` answers: the machine, and how to reach it.
 | `workdir` | The directory the environment works in, absolute or `~/…`. |
 | `resources` | What the machine was given, as a flow's resource mixins read it. |
 | `managed` | Whether hmz brought the machine up and so takes it down on close. Default `True`; `False` for a machine the runtime names, such as an ssh host, which close leaves running. |
-| `mirrored` | Whether an agent anchored to a machine hmz did not bring up still works in a mirror of its own, as on a machine it brought up. Set it for a machine whose files may be this machine's at the same paths. |
+| `mirrored` | Whether an agent anchored to a machine hmz did not bring up still works in a mirror of its own, as on a machine it brought up. Set it for a machine whose files may be this machine's at the same paths. Without it, hmz compares the two directories before a turn and mirrors apart where they are, or may be, the same one. |
 | `path` | Directories put ahead of the machine's own `PATH` for an agent's CLI installed there, each absolute or `~/…`. Default none. |
 
 `target` is any target coganchor reads. Once the machine is reached, files, commands and
@@ -258,11 +257,12 @@ see [A driver that is a program](#a-driver-that-is-a-program).
 - Its top-level module is imported from its own directory, and that directory and the site its
   `dependencies` are installed into go last on the module path, after hmz's own: nothing a
   driver ships hides a module hmz imports. Name your modules after the driver
-  (`sandbox_driver`, not `driver`). hmz's own drivers, modules of hmz named whole, put nothing
-  on it.
+  (`sandbox_driver`, not `driver`).
+- What else it imports comes by `dependencies` alone. That process and the bridge heed no variable
+  that Python reads, `PYTHONPATH` among them; the programs they start are given each as it is.
 - `dependencies` are installed with `uv pip install --target` into a site of the driver's own
   under `~/.cache/hmz/envdrivers/<id>/`, once per set of requirements and Python. Where the
-  daemon's `PATH` has no `uv`, the `pip` of the daemon's Python installs them. `hmz driver env install` prepares them. If missing, they are
+  daemon's `PATH` has no `uv`, the `pip` of the Python that hosts drivers installs them. `hmz driver env install` prepares them. If missing, they are
   installed when the active package is first loaded.
 - One instance of your class lives in each such process, and every one of its methods is
   called on one event loop of hmz's, on a thread of its own: a lock or a subprocess your
@@ -273,7 +273,8 @@ see [A driver that is a program](#a-driver-that-is-a-program).
 - A `CanExec` driver's machines are reached through its *bridge*: a process coganchor runs
   for every command there, which loads the driver again and calls `exec`. The host passes
   the selected package and its dependency site, the runtime name and the handle. Python
-  starts with `-P` so it does not prepend the working directory to the module search path.
+  starts with `-P`, so that it does not prepend the working directory to the module search path,
+  and with `-E`.
 
 ### A driver that is a program
 
@@ -1063,7 +1064,7 @@ A ref's versions are its repository's `v<semver>` tags, as a ref to a flow has t
 ## Read hmz's own
 
 hmz's own drivers are short reads, in
-[`packages/hmz-drivers/src/hmz/envdrivers/builtin/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers/src/hmz/envdrivers/builtin):
+[`packages/hmz-drivers/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers), a directory each:
 
 | Driver | Read it for |
 | --- | --- |

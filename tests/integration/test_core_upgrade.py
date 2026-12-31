@@ -153,15 +153,18 @@ def _ours(into: Path, version: str) -> None:
                 needs.append(f"{one}{pin}{marker}")
             elif marker:  # Of others, which only the name of the extra is wanted of.
                 needs.append(f"hmz-flowrt=={version}{marker}")
+        held = at.parent / ("_kit" if project["name"] == "hmz-drivers" else "src")
+        parts = [
+            one.name
+            for one in sorted((held / "hmz").glob("*"))
+            if one.name != "__pycache__"
+        ]
+        assert parts, f"{held} has nothing of {project['name']}"
         _wheel(
             into,
             project["name"],
             version,
-            [
-                one.name
-                for one in sorted((at.parent / "src/hmz").glob("*"))
-                if one.name != "__pycache__"
-            ],
+            parts,
             needs,
             project.get("scripts", {}).get("hmz", ""),
         )
@@ -341,7 +344,7 @@ def test_nothing_is_lost_from_the_beta_on(wanted: str, machine: Machine) -> None
 def test_the_command_line_is_put_back_where_what_is_left_behind_took_it_along(
     left: list[str], line: list[str], machine: Machine
 ) -> None:
-    """REQ-CLI-003: what mends it is said, wherever the command line fails."""
+    """What mends it is said, wherever the command line fails."""
     machine.installs("hmz[tui]==0.5.0b1")
     machine.installs("--upgrade", f"hmz[tui]=={NEW}")
     machine.uninstalls(*left)
@@ -423,7 +426,7 @@ def test_hmz_says_what_mends_what_pip_lost(environment: Path, runs: Runs) -> Non
     assert said.stdout == ""
     assert "Traceback" not in said.stderr
     *_, line = said.stderr.splitlines()
-    # REQ-CLI-003: a program is told in a document, unless what asks for one is the flow's.
+    # A program is told in a document, unless what asks for one is the flow's.
     asked = runs("hmz", "run", "list", "--json")
     assert (asked.returncode, asked.stderr) == (1, "")
     told = json.loads(asked.stdout)["error"]

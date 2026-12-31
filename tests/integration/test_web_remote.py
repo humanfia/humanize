@@ -221,7 +221,7 @@ def test_other_text_before_it_is_up_closes_the_dial(host: Host, text: str) -> No
 def test_a_p2p_route_is_not_up_before_its_daemon_is_found(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """INV-WEB-001: `/dial` closes with 1011 and the reason where it could not open."""
+    """`/dial` closes with 1011 and the reason where it could not open."""
     programs = tmp_path / "programs"
     programs.mkdir()
     connector = programs / "hmz-connector"
@@ -229,7 +229,7 @@ def test_a_p2p_route_is_not_up_before_its_daemon_is_found(
         "#!/bin/sh\nread -r secret\necho 'nobody answered' >&2\nexit 1\n"
     )
     connector.chmod(0o755)
-    # REQ-SDK-011: it says no version, and one that is named is not asked for it.
+    # It says no version, and one that is named is not asked for it.
     settings = tmp_path / "config" / "hmz" / "settings.toml"
     settings.parent.mkdir(parents=True)
     settings.write_text(f"connector = {json.dumps(str(connector))}\n")

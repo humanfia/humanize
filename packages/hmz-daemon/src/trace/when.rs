@@ -1,6 +1,6 @@
 //! Times as a record writes them, and as a person says them.
 //!
-//! What a person says is read by `dateparser`, on the interpreter the drivers run on: "in any
+//! What a person says is read by `dateparser`, on the Python the drivers run on: "in any
 //! wording it reads" can be held to by asking it alone. A time written out whole is read here, so
 //! that a program asking for one needs no interpreter.
 
@@ -16,7 +16,8 @@ use regex::Regex;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
-use crate::plugins::python;
+use crate::places::Places;
+use crate::plugins::{bare, hosted};
 use crate::seam::reach::{Clock, SystemClock};
 use crate::session::lock;
 
@@ -81,7 +82,7 @@ struct Interpreter {
 
 impl Interpreter {
     fn starts(program: &Path) -> std::io::Result<Self> {
-        let mut child = Command::new(program)
+        let mut child = Command::from(bare(program))
             .args(["-BPc", READS])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -108,20 +109,21 @@ impl Interpreter {
 
 /// Reads times on an interpreter, which it keeps for a while.
 pub struct Reader {
+    places: Places,
     clock: Arc<dyn Clock>,
     /// The one that answered last, and how many had been kept before it.
     kept: Arc<Mutex<(u64, Option<Interpreter>)>>,
 }
 
-impl Default for Reader {
-    fn default() -> Self {
-        Self::by(Arc::new(SystemClock))
-    }
-}
-
 impl Reader {
-    fn by(clock: Arc<dyn Clock>) -> Self {
+    /// One on the Python the drivers of this home run on.
+    pub fn of(places: &Places) -> Self {
+        Self::by(places, Arc::new(SystemClock))
+    }
+
+    fn by(places: &Places, clock: Arc<dyn Clock>) -> Self {
         Self {
+            places: places.clone(),
             clock,
             kept: Arc::default(),
         }
@@ -135,8 +137,7 @@ impl Reader {
         if read.iter().all(Option::is_some) {
             return Ok(read);
         }
-        let python = tokio::task::spawn_blocking(python).await;
-        let python = python.map_err(|why| why.to_string())??;
+        let python = hosted(&self.places).await.map_err(|lacks| lacks.why)?;
         self.read_on(&python.program, said).await
     }
 
@@ -239,7 +240,7 @@ def parse(text, settings=None):
             let says = format!("#!/bin/sh\nPYTHONPATH={beside} exec python3 \"$@\"\n");
             lays(&home.path().join("python3"), &says);
             let clock = FakeClock::new(false);
-            let reader = Arc::new(Reader::by(clock.clone()));
+            let reader = Arc::new(Reader::by(&Places::under(home.path()), clock.clone()));
             Self {
                 home,
                 clock,
@@ -306,7 +307,7 @@ def parse(text, settings=None):
         panic!("never so: {what}");
     }
 
-    /// REQ-DAEMON-038, "A time that cannot be read": it is said to be none however slow the machine
+    /// It is said to be none however slow the machine
     /// is, where the interpreter takes minutes over it.
     #[tokio::test]
     async fn an_interpreter_that_takes_minutes_is_waited_for() {
@@ -321,7 +322,7 @@ def parse(text, settings=None):
         assert_eq!(asked.await.unwrap(), Ok(vec![None]));
     }
 
-    /// REQ-DAEMON-038: whoever asks hears of an interpreter that hangs, which is ended; and so is one
+    /// Whoever asks hears of an interpreter that hangs, which is ended; and so is one
     /// that nobody waits for any more. Neither answers for what is asked next.
     #[tokio::test]
     async fn one_that_hangs_or_is_given_up_is_ended() {
@@ -344,7 +345,7 @@ def parse(text, settings=None):
         assert_eq!(bench.reads("the epoch").await, Ok(vec![Some(0.0)]));
     }
 
-    /// REQ-DAEMON-038: what is asked soon after is read by the interpreter that answered, which ends
+    /// What is asked soon after is read by the interpreter that answered, which ends
     /// once nobody has asked for a minute.
     #[tokio::test]
     async fn an_interpreter_is_kept_for_what_is_asked_next() {
@@ -365,7 +366,7 @@ def parse(text, settings=None):
         assert_eq!(bench.reads("the epoch").await, Ok(vec![Some(0.0)]));
     }
 
-    /// REQ-DAEMON-038: one that ended since it was kept is no reason to read nothing; one that ends
+    /// One that ended since it was kept is no reason to read nothing; one that ends
     /// over what it is asked is.
     #[tokio::test]
     async fn one_that_ended_meanwhile_is_asked_anew() {
@@ -378,7 +379,7 @@ def parse(text, settings=None):
         assert!(why.ends_with("it ended with exit status: 3."), "{why}");
     }
 
-    /// REQ-DAEMON-038: two at once are each answered their own.
+    /// Two at once are each answered their own.
     #[tokio::test]
     async fn two_at_once_are_each_answered_their_own() {
         let bench = Bench::new();
@@ -395,13 +396,12 @@ def parse(text, settings=None):
     /// Times written out whole, and what dateparser makes of each, in epoch seconds.
     const READ: &str = include_str!("../../tests/golden/when.tsv");
 
-    /// REQ-DAEMON-038
     #[tokio::test]
     async fn a_time_written_out_whole_is_read_as_dateparser_reads_it() {
         for line in READ.lines() {
             let (said, expected) = line.split_once('\t').unwrap();
             assert!(WHOLE.is_match(said), "{said} is not read here");
-            let read = Reader::default().read(&[said]).await.unwrap();
+            let read = Reader::of(&Places::nowhere()).read(&[said]).await.unwrap();
             assert_eq!(read, [expected.parse::<f64>().ok()], "{said}");
         }
     }

@@ -447,7 +447,7 @@ _HOSTS = {
 def test_a_custom_daemon_is_written_a_part_at_a_time(
     project: Path, engine: str
 ) -> None:
-    wire = Wire(faked={"runtimes.discover": lambda _: {"result": _HOSTS}})
+    wire = Wire(faked={"machines.discover": lambda _: {"result": _HOSTS}})
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         go(page, "/settings/daemons")
         form = page.locator("[data-hmz=write-daemon]")

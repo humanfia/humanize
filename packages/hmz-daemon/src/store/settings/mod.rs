@@ -6,7 +6,7 @@
 //! read; [`read_settings_json`] refuses that one. [`at`], [`switched`], [`number`], [`text`] and
 //! [`source`] take one setting out of a reading. [`update_settings`] is the only way to write.
 //!
-//! What an older Humanize wrote is read as it is meant and written so by the next change, never by
+//! What a slip of the hand left is read as it is meant and written so by the next change, never by
 //! a read ([`fixed`]).
 
 mod fixed;
@@ -220,7 +220,7 @@ impl Alone {
 }
 
 /// The machines a reading saves under `machines`, by driver and name. Each has its `name`, and an
-/// `auto` that is true only where the file says `true` (`INV-DAEMON-004`).
+/// `auto` that is true only where the file says `true`.
 pub fn effective_machines(held: &Value) -> BTreeMap<String, BTreeMap<String, Value>> {
     let mut found: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
     for (driver, table) in held["machines"].as_object().into_iter().flatten() {

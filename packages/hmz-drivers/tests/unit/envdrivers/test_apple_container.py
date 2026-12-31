@@ -14,6 +14,12 @@ from typing import Any
 import pydantic
 import pytest
 
+from apple_container_driver import (
+    IMAGE,
+    TRACING,
+    AppleContainerDriver,
+    ContainerConfig,
+)
 from hmz.coganchor import machines
 from hmz.coganchor.machines import apple_container as coganchor_apple
 from hmz.envdrivers import (
@@ -26,12 +32,6 @@ from hmz.envdrivers import (
     Resources,
     ResourceUnmet,
     sharing,
-)
-from hmz.envdrivers.builtin.apple_container.apple_container_driver import (
-    IMAGE,
-    TRACING,
-    AppleContainerDriver,
-    ContainerConfig,
 )
 from hmz.envdrivers.sharing import (
     Allocation,
@@ -335,7 +335,7 @@ async def test_sweeping_takes_down_only_what_a_dead_run_left_on_the_runtime(
 async def test_sweeping_takes_down_one_that_runs_no_more(
     mac: Mac, monkeypatch: pytest.MonkeyPatch, dead: str
 ) -> None:
-    """REQ-ENVDRV-015: as after the Mac was started again, which `list` alone passes over."""
+    """As after the Mac was started again, which `list` alone passes over."""
     del mac
     ran = {"gone": "stopped", "runs": "running", "alive": "stopped"}
 

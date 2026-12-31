@@ -75,7 +75,7 @@ def out_of_schema(method: str, params: Any) -> tuple[str, bool]:
     """What of a call's parameters is not as the method states, empty for nothing.
 
     And whether it is one the call has too many or too few, or one of another type, which is bad
-    params (REQ-DAEMON-002): anything else is refused as the method says.
+    params: anything else is refused as the method says.
     """
     validator, is_shape = _asks(method), False
     for why in validator.iter_errors(params):

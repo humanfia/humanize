@@ -179,7 +179,6 @@ fn pid_in(real: &Path) -> i64 {
     written(&real.join("pid")).trim().parse().unwrap()
 }
 
-/// REQ-COGANCHOR-003.
 #[test]
 fn channels_share_one_anchor_each_with_exports_of_its_own() {
     let machine = Machine::new();
@@ -277,7 +276,6 @@ fn an_idle_anchor_ends() {
     assert!(!machine.hmz().join("anchor.sock").exists());
 }
 
-/// REQ-COGANCHOR-002.
 #[test]
 fn an_anchor_of_another_build_is_drained_and_replaced() {
     let machine = Machine::new();

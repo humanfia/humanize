@@ -61,11 +61,11 @@ async function answered(line, handlers) {
 
 const upper = (key) => key.toUpperCase()
 
-test('REQ-SDKJS-006: with no function given, a message is in English with its values in place', async () => {
+test('with no function given, a message is in English with its values in place', async () => {
   assert.equal(await nowhere(), 'nowhere is not a route.')
 })
 
-test('REQ-SDKJS-006: with one given, a message is what it returns, called with the text and its values', async () => {
+test('with one given, a message is what it returns, called with the text and its values', async () => {
   const asked = []
   translated((key, vars) => {
     asked.push([key, vars])
@@ -76,7 +76,7 @@ test('REQ-SDKJS-006: with one given, a message is what it returns, called with t
   assert.deepEqual(asked[0], ['{route} is not a route.', { route: 'nowhere' }])
 })
 
-test('REQ-SDKJS-006: what a daemon refuses a call with is left as the daemon said it', async () => {
+test('what a daemon refuses a call with is left as the daemon said it', async () => {
   translated(upper)
   const provider = {
     opens: () => true,
@@ -96,13 +96,13 @@ test('REQ-SDKJS-006: what a daemon refuses a call with is left as the daemon sai
   client.close()
 })
 
-test('REQ-SDKJS-006: a function given later replaces the one before it', async () => {
+test('a function given later replaces the one before it', async () => {
   translated(upper)
   translated(() => 'later')
   assert.equal(await nowhere(), 'later')
 })
 
-test('REQ-SDKJS-006: every message of the package is asked of it, whichever part makes it', async () => {
+test('every message of the package is asked of it, whichever part makes it', async () => {
   translated((key) => `<${key}>`)
 
   // A carrier that closed and said nothing: of the web server, of the desktop application.

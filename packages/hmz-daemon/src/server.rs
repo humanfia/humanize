@@ -92,6 +92,7 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     let (untrusted, own) = (untrusted.listen(WAITING)?, own.listen(WAITING)?);
 
     let app = DaemonApp::new(places.clone());
+    crate::plugins::own::ahead(&places);
     for begins in BEGUN {
         begins(&app);
     }
@@ -415,10 +416,10 @@ pub mod strangers {
 mod tests {
     use super::*;
 
-    /// REQ-DAEMON-015: a connection from another user is closed, and its greeting not answered,
+    /// A connection from another user is closed, and its greeting not answered,
     /// where one of this user's is.
     #[tokio::test]
-    async fn req_daemon_015_another_user_is_not_answered() {
+    async fn another_user_is_not_answered() {
         let root = tempfile::tempdir().unwrap();
         let at = root.path().join("s");
         let app = DaemonApp::new(Places::under(root.path()));
@@ -430,10 +431,10 @@ mod tests {
         assert!(strangers::is_answered(&at).await);
     }
 
-    /// REQ-DAEMON-027: whoever connected as the daemon looked whether to go is there to be
+    /// Whoever connected as the daemon looked whether to go is there to be
     /// served, before the runtime has heard of it.
     #[tokio::test]
-    async fn req_daemon_027_a_client_already_there_is_found() {
+    async fn a_client_already_there_is_found() {
         let root = tempfile::tempdir().unwrap();
         let at = root.path().join("s");
         let listener = UnixListener::bind(&at).unwrap();

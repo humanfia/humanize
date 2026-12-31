@@ -3,6 +3,7 @@
 // A folder the daemon holds no host for has nothing to
 // stop, and says so; what the daemon refuses is said in the dialog, in its words.
 
+import { unread } from '../again.js'
 import { refresh } from '../api.js'
 import { shut } from '../app.js'
 import { fill, h, problem } from '../dom.js'
@@ -34,14 +35,16 @@ export function mount(root, { parts, query }) {
     h('div', { class: 'dialog-foot delete-foot' }, keep, doing),
   )
   let gone = false
-  hostsOf(workspace).then(
+  const reads = () => hostsOf(workspace).then(
     (hosting) => {
       if (gone) return
+      fill(said)
       if (hosting.length) doing.disabled = false
       else fill(said, h('p', { 'data-hmz': 'no-host' }, t('No host runs for this folder.')))
     },
-    (error) => !gone && fill(said, problem(error)),
+    (error) => !gone && fill(said, unread(error, reads)),
   )
+  reads()
   doing.addEventListener('click', async () => {
     doing.disabled = keep.disabled = true
     doing.textContent = t('Stopping…')

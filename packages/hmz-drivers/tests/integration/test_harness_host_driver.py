@@ -28,8 +28,13 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+
+def _is_harness(at: Path) -> bool:
+    return (at / "hmz.toml").is_file() and isinstance(read(at), HarnessDriver)
+
+
 #: Humanize's own.
-IDS = sorted(one.parent.name for one in BUILTIN.glob("*/hmz.toml"))
+IDS = sorted(one.name for one in BUILTIN.iterdir() if _is_harness(one))
 #: What each serves a flow. What one is said to do and does not is refused only as it is asked.
 _HOOKS = {
     "ask-user-hook",
@@ -94,7 +99,6 @@ def checking(**over: Any) -> dict[str, Any]:
 
 @pytest.mark.parametrize("name", IDS)
 def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> None:
-    """REQ-HRNDRV-008, REQ-HRNDRV-021."""
     manifest = read(BUILTIN / name)
     assert isinstance(manifest, HarnessDriver)
     assert set(manifest.driver.agent_mixins) == SERVES[name]
@@ -132,7 +136,7 @@ def test_every_harness_of_humanize_s_says_what_it_is(work: Path, name: str) -> N
 
 @pytest.mark.parametrize("name", IDS)
 def test_every_kind_of_token_a_cli_reports_is_told(work: Path, name: str) -> None:
-    """REQ-HRNDRV-029: what its agents read out of its reports, and no other."""
+    """What its agents read out of its reports, and no other."""
     del work
     manifest = read(BUILTIN / name)
     assert isinstance(manifest, HarnessDriver)
@@ -150,14 +154,12 @@ def test_every_kind_of_token_a_cli_reports_is_told(work: Path, name: str) -> Non
 def test_a_driver_that_does_not_know_what_its_cli_reports_tells_none(
     work: Path,
 ) -> None:
-    """REQ-HRNDRV-029."""
     del work
     with Owner(SCRIPTED) as owner:
         assert owner.call("driver.info")["counts"] == []
 
 
 def test_a_package_of_another_format_is_served_as_it_was_written(work: Path) -> None:
-    """REQ-HRNDRV-008."""
     del work
     with Owner(ECHO) as owner:
         assert owner.call("driver.info")["profile"]["name"] == "echo-cli"
@@ -166,7 +168,6 @@ def test_a_package_of_another_format_is_served_as_it_was_written(work: Path) -> 
 def test_what_will_not_load_says_why_and_is_tried_again_once_changed(
     work: Path,
 ) -> None:
-    """REQ-HRNDRV-008."""
     package = work.parent / "package"
     shutil.copytree(SCRIPTED, package)
     source = package / "scripted.py"
@@ -218,7 +219,6 @@ def test_a_harness_is_installed_where_every_module_it_needs_is(
 
 
 def test_an_agent_is_checked_with_no_session_and_no_prompt(work: Path) -> None:
-    """REQ-HRNDRV-020."""
     del work
     with Owner(SCRIPTED) as owner:
         said = owner.call("agent.check", **checking())
@@ -254,7 +254,6 @@ def test_an_agent_is_checked_with_no_session_and_no_prompt(work: Path) -> None:
 def test_an_agent_is_checked_with_no_cli_started(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-020."""
     doubles_core.install(tmp_path, monkeypatch)
     (tmp_path / "home").mkdir()
     one = agent(harness="claude", model=doubles_core.MODEL, effort="low")
@@ -265,7 +264,6 @@ def test_an_agent_is_checked_with_no_cli_started(
 
 
 def test_a_grant_nothing_here_could_hold(work: Path) -> None:
-    """REQ-HRNDRV-020."""
     grant = {"preset": "workspace-write", "network": False}
     pi = agent(harness="pi", model="m", effort="")
     asked = checking(agent=pi, permission=grant, dirs=[str(work)], probe=True)
@@ -283,7 +281,7 @@ def test_a_grant_nothing_here_could_hold(work: Path) -> None:
 
 
 def test_an_agent_is_held_as_it_is_placed_whatever_takes_its_turn(work: Path) -> None:
-    """REQ-HRNDRV-020: its owner says whether its turns may land on another machine."""
+    """Its owner says whether its turns may land on another machine."""
     del work
     model = agent(harness="litellm", model="openai/gpt-5", effort="")
     grant = {"preset": "workspace-write", "network": False}
@@ -300,7 +298,6 @@ def test_an_agent_is_held_as_it_is_placed_whatever_takes_its_turn(work: Path) ->
 
 
 def test_an_account_is_never_said_back(work: Path) -> None:
-    """REQ-HRNDRV-008."""
     del work
     account = {"cli": "scripted", "name": "mine", "env": {"KEY": 7}}
     with Owner(SCRIPTED) as owner:
@@ -337,7 +334,6 @@ def gateway() -> Iterator[str]:
 
 
 def test_the_models_of_an_account(work: Path, gateway: str) -> None:
-    """REQ-HRNDRV-026."""
     del work
     with Owner(BUILTIN / "claude") as owner:
         profile = owner.call("driver.info")["profile"]
@@ -384,7 +380,6 @@ def _logged(home: Path, work: Path) -> Path:
 
 
 def test_what_claude_code_logged_is_read_back(work: Path) -> None:
-    """REQ-HRNDRV-008."""
     home = work.parent / "claude"
     log = _logged(home, work)
     asked = {"home": str(home), "workspace": str(work)}
@@ -413,7 +408,7 @@ def test_what_claude_code_logged_is_read_back(work: Path) -> None:
 
 
 def test_a_trace_longer_than_a_line_goes_as_a_blob(work: Path) -> None:
-    """REQ-HRNDRV-023: what is no string goes so too, as the JSON of what was there."""
+    """What is no string goes so too, as the JSON of what was there."""
     home = work.parent / "claude"
     log = _logged(home, work)
     asked, answered = log.read_text().splitlines()
@@ -438,7 +433,6 @@ def test_a_trace_longer_than_a_line_goes_as_a_blob(work: Path) -> None:
 
 
 def test_the_skills_of_a_workspace(work: Path) -> None:
-    """REQ-HRNDRV-008."""
     at = work / ".agents" / "skills" / "roofing"
     at.mkdir(parents=True)
     (at / "SKILL.md").write_text(
@@ -450,7 +444,6 @@ def test_the_skills_of_a_workspace(work: Path) -> None:
 
 
 def test_an_account_a_harness_cannot_use(work: Path) -> None:
-    """REQ-HRNDRV-008."""
     del work
     with Owner(BUILTIN / "dsh") as owner:
         other = {"cli": "codex", "name": "mine"}
@@ -463,7 +456,6 @@ def test_an_account_a_harness_cannot_use(work: Path) -> None:
 
 
 def test_a_harness_that_is_not_installed(work: Path) -> None:
-    """REQ-HRNDRV-008."""
     (work.parent / "bin" / "scripted").unlink()
     with (
         Owner(SCRIPTED) as owner,

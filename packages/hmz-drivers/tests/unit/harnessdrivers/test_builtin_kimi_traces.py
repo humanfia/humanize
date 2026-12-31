@@ -1,4 +1,4 @@
-"""`builtin.kimi.kimi_driver.kimi_traces`: Kimi Code's wire logs, read into a trace."""
+"""`kimi_driver.kimi_traces`: Kimi Code's wire logs, read into a trace."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hmz.harnessdrivers import engine
-from hmz.harnessdrivers.builtin.kimi.kimi_driver import kimi_traces as kimi
+from kimi_driver import kimi_traces as kimi
 
 from .logs import ALL, jsonl
 

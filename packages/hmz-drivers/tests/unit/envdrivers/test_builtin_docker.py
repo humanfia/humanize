@@ -17,6 +17,13 @@ import pydantic
 import pytest
 
 import hmz.drivers._internal.places as _hmz_places
+from docker_driver import (
+    IMAGE,
+    TRACING,
+    DockerConfig,
+    DockerDriver,
+    has_of,
+)
 from hmz.coganchor import machines
 from hmz.coganchor.machines import Allocation, docker, store
 from hmz.coganchor.transport import Endpoint
@@ -29,13 +36,6 @@ from hmz.envdrivers import (
     ResourceUnmet,
     Sandbox,
     sharing,
-)
-from hmz.envdrivers.builtin.docker.docker_driver import (
-    IMAGE,
-    TRACING,
-    DockerConfig,
-    DockerDriver,
-    has_of,
 )
 
 GIB = 1 << 30
@@ -637,7 +637,7 @@ async def test_a_running_container_that_is_not_is_unavailable(
 async def test_sweeping_takes_down_what_a_gone_process_left(
     daemon: type[_Made], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """REQ-ENVDRV-015: also one that runs no more, as after its host was started again."""
+    """Also one that runs no more, as after its host was started again."""
     gone = Allocation("left", None, None, (), _ours(**{sharing.PID: "999999999"}))
     live = Allocation("live", None, None, (), _ours())
     theirs = Allocation(

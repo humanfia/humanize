@@ -27,7 +27,7 @@ fn turn(had: &Had, at: usize) -> (String, bool) {
     (asked[at].prompt.clone(), asked[at].native)
 }
 
-/// REQ-DAEMON-016: a command of the harness's own said while a turn is open waits for a turn of its
+/// A command of the harness's own said while a turn is open waits for a turn of its
 /// own, and is never put into the open one as words.
 #[tokio::test]
 async fn a_native_line_waits_for_a_turn_of_its_own() {
@@ -47,7 +47,7 @@ async fn a_native_line_waits_for_a_turn_of_its_own() {
     assert_eq!(turn(&had, 1), ("/compact now".into(), true));
 }
 
-/// REQ-DAEMON-016: the same said before the chat's first conversation is open, which lists the
+/// The same said before the chat's first conversation is open, which lists the
 /// commands: words said then go with the first message, and what the harness takes as no words does
 /// not.
 #[tokio::test]
@@ -86,7 +86,7 @@ async fn a_native_line_said_before_there_is_a_conversation_is_a_turn_of_its_own(
     assert!(alice.of("asked").iter().any(told));
 }
 
-/// REQ-DAEMON-016: a line that names a flow is refused, and what the chat prefers decides a name
+/// A line that names a flow is refused, and what the chat prefers decides a name
 /// that is a skill of the harness's too.
 #[tokio::test]
 async fn a_line_that_names_a_flow_is_refused() {
@@ -118,7 +118,7 @@ async fn a_line_that_names_a_flow_is_refused() {
     assert_eq!(turn(&had, 2), ("$both twice".into(), true));
 }
 
-/// REQ-DAEMON-016: what a line can start with is told whole, the harness's first, then hmz's own,
+/// What a line can start with is told whole, the harness's first, then hmz's own,
 /// then the flows, with what `$` prefers and who says so; and what a chat cannot be set to is
 /// refused, and changes nothing.
 #[tokio::test]
@@ -171,7 +171,7 @@ async fn what_a_chat_can_be_told_and_is_set_to_is_told_whole() {
     );
 }
 
-/// REQ-DAEMON-001: a chat is carried on by neither another harness nor another account.
+/// A chat is carried on by neither another harness nor another account.
 #[tokio::test]
 async fn a_chat_keeps_its_harness_and_its_account() {
     let had = Had::with(FakeAgent::new("Otter", []));
@@ -200,7 +200,7 @@ async fn a_chat_keeps_its_harness_and_its_account() {
     assert_eq!(agent, "talker/m:auto");
 }
 
-/// REQ-DAEMON-001: her conversation is the daemon's to start, with the reach it keeps for it, and no
+/// Her conversation is the daemon's to start, with the reach it keeps for it, and no
 /// frontend's, whatever it says.
 #[tokio::test]
 async fn a_frontend_starts_no_conversation_on_a_host_of_hers() {
@@ -219,7 +219,7 @@ async fn a_frontend_starts_no_conversation_on_a_host_of_hers() {
     assert!(had.agent.sessions().0.is_empty());
 }
 
-/// REQ-DAEMON-032: a host has one chat, once, and says so where it has none.
+/// A host has one chat, once, and says so where it has none.
 #[tokio::test]
 async fn a_host_has_one_chat() {
     let had = Had::with(FakeAgent::new("Otter", []));
@@ -236,7 +236,7 @@ async fn a_host_has_one_chat() {
     assert_eq!(had.agent.sessions().0.len(), 1);
 }
 
-/// REQ-DAEMON-019: what a frontend is told as a chat starts, as one is carried on, which goes by
+/// What a frontend is told as a chat starts, as one is carried on, which goes by
 /// its name and never by its path, and as a command runs beside its assistant.
 #[tokio::test]
 async fn what_a_chat_tells_is_told_whole() {

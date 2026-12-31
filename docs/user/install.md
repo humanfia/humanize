@@ -75,15 +75,9 @@ With `pipx` or `pip`, use Python 3.13 or newer; on an older Python they install 
 
 `hmz` is the command line, [the terminal interface](terminal.md) and the Python SDK. The first command that needs the daemon fetches [the daemon's programs](#programs).
 
-Install optional extras for agents packaged in Python, or for the colours of code:
+Install the `[tui]` extra for the colours of code: syntax highlighting where the terminal interface edits a file, e.g. `uv tool install --python '>=3.13' 'hmz[tui]'`. Without it, the file is edited in one colour. What it needs has no ready-made package for Alpine on ARM64. Updates keep the extras you installed.
 
-- Coding agents: `[dsh]`, `[kimi]`, `[litellm]` (see [Coding agents](agents.md)).
-- `[tui]`: syntax highlighting where the terminal interface edits a file. Without it, the file is edited in one colour.
-- `[all]` for every extra above, e.g. `uv tool install --python '>=3.13' 'hmz[all]'`.
-
-What some extras need has no ready-made package for every Linux: there is none for `[dsh]` on Alpine or with glibc older than 2.28, for `[litellm]` with glibc older than 2.28, and for `[tui]` on Alpine on ARM64. There, leave out that extra and `[all]`, and install the others by name.
-
-Updates keep the extras you installed.
+What the agents packaged in Python need takes no extra: Humanize [installs it itself](agents.md).
 
 Verify the installation:
 
@@ -102,8 +96,6 @@ If the shell says `hmz: command not found`, run `uv tool update-shell` (or `pipx
 ```sh
 uv tool install --python '>=3.13' hmz-web
 ```
-
-Flows and drivers written in Python do need it: a daemon that `hmz-web` started runs them on the Python of the `hmz` on your `PATH`, or on the one [`HMZ_PYTHON`](../reference/environment.md) names.
 
 `pipx install hmz-web` and `pip install hmz-web` work as well. Update it as you installed it, such as with `uv tool upgrade hmz-web`, when you update `hmz`: `hmz update` leaves it alone.
 
@@ -214,7 +206,21 @@ python -m pip install --force-reinstall --no-deps hmz==<version> hmz-drivers==<v
 
 If you removed them and forgot the second line, `hmz` prints the command that puts the files back. With a `pipx` that uses `pip`, run `pipx reinstall hmz` instead. `uv tool` removes the old packages itself.
 
-0.6 has fewer commands than 0.5: `hmz web`, `hmz ctl`, `hmz service` and `hmz connector` print the line that does the same now. See [Commands that moved](../reference/cli.md#commands-that-moved).
+0.6 has fewer commands than 0.5. These are unknown commands now, and exit 2. Change the scripts and services that run them:
+
+| Was | Now |
+| --- | --- |
+| `hmz web` | `hmz-web`, which [`uv tool install hmz-web`](#install-the-browser-page) installs |
+| `hmz serve` | `hmz-daemon serve`; for the login service, run [`hmz-daemon service install`](daemon.md#update-while-a-daemon-is-running) once |
+| `hmz ctl run`, `status`, `stop` | `hmz-daemon run`, `status`, `stop` |
+| `hmz ctl runners` | `hmz remote runners` |
+| `hmz service install`, `uninstall`, `status` | `hmz-daemon service install`, `uninstall`, `status` |
+| `hmz connector stdio`, `tcp`, `p2p` | `hmz-connector stdio`, `tcp`, `p2p` |
+| `hmz connector list` | `hmz doctor`, whose line `connectors` says it |
+
+The `hmz` and the app of 0.5 run `hmz connector stdio` on the machines they reach over SSH, and so cannot reach one that has 0.6 alone: update them too. 0.6 reaches a machine that has 0.5: see [Connect to other machines](daemons.md#choose-how-to-connect).
+
+If the `config.json` of Humanize Desktop names an `hmz`, name an `hmz-connector` there instead, or remove the key: the app connects to Local by no `hmz` any more. See [Desktop app](../reference/desktop.md#the-hmz-connector-to-run).
 
 ![The command hmz update saying the installed version is the newest release](/shots/user-install-update.svg)
 

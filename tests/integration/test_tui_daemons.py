@@ -762,24 +762,26 @@ async def test_a_daemon_is_added_in_each_mode(ssh_config: None, tmp_path: Path) 
     assert written["far"]["secret"] == _SECRET
 
 
-async def _keeps_box(pilot: Pilot[None]) -> None:
-    """Fills the form that adds a daemon with `box`, over ssh, and has it kept."""
+async def _fills_box(pilot: Pilot[None]) -> None:
+    """Fills the form that adds a daemon with `box`, over ssh: `#act-done` keeps it."""
     await _adds(pilot, "box")
     await picks(pilot, "mode", "routes")
     await onto(pilot, "routes")
     await pilot.press(*"ssh://box.example", "enter")
-    await pilot.click("#act-done")
 
 
 async def test_a_daemon_kept_as_another_program_writes_loses_neither(
     ssh_config: None,
 ) -> None:
-    """REQ-TUI-005: what another wrote while it had the lock is there still, and so is this."""
+    """What another wrote while it had the lock is there still, and so is this."""
     del ssh_config
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
         await typed(pilot, "/settings daemons")
         await on(pilot, Adjusts)
+        # Before the other looks at this process over and over: the pilot takes a key for done once
+        # the process is idle, or else after 2 seconds, and there are some 30 keys.
+        await _fills_box(pilot)
         with Writer(config()) as writer:
             ended = threading.Event()
             # Beside the interface, which may wait for the lock with all it does.
@@ -789,7 +791,7 @@ async def test_a_daemon_kept_as_another_program_writes_loses_neither(
                 )
             )
             try:
-                await _keeps_box(pilot)
+                await pilot.click("#act-done")
                 await on(pilot, Adjusts)
                 await shows(pilot, "box saved")
             finally:
@@ -803,7 +805,7 @@ async def test_a_daemon_kept_as_another_program_writes_loses_neither(
 async def test_the_first_daemon_kept_leaves_the_settings_and_their_lock(
     ssh_config: None,
 ) -> None:
-    """REQ-TUI-005: each for this user alone, the lock empty, and nothing else beside them."""
+    """Each for this user alone, the lock empty, and nothing else beside them."""
     del ssh_config
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
@@ -813,7 +815,8 @@ async def test_the_first_daemon_kept_leaves_the_settings_and_their_lock(
             one.unlink()
         config().mkdir(parents=True, exist_ok=True)
         before = {one.name for one in config().iterdir()}
-        await _keeps_box(pilot)
+        await _fills_box(pilot)
+        await pilot.click("#act-done")
         await on(pilot, Adjusts)
         await shows(pilot, "box saved")
     left = {

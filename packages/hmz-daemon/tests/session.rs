@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use common::pythons::script;
+use common::pythons::{hosting, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 fn local(env: &IsolatedEnv) -> RpcClient {
@@ -23,15 +23,20 @@ fn local(env: &IsolatedEnv) -> RpcClient {
 }
 
 /// A daemon whose Python says it is none once the pipe given with it is let go of, and so
-/// `machines.drivers` is answered no sooner. It is started as often as it is looked for.
+/// `machines.drivers`, which asks a driver of format 0 on it, is answered no sooner. It is started as often as it is looked for.
 fn slow(env: &IsolatedEnv) -> (Slow, PathBuf) {
     let (python, waits) = (env.tmp.path().join("python3"), env.tmp.path().join("waits"));
     nix::unistd::mkfifo(&waits, nix::sys::stat::Mode::S_IRWXU).unwrap();
     let text = format!("read -r _ < '{}'\nexit 1", waits.display());
     script(&python, &text);
+    let old = env.data.join("hmz/envdrivers/old");
+    std::fs::create_dir_all(&old).unwrap();
+    let manifest = "format = \"0\"\ntype = \"env-driver\"\nid = \"old\"\nname = \"Old\"\n\
+                    [driver]\nobject = \"old:Old\"\n";
+    std::fs::write(old.join("hmz.toml"), manifest).unwrap();
     let child: Command = {
-        let mut command = env.cmd();
-        command.arg("run").env("HMZ_PYTHON", &python);
+        let mut command = hosting(env, &python);
+        command.arg("run");
         command.stdout(Stdio::null()).stderr(Stdio::null());
         command
     };
@@ -90,10 +95,10 @@ fn cancel(id: impl Into<Value>) -> String {
     json!({"jsonrpc": "2.0", "method": "session.cancel", "params": {"id": id.into()}}).to_string()
 }
 
-/// REQ-DAEMON-021: a session's first call is `session.hello`, and whatever comes first instead is
+/// A session's first call is `session.hello`, and whatever comes first instead is
 /// refused and not carried out.
 #[test]
-fn req_daemon_021_nothing_is_carried_out_before_hello() {
+fn nothing_is_carried_out_before_hello() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -111,9 +116,9 @@ fn req_daemon_021_nothing_is_carried_out_before_hello() {
     assert_eq!(client.does("secrets.list", json!({})), json!([]));
 }
 
-/// REQ-DAEMON-021: a call sent right behind the hello is answered as well, each its own.
+/// A call sent right behind the hello is answered as well, each its own.
 #[test]
-fn req_daemon_021_hello_need_not_be_waited_for() {
+fn hello_need_not_be_waited_for() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -133,10 +138,10 @@ fn req_daemon_021_hello_need_not_be_waited_for() {
     assert_eq!(ids, ["first", "second"]);
 }
 
-/// REQ-DAEMON-021: the same major version is admitted with a minor no later than the daemon's,
+/// The same major version is admitted with a minor no later than the daemon's,
 /// and any other is told the daemon's own, and which of the two is older.
 #[test]
-fn req_daemon_021_a_protocol_it_does_not_speak_is_refused() {
+fn a_protocol_it_does_not_speak_is_refused() {
     const OLDER: &str = "held for frontends by a newer Humanize; `hmz` of it reads it";
     let env = IsolatedEnv::new();
     let daemon = env.spawn_foreground();
@@ -173,9 +178,9 @@ fn req_daemon_021_a_protocol_it_does_not_speak_is_refused() {
     }
 }
 
-/// REQ-DAEMON-021: a second hello is refused, and leaves the session as it was.
+/// A second hello is refused, and leaves the session as it was.
 #[test]
-fn req_daemon_021_a_second_hello_changes_nothing() {
+fn a_second_hello_changes_nothing() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
@@ -185,10 +190,10 @@ fn req_daemon_021_a_second_hello_changes_nothing() {
     client.does("hosts.list", json!({}));
 }
 
-/// REQ-DAEMON-021; asyncapi.yaml, Call: a client whose hello was refused calls nothing more on
+/// asyncapi.yaml, Call: a client whose hello was refused calls nothing more on
 /// the session, neither what it sent right behind that hello nor another hello.
 #[test]
-fn req_daemon_021_a_refused_client_calls_nothing_more() {
+fn a_refused_client_calls_nothing_more() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let first = json!({"code": -32600, "message": "A client says session.hello first."});
@@ -231,10 +236,10 @@ fn req_daemon_021_a_refused_client_calls_nothing_more() {
     assert_eq!(local(&env).does("secrets.list", json!({})), json!([]));
 }
 
-/// REQ-DAEMON-021: a hello whose parameters the method does not take is none, and may be said
+/// A hello whose parameters the method does not take is none, and may be said
 /// again.
 #[test]
-fn req_daemon_021_a_hello_that_is_none_may_be_said_again() {
+fn a_hello_that_is_none_may_be_said_again() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -244,10 +249,10 @@ fn req_daemon_021_a_hello_that_is_none_may_be_said_again() {
     client.does("hosts.list", json!({}));
 }
 
-/// REQ-DAEMON-021, REQ-DAEMON-022: calls sent right behind the hello keep the order of those
+/// Calls sent right behind the hello keep the order of those
 /// naming one `sub`, and one of them cancelled is answered once.
 #[test]
-fn req_daemon_021_many_calls_right_behind_the_hello() {
+fn many_calls_right_behind_the_hello() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -321,10 +326,10 @@ fn a_line_too_long_closes_its_session_alone() {
     other.does("hosts.list", json!({}));
 }
 
-/// REQ-DAEMON-022: calls of one session are carried out side by side; one that takes long delays
+/// Calls of one session are carried out side by side; one that takes long delays
 /// no other, and an id still in use is refused.
 #[test]
-fn req_daemon_022_a_slow_call_delays_no_other() {
+fn a_slow_call_delays_no_other() {
     let env = IsolatedEnv::new();
     let (_daemon, waits) = slow(&env);
     let mut client = local(&env);
@@ -397,10 +402,10 @@ fn many_slow_calls_of_one_session_delay_no_other() {
     assert_eq!(answered, (0..CALLS).collect::<Vec<_>>());
 }
 
-/// REQ-DAEMON-022: a call cancelled while it runs is answered once; the cancel is not, nor is one
+/// A call cancelled while it runs is answered once; the cancel is not, nor is one
 /// naming a call answered already or never made.
 #[test]
-fn req_daemon_022_a_cancelled_call_is_answered_once() {
+fn a_cancelled_call_is_answered_once() {
     let env = IsolatedEnv::new();
     let (_daemon, waits) = slow(&env);
     let mut client = local(&env);
@@ -423,10 +428,10 @@ fn req_daemon_022_a_cancelled_call_is_answered_once() {
     assert_eq!(next["id"], "last", "something else was sent: {next}");
 }
 
-/// REQ-DAEMON-003, REQ-DAEMON-022: a repeat of a write still going waits for its answer, and can
+/// A repeat of a write still going waits for its answer, and can
 /// be given up without the write being.
 #[test]
-fn req_daemon_003_a_repeat_waits_for_the_first_and_can_be_given_up() {
+fn a_repeat_waits_for_the_first_and_can_be_given_up() {
     let env = IsolatedEnv::new();
     // A pipe, which keeps whoever reads it waiting until it is written to.
     let at = env.data.join("hmz").join("secrets.json");
@@ -457,10 +462,10 @@ fn req_daemon_003_a_repeat_waits_for_the_first_and_can_be_given_up() {
     assert_eq!(&held["phone"]["secret"], secret);
 }
 
-/// REQ-DAEMON-003: a write whose client left before it was answered ends all the same, and is what
+/// A write whose client left before it was answered ends all the same, and is what
 /// that client is answered with as it comes back and repeats it.
 #[test]
-fn req_daemon_003_a_write_goes_on_without_its_client() {
+fn a_write_goes_on_without_its_client() {
     let env = IsolatedEnv::new();
     let at = env.data.join("hmz").join("secrets.json");
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
@@ -557,10 +562,10 @@ fn a_daemon_whose_name_cannot_be_written_says_to_what() {
     assert!(why.ends_with(".new: File too large (os error 27)"), "{why}");
 }
 
-/// REQ-DAEMON-003: a key is one device's: another that says the same has its own write carried
+/// A key is one device's: another that says the same has its own write carried
 /// out, and is answered for that one.
 #[test]
-fn req_daemon_003_a_key_is_one_devices() {
+fn a_key_is_one_devices() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
@@ -588,10 +593,10 @@ fn req_daemon_003_a_key_is_one_devices() {
     }
 }
 
-/// REQ-DAEMON-003: a refusal is replayed as an answer is, one key is every session's of a
+/// A refusal is replayed as an answer is, one key is every session's of a
 /// device, and a key the contract does not allow is refused with nothing carried out.
 #[test]
-fn req_daemon_003_what_a_key_is_kept_with() {
+fn what_a_key_is_kept_with() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
@@ -650,11 +655,11 @@ fn fills(env: &IsolatedEnv) -> DaemonGuard {
     started(env, command)
 }
 
-/// REQ-DAEMON-003, INV-DAEMON-002: a write that fails part way leaves the file as it was with
+/// A write that fails part way leaves the file as it was with
 /// nothing beside it, and its failure, which nobody foresaw, is what a repeat of it is answered.
 #[cfg(target_os = "linux")]
 #[test]
-fn req_daemon_003_a_write_that_fails_part_way() {
+fn a_write_that_fails_part_way() {
     let env = IsolatedEnv::new();
     let daemon = fills(&env);
     let mut client = local(&env);
@@ -763,10 +768,10 @@ fn what_is_not_ascii_is_written_as_itself() {
     assert_eq!(said.matches('\n').count(), 1, "{said}");
 }
 
-/// REQ-DAEMON-002: every parameter a method does not take is named, in the order sent; and
+/// Every parameter a method does not take is named, in the order sent; and
 /// neither a float that is whole nor a truth is a whole number.
 #[test]
-fn req_daemon_002_parameters_too_many_and_of_another_type() {
+fn parameters_too_many_and_of_another_type() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);
@@ -783,9 +788,9 @@ fn req_daemon_002_parameters_too_many_and_of_another_type() {
     assert_eq!(client.call("files.read", given)["error"]["code"], 404);
 }
 
-/// REQ-DAEMON-001: `rpc.discover` answers the document published, whole.
+/// `rpc.discover` answers the document published, whole.
 #[test]
-fn req_daemon_001_the_document_answered_is_the_one_published() {
+fn the_document_answered_is_the_one_published() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let published = include_str!("../../../protocol/daemon/openrpc.json");

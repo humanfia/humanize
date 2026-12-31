@@ -567,7 +567,7 @@ mod tests {
         (nix::unistd::pipe().unwrap().1.into(), "Broken pipe")
     }
 
-    /// REQ-FLOW-023: a journal that cannot be written.
+    /// A journal that cannot be written.
     #[tokio::test]
     async fn a_journal_that_cannot_be_written_is_put_aside_and_says_so() {
         let at = tempfile::tempdir().unwrap();

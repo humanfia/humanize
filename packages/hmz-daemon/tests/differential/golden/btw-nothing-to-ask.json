@@ -155,8 +155,8 @@
   },
   {
    "error": {
-    "code": 404,
-    "message": "There is no epic former."
+    "code": 409,
+    "message": "there is no directory /w on this machine"
    },
    "method": "btw.ask",
    "params": {

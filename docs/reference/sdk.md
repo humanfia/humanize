@@ -25,7 +25,6 @@ For a walkthrough, read [The Python SDK](../builder/sdk.md) or [Drive Humanize f
 | `Flowverses` | class | Flow sources and installed flows. `Hmz().verses`. |
 | `Accounts` | class | Accounts that agents run as. `Hmz().accounts`. |
 | `Machines` | class | Saved machines. `Hmz().machines`. |
-| `Runtimes` | class | What `Machines` was called before, with the same members. `Hmz().runtimes`. |
 | `EnvDrivers` | class | Env drivers and installing them. `Hmz().env_drivers`. |
 | `HarnessDrivers` | class | Harness drivers and installing them. `Hmz().harness_drivers`. |
 | `NousBook` | class | Every nous. `Hmz().nous`. |
@@ -59,7 +58,6 @@ class Hmz:
 | `verses` | `Flowverses` | [Flowverses](#flowverses). Same object as `flows.verses`. |
 | `accounts` | `Accounts` | [Accounts](#accounts). |
 | `machines` | `Machines` | [Machines](#machines). |
-| `runtimes` | `Runtimes` | The same, by its earlier name. |
 | `env_drivers` | `EnvDrivers` | [EnvDrivers](#envdrivers). |
 | `harness_drivers` | `HarnessDrivers` | [HarnessDrivers](#harnessdrivers). |
 | `nous` | `NousBook` | [NousBook](#nousbook). |
@@ -76,8 +74,8 @@ class Hmz:
 | `read(argv)` | `Line` | Parses an `hmz run` argument list (without `run`). Loads no flow. The daemon reads `-a` and `-e` for this workspace, and is started if none runs; a line with neither reaches no daemon. Raises `SystemExit(2)` if argparse rejects the line or an `-a`, `-e` or `-p` value cannot be read, and `OSError` if the daemon cannot be reached. |
 | `exec(argv)` | what the flow returned | Calls `read(argv)`, `run(...)`, then `Run.run()`. Draws nothing and installs no signal handlers. |
 | `installed()` | dict of name to tuple of `Model` | Backends installed on the daemon's machine, mapped to the models they last reported for its own sign-in: an empty tuple for a backend never queried. |
-| `installable()` | dict of name to tuple of `Model` | Optional backends with an installed binary but a missing Python extra on the daemon's machine. |
-| `adding(backend)` | `str` | What the daemon's machine is missing for a backend and the command to add it. Raises `ValueError` for a backend Humanize does not drive. |
+| `installable()` | dict of name to tuple of `Model` | Backends whose Python packages the daemon has yet to install on its machine, which it does as an agent of one is first driven. |
+| `adding(backend)` | `str` | What the daemon's machine is missing for a backend or, where the daemon does not install it itself, how to install its CLI. Raises `ValueError` for a backend Humanize does not drive. |
 | `ready_to_open(backend)` | `bool` | Whether a backend installed on the daemon's machine can be auto-selected: never `litellm`, and `dsh` only once its account there is configured. |
 | `reports()` | `bool` | Starts error reporting if previously enabled. Returns whether reporting is active. Never prompts. |
 
@@ -393,7 +391,7 @@ A sign-in method with `terminal` set runs the backend's own sign-in, which needs
 
 ## Machines {#machines}
 
-Access via `Hmz().machines`. `Hmz().runtimes`, `Runtimes`, `Runtime` and `RuntimeDriver` are earlier names of `Hmz().machines`, `Machines`, `MachineRecord` and `MachineDriver`. Every member asks this machine's daemon, starting it if none runs: what a driver finds and every runtime reached are the daemon machine's. `driver` is the id of any env driver but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the driver's own `Config` checks, and its `workdir`, `fallback` and `auto`. See [Environments and runtimes](environments.md) for runtime fields.
+Access via `Hmz().machines`. Every member asks this machine's daemon, starting it if none runs: what a driver finds and every runtime reached are the daemon machine's. `driver` is the id of any env driver but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the driver's own `Config` checks, and its `workdir`, `fallback` and `auto`. See [Environments and runtimes](environments.md) for runtime fields.
 
 | Method | Returns | What it does |
 | --- | --- | --- |

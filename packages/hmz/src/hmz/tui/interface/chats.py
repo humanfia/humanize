@@ -296,7 +296,7 @@ class _Chats(_Hosts):
             self._natives, self._natives_of, self._listed = [], "", False
             kept = self._kept_here()
             self._forgets_prefer(kept)
-            self._chat_runs = self._chat_agent(kept)
+            self._chooses_agent(kept)
             if self._epic_as or self._slot.startswith("chat:"):
                 from hmz.sdk.frontend import chat_slot
 

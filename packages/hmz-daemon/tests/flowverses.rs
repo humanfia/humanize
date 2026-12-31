@@ -111,7 +111,7 @@ fn refused(said: &Value, code: i64, why: &str) {
     assert!(message.contains(why), "{message}");
 }
 
-/// REQ-DAEMON-042 (No version is named): the newest that is no prerelease is installed, and an
+/// REQ-DAEMON-042: the newest that is no prerelease is installed, and an
 /// installed one is told of a newer.
 #[test]
 fn req_daemon_042_the_newest_release_is_installed_where_none_is_named() {
@@ -266,7 +266,7 @@ fn req_daemon_042_a_switch_is_never_seen_half_done() {
     assert_eq!(at.parent().unwrap().read_dir().unwrap().count(), 1);
 }
 
-/// REQ-DAEMON-042 (An epic is going): no flow is installed, uninstalled or taken away with its
+/// REQ-DAEMON-042: no flow is installed, uninstalled or taken away with its
 /// flowverse while an epic runs or is stopping. A flowverse is added and fetched all the same.
 #[test]
 fn req_daemon_042_flows_change_once_no_epic_is_going() {
@@ -621,10 +621,10 @@ impl Waiting {
     }
 }
 
-/// REQ-DAEMON-022: what is given up as it looks is answered so, and not with what it had not seen;
+/// What is given up as it looks is answered so, and not with what it had not seen;
 /// what was changed by then is answered as that, with all there is.
 #[test]
-fn req_daemon_022_a_list_given_up_is_no_answer() {
+fn a_list_given_up_is_no_answer() {
     let home = Waiting::new("status");
     std::fs::write(&home.goes, "").unwrap();
     let _daemon = home.starts();
@@ -664,10 +664,10 @@ fn req_daemon_022_a_list_given_up_is_no_answer() {
     assert_eq!(one["edited"], true, "{said}");
 }
 
-/// REQ-DAEMON-022: a daemon that stops while it lists what there is after a change ends the git that
+/// A daemon that stops while it lists what there is after a change ends the git that
 /// asks, and does not wait for it.
 #[test]
-fn req_daemon_022_a_stop_ends_the_list_after_a_change() {
+fn a_stop_ends_the_list_after_a_change() {
     let home = Waiting::new("status");
     std::fs::write(&home.goes, "").unwrap();
     let mut daemon = home.starts();
@@ -701,7 +701,7 @@ fn lists(client: &mut RpcClient, name: &str) -> Vec<Value> {
     flows.map(|one| one["id"].clone()).collect()
 }
 
-/// REQ-DAEMON-045 (A flow has a newer version, No network): what is newer since is told of once the
+/// REQ-DAEMON-045: what is newer since is told of once the
 /// daemon has started, with nobody asking for it, and what was known of a repository that is not
 /// to be reached stays.
 #[test]
@@ -868,7 +868,7 @@ fn req_daemon_042_a_flow_at_a_ref_there_is_not_is_refused() {
     assert!(!kept.join("installed/x").exists() && !kept.join("tags.json").exists());
 }
 
-/// REQ-DAEMON-045 (No network, A flowverse somebody edited): calls are answered while flowverses
+/// REQ-DAEMON-045: calls are answered while flowverses
 /// are fetched, with what was fetched last; and one somebody wrote into is left as it is.
 #[test]
 fn req_daemon_045_the_fetch_of_a_start_is_waited_for_by_nobody() {
@@ -910,7 +910,7 @@ fn req_daemon_045_the_fetch_of_a_start_is_waited_for_by_nobody() {
     assert_eq!(lists(&mut client, "edited"), [""; 0]);
 }
 
-/// REQ-DAEMON-045 (A flow has a newer version): a flowverse whose fetch was cut short, once git had
+/// REQ-DAEMON-045: a flowverse whose fetch was cut short, once git had
 /// written what was fetched and not yet that it stands there, was edited by nobody: the next daemon
 /// fetches it.
 #[cfg(target_os = "linux")]

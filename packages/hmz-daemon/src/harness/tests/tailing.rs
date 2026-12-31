@@ -217,10 +217,10 @@ fn adds(path: &Path, more: &[u8]) {
 
 const LOG: &str = "sessions/a/c-1.jsonl";
 
-/// REQ-DAEMON-105, REQ-HRNDRV-064: a log grows here by whole lines as its CLI runs, and is what
+/// A log grows here by whole lines as its CLI runs, and is what
 /// the other machine has before the driver is told of its end.
 #[tokio::test]
-async fn req_daemon_105_a_log_grows_by_whole_lines_and_is_whole_at_the_end() {
+async fn a_log_grows_by_whole_lines_and_is_whole_at_the_end() {
     let far = Far::new();
     let log = far.there(LOG);
     let process = far.starts().await;
@@ -243,10 +243,10 @@ async fn req_daemon_105_a_log_grows_by_whole_lines_and_is_whole_at_the_end() {
     assert_eq!(far.here("sessions/a/c-2.jsonl"), None);
 }
 
-/// REQ-DAEMON-105, REQ-HRNDRV-064: a database is not copied while its CLI runs, and is whole here
+/// A database is not copied while its CLI runs, and is whole here
 /// before the driver is told of its end.
 #[tokio::test]
-async fn req_hrndrv_064_a_database_is_copied_whole_at_the_end_alone() {
+async fn a_database_is_copied_whole_at_the_end_alone() {
     let far = Far::new();
     let process = far.starts().await;
     let first: Vec<u8> = (0..100_000_u32).flat_map(u32::to_le_bytes).collect();
@@ -261,9 +261,9 @@ async fn req_hrndrv_064_a_database_is_copied_whole_at_the_end_alone() {
     assert!(far.here("c-1.sqlite").unwrap() == last);
 }
 
-/// REQ-DAEMON-105: a log that is written anew, by another file or in place, is here as it is there.
+/// A log that is written anew, by another file or in place, is here as it is there.
 #[tokio::test]
-async fn req_daemon_105_a_log_that_is_written_anew_is_copied_anew() {
+async fn a_log_that_is_written_anew_is_copied_anew() {
     let far = Far::new();
     let log = far.there(LOG);
     let process = far.starts().await;
@@ -283,9 +283,9 @@ async fn req_daemon_105_a_log_that_is_written_anew_is_copied_anew() {
     assert_eq!(far.here(LOG).unwrap(), b"another\nOF ITS\nown\n");
 }
 
-/// REQ-DAEMON-105: nothing is read through a link, of a log or of a directory on the way to it.
+/// Nothing is read through a link, of a log or of a directory on the way to it.
 #[tokio::test]
-async fn req_daemon_105_nothing_is_read_through_a_link() {
+async fn nothing_is_read_through_a_link() {
     let far = Far::new();
     let secrets = far.at.path().join("secrets");
     fs::create_dir(&secrets).unwrap();
@@ -333,10 +333,10 @@ async fn nothing_is_written_through_a_link() {
     assert_eq!(fs::read_dir(&mine).unwrap().count(), 1);
 }
 
-/// REQ-DAEMON-105: a machine that does not answer fails nothing, and what was missed is copied
+/// A machine that does not answer fails nothing, and what was missed is copied
 /// once it does.
 #[tokio::test]
-async fn req_daemon_105_a_machine_that_is_gone_fails_no_turn() {
+async fn a_machine_that_is_gone_fails_no_turn() {
     let far = Far::new();
     let process = far.starts().await;
     adds(&far.there(LOG), b"one\n");
@@ -352,10 +352,10 @@ async fn req_daemon_105_a_machine_that_is_gone_fails_no_turn() {
     assert_eq!(far.said(&far.kept()), 1);
 }
 
-/// REQ-HRNDRV-064: a conversation that is named only once its CLI has ended is here before the
+/// A conversation that is named only once its CLI has ended is here before the
 /// driver is answered.
 #[tokio::test]
-async fn req_hrndrv_064_a_conversation_named_late_is_copied_then() {
+async fn a_conversation_named_late_is_copied_then() {
     let far = Far::new();
     lock(&far.side.afar).as_mut().unwrap().conversation = None;
     let process = far.starts().await;
@@ -369,9 +369,9 @@ async fn req_hrndrv_064_a_conversation_named_late_is_copied_then() {
     assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
 }
 
-/// REQ-HRNDRV-064: a database is not copied as another program of the session ends beside its CLI.
+/// A database is not copied as another program of the session ends beside its CLI.
 #[tokio::test]
-async fn req_hrndrv_064_a_database_is_not_copied_beside_its_cli() {
+async fn a_database_is_not_copied_beside_its_cli() {
     let far = Far::new();
     let process = far.starts().await;
     let beside = far.starts().await;
@@ -385,10 +385,10 @@ async fn req_hrndrv_064_a_database_is_not_copied_beside_its_cli() {
     assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
 }
 
-/// REQ-DAEMON-105: what a CLI kept is copied though its driver is gone, or its session was closed
+/// What a CLI kept is copied though its driver is gone, or its session was closed
 /// or moved before the first copy was made.
 #[tokio::test]
-async fn req_daemon_105_all_is_copied_however_its_cli_ends() {
+async fn all_is_copied_however_its_cli_ends() {
     let far = Far::new();
     far.starts().await;
     fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
@@ -411,10 +411,10 @@ async fn req_daemon_105_all_is_copied_however_its_cli_ends() {
     assert_eq!(far.here(LOG).unwrap(), b"one\n");
 }
 
-/// REQ-DAEMON-105, REQ-HRNDRV-064: what a database had beside it goes with the one that had it: an
+/// What a database had beside it goes with the one that had it: an
 /// older log of writes would have the newer database read as the older.
 #[tokio::test]
-async fn req_daemon_105_a_database_has_nothing_beside_it_of_an_older_one() {
+async fn a_database_has_nothing_beside_it_of_an_older_one() {
     let far = Far::new();
     let (db, wal) = (far.there("c-1.sqlite"), far.there("c-1.sqlite-wal"));
     let process = far.starts().await;
@@ -450,10 +450,10 @@ async fn req_daemon_105_a_database_has_nothing_beside_it_of_an_older_one() {
     assert_eq!(far.here("c-1.sqlite-wal").unwrap(), b"beside");
 }
 
-/// REQ-DAEMON-105: a file there is no room for here fails as one that cannot be read does: that is
+/// A file there is no room for here fails as one that cannot be read does: that is
 /// said once, nothing of it is here, and all else is.
 #[tokio::test]
-async fn req_daemon_105_what_there_is_no_room_for_is_left_alone() {
+async fn what_there_is_no_room_for_is_left_alone() {
     let far = Far::new();
     let process = far.starts().await;
     adds(&far.there(LOG), b"one\ntwo");
@@ -466,9 +466,9 @@ async fn req_daemon_105_what_there_is_no_room_for_is_left_alone() {
     assert_eq!(far.said(&far.kept()), 1);
 }
 
-/// REQ-DAEMON-105: one copy leaves as much room here as it takes, for all others to go on.
+/// One copy leaves as much room here as it takes, for all others to go on.
 #[tokio::test]
-async fn req_daemon_105_a_copy_takes_no_more_than_half_of_the_room() {
+async fn a_copy_takes_no_more_than_half_of_the_room() {
     let far = Far::new();
     far.has_free(3 << 20);
     let process = far.starts().await;
@@ -480,9 +480,9 @@ async fn req_daemon_105_a_copy_takes_no_more_than_half_of_the_room() {
     assert_eq!(far.said(&far.kept()), 1);
 }
 
-/// REQ-DAEMON-105: what one copy is yet to write is no room for another, until it is here.
+/// What one copy is yet to write is no room for another, until it is here.
 #[tokio::test]
-async fn req_daemon_105_copies_that_go_on_together_share_the_room() {
+async fn copies_that_go_on_together_share_the_room() {
     let far = Far::new();
     far.has_free(3 << 20);
     let (first, second) = (vec![1; 5 << 18], vec![2; 1 << 20]);
@@ -521,10 +521,10 @@ async fn req_daemon_105_copies_that_go_on_together_share_the_room() {
     assert!(far.here("c-2.sqlite").unwrap() == second);
 }
 
-/// REQ-HRNDRV-064: a last copy that nobody waits for any more has an end, though something comes of
+/// A last copy that nobody waits for any more has an end, though something comes of
 /// it all the while, and that it was not done is said.
 #[tokio::test]
-async fn req_hrndrv_064_a_last_copy_nobody_waits_for_has_an_end() {
+async fn a_last_copy_nobody_waits_for_has_an_end() {
     for closes in [true, false] {
         let far = Far::new();
         far.has_free(1 << 40);
@@ -550,10 +550,10 @@ async fn req_hrndrv_064_a_last_copy_nobody_waits_for_has_an_end() {
     }
 }
 
-/// REQ-HRNDRV-064: a last copy that was stopped for the next CLI is made again where that is not
+/// A last copy that was stopped for the next CLI is made again where that is not
 /// started.
 #[tokio::test]
-async fn req_hrndrv_064_a_copy_is_not_lost_to_a_cli_that_does_not_start() {
+async fn a_copy_is_not_lost_to_a_cli_that_does_not_start() {
     let far = Far::new();
     let process = far.starts().await;
     let whole = vec![b'a'; 4 << 20];
@@ -576,10 +576,10 @@ async fn req_hrndrv_064_a_copy_is_not_lost_to_a_cli_that_does_not_start() {
     far.has("c-1.sqlite", &whole).await;
 }
 
-/// REQ-HRNDRV-064: all is copied over a connection that is too slow for as much at once as others
+/// All is copied over a connection that is too slow for as much at once as others
 /// carry, a log as it grows as well.
 #[tokio::test]
-async fn req_hrndrv_064_all_is_copied_over_a_slow_connection() {
+async fn all_is_copied_over_a_slow_connection() {
     let far = Far::new();
     far.fates(|_, from, to| (to - from > 600 << 10).then(|| Fate::Late(CancellationToken::new())));
     let process = far.starts().await;
@@ -596,10 +596,10 @@ async fn req_hrndrv_064_all_is_copied_over_a_slow_connection() {
     assert!(far.here("c-1.sqlite").unwrap() == lines);
 }
 
-/// REQ-HRNDRV-064: a part of a database that fails is read again, however long it took to, and what
+/// A part of a database that fails is read again, however long it took to, and what
 /// came before it is not.
 #[tokio::test]
-async fn req_hrndrv_064_a_database_goes_on_from_where_it_failed() {
+async fn a_database_goes_on_from_where_it_failed() {
     let far = Far::new();
     let process = far.starts().await;
     let whole = vec![b'a'; 20 << 20];
@@ -621,9 +621,9 @@ async fn req_hrndrv_064_a_database_goes_on_from_where_it_failed() {
     assert!(from.len() > 1 && from.iter().all(|one| *one >= from[0]));
 }
 
-/// REQ-DAEMON-105: lengths no file has, as a machine may say them, are no less than they are.
+/// Lengths no file has, as a machine may say them, are no less than they are.
 #[tokio::test]
-async fn req_daemon_105_what_is_said_to_be_longer_than_all_is_passed_over() {
+async fn what_is_said_to_be_longer_than_all_is_passed_over() {
     let far = Far::new();
     let process = far.starts().await;
     let most = u64::MAX;
@@ -651,10 +651,10 @@ async fn what_was_never_written_takes_no_room() {
     }
 }
 
-/// REQ-HRNDRV-064: all is here as the CLI has ended, though another program of its session that is
+/// All is here as the CLI has ended, though another program of its session that is
 /// none still runs.
 #[tokio::test]
-async fn req_hrndrv_064_all_is_copied_beside_a_program_that_is_no_cli() {
+async fn all_is_copied_beside_a_program_that_is_no_cli() {
     let far = Far::new();
     let process = far.starts().await;
     fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
@@ -674,10 +674,10 @@ async fn req_hrndrv_064_all_is_copied_beside_a_program_that_is_no_cli() {
     let _ = tokio::join!(beside, ends);
 }
 
-/// REQ-DAEMON-105: a log that is emptied is empty here, and in the way of no other: some a `head`
+/// A log that is emptied is empty here, and in the way of no other: some a `head`
 /// refuses to read nothing.
 #[tokio::test]
-async fn req_daemon_105_a_log_that_is_emptied_is_in_nobodys_way() {
+async fn a_log_that_is_emptied_is_in_nobodys_way() {
     let far = Far::new();
     let head = far.at.path().join("bin/head");
     let refuses = "#!/bin/sh\n[ \"$2\" -gt 0 ] || exit 1\nPATH=${PATH#*:} exec head \"$@\"\n";
@@ -701,10 +701,10 @@ async fn req_daemon_105_a_log_that_is_emptied_is_in_nobodys_way() {
     assert_eq!(far.here(LOG).unwrap(), b"");
 }
 
-/// REQ-DAEMON-105: the log of a run says once that a machine's cannot be copied, whatever else
+/// The log of a run says once that a machine's cannot be copied, whatever else
 /// goes well there, and that of another run says it for itself.
 #[tokio::test]
-async fn req_daemon_105_a_machine_that_is_gone_is_said_once_for_each_run() {
+async fn a_machine_that_is_gone_is_said_once_for_each_run() {
     let far = Far::new();
     far.broken.store(true, Ordering::SeqCst);
     far.starts().await;
@@ -729,10 +729,10 @@ async fn req_daemon_105_a_machine_that_is_gone_is_said_once_for_each_run() {
     assert_eq!((far.said(&next), far.said(&far.kept())), (1, 1));
 }
 
-/// REQ-HRNDRV-064: the last copy waits for none that is under way as the CLI ends, which may be of
+/// The last copy waits for none that is under way as the CLI ends, which may be of
 /// a machine that does not answer.
 #[tokio::test]
-async fn req_hrndrv_064_a_copy_that_hangs_does_not_hold_the_last() {
+async fn a_copy_that_hangs_does_not_hold_the_last() {
     let far = Far::new();
     let process = far.starts().await;
     adds(&far.there(LOG), b"one\n");
@@ -751,10 +751,10 @@ async fn req_hrndrv_064_a_copy_that_hangs_does_not_hold_the_last() {
     assert_eq!(far.here(LOG).unwrap(), b"one\n");
 }
 
-/// REQ-HRNDRV-060, REQ-HRNDRV-064: the end of a turn that is given up is told though the machine
+/// The end of a turn that is given up is told though the machine
 /// does not answer, and what comes of it later is here all the same.
 #[tokio::test]
-async fn req_hrndrv_060_a_turn_given_up_does_not_wait_for_a_machine() {
+async fn a_turn_given_up_does_not_wait_for_a_machine() {
     let far = Far::new();
     let over = far.side.turns("t-1");
     let process = far.starts().await;
@@ -769,10 +769,10 @@ async fn req_hrndrv_060_a_turn_given_up_does_not_wait_for_a_machine() {
     far.has(LOG, b"one\n").await;
 }
 
-/// REQ-HRNDRV-064: a database is not copied as a CLI runs, nor is the next one started before that
+/// A database is not copied as a CLI runs, nor is the next one started before that
 /// of the last is here.
 #[tokio::test]
-async fn req_hrndrv_064_the_next_cli_waits_for_the_copy_of_the_last() {
+async fn the_next_cli_waits_for_the_copy_of_the_last() {
     let far = Far::new();
     let process = far.starts().await;
     let whole = vec![b'a'; 20 << 20];
@@ -783,10 +783,10 @@ async fn req_hrndrv_064_the_next_cli_waits_for_the_copy_of_the_last() {
     assert!(far.here("c-1.sqlite").is_some_and(|one| one == whole));
 }
 
-/// REQ-DAEMON-104, REQ-DAEMON-105: nothing is held for a program that has ended: neither what it
+/// Nothing is held for a program that has ended: neither what it
 /// calls back by, nor the machine its conversation was on.
 #[tokio::test]
-async fn req_daemon_104_a_program_that_has_ended_holds_nothing() {
+async fn a_program_that_has_ended_holds_nothing() {
     let far = Far::new();
     let process = far.starts().await;
     adds(&far.there(LOG), b"one\n");
@@ -801,10 +801,10 @@ async fn req_daemon_104_a_program_that_has_ended_holds_nothing() {
     assert_eq!(looked.await.unwrap()["waiting"], 0);
 }
 
-/// REQ-HRNDRV-064: a program run to its end is answered for once what its CLI kept is here, and no
+/// A program run to its end is answered for once what its CLI kept is here, and no
 /// later than its time is over, whatever its machine does.
 #[tokio::test]
-async fn req_hrndrv_064_a_program_that_was_run_is_waited_for_no_longer_than_its_time() {
+async fn a_program_that_was_run_is_waited_for_no_longer_than_its_time() {
     let far = Far::new();
     let run = |within: u64| {
         let asked = json!({"session_id": "one", "argv": ["sh"], "timeout_ms": within});
@@ -830,9 +830,9 @@ async fn req_hrndrv_064_a_program_that_was_run_is_waited_for_no_longer_than_its_
     assert!(since.elapsed() < SOON, "{:?}", since.elapsed());
 }
 
-/// REQ-HRNDRV-064: a last copy that fails for a moment is made again before the end is told.
+/// A last copy that fails for a moment is made again before the end is told.
 #[tokio::test]
-async fn req_hrndrv_064_a_last_copy_that_fails_is_tried_again() {
+async fn a_last_copy_that_fails_is_tried_again() {
     let far = Far::new();
     let process = far.starts().await;
     fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
@@ -844,6 +844,131 @@ async fn req_hrndrv_064_a_last_copy_that_fails_is_tried_again() {
     };
     tokio::join!(far.ends(&process), back);
     assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
+    assert_eq!(far.said(&far.kept()), 0);
+}
+
+/// The end is told though the machine is out of reach, once that has lasted, and that the
+/// conversation is not here is said, but where it was said since it last was copied.
+#[tokio::test]
+async fn a_last_copy_of_a_machine_out_of_reach_is_given_up() {
+    let far = Far::new();
+    let process = far.starts().await;
+    adds(&far.there(LOG), b"one\n");
+    far.has(LOG, b"one\n").await;
+    far.gone.store(true, Ordering::SeqCst);
+    waited("its being said", || far.said(&far.kept()) == 1).await;
+    // It is back, and goes again as the CLI ends.
+    far.gone.store(false, Ordering::SeqCst);
+    adds(&far.there(LOG), b"two\n");
+    far.has(LOG, b"one\ntwo\n").await;
+    adds(&far.there(LOG), b"three\n");
+    far.gone.store(true, Ordering::SeqCst);
+    let since = Instant::now();
+    far.ends(&process).await;
+    let took = since.elapsed();
+    assert!(took >= Duration::from_secs(3) && took < SOON, "{took:?}");
+    assert_eq!(far.here(LOG).unwrap(), b"one\ntwo\n");
+    assert_eq!(far.said(&far.kept()), 2);
+
+    let process = far.starts().await;
+    far.ends(&process).await;
+    assert_eq!(far.said(&far.kept()), 2);
+}
+
+/// What is read and cannot be written here is not copied: that is tried again, and
+/// given up where it goes on, however often it is read.
+#[tokio::test]
+async fn what_cannot_be_written_is_not_taken_for_copied() {
+    for lasts in [false, true] {
+        for (name, size) in [(LOG, 4), (LOG, 9 << 20), ("c-1.sqlite", 4)] {
+            let far = Far::new();
+            // Nothing can be made there before what this leads to is.
+            let (leads, to) = (far.at.path().join("leads"), far.at.path().join("to"));
+            std::os::unix::fs::symlink(&to, &leads).unwrap();
+            let kept = leads.join("kept");
+            lock(&far.side.afar).as_mut().unwrap().kept = kept.clone();
+            let process = far.starts().await;
+            let whole = vec![b'a'; size];
+            fs::write(far.there(name), &whole).unwrap();
+            let back = async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if !lasts {
+                    fs::create_dir(&to).unwrap();
+                }
+            };
+            tokio::join!(far.ends(&process), back);
+            let here = fs::read(kept.join(name)).ok();
+            assert_eq!(
+                here.is_some_and(|one| one == whole),
+                !lasts,
+                "{name} {size}"
+            );
+            assert_eq!(far.said(&kept), usize::from(lasts), "{name} {size}");
+        }
+    }
+}
+
+/// A database that was read and could not be put in place is not here: it is copied
+/// anew, and given up where that goes on, for which another waits in no case.
+#[tokio::test]
+async fn a_database_that_is_not_put_in_place_is_not_copied() {
+    for lasts in [false, true] {
+        let far = Far::new();
+        // Enough for it once, at a half of this for one copy.
+        far.has_free(50 << 20);
+        let process = far.starts().await;
+        let record = json!({"session_id": "one", "conversation": "c-2", "holder": null});
+        far.pair.asks("session.record", record).await.unwrap();
+        let whole = vec![b'a'; 20 << 20];
+        fs::write(far.there("c-1.sqlite"), &whole).unwrap();
+        fs::write(far.there("c-2.sqlite"), b"other").unwrap();
+        let (kept, mut fails) = (far.kept(), true);
+        // What it is written as first goes, before the last of it is read.
+        far.fates(move |path, _, to| {
+            if path == "c-1.sqlite" && to == 20 << 20 && fails {
+                fails = lasts;
+                for one in fs::read_dir(&kept).unwrap().flatten() {
+                    if one.file_name().to_string_lossy().ends_with(".hmz-tmp") {
+                        fs::remove_file(one.path()).unwrap();
+                    }
+                }
+            }
+            None
+        });
+        far.ends(&process).await;
+        let here = far.here("c-1.sqlite");
+        assert_eq!(here.is_some_and(|one| one == whole), !lasts);
+        assert_eq!(far.here("c-2.sqlite").unwrap(), b"other");
+        assert_eq!(far.said(&far.kept()), usize::from(lasts));
+    }
+}
+
+/// The next CLI waits for so long and no longer: what the last copy of the one before it was at is
+/// let be then, its end is told, and nothing is said of it.
+#[tokio::test]
+async fn a_last_copy_gives_way_to_the_next_cli() {
+    let far = Far::new();
+    far.has_free(1 << 40);
+    let process = far.starts().await;
+    let long = fs::File::create(far.there("c-1.sqlite")).unwrap();
+    long.set_len(1 << 30).unwrap();
+    far.fates(|_, _, _| Some(Fate::Late(after(Duration::from_secs(1)))));
+    let stops = json!({"process": process});
+    far.pair.asks("process.stop", stops).await.unwrap();
+    let since = Instant::now();
+    let is_told = || !lock(&far.pair.got).exited.is_empty();
+    let early = async {
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        assert!(!is_told());
+    };
+    let (next, ()) = tokio::join!(far.starts(), early);
+    let waited_for = since.elapsed().as_secs();
+    assert!((15..30).contains(&waited_for), "{waited_for}");
+    waited("the end of the first", is_told).await;
+    let told = lock(&far.pair.got).exited.clone();
+    assert!(told.len() == 1 && told[0]["process"] == process && process != next);
+    assert_eq!(far.here("c-1.sqlite"), None);
+    assert_eq!(far.said(&far.kept()), 0);
 }
 
 /// A session of this machine has nothing to copy, and one that is closed has what it had copied.
@@ -889,10 +1014,10 @@ fn steps() -> impl Strategy<Value = Vec<Step>> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(24))]
 
-    /// REQ-HRNDRV-064: whatever a CLI does to its log, the copy is that as the driver is told of
+    /// Whatever a CLI does to its log, the copy is that as the driver is told of
     /// the end, and one program of the session goes on from another.
     #[test]
-    fn req_hrndrv_064_the_copy_is_what_the_log_is_at_each_end(steps in steps()) {
+    fn the_copy_is_what_the_log_is_at_each_end(steps in steps()) {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
         runtime.unwrap().block_on(async move {
             let far = Far::new();

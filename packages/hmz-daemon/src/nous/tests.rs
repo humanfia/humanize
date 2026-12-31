@@ -175,7 +175,7 @@ fn a_graph_is_read_in_every_shape_it_is_written_in() {
     }
 }
 
-/// REQ-DAEMON-041: read, set, renamed and cleared, and refused in the same words.
+/// Read, set, renamed and cleared, and refused in the same words.
 #[test]
 fn a_book_changes_as_the_table_says() {
     let known = &HARNESSES.known;
@@ -236,7 +236,7 @@ fn a_book_changes_as_the_table_says() {
     );
 }
 
-/// REQ-DAEMON-041: where the Python daemon refuses every change to a book of which one entry names
+/// Where the Python daemon refuses every change to a book of which one entry names
 /// another whose driver is away, that entry is left as it is. A nous being set may not name one.
 #[test]
 fn what_was_written_may_name_one_that_is_away() {
@@ -499,12 +499,12 @@ fn alike(one: &Nous, was: &Nous) -> bool {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
-    /// REQ-DAEMON-041: what is written is read back as it was.
+    /// What is written is read back as it was.
     #[test]
     fn a_book_written_is_read_back_whole(rows in book()) {
         let known = &HARNESSES.known;
         let book = Book::read(&json!({"nous": rows}), known);
-        let mut settings = json!({"language": "en", "fallbacks": []});
+        let mut settings = json!({"language": "en"});
         book.write(&mut settings);
         let again = Book::read(&settings, known);
         prop_assert_eq!(again.iter().count(), book.iter().count());

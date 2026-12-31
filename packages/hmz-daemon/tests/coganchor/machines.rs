@@ -60,7 +60,6 @@ async fn reads(running: &Running, most: usize) -> Vec<u8> {
     said
 }
 
-// REQ-COGANCHOR-001
 #[tokio::test(flavor = "multi_thread")]
 async fn one_controller_serves_everybody_who_starts_one() {
     let home = Arc::new(Home::real());
@@ -99,7 +98,6 @@ async fn a_controller_is_reached_however_deep_the_machine_directory() {
     assert!(home.pid().is_some());
 }
 
-// REQ-COGANCHOR-006
 #[tokio::test]
 async fn files_are_read_and_written_whole() {
     let home = Home::real();
@@ -308,7 +306,6 @@ async fn closing_an_anchor_ends_what_is_its() {
     assert_eq!(said.stdout, b"still here");
 }
 
-// REQ-COGANCHOR-005, REQ-COGANCHOR-006
 #[tokio::test]
 async fn a_machine_is_reached_by_a_command() {
     let home = Home::real();
@@ -343,7 +340,7 @@ async fn a_machine_is_reached_by_a_command() {
 async fn a_fence_holds_a_command_there() {
     let home = Home::real();
     let (session, anchor, real) = opened(&home, "work").await;
-    let held = able(&session, None, "auto").await.unwrap();
+    let held = able(&session, None, "auto", false).await.unwrap();
     assert_eq!((&held["fs"], &held["net"]), (&json!(true), &json!(true)));
     std::fs::write(format!("{real}/note"), "kept").unwrap();
     let fence = Fence {
@@ -403,7 +400,7 @@ fn python3() -> String {
     found.into_os_string().into_string().unwrap()
 }
 
-// REQ-DAEMON-014, INV-DAEMON-006, REQ-COGANCHOR-011, REQ-COGANCHOR-012, REQ-COGANCHOR-013: its
+// REQ-COGANCHOR-011: its
 // fence keeps it out of the machine directory of the node there, which its own environment does
 // not name, and leaves none where that environment would have it.
 #[tokio::test]
@@ -490,7 +487,7 @@ one.close()
 time.sleep(600)
 "#;
 
-// REQ-COGANCHOR-015: what it asked is given up as it closes the connection, though it goes on
+// What it asked is given up as it closes the connection, though it goes on
 // running.
 #[tokio::test]
 async fn a_worker_on_another_machine_that_hung_up_is_told_of() {

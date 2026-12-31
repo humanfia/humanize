@@ -129,10 +129,10 @@ const ENABLE: &str = "enable --now hmz-daemon.service";
 const RESTART: &str = "restart hmz-daemon.service";
 const DISABLE: &str = "disable --now hmz-daemon.service";
 
-/// REQ-DAEMON-083 (Installing on Linux): it is written with the locations and the `PATH` of its
+/// It is written with the locations and the `PATH` of its
 /// caller, the unset among them, enabled and started; and doing it again starts nothing anew.
 #[test]
-fn req_daemon_083_installing_it() {
+fn the_login_service_is_installed() {
     let managed = Managed::new();
     let (tmp, bin) = (managed.env.tmp.path().display(), &managed.path);
     let mut command = managed.cmd();
@@ -188,7 +188,7 @@ fn req_daemon_083_installing_it() {
 /// hmz-daemon(1), *service*: the temporary directory is written down where the machine directory is
 /// in it.
 #[test]
-fn req_daemon_083_the_temporary_directory() {
+fn the_temporary_directory() {
     let managed = Managed::new();
     let mut command = managed.cmd();
     command
@@ -204,10 +204,10 @@ fn req_daemon_083_the_temporary_directory() {
     );
 }
 
-/// REQ-DAEMON-083 (Another service is there): one that runs otherwise is started anew by what is
+/// One that runs otherwise is started anew by what is
 /// written now. One it was not started anew by is the next time, and none is left half told.
 #[test]
-fn req_daemon_083_another_service_is_there() {
+fn another_service_is_there() {
     let managed = Managed::new();
     let theirs = "[Service]\nExecStart=\"/bin/sh\" \"-c\" \"x\" \"/opt/hmz\" \"serve\"\n";
     managed.writes(theirs);
@@ -231,10 +231,47 @@ fn req_daemon_083_another_service_is_there() {
     assert_eq!(managed.written(), written);
 }
 
+/// `hmz` has no `serve` any more, and that service fails each
+/// time it is started; it is enabled, and by what is written now started.
+#[test]
+fn a_service_that_runs_hmz_serve_is_installed_anew() {
+    let managed = Managed::new();
+    let bin = &managed.path;
+    for is_beta in [true, false] {
+        // 0.5.0-beta.1 had all it started end with it.
+        let ends = if is_beta {
+            ""
+        } else {
+            "KillMode=process\nOOMPolicy=continue\n"
+        };
+        let theirs = format!(
+            "[Unit]\nDescription=hmz service\n\n[Service]\nEnvironment=\"PATH={bin}\"\n\
+             ExecStart=\"/bin/sh\" \"-c\" \"exec \\\"$$0\\\" \\\"$$@\\\"\" \"/opt/hmz\" \"serve\"\n\
+             Restart=always\nRestartSec=5\n{ends}\n[Install]\nWantedBy=default.target\n"
+        );
+        managed.writes(&theirs);
+        fs::write(managed.systemd.join("runs"), &theirs).unwrap();
+        let calls = managed.does(&["install"]);
+        assert_eq!(calls, ["daemon-reload", ENABLE, RESTART, "daemon-reload"]);
+        let program = common::daemon_bin();
+        for unit in [managed.runs(), managed.written()] {
+            assert!(
+                unit.contains(&format!("\"{program}\" \"serve\"\n")),
+                "{unit}"
+            );
+            assert!(!unit.contains("/opt/hmz"), "{unit}");
+            // By which it is stopped, so that its runners go on.
+            assert!(unit.contains("\nKillMode=process\n"), "{unit}");
+        }
+        // Which it is to run from now on: once more, there is nothing to do.
+        assert_eq!(managed.does(&["install"]), ["daemon-reload", ENABLE]);
+    }
+}
+
 /// hmz-daemon(1), FILES: it is where the service manager looks, not where the caller's
 /// configuration is.
 #[test]
-fn req_daemon_083_where_the_manager_looks() {
+fn where_the_manager_looks() {
     let managed = Managed::new();
     let theirs = managed.env.tmp.path().join("of the manager");
     // As systemctl(1) writes one with a space.
@@ -255,9 +292,9 @@ fn req_daemon_083_where_the_manager_looks() {
     assert!(managed.at().is_file());
 }
 
-/// REQ-DAEMON-083 (A location that cannot be written down).
+/// A location that cannot be written down.
 #[test]
-fn req_daemon_083_a_location_that_cannot_be_written_down() {
+fn a_location_that_cannot_be_written_down() {
     let managed = Managed::new();
     for (name, value) in [
         ("XDG_DATA_HOME", &b"/srv/\x01data"[..]),
@@ -279,7 +316,7 @@ fn req_daemon_083_a_location_that_cannot_be_written_down() {
 /// hmz-daemon(1), *service*: it runs this very program, by the path it was started by: a link to it
 /// is what whoever updates it changes.
 #[test]
-fn req_daemon_083_it_runs_this_very_program() {
+fn it_runs_this_very_program() {
     let managed = Managed::new();
     let bin = managed.env.tmp.path().join("own bin");
     fs::create_dir(&bin).unwrap();
@@ -307,7 +344,7 @@ fn req_daemon_083_it_runs_this_very_program() {
 
 /// effects.yaml, hmz-daemon(1), EXIT STATUS: what the service manager says of why it fails is said.
 #[test]
-fn req_daemon_083_a_manager_that_fails() {
+fn a_manager_that_fails() {
     let managed = Managed::new();
     let fails = |verb: &str| managed.systemd.join(format!("fails-{verb}"));
     fs::write(fails("enable"), "Failed to connect to bus\n").unwrap();
@@ -331,9 +368,9 @@ fn req_daemon_083_a_manager_that_fails() {
     assert!(err(&said).contains("systemctl"), "{}", err(&said));
 }
 
-/// REQ-DAEMON-084 (One that runs, None installed), whichever release installed it.
+/// Whichever release installed it.
 #[test]
-fn req_daemon_084_removing_it() {
+fn the_login_service_is_removed() {
     let managed = Managed::new();
     let at = managed.at();
     let none = format!("no service is installed at {}", at.display());
@@ -383,7 +420,7 @@ fn req_daemon_084_removing_it() {
 /// hmz-daemon(1), *service*: *status* says whether it is installed, enabled and active, its file
 /// and its pid.
 #[test]
-fn req_daemon_083_what_is_told_of_it() {
+fn what_is_told_of_it() {
     let managed = Managed::new();
     let at = managed.at();
     let told = |said: &str| {
@@ -430,10 +467,10 @@ fn req_daemon_083_what_is_told_of_it() {
     assert_eq!(text, line);
 }
 
-/// REQ-DAEMON-083, REQ-DAEMON-084: one that installs waits for whoever installs or removes it, by
+/// One that installs waits for whoever installs or removes it, by
 /// whichever program, and writes it where that one removed it.
 #[test]
-fn req_daemon_084_one_at_a_time() {
+fn one_at_a_time() {
     let managed = Managed::new();
     managed.writes("[Service]\n");
     let held = fs::OpenOptions::new()

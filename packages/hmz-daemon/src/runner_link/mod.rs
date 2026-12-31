@@ -19,8 +19,9 @@
 //! - `env_on` `{env}`: answered `{on}`, the machine an environment listed is on.
 //! - `hold` `{hold, on}`: from now on no turn begins on that machine, or on any where `on` is
 //!   null, until `hold` is let go of, or is given up after a while. Answered `{working}`, the
-//!   `role` and `workdir` of each turn open there already, which a rewind is asked with as
-//!   `said.working`.
+//!   `role` and `workdir` of each turn open there already, and `of`, the epic or chat it is of;
+//!   which a rewind is asked with as `said.working`. Said again of one that is still going, it is
+//!   waited for as long again.
 //! - `unhold` `{hold}`: lets go of it.
 //! - `detach` `{client}`: lets that frontend go. Answered `{}`.
 //! - `status` `{asked?}`: answered the runner's `pid`, `workspace`, `slot`, `started`, `kind` and
@@ -33,6 +34,13 @@
 //! `{ok: false, why, code?, data?}` with what the call is refused with, 409 where no code is said.
 //! An error of the link itself says the host has closed. The daemon notifies `close` `{}`: the
 //! host closes, and the runner ends.
+//!
+//! The runner calls `rewinding` `{hold, on}`, as a flow of its is to rewind something on that
+//! machine: answered `{working}`, the turns every other host has open there, once each has its
+//! turns wait as `hold` has them. It calls that again down each link it dials while the rewind goes
+//! on. They wait until the runner calls `rewound` `{hold}`, answered `{}`, which it does until it is
+//! heard; or until it has gone. A daemon that knows no `hold` of that name tells every host to let
+//! go of it.
 //!
 //! The runner notifies:
 //!
@@ -316,6 +324,7 @@ impl Link {
     pub async fn moves(&mut self, carrier: &Arc<Carrier>) {
         if let Some(peer) = &self.peer {
             peer.closed().await;
+            carrier.host.linked(None);
             // That daemon has gone: what it attached goes with it.
             self.peer = None;
             carrier.host.loses_all();
@@ -324,6 +333,7 @@ impl Link {
         let dialled = tokio::time::timeout(DIALING, self.dials(carrier)).await;
         match dialled.unwrap_or(Err(None)) {
             Ok(peer) => {
+                carrier.host.linked(Some(peer.clone()));
                 self.peer = Some(peer);
                 self.pause = REDIALING;
                 self.refused = false;
@@ -457,7 +467,7 @@ mod tests {
         assert_eq!(held.host.detach_all(), 0);
     }
 
-    /// REQ-DAEMON-025, REQ-DAEMON-028: an end kept for whoever comes first is not lost with a link
+    /// REQ-DAEMON-025: an end kept for whoever comes first is not lost with a link
     /// that goes as it attaches somebody, unless somebody else is there who was told of it.
     #[tokio::test]
     async fn an_end_is_kept_from_one_attached_down_a_link_that_closed() {

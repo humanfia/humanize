@@ -1,7 +1,4 @@
-"""The process a driver runs in, up to the driver: its hello, its pipes and its end.
-
-REQ-HRNDRV-008, REQ-HRNDRV-009, REQ-HRNDRV-022, REQ-ENVDRV-007 and REQ-ENVDRV-008.
-"""
+"""The process a driver runs in, up to the driver: its hello, its pipes and its end."""
 
 from __future__ import annotations
 
@@ -12,7 +9,6 @@ import subprocess
 import sys
 import threading
 import tomllib
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -27,9 +23,9 @@ KINDS = ("harness-driver", "env-driver")
 
 #: Every harness driver Humanize ships with.
 BUILTIN = sorted(
-    Path(str(one))
-    for one in files("hmz.harnessdrivers").joinpath("builtin").iterdir()
-    if one.joinpath("hmz.toml").is_file()
+    one.parent
+    for one in Path(__file__).parents[3].glob("*/hmz.toml")
+    if 'type = "harness-driver"' in one.read_text()
 )
 
 
@@ -51,7 +47,7 @@ def told(*calls: tuple[str, dict[str, Any]]) -> list[dict[str, Any]]:
         for n, (method, params) in enumerate(calls)
     ]
     ran = subprocess.run(
-        [sys.executable, "-Pm", "hmz.drivers"],
+        [sys.executable, "-EPm", "hmz.drivers"],
         input="".join(f"{line}\n" for line in lines),
         capture_output=True,
         text=True,
@@ -173,7 +169,7 @@ def test_a_hello_that_is_refused_may_be_said_again(tmp_path: Path) -> None:
 def test_a_hello_the_document_does_not_allow_is_refused(
     tmp_path: Path, changed: dict[str, Any]
 ) -> None:
-    """REQ-HRNDRV-008. A plugin is served where only what is changed of it is wrong."""
+    """A plugin is served where only what is changed of it is wrong."""
     root = package(tmp_path, "harness-driver")
     if (plugin := changed.get("plugin")) is not None and plugin["root"] == "/":
         changed = {"plugin": {**plugin, "root": str(root)}}
@@ -188,7 +184,6 @@ def test_a_hello_the_document_does_not_allow_is_refused(
 
 
 def test_a_call_of_no_parameters_that_has_some_is_refused(tmp_path: Path) -> None:
-    """REQ-HRNDRV-008."""
     _, refused = told(
         ("driver.hello", hello(package(tmp_path, "harness-driver"))),
         ("driver.info", {"more": 1}),
@@ -217,7 +212,7 @@ def test_a_driver_only_asked_what_it_is_imports_nothing_it_drives_with(
         r"|hmz\.coganchor\.providers\.store"
         r"|hmz\.coganchor\.agents\.(?!event$)"
         r"|hmz\.drivers\.harnessdriving\.(opening|session|turn|accounts|adopting)"
-        r"|hmz\.harnessdrivers\.builtin\.\w+\.(\w+_)?agent$"
+        r"|\w+_driver\.(\w+_)?agent$"
         # What only another call reads, and what only an install runs.
         r"|hmz\.drivers\.harnessdriving\.params$|ctypes"
         r"|importlib\.resources\.readers$"

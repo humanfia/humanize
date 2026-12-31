@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:humanize:settings",
   "title": "settings.toml",
-  "description": "`settings.toml` in the hmz config directory, one TOML v1.0.0 document, read as the JSON value a TOML parser makes of it. Shared by the daemon and the other hmz programs of the machine, each of which reads and writes it directly: a writer holds an exclusive flock on `.settings.toml.lock` beside it (mode 0600, never removed; after 30 s without it, writes anyway) from reading to replacing, applies one change to the file as it then is, replaces it atomically, keeps its mode (0600 when created), keeps every key this schema does not name, sets `spelling` to 2, and never writes over an unreadable file. A missing or unreadable file reads as {}; a value invalid at its path reads as absent; an absent key reads as its `default`; TOML has no null, so null is written by leaving the key out. A `deprecated` key is read but never written. Keys hmz never writes (the user does): sandbox, envs, releases, prices, strict_cost_caps, name, ssh_reuse, scan_harnesses, sessions_in_epic, watchdog, coganchor, connector. The daemon neither reads nor writes `notifications`, `daemons` or `tui`. The file holds no account credential; an account is named only after `@` in an agent spec or nous. Also required beyond the schema: unique `daemons[].name` and `backup.targets[].name`; every `backup.defaults` names a target; a machine's `fallback` does not name itself; nous references resolve without cycles; routes and listener specs match their grammars.",
+  "description": "`settings.toml` in the hmz config directory, one TOML v1.0.0 document, read as the JSON value a TOML parser makes of it. Shared by the daemon and the other hmz programs of the machine, each of which reads and writes it directly: a writer holds an exclusive flock on `.settings.toml.lock` beside it (mode 0600, never removed; where none can be had, or not within 30 s, writes anyway) from reading to replacing, applies one change to the file as it then is, replaces it atomically, keeps its mode (0600 when created), keeps every key this schema does not name, sets `spelling` to 2, and never writes over an unreadable file. A missing or unreadable file reads as {}; a value invalid at its path reads as absent; an absent key reads as its `default`; TOML has no null, so null is written by leaving the key out. A `deprecated` key is read but never written. Keys hmz never writes (the user does): sandbox, envs, releases, prices, strict_cost_caps, name, ssh_reuse, scan_harnesses, sessions_in_epic, watchdog, coganchor, connector. The daemon neither reads nor writes `notifications`, `daemons` or `tui`. The file holds no account credential; an account is named only after `@` in an agent spec or nous. Also required beyond the schema: unique `daemons[].name` and `backup.targets[].name`; every `backup.defaults` names a target; a machine's `fallback` does not name itself; nous references resolve without cycles; routes and listener specs match their grammars.",
   "type": "object",
   "additionalProperties": true,
   "properties": {
@@ -70,7 +70,7 @@
       }
     },
     "daemons": {
-      "description": "The daemons of other machines the terminal interface, `hmz run` and the SDK of this machine reach, in order. The daemon of this machine is never listed; an invalid entry, or one repeating an earlier name, is ignored and dropped at the next write.",
+      "description": "The daemons of other machines the terminal interface, `hmz run` and the SDK of this machine reach, in order. The daemon of this machine is never listed; one repeating an earlier name is ignored and dropped at the next write, and an invalid entry is ignored and left as it stands.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/daemon"
@@ -78,7 +78,7 @@
       "default": []
     },
     "spelling": {
-      "description": "How env specs in the file are written; every write sets it to 2. Absent: env specs of an earlier spelling (`local@/<dir>`, `ssh@<name>/<dir>`, `<driver>@local/<dir>`) are read rewritten, and the daemon's next write rewrites them.",
+      "description": "How env specs in the file are written; every write sets it to 2.",
       "type": "integer",
       "const": 2
     },
@@ -92,7 +92,7 @@
       }
     },
     "connector": {
-      "description": "The path of the `hmz-connector` program the hmz programs of this machine run, `~` read as the home directory. Absent, or naming no file: the one beside the program, else the one of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/`, else the first of its own version on PATH.",
+      "description": "The path of the `hmz-connector` program the hmz programs of this machine run, `~` read as the home directory. Absent, or naming no file: for `hmz-daemon` the one beside it, else the one of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/`, else the first of its own version on PATH.",
       "type": "string"
     },
     "ice_servers": {
@@ -276,36 +276,6 @@
       },
       "additionalProperties": {
         "$ref": "#/$defs/nousEntry"
-      }
-    },
-    "fallbacks": {
-      "description": "An earlier release's chains of nous, read into `nous` and removed at the next write of `nous`.",
-      "type": "array",
-      "deprecated": true,
-      "items": {
-        "type": "object",
-        "properties": {
-          "spec": {
-            "type": "string"
-          },
-          "to": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "tries": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "policy": {
-            "$ref": "#/$defs/policy"
-          },
-          "timeout": {
-            "type": "number",
-            "minimum": 0
-          }
-        }
       }
     },
     "clis": {
@@ -815,7 +785,7 @@
       "default": ""
     },
     "fallback": {
-      "description": "The runtimes tried in order when the runtime cannot hold an env, each once, as <driver>:<name>, the driver an env driver's id other than local. One of a driver there is none of, or of another driver than the env's role is typed as, is skipped.",
+      "description": "The runtimes tried in order when the runtime cannot hold an env, whatever the error but a cancellation, each once, as <driver>:<name>, the driver an env driver's id other than local. One of a driver there is none of, or of another driver than the env's role is typed as, is skipped.",
       "type": "array",
       "uniqueItems": true,
       "default": [],

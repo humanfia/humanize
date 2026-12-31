@@ -19,12 +19,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from codex_driver.agent import CodexAgent
+from codex_driver.config import CodexAgentConfig
 from hmz.coganchor import providers
 from hmz.coganchor.agents import Unrecoverable
 from hmz.drivers._internal.model.accounts import Provider
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
-from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
-from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Process, Spawner
 from tests.support.daemon.agents_helpers import (
@@ -428,7 +428,6 @@ def test_a_response_completed_without_its_usage_leaves_the_turn_not_known(
 def test_a_word_put_into_an_accounted_turn_is_refused_where_a_strict_cap_holds_it(
     spawner: Spawner, server: _Accounted, tmp_path: Path, capped: bool
 ) -> None:
-    """REQ-HRNDRV-015."""
 
     def working(proc: Process, thread: str, turn: str) -> None:
         proc.say(

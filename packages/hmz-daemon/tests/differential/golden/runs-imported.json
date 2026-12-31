@@ -298,13 +298,64 @@
    "session": "test"
   },
   {
-   "error": {
-    "code": 404,
-    "message": "There is no epic <stamp 4>."
-   },
    "method": "runs.get",
    "params": {
     "name": "<stamp 4>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 4>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 4>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 4>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": false,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": 0.0,
+    "state": {},
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
    },
    "session": "test"
   }
@@ -313,14 +364,6 @@
   "config/hmz/settings.toml": {
    "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
-  },
-  "data/hmz/chats/<root>-project/<stamp 4>/chat.jsonl": {
-   "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"chat\", \"flow\": \"\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
-  },
-  "data/hmz/chats/<root>-project/<stamp 4>/manifest.json": {
-   "mode": "0o644",
-   "text": "{\"run\": {}, \"workspace\": {\"at\": \"<root>/project\", \"head\": \"abc\"}}"
   },
   "data/hmz/epics/<root>-project/.picking": {
    "mode": "0o600",
@@ -355,6 +398,14 @@
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"opened\", \"agent\": \"a\", \"backend\": \"claude\", \"session\": \"s\", \"name\": \"a-s\", \"provider\": \"\", \"where\": \"sessions/claude\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 3>/manifest.json": {
+   "mode": "0o644",
+   "text": "{\"run\": {}, \"workspace\": {\"at\": \"<root>/project\", \"head\": \"abc\"}}"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"chat\", \"flow\": \"\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"imported\", \"at\": \"<time>\", \"from\": \"x.hmzepic\", \"head\": \"abc\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/manifest.json": {
    "mode": "0o644",
    "text": "{\"run\": {}, \"workspace\": {\"at\": \"<root>/project\", \"head\": \"abc\"}}"
   }

@@ -512,11 +512,11 @@ fn req_daemon_025_a_record_replaced_as_it_is_listed_is_found() {
     assert_eq!(starting::records(whole.map(|one| one.path())), found);
 }
 
-/// REQ-DAEMON-049, schemas/runner-record.schema.json: the record of a dead runner says that its
+/// schemas/runner-record.schema.json: the record of a dead runner says that its
 /// group was killed for as long as its runs are not settled, and nothing is sent to the group of
 /// one that says so, whose runs are settled all the same.
 #[tokio::test]
-async fn req_daemon_049_the_group_of_a_dead_runner_is_killed_once() {
+async fn the_group_of_a_dead_runner_is_killed_once() {
     let schema = include_str!("../../../../protocol/daemon/schemas/runner-record.schema.json");
     let schema = serde_json::from_str(schema).unwrap();
     let daemon = Daemon::new();
@@ -878,9 +878,9 @@ async fn req_daemon_025_a_conversation_that_cannot_begin() {
     assert_eq!(asked.recv().await.unwrap().0, "close");
 }
 
-/// REQ-DAEMON-019: what an epic-scoped Ai-chan follows ends once another epic than hers starts.
+/// What an epic-scoped Ai-chan follows ends once another epic than hers starts.
 #[tokio::test]
-async fn req_daemon_019_another_epic_ends_a_scoped_subscription() {
+async fn another_epic_ends_a_scoped_subscription() {
     let daemon = Daemon::new();
     let (_runner, _asked) = daemon.dials("", "9999.0");
     let hosted = daemon.hosts().get("/work", "").unwrap();
@@ -915,10 +915,10 @@ async fn req_daemon_019_another_epic_ends_a_scoped_subscription() {
     assert!(told.try_recv().is_err());
 }
 
-/// REQ-DAEMON-019: a start is let go of with the subscription that reserved it, but not while it
+/// A start is let go of with the subscription that reserved it, but not while it
 /// is handed to its host.
 #[tokio::test]
-async fn req_daemon_019_a_reservation_goes_with_its_subscription() {
+async fn a_reservation_goes_with_its_subscription() {
     let daemon = Daemon::new();
     let hosts = daemon.hosts();
     let (_runner, _asked) = daemon.dials("", "9999.0");
@@ -946,10 +946,10 @@ async fn req_daemon_019_a_reservation_goes_with_its_subscription() {
     assert_eq!(why.message, "This frontend has gone.");
 }
 
-/// REQ-DAEMON-019: a name reserved again, once a start of it was refused, is not let go of with
+/// A name reserved again, once a start of it was refused, is not let go of with
 /// whoever reserved it first.
 #[tokio::test]
-async fn req_daemon_019_a_reservation_is_its_own_subscriptions() {
+async fn a_reservation_is_its_own_subscriptions() {
     let daemon = Daemon::new();
     let hosts = daemon.hosts();
     let (_runner, _asked) = daemon.dials("", "9999.0");
@@ -985,10 +985,10 @@ async fn waits(mut until: impl FnMut() -> bool) {
     within.await.expect("it never came to be");
 }
 
-/// REQ-DAEMON-019: one whose host goes, or lets it go, while its start is still being reserved is
+/// One whose host goes, or lets it go, while its start is still being reserved is
 /// refused, and never hears of a subscription it was not answered with.
 #[tokio::test]
-async fn req_daemon_019_one_that_ends_as_it_attaches_is_refused() {
+async fn one_that_ends_as_it_attaches_is_refused() {
     ends_as_it_attaches(false).await;
     ends_as_it_attaches(true).await;
 }
@@ -1046,9 +1046,9 @@ async fn ends_as_it_attaches(let_go: bool) {
     assert!(!hosts.attempted("/work", "attempt-1"));
 }
 
-/// REQ-DAEMON-019: what ends a subscription before its `sub` is answered is told after it, last.
+/// What ends a subscription before its `sub` is answered is told after it, last.
 #[tokio::test]
-async fn req_daemon_019_an_end_waits_for_the_answer() {
+async fn an_end_waits_for_the_answer() {
     let daemon = Daemon::new();
     let (_runner, _asked) = daemon.dials("", "9999.0");
     let hosted = daemon.hosts().get("/work", "").unwrap();
@@ -1073,10 +1073,10 @@ async fn req_daemon_019_an_end_waits_for_the_answer() {
     assert!(told.try_recv().is_err());
 }
 
-/// REQ-DAEMON-019: a host that lets a frontend go before its `sub` is answered has ended it, and
+/// A host that lets a frontend go before its `sub` is answered has ended it, and
 /// its link closing after ends it no second time.
 #[tokio::test]
-async fn req_daemon_019_a_host_ends_one_not_answered_yet_once() {
+async fn a_host_ends_one_not_answered_yet_once() {
     let gone = |why: &str| json!({"type": "gone", "why": why});
     for host_first in [true, false] {
         let daemon = Daemon::new();
@@ -1664,10 +1664,10 @@ async fn req_daemon_025_a_host_that_refuses_and_one_whose_link_closed() {
     assert!(lock(&hosted.subs).is_empty());
 }
 
-/// REQ-DAEMON-019: the frontend a host holds for a subscription is let go of once that ends, its
+/// The frontend a host holds for a subscription is let go of once that ends, its
 /// session closes, or it had ended by the time the host held one.
 #[tokio::test]
-async fn req_daemon_019_a_frontend_is_let_go_with_its_subscription() {
+async fn a_frontend_is_let_go_with_its_subscription() {
     let daemon = Daemon::new();
     let (asks, mut asked) = mpsc::unbounded_channel();
     let (_runner, hosted) = daemon.serves("/work", Arc::new(Asks(asks)));
@@ -1725,7 +1725,12 @@ fn req_daemon_025_a_look_at_a_lock_is_waited_out() {
     assert!(held.is_some() && starting::running(&record));
     assert!(starting::holding(&record).unwrap().is_none());
     drop(held);
-    assert!(!starting::running(&record));
+    // A program that another test is starting has a copy of the descriptor until it is that program.
+    let until = Instant::now() + Duration::from_secs(10);
+    while starting::running(&record) {
+        assert!(Instant::now() < until, "a lock let go of is held on to");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let why = starting::holding(&root.path().join("none/host.json")).unwrap_err();
     assert_eq!(why.kind(), std::io::ErrorKind::NotFound);
 }
@@ -1769,7 +1774,7 @@ async fn req_daemon_034_a_host_that_dials_during_a_rewind_waits_for_it() {
     let rewinding = hosts.rewinds(&by, "1:local").await.unwrap();
     assert_eq!(
         rewinding.working,
-        json!([{"role": "one", "workdir": "/work"}])
+        json!([{"of": "", "role": "one", "workdir": "/work"}])
     );
     let (method, hold) = holds(&mut others).await;
     assert_eq!(method, "hold");
@@ -1782,6 +1787,91 @@ async fn req_daemon_034_a_host_that_dials_during_a_rewind_waits_for_it() {
     let (_after, mut after) = daemon.dials("exec:03", "9999.0.0");
     after.close();
     assert_eq!(after.recv().await, None, "it is told of no rewind");
+}
+
+/// The turns of every other host wait for the rewind a flow of a runner asks for, for
+/// as long as it goes on, and until it is over or the link of its runner closes.
+#[tokio::test(start_paused = true)]
+async fn the_others_wait_for_as_long_as_a_flow_rewinds() {
+    let daemon = Daemon::new();
+    let (own, mut owns) = daemon.dials("", "9999.0.0");
+    let (_other, mut others) = daemon.dials("exec:01", "9999.0.0");
+    let on = json!({"driver": "local", "provider": "", "target": null});
+    let begins = async |hold: &str| {
+        let said = own.call("rewinding", json!({"hold": hold, "on": on}));
+        said.await.unwrap()
+    };
+    let told = |does: &str, hold: &str| (does.to_owned(), json!(hold));
+    let one = json!([{"of": "", "role": "one", "workdir": "/work"}]);
+    assert_eq!(begins("a").await, json!({"working": one}));
+    assert_eq!(holds(&mut others).await, told("hold", "a"));
+    tokio::time::sleep(Duration::from_secs(101)).await;
+    assert_eq!(holds(&mut others).await, told("hold", "a"));
+    let ends = |hold: &str| own.notify("rewound", json!({ "hold": hold })).unwrap();
+    ends("a");
+    assert_eq!(holds(&mut others).await, told("unhold", "a"));
+
+    // One an earlier daemon had them wait for.
+    ends("before");
+    assert_eq!(holds(&mut others).await, told("unhold", "before"));
+    assert_eq!(holds(&mut owns).await, told("unhold", "before"));
+
+    // Over before every host has answered: whichever was told of it hears that.
+    let said = own.request("rewinding", json!({"hold": "b", "on": on}));
+    drop(said.unwrap());
+    ends("b");
+    // Its runner has gone, and the rewind with it.
+    begins("c").await;
+    let mut next = holds(&mut others).await;
+    if next == told("hold", "b") {
+        assert_eq!(holds(&mut others).await, told("unhold", "b"));
+        next = holds(&mut others).await;
+    }
+    assert_eq!(next, told("hold", "c"));
+    own.close();
+    assert_eq!(holds(&mut others).await, told("unhold", "c"));
+    assert!(lock(&daemon.hosts().state).holds.is_empty());
+    // It had not gone after all.
+    let (own, _owns) = daemon.dials("", "9999.0.0");
+    let said = json!({"hold": "c", "on": on});
+    assert!(own.call("rewinding", said).await.is_ok());
+    assert_eq!(holds(&mut others).await, told("hold", "c"));
+}
+
+/// A rewind that goes on while the link of its runner closes is waited for until
+/// it is over, and one that is over is let go of by a host that dials after.
+#[tokio::test(start_paused = true)]
+async fn a_rewind_outlasts_the_link_of_its_runner() {
+    let daemon = Daemon::new();
+    let mut stands = left("running", Value::Null);
+    stands["pid"] = json!(1);
+    let (_, held) = daemon.record("", &stands);
+    runs(&held);
+    let (own, _owns) = daemon.dials("", "9999.0.0");
+    let (_other, mut others) = daemon.dials("exec:01", "9999.0.0");
+    let said = json!({"hold": "a", "on": {"driver": "local", "provider": "", "target": null}});
+    let told = |does: &str| (does.to_owned(), json!("a"));
+    own.call("rewinding", said.clone()).await.unwrap();
+    assert_eq!(holds(&mut others).await, told("hold"));
+    own.close();
+    tokio::time::sleep(Duration::from_secs(350)).await;
+    assert_eq!(holds(&mut others).await, told("hold"), "it is renewed");
+    while others.try_recv().is_ok() {}
+    // Told of nothing of its own as it dials again.
+    let (own, mut owns) = daemon.dials("", "9999.0.0");
+    own.call("rewinding", said.clone()).await.unwrap();
+    assert_eq!(holds(&mut others).await, told("hold"));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(lock(&daemon.hosts().state).holds.len(), 1);
+    assert!(others.try_recv().is_err(), "it goes on");
+    assert!(owns.try_recv().is_err());
+
+    own.call("rewound", json!({"hold": "a"})).await.unwrap();
+    assert_eq!(holds(&mut others).await, told("unhold"));
+    let (_late, mut lates) = daemon.dials("exec:02", "9999.0.0");
+    assert_eq!(holds(&mut lates).await, told("unhold"));
+    assert!(own.call("rewinding", said).await.is_err(), "it is over");
+    assert!(lock(&daemon.hosts().state).holds.is_empty());
 }
 
 /// REQ-DAEMON-034: a runner that runs and has not dialled is waited for, and counts as one with a
@@ -1818,10 +1908,10 @@ async fn req_daemon_034_a_runner_not_heard_of_may_be_working() {
     assert_eq!(rewinding.unwrap().working.as_array().unwrap().len(), 1);
 }
 
-/// REQ-DAEMON-019: a client that went, and a host that did, are let go of whole; and what a host
+/// A client that went, and a host that did, are let go of whole; and what a host
 /// still says to a client that went reaches no other, though its session took the place of that one.
 #[tokio::test]
-async fn req_daemon_019_who_went_is_let_go_of_and_is_mistaken_for_nobody() {
+async fn who_went_is_let_go_of_and_is_mistaken_for_nobody() {
     let daemon = Daemon::new();
     let (runner, mut asked) = daemon.dials("", "9999.0");
     let hosted = Arc::downgrade(&daemon.hosts().get("/work", "").unwrap());

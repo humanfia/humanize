@@ -14,6 +14,7 @@ use super::bench::{Bench, Wire, agent, env, spec};
 use crate::flow::journal::{Journal, Past, RESUME};
 use crate::seam::record::{Ending, Record, SessionLine};
 use crate::session::lock;
+use crate::worked::worked;
 
 fn begins(parent: &Value, digest: &str) -> Value {
     let part = json!({"ref": "local/part:SUB", "name": "part", "resumable": true});
@@ -23,7 +24,6 @@ fn begins(parent: &Value, digest: &str) -> Value {
     })
 }
 
-/// REQ-FLOW-022, REQ-FLOW-023, REQ-FLOW-032.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_epic_picked_up_goes_on_from_what_its_calls_kept() {
     let mut bench = Bench::new(json!({"resumable": true}));
@@ -189,21 +189,6 @@ fn a_journal_slow_to_be_read_holds_up_nothing_else() {
     drop(pipe);
     runtime.block_on(loads).unwrap().unwrap();
     goes_on.expect("the worker is free while the journal is read");
-}
-
-/// How long this thread has had a processor for, which no other work on this machine adds to.
-fn worked() -> Duration {
-    let mut time = std::mem::MaybeUninit::<libc::timespec>::uninit();
-    // SAFETY: it writes one timespec where it is told to, and is asked whether it did.
-    let time = unsafe {
-        let done = libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, time.as_mut_ptr());
-        assert_eq!(done, 0);
-        time.assume_init()
-    };
-    Duration::new(
-        time.tv_sec.try_into().unwrap(),
-        time.tv_nsec.try_into().unwrap(),
-    )
 }
 
 /// A flow may keep something of each of many items, and let go of each once it is done with.
@@ -423,7 +408,7 @@ async fn files_a_flow_registers_are_kept_once_by_what_is_in_them() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-022: calls of one digest begun at once are read back.
+/// Calls of one digest begun at once are read back.
 #[tokio::test(flavor = "multi_thread")]
 async fn calls_begun_at_once_are_written_down_in_their_order() {
     let bench = Bench::new(json!({"resumable": true}));
@@ -513,7 +498,7 @@ pub fn changes() -> impl Strategy<Value = Vec<(String, Option<String>)>> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(192))]
 
-    /// INV-FLOW-007: what was set last is read back as it was written, by the epic that picks
+    /// What was set last is read back as it was written, by the epic that picks
     /// this one up and by the one after it. A key set again keeps its place, and one deleted and
     /// set again comes last.
     #[test]

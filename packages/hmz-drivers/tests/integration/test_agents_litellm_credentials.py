@@ -23,12 +23,12 @@ import litellm
 import pytest
 
 from hmz.coganchor.agents import Failed
-from hmz.harnessdrivers.builtin.litellm.litellm_driver import litellm_agent
-from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
+from hmz.harnessdrivers.engine import litellm_params
+from litellm_driver import litellm_agent
+from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )
-from hmz.harnessdrivers.engine import litellm_params
 from tests.support.loopback import Bound
 
 from .litellm_calls import KEY, agent, refusing
@@ -95,9 +95,9 @@ CORE = "agentcore/arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/x"
 def test_an_account_signs_as_its_own_aws_profile(
     monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request], model: str
 ) -> None:
-    """REQ-HRNDRV-041: a token for Bedrock exported; a model of Bedrock Mantle.
+    """A token for Bedrock exported; a model of Bedrock Mantle.
 
-    REQ-HRNDRV-042: a key of another route.
+    A key of another route.
     """
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", f"token-{OTHER}")
     monkeypatch.setenv("ANTHROPIC_AWS_API_KEY", f"key-{OTHER}")
@@ -115,7 +115,7 @@ def test_an_account_signs_as_its_own_aws_profile(
 def test_no_account_sends_the_token_exported_for_bedrock(
     monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
 ) -> None:
-    """REQ-HRNDRV-041: no account."""
+    """No account."""
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", f"token-{OTHER}")
     monkeypatch.setenv("AWS_REGION_NAME", "eu-west-1")
 
@@ -149,9 +149,9 @@ def test_an_account_is_refused_where_a_variable_comes_before_its_profile(
     variable: str,
     model: str,
 ) -> None:
-    """REQ-HRNDRV-042: a key for the Claude platform exported; a role exported.
+    """A key for the Claude platform exported; a role exported.
 
-    REQ-HRNDRV-041: a token for Bedrock exported, where litellm puts it first.
+    A token for Bedrock exported, where litellm puts it first.
     """
     said = f"arn:aws:iam::123456789012:role/{OTHER}"
     monkeypatch.setenv(variable, said)
@@ -380,7 +380,7 @@ def test_an_account_whose_profile_has_no_sign_in_is_given_no_other(
     profile: str,
     model: str,
 ) -> None:
-    """REQ-HRNDRV-041, REQ-HRNDRV-042: a variable litellm would sign in with instead."""
+    """A variable litellm would sign in with instead."""
     asked = exported(variable, profile=UNSIGNED[profile])
 
     why = _takes(agent(monkeypatch, "bedrock", model))
@@ -436,7 +436,7 @@ def test_an_account_whose_profile_signs_in_goes_on_beside_every_variable(
     profile: str,
     key: str,
 ) -> None:
-    """REQ-HRNDRV-041: the profile's own sign-in, another's only where it asks for that."""
+    """The profile's own sign-in, another's only where it asks for that."""
     token, process = tmp_path / "token", tmp_path / "process.py"
     token.write_text("fake")
     said = {"Version": 1, "AccessKeyId": "OWNKEY", "SecretAccessKey": "fake"}
@@ -506,7 +506,7 @@ def test_the_other_variables_boto3_reads_sign_no_turn_of_a_profile(
     tmp_path: Path,
     profile: str,
 ) -> None:
-    """REQ-HRNDRV-041: those of a sign-in that boto3 takes where no profile is named."""
+    """Those of a sign-in that boto3 takes where no profile is named."""
     asked = exported(profile=profile)
     token = tmp_path / "token"
     token.write_text(OTHER)
@@ -590,7 +590,7 @@ def test_an_account_s_key_is_sent_alone(
     model: str,
     beside: tuple[str, ...],
 ) -> None:
-    """REQ-HRNDRV-043: in each scenario under an account."""
+    """In each scenario under an account."""
     for name in beside:
         monkeypatch.setenv(name, BESIDE[name])
 
@@ -643,7 +643,7 @@ def test_a_key_sent_alone_is_sent_where_and_as_litellm_sends_it(
     model: str,
     env: dict[str, str],
 ) -> None:
-    """REQ-HRNDRV-043: nothing but the variables is left out."""
+    """Nothing but the variables is left out."""
     _takes(agent(monkeypatch, way, model, **env))
     ours = _keyed(sent)
     sent.clear()
@@ -671,7 +671,7 @@ def _keyed(sent: list[httpx.Request]) -> list[tuple[object, ...]]:
 def test_no_account_sends_the_organization_and_the_project_exported(
     monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request]
 ) -> None:
-    """REQ-HRNDRV-043: no account."""
+    """No account."""
     monkeypatch.setenv("OPENAI_API_KEY", f"key-{OTHER}")
     monkeypatch.setenv("OPENAI_ORGANIZATION", f"org-{OTHER}")
     monkeypatch.setenv("OPENAI_PROJECT_ID", f"project-{OTHER}")
@@ -763,7 +763,7 @@ def test_a_vertex_account_is_refused_where_litellm_has_credentials_of_its_own(
     google: Path,
     model: str,
 ) -> None:
-    """REQ-HRNDRV-044: credentials of litellm's own exported."""
+    """Credentials of litellm's own exported."""
     monkeypatch.setenv("VERTEXAI_CREDENTIALS", str(google))
 
     why = _takes(agent(monkeypatch, "vertex", model, VERTEXAI_PROJECT="refused"))
@@ -777,7 +777,7 @@ def test_a_vertex_account_is_refused_where_litellm_has_credentials_of_its_own(
 def test_a_vertex_account_signs_in_as_google_s_own_variable_says(
     monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request], google: Path, who: str
 ) -> None:
-    """REQ-HRNDRV-044: Google's own variable."""
+    """Google's own variable."""
     if who == "other":
         monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(google))
 
@@ -795,7 +795,7 @@ def test_a_vertex_account_signs_in_as_google_s_own_variable_says(
 def test_no_account_signs_in_with_the_credentials_litellm_is_told(
     monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request], google: Path
 ) -> None:
-    """REQ-HRNDRV-044: no account."""
+    """No account."""
     monkeypatch.setenv("VERTEXAI_CREDENTIALS", str(google))
     monkeypatch.setenv("VERTEXAI_PROJECT", "nobody-s")
     monkeypatch.setenv("VERTEXAI_LOCATION", "europe-west4")

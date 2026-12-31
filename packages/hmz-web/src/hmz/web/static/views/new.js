@@ -11,6 +11,7 @@
 // serves it, the daemon, is the whole page's, picked at the foot
 // of the sidebar and never here.
 
+import { onceUp } from '../again.js'
 import { call, given, hash } from '../api.js'
 import { covered, focusing, go, stays } from '../app.js'
 import { checker } from '../checked.js'
@@ -70,6 +71,8 @@ export function mount(root, { query }) {
   let loading = ''
   /** Which flow was chosen last: one read after another was chosen draws nothing. */
   let choosing = ''
+  /** Whether the workspace could not be read: read again, it opens the flow chosen last. */
+  let unloaded = false
 
   const flow = flowPicker({ rows: (close) => flowRows(close) })
   // The panel of what the flow picked is set up with, opened and shut from under the box.
@@ -180,6 +183,7 @@ export function mount(root, { query }) {
   /** Reads what a workspace offers -- its flows, and the one it last set up -- and opens one. */
   async function load(wanted) {
     const mine = (loading = scratch ? 'none' : workspace || 'here')
+    unloaded = false
     // Asked for now: what takes the focus while this is read keeps it.
     const focus = focusing()
     fill(box.said)
@@ -220,7 +224,7 @@ export function mount(root, { query }) {
       flowsRead = true
       flow.again()
       backends = installed
-      runtimes = saved.machines || saved.runtimes || []
+      runtimes = saved.machines
       // Unread, nothing is picked and the epic goes where the defaults say.
       backup = settings ? settings.backup : { targets: [], defaults: [] }
       // None is picked until the user picks one: only the epic picked up, or a flow the address
@@ -244,6 +248,10 @@ export function mount(root, { query }) {
       flowsRead = true
       flow.again()
       fill(box.said, problem(error))
+      unloaded = true
+      // Another flow picked meanwhile stays the one picked.
+      const was = choosing
+      onceUp(error, () => load(choosing === was ? wanted : choosing), () => mine === loading)
     }
   }
   load(query.get('flow') || '')
@@ -269,6 +277,7 @@ export function mount(root, { query }) {
       if (choosing !== name) return
       reading(false)
       fill(box.said, problem(error))
+      onceUp(error, () => choose(name, ran), () => choosing === name && at === workspace && !unloaded)
       return
     }
     // Another flow, or another workspace's, was chosen while this one was read.

@@ -47,7 +47,8 @@ fn inside(at: &Path) -> Vec<Skill> {
     let mut found: Vec<Skill> = held
         .filter_map(|at| {
             let name = at.file_name()?.to_str()?.to_owned();
-            Some(Skill { name, at })
+            let root = root.clone();
+            Some(Skill { name, at, root })
         })
         .collect();
     found.sort_by(|one, other| one.name.cmp(&other.name));
@@ -80,6 +81,7 @@ pub async fn brought(
     let installed = installed(flow);
     let theirs: HashSet<&String> = installed.values().flatten().collect();
     let under = flow.join(SKILLS);
+    let root = flow.canonicalize().unwrap_or_else(|_| flow.to_owned());
     let own: Vec<Skill> = inside(&under)
         .into_iter()
         .filter(|one| !theirs.contains(&one.name))
@@ -110,6 +112,7 @@ pub async fn brought(
                 brings.push(Skill {
                     name: name.clone(),
                     at: under.join(name),
+                    root: root.clone(),
                 });
             }
         } else if !url.is_empty() && !seen.contains(wanted) {
@@ -275,6 +278,13 @@ mod tests {
         assert_eq!(names(&found, "own"), ["own"]);
         assert_eq!(names(&found, &url), ["one", "two"]);
         assert!(found[&url][0].at.starts_with(&cache));
+        // Each is said with what it was found in, which it is to stay in: that one alone.
+        let theirs_at = std::fs::read_dir(&cache).unwrap().next().unwrap().unwrap();
+        assert_eq!(
+            found[&url][0].root,
+            theirs_at.path().canonicalize().unwrap()
+        );
+        assert_eq!(found["own"][0].root, flow.canonicalize().unwrap());
 
         let one = format!("{url}#two");
         assert_eq!(
@@ -356,8 +366,8 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-047 (A flow installed before with such a skill, A skill of a repository on this
-    /// machine): what installing brought is there whatever its scheme, and a path is a repository.
+    /// REQ-DAEMON-047: what installing brought is there whatever its scheme, and a path is a
+    /// repository.
     #[tokio::test]
     async fn req_daemon_047_what_is_held_is_not_fetched_and_a_path_is() {
         let home = tempfile::tempdir().unwrap();
@@ -398,6 +408,7 @@ mod tests {
         assert_eq!(names(&found, "own"), ["own"]);
         assert_eq!(names(&found, &url), ["theirs"]);
         assert!(found[&url][0].at.starts_with(&flow));
+        assert_eq!(found[&url][0].root, flow.canonicalize().unwrap());
         let why = brings(&["theirs"]).await.unwrap_err();
         assert!(why.message.contains("the skill 'theirs'"), "{why}");
         assert!(!cache.exists(), "nothing is fetched");
@@ -413,8 +424,15 @@ mod tests {
             .unwrap();
         holds(&flow.join("more"), &["shared"]);
         std::os::unix::fs::symlink("../more/skills/shared", flow.join("skills/shared")).unwrap();
-        let found = inside(&flow.join(SKILLS));
-        let names: Vec<_> = found.iter().map(|one| one.name.as_str()).collect();
-        assert_eq!(names, ["own", "shared"]);
+        // By whatever name the flow has.
+        let named = home.path().join("named");
+        std::os::unix::fs::symlink(&flow, &named).unwrap();
+        for flow_at in [&flow, &named] {
+            let found = inside(&flow_at.join(SKILLS));
+            let names: Vec<_> = found.iter().map(|one| one.name.as_str()).collect();
+            assert_eq!(names, ["own", "shared"]);
+            let root = flow.canonicalize().unwrap();
+            assert!(found.iter().all(|one| one.root == root));
+        }
     }
 }

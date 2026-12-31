@@ -100,7 +100,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-037: an epic goes to each of its targets as that target's policies say, and
+    /// An epic goes to each of its targets as that target's policies say, and
     /// to one with none, or that settings no longer hold, only by hand.
     #[tokio::test]
     async fn an_epic_is_backed_up_as_each_policy_says() {

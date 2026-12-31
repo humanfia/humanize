@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::common::flows::leaves;
+use super::common::pythons::hosting;
 use super::refs::{WITHHELD, hosts};
 use super::{
     ANSWERS, BY_SSH, EVERY, GITHUB, HOMES, Home, Host, NEVER, NOWHERE, RpcClient, SETTINGS, VERSE,
@@ -58,10 +59,10 @@ fn calls(home: &Home, client: &mut RpcClient, of: &str) -> Vec<Value> {
     home.hears(client, &[])
 }
 
-/// REQ-DAEMON-070 (A flow that another flow calls), REQ-DAEMON-052: what a flow calls is not signed
+/// REQ-DAEMON-052: what a flow calls is not signed
 /// in to by what answers any question, and the same named by the user is.
 #[test]
-fn req_daemon_070_a_flow_that_another_calls_is_not_the_users() {
+fn a_flow_that_another_calls_is_not_the_users() {
     let (home, _team, other) = signs_in();
     let (_daemon, mut client) = home.starts();
     let url = "git+https://elsewhere.example/named";
@@ -86,9 +87,9 @@ fn req_daemon_070_a_flow_that_another_calls_is_not_the_users() {
     is_told_nothing(&other);
 }
 
-/// REQ-DAEMON-070 (A private flow that another flow calls): a helper of the user's signs in to it.
+/// A helper of the user's signs in to it.
 #[test]
-fn req_daemon_070_a_private_flow_that_another_calls_runs_by_a_saved_sign_in() {
+fn a_private_flow_that_another_calls_runs_by_a_saved_sign_in() {
     let mut home = Home::new();
     let (team, other, stands) = hosts(&home);
     let helper = home.at("helper");
@@ -104,10 +105,10 @@ fn req_daemon_070_a_private_flow_that_another_calls_runs_by_a_saved_sign_in() {
     assert!(!other.heard().is_empty());
 }
 
-/// REQ-DAEMON-070 (The refs of a flowverse that a project names): one in a directory is no more the
+/// One in a directory is no more the
 /// user's than the project is.
 #[test]
-fn req_daemon_070_the_refs_of_a_projects_flowverse_are_not_the_users() {
+fn the_refs_of_a_projects_flowverse_are_not_the_users() {
     let (home, _team, other) = signs_in();
     let (_daemon, mut client) = home.starts();
     let near = home.at("project/near");
@@ -140,10 +141,10 @@ fn req_daemon_070_the_refs_of_a_projects_flowverse_are_not_the_users() {
     assert!(!other.heard().is_empty());
 }
 
-/// REQ-DAEMON-070 (A driver behind a ref): the repository the user names is signed in to, and not
+/// The repository the user names is signed in to, and not
 /// the one it leads to; what a ref in a directory of theirs leads to is the user's.
 #[test]
-fn req_daemon_070_a_driver_behind_a_ref_is_not_the_users() {
+fn a_driver_behind_a_ref_is_not_the_users() {
     let (home, team, other) = signs_in();
     let leads = home.at("srv/driver");
     refers(
@@ -163,9 +164,9 @@ fn req_daemon_070_a_driver_behind_a_ref_is_not_the_users() {
     assert!(installed.exists() && !other.heard().is_empty());
 }
 
-/// REQ-DAEMON-070 (A flowverse at a URL that a project names, A flowverse that both name).
+/// A flowverse at a URL that a project names, A flowverse that both name.
 #[test]
-fn req_daemon_070_a_flowverse_at_a_url_a_project_names_is_not_the_users() {
+fn a_flowverse_at_a_url_a_project_names_is_not_the_users() {
     let (home, _team, other) = signs_in();
     let theirs = home.at("elsewhere/flows");
     put(&theirs.join("hmz.toml"), VERSE);
@@ -185,10 +186,10 @@ fn req_daemon_070_a_flowverse_at_a_url_a_project_names_is_not_the_users() {
     is_refused(&client.call("flowverses.fetch", fetch("team")), &other);
 }
 
-/// REQ-DAEMON-070 and `effects.yaml`, `env.read`: each git that is started for what somebody else
+/// `effects.yaml`, `env.read`: each git that is started for what somebody else
 /// named is told what one for a skill is, by the host.
 #[test]
-fn req_daemon_070_a_git_for_what_somebody_else_named_is_told_by_its_host() {
+fn a_git_for_what_somebody_else_named_is_told_by_its_host() {
     let mut home = Home::new();
     home.listens();
     for name in [&EVERY[..], &GITHUB, &ANSWERS, &WHOSE, &NEVER].concat() {
@@ -280,10 +281,10 @@ fn depends(at: &Path, kind: &str, id: &str, on: &[&str]) {
     put(&at.join("it.py"), "");
 }
 
-/// REQ-DAEMON-070 (A dependency of a driver), REQ-DAEMON-053: what a driver depends on is its
+/// REQ-DAEMON-053: what a driver depends on is its
 /// author's to name, whoever named the driver, and a sign-in kept for its host is asked.
 #[test]
-fn req_daemon_070_a_dependency_of_a_driver_is_not_the_users() {
+fn a_dependency_of_a_driver_is_not_the_users() {
     let (mut home, team, other) = signs_in();
     home.given.insert("HMZ_PYTHON".into(), PYTHON.into());
     // Nothing is asked of any index.
@@ -309,7 +310,7 @@ fn req_daemon_070_a_dependency_of_a_driver_is_not_the_users() {
             let asks = format!("{stands}[core]\n\taskPass = {asks}\n");
             put(&configured, &asks);
         }
-        let (mut daemon, mut client) = home.starts();
+        let (mut daemon, mut client) = home.starts_by(hosting(&home.env, PYTHON.as_ref()));
         for (_, group) in kinds {
             let installs = format!("{group}.install");
             let named = json!(format!("git+https://team.example/{group}"));
@@ -329,7 +330,7 @@ fn req_daemon_070_a_dependency_of_a_driver_is_not_the_users() {
     script(&helper, "echo username=x\necho password=token\n");
     let helps = format!("{stands}[credential]\n\thelper = {}\n", helper.display());
     put(&configured, &helps);
-    let (_daemon, mut client) = home.starts();
+    let (_daemon, mut client) = home.starts_by(hosting(&home.env, PYTHON.as_ref()));
     for (_, group) in kinds {
         let source = json!({ "source": home.at("srv").join(group) });
         client.does(&format!("{group}.install"), source);
@@ -363,11 +364,11 @@ def build_wheel(to, settings=None, metadata=None):
     return name
 "#;
 
-/// REQ-DAEMON-053, REQ-DAEMON-070 and `effects.yaml`, `env.read`: what installs the dependencies of
+/// REQ-DAEMON-053 and `effects.yaml`, `env.read`: what installs the dependencies of
 /// a driver is told nothing that answers whichever host asks, nor GitHub's tokens but where all it
 /// is to ask are GitHub's.
 #[test]
-fn req_daemon_070_what_installs_dependencies_is_told_by_their_hosts() {
+fn what_installs_dependencies_is_told_by_their_hosts() {
     let mut home = Home::new();
     let kept = [&EVERY[..], &HOMES].concat();
     for name in [&kept[..], &GITHUB, &ANSWERS, &NEVER].concat() {
@@ -394,7 +395,7 @@ fn req_daemon_070_what_installs_dependencies_is_told_by_their_hosts() {
     let path = std::env::var("PATH").unwrap();
     let path = format!("{}:{path}", home.at("programs").display());
     home.given.insert("PATH".into(), path);
-    let (_daemon, mut client) = home.starts();
+    let (_daemon, mut client) = home.starts_by(hosting(&home.env, PYTHON.as_ref()));
     let cases: [(&[&str], bool); 8] = [
         (&["dep @ git+https://elsewhere.example/dep"], false),
         (&["dep @ git+https://github.com/me/dep"], true),
@@ -566,10 +567,10 @@ fn req_daemon_053_a_refusal_names_what_was_not_given_for_its_host() {
     }
 }
 
-/// REQ-DAEMON-071 (A driver whose dependency names a variable): no host is told what the daemon has
+/// No host is told what the daemon has
 /// in its environment by the URL it is asked for.
 #[test]
-fn req_daemon_071_a_dependency_that_names_a_variable_is_refused() {
+fn a_dependency_that_names_a_variable_is_refused() {
     let (mut home, _team, other) = signs_in();
     for (name, value) in [
         ("HMZ_PYTHON", PYTHON),
@@ -579,7 +580,7 @@ fn req_daemon_071_a_dependency_that_names_a_variable_is_refused() {
     ] {
         home.given.insert(name.into(), value.into());
     }
-    let (_daemon, mut client) = home.starts();
+    let (_daemon, mut client) = home.starts_by(hosting(&home.env, PYTHON.as_ref()));
     let (_, plain) = other.plain.split_once('@').unwrap();
     let wheel = format!("dep @ http://{plain}/${{OF_THE_USERS_OWN}}/dep-1-py3-none-any.whl");
     let git = "dep @ git+https://me:hunter@elsewhere.example/${OF_THE_USERS_OWN}".to_owned();

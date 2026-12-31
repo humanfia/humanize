@@ -99,9 +99,9 @@ impl Drop for Going {
     }
 }
 
-/// REQ-DAEMON-022: an install given up is answered so, once, and its command ends with it.
+/// An install given up is answered so, once, and its command ends with it.
 #[test]
-fn req_daemon_022_a_setup_ends_with_a_call_given_up() {
+fn a_setup_ends_with_a_call_given_up() {
     let mut daemon = None;
     let mut going = Going::new(|env| daemon = Some(env.spawn_foreground()));
     let cancel = json!({ "jsonrpc": "2.0", "method": "session.cancel", "params": { "id": 99 } });
@@ -117,10 +117,10 @@ fn req_daemon_022_a_setup_ends_with_a_call_given_up() {
     assert_eq!(said["skipped"], json!([]));
 }
 
-/// REQ-DAEMON-022 (Closing the connection), REQ-DAEMON-027: the command ends with the connection,
+/// The command ends with the connection,
 /// and the daemon, which nobody else is served by, leaves.
 #[test]
-fn req_daemon_022_a_setup_ends_with_its_connection() {
+fn a_setup_ends_with_its_connection() {
     let going = Going::new(|env| {
         let ran = env
             .cmd()
@@ -143,10 +143,10 @@ fn req_daemon_022_a_setup_ends_with_its_connection() {
     until("the daemon stayed", || !going.env.daemon_json().exists());
 }
 
-/// REQ-DAEMON-003, REQ-DAEMON-022, REQ-DAEMON-046: an install its lost connection gave up made no change, so that
+/// REQ-DAEMON-046: an install its lost connection gave up made no change, so that
 /// asking for it again under the same key carries it out, and once.
 #[test]
-fn req_daemon_003_an_install_cut_off_is_asked_for_again() {
+fn an_install_cut_off_is_asked_for_again() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let root = env.tmp.path().canonicalize().unwrap();
@@ -178,10 +178,10 @@ fn req_daemon_003_an_install_cut_off_is_asked_for_again() {
     assert_eq!(std::fs::read_to_string(&ran).unwrap(), "1\n1\n");
 }
 
-/// REQ-DAEMON-022: a daemon told to stop ends what it runs, and takes away what was half done,
+/// A daemon told to stop ends what it runs, and takes away what was half done,
 /// before it goes.
 #[test]
-fn req_daemon_022_a_setup_ends_with_the_daemon() {
+fn a_setup_ends_with_the_daemon() {
     for signal in [libc::SIGTERM, libc::SIGINT] {
         let mut daemon = None;
         let going = Going::new(|env| daemon = Some(env.spawn_foreground()));
@@ -326,9 +326,9 @@ fn sets_up(env: &IsolatedEnv, daemon: Command, runs: &str) -> Value {
     client(env).call("envdrivers.install", json!({ "source": from }))
 }
 
-/// REQ-DAEMON-018: a setup that names the worker Humanize brings has the one its flow would.
+/// A setup that names the worker Humanize brings has the one its flow would.
 #[test]
-fn req_daemon_018_a_setup_has_the_worker_its_flow_would() {
+fn a_setup_has_the_worker_its_flow_would() {
     let env = IsolatedEnv::new();
     let named = env.tmp.path().join("named");
     python(&named);
@@ -351,6 +351,8 @@ fn a_setup_that_names_python_has_the_one_on_path() {
     let mut command = installed(&bin, &env.cmd());
     command.env("PATH", format!("{}:/usr/bin:/bin", on_path.display()));
     command.env("SHELL", "/usr/bin/false");
+    // What makes an environment asks each Python on `PATH` what it is, where the daemon was started.
+    command.current_dir(env.tmp.path());
     let asked = sets_up(&env, command, r#"["python3"]"#);
     assert!(asked["result"].is_object(), "{asked}");
     assert!(env.data.join("hmz/envdrivers/one/ran").exists());

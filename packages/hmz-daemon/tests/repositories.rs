@@ -326,7 +326,7 @@ fn wrong(one: &Told, given: &BTreeMap<String, String>, may: &[&[&str]]) -> Vec<S
     wrong.map(|(name, _)| name.clone()).collect()
 }
 
-/// `effects.yaml`, `env.read`, REQ-DAEMON-051, REQ-DAEMON-052 and REQ-DAEMON-053: each git is told
+/// `effects.yaml`, `env.read`, REQ-DAEMON-052 and REQ-DAEMON-053: each git is told
 /// every variable by which it reaches a host and finds a sign-in of the user's; but for a skill a
 /// flow names, nothing that answers whatever host asks, and GitHub's tokens where GitHub is asked.
 #[test]
@@ -436,9 +436,9 @@ fn a_git_is_told_by_who_named_its_repository() {
     }
 }
 
-/// REQ-DAEMON-051 (Only the small name is set): a proxy named in small letters alone is asked.
+/// A proxy named in small letters alone is asked.
 #[test]
-fn req_daemon_051_a_proxy_in_small_letters_is_asked() {
+fn a_proxy_in_small_letters_is_asked() {
     let mut home = Home::new();
     let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
     let at = proxy.local_addr().unwrap();
@@ -726,8 +726,8 @@ fn req_daemon_047_a_skill_over_a_connection_nothing_protects_is_refused() {
     assert!(!mark.exists());
 }
 
-/// REQ-DAEMON-047 (A skill over plain http), REQ-FLOW-040: the skills a role type sets are fetched as
-/// the flow is installed, or refused then; what the flow's parameters call so is no skill of a role,
+/// REQ-DAEMON-047 (A skill over plain http): the skills a role type sets are fetched as the flow is
+/// installed, or refused then; what the flow's parameters call so is no skill of a role,
 /// and what a role sets by the name before is told in the log, with the name to write.
 #[test]
 fn req_daemon_047_the_skills_of_roles_alone_are_fetched_as_a_flow_is_installed() {
@@ -937,10 +937,10 @@ fn what_signs_a_url_is_read_by_nobody_else() {
     is_hidden("it was fetched again");
 }
 
-/// `effects.yaml`, `subprocess`, and INV-DAEMON-001: git runs no hook for what is fetched, though
+/// `effects.yaml`, `subprocess`: git runs no hook for what is fetched, though
 /// the user's git looks for hooks among the files of the repository it is in.
 #[test]
-fn inv_daemon_001_no_hook_a_fetched_repository_holds_is_run() {
+fn no_hook_a_fetched_repository_holds_is_run() {
     let home = Home::new();
     let ran = home.at("ran");
     let hooks = [
@@ -1031,7 +1031,7 @@ fn head(at: &Path) -> String {
     String::from_utf8(done.unwrap().stdout).unwrap()
 }
 
-/// REQ-DAEMON-045 (A flow has a newer version): a flowverse nobody edited is fetched as the daemon
+/// REQ-DAEMON-045: a flowverse nobody edited is fetched as the daemon
 /// starts, also after a start that could not reach it, for a user whose git keeps no log. One that
 /// somebody committed to is left to them, and that is logged.
 #[test]

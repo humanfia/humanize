@@ -86,15 +86,12 @@ fn digest(manifest: &PluginManifest, python: &Python) -> String {
 mod tests {
     use super::*;
 
-    /// REQ-ENVDRV-009: what `hashlib.sha256(json.dumps(wanted, sort_keys=True).encode())` gives.
+    /// What `hashlib.sha256(json.dumps(wanted, sort_keys=True).encode())` gives.
     #[test]
     fn a_site_is_named_as_the_host_names_it() {
         let python = Python {
             program: PathBuf::new(),
-            flows: PathBuf::new(),
             path: Vec::new(),
-            harnessdrivers: PathBuf::new(),
-            envdrivers: PathBuf::new(),
             version: "3.12.7".into(),
             implementation: "cpython".into(),
             platform: "linux-x86_64".into(),

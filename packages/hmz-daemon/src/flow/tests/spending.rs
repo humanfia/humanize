@@ -13,7 +13,7 @@ use crate::seam::money::{Budget, Counting, Usage};
 use crate::seam::run::Outcome;
 use crate::session::lock;
 
-/// REQ-DAEMON-044: every budget over a turn holds it. Its driver is told the least of what each
+/// Every budget over a turn holds it. Its driver is told the least of what each
 /// leaves, and one that is not graceful stops it whatever its driver was told.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_is_held_to_every_budget_over_it() {

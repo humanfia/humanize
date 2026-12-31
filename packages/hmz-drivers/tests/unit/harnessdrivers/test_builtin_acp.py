@@ -1,9 +1,9 @@
-"""`hmz.harnessdrivers.builtin.acp.acp_driver`: the protocol as a harness of its own."""
+"""`acp_driver`: the protocol as a harness of its own."""
 
 from __future__ import annotations
 
+from acp_driver import PROFILE, AcpDriver
 from hmz.harnessdrivers import UNSAID, HarnessDriver
-from hmz.harnessdrivers.builtin.acp.acp_driver import PROFILE, AcpDriver
 from hmz.harnessdrivers.engine import AcpAgent, AcpAgentConfig
 
 

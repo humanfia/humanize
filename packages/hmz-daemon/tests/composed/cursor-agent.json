@@ -1,0 +1,537 @@
+{
+ "info": {"profile": {"name": "cursor-agent", "aliases": ["cursor-agent", "cursor-cli"], "home_var": "CURSOR_CONFIG_DIR", "home_dir": ".cursor", "logs": [], "efforts": ["max", "xhigh", "extra-high", "high", "medium", "low", "minimal", "none"], "home_in": "", "encodes": false, "sessions": ["chats", "projects/*/agent-transcripts"], "told": false, "skills": ["skills/*/SKILL.md"], "shared": [], "config": ["cursor/skills/*/SKILL.md"], "works": [".cursor/skills/*/SKILL.md"], "rewrites": ["mcp.json"], "outside": [], "lodges": "skills", "secures": "", "records": [], "home_flag": "", "beyond": [], "swarms": false, "searches": false, "silence": 900.0, "restarts": true, "resumes": true, "shares": false, "forks": false, "preloads": "", "creds": ["cli-config.json", "config/cursor/auth.json", "~/.cursor/auth.json", "~/.grok/auth.json", "~/.grok/mcp_credentials.json"], "ambient": ["CURSOR_API_BASE_URL", "CURSOR_API_ENDPOINT", "CURSOR_API_KEY", "CURSOR_API_URL", "CURSOR_AUTH_TOKEN", "CURSOR_LOCAL_AGENT_API_KEY", "GROK_AUTH", "GROK_AUTH_PATH", "GROK_AUTH_PROVIDER_COMMAND", "GROK_CLI_CHAT_PROXY_BASE_URL", "GROK_CODE_XAI_API_KEY", "GROK_DEFAULT_MODEL", "GROK_MODELS_BASE_URL", "GROK_MODELS_LIST_URL", "GROK_OAUTH2_CLIENT_ID", "GROK_OAUTH2_ISSUER", "GROK_OIDC_CLIENT_ID", "GROK_OIDC_ISSUER", "GROK_AUTH_PROVIDER_LABEL", "GROK_AUTH_TOKEN_TTL", "GROK_CONFIG", "GROK_CONFIG_PATH", "GROK_GATEWAY_API_BACKEND", "GROK_OIDC_AUDIENCE", "GROK_OIDC_SCOPES", "GROK_XAI_API_BASE_URL", "XAI_API_KEY"], "endpoint": "", "installs": "curl https://cursor.com/install -fsS | bash", "hosts": ["*.cursor.sh", "cli-chat-proxy.grok.com", "auth.x.ai", "api.x.ai"], "hooks": null, "ways": [{"name": "login", "about": "sign in to a Cursor account, in a browser", "argv": ["cursor-agent", "login"], "asks": [], "sets": [], "args": [], "stdin": ""}, {"name": "key", "about": "a Cursor API key, from the dashboard", "argv": [], "asks": [{"env": "CURSOR_API_KEY", "about": "the API key", "secret": true, "keep": true, "fixed": ""}], "sets": [], "args": [], "stdin": ""}, {"name": "cursor-gateway", "about": "an endpoint speaking this CLI's own protocol -- a proxy, a router, another vendor", "argv": [], "asks": [{"env": "CURSOR_API_ENDPOINT", "about": "where it is, as a URL", "secret": false, "keep": true, "fixed": ""}, {"env": "CURSOR_API_KEY", "about": "the key it takes", "secret": true, "keep": true, "fixed": ""}], "sets": [], "args": [], "stdin": ""}], "launchers": [{"path": ".cursor/hooks.json", "keys": ["hooks.*.*.command"]}, {"path": ".cursor/mcp.json", "keys": ["mcpServers.*.command"]}]}, "mirror": {"state_paths": ["~/.cursor", "~/.local/share/cursor-agent", "~/.grok"], "launched": []}},
+ "tree": {
+  "accounts": {
+   "directory": true
+  },
+  "accounts/key": {
+   "directory": true
+  },
+  "accounts/signed": {
+   "directory": true
+  },
+  "accounts/signed/config": {
+   "directory": true
+  },
+  "accounts/signed/config/cursor": {
+   "directory": true
+  },
+  "accounts/signed/config/cursor/auth.json": {
+   "text": "{\"one\": {\"type\": \"oauth\", \"refresh\": \"r\"}}",
+   "runs": false
+  },
+  "accounts/signed/home": {
+   "directory": true
+  },
+  "accounts/signed/home/cli-config.json": {
+   "text": "{\"one\": {\"type\": \"oauth\", \"refresh\": \"r\"}}",
+   "runs": false
+  },
+  "accounts/signed/user": {
+   "directory": true
+  },
+  "accounts/signed/user/.cursor": {
+   "directory": true
+  },
+  "accounts/signed/user/.cursor/auth.json": {
+   "text": "{\"one\": {\"type\": \"oauth\", \"refresh\": \"r\"}}",
+   "runs": false
+  },
+  "accounts/signed/user/.grok": {
+   "directory": true
+  },
+  "accounts/signed/user/.grok/auth.json": {
+   "text": "{\"one\": {\"type\": \"oauth\", \"refresh\": \"r\"}}",
+   "runs": false
+  },
+  "accounts/signed/user/.grok/mcp_credentials.json": {
+   "text": "{\"one\": {\"type\": \"oauth\", \"refresh\": \"r\"}}",
+   "runs": false
+  },
+  "bin": {
+   "directory": true
+  },
+  "bin/coganchor": {
+   "text": "\u007fELF",
+   "runs": true
+  },
+  "bin/node": {
+   "link": "{root}/node/bin/node"
+  },
+  "epic": {
+   "directory": true
+  },
+  "epic/sessions": {
+   "directory": true
+  },
+  "flow": {
+   "directory": true
+  },
+  "flow/more": {
+   "directory": true
+  },
+  "flow/more/SKILL.md": {
+   "text": "---\nname: note\n---\n",
+   "runs": false
+  },
+  "flow/skills": {
+   "directory": true
+  },
+  "flow/skills/linked": {
+   "link": "../more"
+  },
+  "flow/skills/out": {
+   "link": "{root}/outside"
+  },
+  "home": {
+   "directory": true
+  },
+  "home/.local": {
+   "directory": true
+  },
+  "home/.local/bin": {
+   "directory": true
+  },
+  "home/.local/bin/cursor-agent": {
+   "link": "{root}/home/.local/share/cursor-agent/versions/2026.01.01/cursor-agent"
+  },
+  "home/.local/share": {
+   "directory": true
+  },
+  "home/.local/share/cursor-agent": {
+   "directory": true
+  },
+  "home/.local/share/cursor-agent/versions": {
+   "directory": true
+  },
+  "home/.local/share/cursor-agent/versions/2026.01.01": {
+   "directory": true
+  },
+  "home/.local/share/cursor-agent/versions/2026.01.01/cursor-agent": {
+   "text": "\u007fELF",
+   "runs": true
+  },
+  "home/.ssh": {
+   "directory": true
+  },
+  "home/notes": {
+   "directory": true
+  },
+  "home/project": {
+   "directory": true
+  },
+  "memory": {
+   "directory": true
+  },
+  "mirror": {
+   "directory": true
+  },
+  "node": {
+   "directory": true
+  },
+  "node/bin": {
+   "directory": true
+  },
+  "node/bin/node": {
+   "text": "\u007fELF",
+   "runs": true
+  },
+  "node/lib": {
+   "directory": true
+  },
+  "outside": {
+   "directory": true
+  },
+  "outside/SKILL.md": {
+   "text": "---\nname: note\n---\n",
+   "runs": false
+  },
+  "run": {
+   "directory": true
+  },
+  "skills": {
+   "directory": true
+  },
+  "skills/note": {
+   "directory": true
+  },
+  "skills/note/SKILL.md": {
+   "text": "---\nname: note\n---\n",
+   "runs": false
+  },
+  "tmp": {
+   "directory": true
+  },
+  "work": {
+   "directory": true
+  },
+  "work/.env": {
+   "text": "KEY=1\n",
+   "runs": false
+  },
+  "work/vendor": {
+   "directory": true
+  }
+ },
+ "environ": {"HOME": "{root}/home", "PATH": "{root}/home/.npm-global/bin:{root}/home/.local/bin:{root}/bin", "TMPDIR": "{root}/tmp", "XDG_RUNTIME_DIR": "{root}/run", "LANG": "C.UTF-8", "CURSOR_API_BASE_URL": "https://ambient.example/v1", "CURSOR_API_ENDPOINT": "ambient", "CURSOR_API_KEY": "ambient", "CURSOR_API_URL": "https://ambient.example/v1", "CURSOR_AUTH_TOKEN": "ambient", "CURSOR_LOCAL_AGENT_API_KEY": "ambient", "GROK_AUTH": "ambient", "GROK_AUTH_PATH": "ambient", "GROK_AUTH_PROVIDER_COMMAND": "ambient", "GROK_AUTH_PROVIDER_LABEL": "ambient", "GROK_AUTH_TOKEN_TTL": "ambient", "GROK_CLI_CHAT_PROXY_BASE_URL": "https://ambient.example/v1", "GROK_CODE_XAI_API_KEY": "ambient", "GROK_CONFIG": "ambient", "GROK_CONFIG_PATH": "ambient", "GROK_DEFAULT_MODEL": "ambient", "GROK_GATEWAY_API_BACKEND": "ambient", "GROK_MODELS_BASE_URL": "https://ambient.example/v1", "GROK_MODELS_LIST_URL": "https://ambient.example/v1", "GROK_OAUTH2_CLIENT_ID": "ambient", "GROK_OAUTH2_ISSUER": "ambient", "GROK_OIDC_AUDIENCE": "ambient", "GROK_OIDC_CLIENT_ID": "ambient", "GROK_OIDC_ISSUER": "ambient", "GROK_OIDC_SCOPES": "ambient", "GROK_XAI_API_BASE_URL": "https://ambient.example/v1", "XAI_API_KEY": "ambient"},
+ "accounts": {"none": null, "key": {"cli": "cursor-agent", "name": "key", "env": {"CURSOR_API_KEY": "one"}, "directory": "{root}/accounts/key", "way": "key"}, "signed": {"cli": "cursor-agent", "name": "signed", "env": {}, "directory": "{root}/accounts/signed"}},
+ "lacks": {"gateway": "it has no way in by a gateway"},
+ "programs": [{"program": "{root}/home/.local/share/cursor-agent/versions/2026.01.01/cursor-agent", "shebang": [], "programs": ["{root}/home/.local/share/cursor-agent/versions"]}, {"program": "", "shebang": [], "programs": ["{root}/home/.local/share/cursor-agent/versions", "{root}/home/.grok/bin", "{root}/home/.grok/downloads"]}],
+ "shared": [
+  ["cursor-agent", "--said"],
+  "{home}",
+  [],
+  [["{home}/projects/*/agent-transcripts", "{root}/epic/sessions/cursor-agent/projects/*/agent-transcripts"], ["{home}/chats", "{root}/epic/sessions/cursor-agent/chats"], ["{root}/home/.cursor/projects/*/agent-transcripts", "{root}/epic/sessions/cursor-agent/projects/*/agent-transcripts"], ["{root}/home/.cursor/chats", "{root}/epic/sessions/cursor-agent/chats"]],
+  ["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/skills/note", "{homes}/given", "{root}/home/.local/bin/cursor-agent", "{root}/bin/coganchor"],
+  ["/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{home}", "{root}/home/.config/cursor"],
+  ["{root}/home/.local/share/cursor-agent/versions", "{root}/home/.local/share/cursor-agent/versions/2026.01.01", "{root}/home/.local/share/cursor-agent/versions/2026.01.01/cursor-agent"],
+  true,
+  ["*.cursor.sh", "cli-chat-proxy.grok.com", "auth.x.ai", "api.x.ai", "ambient.example", "ambient"],
+  "{scratch}",
+  [["/", "read"]],
+  ["/tmp", "/var/tmp", "{root}/tmp"],
+  ["{root}/home/.config/hmz", "{root}/home/.config/hmz/settings.toml"],
+  "{homes}/staged",
+  null,
+  "CURSOR_CONFIG_DIR",
+  ".cursor",
+  ["mcp.json"],
+  "skills",
+  "",
+  ["chats", "projects"],
+  [["note", "{root}/skills/note"]],
+  "fence",
+  ["{root}/home/.config/cursor"],
+  "one",
+  ["CURSOR_API_BASE_URL", "CURSOR_API_ENDPOINT", "CURSOR_API_URL", "CURSOR_AUTH_TOKEN", "CURSOR_LOCAL_AGENT_API_KEY", "GROK_AUTH", "GROK_AUTH_PATH", "GROK_AUTH_PROVIDER_COMMAND", "GROK_AUTH_PROVIDER_LABEL", "GROK_AUTH_TOKEN_TTL", "GROK_CLI_CHAT_PROXY_BASE_URL", "GROK_CODE_XAI_API_KEY", "GROK_CONFIG", "GROK_CONFIG_PATH", "GROK_DEFAULT_MODEL", "GROK_GATEWAY_API_BACKEND", "GROK_MODELS_BASE_URL", "GROK_MODELS_LIST_URL", "GROK_OAUTH2_CLIENT_ID", "GROK_OAUTH2_ISSUER", "GROK_OIDC_AUDIENCE", "GROK_OIDC_CLIENT_ID", "GROK_OIDC_ISSUER", "GROK_OIDC_SCOPES", "GROK_XAI_API_BASE_URL", "XAI_API_KEY"],
+  [["{home}/cli-config.json", "{root}/accounts/key/home/cli-config.json"], ["{home}/auth.json", "{root}/accounts/key/user/.cursor/auth.json"], ["{root}/home/.grok/mcp_credentials.json", "{root}/accounts/key/user/.grok/mcp_credentials.json"], ["{root}/home/.config/cursor/auth.json", "{root}/accounts/key/config/cursor/auth.json"], ["{root}/home/.cursor/cli-config.json", "{root}/accounts/key/home/cli-config.json"], ["{root}/home/.cursor/auth.json", "{root}/accounts/key/user/.cursor/auth.json"], ["{root}/home/.grok/auth.json", "{root}/accounts/key/user/.grok/auth.json"]],
+  ["*.cursor.sh", "cli-chat-proxy.grok.com", "auth.x.ai", "api.x.ai"],
+  ["CURSOR_API_BASE_URL", "CURSOR_API_ENDPOINT", "CURSOR_API_KEY", "CURSOR_API_URL", "CURSOR_AUTH_TOKEN", "CURSOR_LOCAL_AGENT_API_KEY", "GROK_AUTH", "GROK_AUTH_PATH", "GROK_AUTH_PROVIDER_COMMAND", "GROK_AUTH_PROVIDER_LABEL", "GROK_AUTH_TOKEN_TTL", "GROK_CLI_CHAT_PROXY_BASE_URL", "GROK_CODE_XAI_API_KEY", "GROK_CONFIG", "GROK_CONFIG_PATH", "GROK_DEFAULT_MODEL", "GROK_GATEWAY_API_BACKEND", "GROK_MODELS_BASE_URL", "GROK_MODELS_LIST_URL", "GROK_OAUTH2_CLIENT_ID", "GROK_OAUTH2_ISSUER", "GROK_OIDC_AUDIENCE", "GROK_OIDC_CLIENT_ID", "GROK_OIDC_ISSUER", "GROK_OIDC_SCOPES", "GROK_XAI_API_BASE_URL", "XAI_API_KEY"],
+  [["{home}/cli-config.json", "{root}/accounts/signed/home/cli-config.json"], ["{home}/auth.json", "{root}/accounts/signed/user/.cursor/auth.json"], ["{root}/home/.grok/mcp_credentials.json", "{root}/accounts/signed/user/.grok/mcp_credentials.json"], ["{root}/home/.config/cursor/auth.json", "{root}/accounts/signed/config/cursor/auth.json"], ["{root}/home/.cursor/cli-config.json", "{root}/accounts/signed/home/cli-config.json"], ["{root}/home/.cursor/auth.json", "{root}/accounts/signed/user/.cursor/auth.json"], ["{root}/home/.grok/auth.json", "{root}/accounts/signed/user/.grok/auth.json"]],
+  ["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/skills/note", "{homes}/given", "{root}/accounts/signed/home/cli-config.json", "{root}/home/.local/bin/cursor-agent", "{root}/bin/coganchor"],
+  ["/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{root}/accounts/signed/config/cursor", "{root}/accounts/signed/user/.cursor", "{root}/accounts/signed/user/.grok", "{home}", "{root}/home/.config/cursor"],
+  "ssh://box",
+  "local",
+  "/srv/project",
+  "{root}/mirror",
+  ["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/skills/note", "{homes}/given", "{root}/home/.local/bin/cursor-agent"],
+  ["{root}/home/.cursor/chats={root}/epic/sessions/cursor-agent/chats", "{root}/home/.cursor/projects/*/agent-transcripts={root}/epic/sessions/cursor-agent/projects/*/agent-transcripts", "{home}/chats={root}/epic/sessions/cursor-agent/chats", "{home}/projects/*/agent-transcripts={root}/epic/sessions/cursor-agent/projects/*/agent-transcripts"],
+  "supervised",
+  ["CURSOR_API_KEY"],
+  ["{root}/home/.cursor/cli-config.json={root}/accounts/key/home/cli-config.json", "{root}/home/.config/cursor/auth.json={root}/accounts/key/config/cursor/auth.json", "{root}/home/.cursor/auth.json={root}/accounts/key/user/.cursor/auth.json", "{root}/home/.grok/auth.json={root}/accounts/key/user/.grok/auth.json", "{root}/home/.grok/mcp_credentials.json={root}/accounts/key/user/.grok/mcp_credentials.json", "{home}/cli-config.json={root}/accounts/key/home/cli-config.json", "{home}/auth.json={root}/accounts/key/user/.cursor/auth.json", "{root}/home/.cursor/chats={root}/epic/sessions/cursor-agent/chats", "{root}/home/.cursor/projects/*/agent-transcripts={root}/epic/sessions/cursor-agent/projects/*/agent-transcripts", "{home}/chats={root}/epic/sessions/cursor-agent/chats", "{home}/projects/*/agent-transcripts={root}/epic/sessions/cursor-agent/projects/*/agent-transcripts"],
+  ["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/skills/note", "{homes}/given", "{root}/accounts/signed/home/cli-config.json", "{root}/home/.local/bin/cursor-agent"],
+  ["{root}/home/.cursor/cli-config.json={root}/accounts/signed/home/cli-config.json", "{root}/home/.config/cursor/auth.json={root}/accounts/signed/config/cursor/auth.json", "{root}/home/.cursor/auth.json={root}/accounts/signed/user/.cursor/auth.json", "{root}/home/.grok/auth.json={root}/accounts/signed/user/.grok/auth.json", "{root}/home/.grok/mcp_credentials.json={root}/accounts/signed/user/.grok/mcp_credentials.json", "{home}/cli-config.json={root}/accounts/signed/home/cli-config.json", "{home}/auth.json={root}/accounts/signed/user/.cursor/auth.json", "{root}/home/.cursor/chats={root}/epic/sessions/cursor-agent/chats", "{root}/home/.cursor/projects/*/agent-transcripts={root}/epic/sessions/cursor-agent/projects/*/agent-transcripts", "{home}/chats={root}/epic/sessions/cursor-agent/chats", "{home}/projects/*/agent-transcripts={root}/epic/sessions/cursor-agent/projects/*/agent-transcripts"],
+  {},
+  "curl https://cursor.com/install -fsS | bash",
+  ["{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{root}/home/.config/cursor"],
+  ["{root}/home/.grok/bin", "{root}/home/.grok/downloads", "{root}/home/.local/share/cursor-agent/versions", "{root}/home/.local/share/cursor-agent/versions/2026.01.01", "{root}/home/.local/share/cursor-agent/versions/2026.01.01/cursor-agent"],
+  "ValueError",
+  "engine",
+  "HarnessSandboxed",
+  "driver",
+  ["{root}/work", "/tmp", "/var/tmp", "{root}/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{home}", "{root}/home/.config/cursor"],
+  [["/", "read"], [".", "write"]],
+  ["{root}/work"],
+  ["{root}/work", "/tmp", "/var/tmp", "{root}/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{root}/accounts/signed/config/cursor", "{root}/accounts/signed/user/.cursor", "{root}/accounts/signed/user/.grok", "{home}", "{root}/home/.config/cursor"],
+  ["{root}/mirror", "/tmp", "/var/tmp", "{root}/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{home}", "{root}/home/.config/cursor"],
+  ["{root}/mirror"],
+  ["{root}/mirror", "/tmp", "/var/tmp", "{root}/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{root}/accounts/signed/config/cursor", "{root}/accounts/signed/user/.cursor", "{root}/accounts/signed/user/.grok", "{home}", "{root}/home/.config/cursor"],
+  ["/srv/project"],
+  ["{root}/work", "/tmp", "/var/tmp", "{root}/tmp", "{root}/home/notes", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{home}", "{root}/home/.config/cursor"],
+  ["{root}/work/vendor", "{root}/home/.local/share/cursor-agent/versions", "{root}/home/.local/share/cursor-agent/versions/2026.01.01", "{root}/home/.local/share/cursor-agent/versions/2026.01.01/cursor-agent"],
+  ["{root}/home/.ssh", "{root}/work/.env"],
+  [["/", "read"], [".", "write"], ["~/.ssh", "none"], ["./.env", "none"], ["./vendor", "read"], ["~/notes", "write"]],
+  ["{root}/work", "{root}/home/notes"],
+  ["{root}/work", "/tmp", "/var/tmp", "{root}/tmp", "{root}/home/notes", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{root}/accounts/signed/config/cursor", "{root}/accounts/signed/user/.cursor", "{root}/accounts/signed/user/.grok", "{home}", "{root}/home/.config/cursor"],
+  ["{root}/mirror", "/tmp", "/var/tmp", "{root}/tmp", "{root}/home/notes", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{home}", "{root}/home/.config/cursor"],
+  ["{root}/mirror/vendor", "{root}/home/.local/share/cursor-agent/versions", "{root}/home/.local/share/cursor-agent/versions/2026.01.01", "{root}/home/.local/share/cursor-agent/versions/2026.01.01/cursor-agent"],
+  ["{root}/home/.ssh", "{root}/mirror/.env"],
+  ["{root}/mirror", "{root}/home/notes"],
+  ["{root}/mirror", "/tmp", "/var/tmp", "{root}/tmp", "{root}/home/notes", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{root}/accounts/signed/config/cursor", "{root}/accounts/signed/user/.cursor", "{root}/accounts/signed/user/.grok", "{home}", "{root}/home/.config/cursor"],
+  ["/srv/project/vendor", "{root}/home/.grok/bin", "{root}/home/.grok/downloads", "{root}/home/.local/share/cursor-agent/versions", "{root}/home/.local/share/cursor-agent/versions/2026.01.01", "{root}/home/.local/share/cursor-agent/versions/2026.01.01/cursor-agent"],
+  ["/srv/project/.env", "{root}/home/.ssh"],
+  ["/srv/project", "{root}/home/notes"],
+  "none",
+  ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/skills/note", "{homes}/given"],
+  ["/", "{root}/home", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{home}"],
+  [["/", "read"], ["~", "write"]],
+  ["{root}/home"],
+  ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/skills/note", "{homes}/given", "{root}/accounts/signed/home/cli-config.json"],
+  ["/", "{root}/home", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{root}/accounts/signed/config/cursor", "{root}/accounts/signed/user/.cursor", "{root}/accounts/signed/user/.grok", "{home}"],
+  ["{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json"],
+  "ssh://third",
+  ["{root}/home/.cursor/cli-config.json={root}/accounts/key/home/cli-config.json", "{root}/home/.config/cursor/auth.json={root}/accounts/key/config/cursor/auth.json", "{root}/home/.cursor/auth.json={root}/accounts/key/user/.cursor/auth.json", "{root}/home/.grok/auth.json={root}/accounts/key/user/.grok/auth.json", "{root}/home/.grok/mcp_credentials.json={root}/accounts/key/user/.grok/mcp_credentials.json"],
+  ["{root}/home/.cursor/cli-config.json={root}/accounts/signed/home/cli-config.json", "{root}/home/.config/cursor/auth.json={root}/accounts/signed/config/cursor/auth.json", "{root}/home/.cursor/auth.json={root}/accounts/signed/user/.cursor/auth.json", "{root}/home/.grok/auth.json={root}/accounts/signed/user/.grok/auth.json", "{root}/home/.grok/mcp_credentials.json={root}/accounts/signed/user/.grok/mcp_credentials.json"],
+  ["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/flow/skills/linked", "{homes}/given", "{root}/home/.local/bin/cursor-agent", "{root}/bin/coganchor"],
+  [["note", "{root}/flow/skills/linked"]],
+  ["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/flow/skills/linked", "{homes}/given", "{root}/home/.local/bin/cursor-agent"],
+  ["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/flow/skills/out", "{homes}/given", "{root}/home/.local/bin/cursor-agent", "{root}/bin/coganchor"],
+  [["note", "{root}/flow/skills/out"]],
+  ["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/flow/skills/out", "{homes}/given", "{root}/home/.local/bin/cursor-agent"],
+  ["cursor-agent", "--said", "--extra", "of the account"],
+  ["{root}/home/project", "/tmp", "/var/tmp", "{root}/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/cursor-agent", "{home}", "{root}/home/.config/cursor"],
+  ["{root}/home/project"],
+  ["{root}/work", "/tmp", "/var/tmp", "{root}/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{home}", "{root}/home/.config/cursor"],
+  ["{root}/mirror", "/tmp", "/var/tmp", "{root}/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{root}/home/.cursor", "{root}/home/.local/share/cursor-agent", "{root}/home/.grok", "{root}/home/.config/cursor/auth.json", "{homes}/unpacked", "{homes}/staged", "{home}", "{root}/home/.config/cursor"],
+  ["{root}/home/.cursor/held", "{root}/home/.cursor/mcp.json"],
+  [["/", "read"], [".", "write"], ["~/.cursor/held", "none"], ["~/.cursor/mcp.json", "none"]]
+ ],
+ "cases": {
+  "read-only | here | none | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 4, "write": 5, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "read-only | here | none | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 4, "write": 5, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "read-only | here | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": {"map": 26, "keep": 3}, "fence": {"policy": {"read": 4, "write": 5, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "read-only | here | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": {"map": 26, "keep": 3}, "fence": {"policy": {"read": 4, "write": 5, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "read-only | here | signed | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": {"map": 29, "keep": 3}, "fence": {"policy": {"read": 30, "write": 31, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "read-only | here | signed | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": {"map": 29, "keep": 3}, "fence": {"policy": {"read": 30, "write": 31, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "read-only | mirror | none | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 5, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "read-only | mirror | none | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 5, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "read-only | mirror | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 5, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}, "private": 39, "redirect": 40}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "read-only | mirror | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 5, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}, "private": 39, "redirect": 40}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "read-only | mirror | signed | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 41, "write": 31, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}, "redirect": 42}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "read-only | mirror | signed | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 41, "write": 31, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}, "redirect": 42}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "read-only | there | none | fence": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "read-only | there | none | native": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "read-only | there | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "hush": 25, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "read-only | there | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "hush": 25, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "read-only | there | signed | fence": {"refused": {"kind": 47, "by": 48}},
+  "read-only | there | signed | native": {"refused": {"kind": 47, "by": 48}},
+  "read-only | apart | none | fence": {"refused": {"kind": 49, "by": 48}},
+  "read-only | apart | none | native": {"refused": {"kind": 49, "by": 48}},
+  "read-only | apart | key | fence": {"refused": {"kind": 49, "by": 48}},
+  "read-only | apart | key | native": {"refused": {"kind": 49, "by": 48}},
+  "read-only | apart | signed | fence": {"refused": {"kind": 49, "by": 48}},
+  "read-only | apart | signed | native": {"refused": {"kind": 49, "by": 48}},
+  "read-only offline | here | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | here | none | native": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | here | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | here | key | native": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | here | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | here | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | mirror | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | mirror | none | native": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | mirror | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | mirror | key | native": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | mirror | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | mirror | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | there | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | there | none | native": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | there | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | there | key | native": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | there | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | there | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | apart | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | apart | none | native": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | apart | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | apart | key | native": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | apart | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "read-only offline | apart | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write | here | none | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 4, "write": 51, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | here | none | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 4, "write": 51, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | here | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": {"map": 26, "keep": 3}, "fence": {"policy": {"read": 4, "write": 51, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | here | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": {"map": 26, "keep": 3}, "fence": {"policy": {"read": 4, "write": 51, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | here | signed | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": {"map": 29, "keep": 3}, "fence": {"policy": {"read": 30, "write": 54, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | here | signed | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": {"map": 29, "keep": 3}, "fence": {"policy": {"read": 30, "write": 54, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | mirror | none | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 55, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | mirror | none | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 55, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | mirror | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 55, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}, "private": 39, "redirect": 40}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | mirror | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 55, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}, "private": 39, "redirect": 40}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | mirror | signed | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 41, "write": 57, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}, "redirect": 42}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | mirror | signed | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 41, "write": 57, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}, "redirect": 42}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | there | none | fence": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 58, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | there | none | native": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 58, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | there | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 58, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "hush": 25, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | there | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 58, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "hush": 25, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | there | signed | fence": {"refused": {"kind": 47, "by": 48}},
+  "workspace-write | there | signed | native": {"refused": {"kind": 47, "by": 48}},
+  "workspace-write | apart | none | fence": {"refused": {"kind": 49, "by": 48}},
+  "workspace-write | apart | none | native": {"refused": {"kind": 49, "by": 48}},
+  "workspace-write | apart | key | fence": {"refused": {"kind": 49, "by": 48}},
+  "workspace-write | apart | key | native": {"refused": {"kind": 49, "by": 48}},
+  "workspace-write | apart | signed | fence": {"refused": {"kind": 49, "by": 48}},
+  "workspace-write | apart | signed | native": {"refused": {"kind": 49, "by": 48}},
+  "workspace-write offline | here | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | here | none | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | here | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | here | key | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | here | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | here | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | mirror | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | mirror | none | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | mirror | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | mirror | key | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | mirror | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | mirror | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | there | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | there | none | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | there | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | there | key | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | there | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | there | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | apart | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | apart | none | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | apart | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | apart | key | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | apart | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write offline | apart | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write carved | here | none | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 4, "write": 59, "keep": 60, "deny": 61, "online": 7, "hosts": 8, "tmp": 9, "drawn": 62, "listen": 2, "requested": 63, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write carved | here | none | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 4, "write": 59, "keep": 60, "deny": 61, "online": 7, "hosts": 8, "tmp": 9, "drawn": 62, "listen": 2, "requested": 63, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write carved | here | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": {"map": 26, "keep": 3}, "fence": {"policy": {"read": 4, "write": 59, "keep": 60, "deny": 61, "online": 7, "hosts": 27, "tmp": 9, "drawn": 62, "listen": 2, "requested": 63, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write carved | here | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": {"map": 26, "keep": 3}, "fence": {"policy": {"read": 4, "write": 59, "keep": 60, "deny": 61, "online": 7, "hosts": 27, "tmp": 9, "drawn": 62, "listen": 2, "requested": 63, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write carved | here | signed | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": {"map": 29, "keep": 3}, "fence": {"policy": {"read": 30, "write": 64, "keep": 60, "deny": 61, "online": 7, "hosts": 27, "tmp": 9, "drawn": 62, "listen": 2, "requested": 63, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write carved | here | signed | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": {"map": 29, "keep": 3}, "fence": {"policy": {"read": 30, "write": 64, "keep": 60, "deny": 61, "online": 7, "hosts": 27, "tmp": 9, "drawn": 62, "listen": 2, "requested": 63, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write carved | mirror | none | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 65, "keep": 66, "deny": 67, "online": 7, "hosts": 8, "tmp": 9, "drawn": 62, "listen": 2, "requested": 68, "temporary": 11, "private": 12, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write carved | mirror | none | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 65, "keep": 66, "deny": 67, "online": 7, "hosts": 8, "tmp": 9, "drawn": 62, "listen": 2, "requested": 68, "temporary": 11, "private": 12, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write carved | mirror | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 65, "keep": 66, "deny": 67, "online": 7, "hosts": 27, "tmp": 9, "drawn": 62, "listen": 2, "requested": 68, "temporary": 11, "private": 12, "stage": 13}, "private": 39, "redirect": 40}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write carved | mirror | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 65, "keep": 66, "deny": 67, "online": 7, "hosts": 27, "tmp": 9, "drawn": 62, "listen": 2, "requested": 68, "temporary": 11, "private": 12, "stage": 13}, "private": 39, "redirect": 40}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write carved | mirror | signed | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 41, "write": 69, "keep": 66, "deny": 67, "online": 7, "hosts": 27, "tmp": 9, "drawn": 62, "listen": 2, "requested": 68, "temporary": 11, "private": 12, "stage": 13}, "redirect": 42}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write carved | mirror | signed | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 41, "write": 69, "keep": 66, "deny": 67, "online": 7, "hosts": 27, "tmp": 9, "drawn": 62, "listen": 2, "requested": 68, "temporary": 11, "private": 12, "stage": 13}, "redirect": 42}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write carved | there | none | fence": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 70, "deny": 71, "online": 7, "hosts": 8, "tmp": 9, "drawn": 62, "listen": 2, "requested": 72, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "workspace-write carved | there | none | native": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 70, "deny": 71, "online": 7, "hosts": 8, "tmp": 9, "drawn": 62, "listen": 2, "requested": 72, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "workspace-write carved | there | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 70, "deny": 71, "online": 7, "hosts": 27, "tmp": 9, "drawn": 62, "listen": 2, "requested": 72, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "hush": 25, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "workspace-write carved | there | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 70, "deny": 71, "online": 7, "hosts": 27, "tmp": 9, "drawn": 62, "listen": 2, "requested": 72, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "hush": 25, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "workspace-write carved | there | signed | fence": {"refused": {"kind": 47, "by": 48}},
+  "workspace-write carved | there | signed | native": {"refused": {"kind": 47, "by": 48}},
+  "workspace-write carved | apart | none | fence": {"refused": {"kind": 49, "by": 48}},
+  "workspace-write carved | apart | none | native": {"refused": {"kind": 49, "by": 48}},
+  "workspace-write carved | apart | key | fence": {"refused": {"kind": 49, "by": 48}},
+  "workspace-write carved | apart | key | native": {"refused": {"kind": 49, "by": 48}},
+  "workspace-write carved | apart | signed | fence": {"refused": {"kind": 49, "by": 48}},
+  "workspace-write carved | apart | signed | native": {"refused": {"kind": 49, "by": 48}},
+  "nothing else | here | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | here | none | native": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | here | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | here | key | native": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | here | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | here | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | mirror | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | mirror | none | native": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | mirror | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | mirror | key | native": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | mirror | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | mirror | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | there | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | there | none | native": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | there | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | there | key | native": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | there | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | there | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | apart | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | apart | none | native": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | apart | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | apart | key | native": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | apart | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "nothing else | apart | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "home | here | none | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "home | here | none | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "home | here | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": {"map": 26, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "home | here | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": {"map": 26, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "home | here | signed | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": {"map": 29, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "home | here | signed | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": {"map": 29, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "home | mirror | none | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 74, "write": 75, "keep": 2, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 76, "listen": 2, "requested": 77, "temporary": 11, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "home | mirror | none | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 74, "write": 75, "keep": 2, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 76, "listen": 2, "requested": 77, "temporary": 11, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "home | mirror | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 74, "write": 75, "keep": 2, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 76, "listen": 2, "requested": 77, "temporary": 11, "stage": 13}, "private": 39, "redirect": 40}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "home | mirror | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 74, "write": 75, "keep": 2, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 76, "listen": 2, "requested": 77, "temporary": 11, "stage": 13}, "private": 39, "redirect": 40}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "home | mirror | signed | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 78, "write": 79, "keep": 2, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 76, "listen": 2, "requested": 77, "temporary": 11, "stage": 13}, "redirect": 42}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "home | mirror | signed | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 78, "write": 79, "keep": 2, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 76, "listen": 2, "requested": 77, "temporary": 11, "stage": 13}, "redirect": 42}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "home | there | none | fence": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 80, "keep": 2, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 76, "listen": 2, "requested": 77, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 73, "needs": 43},
+  "home | there | none | native": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 80, "keep": 2, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 76, "listen": 2, "requested": 77, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 73, "needs": 43},
+  "home | there | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 80, "keep": 2, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 76, "listen": 2, "requested": 77, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "hush": 25, "native": 7}, "home": 14, "holder": 73, "needs": 43},
+  "home | there | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 80, "keep": 2, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 76, "listen": 2, "requested": 77, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "hush": 25, "native": 7}, "home": 14, "holder": 73, "needs": 43},
+  "home | there | signed | fence": {"refused": {"kind": 47, "by": 48}},
+  "home | there | signed | native": {"refused": {"kind": 47, "by": 48}},
+  "home | apart | none | fence": {"refused": {"kind": 49, "by": 48}},
+  "home | apart | none | native": {"refused": {"kind": 49, "by": 48}},
+  "home | apart | key | fence": {"refused": {"kind": 49, "by": 48}},
+  "home | apart | key | native": {"refused": {"kind": 49, "by": 48}},
+  "home | apart | signed | fence": {"refused": {"kind": 49, "by": 48}},
+  "home | apart | signed | native": {"refused": {"kind": 49, "by": 48}},
+  "danger-full-access | here | none | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | here | none | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | here | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": {"map": 26, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | here | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": {"map": 26, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | here | signed | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": {"map": 29, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | here | signed | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": {"map": 29, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | mirror | none | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | mirror | none | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | mirror | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "private": 39, "redirect": 40}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | mirror | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "private": 39, "redirect": 40}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | mirror | signed | fence": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "redirect": 42}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | mirror | signed | native": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "redirect": 42}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | there | none | fence": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 73, "needs": 43},
+  "danger-full-access | there | none | native": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 73, "needs": 43},
+  "danger-full-access | there | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "hush": 25, "native": 7}, "home": 14, "holder": 73, "needs": 43},
+  "danger-full-access | there | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "hush": 25, "native": 7}, "home": 14, "holder": 73, "needs": 43},
+  "danger-full-access | there | signed | fence": {"refused": {"kind": 47, "by": 48}},
+  "danger-full-access | there | signed | native": {"refused": {"kind": 47, "by": 48}},
+  "danger-full-access | apart | none | fence": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "harness": 81}, "home": 14, "holder": 73, "needs": 43},
+  "danger-full-access | apart | none | native": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "harness": 81}, "home": 14, "holder": 73, "needs": 43},
+  "danger-full-access | apart | key | fence": {"argv": 0, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "harness": 81, "private": 39, "redirect": 82}, "home": 14, "holder": 73, "needs": 43},
+  "danger-full-access | apart | key | native": {"argv": 0, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "harness": 81, "private": 39, "redirect": 82}, "home": 14, "holder": 73, "needs": 43},
+  "danger-full-access | apart | signed | fence": {"argv": 0, "set": 43, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "harness": 81, "redirect": 83}, "home": 14, "holder": 73, "needs": 43},
+  "danger-full-access | apart | signed | native": {"argv": 0, "set": 43, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "harness": 81, "redirect": 83}, "home": 14, "holder": 73, "needs": 43},
+  "danger-full-access offline | here | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | here | none | native": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | here | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | here | key | native": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | here | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | here | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | mirror | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | mirror | none | native": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | mirror | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | mirror | key | native": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | mirror | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | mirror | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | there | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | there | none | native": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | there | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | there | key | native": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | there | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | there | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | apart | none | fence": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | apart | none | native": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | apart | key | fence": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | apart | key | native": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | apart | signed | fence": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | apart | signed | native": {"refused": {"kind": 49, "by": 50}},
+  "workspace-write | here | none | fence | linked skill": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 84, "write": 51, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 85, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | mirror | none | fence | linked skill": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 86, "write": 55, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 85, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | here | none | fence | skill led out": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 87, "write": 51, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 88, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | mirror | none | fence | skill led out": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 89, "write": 55, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 88, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | here | key | fence | arguments": {"argv": 90, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": {"map": 26, "keep": 3}, "fence": {"policy": {"read": 4, "write": 51, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | mirror | key | fence | arguments": {"argv": 90, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 55, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}, "private": 39, "redirect": 40}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | there | key | fence | arguments": {"argv": 90, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 58, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "hush": 25, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "danger-full-access | here | key | fence | arguments": {"argv": 90, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": {"map": 26, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | mirror | key | fence | arguments": {"argv": 90, "set": {"CURSOR_API_KEY": 24, "CURSOR_CONFIG_DIR": 1}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "private": 39, "redirect": 40}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | there | key | fence | arguments": {"argv": 90, "set": {"CURSOR_API_KEY": 24}, "unset": 25, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "hush": 25, "native": 7}, "home": 14, "holder": 73, "needs": 43},
+  "read-only | here | none | fence | root": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 4, "write": 5, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "read-only | here | signed | fence | root": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": {"map": 29, "keep": 3}, "fence": {"policy": {"read": 30, "write": 31, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "read-only | mirror | none | fence | root": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 5, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "read-only | mirror | signed | fence | root": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 41, "write": 31, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}, "redirect": 42}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "read-only | there | none | fence | root": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "read-only | there | signed | fence | root": {"refused": {"kind": 47, "by": 48}},
+  "workspace-write | here | none | fence | root": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 4, "write": 51, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | here | signed | fence | root": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": {"map": 29, "keep": 3}, "fence": {"policy": {"read": 30, "write": 54, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | mirror | none | fence | root": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 55, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | mirror | signed | fence | root": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 28, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 41, "write": 57, "keep": 6, "deny": 2, "online": 7, "hosts": 27, "tmp": 9, "drawn": 52, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}, "redirect": 42}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | there | none | fence | root": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 58, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | there | signed | fence | root": {"refused": {"kind": 47, "by": 48}},
+  "danger-full-access offline | here | none | fence | root": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | here | signed | fence | root": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | mirror | none | fence | root": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | mirror | signed | fence | root": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | there | none | fence | root": {"refused": {"kind": 49, "by": 50}},
+  "danger-full-access offline | there | signed | fence | root": {"refused": {"kind": 49, "by": 50}},
+  "read-only | here | none | fence | in the home": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 4, "write": 5, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 10, "listen": 2, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | here | none | fence | in the home": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 4, "write": 91, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 92, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "home | here | none | fence | in the home": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "workspace-write | here | none | fence | not kept": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": {"policy": {"read": 36, "write": 93, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | mirror | none | fence | not kept": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 94, "keep": 6, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | there | none | fence | not kept": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 2, "online": 7, "hosts": 8, "tmp": 9, "drawn": 52, "listen": 2, "requested": 58, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}},
+  "danger-full-access | here | none | fence | not kept": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | mirror | none | fence | not kept": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 73, "needs": 43},
+  "danger-full-access | there | none | fence | not kept": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 73, "needs": 43},
+  "workspace-write | here | none | fence | state denied": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": {"map": 2, "keep": 3}, "fence": {"policy": {"read": 4, "write": 51, "keep": 6, "deny": 95, "online": 7, "hosts": 8, "tmp": 9, "drawn": 96, "listen": 2, "requested": 53, "temporary": 11, "private": 12, "stage": 13}}, "cog": 14, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 22, "needs": {"write": 23}},
+  "workspace-write | mirror | none | fence | state denied": {"argv": 0, "set": {"CURSOR_CONFIG_DIR": 1}, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "shadow": 35, "fence": {"read": 36, "write": 55, "keep": 6, "deny": 95, "online": 7, "hosts": 8, "tmp": 9, "drawn": 96, "listen": 2, "requested": 56, "temporary": 11, "private": 12, "stage": 13}, "redirect": 37}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "holder": 38, "needs": {"write": 23}},
+  "workspace-write | there | none | fence | state denied": {"argv": 0, "set": 43, "unset": 2, "cred": 14, "fence": 14, "cog": {"target": 32, "net": 33, "workspace": 34, "chdir": 34, "installs": 44, "fence": {"read": 2, "write": 45, "keep": 46, "deny": 95, "online": 7, "hosts": 8, "tmp": 9, "drawn": 96, "listen": 2, "requested": 58, "temporary": 11}, "home": {"variable": 15, "default": 16, "rewrites": 17, "outside": 2, "lodges": 18, "secures": 19, "private": 2, "made": 20, "kept": 2, "skills": 21, "flag": 19, "records": 2, "keeps": 19, "scoped": 2}, "native": 7}, "home": 14, "holder": 22, "needs": {"write": 23}}
+ }
+}

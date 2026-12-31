@@ -701,8 +701,8 @@ class Modelled(Model): skills = "no://modelled"
         assert_eq!(skills(&other), [""; 0]);
     }
 
-    /// REQ-FLOW-040: what a role type sets by a name before is told with the name of now, once for
-    /// each, and gives it nothing.
+    /// What a role type sets by a name before is told with the name of now, once for each, and gives
+    /// it nothing.
     #[test]
     fn a_name_no_longer_read_is_told_with_the_one_to_write() {
         let base = "class Grants:\n    _permission: Permission\n    _skills = ('no://base',)\n";

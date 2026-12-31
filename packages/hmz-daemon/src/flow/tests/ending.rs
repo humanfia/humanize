@@ -47,7 +47,7 @@ async fn an_agent_is_recorded_with_its_name_last() {
     );
 }
 
-/// REQ-DAEMON-014: a worker that cannot be started, or ends before its first call.
+/// A worker that cannot be started, or ends before its first call.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_never_takes_a_call_aborts_the_start() {
     let mut bench = Bench::new(json!({"envs": [env("one", &[], json!({}))]}));
@@ -98,7 +98,6 @@ async fn a_worker_that_is_not_started_shows_no_sign_in() {
     assert_eq!(why, says);
 }
 
-/// REQ-FLOW-015.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_of_another_protocol_starts_no_epic() {
     let bench = Bench::new(json!({}));
@@ -187,7 +186,7 @@ async fn what_does_not_meet_the_declaration_never_starts() {
     assert_eq!(refused(&bench).await.0, "EnvConnectionError");
 }
 
-/// REQ-FLOW-013, REQ-FLOW-030: a worker that dies.
+/// A worker that dies.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_dies_fails_the_epic_and_leaves_nothing_it_made() {
     let bench = Bench::with(
@@ -235,12 +234,12 @@ async fn a_worker_that_dies_fails_the_epic_and_leaves_nothing_it_made() {
         bench
             .envs
             .log()
-            .contains(&"destroyed temp_clone copy".to_owned())
+            .contains(&"destroyed temp_clone copy-run-1".to_owned())
     );
     none_is_left(&bench);
 }
 
-/// REQ-FLOW-017: an epic stopped.
+/// An epic stopped.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_cancels_the_flow_and_ends_its_run() {
     let bench = Bench::new(json!({}));
@@ -272,7 +271,7 @@ async fn one_stopped_before_it_runs_writes_nothing_down() {
     assert!(bench.envs.log().is_empty());
 }
 
-/// REQ-DAEMON-014, REQ-DAEMON-028: an epic stopped while its worker is slow to say hello is there
+/// An epic stopped while its worker is slow to say hello is there
 /// as one that was stopped, and no worker is left.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_stopped_while_its_worker_starts_is_recorded_as_stopped() {
@@ -315,7 +314,7 @@ async fn one_stopped_while_its_worker_starts_is_recorded_as_stopped() {
     }
 }
 
-/// REQ-DAEMON-014: a worker still there 20 s after it was told to stop is killed.
+/// A worker still there 20 s after it was told to stop is killed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_does_not_go_is_killed() {
     let bench = Bench::new(json!({}));
@@ -344,7 +343,7 @@ async fn a_worker_that_does_not_go_is_killed() {
     none_is_left(&bench);
 }
 
-/// REQ-DAEMON-014: an epic whose environments are still coming up is stopped at once, however it
+/// An epic whose environments are still coming up is stopped at once, however it
 /// is ended, and what came up is closed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bring_up_that_hangs_is_cut_short_and_leaves_nothing_open() {
@@ -425,7 +424,7 @@ async fn the_agents_a_run_was_given_are_closed() {
     }
 }
 
-/// REQ-DAEMON-014: one that does not close holds the end of a run up for thirty seconds at most.
+/// One that does not close holds the end of a run up for thirty seconds at most.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_environment_that_does_not_close_is_not_waited_for_without_end() {
     let bench = Bench::new(json!({
@@ -457,7 +456,7 @@ pub async fn until(what: &str, holds: impl Fn() -> bool) {
     assert!(waited.is_ok(), "{what}");
 }
 
-/// REQ-DAEMON-014: whoever ran the epic went, before its worker took a call or as its flow ran,
+/// Whoever ran the epic went, before its worker took a call or as its flow ran,
 /// and the worker goes by nothing it is told.
 #[tokio::test(flavor = "multi_thread")]
 async fn no_worker_is_left_of_a_run_that_was_dropped() {
@@ -512,7 +511,7 @@ async fn no_worker_is_left_of_a_run_that_was_dropped() {
         () = until("a turn is under way", || !bench.agent.asked().is_empty()) => {}
     }
     let record = bench.record();
-    let gone = "destroyed temp_clone copy".to_owned();
+    let gone = "destroyed temp_clone copy-run-1".to_owned();
     until("what it made is let go of", || {
         bench.envs.log().contains(&gone)
     })
@@ -631,7 +630,7 @@ async fn a_panic_over_the_record_is_told_of_once() {
     assert!(!why.message.contains("over the record"), "{why}");
 }
 
-/// REQ-DAEMON-037: an epic whose journal cannot be made has a record all the same, which is told
+/// An epic whose journal cannot be made has a record all the same, which is told
 /// of: what is done at the end of one that has a record is done of it too.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_epic_whose_journal_cannot_be_made_is_told_of() {

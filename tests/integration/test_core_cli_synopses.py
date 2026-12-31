@@ -429,7 +429,7 @@ def _lines(form: Form, page: str) -> Iterator[tuple[list[str], set[str]]]:
 def test_every_form_of_a_synopsis_is_taken_as_it_is_written(
     page: str, types: Types
 ) -> None:
-    """REQ-CLI-014 -- A command and an option of a synopsis."""
+    """A command and an option of a synopsis."""
     wrong: list[str] = []
     typed = 0
     for form in _synopsis(page):
@@ -454,7 +454,7 @@ def test_every_form_of_a_synopsis_is_taken_as_it_is_written(
 def test_every_form_of_hmz_itself_is_taken_as_it_is_written(
     words: list[str], types: Types
 ) -> None:
-    """REQ-CLI-014 -- A command and an option of a synopsis."""
+    """A command and an option of a synopsis."""
     forms = _synopsis("hmz.1.scd")
 
     assert words in [
@@ -464,10 +464,12 @@ def test_every_form_of_hmz_itself_is_taken_as_it_is_written(
 
 
 def test_every_command_is_in_a_synopsis() -> None:
-    """REQ-CLI-014 -- A command in no synopsis."""
+    """A command in no synopsis."""
     named = {words[:at] for words in _by_command() for at in range(1, len(words) + 1)}
 
     assert set(_said()) - named == set()
+    gone = {"web", "ctl", "service", "connector", "serve"}
+    assert not gone & {words[0] for words in {*named, *_said()} if words}
 
 
 def _helped(command: tuple[str, ...]) -> dict[str, bool]:
@@ -498,7 +500,6 @@ def _of_page(page: str) -> dict[tuple[str, ...], list[tuple[Form, Line]]]:
 
 @pytest.mark.parametrize("page", [one for one in _pages() if one != "hmz.1.scd"])
 def test_no_command_takes_an_option_that_its_synopsis_does_not_name(page: str) -> None:
-    """REQ-CLI-014."""
     wrong: list[str] = []
     for command, lines in _of_page(page).items():
         named: dict[str, bool] = {}
@@ -562,7 +563,6 @@ def _placed(form: Form, line: Line, command: tuple[str, ...]) -> tuple[int, floa
 
 @pytest.mark.parametrize("page", [one for one in _pages() if one != "hmz.1.scd"])
 def test_every_command_takes_as_many_words_as_its_synopsis_names(page: str) -> None:
-    """REQ-CLI-014."""
     wrong: list[str] = []
     for command, lines in _of_page(page).items():
         said = _said().get(command)

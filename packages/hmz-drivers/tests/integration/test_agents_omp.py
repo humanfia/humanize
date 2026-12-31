@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import os
 import subprocess
 import sys
 import threading
@@ -28,11 +29,13 @@ import pytest
 from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed, ReflectiveTool
-from hmz.harnessdrivers.builtin.omp.omp_driver.agent import (
+from omp_driver.agent import (
     OhMyPiAgent,
     OhMyPiAgentConfig,
 )
 from tests.support.doubles_agents import Standins, kinds, standins
+
+from ..support.harness_owner import BUILTIN
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -621,32 +624,35 @@ def test_a_callback_offered_is_a_host_tool_run_here_when_reached_for(
 @pytest.mark.parametrize(
     "module",
     [
-        "builtin.omp.omp_driver",
-        "builtin.pi.pi_driver",
-        "builtin.omp.omp_driver.agent",
-        "_shared.pi.agent",
+        "omp_driver",
+        "pi_driver",
+        "omp_driver.agent",
+        "hmz.harnessdrivers._shared.pi.agent",
     ],
 )
 def test_its_driver_loads_in_a_process_that_imported_it_first(
     module: str, tmp_path: Path
 ) -> None:
     # Importing a driver imports the engine, and the engine asks after harnesses as it is
-    # imported: a driver loaded then would meet an engine not yet there. And loaded, its
-    # directory is not on the path, where its modules would be importable a second time.
+    # imported: a driver loaded then would meet an engine not yet there. And what is loaded is
+    # what was imported, rather than its modules a second time.
     said = subprocess.run(
         [
             sys.executable,
             "-c",
             (
-                f"import hmz.harnessdrivers.{module}\n"
+                f"import {module}\n"
                 "import sys\n"
                 "from hmz.coganchor import harnessed\n"
                 "for one in ('pi', 'omp', 'oh-my-pi'):\n"
                 "    assert harnessed.driven(one) is not None, one\n"
-                "assert not [one for one in sys.path if 'builtin' in one], sys.path\n"
+                "    top = type(harnessed.driven(one)).__module__.partition('.')[0]\n"
+                "    assert getattr(sys.modules[top], '__file__'), top\n"
+                "assert not [one for one in sys.modules if 'builtin.' in one]\n"
             ),
         ],
         cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": f"{BUILTIN / 'omp'}:{BUILTIN / 'pi'}"},
         capture_output=True,
         text=True,
         check=False,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 from typing import TYPE_CHECKING, cast
 
 from rich.markup import escape
@@ -23,6 +24,7 @@ from .runtimes import (
     Discovering,
     Machine,
     Runtiming,
+    _among,
     _answered,
     _checked,
     _drivers_of,
@@ -41,7 +43,7 @@ if TYPE_CHECKING:
 
     from textual.app import App
 
-    from hmz.sdk.frontend import Runtime
+    from hmz.sdk.frontend import MachineRecord
 
     from .runtimes import Found
 
@@ -76,7 +78,7 @@ class Machines(Pages):
     def __init__(self) -> None:
         """Holds nothing until the page is first read."""
         super().__init__()
-        self._saved_machines: list[Runtime] = []
+        self._saved_machines: list[MachineRecord] = []
         #: Every driver a runtime may be written for, by its id, as the daemon describes it.
         self._drivers: dict[str, dict[str, Any]] = {}
         #: The daemon those were read from, by name: another's are another's.
@@ -127,7 +129,7 @@ class Machines(Pages):
             self._fill()
 
     @staticmethod
-    def _machine_key(one: Runtime) -> str:
+    def _machine_key(one: MachineRecord) -> str:
         """One runtime as it is keyed here: by its driver and its name."""
         return f"{one.driver}/{one.name}"
 
@@ -229,7 +231,7 @@ class Machines(Pages):
             self._doing_machine(one)
 
     @work
-    async def _doing_machine(self, one: Runtime) -> None:
+    async def _doing_machine(self, one: MachineRecord) -> None:
         """Asks what to do with one runtime, and does it.
 
         Args:
@@ -346,7 +348,7 @@ class Machines(Pages):
         self._checks(one)
 
     @work
-    async def _corrects_machine(self, one: Runtime) -> None:
+    async def _corrects_machine(self, one: MachineRecord) -> None:
         """Asks what one runtime is to say, starting from what it says, and saves it.
 
         Args:
@@ -376,7 +378,7 @@ class Machines(Pages):
         self._checks(fixed)
 
     @work
-    async def _drops_machine(self, one: Runtime) -> None:
+    async def _drops_machine(self, one: MachineRecord) -> None:
         """Takes one runtime away, and says what that leaves reaching nothing.
 
         Args:
@@ -499,22 +501,31 @@ class Machines(Pages):
             self._aim = self._machine_key(made[0])
         self._fill()
 
-    async def _imports(self, chosen: Found) -> list[Runtime]:
+    async def _imports(self, chosen: Found) -> list[MachineRecord]:
         """Saves the runtimes an import switched on, on the daemon, answering the ones saved.
 
-        Each as the driver found it, over one an earlier import saved of its name.
+        Each as the driver found it, over one an earlier import saved of its name, which keeps
+        what is Humanize's own to say of it: its workdir, its fallback and its `auto`.
 
         Raises:
           LookupError, OSError, RuntimeError, ValueError: If one was refused, saying why.
         """
         import asyncio
 
-        made: list[Runtime] = []
+        made: list[MachineRecord] = []
         for found, again in chosen.chosen:
             one = _runtime_of({"driver": chosen.driver, **found})
             if one is None:
                 raise ValueError(
                     t("{name} is no runtime Humanize can save", name=found.get("name"))
+                )
+            there = _among(self._saved_machines, one.driver, one.name)
+            if again and there is not None:
+                one = dataclasses.replace(
+                    one,
+                    workdir=there.workdir,
+                    fallback=there.fallback,
+                    auto=there.auto,
                 )
             await asyncio.to_thread(_sets_runtime, self._target, one, replace=again)
             made.append(one)
@@ -539,7 +550,7 @@ class Machines(Pages):
         self._fill()
 
     @work
-    async def _checks(self, one: Runtime) -> None:
+    async def _checks(self, one: MachineRecord) -> None:
         """Asks one runtime what it has, saying so while it does and after.
 
         In the background: it is `ssh` reaching a machine or `docker` reaching a daemon, and

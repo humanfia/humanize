@@ -4,8 +4,9 @@
 // under it, `Host status`: each host the daemon holds for it, as it says of itself, or that none
 // runs, which starts none. The workspace is the one the dialog is of (views/workspace.js).
 
+import { unread } from '../../again.js'
 import { confirming } from '../../confirm.js'
-import { fill, h, problem, when } from '../../dom.js'
+import { fill, h, when } from '../../dom.js'
 import { clientsOf, heldIn, holding } from '../../hosts.js'
 import { t } from '../../i18n.js'
 
@@ -47,12 +48,13 @@ export function draw(holder, query, parts, scope) {
     )
   }
 
-  scope
+  const settings = () => scope
     .call('settings.get', { workspace: scope.workspace })
     .then(shown)
-    .catch((error) => fill(body, problem(error)))
+    .catch((error) => fill(body, unread(error, settings)))
+  settings()
 
-  hosted(scope)
+  const hosts = () => hosted(scope)
     .then((statuses) =>
       fill(
         host,
@@ -60,7 +62,8 @@ export function draw(holder, query, parts, scope) {
         statuses.length ? statuses.map(facts) : h('p', { class: 'note', 'data-hmz': 'no-host' }, t('No host runs for this folder.')),
       ),
     )
-    .catch((error) => fill(host, h('h2', {}, t('Host status')), problem(error)))
+    .catch((error) => fill(host, h('h2', {}, t('Host status')), unread(error, hosts)))
+  hosts()
 }
 
 /** What each host held for the workspace says of itself, in the order taken on. */

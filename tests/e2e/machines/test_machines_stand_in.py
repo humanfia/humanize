@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from docker_driver import IMAGE
 from hmz.envdrivers import sharing
-from hmz.envdrivers.builtin.docker.docker_driver import IMAGE
 from tests.e2e.doubles_machines import (
     contained,
     docker,
@@ -152,8 +152,8 @@ def test_what_an_agent_runs_lands_in_a_docker_container(
 ) -> None:
     holds_image()
     before = held("ps", "--all")
-    runtimes = hmz(tmp_path / "here").runtimes
-    runtimes.add(runtimes.new("docker", "box"))
+    machines = hmz(tmp_path / "here").machines
+    machines.add(machines.new("docker", "box"))
 
     _done_there(workspace, _coded(tmp_path, workspace, f"docker@box{workspace}"))
 
@@ -163,11 +163,11 @@ def test_what_an_agent_runs_lands_in_a_docker_container(
 def test_containers_a_dead_run_left_go_with_the_next_run(
     codes: None, workspace: Path, tmp_path: Path
 ) -> None:
-    """REQ-ENVDRV-015: whether they run still or, as after a restart of their host, do not."""
+    """Whether they run still or, as after a restart of their host, do not."""
     holds_image()
     before = held("ps", "--all")
-    runtimes = hmz(tmp_path / "here").runtimes
-    runtimes.add(runtimes.new("docker", "box"))
+    machines = hmz(tmp_path / "here").machines
+    machines.add(machines.new("docker", "box"))
     # A process that is gone, and one that is not.
     with subprocess.Popen([sys.executable, "-c", ""]) as dead:
         pass
@@ -204,8 +204,8 @@ def test_what_an_agent_runs_lands_in_a_swarm_task(
     holds_image()
     node = managed()
     before = held("service", "ls")
-    runtimes = hmz(tmp_path / "here").runtimes
-    runtimes.add(runtimes.new("swarm", "hive", {"constraints": [f"node.id=={node}"]}))
+    machines = hmz(tmp_path / "here").machines
+    machines.add(machines.new("swarm", "hive", {"constraints": [f"node.id=={node}"]}))
 
     _done_there(workspace, _coded(tmp_path, workspace, f"swarm@hive{workspace}"))
 

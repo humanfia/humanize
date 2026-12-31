@@ -8,7 +8,7 @@ import re
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from . import case
+from . import Meant, case
 from .chat import AGENT, standin
 from .epic import attached, rests
 
@@ -124,9 +124,10 @@ async def derives(env, beside, agents):
     await tells("led to write", env.write("led/x", b""))
 
     await tells("kept", env.snapshot("first"))
+    kept = said[-1][1]
     await tells("rewrote", env.write("a.txt", b"changed\\n"))
     await tells("removed", env.exec(["rm", "-r", "made"]))
-    await tells("rewound", env.rewind("refs/hmz/snapshots/first"))
+    await tells("rewound", env.rewind(kept))
     await tells("is as it was", env.exec("cat a.txt made/deep/file; git status --short"))
     await tells("snapshots", env.snapshots())
     await tells("no ref", env.rewind("nope"))
@@ -316,7 +317,29 @@ def over(on: Side, client: Session, sub: str) -> None:
     on.kept[:] = [one for one in on.kept if one.get("told", {}).get("type") != "calls"]
 
 
-@case(drives=True)
+def _of_its_line(said: Any) -> object:
+    """What names what a flow keeps, with the first epic of its line in it."""
+    if not isinstance(said, str):
+        return None
+    for name, put in (
+        (r"(refs/hmz/snapshots/)", r"\1<stamp 1>/"),
+        (r"(clones/copy-|scratch/notes-)", r"\1<stamp 1>-"),
+        (r": (a\.\.b is not a name)", r": <stamp 1>/\1"),
+    ):
+        said = re.sub(name, put, said)
+    return said
+
+
+#: Python kept what epics called alike in one directory as one, each over the other's.
+LINES: dict[str, Meant] = {
+    r"/told/0/records/2/result/.*": (
+        "each line of epics has its own (REQ-DAEMON-135)",
+        _of_its_line,
+    )
+}
+
+
+@case(drives=True, differs=LINES)
 def derives(on: Side) -> None:
     given = ready(on)
     client = on.start()
@@ -331,7 +354,7 @@ def derives(on: Side) -> None:
     client.call("runs.list", workspace=str(on.project))
 
 
-@case(drives=True)
+@case(drives=True, differs=LINES)
 def gives_up(on: Side) -> None:
     given = ready(on)
     client = on.start()

@@ -44,8 +44,8 @@ ROOT = Path(__file__).resolve().parents[2]
 #: The schema, as prot publishes it.
 SCHEMA = ROOT / "protocol/daemon/schemas/settings.schema.json"
 
-#: The top-level keys Humanize reads and never writes, `fallbacks` one an earlier release
-#: wrote, each with the file and the test that hold what is read of it.
+#: The top-level keys Humanize reads and never writes, each with the file and the test that hold
+#: what is read of it.
 UNWRITTEN = {
     "sandbox": (
         "tests/integration/test_daemon_cli_notices.py",
@@ -54,10 +54,6 @@ UNWRITTEN = {
     "envs": (
         "tests/integration/test_core_settings_read.py",
         "test_a_session_admitted_by_a_secret_has_a_terminal_only_where_the_setting_is_true",
-    ),
-    "fallbacks": (
-        "packages/hmz-drivers/tests/unit/coganchor/test_nous.py",
-        "test_the_old_fallbacks_are_read_as_then_and_dropped_at_the_next_write",
     ),
     "releases": (
         "tests/integration/test_daemon_cli.py",
@@ -252,7 +248,7 @@ def _written(workspace: Path) -> dict[str, Any]:
             ("slurm", {"partition": "gpu", "time": "1:00:00"}),
             ("apple-container", {"image": "python:3.12"}),
         ):
-            hmz.runtimes.set(driver, "r1", fields)
+            hmz.machines.set(driver, "r1", fields)
     # An added harness that declared what it needs is kept as a mapping by the next write.
     kept.changes(
         lambda held: held.update(

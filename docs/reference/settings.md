@@ -18,7 +18,7 @@ Humanize stores its settings in `~/.config/hmz/settings.toml`: `settings.toml` u
 | Unlisted keys | Preserved at the top level and inside workspace entries. |
 | Writing | One change per write. The writer locks `.settings.toml.lock`, re-reads the file, applies its change, writes a new file, and renames it into place. Concurrent changes are preserved, and so are comments beside keys the change leaves alone. |
 | Exists but unreadable or invalid TOML | Never overwritten. A change is refused with `<path> cannot be read: correct or remove it` until you do. |
-| `settings.yaml` from an earlier release | `hmz migrate` can convert it to `settings.toml` with mode `0600` and drop YAML nulls. The YAML file stays until you separately approve cleanup. An existing TOML file takes precedence. |
+| `settings.yaml` from an earlier release | Never read or changed. |
 | Failed write | The change is refused with an error naming the file, and does not take effect. |
 | Secrets | Account credentials are never stored here: accounts appear only as names after `@` and live elsewhere in the home; see [Files on disk](files.md). The file does hold the `secret` of each entry in `daemons` and each TURN `credential` in `ice_servers`. The secrets this machine's daemon accepts are not here: they are in `secrets.json`. |
 
@@ -142,11 +142,11 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `ssh_reuse` | boolean | `true` | With `false`, each SSH command opens its own connection, even if the target or SSH config specifies a control socket. With `true`, Humanize honors the host’s configured `ControlPath` and otherwise supplies a private socket with `ControlMaster=auto` and `ControlPersist=120`. Target options take precedence. An explicit target `ControlPath` (including `none`) or `ControlMaster=no` or `false` suppresses the private socket. Edited by hand only. |
 | `coganchor` | string | the one of this release | Path of a `coganchor` to run on this machine in place of the one of this release. Other machines still get the builds of this release. Ignored when it names no file. Edited by hand only. |
 | `connector` | string | the one of its own version, among [the programs](../user/install.md#programs) or on `PATH` | Path of the `hmz-connector` program to run. Ignored when it names no file. Edited by hand only. See [Install the connector](../user/install.md#install-the-connector). |
-| `spelling` | integer | absent | Format version for environment specs in this file. A file without it, or with any other value, has its environment specs read in the current spelling, and the next write writes them so and sets it to `2`. Do not edit. |
+| `spelling` | integer | absent | Format version for environment specs in this file. Every write sets it to `2`, and leaves the specs as they are. Do not edit. |
 
 Set **Details**, **Harness sessions**, and **Error reports** in **Settings > General** in the app, or with `/settings general` in the terminal.
 
-Two legacy keys are still recognized: `fallbacks` is read as `nous` entries and removed on the next `nous` write, and `btw` is ignored.
+The key `btw` of earlier releases is ignored, and so is `fallbacks`: write its chains as [`nous`](#nous) entries.
 
 ### `notifications` {#notifications}
 
@@ -185,7 +185,7 @@ Add remote daemons with `/settings daemons` or `hmz remote add`. The app and bro
 | `routes` | list of strings | Routes tried in order (at least one). See [Daemon and wire](daemon.md). |
 | `secret` | string | The [named secret](daemon.md#named-secrets) that daemon made for this machine. Needed for `tcp` and `p2p` routes; absent when every route is trusted. |
 
-Entries with unknown keys, invalid values, or duplicate names are ignored and removed on the next write. The local daemon is never listed. Entries an earlier release wrote in its ssh form (with the keys `host`, `user`, `port`, `identity_file`, `proxy_jump`, `options`, `alias` and `config`) are still read, and rewritten in this form on the next write. Entries v0.3.0 wrote are read as follows, and rewritten on the next write: `stdio:ssh://…` becomes `ssh://…`, `stdio:wsl…` becomes `wsl…`, `stdio:local` becomes `unix:`, `tcp` routes are kept but need a `secret`, `ws`, `wss`, `easytier`, `relay` and `webrtc` routes are dropped, and so is `id`. An entry left with no route is dropped.
+An entry that repeats an earlier name is ignored and removed on the next write. An entry with an unknown key or an invalid value is ignored and left as it is. The local daemon is never listed.
 
 ### `listen` {#listen}
 

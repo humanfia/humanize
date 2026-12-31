@@ -209,10 +209,10 @@ async def grants(task, *, agents, envs, params, ctx):
 """
 
 
-def test_req_flow_040_a_flow_of_an_earlier_name_starts_and_resumes_no_epic(
+def test_a_flow_of_an_earlier_name_starts_and_resumes_no_epic(
     project: Path, tmp_path: Path
 ) -> None:
-    """REQ-FLOW-040: neither anew nor from an epic before, which is read as ever."""
+    """Neither anew nor from an epic before, which is read as ever."""
     at = write_flow(project / ".hmz" / "flows", "grants", GRANTS)
     line = ("-f", "@local/grants", "-a", f"coder={AGENT}", "-p", "budget.duration=1m")
     ran = hmz_run(*line, "work")

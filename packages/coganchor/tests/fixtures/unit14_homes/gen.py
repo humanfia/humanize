@@ -28,14 +28,17 @@ HERE = Path(__file__).resolve().parent
 
 #: What makes the mergers the cases name, each as it is imported.
 for driver in (
-    "builtin.agy.agy_driver.agy_agent",
-    "builtin.codex.codex_driver.agent",
-    "builtin.grok.grok_driver.agent",
-    "builtin.mcode.mcode_driver.mcode_agent",
-    "_shared.pi.agent",
-    "builtin.qwen.qwen_driver.qwen_agent",
+    "agy_driver.agy_agent",
+    "codex_driver.agent",
+    "grok_driver.agent",
+    "mcode_driver.mcode_agent",
+    "qwen_driver.qwen_agent",
 ):
-    importlib.import_module(f"hmz.harnessdrivers.{driver}")
+    # Each beside the others, in a directory of its own.
+    name = driver.partition("_driver")[0]
+    sys.path.append(str(HERE.parents[3] / "hmz-drivers" / name))
+    importlib.import_module(driver)
+importlib.import_module("hmz.harnessdrivers._shared.pi.agent")
 
 #: The time a file is given where its case says none: one before, one after the session.
 BEFORE = 1_600_000_000

@@ -13,7 +13,8 @@ without I/O of its own: `/rpc` and `/dial` are on the page's own port, beside it
 What the page sends is a session's lines, which may carry what no one is to keep, so what either
 way carries is let go of once it is carried, before the next read waits, and no frame is ever
 logged: the protocol's logger (:data:`_UNLOGGED`) is never enabled for DEBUG, the one level
-`websockets` logs frames at.
+`websockets` logs frames at. The one thing held longer is the first line of a session over `/rpc`,
+its `session.hello`, until this machine's daemon has answered it (:class:`_Local`).
 """
 
 from __future__ import annotations
@@ -297,30 +298,129 @@ def _forth(
         del said
 
 
+class _Local:
+    """This machine's daemon as `/rpc` holds it, dialed once more where it goes unheard.
+
+    An idle daemon goes by itself, and one found as it does closes what it accepted with nothing
+    said: before a byte of it has reached the page, the daemon is started again and the page's
+    session carried to that one, which the page never sees. What the page had said by then is
+    said again, whole: its first line alone, `session.hello`, which a client says before anything
+    else and waits on, and which has a daemon do nothing. So nothing is lost, and nothing a daemon
+    may have acted on is said twice: once the page has said more than that line, or a daemon has
+    answered, one that goes closes the page's end, as ever.
+
+    Args:
+      socket_: The page's end, told where a daemon that went cannot be started again.
+    """
+
+    def __init__(self, socket_: WebSocket) -> None:
+        from hmz.sdk.frontend import carrier
+
+        self._socket = socket_
+        self._carrier = carrier("unix:")
+        self._lock = threading.Lock()
+        #: What the page has said so far, or None where no daemon is to be told it again.
+        self._first: bytes | None = b""
+        #: Whether the next daemon is being dialed: what the page says is kept for it meanwhile.
+        self._dialing = False
+        self._closed = False
+        self._pipe, _ = self._carrier.opens()
+
+    def recv(self, size: int) -> bytes:
+        """The daemon's next bytes, or `b""` once it has closed."""
+        read, gone = b"", None
+        try:
+            read = self._pipe.recv(size)
+        except OSError as why:
+            gone = why
+        with self._lock:
+            if read or self._closed or self._first is None:
+                self._first = None
+                if gone is not None:
+                    raise gone
+                return read
+            self._dialing = True
+        return self._pipe.recv(size) if self._again() else b""
+
+    def sendall(self, data: bytes) -> None:
+        """Says to the daemon what the page said."""
+        with self._lock:
+            if self._first is not None:
+                self._first += data
+                if len(self._first) > _CHUNK:
+                    if self._dialing:
+                        raise ConnectionResetError("The daemon closed.")
+                elif self._dialing:
+                    return
+                elif b"\n" not in self._first[:-1]:
+                    # Gone, it is told again by `recv`, which sees it go.
+                    with contextlib.suppress(OSError):
+                        self._pipe.sendall(data)
+                    return
+                self._first = None
+            pipe = self._pipe
+        pipe.sendall(data)
+
+    def close(self) -> None:
+        """Closes it, and what carries it, waiting on no daemon being dialed; none is after."""
+        with self._lock:
+            self._closed = True
+            with contextlib.suppress(OSError):
+                self._pipe.close()
+        self._carrier.close()
+
+    def _again(self) -> bool:
+        """Starts the daemon again and tells it what the page said; False where it cannot be."""
+        from hmz.sdk import Client
+
+        with contextlib.suppress(OSError):
+            self._pipe.close()
+        try:
+            # The SDK's own way of waiting on one that is going, and of starting the next.
+            Client.local(name="hmz-web", kind="web").close()
+            pipe, _ = self._carrier.opens()
+        except (OSError, ValueError) as why:
+            if not self._closed:
+                _unreached(self._socket, why)
+            return False
+        with self._lock:
+            self._pipe = pipe
+            said, self._first = self._first, None
+            # One that is gone too says so as it is read; one the page left meanwhile is let go of.
+            with contextlib.suppress(OSError):
+                if self._closed:
+                    pipe.close()
+                elif said:
+                    pipe.sendall(said)
+            return not self._closed
+
+
+def _unreached(socket_: WebSocket, why: Exception) -> None:
+    """Closes the page's end, saying why this machine's daemon was not reached."""
+    socket_.close(_FAILED, f"The daemon cannot be reached: {why}")
+
+
 def rpc(socket_: WebSocket) -> None:
     """`/rpc`: the WebSocket carried to this machine's daemon's socket.
 
-    The daemon is started where none runs.
+    The daemon is started where none runs, and once more where it goes as it is reached.
     """
     from hmz.sdk import Client
-    from hmz.sdk.frontend import carrier, controller
+    from hmz.sdk.frontend import controller
 
-    daemon = carrier("unix:")
     try:
         if not controller().running:
             # The carrier would go on starting one that cannot start until its patience is
             # spent: the page is told at once instead, and asks again itself.
             Client.local(name="hmz-web", kind="web").close()
-        pipe, _ = daemon.opens()
+        daemon = _Local(socket_)
     except (OSError, ValueError) as why:
-        socket_.close(_FAILED, f"The daemon cannot be reached: {why}")
+        _unreached(socket_, why)
         return
-    _back(socket_, pipe)
+    _back(socket_, daemon)
     try:
-        _forth(socket_.messages(), lambda: pipe)
+        _forth(socket_.messages(), lambda: daemon)
     finally:
-        with contextlib.suppress(OSError):
-            pipe.close()
         daemon.close()
         socket_.close(_DONE)
 

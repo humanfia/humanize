@@ -17,7 +17,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use common::flows::{offered, tasked};
-use common::pythons::{python_with, script};
+use common::pythons::{answer, python_with, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient, processes};
 
 fn local(env: &IsolatedEnv) -> RpcClient {
@@ -158,10 +158,10 @@ fn readied(mut command: Command) -> (ExitStatus, String) {
     (status, said)
 }
 
-/// REQ-DAEMON-015: what `daemon` says and leaves: one line on its descriptor, its record and its
+/// What `daemon` says and leaves: one line on its descriptor, its record and its
 /// sockets, in a session it does not lead and out of the directory it was started in.
 #[test]
-fn req_daemon_015_daemon_detaches_and_says_it_listens() {
+fn daemon_detaches_and_says_it_listens() {
     let env = IsolatedEnv::new();
     let since = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
     let daemon = Detached::start(&env, |command| {
@@ -213,9 +213,9 @@ fn req_daemon_015_daemon_detaches_and_says_it_listens() {
     local(&env).does("hosts.list", json!({}));
 }
 
-/// REQ-DAEMON-015: started at once by several, one runs, and each other names it or says so.
+/// Started at once by several, one runs, and each other names it or says so.
 #[test]
-fn req_daemon_015_one_daemon_a_machine() {
+fn one_daemon_a_machine() {
     let env = IsolatedEnv::new();
     let mut all: Vec<_> = (0..8)
         .map(|_| {
@@ -242,10 +242,10 @@ fn req_daemon_015_one_daemon_a_machine() {
     local(&env).does("hosts.list", json!({}));
 }
 
-/// REQ-DAEMON-015: a daemon serves nobody before `daemon.json` is there and names it, however
+/// A daemon serves nobody before `daemon.json` is there and names it, however
 /// soon after its socket is bound a client says hello.
 #[test]
-fn req_daemon_015_its_record_is_there_before_it_serves() {
+fn its_record_is_there_before_it_serves() {
     let env = IsolatedEnv::new();
     for _ in 0..10 {
         let mut command = env.cmd();
@@ -265,10 +265,10 @@ fn req_daemon_015_its_record_is_there_before_it_serves() {
     }
 }
 
-/// REQ-DAEMON-015, daemon-record.schema.json: whoever connects finds the daemon by its record,
+/// daemon-record.schema.json: whoever connects finds the daemon by its record,
 /// however soon after. Stopped as it is first connected to, it stays as that client found it.
 #[test]
-fn req_daemon_015_whoever_connects_finds_its_record() {
+fn whoever_connects_finds_its_record() {
     let env = IsolatedEnv::new();
     for _ in 0..20 {
         let mut command = env.cmd();
@@ -287,10 +287,10 @@ fn req_daemon_015_whoever_connects_finds_its_record() {
     }
 }
 
-/// REQ-DAEMON-015: a daemon takes the place of a listener that a killed one left behind, where a
+/// A daemon takes the place of a listener that a killed one left behind, where a
 /// connection is taken and answered by nobody. No test is to take that one for the daemon's own.
 #[test]
-fn req_daemon_015_one_left_behind_is_not_taken_for_it() {
+fn one_left_behind_is_not_taken_for_it() {
     let env = IsolatedEnv::new();
     let machine = env.runtime().join("hmz");
     std::fs::create_dir(&machine).unwrap();
@@ -340,7 +340,7 @@ fn held(env: &IsolatedEnv) -> nix::fcntl::Flock<std::fs::File> {
 /// hmz-daemon(1), `run`: it is a daemon that runs that keeps another from starting. The lock of
 /// one that was killed may be held for a moment more, by what it was starting.
 #[test]
-fn req_daemon_015_a_killed_one_does_not_keep_the_next_from_starting() {
+fn a_killed_one_does_not_keep_the_next_from_starting() {
     let env = IsolatedEnv::new();
     let lock = held(&env);
     let mut command = env.cmd();
@@ -355,7 +355,7 @@ fn req_daemon_015_a_killed_one_does_not_keep_the_next_from_starting() {
 /// hmz-daemon(1), `run`: a lock that stays held is not waited for for ever, and a signal is not
 /// kept waiting meanwhile.
 #[test]
-fn req_daemon_015_a_lock_that_stays_held() {
+fn a_lock_that_stays_held() {
     let env = IsolatedEnv::new();
     let _lock = held(&env);
     let since = Instant::now();
@@ -391,12 +391,12 @@ fn owns(lock: &std::fs::File, how: libc::c_int) {
     nix::fcntl::fcntl(lock, nix::fcntl::FcntlArg::F_SETLK(&whole)).unwrap();
 }
 
-/// REQ-DAEMON-015: a daemon that has bound its socket and not written its record yet is one that
+/// A daemon that has bound its socket and not written its record yet is one that
 /// is still starting. Whoever starts another meanwhile looks for that record as soon as it is
 /// told so, and would take the machine to have none.
 #[test]
 #[cfg(target_os = "linux")]
-fn req_daemon_015_one_that_starts_is_waited_for_until_its_record_is_there() {
+fn one_that_starts_is_waited_for_until_its_record_is_there() {
     let env = IsolatedEnv::new();
     let lock = held(&env);
     owns(&lock, libc::F_WRLCK);
@@ -423,10 +423,10 @@ fn req_daemon_015_one_that_starts_is_waited_for_until_its_record_is_there() {
     assert_eq!(why, said);
 }
 
-/// REQ-DAEMON-015: of several started at the same moment, each finds the record of the one that
+/// Of several started at the same moment, each finds the record of the one that
 /// serves as soon as it has been told that there is one.
 #[test]
-fn req_daemon_015_all_started_at_once_find_the_one() {
+fn all_started_at_once_find_the_one() {
     for _ in 0..5 {
         let env = IsolatedEnv::new();
         let gate = std::sync::Barrier::new(8);
@@ -454,11 +454,11 @@ fn req_daemon_015_all_started_at_once_find_the_one() {
     }
 }
 
-/// REQ-DAEMON-015: the lock of a daemon that went only after a while may stay held for a moment
+/// The lock of a daemon that went only after a while may stay held for a moment
 /// too, by what it was starting, and is waited for as long as that of one that went at once.
 #[test]
 #[cfg(target_os = "linux")]
-fn req_daemon_015_one_that_was_slow_to_go_does_not_keep_the_next_from_starting() {
+fn one_that_was_slow_to_go_does_not_keep_the_next_from_starting() {
     let env = IsolatedEnv::new();
     let lock = held(&env);
     let owns = |how| owns(&lock, how);
@@ -497,7 +497,7 @@ fn owner(env: &IsolatedEnv) -> Option<i32> {
 /// the lock says whose it is, its two kinds not excluding each other there.
 #[test]
 #[cfg(target_os = "linux")]
-fn req_daemon_015_its_lock_stays_its_own() {
+fn its_lock_stays_its_own() {
     let env = IsolatedEnv::new();
     let daemon = env.spawn_foreground();
     let own = Some(daemon.0.id() as i32);
@@ -519,10 +519,10 @@ fn req_daemon_015_its_lock_stays_its_own() {
     assert_eq!(owner(&env), None);
 }
 
-/// REQ-DAEMON-015: `run` ends on either signal with status 0, takes its files with it, and does
+/// `run` ends on either signal with status 0, takes its files with it, and does
 /// not hear a hangup; an interrupt it was started ignoring stays ignored.
 #[test]
-fn req_daemon_015_signals_end_it_cleanly() {
+fn signals_end_it_cleanly() {
     let env = IsolatedEnv::new();
     for how in [libc::SIGINT, libc::SIGTERM] {
         let mut daemon = env.spawn_foreground();
@@ -590,7 +590,7 @@ fn stopping(env: &IsolatedEnv, how: i32) -> (DaemonGuard, std::io::PipeReader) {
 /// hmz-daemon(1), `run`: it is a second interrupt that ends it at once, and one that comes while
 /// a terminate is carried out, or another terminate, leaves nothing behind.
 #[test]
-fn req_daemon_015_a_signal_after_a_terminate_is_let_be() {
+fn a_signal_after_a_terminate_is_let_be() {
     let env = IsolatedEnv::new();
     for again in [libc::SIGINT, libc::SIGTERM] {
         let (mut daemon, unread) = stopping(&env, libc::SIGTERM);
@@ -603,10 +603,10 @@ fn req_daemon_015_a_signal_after_a_terminate_is_let_be() {
     }
 }
 
-/// REQ-DAEMON-015: a daemon that is going serves nobody, and keeps none from starting: the next
+/// A daemon that is going serves nobody, and keeps none from starting: the next
 /// waits for it, and takes its place.
 #[test]
-fn req_daemon_015_one_started_as_another_goes_takes_its_place() {
+fn one_started_as_another_goes_takes_its_place() {
     let env = IsolatedEnv::new();
     let (mut daemon, unread) = stopping(&env, libc::SIGTERM);
     let next = Detached::start(&env, |_| ());
@@ -619,7 +619,7 @@ fn req_daemon_015_one_started_as_another_goes_takes_its_place() {
 /// hmz-daemon(1), `run`: a second interrupt ends it there and then, whatever it still waits for:
 /// its files are not taken away, which the next daemon does.
 #[test]
-fn req_daemon_015_a_second_interrupt_waits_for_nothing() {
+fn a_second_interrupt_waits_for_nothing() {
     let env = IsolatedEnv::new();
     let (mut daemon, unread) = stopping(&env, libc::SIGINT);
     signals(i64::from(daemon.0.id()), libc::SIGINT);
@@ -628,10 +628,10 @@ fn req_daemon_015_a_second_interrupt_waits_for_nothing() {
     drop(unread);
 }
 
-/// REQ-DAEMON-015: what a daemon that was killed left is taken over; what cannot be is said, with
+/// What a daemon that was killed left is taken over; what cannot be is said, with
 /// nothing left behind.
 #[test]
-fn req_daemon_015_what_a_dead_daemon_left_is_taken_over() {
+fn what_a_dead_daemon_left_is_taken_over() {
     let env = IsolatedEnv::new();
     let mut daemon = env.spawn_foreground();
     drop(local(&env));
@@ -688,7 +688,7 @@ fn a_daemon_leaves_no_core_file() {
 
 /// hmz-daemon(1), FILES: a machine directory somebody else could have put there is not used.
 #[test]
-fn req_daemon_015_a_directory_others_can_write_is_refused() {
+fn a_directory_others_can_write_is_refused() {
     let env = IsolatedEnv::new();
     let at = env.runtime().join("hmz");
     std::fs::create_dir(&at).unwrap();
@@ -734,7 +734,7 @@ fn a_runner_refuses_a_directory_others_can_write() {
 /// asyncapi.yaml, server `socket`: the sockets are where they are said to be however long the
 /// way there is, and a runner reaches it there as well.
 #[test]
-fn req_daemon_015_a_long_way_to_its_sockets() {
+fn a_long_way_to_its_sockets() {
     let env = IsolatedEnv::new();
     let runtime = env.tmp.path().join("deep".repeat(30));
     std::fs::create_dir(&runtime).unwrap();
@@ -755,9 +755,9 @@ fn req_daemon_015_a_long_way_to_its_sockets() {
     eventually("the runner goes", 10, || !runs(runner));
 }
 
-/// REQ-DAEMON-027: 2 seconds after its last session went it goes, its files with it.
+/// 2 seconds after its last session went it goes, its files with it.
 #[test]
-fn req_daemon_027_it_goes_once_the_last_client_left() {
+fn it_goes_once_the_last_client_left() {
     let env = IsolatedEnv::new();
     let daemon = Detached::start(&env, |_| ());
     let first = local(&env);
@@ -774,10 +774,10 @@ fn req_daemon_027_it_goes_once_the_last_client_left() {
     }
 }
 
-/// REQ-DAEMON-073 (The last client leaves), REQ-DAEMON-027: a flow worker started ahead keeps no
+/// A flow worker started ahead keeps no
 /// daemon, which ends it as it goes: whether or not it is up yet.
 #[test]
-fn req_daemon_073_a_worker_started_ahead_keeps_no_daemon() {
+fn a_worker_started_ahead_keeps_no_daemon() {
     for goes_on in [true, false] {
         let env = IsolatedEnv::new();
         tasked(&env, &json!(null), "return");
@@ -820,9 +820,9 @@ fn req_daemon_073_a_worker_started_ahead_keeps_no_daemon() {
     }
 }
 
-/// REQ-DAEMON-027: with nobody ever come it stays longer than that, and `run` stays for good.
+/// With nobody ever come it stays longer than that, and `run` stays for good.
 #[test]
-fn req_daemon_027_it_waits_for_its_first_client() {
+fn it_waits_for_its_first_client() {
     let (env, other) = (IsolatedEnv::new(), IsolatedEnv::new());
     let daemon = Detached::start(&env, |_| ());
     let kept = other.spawn_foreground();
@@ -833,21 +833,18 @@ fn req_daemon_027_it_waits_for_its_first_client() {
     local(&other).does("hosts.list", json!({}));
 }
 
-/// A Python that has both packages.
+/// A Python that has Humanize's packages.
 fn python(env: &IsolatedEnv) -> PathBuf {
     let at = env.tmp.path().join("python3");
-    let answer = json!({
-        "hmz.flows": "/x", "hmz.drivers": "/x", "hmz.harnessdrivers": "/x", "hmz.envdrivers": "/x",
-        "version": "3.12.0", "implementation": "cpython", "platform": "linux-x86_64",
-    });
+    let answer = answer(&json!({ "hmz.flows": "/x" }));
     script(&at, &format!("echo '{answer}'"));
     at
 }
 
-/// REQ-DAEMON-027: with a runner it stays, until there is an `hmz-daemon` of a later release than its
+/// With a runner it stays, until there is an `hmz-daemon` of a later release than its
 /// own among the programs; then it goes and leaves the runner, which the next daemon takes on.
 #[test]
-fn req_daemon_027_it_makes_way_for_a_later_release() {
+fn it_makes_way_for_a_later_release() {
     let workspace = |env: &IsolatedEnv| json!({"workspace": env.workspace.to_string_lossy()});
     let (daemon, other) = ("hmz-daemon", "hmz-connector");
     for (release, program, goes) in [
@@ -885,10 +882,10 @@ fn req_daemon_027_it_makes_way_for_a_later_release() {
     }
 }
 
-/// REQ-DAEMON-018: with none named, a runner is given the Python beside the `hmz` on `PATH`, the
+/// With none named, a runner is given the Python beside the `hmz` on `PATH`, the
 /// links to it followed; and with none to be had the daemon serves all the same.
 #[test]
-fn req_daemon_018_the_python_beside_the_hmz_on_path() {
+fn the_python_beside_the_hmz_on_path() {
     let env = IsolatedEnv::new();
     let at = |name: &str| env.tmp.path().join(name);
     std::fs::create_dir_all(at("tool/bin")).unwrap();
@@ -913,10 +910,10 @@ fn req_daemon_018_the_python_beside_the_hmz_on_path() {
     local(&env).does("hosts.list", json!({}));
 }
 
-/// REQ-DAEMON-057, REQ-DAEMON-018: a runner is told which Python is gone by as one that was filled
+/// A runner is told which Python is gone by as one that was filled
 /// in, and has `HMZ_PYTHON` as whoever started the daemon set it, or not at all.
 #[test]
-fn req_daemon_057_a_runner_is_told_of_a_python_as_one_filled_in() {
+fn a_runner_is_told_of_a_python_as_one_filled_in() {
     let env = IsolatedEnv::new();
     let stub = python(&env);
     let (named, found) = (env.tmp.path().join("named"), env.tmp.path().join("found"));
@@ -987,7 +984,7 @@ fn value<'a>(all: &'a [String], name: &str) -> Option<&'a str> {
 /// hmz-daemon(1), *run*: with no terminal it takes what the login shell exports, all but its own
 /// locations, and completes and cleans `PATH`.
 #[test]
-fn req_daemon_015_run_takes_the_login_environment() {
+fn run_takes_the_login_environment() {
     let env = IsolatedEnv::new();
     let profile = "echo noise\nexport FROM='the profile' MANY='a\nb=c'\n\
         export PATH=/of/the/profile:beside:/usr/bin\nexport XDG_CONFIG_HOME=/elsewhere HMZ_PYTHON=/no HMZ_PYTHON_FOUND=/no\n\
@@ -1020,7 +1017,7 @@ fn req_daemon_015_run_takes_the_login_environment() {
 
 /// hmz-daemon(1), *run*: a csh is a login shell without a command, and is given one to run.
 #[test]
-fn req_daemon_015_run_asks_a_csh_its_own_way() {
+fn run_asks_a_csh_its_own_way() {
     let env = IsolatedEnv::new();
     let shell = env.tmp.path().join("tcsh");
     let text = "[ \"$#\" = 1 ] && [ \"$1\" = -l ] || exit 1\n\
@@ -1033,7 +1030,7 @@ fn req_daemon_015_run_asks_a_csh_its_own_way() {
 /// hmz-daemon(1), *run*: a shell that fails, or has not answered within 5 seconds, leaves the
 /// daemon its own environment.
 #[test]
-fn req_daemon_015_run_goes_by_its_own_where_the_shell_does_not_answer() {
+fn run_goes_by_its_own_where_the_shell_does_not_answer() {
     for text in ["exit 3\n", "sleep 600\n"] {
         let env = IsolatedEnv::new();
         let shell = env.tmp.path().join("shell");
@@ -1050,7 +1047,7 @@ fn req_daemon_015_run_goes_by_its_own_where_the_shell_does_not_answer() {
 /// hmz-daemon(1), EXIT STATUS: an interrupt before it serves ends it with 130, a terminate with
 /// 0, and neither leaves anything of it.
 #[test]
-fn req_daemon_015_a_signal_as_it_starts() {
+fn a_signal_as_it_starts() {
     for (how, code) in [(libc::SIGINT, 130), (libc::SIGTERM, 0)] {
         let env = IsolatedEnv::new();
         let (shell, asked) = (env.tmp.path().join("shell"), env.tmp.path().join("asked"));
@@ -1081,7 +1078,7 @@ fn req_daemon_015_a_signal_as_it_starts() {
 
 /// hmz-daemon(1), FILES: what a detached daemon writes is appended to `daemon.log`.
 #[test]
-fn req_daemon_015_a_detached_daemon_writes_to_its_log() {
+fn a_detached_daemon_writes_to_its_log() {
     let env = IsolatedEnv::new();
     let at = env.runtime().join("hmz").join("daemon.log");
     let _daemon = Detached::start(&env, |_| ());
@@ -1099,7 +1096,7 @@ fn req_daemon_015_a_detached_daemon_writes_to_its_log() {
 
 /// hmz-daemon(1), EXIT STATUS: usage errors are 2 and touch nothing.
 #[test]
-fn req_daemon_015_usage_errors_touch_nothing() {
+fn usage_errors_touch_nothing() {
     let env = IsolatedEnv::new();
     let bad: &[&[&str]] = &[
         &[],

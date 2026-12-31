@@ -166,7 +166,7 @@ _NO = r"\[Errno (13\] Permission denied: '<root>/[^']+'|28\] No space left on de
 _ABSENT = "<absent>"
 _SETTINGS = (
     "openrpc.json, settings.set: it answers as settings.get does, which says that none "
-    "of it is kept; and REQ-DAEMON-024, where the file cannot be read"
+    "of it is kept, where the file cannot be read"
 )
 _SECRETS = (
     "openrpc.json, secrets.*: they fail with InternalError, and never with Unavailable"
@@ -219,7 +219,7 @@ def kept_full(on: Side) -> None:
     keeping(on, client, shut.full)
 
 
-_UNREAD = "REQ-DAEMON-076: secrets that cannot be read are never listed as none"
+_UNREAD = "secrets that cannot be read are never listed as none"
 
 
 @case(
@@ -241,7 +241,11 @@ def kept_unread(on: Side) -> None:
     """The files of settings, accounts and secrets cannot be read, though replaced they could be."""
     client, shut = _kept(on), Shut(on)
     files = [on.config / "hmz/settings.toml"]
-    files += [one for one in (on.data / "hmz").rglob("*") if one.is_file()]
+    files += [
+        one
+        for one in (on.data / "hmz").rglob("*")
+        if one.is_file() and not one.is_relative_to(on.hosted)
+    ]
     keeping(on, client, lambda: shut.at(*files, mode=0))
 
 
@@ -349,6 +353,8 @@ def bare(on: Side) -> None:
 
     for one in (on.config, on.data):
         (one / "hmz").mkdir(mode=0o700, exist_ok=True)
+    # But for what drivers are hosted on, which is made as one is first asked anything.
+    quietly(on, client, "accounts.list")
     with shut.at(on.config / "hmz", on.data / "hmz"):
         asks()
     beside(on)

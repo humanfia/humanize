@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{IsolatedEnv, RpcClient, processes};
+use common::pythons::started_as;
+use common::{IsolatedEnv, RpcClient, built, processes};
 use far::{Home, PATIENCE};
 use hmz_daemon::coganchor::CogAnchorClient;
 use hmz_daemon::envs::Environments;
@@ -414,7 +415,7 @@ fn checks(lab: &Lab) {
     env.tmp.disable_cleanup(true);
     std::fs::create_dir_all(env.settings_toml().parent().unwrap()).unwrap();
     std::fs::copy(lab.home.places.settings_toml(), env.settings_toml()).unwrap();
-    let mut daemon = env.cmd();
+    let mut daemon = started_as(built().as_ref(), &env.cmd());
     daemon.arg("run").envs(lab.variables());
     daemon
         .env("HOME", env.tmp.path())
@@ -474,7 +475,7 @@ fn checks(lab: &Lab) {
     assert!(said.contains("Could not resolve hostname"), "{there}");
 }
 
-/// REQ-ENVDRV-008, REQ-ENVDRV-011 and REQ-COGANCHOR-001: an environment on a host reached over ssh
+/// An environment on a host reached over ssh
 /// is worked in through the driver and the controller, and `machines.check` asks the same host.
 #[test]
 fn a_host_reached_over_ssh_is_worked_in() {

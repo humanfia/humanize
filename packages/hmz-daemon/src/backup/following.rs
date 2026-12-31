@@ -10,8 +10,9 @@ use futures_util::FutureExt as _;
 use super::{Backups, Keeping};
 use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Opened, Said, Watch};
+use crate::seam::env::Placement;
 use crate::seam::reach::Clock;
-use crate::seam::run::{Outcome, Running, Told};
+use crate::seam::run::{Others, Outcome, Running, Told};
 
 impl Backups {
     /// Drives a run to its end, as [`Running::run`] does, and backs it up meanwhile to those of
@@ -75,6 +76,7 @@ impl Watch for Following {
     }
 }
 
+#[async_trait]
 impl Told for Following {
     fn began(&self, at: &Path) {
         let keeping = Keeping::new(&self.backups, at, &self.names, &self.clock);
@@ -89,6 +91,9 @@ impl Told for Following {
     }
     fn changed(&self) {
         self.told.changed();
+    }
+    async fn rewinds(&self, at: &Placement) -> Result<Others, Failure> {
+        self.told.rewinds(at).await
     }
 }
 
@@ -164,7 +169,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-037: an epic is backed up at its end though it panicked, and it is a panic still
+    /// An epic is backed up at its end though it panicked, and it is a panic still
     /// to whoever drives it.
     #[tokio::test]
     async fn an_epic_that_panics_is_backed_up_at_its_end() {
@@ -267,7 +272,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-037: a session that closes once its epic is over is backed up all the same.
+    /// A session that closes once its epic is over is backed up all the same.
     #[tokio::test]
     async fn a_session_that_closes_after_its_run_is_backed_up() {
         let root = tempfile::tempdir().unwrap();

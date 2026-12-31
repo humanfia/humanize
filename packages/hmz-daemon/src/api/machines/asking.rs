@@ -8,6 +8,7 @@ use crate::wire::peer::Nothing;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Process};
 
 /// How long a process is given to say hello.
@@ -22,14 +23,14 @@ pub struct Asking {
 
 impl Asking {
     /// Starts the process of a driver, and says hello to it.
-    pub async fn start(plugin: &DiscoveredPlugin) -> Result<Self, String> {
+    pub async fn start(places: &Places, plugin: &DiscoveredPlugin) -> Result<Self, String> {
         static STARTED: LazyLock<String> = LazyLock::new(|| {
             let mut now = crate::epic::now();
             now.replace_range(now.len() - ".000Z".len().., "Z");
             now
         });
         let mut asking = Self {
-            process: Some(Process::start(plugin, Arc::new(Nothing))?),
+            process: Some(Process::start(places, plugin, Arc::new(Nothing)).await?),
             greeted: false,
         };
         let of = serde_json::from_value(Process::plugin(plugin)).map_err(|why| why.to_string())?;
@@ -146,11 +147,11 @@ mod tests {
         tokio::time::resume();
     }
 
-    /// REQ-ENVDRV-020: one asked something takes as long as it needs to go once its input ended.
+    /// One asked something takes as long as it needs to go once its input ended.
     #[tokio::test]
     async fn one_asked_something_is_let_finish() {
         let (held, plugin) = double(&["closing"]);
-        let asking = Asking::start(&plugin).await.unwrap();
+        let asking = Asking::start(&Places::nowhere(), &plugin).await.unwrap();
 
         drop(asking);
 
@@ -163,14 +164,14 @@ mod tests {
         until("it was ended", || held.path().join("closed").exists()).await;
     }
 
-    /// REQ-DAEMON-016: a driver that does not say what it is in thirty seconds is told of without
+    /// A driver that does not say what it is in thirty seconds is told of without
     /// a schema and with why, and nobody waits for it any longer.
     #[tokio::test]
     async fn one_that_does_not_say_what_it_is_is_waited_for_thirty_seconds() {
         let (held, plugin) = double(&["silent"]);
         let heard = || std::fs::read_to_string(held.path().join("heard.jsonl")).unwrap_or_default();
         let known = Known::default();
-        let told = tokio::spawn(async move { described(&known, plugin).await });
+        let told = tokio::spawn(async move { described(&Places::nowhere(), &known, plugin).await });
         until("it was not asked", || heard().contains("driver.info")).await;
 
         passes(Duration::from_secs(28)).await;
@@ -184,13 +185,14 @@ mod tests {
         until("it was not given up", || heard().contains("rpc.cancel")).await;
     }
 
-    /// REQ-DAEMON-008: one that never said hello is not left behind by who no longer waits.
+    /// One that never said hello is not left behind by who no longer waits.
     #[tokio::test]
     async fn one_that_says_no_hello_is_ended() {
         let (held, plugin) = double(&["mute", "closing"]);
         let heard = || std::fs::read_to_string(held.path().join("heard.jsonl")).unwrap_or_default();
+        let nowhere = Places::nowhere();
         tokio::select! {
-            _ = Asking::start(&plugin) => panic!("it said hello"),
+            _ = Asking::start(&nowhere, &plugin) => panic!("it said hello"),
             () = until("it was not started", || heard().ends_with('\n')) => {}
         }
         let said: Value = serde_json::from_str(heard().lines().next().unwrap()).unwrap();

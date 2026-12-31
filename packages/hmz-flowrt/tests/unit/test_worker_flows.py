@@ -70,7 +70,6 @@ class Params(FlowParams):
 
 
 def test_a_flow_is_described_as_it_declares_itself(tmp_path: Path) -> None:
-    """REQ-FLOW-026, REQ-FLOW-027."""
     at = package(
         tmp_path / "demo",
         WHOLE
@@ -124,7 +123,7 @@ async def main(task, *, agents: Agents, envs: Envs, params: Params, pools: Pools
 def test_what_a_flow_wants_and_prefers_of_its_machines_is_described(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-010: of the machine it runs on, of each of its own and of an agent."""
+    """Of the machine it runs on, of each of its own and of an agent."""
     at = package(
         tmp_path / "demo",
         """
@@ -175,7 +174,7 @@ async def desk(task, *, agents: AgentCollection, envs: Desks, params: FlowParams
 def test_the_harness_of_a_driver_somebody_installed_is_what_the_driver_says(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-026: its mixins and its modes are its own, and so are a role's typed by it."""
+    """Its mixins and its modes are its own, and so are a role's typed by it."""
     asked: list[Any] = []
 
     def drivers(ask: Ask) -> Any:
@@ -208,7 +207,7 @@ async def main(task, *, {NOTHING.replace("AgentCollection", "Agents")}): ...
 
 
 def test_every_mixin_an_environment_is_declared_with_is_told(tmp_path: Path) -> None:
-    """REQ-FLOW-026: those of its machine too, of a role, of a pool's and of the flow's own."""
+    """Those of its machine too, of a role, of a pool's and of the flow's own."""
     at = package(
         tmp_path / "demo",
         f"""
@@ -237,7 +236,6 @@ async def main(task, *, {NOTHING.replace("envs: EnvCollection", "envs: Envs")}, 
 
 
 def test_the_manifest_says_what_a_flow_is_shown_as(tmp_path: Path) -> None:
-    """REQ-FLOW-013."""
     at = package(tmp_path / "demo", f"@flow\nasync def main(task, *, {NOTHING}): ...")
     manifest = at / "hmz.toml"
     text = manifest.read_text().replace(
@@ -321,7 +319,6 @@ def test_the_manifest_says_what_a_flow_is_shown_as(tmp_path: Path) -> None:
 def test_a_flow_that_is_none_is_refused(
     tmp_path: Path, entry: str, source: str, kind: str, says: str
 ) -> None:
-    """REQ-FLOW-020, REQ-FLOW-027."""
     at = package(tmp_path / "demo", source)
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         asked: list[tuple[str, dict[str, Any]]] = [("flow.describe", {})]
@@ -335,7 +332,6 @@ def test_a_flow_that_is_none_is_refused(
 
 
 def test_params_are_checked_and_written_as_the_model_does(tmp_path: Path) -> None:
-    """REQ-FLOW-027."""
     at = package(
         tmp_path / "demo",
         """
@@ -379,7 +375,7 @@ async def main(task, *, agents: AgentCollection, envs: EnvCollection, params: Pa
 
 
 def test_a_param_that_is_refused_is_said_nowhere(tmp_path: Path) -> None:
-    """REQ-FLOW-027: one that is a secret among them."""
+    """One that is a secret among them."""
     at = package(
         tmp_path / "demo",
         """
@@ -426,7 +422,6 @@ def test_a_flow_of_format_1_need_not_say_what_it_is_called(tmp_path: Path) -> No
 
 
 def test_a_subflow_runs_here_and_hands_back_the_very_object(tmp_path: Path) -> None:
-    """REQ-FLOW-020, REQ-FLOW-021."""
     other = package(
         tmp_path / "other",
         "class Odd: ...\nODD = Odd()\n"
@@ -466,7 +461,6 @@ async def main(task, *, {NOTHING}):
 
 
 def test_a_flow_no_manifest_names_has_the_files_it_is_among(tmp_path: Path) -> None:
-    """REQ-FLOW-021."""
     at = package(
         tmp_path / "demo",
         f"""
@@ -488,7 +482,6 @@ async def main(task, *, {NOTHING}):
 
 
 def test_a_flow_of_a_repository_is_asked_for_only_as_it_is_used(tmp_path: Path) -> None:
-    """REQ-FLOW-020."""
     other = package(
         tmp_path / "check", f"@flow\nasync def main(task, *, {NOTHING}):\n    return 7"
     )
@@ -517,7 +510,6 @@ async def main(task, *, {NOTHING}):
 
 
 def test_an_entry_without_a_function_cannot_be_loaded(tmp_path: Path) -> None:
-    """REQ-FLOW-020."""
     other = package(
         tmp_path / "other", f"@flow\nasync def main(task, *, {NOTHING}): ...", main=None
     )
@@ -546,7 +538,6 @@ async def main(task, *, {NOTHING}):
 
 
 def test_a_callee_does_not_begin_before_the_daemon_says_so(tmp_path: Path) -> None:
-    """REQ-FLOW-021."""
     at = package(
         tmp_path / "demo",
         f"""
@@ -621,13 +612,12 @@ JOURNALED = [
 
 
 def digest(ref: str, task: str, lines: list[str], params: str) -> str:
-    """REQ-FLOW-022, as it is written there."""
+    """As it is written there."""
     said = "\0".join((ref, task, *lines)).encode(errors="surrogatepass")
     return hashlib.blake2b(said + b"\0" + params.encode(), digest_size=16).hexdigest()
 
 
 def test_a_call_is_told_from_others_by_what_it_is_given(tmp_path: Path) -> None:
-    """REQ-FLOW-022, REQ-FLOW-009, REQ-FLOW-010."""
     at = package(
         tmp_path / "demo",
         CALLS
@@ -729,7 +719,6 @@ def test_a_call_is_told_from_others_by_what_it_is_given(tmp_path: Path) -> None:
 def test_a_call_that_cannot_be_is_refused_before_it_begins(
     tmp_path: Path, given: str, kind: str, says: str
 ) -> None:
-    """REQ-FLOW-021, REQ-FLOW-011, INV-FLOW-005."""
     body = f"\n    all = {{'coder': one, 'team': [two]}}\n    await sub('t', {given})\n"
     at = package(
         tmp_path / "demo",
@@ -746,7 +735,7 @@ def test_a_call_that_cannot_be_is_refused_before_it_begins(
 
 
 def test_a_flow_env_of_no_run_never_begins_a_call(tmp_path: Path) -> None:
-    """INV-FLOW-005: 120 random things that are no environment of the epic's."""
+    """120 random things that are no environment of the epic's."""
     seed, _ = seeded()
     at = package(
         tmp_path / "demo",
@@ -782,7 +771,6 @@ async def inner(task, *, {NOTHING}): ...
 
 
 def test_what_an_ended_call_was_handed_does_nothing_more(tmp_path: Path) -> None:
-    """REQ-FLOW-032."""
     at = package(
         tmp_path / "demo",
         f"""
@@ -833,7 +821,6 @@ async def main(task, *, {NOTHING}, ctx):
 
 
 def test_a_resumed_run_reads_what_the_last_one_kept(tmp_path: Path) -> None:
-    """REQ-FLOW-023."""
     at = package(
         tmp_path / "demo",
         STATE
@@ -858,7 +845,6 @@ def test_a_resumed_run_reads_what_the_last_one_kept(tmp_path: Path) -> None:
 
 
 def test_state_takes_what_json_holds_and_nothing_else(tmp_path: Path) -> None:
-    """REQ-FLOW-023."""
     at = package(
         tmp_path / "demo",
         STATE
@@ -889,7 +875,7 @@ def test_state_takes_what_json_holds_and_nothing_else(tmp_path: Path) -> None:
 
 
 def test_a_state_the_daemon_could_not_write_is_not_kept(tmp_path: Path) -> None:
-    """REQ-FLOW-023: the assignment, or the removal, raises why."""
+    """The assignment, or the removal, raises why."""
     at = package(
         tmp_path / "demo",
         STATE
@@ -943,7 +929,7 @@ def random_json(dice: random.Random, depth: int = 0) -> Any:
 
 
 def test_a_value_comes_back_out_of_a_state_as_it_went_in(tmp_path: Path) -> None:
-    """INV-FLOW-007: 200 random JSON values, here and in a run that resumes it."""
+    """200 random JSON values, here and in a run that resumes it."""
     seed, dice = seeded()
     values = [random_json(dice) for _ in range(200)]
     at = package(
@@ -970,7 +956,6 @@ def test_a_value_comes_back_out_of_a_state_as_it_went_in(tmp_path: Path) -> None
 
 
 def test_a_context_asks_the_daemon_from_wherever_it_is(tmp_path: Path) -> None:
-    """REQ-FLOW-024."""
     at = package(
         tmp_path / "demo",
         f"""
@@ -997,7 +982,7 @@ async def main(task, *, {NOTHING}, ctx):
 
 
 def test_how_far_a_call_is_never_fails_it(tmp_path: Path) -> None:
-    """REQ-FLOW-024: it is only shown, so what is no number is passed over."""
+    """It is only shown, so what is no number is passed over."""
     at = package(
         tmp_path / "demo",
         f"""
@@ -1021,7 +1006,6 @@ async def main(task, *, {NOTHING}, ctx):
 
 
 def test_what_is_called_outside_a_run_is_refused(tmp_path: Path) -> None:
-    """REQ-FLOW-020."""
     at = package(
         tmp_path / "demo",
         f"""
@@ -1052,7 +1036,7 @@ async def main(task, *, {NOTHING}):
 def test_an_artifact_is_named_and_made_of_bytes_before_it_is_told(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-024: as a flow is refused one, and with whatever `bytes` takes."""
+    """As a flow is refused one, and with whatever `bytes` takes."""
     at = package(
         tmp_path / "demo",
         """

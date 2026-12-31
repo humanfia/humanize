@@ -119,7 +119,6 @@ def _contents(at: Path) -> dict[str, bytes]:
 
 
 def test_a_release_is_put_there_once(released: Released, github: GitHub) -> None:
-    """REQ-SDK-016."""
     umask = os.umask(0o002)
     said = Programs("local").provision()
     os.umask(umask)
@@ -164,7 +163,6 @@ def test_each_step_is_told_on_the_calling_thread(
 
 
 def test_no_python_is_put_there(released: Released, nowhere: Path) -> None:
-    """REQ-SDK-017."""
     Programs().provision()
     every = [one.name.lower() for one in nowhere.rglob("*") if released.at.exists()]
     assert not [one for one in every if one.startswith(("python", "pip", "uv"))]
@@ -175,7 +173,7 @@ def test_no_python_is_put_there(released: Released, nowhere: Path) -> None:
 
 
 def test_one_byte_changed_is_not_unpacked(released: Released, github: GitHub) -> None:
-    """REQ-SDK-018, INV-SDK-004."""
+    """INV-SDK-004."""
     released.unpacked("0.5.0")
     before = _contents(released.programs)
     half = len(github.body) // 2
@@ -494,7 +492,6 @@ def test_programs_in_part_that_a_daemon_runs_from_are_not_replaced(
 def test_a_runner_that_outlived_its_daemon(
     released: Released, machine: Path, started: Callable[[Path], int]
 ) -> None:
-    """REQ-SDK-021."""
     pid = started(released.unpacked("0.5.0", days=9) / "hmz-daemon")
     (machine / "hosts/0123456789abcdef.json").write_text(json.dumps({"pid": pid}))
     _puts(released, "0.6.0", "0.6.1")
@@ -507,7 +504,7 @@ def test_a_runner_that_outlived_its_daemon(
 def test_a_record_that_cannot_be_read_has_nothing_removed(
     said: str, released: Released, machine: Path
 ) -> None:
-    """REQ-SDK-021: what runs is not known, so all of it may be in use."""
+    """What runs is not known, so all of it may be in use."""
     released.unpacked("0.5.0", days=9)
     (machine / "hosts/0123456789abcdef.json").write_text(said)
     _puts(released, "0.6.0", "0.6.1")
@@ -557,7 +554,7 @@ def test_a_shell_without_a_runtime_directory_sees_a_login_s_daemon(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """REQ-SDK-020, REQ-SDK-021: cron and `su` set no `XDG_RUNTIME_DIR`; a login does."""
+    """REQ-SDK-020: cron and `su` set no `XDG_RUNTIME_DIR`; a login does."""
     logins = tmp_path / "logins"
     logins.mkdir()
     (logins / str(os.getuid())).symlink_to(machine.parent)
@@ -623,7 +620,7 @@ def _service(nowhere: Path, monkeypatch: pytest.MonkeyPatch, *words: str) -> Non
 def test_a_login_service_that_names_them(
     linked: bool, released: Released, nowhere: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-SDK-021, of a service that names the program, or a link of the user's to it."""
+    """Of a service that names the program, or a link of the user's to it."""
     named = released.unpacked("0.5.0", days=9) / "hmz-daemon"
     if linked:
         link = nowhere / "a 100% $link"
@@ -650,7 +647,6 @@ def test_a_login_service_that_cannot_be_read_has_nothing_removed(
 
 
 def test_the_third_release(released: Released) -> None:
-    """REQ-SDK-021."""
     _puts(released, "0.6.0", "0.6.1", "0.7.0")
     assert released.left() == ["0.6.1", "0.7.0"]
     # The one put there last, and not the latest one there is.
@@ -663,7 +659,6 @@ def test_the_third_release(released: Released) -> None:
 
 @pytest.mark.usefixtures("released")
 def test_a_client_that_finds_no_daemon_fetches_none(github: GitHub) -> None:
-    """REQ-SDK-022."""
     with pytest.raises(OSError, match="hmz-daemon") as raised:
         Client.local()
     assert f"hmz-daemon-{VERSION}-{PLATFORM}.tar.gz" in str(raised.value)
@@ -675,7 +670,6 @@ def test_a_client_that_finds_no_daemon_fetches_none(github: GitHub) -> None:
 def test_a_machine_no_build_is_for(
     released: Released, github: GitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-SDK-023."""
     monkeypatch.setattr("platform.system", lambda: "Linux")
     monkeypatch.setattr("platform.machine", lambda: "riscv64")
     with pytest.raises(Unsupported) as raised:
@@ -690,7 +684,7 @@ def test_a_machine_no_build_is_for(
 def test_a_checkout(
     states: bool, released: Released, github: GitHub, nowhere: Path
 ) -> None:
-    """REQ-SDK-024, whatever lies beside the module."""
+    """Whatever lies beside the module."""
     released.becomes("0.0.0")
     if not states:
         released.manifest.unlink()
@@ -704,7 +698,6 @@ def test_a_checkout(
 def test_the_programs_of_another_platform(
     how: str, released: Released, github: GitHub
 ) -> None:
-    """REQ-SDK-028."""
     at = released.unpacked(VERSION)
     said = b"\x7fELF of another machine" if how != "exits" else b"#!/bin/sh\nexit 126\n"
     (at / "hmz-daemon").write_bytes(said)

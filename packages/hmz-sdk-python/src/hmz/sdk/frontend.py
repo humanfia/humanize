@@ -59,7 +59,8 @@ if TYPE_CHECKING:
         HarnessKind,
     )
     from hmz.sdk._internal.model.kinds import where as env_where
-    from hmz.sdk._internal.model.machines import IMPORTED, Runtime
+    from hmz.sdk._internal.model.machines import IMPORTED
+    from hmz.sdk._internal.model.machines import Runtime as MachineRecord
     from hmz.sdk._internal.model.notices import KINDS as NOTICES
     from hmz.sdk._internal.model.notices import preferences as notice_preferences
     from hmz.sdk._internal.model.nous import DEFAULT as DEFAULT_POLICY
@@ -85,7 +86,6 @@ if TYPE_CHECKING:
     from hmz.sdk._internal.reach.pipes import Pipe
     from hmz.sdk._internal.reach.routes import Route, listener
     from hmz.sdk._internal.rpc.lines import LONGEST
-    from hmz.sdk._internal.settings import from_yaml as settings_from_yaml
     from hmz.sdk._internal.settings import locked as settings_locked
     from hmz.sdk._internal.telemetry import about, answered
     from hmz.sdk.client import Client, Remotes
@@ -126,6 +126,7 @@ __all__ = [
     "HarnessKind",
     "Line",
     "Link",
+    "MachineRecord",
     "Model",
     "NativeCommand",
     "Node",
@@ -135,7 +136,6 @@ __all__ = [
     "Provider",
     "Ran",
     "Runs",
-    "Runtime",
     "Session",
     "SpecError",
     "Usage",
@@ -190,7 +190,6 @@ __all__ = [
     "secret",
     "service_unit",
     "settings_file",
-    "settings_from_yaml",
     "settings_locked",
     "ssh_hosts",
     "start_daemon",
@@ -232,6 +231,7 @@ _WRITTEN = {
     "HarnessKind": "hmz.sdk._internal.model.kinds",
     "Line": "hmz.sdk.lines",
     "Link": "hmz.sdk._internal.reach.link",
+    "MachineRecord": "hmz.sdk._internal.model.machines",
     "Model": "hmz.sdk._internal.model.accounts",
     "NativeCommand": "hmz.sdk._internal.model.agents",
     "Node": "hmz.sdk._internal.model.nous",
@@ -241,7 +241,6 @@ _WRITTEN = {
     "Provider": "hmz.sdk.families.accounts",
     "Ran": "hmz.sdk._internal.model.epics",
     "Runs": "hmz.sdk._internal.model.agents",
-    "Runtime": "hmz.sdk._internal.model.machines",
     "Session": "hmz.sdk._internal.model.epics",
     "SpecError": "hmz.sdk._internal.model",
     "Usage": "hmz.sdk._internal.model.budget",
@@ -282,7 +281,6 @@ _WRITTEN = {
     "runs_written": "hmz.sdk._internal.model.agents",
     "scratch": "hmz.sdk._internal.places",
     "secret": "hmz.sdk._internal.reach.daemons",
-    "settings_from_yaml": "hmz.sdk._internal.settings",
     "settings_locked": "hmz.sdk._internal.settings",
     "start_daemon": "hmz.sdk._internal.reach.local",
     "validate_env_spec": "hmz.sdk.lines",
@@ -299,6 +297,7 @@ _THERE = {
     "DEFAULT_POLICY": "DEFAULT",
     "NOTICES": "KINDS",
     "Asked": "Ask",
+    "MachineRecord": "Runtime",
     "Provider": "Account",
     "daemon_hint": "hint",
     "daemon_python": "python",
@@ -316,7 +315,6 @@ _THERE = {
     "read_line": "read",
     "runs_read": "read_back",
     "runs_written": "written",
-    "settings_from_yaml": "from_yaml",
     "settings_locked": "locked",
     "start_daemon": "start",
     "variables": "env",

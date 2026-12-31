@@ -147,31 +147,6 @@ print(json.dumps({"said": said, "ran": ran, "asked": asked}))
 """
 )
 
-#: `hmz migrate` with only the client of hmz, at a terminal whose answers are to copy and not
-#: to clean up: its status, what it said, and what it asked of the other distributions. A
-#: failure is left to reach standard error, which says why.
-MIGRATE = (
-    REFUSING
-    + """
-import io
-
-
-class Terminal(io.StringIO):
-    def isatty(self):
-        return True
-
-
-import contextlib
-
-from hmz.cli import main
-
-sys.stdin, told = Terminal("yes\\nno\\n"), Terminal()
-with contextlib.redirect_stderr(told):
-    status = main(["migrate"])
-print(json.dumps({"status": status, "told": told.getvalue(), "asked": asked}))
-"""
-)
-
 #: No distribution of Humanize but those of `argv[2]` is found by name either.
 ALONE = (
     REFUSING
@@ -279,7 +254,6 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
         "Remotes",
         "Route",
         "Run",
-        "Runtimes",
         "Unfetched",
         "Unreachable",
         "Unsupported",
@@ -295,41 +269,23 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
     assert said["asked_for_an_object"] == []
 
 
-def test_hmz_with_only_the_client_says_what_to_run_for_what_is_not_there() -> None:
-    """REQ-CLI-021, REQ-CLI-023 and REQ-TUI-001, where no program of hmz's is."""
+def test_hmz_with_only_the_client_answers_what_needs_no_program() -> None:
+    """Where no program of hmz's is."""
     # Whichever copy the command line looks for the programs with.
     finding = [
         f"hmz.{client}._internal.reach.{program}"
         for program in ("daemon", "connector")
         for client in copies(f"reach/{program}", "cli", "sdk", "tui")
     ]
-    helped = ("", "tui --help", "run --help", "remote runners --help", "help web")
-    moved = {
-        "web --no-open": "hmz-web --no-open",
-        "ctl run": "hmz-daemon run",
-        "service install": "hmz-daemon service install",
-        "connector p2p": "hmz-connector p2p",
-    }
-    forwards = {"serve": "hmz-daemon", "connector stdio": "hmz-connector"}
-    lines = [line.split() for line in (*helped, *moved, *forwards, "tui")]
+    helped = ("", "tui --help", "run --help", "remote runners --help")
+    lines = [line.split() for line in (*helped, "tui")]
     told = _said(
         COMMAND_LINE, json.dumps(ABSENT), json.dumps(finding), json.dumps(lines)
     )
     said = told["said"]
 
-    for line in helped[:-1]:
+    for line in helped:
         assert said[line] == [0, ""]
-    # What moved is no command to be helped with.
-    assert said["help web"][0] == 2
-    for line, now in moved.items():
-        status, wrote = said[line]
-        assert status == 2, (line, wrote)
-        assert f"run in its place: {now}\n" in wrote
-    # A checkout, as here, has none to fetch.
-    for line, program in forwards.items():
-        status, wrote = said[line]
-        assert status == 4, (line, wrote)
-        assert f"{program} is not installed" in wrote
     # The terminal interface is a part of `hmz`, whose controller is not here to be started.
     status, wrote = said["tui"]
     assert status == 3
@@ -342,7 +298,7 @@ def test_hmz_with_only_the_client_says_what_to_run_for_what_is_not_there() -> No
 def test_hmz_and_the_sdk_are_all_that_a_running_daemon_is_asked_with(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-CLI-020 (Installed with the SDK alone)."""
+    """Installed with the SDK alone."""
     project(tmp_path, monkeypatch)
     absent = sorted(
         root
@@ -376,7 +332,7 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
 
 
 def test_the_sdk_alone_reaches_a_daemon_over_ssh(host: Host) -> None:
-    """REQ-SDK-003: with no other package of Humanize, `Client.named` answers calls."""
+    """With no other package of Humanize, `Client.named` answers calls."""
     absent = sorted(
         root for part, roots in SPLIT.items() if part != "sdk" for root in roots
     )

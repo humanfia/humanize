@@ -91,7 +91,7 @@ def test_every_step_is_told(host: Host) -> None:
 
 
 def test_a_machine_is_provisioned_by_its_route(host: Host) -> None:
-    """REQ-SDK-015: the caller of `Programs` said so."""
+    """The caller of `Programs` said so."""
     programs = Programs(BOX)
 
     assert programs.probe().versions == ()
@@ -109,7 +109,7 @@ def test_a_machine_is_provisioned_by_its_route(host: Host) -> None:
 
 
 def test_one_byte_changed_is_refused(host: Host) -> None:
-    """REQ-SDK-018: what was there stays, and nothing else is left behind."""
+    """What was there stays, and nothing else is left behind."""
     archive = host.home.parent / "archive"
     held = bytearray(archive.read_bytes())
     held[len(held) // 2] ^= 1
@@ -130,21 +130,36 @@ def test_nobody_said_to_install(host: Host) -> None:
     assert host.fetched() == []
 
 
-@pytest.mark.parametrize("update", [True, False])
 @pytest.mark.parametrize(
     ("version", "said"), [(VERSION, VERSION), ("1.2.3-beta.4", "1.2.3b4")]
 )
-def test_an_hmz_of_this_release_carries_the_route_itself(
-    host: Host, monkeypatch: pytest.MonkeyPatch, update: bool, version: str, said: str
+def test_an_hmz_of_this_release_alone_carries_no_route(
+    host: Host, monkeypatch: pytest.MonkeyPatch, version: str, said: str
 ) -> None:
-    """REQ-SDK-013, REQ-SDK-015, REQ-SDK-022: it is of no other release, a beta neither."""
+    """With nothing put there, a beta neither, and named by its tag."""
+    host.releases(monkeypatch, version)
+    host.has_hmz(said)
+    why = f"hmz {version} on box has no hmz-connector, which a connection needs."
+    with pytest.raises(OSError, match=re.escape(why)):
+        Client.named("box", update=False)
+    assert (host.fetched(), host.held()) == ([], [])
+    assert host.asked_of_hmz() == {"--version"}
+
+
+@pytest.mark.parametrize(
+    ("version", "said"), [(VERSION, VERSION), ("1.2.3-beta.4", "1.2.3b4")]
+)
+def test_an_hmz_of_this_release_alone_is_joined_by_its_programs(
+    host: Host, monkeypatch: pytest.MonkeyPatch, version: str, said: str
+) -> None:
+    """Put there, and nobody is asked."""
     host.releases(monkeypatch, version)
     host.has_hmz(said)
     with contextlib.suppress(OSError):
-        Client.named("box", update=update).close()
-    assert host.fetched() == []
-    assert host.held() == []
+        Client.named("box").close()
+    assert host.held() == [version]
     assert host.ran()[-1][0] == "connect"
+    assert host.asked_of_hmz() == {"--version"}
 
 
 def test_a_download_here_ends_with_who_waits_for_it(
@@ -251,7 +266,7 @@ def test_one_script_is_in_every_client() -> None:
 def test_every_client_sends_the_same_of_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-CON-011: what a mode takes of the script is chosen alike in Python and in Rust."""
+    """What a mode takes of the script is chosen alike in Python and in Rust."""
     host = faked(tmp_path, monkeypatch)
     subprocess.run(
         [connector_bin.here(), "stdio", "--route", BOX],
@@ -265,7 +280,7 @@ def test_every_client_sends_the_same_of_it(
 
 
 def test_no_client_installs_uv_or_a_package() -> None:
-    """REQ-DESKTOP-003, REQ-SDK-017: neither uv nor a Python package is put anywhere."""
+    """REQ-DESKTOP-003: neither uv nor a Python package is put anywhere."""
     listed = subprocess.run(
         [
             *("git", "grep", "-lE", "astral\\.sh|UV_NO_MODIFY_PATH|uv tool install"),

@@ -33,7 +33,7 @@ said = json.loads(sys.argv[1])
 before = dict(os.environ)
 
 from hmz.coganchor import providers
-from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
+from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )

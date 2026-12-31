@@ -27,7 +27,6 @@ __all__ = [
     "Unfetched",
     "brings",
     "connector",
-    "daemon",
     "dials",
     "fetches",
     "release",
@@ -53,8 +52,8 @@ def release() -> Release | None:
     return Release(version) if version else None
 
 
-def daemon(*, quiet: bool = False) -> Path | None:
-    """The `hmz-daemon` this machine runs, fetched where a release finds none.
+def connector(*, quiet: bool = False) -> Path | None:
+    """The `hmz-connector` this machine runs, fetched where a release finds none.
 
     Args:
       quiet: Whether nothing is said of a fetch while it goes on.
@@ -64,17 +63,6 @@ def daemon(*, quiet: bool = False) -> Path | None:
 
     Raises:
       Unfetched: If there is none, and it could not be fetched.
-    """
-    if (path := frontend.daemon()) is not None or release() is None:
-        return path
-    fetches(quiet=quiet)
-    return frontend.daemon()
-
-
-def connector(*, quiet: bool = False) -> Path | None:
-    """The `hmz-connector` this machine runs, fetched where a release finds none.
-
-    As :func:`daemon` is, in every way.
     """
     if (path := frontend.connector()) is not None or release() is None:
         return path

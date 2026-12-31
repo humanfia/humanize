@@ -168,7 +168,6 @@ Signals already ignored at startup stay ignored, such as SIGHUP under `nohup`. I
 | 1 | The flow failed. | The turn failed, the daemon refused the request, or a delete was not confirmed. |
 | 2 | The command was refused before starting. | The command line could not be read. |
 | 3 | The daemon was unreachable, or `hmz-daemon` could not be [fetched](install.md#programs). | The same. |
-| 4 | | `hmz connector stdio` and `hmz serve` alone, which [an earlier release has](../reference/cli.md#commands-that-moved): the program they run is not there and could not be fetched. |
 | 128 + N | Signal N stopped it. | Signal N ended it. |
 
 Exhausting the budget is a normal exit. `hmz run` prints `hmz run: stopped -- <reason>` to stderr and exits 0.
@@ -223,7 +222,7 @@ To try it in the current shell only, run `eval "$(hmz help completions bash)"` i
 
 ## Clean-slate CLI commands
 
-Bare `hmz` prints a short help. Top-level commands include `hmz version`, `hmz doctor`, `hmz update`, `hmz tui`, `hmz run`, `hmz chat` (including `hmz chat aside`), `hmz workspace`, `hmz env`, `hmz notice`, `hmz ai`, `hmz flow` (including `hmz flow source`), `hmz driver`, `hmz skill`, `hmz backup`, `hmz config`, `hmz machine`, `hmz account`, `hmz agent`, `hmz secret`, and `hmz remote`. [Commands of earlier releases that moved](../reference/cli.md#commands-that-moved) print the line that does the same now. Run `hmz skill add` and regenerate shell completions after `hmz update` so your agents and shell learn the current command tree.
+Bare `hmz` prints a short help. Top-level commands include `hmz version`, `hmz doctor`, `hmz update`, `hmz tui`, `hmz run`, `hmz chat` (including `hmz chat aside`), `hmz workspace`, `hmz env`, `hmz notice`, `hmz ai`, `hmz flow` (including `hmz flow source`), `hmz driver`, `hmz skill`, `hmz backup`, `hmz config`, `hmz machine`, `hmz account`, `hmz agent`, `hmz secret`, and `hmz remote`. Commands of 0.5 that are not among them have [other names now](install.md#from-the-command-line). Run `hmz skill add` and regenerate shell completions after `hmz update` so your agents and shell learn the current command tree.
 
 ## Good to know
 

@@ -704,7 +704,7 @@ class GitEnvMixin(RewindableEnvMixin, Protocol):
         """Records the worktree as it is now, untracked files included, as a commit.
 
         Nothing the worktree has checked out moves, and neither its index nor its files are
-        touched: the commit is kept under `refs/hmz/snapshots/<name>` in the repository,
+        touched: the commit is kept under `refs/hmz/snapshots/<epic>/<name>` in the repository,
         until something removes it.
 
         Args:
@@ -712,7 +712,7 @@ class GitEnvMixin(RewindableEnvMixin, Protocol):
             already kept under it; None for a name of its own.
 
         Returns:
-          `refs/hmz/snapshots/<name>`.
+          `refs/hmz/snapshots/<epic>/<name>`, `<epic>` being the first of its line.
 
         Raises:
           RewindError: If the workdir is not in a git worktree, the name is not one git can
@@ -738,7 +738,9 @@ class GitEnvMixin(RewindableEnvMixin, Protocol):
         Raises:
           RewindError: If the workdir is not in a git worktree, git knows no commit by that
             ref, `HEAD` is detached and the snapshot was taken before the first commit, or
-            git would not.
+            git would not; or if a session of another epic or chat, which it names, has a
+            turn open in the worktree, or whether one has is not known: then nothing is
+            changed.
         """
         ...
 

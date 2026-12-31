@@ -1,0 +1,283 @@
+{
+ "info": {"profile": {"name": "acp", "aliases": ["acp"], "home_var": "", "home_dir": "", "logs": [], "efforts": ["as configured"], "home_in": "", "encodes": false, "sessions": [], "told": false, "skills": [], "shared": [], "config": [], "works": [], "rewrites": [], "outside": [], "lodges": "", "secures": "", "records": [], "home_flag": "", "beyond": [], "swarms": false, "searches": false, "silence": 900.0, "restarts": true, "resumes": true, "shares": false, "forks": true, "preloads": "", "creds": [], "ambient": [], "endpoint": "", "installs": "", "hosts": [], "hooks": null, "ways": [], "launchers": []}, "mirror": null},
+ "tree": {
+  "bin": {
+   "directory": true
+  },
+  "bin/coganchor": {
+   "text": "\u007fELF",
+   "runs": true
+  },
+  "bin/node": {
+   "link": "{root}/node/bin/node"
+  },
+  "epic": {
+   "directory": true
+  },
+  "epic/sessions": {
+   "directory": true
+  },
+  "flow": {
+   "directory": true
+  },
+  "flow/more": {
+   "directory": true
+  },
+  "flow/more/SKILL.md": {
+   "text": "---\nname: note\n---\n",
+   "runs": false
+  },
+  "flow/skills": {
+   "directory": true
+  },
+  "flow/skills/linked": {
+   "link": "../more"
+  },
+  "flow/skills/out": {
+   "link": "{root}/outside"
+  },
+  "home": {
+   "directory": true
+  },
+  "home/.npm-global": {
+   "directory": true
+  },
+  "home/.npm-global/bin": {
+   "directory": true
+  },
+  "home/.npm-global/bin/acp": {
+   "link": "{root}/home/.npm-global/lib/node_modules/acp-agent/bin/acp-agent.js"
+  },
+  "home/.npm-global/lib": {
+   "directory": true
+  },
+  "home/.npm-global/lib/node_modules": {
+   "directory": true
+  },
+  "home/.npm-global/lib/node_modules/acp-agent": {
+   "directory": true
+  },
+  "home/.npm-global/lib/node_modules/acp-agent/bin": {
+   "directory": true
+  },
+  "home/.npm-global/lib/node_modules/acp-agent/bin/acp-agent.js": {
+   "text": "#!/usr/bin/env node\n",
+   "runs": true
+  },
+  "home/.ssh": {
+   "directory": true
+  },
+  "home/notes": {
+   "directory": true
+  },
+  "home/project": {
+   "directory": true
+  },
+  "memory": {
+   "directory": true
+  },
+  "mirror": {
+   "directory": true
+  },
+  "node": {
+   "directory": true
+  },
+  "node/bin": {
+   "directory": true
+  },
+  "node/bin/node": {
+   "text": "\u007fELF",
+   "runs": true
+  },
+  "node/lib": {
+   "directory": true
+  },
+  "outside": {
+   "directory": true
+  },
+  "outside/SKILL.md": {
+   "text": "---\nname: note\n---\n",
+   "runs": false
+  },
+  "run": {
+   "directory": true
+  },
+  "skills": {
+   "directory": true
+  },
+  "skills/note": {
+   "directory": true
+  },
+  "skills/note/SKILL.md": {
+   "text": "---\nname: note\n---\n",
+   "runs": false
+  },
+  "tmp": {
+   "directory": true
+  },
+  "work": {
+   "directory": true
+  },
+  "work/.env": {
+   "text": "KEY=1\n",
+   "runs": false
+  },
+  "work/vendor": {
+   "directory": true
+  }
+ },
+ "environ": {"HOME": "{root}/home", "PATH": "{root}/home/.npm-global/bin:{root}/home/.local/bin:{root}/bin", "TMPDIR": "{root}/tmp", "XDG_RUNTIME_DIR": "{root}/run", "LANG": "C.UTF-8"},
+ "accounts": {"none": null},
+ "lacks": {"key": "it has no way in by a key", "gateway": "it has no way in by a gateway", "signed": "it keeps no file to sign in with"},
+ "programs": [{"program": "{root}/home/.npm-global/lib/node_modules/acp-agent/bin/acp-agent.js", "shebang": ["/usr/bin/env", "node"], "programs": []}, {"program": "", "shebang": [], "programs": []}],
+ "shared": [
+  ["acp", "--said"],
+  {},
+  [],
+  null,
+  ["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/skills/note", "{homes}/given", "{root}/bin/node", "{root}/node/bin/node", "{root}/node/bin", "{root}/node/lib", "{root}/node", "{root}/home/.npm-global/bin/acp", "{root}/home/.npm-global/lib/node_modules/acp-agent/bin/acp-agent.js", "{root}/home/.npm-global/lib/node_modules/acp-agent", "/usr/bin/env", "/usr/lib/cargo/bin/coreutils/env", "/usr/lib/cargo/bin/coreutils"],
+  ["/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/acp"],
+  true,
+  "{scratch}",
+  [["/", "read"]],
+  ["/tmp", "/var/tmp", "{root}/tmp"],
+  ["{root}/home/.config/hmz", "{root}/home/.config/hmz/settings.toml"],
+  "{homes}/staged",
+  "fence",
+  "ssh://box",
+  "local",
+  "/srv/project",
+  "{root}/mirror",
+  "supervised",
+  "install acp and put it on PATH",
+  "HarnessSandboxed",
+  "engine",
+  "driver",
+  ["{root}/work", "/tmp", "/var/tmp", "{root}/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/acp"],
+  [["/", "read"], [".", "write"]],
+  ["{root}/work"],
+  ["{root}/mirror", "/tmp", "/var/tmp", "{root}/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/acp"],
+  ["{root}/mirror"],
+  ["/srv/project"],
+  ["{root}/work", "/tmp", "/var/tmp", "{root}/tmp", "{root}/home/notes", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/acp"],
+  ["{root}/work/vendor"],
+  ["{root}/home/.ssh", "{root}/work/.env"],
+  [["/", "read"], [".", "write"], ["~/.ssh", "none"], ["./.env", "none"], ["./vendor", "read"], ["~/notes", "write"]],
+  ["{root}/work", "{root}/home/notes"],
+  ["{root}/mirror", "/tmp", "/var/tmp", "{root}/tmp", "{root}/home/notes", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/acp"],
+  ["{root}/mirror/vendor"],
+  ["{root}/home/.ssh", "{root}/mirror/.env"],
+  ["{root}/mirror", "{root}/home/notes"],
+  ["/srv/project/vendor"],
+  ["/srv/project/.env", "{root}/home/.ssh"],
+  ["/srv/project", "{root}/home/notes"],
+  "none",
+  ["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/skills/note", "{homes}/given"],
+  ["/", "{root}/home", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/acp"],
+  [["/", "read"], ["~", "write"]],
+  ["{root}/home"],
+  "ssh://third",
+  ["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/flow/skills/linked", "{homes}/given", "{root}/bin/node", "{root}/node/bin/node", "{root}/node/bin", "{root}/node/lib", "{root}/node", "{root}/home/.npm-global/bin/acp", "{root}/home/.npm-global/lib/node_modules/acp-agent/bin/acp-agent.js", "{root}/home/.npm-global/lib/node_modules/acp-agent", "/usr/bin/env", "/usr/lib/cargo/bin/coreutils/env", "/usr/lib/cargo/bin/coreutils"],
+  ["/", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32", "/etc/ssl", "/etc/ca-certificates", "/etc/pki", "/etc/resolv.conf", "/etc/hosts", "/etc/host.conf", "/etc/gai.conf", "/etc/nsswitch.conf", "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/timezone", "/etc/os-release", "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/sys", "{root}/flow/skills/out", "{homes}/given", "{root}/bin/node", "{root}/node/bin/node", "{root}/node/bin", "{root}/node/lib", "{root}/node", "{root}/home/.npm-global/bin/acp", "{root}/home/.npm-global/lib/node_modules/acp-agent/bin/acp-agent.js", "{root}/home/.npm-global/lib/node_modules/acp-agent", "/usr/bin/env", "/usr/lib/cargo/bin/coreutils/env", "/usr/lib/cargo/bin/coreutils"],
+  ["{root}/home/project", "/tmp", "/var/tmp", "{root}/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{homes}/unpacked", "{homes}/staged", "{root}/epic/sessions/acp"],
+  ["{root}/home/project"],
+  ["{root}/work", "/tmp", "/var/tmp", "{root}/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{homes}/unpacked", "{homes}/staged"],
+  ["{root}/mirror", "/tmp", "/var/tmp", "{root}/tmp", "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts", "/dev/ptmx", "/dev/shm", "/proc", "/dev/dri", "/dev/kfd", "/dev/infiniband", "{homes}/unpacked", "{homes}/staged"]
+ ],
+ "cases": {
+  "read-only | here | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 4, "write": 5, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 8, "listen": 2, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "read-only | here | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 4, "write": 5, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 8, "listen": 2, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "read-only | mirror | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 4, "write": 5, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 8, "listen": 2, "temporary": 9, "private": 10, "stage": 11}}, "home": 3, "holder": 17, "needs": 1},
+  "read-only | mirror | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 4, "write": 5, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 8, "listen": 2, "temporary": 9, "private": 10, "stage": 11}}, "home": 3, "holder": 17, "needs": 1},
+  "read-only | there | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "fence": {"read": 2, "write": 2, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 8, "listen": 2, "temporary": 9}, "native": 6}, "home": 3, "holder": 12, "needs": 1},
+  "read-only | there | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "fence": {"read": 2, "write": 2, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 8, "listen": 2, "temporary": 9}, "native": 6}, "home": 3, "holder": 12, "needs": 1},
+  "read-only | apart | none | fence": {"refused": {"kind": 19, "by": 20}},
+  "read-only | apart | none | native": {"refused": {"kind": 19, "by": 20}},
+  "read-only offline | here | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "read-only offline | here | none | native": {"refused": {"kind": 19, "by": 21}},
+  "read-only offline | mirror | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "read-only offline | mirror | none | native": {"refused": {"kind": 19, "by": 21}},
+  "read-only offline | there | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "read-only offline | there | none | native": {"refused": {"kind": 19, "by": 21}},
+  "read-only offline | apart | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "read-only offline | apart | none | native": {"refused": {"kind": 19, "by": 21}},
+  "workspace-write | here | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 4, "write": 22, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 24, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write | here | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 4, "write": 22, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 24, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write | mirror | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 4, "write": 25, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 26, "temporary": 9, "private": 10, "stage": 11}}, "home": 3, "holder": 17, "needs": 1},
+  "workspace-write | mirror | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 4, "write": 25, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 26, "temporary": 9, "private": 10, "stage": 11}}, "home": 3, "holder": 17, "needs": 1},
+  "workspace-write | there | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "fence": {"read": 2, "write": 2, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 27, "temporary": 9}, "native": 6}, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write | there | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "fence": {"read": 2, "write": 2, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 27, "temporary": 9}, "native": 6}, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write | apart | none | fence": {"refused": {"kind": 19, "by": 20}},
+  "workspace-write | apart | none | native": {"refused": {"kind": 19, "by": 20}},
+  "workspace-write offline | here | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "workspace-write offline | here | none | native": {"refused": {"kind": 19, "by": 21}},
+  "workspace-write offline | mirror | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "workspace-write offline | mirror | none | native": {"refused": {"kind": 19, "by": 21}},
+  "workspace-write offline | there | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "workspace-write offline | there | none | native": {"refused": {"kind": 19, "by": 21}},
+  "workspace-write offline | apart | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "workspace-write offline | apart | none | native": {"refused": {"kind": 19, "by": 21}},
+  "workspace-write carved | here | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 4, "write": 28, "keep": 29, "deny": 30, "online": 6, "hosts": 2, "tmp": 7, "drawn": 31, "listen": 2, "requested": 32, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write carved | here | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 4, "write": 28, "keep": 29, "deny": 30, "online": 6, "hosts": 2, "tmp": 7, "drawn": 31, "listen": 2, "requested": 32, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write carved | mirror | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 4, "write": 33, "keep": 34, "deny": 35, "online": 6, "hosts": 2, "tmp": 7, "drawn": 31, "listen": 2, "requested": 36, "temporary": 9, "private": 10, "stage": 11}}, "home": 3, "holder": 17, "needs": 1},
+  "workspace-write carved | mirror | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 4, "write": 33, "keep": 34, "deny": 35, "online": 6, "hosts": 2, "tmp": 7, "drawn": 31, "listen": 2, "requested": 36, "temporary": 9, "private": 10, "stage": 11}}, "home": 3, "holder": 17, "needs": 1},
+  "workspace-write carved | there | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "fence": {"read": 2, "write": 2, "keep": 37, "deny": 38, "online": 6, "hosts": 2, "tmp": 7, "drawn": 31, "listen": 2, "requested": 39, "temporary": 9}, "native": 6}, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write carved | there | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "fence": {"read": 2, "write": 2, "keep": 37, "deny": 38, "online": 6, "hosts": 2, "tmp": 7, "drawn": 31, "listen": 2, "requested": 39, "temporary": 9}, "native": 6}, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write carved | apart | none | fence": {"refused": {"kind": 19, "by": 20}},
+  "workspace-write carved | apart | none | native": {"refused": {"kind": 19, "by": 20}},
+  "nothing else | here | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "nothing else | here | none | native": {"refused": {"kind": 19, "by": 21}},
+  "nothing else | mirror | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "nothing else | mirror | none | native": {"refused": {"kind": 19, "by": 21}},
+  "nothing else | there | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "nothing else | there | none | native": {"refused": {"kind": 19, "by": 21}},
+  "nothing else | apart | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "nothing else | apart | none | native": {"refused": {"kind": 19, "by": 21}},
+  "home | here | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": 3, "home": 3, "holder": 40, "needs": 1},
+  "home | here | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": 3, "home": 3, "holder": 40, "needs": 1},
+  "home | mirror | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 41, "write": 42, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 43, "listen": 2, "requested": 44, "temporary": 9, "stage": 11}}, "home": 3, "holder": 40, "needs": 1},
+  "home | mirror | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 41, "write": 42, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 43, "listen": 2, "requested": 44, "temporary": 9, "stage": 11}}, "home": 3, "holder": 40, "needs": 1},
+  "home | there | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "fence": {"read": 2, "write": 2, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 43, "listen": 2, "requested": 44, "temporary": 9}, "native": 6}, "home": 3, "holder": 40, "needs": 1},
+  "home | there | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "fence": {"read": 2, "write": 2, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 43, "listen": 2, "requested": 44, "temporary": 9}, "native": 6}, "home": 3, "holder": 40, "needs": 1},
+  "home | apart | none | fence": {"refused": {"kind": 19, "by": 20}},
+  "home | apart | none | native": {"refused": {"kind": 19, "by": 20}},
+  "danger-full-access | here | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": 3, "home": 3, "holder": 40, "needs": 1},
+  "danger-full-access | here | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": 3, "home": 3, "holder": 40, "needs": 1},
+  "danger-full-access | mirror | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16}, "home": 3, "holder": 40, "needs": 1},
+  "danger-full-access | mirror | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16}, "home": 3, "holder": 40, "needs": 1},
+  "danger-full-access | there | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "native": 6}, "home": 3, "holder": 40, "needs": 1},
+  "danger-full-access | there | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "native": 6}, "home": 3, "holder": 40, "needs": 1},
+  "danger-full-access | apart | none | fence": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "harness": 45}, "home": 3, "holder": 40, "needs": 1},
+  "danger-full-access | apart | none | native": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "harness": 45}, "home": 3, "holder": 40, "needs": 1},
+  "danger-full-access offline | here | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "danger-full-access offline | here | none | native": {"refused": {"kind": 19, "by": 21}},
+  "danger-full-access offline | mirror | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "danger-full-access offline | mirror | none | native": {"refused": {"kind": 19, "by": 21}},
+  "danger-full-access offline | there | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "danger-full-access offline | there | none | native": {"refused": {"kind": 19, "by": 21}},
+  "danger-full-access offline | apart | none | fence": {"refused": {"kind": 19, "by": 21}},
+  "danger-full-access offline | apart | none | native": {"refused": {"kind": 19, "by": 21}},
+  "workspace-write | here | none | fence | linked skill": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 46, "write": 22, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 24, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write | mirror | none | fence | linked skill": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 46, "write": 25, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 26, "temporary": 9, "private": 10, "stage": 11}}, "home": 3, "holder": 17, "needs": 1},
+  "workspace-write | here | none | fence | skill led out": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 47, "write": 22, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 24, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write | mirror | none | fence | skill led out": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 47, "write": 25, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 26, "temporary": 9, "private": 10, "stage": 11}}, "home": 3, "holder": 17, "needs": 1},
+  "read-only | here | none | fence | root": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 4, "write": 5, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 8, "listen": 2, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "read-only | mirror | none | fence | root": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 4, "write": 5, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 8, "listen": 2, "temporary": 9, "private": 10, "stage": 11}}, "home": 3, "holder": 17, "needs": 1},
+  "read-only | there | none | fence | root": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "fence": {"read": 2, "write": 2, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 8, "listen": 2, "temporary": 9}, "native": 6}, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write | here | none | fence | root": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 4, "write": 22, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 24, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write | mirror | none | fence | root": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 4, "write": 25, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 26, "temporary": 9, "private": 10, "stage": 11}}, "home": 3, "holder": 17, "needs": 1},
+  "workspace-write | there | none | fence | root": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "fence": {"read": 2, "write": 2, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 27, "temporary": 9}, "native": 6}, "home": 3, "holder": 12, "needs": 1},
+  "danger-full-access offline | here | none | fence | root": {"refused": {"kind": 19, "by": 21}},
+  "danger-full-access offline | mirror | none | fence | root": {"refused": {"kind": 19, "by": 21}},
+  "danger-full-access offline | there | none | fence | root": {"refused": {"kind": 19, "by": 21}},
+  "read-only | here | none | fence | in the home": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 4, "write": 5, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 8, "listen": 2, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write | here | none | fence | in the home": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 4, "write": 48, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 49, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "home | here | none | fence | in the home": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": 3, "home": 3, "holder": 40, "needs": 1},
+  "workspace-write | here | none | fence | not kept": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": {"policy": {"read": 4, "write": 50, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 24, "temporary": 9, "private": 10, "stage": 11}}, "cog": 3, "home": 3, "holder": 12, "needs": 1},
+  "workspace-write | mirror | none | fence | not kept": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16, "fence": {"read": 4, "write": 51, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 26, "temporary": 9, "private": 10, "stage": 11}}, "home": 3, "holder": 17, "needs": 1},
+  "workspace-write | there | none | fence | not kept": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "fence": {"read": 2, "write": 2, "keep": 2, "deny": 2, "online": 6, "hosts": 2, "tmp": 7, "drawn": 23, "listen": 2, "requested": 27, "temporary": 9}, "native": 6}, "home": 3, "holder": 12, "needs": 1},
+  "danger-full-access | here | none | fence | not kept": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": 3, "home": 3, "holder": 40, "needs": 1},
+  "danger-full-access | mirror | none | fence | not kept": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "shadow": 16}, "home": 3, "holder": 40, "needs": 1},
+  "danger-full-access | there | none | fence | not kept": {"argv": 0, "set": 1, "unset": 2, "cred": 3, "fence": 3, "cog": {"target": 13, "net": 14, "workspace": 15, "chdir": 15, "installs": 18, "native": 6}, "home": 3, "holder": 40, "needs": 1}
+ }
+}

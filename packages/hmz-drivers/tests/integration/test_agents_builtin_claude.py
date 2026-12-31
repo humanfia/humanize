@@ -18,6 +18,16 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 import pytest
 from pydantic import BaseModel
 
+from claude_driver import (
+    claude_accounting,
+    claude_launch,
+)
+from claude_driver import claude_settings as settings
+from claude_driver.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+    ClaudeCodeSession,
+)
 from hmz.coganchor import AnchorConfig, models, prices
 from hmz.coganchor.agents import (
     Event,
@@ -32,16 +42,6 @@ from hmz.coganchor.agents.hooks import UNTABLED, WAITING
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
-from hmz.harnessdrivers.builtin.claude.claude_driver import (
-    claude_accounting,
-    claude_launch,
-)
-from hmz.harnessdrivers.builtin.claude.claude_driver import claude_settings as settings
-from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
-    ClaudeCodeSession,
-)
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Process, Spawner, offering
 from tests.support.doubles_agents import unbilled
@@ -2368,7 +2368,7 @@ def test_moving_a_gateway_agent_to_a_model_the_gateway_lacks_moves_nothing(
 
 
 def test_an_account_takes_the_shells_choices_of_model_away() -> None:
-    from hmz.harnessdrivers.builtin.claude.claude_driver.claude_profile import PROFILE
+    from claude_driver.claude_profile import PROFILE
 
     assert {
         *_CHOICES,
@@ -2549,7 +2549,6 @@ def test_a_process_its_strictness_cannot_hold_is_refused_before_anything_is_sent
     strictness: Strictness,
     refused: bool,
 ) -> None:
-    """REQ-HRNDRV-013."""
     claude.auth["subscriptionType"] = "enterprise"
     agent = _agent()
     agent.strictness = strictness

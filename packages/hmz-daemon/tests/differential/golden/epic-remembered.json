@@ -61,7 +61,7 @@
   {
    "error": {
     "code": 409,
-    "message": "the budget is invalid: 1 validation error for Budget\n  Value error, a budget sets at least one of duration, cost, output_tokens [type=value_error, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+    "message": "the budget is invalid: 1 validation error for Budget\n  Value error, a budget sets at least one of duration, cost, output_tokens [type=value_error, input_value={}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/<version>/v/value_error"
    },
    "method": "epic.start",
    "params": {

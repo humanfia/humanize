@@ -205,7 +205,7 @@ impl Checks for Asked {
     async fn readies(&self, role: &str, at: Route) {
         // One whose dependencies are not there yet would install them for this, which is tried but
         // once.
-        if self.harnesses.is_unprepared(&at.harness) {
+        if self.harnesses.is_unprepared(&at.harness).await {
             return;
         }
         // Whatever it is held to: the answer is let go of, and most of the time goes into what the
@@ -315,7 +315,7 @@ mod tests {
         checks.harnesses.close().await;
     }
 
-    /// REQ-DAEMON-016: the daemon asks a driver about its accounts, and checks an agent of it, in
+    /// The daemon asks a driver about its accounts, and checks an agent of it, in
     /// one process.
     #[tokio::test]
     async fn accounts_and_checks_ask_one_process() {
@@ -380,7 +380,7 @@ mod tests {
         checks.harnesses.close().await;
     }
 
-    /// REQ-DAEMON-016: an agent whose driver of the user's will not load is checked, and bound to a
+    /// An agent whose driver of the user's will not load is checked, and bound to a
     /// role, by the next of its id.
     #[tokio::test]
     async fn a_driver_that_will_not_load_is_passed_over() {
@@ -471,10 +471,15 @@ mod tests {
                     workdir: "/work".to_owned(),
                 };
                 let there = of.drivers.envs();
-                let found = reach(work, &spec, &[env], &there, &machines, &*of.checks).await;
-                assert!(found.elsewhere);
-                assert_eq!(found.fenceless, fenceless, "{name}");
-                assert_eq!(found.dirs.contains(&"/".to_owned()), anywhere, "{name}");
+                // Given for a role, or for the flow itself.
+                for (envs, flow_env) in [(vec![env.clone()], vec![]), (vec![], vec![env])] {
+                    let checks = &*of.checks;
+                    let found = reach(work, &spec, &envs, &flow_env, &there, &machines, checks);
+                    let found = found.await;
+                    assert!(found.elsewhere);
+                    assert_eq!(found.fenceless, fenceless, "{name}");
+                    assert_eq!(found.dirs.contains(&"/".to_owned()), anywhere, "{name}");
+                }
             }
         }
         let heard = std::fs::read_to_string(double.join("heard.jsonl")).unwrap();

@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
 
 import pytest
-import yaml
+
+from tests.support.manifests import manifest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -35,19 +35,23 @@ PROGRAMS = {
         "sdk",
     ),
     # What drivers run on, ahead of the package it is in.
-    ROOT / "packages" / "hmz-drivers" / "src" / "hmz" / "coganchor": (
+    ROOT / "packages" / "hmz-drivers" / "_kit" / "hmz" / "coganchor": (
         "coganchor",
         "daemon",
         "harnessdriver",
     ),
     # The library and the driver host still hold code that only the daemon ran, such as
     # fetching the price list, which its manifest states.
-    ROOT / "packages" / "hmz-drivers" / "src": (
+    ROOT / "packages" / "hmz-drivers" / "_kit": (
         "daemon",
         "envdriver",
         "harnessdriver",
         "coganchor",
     ),
+    **{
+        at.parent: ("daemon", "envdriver", "harnessdriver", "coganchor")
+        for at in sorted((ROOT / "packages" / "hmz-drivers").glob("*/hmz.toml"))
+    },
     ROOT / "packages" / "hmz-connector" / "src": ("connector",),
     ROOT / "packages" / "hmz" / "src" / "hmz" / "cli": ("cli", "daemon", "connector"),
     ROOT / "packages" / "hmz" / "src" / "hmz" / "tui": (
@@ -89,6 +93,7 @@ VARIABLE = re.compile(
 
 #: The names only a test module inside a source file spells, and why none is a variable hmz reads.
 TESTS_ONLY = {
+    "HMZ_COMPOSED": "which driver a comparison is of, as a test of the daemon runs itself again",
     "HMZ_DAEMON": "a name no worker of a flow elsewhere may be started with, as its test sees",
     "HMZ_TEST_CRAMPED": "where a test is at work that is run again with little room for a file",
     "HUMANIZE_X": "a variable a `coganchor` test hands a session, to see it passed through",
@@ -154,11 +159,6 @@ LISTED_AS: dict[str, str] = dict.fromkeys(
 )
 
 
-def _manifest(unit: str) -> dict[str, Any]:
-    """A unit's effect manifest."""
-    return yaml.safe_load((PROT / unit / "effects.yaml").read_text())
-
-
 def _units() -> list[str]:
     """Every unit of every program hmz ships."""
     # Once each, though the page's program and the package's are both the `web` unit.
@@ -171,7 +171,7 @@ def _listed(top: Path, surface: str, keys: tuple[str, ...]) -> list[str]:
         item
         for unit in PROGRAMS[top]
         for key in keys
-        for item in _manifest(unit)[surface][key]
+        for item in manifest(unit)[surface][key]
     ]
     return [str(item) for item in items]
 
@@ -214,15 +214,15 @@ def _hosts() -> dict[str, Path]:
 
 @pytest.mark.parametrize("unit", _units())
 def test_every_manifest_states_every_surface(unit: str) -> None:
-    manifest = _manifest(unit)
+    states = manifest(unit)
 
-    assert manifest["version"] == 1
-    assert manifest["unit"] == unit
-    assert set(manifest) == {"version", "unit", *SURFACES}
+    assert states["version"] == 1
+    assert states["unit"] == unit
+    assert set(states) == {"version", "unit", *SURFACES}
     for surface, keys in SURFACES.items():
-        assert set(manifest[surface]) == keys, f"{unit}: {surface}"
+        assert set(states[surface]) == keys, f"{unit}: {surface}"
         for key in keys:
-            value: object = manifest[surface][key]
+            value: object = states[surface][key]
             assert isinstance(value, (bool, list)), f"{unit}: {surface}.{key}"
 
 

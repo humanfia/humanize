@@ -15,11 +15,11 @@ use crate::run::ending::ending;
 use crate::run::epic::Epics;
 use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Opened, Said, Watch};
-use crate::seam::env::EnvDriver;
+use crate::seam::env::{EnvDriver, Placement};
 use crate::seam::flow::{Engine, Launch};
 use crate::seam::money::Usage;
 use crate::seam::run::{
-    Ask, Checks, Face, HeldEnv, LiveCall, Outcome, Outworlder, Running, Told, mono,
+    Ask, Checks, Face, HeldEnv, LiveCall, Others, Outcome, Outworlder, Running, Told, mono,
 };
 use crate::session::lock;
 
@@ -236,6 +236,7 @@ impl Watch for Heard {
     }
 }
 
+#[async_trait]
 impl Told for Heard {
     fn began(&self, at: &Path) {
         self.1.begins();
@@ -249,6 +250,9 @@ impl Told for Heard {
     }
     fn changed(&self) {
         self.0.changed();
+    }
+    async fn rewinds(&self, at: &Placement) -> Result<Others, Failure> {
+        self.0.rewinds(at).await
     }
 }
 

@@ -42,7 +42,6 @@ def owner(work: Path) -> Iterator[Owner]:
 
 
 def test_a_call_before_hello_is_refused_and_the_process_goes_on(work: Path) -> None:
-    """REQ-HRNDRV-009."""
     del work
     with Owner(SCRIPTED, hello=False) as owner:
         assert owner.refused("driver.info").kind == "InvalidRequest"
@@ -58,7 +57,6 @@ def test_a_call_before_hello_is_refused_and_the_process_goes_on(work: Path) -> N
 def test_what_the_document_does_not_declare_is_refused(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-008."""
     talk = Talk(owner, work)
     assert owner.raw("driver.dance", {}).refused().kind == "MethodNotFound"
     extra = {"session_id": "s1", "again": True}
@@ -79,7 +77,6 @@ def test_what_the_document_does_not_declare_is_refused(
 
 
 def test_a_session_nobody_opened_is_not_found(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-008."""
     del work
     assert owner.refused("session.natives", session_id="none").kind == "NotFound"
     turn: dict[str, Any] = {
@@ -93,7 +90,6 @@ def test_a_session_nobody_opened_is_not_found(owner: Owner, work: Path) -> None:
 
 
 def test_an_id_is_used_once(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-008."""
     talk = Talk(owner, work)
     assert owner.refused("session.open", **opening(work)).kind == "Conflict"
     going = talk.start(["wait"])
@@ -114,7 +110,6 @@ def test_an_id_is_used_once(owner: Owner, work: Path) -> None:
 
 
 def test_a_turn_says_what_the_agent_says_and_answers(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-008, INV-HRNDRV-003."""
     talk = Talk(owner, work)
     landed = talk.turn(
         ["say", "on it"],
@@ -141,7 +136,6 @@ def test_a_turn_says_what_the_agent_says_and_answers(owner: Owner, work: Path) -
 
 
 def test_a_turn_cut_short_by_its_harness_says_why(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-008."""
     landed = Talk(owner, work).turn(["end", "so far", "out of turns"])
     assert (landed["text"], landed["cut"]) == ("so far", "out of turns")
 
@@ -149,7 +143,6 @@ def test_a_turn_cut_short_by_its_harness_says_why(owner: Owner, work: Path) -> N
 def test_a_schema_is_asked_of_the_agent_and_the_answer_is_its_text(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-008."""
     schema: dict[str, Any] = {
         "title": "Report",
         "type": "object",
@@ -161,7 +154,6 @@ def test_a_schema_is_asked_of_the_agent_and_the_answer_is_its_text(
 
 
 def test_two_sessions_are_taken_at_once(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-008."""
     one, two = Talk(owner, work, "s1"), Talk(owner, work, "s2")
     first = one.start(["say", "here"], ["wait"])
     owner.waits(lambda: owner.events("s1-t1"))
@@ -172,7 +164,6 @@ def test_two_sessions_are_taken_at_once(owner: Owner, work: Path) -> None:
 
 
 def test_an_effort_of_one_turn_alone(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-010."""
     talk = Talk(owner, work)
     assert (
         json.loads(talk.turn(prompt="where", effort="high")["text"])["effort"] == "high"
@@ -196,7 +187,6 @@ def test_an_effort_of_one_turn_alone(owner: Owner, work: Path) -> None:
 def test_a_failure_is_classified_and_leaves_the_conversation_open(
     owner: Owner, work: Path, step: list[Any], kind: str, fault: str | None, status: int
 ) -> None:
-    """REQ-HRNDRV-010, REQ-HRNDRV-011."""
     talk = Talk(owner, work)
     talk.turn(prompt="first")
     why = talk.start(["say", "trying"], step).refused()
@@ -210,7 +200,6 @@ def test_a_failure_is_classified_and_leaves_the_conversation_open(
 
 
 def test_a_goal_is_the_harness_s_own(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-024."""
     talk = Talk(owner, work)
     assert talk.turn(prompt="all green", goal=True)["text"] == "goal met: all green"
     assert owner.of("turn.usage")[-1]["models"]["goal-model"]["kinds"] == {"output": 2}
@@ -218,7 +207,6 @@ def test_a_goal_is_the_harness_s_own(owner: Owner, work: Path) -> None:
 
 
 def test_native_input_changes_the_conversation(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-019."""
     talk = Talk(owner, work)
     (offered,) = owner.call("session.natives", session_id="s1")["commands"]
     assert (offered["sigil"], offered["name"], offered["how"]) == ("/", "model", "pass")
@@ -233,7 +221,6 @@ def test_native_input_changes_the_conversation(owner: Owner, work: Path) -> None
 def test_what_a_turn_spends_replaces_what_was_said_of_it(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-012."""
     talk = Talk(owner, work)
     talk.turn(
         ["spend", "dear", {"input": 5, "output": 1000}],
@@ -256,7 +243,7 @@ def test_what_a_turn_spends_replaces_what_was_said_of_it(
 
 
 def test_every_kind_a_turn_is_priced_by_is_said(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-012: the caches, the hour of one, and what a dearer price applies to."""
+    """The caches, the hour of one, and what a dearer price applies to."""
     talk = Talk(owner, work)
     kinds = {"input": 7, "output": 3, "cache_read": 50, "cache_write": 20}
     dear = {"hour": 15, "tiered": {"input>200000": 7, "cache_read>200000": 50}}
@@ -275,7 +262,6 @@ def test_every_kind_a_turn_is_priced_by_is_said(owner: Owner, work: Path) -> Non
 def test_what_is_reported_late_is_of_the_turn_that_spent_it(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-012."""
     talk = Talk(owner, work)
     talk.turn(["late", 0.4, "m", {"output": 9}])
     assert not owner.of("turn.usage")
@@ -289,7 +275,6 @@ def test_what_is_reported_late_is_of_the_turn_that_spent_it(
 
 
 def test_a_subscription_is_said(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-012."""
     talk = Talk(owner, work)
     talk.turn(["spend", "m", {"output": 1}], ["subscribed"], ["accounted"])
     said = owner.of("turn.usage")
@@ -300,7 +285,6 @@ def test_a_subscription_is_said(owner: Owner, work: Path) -> None:
 def test_a_strict_cap_refuses_what_cannot_be_counted_so(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-013."""
     exact = agent(strictness="exact")
     talk = Talk(owner, work, agent=exact)
     assert talk.turn(prompt="hi", strictly_capped=True)["text"] == "did: hi"
@@ -315,7 +299,6 @@ def test_a_strict_cap_refuses_what_cannot_be_counted_so(
 
 
 def test_an_interrupted_turn_leaves_its_conversation(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-014."""
     talk = Talk(owner, work)
     going = talk.start(["name", "conv"], ["say", "half"], ["wait"])
     owner.waits(lambda: ("text", "half") in owner.events("s1-t1"))
@@ -329,7 +312,7 @@ def test_an_interrupted_turn_leaves_its_conversation(owner: Owner, work: Path) -
 def test_a_turn_cut_off_before_a_word_says_whether_its_cli_had_it(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-012, REQ-HRNDRV-014: that it spent nothing is said of one that was sent."""
+    """That it spent nothing is said of one that was sent."""
     going = Talk(owner, work).start(["name", "conv"], ["wait"])
     owner.waits(lambda: owner.of("session.record"))
     going.cancel()
@@ -340,7 +323,6 @@ def test_a_turn_cut_off_before_a_word_says_whether_its_cli_had_it(
 
 
 def test_a_cli_that_does_not_stop_may_go_on_spending(work: Path) -> None:
-    """REQ-HRNDRV-014."""
     short = "from hmz.drivers.harnessdriving import turn; turn.DRAIN_SECONDS = 0.3"
     with Owner(SCRIPTED, before=short) as owner:
         talk = Talk(owner, work)
@@ -356,7 +338,6 @@ def test_a_cli_that_does_not_stop_may_go_on_spending(work: Path) -> None:
 
 
 def test_what_a_turn_given_up_still_does_is_not_the_next_one_s(work: Path) -> None:
-    """REQ-HRNDRV-013, REQ-HRNDRV-014, INV-HRNDRV-003."""
     short = "from hmz.drivers.harnessdriving import turn; turn.DRAIN_SECONDS = 0.3"
     takes: dict[str, Any] = {"type": "object", "properties": {}}
     with Owner(SCRIPTED, before=short) as owner:
@@ -392,7 +373,6 @@ def test_what_a_turn_given_up_still_does_is_not_the_next_one_s(work: Path) -> No
 def test_an_answer_is_given_once_whatever_is_cancelled(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-014, INV-HRNDRV-004."""
     talk = Talk(owner, work)
     landed = talk.start(prompt="hi")
     assert landed.result()["text"] == "did: hi"
@@ -401,7 +381,6 @@ def test_an_answer_is_given_once_whatever_is_cancelled(
 
 
 def test_a_word_is_put_into_the_turn_it_is_for(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-015."""
     talk = Talk(owner, work)
     going = talk.start(["say", "listening"], ["word"], ["say", "heard"])
     owner.waits(lambda: owner.events("s1-t1"))
@@ -421,7 +400,6 @@ def test_a_word_is_put_into_the_turn_it_is_for(owner: Owner, work: Path) -> None
 
 
 def test_a_turn_whose_cli_has_answered_takes_no_word(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-015."""
     answers = threading.Event()
 
     def later(_params: dict[str, Any]) -> dict[str, Any]:
@@ -511,7 +489,7 @@ def test_a_question_waits_for_its_answer(owner: Owner, work: Path) -> None:
 
 
 def test_a_turn_cut_off_while_a_hook_waits(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-016, REQ-HRNDRV-014."""
+    """REQ-HRNDRV-016."""
     asked = threading.Event()
     held: list[Any] = []
 
@@ -610,7 +588,6 @@ def test_the_flow_s_own_tools_are_the_owner_s_to_run(owner: Owner, work: Path) -
 
 
 def test_a_conversation_is_recorded_as_it_is_named(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-018."""
     talk = Talk(owner, work)
     talk.turn(["name", "conv"])
     talk.turn(prompt="hi")
@@ -621,7 +598,6 @@ def test_a_conversation_is_recorded_as_it_is_named(owner: Owner, work: Path) -> 
 
 
 def test_a_name_the_run_cannot_write_lands_no_turn(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-018."""
     error = {"code": -32603, "message": "disk full", "data": {"kind": "InternalError"}}
     owner.on["session.record"] = lambda _params: {"error": error}
     talk = Talk(owner, work)
@@ -636,7 +612,6 @@ def test_a_name_the_run_cannot_write_lands_no_turn(owner: Owner, work: Path) -> 
 def test_what_holds_a_conversation_is_said_again_where_it_was_not_written(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-018."""
     talk = Talk(owner, work)
     talk.turn(["name", "conv"], ["held", "native"])
     error = {"code": -32603, "message": "full", "data": {"kind": "InternalError"}}
@@ -654,7 +629,6 @@ def test_what_holds_a_conversation_is_said_again_where_it_was_not_written(
 
 
 def test_a_fork_knows_what_was_said_and_is_its_own(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-017."""
     talk = Talk(owner, work)
     talk.turn(prompt="alpha")
     other = work.parent / "other"
@@ -669,7 +643,7 @@ def test_a_fork_knows_what_was_said_and_is_its_own(owner: Owner, work: Path) -> 
 
 
 def test_a_fork_is_offered_what_it_is_opened_with(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-016, REQ-HRNDRV-017."""
+    """REQ-HRNDRV-016."""
     takes: dict[str, Any] = {"type": "object", "properties": {}}
     count = {"name": "count", "about": "Counts.", "takes": takes}
     talk = Talk(owner, work, tools=[count], clis=["tix"])
@@ -687,7 +661,6 @@ def test_a_fork_is_offered_what_it_is_opened_with(owner: Owner, work: Path) -> N
 
 
 def test_a_fork_outlives_its_original(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-017."""
     talk = Talk(owner, work)
     talk.turn(prompt="alpha")
     fork = Talk(owner, work, "s2", fork_of="s1")
@@ -696,7 +669,6 @@ def test_a_fork_outlives_its_original(owner: Owner, work: Path) -> None:
 
 
 def test_what_cannot_be_forked_is_refused(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-017."""
     talk = Talk(owner, work)
 
     def fork(**over: Any) -> str:
@@ -716,7 +688,6 @@ def test_what_cannot_be_forked_is_refused(owner: Owner, work: Path) -> None:
 
 
 def test_a_fork_whose_original_went_on_is_refused(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-017."""
     talk = Talk(owner, work)
     talk.turn(prompt="alpha")
     fork = Talk(owner, work, "s2", fork_of="s1")
@@ -725,7 +696,6 @@ def test_a_fork_whose_original_went_on_is_refused(owner: Owner, work: Path) -> N
 
 
 def test_a_fork_is_of_its_original_as_it_was_asked_for(work: Path) -> None:
-    """REQ-HRNDRV-017."""
     slow = (
         "import time; from hmz.drivers.harnessdriving import opening; "
         "opens = opening.opened; "
@@ -744,7 +714,6 @@ def test_a_fork_is_of_its_original_as_it_was_asked_for(work: Path) -> None:
 
 
 def test_a_harness_that_forks_only_in_place(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-017."""
     del owner
     package = work.parent / "package"
     shutil.copytree(SCRIPTED, package)
@@ -764,7 +733,6 @@ def test_a_harness_that_forks_only_in_place(owner: Owner, work: Path) -> None:
 def test_giving_up_on_a_session_being_opened_leaves_nothing_of_it(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-014."""
     reached = work.parent / "reached"
     ssh = work.parent / "bin" / "ssh"
     ssh.write_text(f"#!/bin/sh\ntouch {reached}\nexec sleep 20\n")
@@ -783,7 +751,6 @@ def test_giving_up_on_a_session_being_opened_leaves_nothing_of_it(
 
 
 def test_a_session_moves_with_what_was_said(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-025."""
     talk = Talk(owner, work)
     talk.turn(["name", "conv"])
     other = work.parent / "other"
@@ -805,7 +772,6 @@ def test_a_session_moves_with_what_was_said(owner: Owner, work: Path) -> None:
 def test_what_was_said_is_kept_through_moves_no_turn_was_taken_between(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-017, REQ-HRNDRV-025."""
     one, two = (work.parent / name for name in ("one", "two"))
     one.mkdir()
     two.mkdir()
@@ -827,7 +793,6 @@ def test_what_was_said_is_kept_through_moves_no_turn_was_taken_between(
 def test_the_variables_of_the_harness_s_environment(
     owner: Owner, work: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008."""
     del owner, monkeypatch
     said: dict[str, Any] = {"SCRIPTED_A": "1", "SCRIPTED_B": None}
     where = placement(work, harness={"kind": "auto", "env_vars": said})
@@ -841,7 +806,6 @@ def test_the_variables_of_the_harness_s_environment(
 
 
 def test_closing_a_session_answers_its_turn_first(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-014."""
     talk = Talk(owner, work)
     going = talk.start(["say", "here"], ["wait"])
     owner.waits(lambda: owner.events("s1-t1"))
@@ -853,7 +817,7 @@ def test_closing_a_session_answers_its_turn_first(owner: Owner, work: Path) -> N
 
 
 def test_closing_a_session_says_that_its_turn_is_cut_off(work: Path) -> None:
-    """REQ-HRNDRV-013, REQ-HRNDRV-014: however late what cuts it off gets to it."""
+    """However late what cuts it off gets to it."""
     slow = (
         "import time; from hmz.drivers.harnessdriving.turn import Turn; cuts = Turn._cuts; "
         "Turn._cuts = lambda self: (time.sleep(0.5), cuts(self))"
@@ -870,7 +834,6 @@ def test_closing_a_session_says_that_its_turn_is_cut_off(work: Path) -> None:
 
 
 def test_a_session_is_closed_however_long_its_turn_takes_to_cut_off(work: Path) -> None:
-    """REQ-HRNDRV-014, INV-HRNDRV-004."""
     stuck = (
         "import time; from hmz.drivers.harnessdriving import turn; turn.CUT_SECONDS = 0.3; "
         "turn.Turn._cuts = lambda self: time.sleep(60)"
@@ -883,7 +846,6 @@ def test_a_session_is_closed_however_long_its_turn_takes_to_cut_off(work: Path) 
 
 
 def test_the_end_of_its_input_ends_it(work: Path) -> None:
-    """REQ-HRNDRV-022."""
     owner = Owner(SCRIPTED)
     talk = Talk(owner, work)
     talk.start(["say", "here"], ["wait"])
@@ -895,11 +857,11 @@ def test_the_end_of_its_input_ends_it(work: Path) -> None:
 def test_a_process_whose_owner_is_killed_prints_nothing(
     work: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-022: what it prints is kept in the log of the run it was of."""
+    """What it prints is kept in the log of the run it was of."""
     log = tmp_path / "host.log"
     with log.open("wb") as printed:
         process = subprocess.Popen(
-            [sys.executable, "-Pm", "hmz.drivers"],
+            [sys.executable, "-EPm", "hmz.drivers"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=printed,
@@ -935,7 +897,6 @@ def test_a_process_whose_owner_is_killed_prints_nothing(
 
 
 def test_the_end_of_its_input_kills_a_cli_that_does_not_end(work: Path) -> None:
-    """REQ-HRNDRV-022."""
     short = (
         "from hmz.drivers.harnessdriving import serving; serving.ENDING_SECONDS = 0.5"
     )
@@ -957,7 +918,6 @@ def test_the_end_of_its_input_kills_a_cli_that_does_not_end(work: Path) -> None:
 
 
 def test_a_value_longer_than_a_line_goes_as_a_blob(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-023."""
     long = "x" * 17_000_000
     Talk(owner, work)
     said: dict[str, Any] = {

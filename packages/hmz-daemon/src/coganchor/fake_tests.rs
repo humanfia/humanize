@@ -292,7 +292,6 @@ impl Answers for Counts {
     }
 }
 
-// REQ-COGANCHOR-013
 #[tokio::test]
 async fn a_turn_says_what_calls_back_and_a_worker_what_holds_it() {
     let far = echoes();

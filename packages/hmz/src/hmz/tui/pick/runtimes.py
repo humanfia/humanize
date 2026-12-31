@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from textual import events
     from textual.app import App
 
-    from hmz.sdk.frontend import Runtime
+    from hmz.sdk.frontend import MachineRecord
 
 __all__ = [
     "_CHECKS",
@@ -99,7 +99,7 @@ _DETECTED = ("cpus", "memory", "gpus")
 
 
 class _Had(Protocol):
-    """What a runtime said it has when it was checked, as `runtimes.check` answers it."""
+    """What a runtime said it has when it was checked, as `machines.check` answers it."""
 
     @property
     def reached(self) -> bool: ...
@@ -216,7 +216,7 @@ _ROLE = re.compile(r":[a-z]+:`([^`]*)`")
 class _Field(NamedTuple):
     """One field of an env driver's `Config`, as the form a runtime of it is made on asks it.
 
-    Read off the JSON Schema `runtimes.drivers` answers -- its type, its default, whether it
+    Read off the JSON Schema `machines.drivers` answers -- its type, its default, whether it
     is required -- and the hints the driver drew it with (`label`, `order`, `secret`, `file`,
     `textarea`), so that a driver nobody here has heard of gets a form for nothing.
 
@@ -367,7 +367,7 @@ def _fields(schema: Mapping[str, Any] | None) -> list[_Field]:
     what is read only -- how it was made -- nor what Humanize says of a runtime itself.
 
     Args:
-      schema: The JSON Schema of the `Config`, as `runtimes.drivers` answers it, or None for
+      schema: The JSON Schema of the `Config`, as `machines.drivers` answers it, or None for
         a driver whose host could not say.
     """
     if not schema:
@@ -504,7 +504,7 @@ def _pairs_read(field: _Field, said: str) -> dict[str, str]:
 
 
 def _read(field: _Field, said: str) -> object:
-    """What a row holds, as its field holds it: the value `runtimes.set` is given.
+    """What a row holds, as its field holds it: the value `machines.set` is given.
 
     Args:
       field: The field.
@@ -576,7 +576,7 @@ def _value_said(field: _Field, value: object) -> str:
     return str(value)
 
 
-def _machine_line(one: Runtime, schema: Mapping[str, Any] | None = None) -> str:
+def _machine_line(one: MachineRecord, schema: Mapping[str, Any] | None = None) -> str:
     """What a row says about one runtime: every field of it set to something, by its label.
 
     In the order its driver's form asks them, each where it says something its driver
@@ -619,7 +619,7 @@ def _machine_line(one: Runtime, schema: Mapping[str, Any] | None = None) -> str:
     return _DOT.join(said) or t("as its driver sets one up where nothing is said")
 
 
-def _answered(one: Runtime, said: _Had) -> str:
+def _answered(one: MachineRecord, said: _Had) -> str:
     """What to say once a runtime has been asked what it has, as markup.
 
     What it has -- its version or its home first, where its driver says either -- and in
@@ -661,7 +661,7 @@ def _nodes(names: Sequence[str]) -> str:
     return f"{count}: {shown}" + (", " + t("{n} more", n=more) if more > 0 else "")
 
 
-def _naming(one: Runtime, gone: Runtime, *, reached: bool = False) -> bool:
+def _naming(one: MachineRecord, gone: MachineRecord, *, reached: bool = False) -> bool:
     """Whether a runtime names another in its config: reached through it, so stranded by it.
 
     As a docker daemon's endpoint names the ssh host it is on, `ssh:<host>`, or a swarm's
@@ -715,7 +715,9 @@ def _where(daemon: str) -> dict[str, str]:
     return {"workspace": _OPENED_IN[0] if _OPENED_IN else str(Path.cwd())}
 
 
-async def _checked(daemon: str, one: Runtime, *, saved: bool = False) -> _Had | str:
+async def _checked(
+    daemon: str, one: MachineRecord, *, saved: bool = False
+) -> _Had | str:
     """Asks a daemon to reach a runtime, off the loop: what it has, or why asking went wrong.
 
     Args:
@@ -746,7 +748,7 @@ async def _checked(daemon: str, one: Runtime, *, saved: bool = False) -> _Had | 
     return _had_of(said)
 
 
-def _fields_of(one: Runtime) -> dict[str, Any]:
+def _fields_of(one: MachineRecord) -> dict[str, Any]:
     """What a runtime says besides its driver and its name, as `machines.set` takes it."""
     fields: dict[str, Any] = {
         "config": dict(one.config),
@@ -758,7 +760,7 @@ def _fields_of(one: Runtime) -> dict[str, Any]:
     return fields
 
 
-def _sets_runtime(daemon: str, one: Runtime, *, replace: bool) -> None:
+def _sets_runtime(daemon: str, one: MachineRecord, *, replace: bool) -> None:
     """Writes one runtime down on a daemon, in place of its own where it replaces it.
 
     Raises:
@@ -779,13 +781,13 @@ def _sets_runtime(daemon: str, one: Runtime, *, replace: bool) -> None:
     )
 
 
-def _runtime_of(said: Mapping[str, Any]) -> Runtime | None:
-    """One runtime as `runtimes.list` answers it, or None for one this cannot make out."""
-    from hmz.sdk.frontend import Runtime
+def _runtime_of(said: Mapping[str, Any]) -> MachineRecord | None:
+    """One runtime as `machines.list` answers it, or None for one this cannot make out."""
+    from hmz.sdk.frontend import MachineRecord
 
     given = said.get("config")
     try:
-        return Runtime(
+        return MachineRecord(
             driver=str(said.get("driver") or ""),
             name=str(said.get("name") or ""),
             config=dict(cast("Mapping[str, Any]", given))
@@ -795,20 +797,22 @@ def _runtime_of(said: Mapping[str, Any]) -> Runtime | None:
             fallback=tuple(
                 str(one) for one in cast("Sequence[object]", said.get("fallback") or ())
             ),
+            auto=said.get("auto") is True,
         )
     except ValueError:
         return None
 
 
-def _machines_of(daemon: str) -> list[Runtime]:
+def _machines_of(daemon: str) -> list[MachineRecord]:
     """Every machine a daemon has, as `machines.list` answers them.
 
     Raises:
       LookupError, OSError, RuntimeError, ValueError: If it was not reached, saying why.
     """
     listed = _rpc(daemon, "machines.list")
-    items = listed["machines"] if "machines" in listed else listed.get("runtimes")
-    return [one for each in items or () if (one := _runtime_of(each)) is not None]
+    return [
+        one for each in listed["machines"] if (one := _runtime_of(each)) is not None
+    ]
 
 
 def _drivers_of(daemon: str) -> dict[str, dict[str, Any]]:
@@ -831,7 +835,7 @@ def _drivers_of(daemon: str) -> dict[str, dict[str, Any]]:
     return found
 
 
-async def read_machines(daemon: str) -> list[Runtime] | None:
+async def read_machines(daemon: str) -> list[MachineRecord] | None:
     """Every runtime a daemon has, read off the loop, or None where it was not reached.
 
     What a role's machine is chosen out of, which is read once as its sheet opens: a daemon
@@ -865,7 +869,9 @@ async def read_drivers(daemon: str) -> dict[str, dict[str, Any]]:
         return {}
 
 
-def _among(saved: Sequence[Runtime], driver: str, name: str) -> Runtime | None:
+def _among(
+    saved: Sequence[MachineRecord], driver: str, name: str
+) -> MachineRecord | None:
     """The runtime of a driver saved under a name, of those a daemon has, or None."""
     return next(
         (one for one in saved if one.driver == driver and one.name == name), None
@@ -910,7 +916,7 @@ def _has(said: _Had) -> str:
 
 
 def _had_of(said: Mapping[str, Any]) -> _Had:
-    """What `runtimes.check` answered, as a check made here answers it."""
+    """What `machines.check` answered, as a check made here answers it."""
     from types import SimpleNamespace
 
     def listed(key: str) -> tuple[str, ...]:
@@ -952,8 +958,8 @@ async def provided(
     host: App[None],
     daemon: str,
     described: Mapping[str, Any],
-    saved: Sequence[Runtime],
-) -> Runtime | None:
+    saved: Sequence[MachineRecord],
+) -> MachineRecord | None:
     """Asks for a runtime on the form its driver's schema draws, which saves it on a daemon.
 
     Here rather than beside either place that asks: the runtimes page of `/settings`,
@@ -963,7 +969,7 @@ async def provided(
     Args:
       host: The interface, which the form is pushed onto.
       daemon: The daemon it is saved on, by name.
-      described: Its driver, as `runtimes.drivers` describes it.
+      described: Its driver, as `machines.drivers` describes it.
       saved: Every runtime the daemon has.
 
     Returns:
@@ -972,7 +978,7 @@ async def provided(
     return await host.push_screen_wait(Runtiming(described, daemon=daemon, saved=saved))
 
 
-class Runtiming(Form["Runtime"]):
+class Runtiming(Form["MachineRecord"]):
     """A runtime of any env driver, on the form its `Config`'s JSON Schema draws.
 
     A row per field the driver asks, in the order its hints put them -- written, picked
@@ -992,15 +998,15 @@ class Runtiming(Form["Runtime"]):
     def __init__(
         self,
         described: Mapping[str, Any],
-        one: Runtime | None = None,
+        one: MachineRecord | None = None,
         *,
         daemon: str,
-        saved: Sequence[Runtime] = (),
+        saved: Sequence[MachineRecord] = (),
     ) -> None:
         """Initializes the form on a runtime, or on nothing for one being added.
 
         Args:
-          described: Its driver, as `runtimes.drivers` describes it.
+          described: Its driver, as `machines.drivers` describes it.
           one: The runtime being corrected, or None to add one.
           daemon: The daemon it is saved on, by name, which checks what it is given.
           saved: Every runtime that daemon has.
@@ -1021,6 +1027,9 @@ class Runtiming(Form["Runtime"]):
         #: What a runtime of it holds before anything is typed, and what one corrected holds
         #: that no row asks: what is saved besides the rows.
         self._base = dict(one.config) if one is not None else _blanks(schema)
+        #: What each row of one corrected held as the form opened, by the row: one that still
+        #: does was touched by nobody. Empty for one being added.
+        self._as_saved: dict[str, str] = {}
         #: What to say under the form, as markup: what detecting found, or that it is asking.
         self._noted = ""
         self._busy = False
@@ -1058,6 +1067,7 @@ class Runtiming(Form["Runtime"]):
             _WORKDIR: one.workdir,
             _FALLEN_TO: ", ".join(one.fallback),
         }
+        self._as_saved = dict(self._typed_in)
 
     @property
     def _first(self) -> _Field | None:
@@ -1153,6 +1163,18 @@ class Runtiming(Form["Runtime"]):
         field = self._of.get(held)
         return field is not None and field.textarea
 
+    def dropped(self, row: str, picked: str) -> None:
+        """Holds the value picked, which is what somebody said though the row says no other.
+
+        A switch nobody set is drawn as off: off picked on it is off, and not left unset.
+
+        Args:
+          row: The row, by id.
+          picked: The value.
+        """
+        self._as_saved.pop(row, None)
+        super().dropped(row, picked)
+
     def writes(self, row: str, event: events.Key) -> bool:
         """Takes a letter, and calls it after its first field as that is typed.
 
@@ -1191,7 +1213,7 @@ class Runtiming(Form["Runtime"]):
             )
         ]
 
-    def _made(self, *, probe: bool = False) -> Runtime:
+    def _made(self, *, probe: bool = False) -> MachineRecord:
         """The runtime the rows come to, checked as far as this side can and saved nowhere.
 
         Args:
@@ -1203,7 +1225,7 @@ class Runtiming(Form["Runtime"]):
           ValueError: For a row that does not read, or a name, workdir or fallback list no
             runtime can have.
         """
-        from hmz.sdk.frontend import Runtime
+        from hmz.sdk.frontend import MachineRecord
 
         typed = self._typed_in
         config = dict(self._base)
@@ -1211,7 +1233,10 @@ class Runtiming(Form["Runtime"]):
             if probe and field.key in _DETECTED:
                 config.pop(field.key, None)
                 continue
-            value = _read(field, typed.get(field.key, ""))
+            said = typed.get(field.key, "")
+            if said == self._as_saved.get(field.key):
+                continue  # as it was saved, which not every row can be read back as
+            value = _read(field, said)
             if field.key not in config and value == field.default:
                 continue  # left as it was saved: without it, as its driver's default
             if value is _LEFT_OUT:
@@ -1225,12 +1250,14 @@ class Runtiming(Form["Runtime"]):
         )
         if not name:
             raise ValueError(t("{what} still has to be filled in.", what=t("Name")))
-        return Runtime(
+        return MachineRecord(
             driver=self._driver,
             name=name,
             config=config,
             workdir="" if probe else typed.get(_WORKDIR, "").strip(),
             fallback=() if probe else tuple(_listed(typed.get(_FALLEN_TO, ""))),
+            # No row asks it, so it is kept as it was.
+            auto=self._one is not None and self._one.auto,
         )
 
     @work(exclusive=True)
@@ -1368,7 +1395,7 @@ class Runtiming(Form["Runtime"]):
         self._saves(made)
 
     @work(exclusive=True)
-    async def _saves(self, made: Runtime) -> None:
+    async def _saves(self, made: MachineRecord) -> None:
         """Writes it down on the daemon, off the loop, and answers with it once it is.
 
         What its driver's `Config` refuses is said on the form, which stays up to be
@@ -1401,7 +1428,7 @@ class Found(NamedTuple):
     Attributes:
       driver: The driver.
       source: Where it looked, as it was told, or "" for where it looks by default.
-      chosen: Each one switched on, as `runtimes.discover` found it -- its `name` and its
+      chosen: Each one switched on, as `machines.discover` found it -- its `name` and its
         `config` -- with whether it is saved over one of its name already.
       left: The names of the ones switched off.
     """
@@ -1421,7 +1448,7 @@ _FOUND = "found:"
 class Discovering(Form[Found]):
     """What an env driver finds set up on the daemon's machine, each switched on or off.
 
-    Any driver that discovers, as `runtimes.discover` asks it: ssh the hosts of an ssh
+    Any driver that discovers, as `machines.discover` asks it: ssh the hosts of an ssh
     config, read as `ssh` reads them. Each is switched on unless a runtime of its name is
     saved already, so bringing in what is new is the one row; one an earlier import saved is
     saved again where it is switched on, and one somebody added by hand is never written
@@ -1430,13 +1457,13 @@ class Discovering(Form[Found]):
     """
 
     def __init__(
-        self, daemon: str, described: Mapping[str, Any], saved: Sequence[Runtime]
+        self, daemon: str, described: Mapping[str, Any], saved: Sequence[MachineRecord]
     ) -> None:
         """Initializes the form on where the driver looks by default, read once it is up.
 
         Args:
           daemon: The daemon they are saved on, by name, whose machine the driver looks on.
-          described: The driver, as `runtimes.drivers` describes it.
+          described: The driver, as `machines.drivers` describes it.
           saved: The runtimes saved on it already.
         """
         super().__init__()
@@ -1680,7 +1707,9 @@ class Machine(Picks):
 
     SEARCHES: ClassVar = False
 
-    def __init__(self, one: Runtime, schema: Mapping[str, Any] | None = None) -> None:
+    def __init__(
+        self, one: MachineRecord, schema: Mapping[str, Any] | None = None
+    ) -> None:
         """Asks about one runtime.
 
         Args:
@@ -1733,7 +1762,7 @@ class Hosts(Picks):
         current: str = "",
         *,
         daemon: str,
-        saved: Sequence[Runtime],
+        saved: Sequence[MachineRecord],
         described: Mapping[str, Mapping[str, Any]],
     ) -> None:
         """Initializes the choosing.

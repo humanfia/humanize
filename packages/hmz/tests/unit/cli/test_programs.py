@@ -97,7 +97,7 @@ def _said(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
 def test_the_programs_of_the_release_are_fetched_once(
     released: Released, github: GitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-017, and hmz-update(1): `version`, `path` and `fetched`."""
+    """hmz-update(1): `version`, `path` and `fetched`."""
     umask = os.umask(0o002)
     assert main(["update", "--programs", "--json"]) == 0
     said = capsys.readouterr()
@@ -175,12 +175,11 @@ def test_what_is_there_and_cannot_be_run_is_put_right(
 def test_a_checkout_has_no_programs_to_fetch(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-017, of `hmz` run from a checkout: this one."""
+    """Of `hmz` run from a checkout: this one."""
     assert main(["update", "--programs", "--json"]) == 1
     error = _said(capsys)["error"]
     assert error["code"] == 0
     assert "source" in error["message"]
-    assert main(["serve"]) == 4
     assert not (tmp_path / "data").exists()
 
 
@@ -196,7 +195,6 @@ def test_a_machine_nothing_is_built_for_is_said(
 def test_an_archive_with_one_byte_changed_is_not_unpacked(
     released: Released, github: GitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-018."""
     released.unpacked("0.5.0")
     half = len(github.body) // 2
     changed = bytes([github.body[half] ^ 1])
@@ -287,7 +285,7 @@ def test_one_file_alone_says_who_is_trusted(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-CLI-017, and `{tls:ca}` of protocol/cli/effects.yaml, as sentry-sdk chooses it."""
+    """And `{tls:ca}` of protocol/cli/effects.yaml, as sentry-sdk chooses it."""
     files = {"github": str(github.authority), "another": another, "": ""}
     for name, one in (("SSL_CERT_FILE", file), ("REQUESTS_CA_BUNDLE", bundle)):
         if one is None:
@@ -396,7 +394,6 @@ def test_an_archive_laid_out_otherwise_is_not_taken(
 def test_the_programs_of_two_releases_are_kept(
     released: Released, github: GitHub
 ) -> None:
-    """REQ-CLI-019."""
     for number in ("0.6.0-beta.1", "0.6.0-beta.2", "0.6.0"):
         github.body = packed(*PROGRAMS, number)
         released.becomes(number)
@@ -413,7 +410,7 @@ def test_the_programs_of_two_releases_are_kept(
 def test_the_programs_are_there_by_their_names(
     released: Released, github: GitHub, tmp_path: Path
 ) -> None:
-    """REQ-CLI-025, of a later release."""
+    """Of a later release."""
     links = [tmp_path / "home/.local/bin" / one for one in PROGRAMS[:2]]
     for number in ("0.6.0", "0.6.1"):
         github.body = packed(*PROGRAMS, number)
@@ -429,7 +426,7 @@ def test_the_programs_are_there_by_their_names(
 def test_a_program_of_the_users_own_stays_as_it_is(
     is_link: bool, name: str, released: Released, github: GitHub, tmp_path: Path
 ) -> None:
-    """REQ-CLI-025, of what is there by that name and leads to none of the programs."""
+    """Of what is there by that name and leads to none of the programs."""
     links = tmp_path / "home/.local/bin"
     links.mkdir(parents=True)
     mine = tmp_path / "mine" if is_link else links / name
@@ -605,20 +602,17 @@ def test_how_far_it_is_is_shown_on_a_terminal(
 
 # --- the commands that start this machine's daemon
 
-#: Each line that starts it, and what it ends with where there is none to start.
+#: Each line that starts it.
 STARTS = [
-    (["workspace", "list"], 3),
-    (["workspace", "list", "--json"], 3),
-    (["remote", "ping", "local"], 3),
-    (["run", "-f", "demo", "-p", "budget.cost=1", "do it"], 3),
-    (["run", "-f", "demo", "-a", "a=claude/M:low", "-p", "budget.cost=1", "it"], 3),
-    (["run", "list"], 3),
-    (["tui"], 3),
-    (["update"], 3),
-    (["remote", "runners"], 3),
-    (["serve"], 4),
-    (["serve", "--json"], 4),
-    (["connector", "stdio"], 4),
+    ["workspace", "list"],
+    ["workspace", "list", "--json"],
+    ["remote", "ping", "local"],
+    ["run", "-f", "demo", "-p", "budget.cost=1", "do it"],
+    ["run", "-f", "demo", "-a", "a=claude/M:low", "-p", "budget.cost=1", "it"],
+    ["run", "list"],
+    ["tui"],
+    ["update"],
+    ["remote", "runners"],
 ]
 
 
@@ -648,17 +642,16 @@ def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("installed")
-@pytest.mark.parametrize(("argv", "status"), STARTS, ids=str)
+@pytest.mark.parametrize("argv", STARTS, ids=str)
 def test_a_command_that_needs_the_daemon_says_why_there_is_none(
     argv: list[str],
-    status: int,
     released: Released,
     github: GitHub,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-CLI-017: it tries to fetch one, and ends as the page of the command says."""
+    """It tries to fetch one, and ends as the page of the command says."""
     github.status = 404
-    assert _ends(*argv) == status
+    assert _ends(*argv) == 3
     assert github.asked == [released.url]
     said = capfd.readouterr()
     told = json.loads(said.out)["error"]["message"] if "--json" in argv else said.err
@@ -667,13 +660,11 @@ def test_a_command_that_needs_the_daemon_says_why_there_is_none(
     assert "--json" in argv or said.out == ""
 
 
-@pytest.mark.parametrize(
-    "argv", [one for one, status in STARTS if status == 3 and one != ["update"]]
-)
+@pytest.mark.parametrize("argv", [one for one in STARTS if one != ["update"]])
 def test_a_command_fetches_the_daemon_before_it_starts_one(
     argv: list[str], released: Released, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-CLI-017. What starts it is stood in for, and looks at what is there by then."""
+    """What starts it is stood in for, and looks at what is there by then."""
     there: list[bool] = []
 
     def starts(*_: Any, **__: Any) -> None:
@@ -691,56 +682,10 @@ def test_a_command_fetches_the_daemon_before_it_starts_one(
 
 
 @pytest.mark.parametrize(
-    ("argv", "program"),
-    [(["serve"], "hmz-daemon"), (["connector", "stdio"], "hmz-connector")],
-)
-def test_a_forward_becomes_what_it_fetched(
-    argv: list[str], program: str, released: Released, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """REQ-CLI-021, of a release whose programs are still to come."""
-    ran = mock.Mock()
-    monkeypatch.setattr(os, "execve", ran)
-    assert main(argv) == 0
-    at = str(released.at / program)
-    assert ran.call_args.args[:2] == (at, [at, argv[-1]])
-    assert released.left() == [VERSION]
-
-
-@pytest.mark.parametrize("status", [200, 404])
-def test_a_forward_to_a_connector_of_the_users_own_has_a_daemon_to_start(
-    status: int,
-    tmp_path: Path,
-    released: Released,
-    github: GitHub,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """It starts this machine's, which it says itself where there is none to be had."""
-    own = tmp_path / "own" / "hmz-connector"
-    own.parent.mkdir()
-    own.write_text("#!/bin/sh\n")
-    own.chmod(0o755)
-    settings = tmp_path / "config" / "hmz" / "settings.toml"
-    settings.parent.mkdir(parents=True)
-    settings.write_text(f'connector = "{own}"\n')
-    github.status = status
-    ran = mock.Mock()
-    monkeypatch.setattr(os, "execve", ran)
-    assert main(["connector", "stdio", "--route", "ssh://far"]) == 0
-    assert released.left() == []
-    assert main(["connector", "stdio", "-q", "--route", "unix:"]) == 0
-    assert released.left() == ([VERSION] if status == 200 else [])
-    assert ran.call_args.args[:2] == (str(own), [str(own), "stdio", "--route", "unix:"])
-
-
-@pytest.mark.parametrize(
     "argv",
     [
-        ["ctl", "run"],
-        ["ctl", "stop"],
-        ["ctl", "runners"],
-        ["service", "install"],
-        ["connector", "tcp"],
-        ["web", "--no-open"],
+        ["serve"],
+        ["connector", "stdio"],
         ["doctor"],
         ["version"],
         ["run", "--help"],
@@ -794,19 +739,6 @@ def test_nothing_is_fetched_where_a_daemon_takes_nobody_yet(
     assert (github.asked, released.left()) == ([], [])
 
 
-@pytest.mark.usefixtures("released")
-@pytest.mark.parametrize("asked", ["-h", "--help"])
-def test_the_help_of_connector_stdio_is_not_waited_for(
-    asked: str, github: GitHub, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A client of an earlier release asks a machine so whether its `hmz` has the command."""
-    assert main(["connector", "stdio", asked]) == 0
-    said = capsys.readouterr()
-    assert "--route" in said.out
-    assert "hmz-connector stdio" in said.err
-    assert github.asked == []
-
-
 @pytest.mark.parametrize(
     ("routes", "fetches"),
     [(["p2p"], True), (["ssh://far", "p2p"], True), (["ssh://far"], False)],
@@ -819,7 +751,6 @@ def test_a_daemon_met_by_p2p_has_the_connector_fetched(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-CLI-017."""
     from hmz.sdk import Hmz
 
     Hmz().daemons.write("far", {"routes": routes})

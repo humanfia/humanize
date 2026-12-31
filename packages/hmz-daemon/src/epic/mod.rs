@@ -57,7 +57,7 @@ pub use going::{
     Alone, Liveness, Unsettled, alone, going, liveness, note, settled, settles, still_held,
 };
 pub use json::{DEEPEST, loads, text, why_not};
-pub use lineage::{ACCOUNTING, certified, first, line, outlay, predecessor};
+pub use lineage::{ACCOUNTING, certified, first, line, origin, outlay, predecessor};
 pub use listing::{
     ENDINGS, RUNNING, UNFINISHED, attempted, chats, chatted, ending, epics, every, find_chat,
     folded, found, looked_up, newest, resumed,
@@ -272,7 +272,7 @@ mod tests {
         );
         assert_eq!(find_chat(&chats, Path::new("/w/a.b"), "../-w-a-b"), None);
         assert_eq!(find_chat(&chats, Path::new("/w/other"), name), None);
-        // One an earlier version kept as an epic is not carried on as a chat.
+        // One kept as an epic is not carried on as a chat.
         let old = at.with_file_name("old");
         std::fs::create_dir(&old).unwrap();
         std::fs::copy(at.join(CHATTED), old.join(JOURNAL)).unwrap();

@@ -140,7 +140,7 @@ def test_a_project_source_cannot_hide_an_installed_driver(
 
     mine = workspace / ".hmz" / "harnessdrivers"
     _package(mine / "toy", dependencies="")
-    # REQ-HRNDRV-002: a manifest missing the required driver fields is rejected.
+    # A manifest missing the required driver fields is rejected.
     (mine / "bad").mkdir()
     (mine / "bad" / "hmz.toml").write_text('format = "0"\ntype = "harness-driver"\n')
     broken = _package(data() / "harnessdrivers" / "broken", "broken", dependencies="")

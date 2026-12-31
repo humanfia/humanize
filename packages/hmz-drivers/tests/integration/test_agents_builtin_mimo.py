@@ -15,12 +15,12 @@ import pytest
 
 from hmz.coganchor import backends, fence, providers
 from hmz.harnessdrivers._shared.opencode.opencode_agent import OpencodeAgent
-from hmz.harnessdrivers.builtin.mimo.mimo_driver.mimo_agent import (
+from hmz.harnessdrivers.engine import Failed, Fence
+from mimo_driver.mimo_agent import (
     MimoCodeAgent,
     MimoCodeAgentConfig,
     MimoCodeSession,
 )
-from hmz.harnessdrivers.engine import Failed, Fence
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Spawner, fenceable
 
@@ -126,7 +126,7 @@ def test_a_turn_is_mimo_run_with_the_prompt_on_stdin(
 def test_the_next_turn_resumes_the_session_it_was_given(
     spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-007: verify the selected session before resuming it."""
+    """Verify the selected session before resuming it."""
 
     def export(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         assert argv[-2:] == ["export", "ses-9"]
@@ -165,7 +165,7 @@ def test_a_fence_is_its_own_table_and_its_own_flag(
 def test_a_fence_that_writes_nothing_withholds_the_edit_and_keeps_the_shell(
     spawner: Spawner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-006: MiMo gates its notebook editor independently."""
+    """MiMo gates its notebook editor independently."""
     monkeypatch.setattr(fence, "enforceable", fenceable)
     _mimo(fence=Fence(read=("/",), online=False)).new(tmp_path)("go")
     proc = spawner.last

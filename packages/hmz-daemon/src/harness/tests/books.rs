@@ -32,7 +32,7 @@ fn written(settings: &str) -> Bench {
     bench
 }
 
-/// REQ-HRNDRV-020: an agent given a nous is refused under that name, wherever it was to go first.
+/// An agent given a nous is refused under that name, wherever it was to go first.
 #[tokio::test]
 async fn a_refusal_names_the_nous_an_agent_was_given() {
     let bench = written(
@@ -54,10 +54,10 @@ fn spends(tokens: u32) -> String {
     does(steps)
 }
 
-/// REQ-DAEMON-043: what a turn spent counts where it was taken, and a conversation goes on where
+/// What a turn spent counts where it was taken, and a conversation goes on where
 /// its last turn landed, whatever another would be given.
 #[tokio::test]
-async fn req_daemon_043_a_conversation_stays_where_it_landed() {
+async fn a_conversation_stays_where_it_landed() {
     let bench = written(BOTH);
     let agent = bench.agent("both").await;
     let first = agent.open(bench.opening()).await.unwrap();
@@ -93,9 +93,9 @@ async fn req_daemon_043_a_conversation_stays_where_it_landed() {
     assert_eq!(bench.turn(more, "echo on").await, text("on"));
 }
 
-/// REQ-DAEMON-043: an agent on a saved account is opened as it, and one nobody saved is refused.
+/// An agent on a saved account is opened as it, and one nobody saved is refused.
 #[tokio::test]
-async fn req_daemon_043_an_agent_runs_as_a_saved_account() {
+async fn an_agent_runs_as_a_saved_account() {
     let bench = written("");
     let places = Places::under(bench.home.path());
     let accounts = crate::accounts::Accounts::over(places, bench.drivers.clone());
@@ -136,10 +136,10 @@ async fn an_agent_starts_one_process_of_each_driver_it_needs() {
     assert!(!bench.package("third").join("heard.jsonl").exists());
 }
 
-/// REQ-DAEMON-041, REQ-DAEMON-043: a conversation of no run is walked by the book as it stands
+/// A conversation of no run is walked by the book as it stands
 /// when each turn of it begins, and one of a run by the one its run read.
 #[tokio::test]
-async fn req_daemon_043_each_turn_is_walked_by_the_book_as_it_stands() {
+async fn each_turn_is_walked_by_the_book_as_it_stands() {
     let to = |id: &str| format!("[nous.v]\ngraph = \"{id}/m\"\n");
     let bench = written(&to("double"));
     let reader = self::reader(Places::under(bench.home.path()), &bench);
@@ -191,7 +191,7 @@ impl Prices for Dear {
 
 /// The cheapest route is that by the price list as each turn begins, and for a run by its own.
 #[tokio::test]
-async fn req_daemon_043_the_cheapest_is_by_the_list_there_is() {
+async fn the_cheapest_is_by_the_list_there_is() {
     let kept: Arc<Mutex<Arc<dyn Prices>>> = Arc::new(Mutex::new(Arc::new(Dear("m"))));
     let cost = "[nous.v.graph.nodes.a]\nbalance = \"cost\"\n\
                 among = { \"double/m\" = 1, \"other/n\" = 1 }\n";
@@ -223,10 +223,10 @@ async fn req_daemon_043_the_cheapest_is_by_the_list_there_is() {
     assert_eq!(at(), [1, 3]);
 }
 
-/// REQ-DAEMON-043: a conversation goes on where its nous begins, at whatever rung that now is: as
+/// A conversation goes on where its nous begins, at whatever rung that now is: as
 /// hard as it was opened to think, and a turn that asks for a rung of its own at the nous's.
 #[tokio::test]
-async fn req_daemon_043_another_rung_of_the_entry_is_the_same_conversation() {
+async fn another_rung_of_the_entry_is_the_same_conversation() {
     let at = |rung: &str| format!("[nous.v]\ngraph = \"double/m{rung}\"\n");
     let bench = written(&at(":high"));
     let chat = bench.agent("v").await;

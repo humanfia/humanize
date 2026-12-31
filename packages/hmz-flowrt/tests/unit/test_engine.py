@@ -163,7 +163,7 @@ class Toys(EnvCollection):
 def test_what_only_the_daemon_knows_is_a_runtime_error_without_one(
     asks: Callable[[], object],
 ) -> None:
-    """REQ-FLOW-013: and the flow API's own error for it, by which a flow caught it."""
+    """And the flow API's own error for it, by which a flow caught it."""
     with pytest.raises(RuntimeError, match="not a flow worker") as raised:
         asks()
     assert isinstance(raised.value, FlowRuntimeError)
@@ -174,8 +174,8 @@ def test_what_only_the_daemon_knows_is_a_runtime_error_without_one(
 def test_what_a_harness_of_humanizes_own_serves_is_known_without_one(
     kind: HarnessKind,
 ) -> None:
-    """REQ-FLOW-013: each as its driver's `hmz.toml` has it."""
-    at = Path(__file__).parents[3] / "hmz-drivers/src/hmz/harnessdrivers/builtin"
+    """Each as its driver's `hmz.toml` has it."""
+    at = Path(__file__).parents[3] / "hmz-drivers"
     said = tomllib.loads((at / kind.replace("-", "_") / "hmz.toml").read_text("utf-8"))
     states = said["driver"]
     assert REFLECTIVE_MODES[kind] == set(states["reflective"])

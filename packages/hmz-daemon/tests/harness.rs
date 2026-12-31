@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use common::drivers::{Driver, settings};
 use common::flows::tasked;
-use common::pythons::script;
+use common::pythons::{answer, checked_out, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double, processes};
 
 /// One chat with the double, in a home of its own.
@@ -135,10 +135,10 @@ impl Drop for Chat {
     }
 }
 
-/// REQ-HRNDRV-027, REQ-DAEMON-043: a turn whose driver process ended fails, and the conversation
+/// A turn whose driver process ended fails, and the conversation
 /// goes on in a new process where it was.
 #[test]
-fn req_hrndrv_027_a_chat_goes_on_after_its_driver_died() {
+fn a_chat_goes_on_after_its_driver_died() {
     let mut chat = Chat::start("echo hello");
     assert_eq!(chat.hears("result"), "hello");
     chat.between();
@@ -178,10 +178,10 @@ fn new_of_1_2() -> (Vec<String>, Vec<(String, String)>) {
     (methods, params)
 }
 
-/// REQ-HRNDRV-047 (A driver of protocol 1.1.0): one that does not say `starts` is sent nothing it
+/// One that does not say `starts` is sent nothing it
 /// does not know, and its turn lands.
 #[test]
-fn req_hrndrv_047_a_driver_of_before_is_sent_nothing_new() {
+fn a_driver_of_before_is_sent_nothing_new() {
     let (methods, params) = new_of_1_2();
     assert!(params.contains(&("session.open".into(), "runs".into())));
     let mut chat = Chat::start("echo hello");
@@ -198,10 +198,10 @@ fn req_hrndrv_047_a_driver_of_before_is_sent_nothing_new() {
     }
 }
 
-/// Nothing holds the CLI of a driver that says `starts` to a session's permission yet: its session
-/// is not opened, rather than its CLI started with nothing around it.
+/// A driver that says `starts` is not asked what this machine could put up, which
+/// is its owner's to say, and its session is told where its CLI is started and what holds it.
 #[test]
-fn a_session_of_a_driver_whose_owner_starts_its_cli_is_not_opened() {
+fn a_driver_whose_owner_starts_its_cli_is_not_asked_what_holds_it() {
     let home = home();
     let at = home.0.data.join("hmz/harnessdrivers/double");
     std::fs::write(at.join("starts"), "").unwrap();
@@ -212,19 +212,18 @@ fn a_session_of_a_driver_whose_owner_starts_its_cli_is_not_opened() {
     let heard = std::fs::read_to_string(at.join("heard.jsonl")).unwrap_or_default();
     let asked = heard.matches("\"agent.check\"").count();
     let mut chat = Chat::started(home, "echo hello");
-    let ended = chat.until("end of the chat", |one| one["type"] == "ended");
-    assert_eq!(ended["error"], "UnsupportedOperation", "{ended}");
-    assert!(chat.heard("session.open").is_empty());
-    // Nor is it asked what this machine could put up, which is not its to say.
+    assert_eq!(chat.hears("result"), "hello");
+    let opened = chat.heard("session.open").pop().unwrap();
+    assert_eq!(opened["runs"]["where"], "here", "{opened}");
     let mut checked = chat.heard("agent.check");
     let since = checked.split_off(asked);
     assert!(!since.is_empty());
     assert!(since.iter().all(|one| one["probe"] == false), "{since:?}");
 }
 
-/// REQ-HRNDRV-015: a line the CLI takes none of during a turn is the next turn's, and said once.
+/// A line the CLI takes none of during a turn is the next turn's, and said once.
 #[test]
-fn req_hrndrv_015_a_line_that_did_not_go_in_is_kept() {
+fn a_line_that_did_not_go_in_is_kept() {
     let mut chat = Chat::start(r#"do [{"say": "busy"}, {"deaf": 1}]"#);
     chat.hears("text");
     chat.say("echo kept");
@@ -240,10 +239,10 @@ fn req_hrndrv_015_a_line_that_did_not_go_in_is_kept() {
     assert_eq!(chat.heard("turn.start").len(), 2);
 }
 
-/// REQ-HRNDRV-014, REQ-HRNDRV-012: a turn stopped says what it had come to, and what it spent
+/// A turn stopped says what it had come to, and what it spent
 /// counts all the same.
 #[test]
-fn req_hrndrv_014_a_turn_stopped_says_what_it_came_to() {
+fn a_turn_stopped_says_what_it_came_to() {
     let mut chat = Chat::start("echo hello");
     chat.between();
     chat.say(r#"do [{"say": "half"}, {"charge": {"m": {"output": 4}}}, {"wait": 1}]"#);
@@ -256,9 +255,9 @@ fn req_hrndrv_014_a_turn_stopped_says_what_it_came_to() {
     assert_eq!(chat.heard("rpc.cancel").len(), 1);
 }
 
-/// REQ-HRNDRV-020: an agent its harness cannot configure is refused before a session of it is.
+/// An agent its harness cannot configure is refused before a session of it is.
 #[test]
-fn req_hrndrv_020_an_agent_no_harness_takes_opens_no_session() {
+fn an_agent_no_harness_takes_opens_no_session() {
     let (env, _daemon, mut client) = home();
     let given = json!({"workspace": env.workspace, "agent": "double/refused", "task": "echo a"});
     let started = client.call("chat.start", given);
@@ -283,10 +282,10 @@ fn req_hrndrv_020_an_agent_no_harness_takes_opens_no_session() {
     assert!(!heard.contains("session.open"), "{heard}");
 }
 
-/// REQ-HRNDRV-020: what a driver refuses the agent of a chat for names it as the chat was given it,
+/// What a driver refuses the agent of a chat for names it as the chat was given it,
 /// and not by the codename the driver was told.
 #[test]
-fn req_hrndrv_020_an_agent_of_a_chat_is_refused_as_it_was_given() {
+fn an_agent_of_a_chat_is_refused_as_it_was_given() {
     let (env, _daemon, mut client) = home();
     let agent = "double/m:wild";
     let given = json!({"workspace": env.workspace, "agent": agent, "task": "echo a"});
@@ -308,7 +307,7 @@ fn maps(pid: i32) -> String {
     String::from_utf8(asks.output().unwrap().stdout).unwrap()
 }
 
-/// INV-DAEMON-007, REQ-DAEMON-016: a driver's code runs in a process of its own, told that the
+/// INV-DAEMON-007: a driver's code runs in a process of its own, told that the
 /// runner is its owner, and none of it is in the memory of the runner or the daemon.
 #[test]
 fn inv_daemon_007_no_driver_runs_in_the_daemon() {
@@ -334,10 +333,10 @@ fn inv_daemon_007_no_driver_runs_in_the_daemon() {
     assert_eq!(drives.count(), 1, "{all:?}");
 }
 
-/// REQ-DAEMON-041, REQ-DAEMON-043: a nous set between two turns of a chat is what the next one
+/// A nous set between two turns of a chat is what the next one
 /// goes by.
 #[test]
-fn req_daemon_043_a_nous_set_between_two_turns_is_gone_by() {
+fn a_nous_set_between_two_turns_is_gone_by() {
     let mut chat = Chat::start("echo hello");
     assert_eq!(chat.hears("result"), "hello");
     chat.between();
@@ -364,10 +363,10 @@ fn req_daemon_043_a_nous_set_between_two_turns_is_gone_by() {
     assert_eq!(turns(&mut chat, fails), 1);
 }
 
-/// REQ-DAEMON-043, REQ-DAEMON-041: a chat waits for no driver it goes on without, as it starts and
+/// A chat waits for no driver it goes on without, as it starts and
 /// at each turn: one that is still installing what it needs is only somewhere to go on to.
 #[test]
-fn req_daemon_043_a_chat_waits_for_no_driver_it_does_not_need() {
+fn a_chat_waits_for_no_driver_it_does_not_need() {
     let (env, daemon, client) = home();
     let slow = Driver::install(&env, "slow", 1000, &[], json!({}));
     slow.says("info.wait", &json!(""));
@@ -383,10 +382,10 @@ fn req_daemon_043_a_chat_waits_for_no_driver_it_does_not_need() {
     assert_eq!(slow.asked("driver.info").len(), 0);
 }
 
-/// REQ-DAEMON-043, REQ-HRNDRV-027: a turn whose driver process dies goes on at the next member, in
+/// A turn whose driver process dies goes on at the next member, in
 /// an environment that has another harness, and the next turn is taken where that one landed.
 #[test]
-fn req_daemon_043_a_turn_whose_driver_dies_goes_on_elsewhere() {
+fn a_turn_whose_driver_dies_goes_on_elsewhere() {
     let (env, daemon, client) = home();
     let at = env.data.join("hmz/harnessdrivers/other");
     std::fs::create_dir_all(&at).unwrap();
@@ -428,14 +427,8 @@ fn uninstallable_at(
     refused: &[&str],
 ) -> (IsolatedEnv, DaemonGuard, RpcClient) {
     let root = env.tmp.path().canonicalize().unwrap();
-    let own = |name: &str| root.join("own").join(name);
-    let said = json!({
-        "hmz.flows": own("flows"), "hmz.drivers": own("drivers"),
-        "hmz.harnessdrivers": own("harnessdrivers"), "hmz.envdrivers": own("envdrivers"),
-        "version": "3.12.7", "implementation": "cpython", "platform": "linux-x86_64",
-    });
     let asked = root.join("answers.json");
-    std::fs::write(&asked, said.to_string()).unwrap();
+    std::fs::write(&asked, answer(&json!({})).to_string()).unwrap();
     let host = double("driver").join("driver.py");
     let text = format!(
         "case \"$1\" in\n-*Pc) cat '{}' ;;\n*) exec python3 '{}' ;;\nesac",
@@ -467,6 +460,8 @@ fn uninstallable_at(
         .collect();
     std::fs::write(at.join("says.json"), Value::from(says).to_string()).unwrap();
     home_of(env, |command| {
+        // A checkout of its own, whose lock file that Python has all of.
+        *command = checked_out(&root.join("checkout"), command).0;
         command.env("HMZ_PYTHON", &python);
     })
 }
@@ -525,10 +520,10 @@ fn installs_of(data: &Path, id: &str) -> Vec<String> {
     tries.map(|one| one.1.to_owned()).collect()
 }
 
-/// REQ-DAEMON-016, REQ-DAEMON-012: what a harness driver depends on is tried to be installed once
+/// REQ-DAEMON-012: what a harness driver depends on is tried to be installed once
 /// for each agent made: a start refused for it is refused as the first try fails.
 #[test]
-fn req_daemon_016_an_install_that_fails_is_tried_once() {
+fn an_install_that_fails_is_tried_once() {
     let (env, _daemon, mut client) = uninstallable("needs");
     // Not `epic.start`, which the host of the epic makes ready for beside the check of it.
     let start = tasked(&env, &Value::Null, "return");
@@ -559,13 +554,13 @@ fn req_daemon_016_an_install_that_fails_is_tried_once() {
     }
 }
 
-/// REQ-DAEMON-016: one of Humanize's own is driven without what cannot be installed for it, and says
+/// One of Humanize's own is driven without what cannot be installed for it, and says
 /// itself what is missing.
 #[test]
-fn req_daemon_016_one_of_humanizes_own_goes_without_what_cannot_be_installed() {
+fn one_of_humanizes_own_goes_without_what_cannot_be_installed() {
     let env = IsolatedEnv::new();
     let root = env.tmp.path().canonicalize().unwrap();
-    let at = root.join("own/harnessdrivers/builtin/needs");
+    let at = root.join("checkout/packages/hmz-drivers/needs");
     let (env, daemon, client) = uninstallable_at(env, "needs", &at, &["driver.prepare"]);
     let says = at.join("says.json");
     let mut said: Value = serde_json::from_slice(&std::fs::read(&says).unwrap()).unwrap();
@@ -584,10 +579,10 @@ fn req_daemon_016_one_of_humanizes_own_goes_without_what_cannot_be_installed() {
     assert!(last.ends_with("session.open"), "{heard}");
 }
 
-/// REQ-DAEMON-016: a start of an epic tries to install what its driver depends on in one process,
+/// A start of an epic tries to install what its driver depends on in one process,
 /// though its host makes ready for it beside the check of it.
 #[test]
-fn req_daemon_016_a_start_installs_what_its_driver_depends_on_once() {
+fn a_start_installs_what_its_driver_depends_on_once() {
     let (env, _daemon, mut client) = uninstallable("needs");
     // Held until it is let go, a second try has the time to come.
     let goes = env.data.join("goes");
@@ -616,9 +611,9 @@ fn req_daemon_016_a_start_installs_what_its_driver_depends_on_once() {
     assert_eq!(installs(&env.data), ["driver.prepare"]);
 }
 
-/// REQ-DAEMON-016: so it is for a CLI added by hand, which is driven by a driver of another name.
+/// So it is for a CLI added by hand, which is driven by a driver of another name.
 #[test]
-fn req_daemon_016_an_install_for_a_cli_added_by_hand_is_tried_once() {
+fn an_install_for_a_cli_added_by_hand_is_tried_once() {
     let (env, _daemon, mut client) = uninstallable("acp");
     settings(&env, "[clis]\nmine = [\"mine\", \"--acp\"]\n");
     let start = tasked(&env, &Value::Null, "return");
@@ -633,10 +628,10 @@ fn req_daemon_016_an_install_for_a_cli_added_by_hand_is_tried_once() {
     assert_eq!(installs_of(&env.data, "acp"), ["driver.prepare"]);
 }
 
-/// REQ-DAEMON-043, REQ-DAEMON-016: a turn that comes to a harness whose dependencies cannot be
+/// A turn that comes to a harness whose dependencies cannot be
 /// installed tries it once and goes on past it.
 #[test]
-fn req_daemon_043_a_turn_goes_past_an_install_that_fails_once() {
+fn a_turn_goes_past_an_install_that_fails_once() {
     let (env, daemon, client) = uninstallable("needs");
     let behind =
         "[chat]\ntitles = false\n[nous.\"double/m:high\"]\nthen = [\"needs/m\", \"double/n\"]\n";
@@ -660,10 +655,10 @@ fn dies_once(env: &IsolatedEnv) {
     std::fs::write(says, said.to_string()).unwrap();
 }
 
-/// REQ-HRNDRV-027, REQ-DAEMON-016: an agent whose driver died as it installed what it depends on is
+/// An agent whose driver died as it installed what it depends on is
 /// still asked for, in a new process.
 #[test]
-fn req_hrndrv_027_a_driver_that_died_installing_is_asked_again() {
+fn a_driver_that_died_installing_is_asked_again() {
     let (env, _daemon, mut client) = uninstallable("needs");
     dies_once(&env);
     let given = json!({"workspace": env.workspace, "agent": "needs/m", "task": "echo a"});
@@ -673,10 +668,10 @@ fn req_hrndrv_027_a_driver_that_died_installing_is_asked_again() {
     assert_eq!(installs(&env.data), ["driver.prepare", "agent.check"]);
 }
 
-/// REQ-HRNDRV-027, REQ-DAEMON-043: a turn that comes to a harness whose driver died as it installed
+/// A turn that comes to a harness whose driver died as it installed
 /// what it depends on is still tried there, in a new process.
 #[test]
-fn req_daemon_043_a_turn_is_tried_where_a_driver_died_installing() {
+fn a_turn_is_tried_where_a_driver_died_installing() {
     let (env, daemon, client) = uninstallable("needs");
     let behind =
         "[chat]\ntitles = false\n[nous.\"double/m:high\"]\nthen = [\"needs/m\", \"double/n\"]\n";

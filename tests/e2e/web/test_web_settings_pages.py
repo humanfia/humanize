@@ -507,7 +507,7 @@ def test_the_daemons_own_machine_is_first_of_the_runtimes_and_cannot_be_changed(
 
         # One written down stands under it, and it is still there.
         page.evaluate(
-            "async () => (await import('/api.js')).call('runtimes.set',"
+            "async () => (await import('/api.js')).call('machines.set',"
             " {driver: 'ssh', name: 'gpu', config: {host: 'gpu.lab'}})"
         )
         go(page, "/settings/general")
@@ -537,7 +537,7 @@ def test_a_runtime_falls_back_to_one_picked_of_any_driver_and_is_saved(
             ("docker", "box", "{}"),
         ):
             page.evaluate(
-                "async () => (await import('/api.js')).call('runtimes.set',"
+                "async () => (await import('/api.js')).call('machines.set',"
                 f" {{driver: '{driver}', name: '{name}', config: {fields}}})"
             )
         go(page, "/settings/runtimes")
@@ -559,8 +559,8 @@ def test_a_runtime_falls_back_to_one_picked_of_any_driver_and_is_saved(
         saved = wire.params("machines.set")[-1]
         assert saved["fallback"] == ["docker:box"]
         kept_as = page.evaluate(
-            "async () => (await (await import('/api.js')).call('runtimes.list'))"
-            ".runtimes.find((one) => one.name === 'gpu').fallback"
+            "async () => (await (await import('/api.js')).call('machines.list'))"
+            ".machines.find((one) => one.name === 'gpu').fallback"
         )
         assert kept_as == ["docker:box"]
 

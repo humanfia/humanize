@@ -1,7 +1,7 @@
 # ruff: noqa: PYI021 -- the docstrings are the protocol's statement of behaviour
 """The SDK: how a program that is not hmz drives hmz over JSON-RPC.
 
-It reads and writes this machine's settings (`Flows`, `Accounts`, `Runtimes`,
+It reads and writes this machine's settings (`Flows`, `Accounts`, `Machines`,
 `NousBook`, `Epics`, backups) and makes, runs and steers epics (`Hmz.run`, `Run`,
 `Hmz.exec`). Every epic runs in a daemon, never in the calling process; every role is
 given as a spec, and the SDK is standalone with zero internal `hmz-*` package
@@ -55,7 +55,6 @@ __all__ = [
     "Remotes",
     "Route",
     "Run",
-    "Runtimes",
     "Unfetched",
     "Unreachable",
     "Unsupported",
@@ -69,8 +68,9 @@ def __getattr__(name: str) -> object: ...
 class Hmz:
     """hmz for one workspace; constructing it reads no file, starts no process and imports no flow.
 
-    `flows`, `accounts`, `runtimes`, `env_drivers`, `nous`, `epics`, `backups` and
-    `daemons` each return the same object on every access; `verses` is `flows.verses`.
+    `flows`, `accounts`, `machines`, `env_drivers`, `harness_drivers`, `nous`, `epics`,
+    `backups` and `daemons` each return the same object on every access; `verses` is
+    `flows.verses`.
     """
 
     def __init__(self, workspace: str | os.PathLike[str] | None = None) -> None: ...
@@ -90,8 +90,6 @@ class Hmz:
     def accounts(self) -> Accounts: ...
     @property
     def machines(self) -> Machines: ...
-    @property
-    def runtimes(self) -> Runtimes: ...
     @property
     def env_drivers(self) -> EnvDrivers: ...
     @property
@@ -118,7 +116,10 @@ class Hmz:
         """Each backend present there without its Python extra, to the models it would offer."""
 
     def adding(self, backend: str) -> str:
-        """What the daemon's machine is missing for `backend`, and the command that adds it.
+        """What the daemon's machine is missing for `backend`, and how to install its CLI.
+
+        It never names a command that changes the daemon's own Python environment, and says
+        no way to install what the daemon installs itself.
 
         Raises:
             ValueError: A backend hmz does not drive.
@@ -896,9 +897,6 @@ class Machines:
         unreached, with why.
         """
 
-class Runtimes(Machines):
-    """Backward-compatible alias for `Machines` delegating to the `machines.*` daemon family."""
-
 class NousBook:
     """The nous this machine's daemon has written.
 
@@ -1311,8 +1309,6 @@ class Client:
     @property
     def runs(self) -> Any: ...
     @property
-    def runtimes(self) -> Any: ...
-    @property
     def secrets(self) -> Any: ...
     @property
     def settings(self) -> Any: ...
@@ -1356,7 +1352,8 @@ class Remotes:
     `install` is what is done where a machine has no program of Humanize: `False` puts
     nothing there, `True` provisions it, and `None` has the daemon `asking` until `answer`.
     `update` is whether a machine of another release is provisioned with this one's
-    programs. `kind` is what `session.hello` says this client is.
+    programs; an SDK of no release leaves it as it is. `kind` is what `session.hello` says
+    this client is.
     """
 
     def __init__(
@@ -1401,7 +1398,10 @@ class Remotes:
         """End every session and every process started for one."""
 
 class Channel(Protocol):
-    """A way to run commands on one machine, as a caller of `Programs` has it."""
+    """A way to run commands on one machine, as a caller of `Programs` has it.
+
+    `Programs` does everything that it does on that machine through `run`.
+    """
 
     def run(
         self,
@@ -1448,14 +1448,16 @@ class Programs:
         `fetch` has the machine download the archive, `push` downloads it here and sends it,
         and `auto` is `fetch`, then `push` where the machine cannot. All three are the same
         for `local`. `heard` is called on the calling thread. It installs no signal handler
-        and writes to no stream.
+        and writes to no stream. Once it has put them there, it removes those of every other
+        release but the one put there last before, and those that `remove` keeps as in use.
 
         Raises:
             Unfetched: The archive could not be downloaded, or this SDK is of no release.
             Untrusted: The archive is not the one of this release.
             Unsupported: No build is for the machine, it lacks `sh`, `tar` or another
                 program this needs, which the message names, or the directory of this
-                release there holds the programs of another platform.
+                release there holds the programs of another platform, which are left as they
+                are.
             Unreachable: The machine cannot be reached, or 900 seconds passed.
             ProvisionError: The programs could not be written there.
         """
@@ -2273,11 +2275,6 @@ class MachineRecord:
 
 @type_check_only
 @dataclass(frozen=True)
-class Runtime(MachineRecord):
-    """Backward-compatible alias for `MachineRecord`."""
-
-@type_check_only
-@dataclass(frozen=True)
 class MachineDriver:
     """An env driver a machine may be saved for.
 
@@ -2296,13 +2293,8 @@ class MachineDriver:
 
 @type_check_only
 @dataclass(frozen=True)
-class RuntimeDriver(MachineDriver):
-    """Backward-compatible alias for `MachineDriver`."""
-
-@type_check_only
-@dataclass(frozen=True)
 class Discovered:
-    """A runtime a driver found; `saved` is whether one of its name is saved already."""
+    """A machine a driver found; `saved` is whether one of its name is saved already."""
 
     name: str
     config: dict[str, Any]

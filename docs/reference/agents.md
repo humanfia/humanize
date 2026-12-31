@@ -57,7 +57,7 @@ Append `:auto` if a model name ends with `:` followed by a word, as in the fifth
 
 Each harness name matches its installed command; `dsh` and `litellm` are Python packages with no command. Restrict a flow role to one harness using its role type. See the [CLI reference](cli.md) for flags.
 
-Every harness is a harness driver: each below is one of Humanize's own, a package under [`packages/hmz-drivers/src/hmz/harnessdrivers/builtin/<harness>/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers/src/hmz/harnessdrivers/builtin) (`cursor_agent/` for `cursor-agent`) holding its `hmz.toml`, its profile, its agent and config, and the capabilities it has. They are offered in the order their `hmz.toml` files give, the order of this table. Use `hmz driver harness install ./.hmz/harnessdrivers/NAME` to activate a project driver. The installed copy can override a built-in harness by id. Listing attempts to load active and shadowed drivers. See [Harness drivers](../builder/harness-drivers.md).
+Every harness is a harness driver: each below is one of Humanize's own, a package under [`packages/hmz-drivers/<harness>/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers) (`cursor_agent/` for `cursor-agent`) holding its `hmz.toml`, its profile, its agent and config, and the capabilities it has. They are offered in the order their `hmz.toml` files give, the order of this table. Use `hmz driver harness install ./.hmz/harnessdrivers/NAME` to activate a project driver. The installed copy can override a built-in harness by id. Listing attempts to load active and shadowed drivers. See [Harness drivers](../builder/harness-drivers.md).
 
 | Harness | Product | Aliases | Role type | Install |
 | --- | --- | --- | --- | --- |
@@ -78,7 +78,7 @@ Every harness is a harness driver: each below is one of Humanize's own, a packag
 | `litellm` | LiteLLM |  | `LiteLLMAgent` | `pip install 'litellm>=1.105'` |
 | any name | A CLI added over ACP | | `AcpAgent` | Added by its command. See [Gateways, LiteLLM and custom CLIs](../user/gateways.md). |
 
-`dsh`, `kimi` and `litellm` need Python packages, which Humanize installs with `uv` or `pip` the first time an agent of theirs is driven. To have them beforehand, install the matching Humanize extra: `hmz[dsh]`, `hmz[kimi]` or `hmz[litellm]`. `litellm` is a bare model rather than a coding agent: it runs a chat completion per turn with no shell or files. A flow's `mcp`-mode reflective tools are its only tools: the model calls them as functions, Humanize runs each in the flow and sends back the answers, and the turn ends on the first completion that calls none.
+`dsh`, `kimi` and `litellm` need Python packages, which Humanize installs with `uv` or `pip` the first time an agent of theirs is driven. `litellm` is a bare model rather than a coding agent: it runs a chat completion per turn with no shell or files. A flow's `mcp`-mode reflective tools are its only tools: the model calls them as functions, Humanize runs each in the flow and sends back the answers, and the turn ends on the first completion that calls none.
 
 ## Capabilities
 
@@ -445,7 +445,7 @@ When a turn fails, Humanize reads the exit status, then matches the CLI output a
 | `retired` | The model is gone, or never existed. | Never retried. | `ModelUnavailable` |
 | `missing` | The CLI is not installed, or will not start. | Never retried. | `HarnessMissing`, or `HarnessNotInstalled` when there was nothing to run |
 | `sandboxed` | The CLI could not set up its own sandbox on the machine it runs on. | Never retried. | `HarnessSandboxed` |
-| `unmirrored` | The local copy of another machine's workspace could not be made at its path. | Never retried. | `HarnessUnrecoverable` |
+| `unmirrored` | The local copy of another machine's workspace could not be made at its path, or that path is the workspace itself. | Never retried. | `HarnessUnrecoverable` |
 | `fenced` | The run's network fence kept the CLI off a host. | Never retried. | `HarnessUnrecoverable` |
 | `killed` | The process died instead of answering: a signal, or out of memory. | Retried at least once, at a constant wait, in a new process. | `HarnessKilled` |
 | `dropped` | The connection broke. | Retried at least once, in a new process. | `HarnessDropped` |

@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from claude_driver import claude_agent as driver
+from claude_driver import claude_reading
+from claude_driver.background import Background
 from hmz.coganchor import nous
 from hmz.coganchor.agents import Budget, Failed, Moment, Unrecoverable, Verdict
 from hmz.coganchor.agents.session_process import StreamSessionBase
 from hmz.drivers._internal.model.accounts import Provider
 from hmz.drivers._internal.model.budget import Counting
-from hmz.harnessdrivers.builtin.claude.claude_driver import claude_agent as driver
-from hmz.harnessdrivers.builtin.claude.claude_driver import claude_reading
-from hmz.harnessdrivers.builtin.claude.claude_driver.background import Background
 from tests.support.doubles_agents import Standins, standins
 from tests.support.homes import setting
 
@@ -1104,8 +1104,10 @@ def test_a_child_still_writing_as_its_turn_fails_is_charged_once_at_its_model(
 WORKER = agent(harness="claude", model="claude-haiku-4-5", effort="")
 #: Waits no longer than this for background work, until a file says that it is to wait on.
 WAITS = """
-import pathlib, threading, time
-from hmz.harnessdrivers.builtin.claude.claude_driver import claude_reading
+import pathlib, sys, threading, time
+
+sys.path.append({driver!r})
+from claude_driver import claude_reading
 
 claude_reading.BACKGROUND_WAIT = {wait}
 
@@ -1132,8 +1134,11 @@ def flow(
     asked, done = tmp_path / "asked", tmp_path / "done"
 
     def starts(wait: float) -> Owner:
-        said = WAITS.format(wait=wait, asked=str(asked), done=str(done))
-        return Owner(BUILTIN / "claude", before=said)
+        driver = BUILTIN / "claude"
+        said = WAITS.format(
+            wait=wait, asked=str(asked), done=str(done), driver=str(driver)
+        )
+        return Owner(driver, before=said)
 
     return starts
 
@@ -1152,7 +1157,7 @@ def _spent(owner: Owner, turn: str) -> float:
 def test_a_turn_is_answered_in_its_shape_once_its_background_work_is_over(
     flow: Callable[..., Owner], tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-008: an answer that comes in no shape is given as it was said."""
+    """An answer that comes in no shape is given as it was said."""
     shape = {
         "type": "object",
         "properties": {"value": {"type": "string"}},
@@ -1169,7 +1174,6 @@ def test_a_turn_is_answered_in_its_shape_once_its_background_work_is_over(
 def test_what_is_spent_is_told_while_a_turn_waits_and_the_wait_can_be_given_up(
     flow: Callable[..., Owner], claude: Standins, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-014, REQ-HRNDRV-029."""
     with flow(40) as owner:
         talk = Talk(owner, tmp_path, agent=WORKER)
         waits = talk.start(prompt="cut")
@@ -1183,7 +1187,7 @@ def test_what_is_spent_is_told_while_a_turn_waits_and_the_wait_can_be_given_up(
 def test_a_turn_that_goes_on_keeps_the_deadline_of_the_wait_before(
     flow: Callable[..., Owner], claude: Standins, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-008: a word or a Stop hook of the flow's sends it on, not a new turn."""
+    """A word or a Stop hook of the flow's sends it on, not a new turn."""
     with flow(0.15) as owner:
         talk = Talk(owner, tmp_path, agent=WORKER)
         assert talk.turn(prompt="grace")["text"] == "stopped"

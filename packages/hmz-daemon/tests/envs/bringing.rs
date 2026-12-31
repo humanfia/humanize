@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::home::{Home, OWNER, ends, need};
 
-/// REQ-ENVDRV-005, REQ-ENVDRV-007, REQ-ENVDRV-015: hello first and naming the owner, a sweep of
+/// Hello first and naming the owner, a sweep of
 /// the same settings before the machine is opened, and the sandbox closed as it was answered.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_is_swept_opened_worked_in_and_closed() {
@@ -57,7 +57,7 @@ async fn a_machine_is_swept_opened_worked_in_and_closed() {
     assert_eq!(home.heard("env.close"), [json!({ "sandbox": sandbox })]);
 }
 
-/// REQ-ENVDRV-015: a driver that cannot sweep is not asked to.
+/// A driver that cannot sweep is not asked to.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_driver_that_cannot_sweep_is_not_asked_to() {
     let home = Home::new("");
@@ -78,7 +78,7 @@ fallback = ["gone:x", "double:b"]
 [machines.double.b]
 "#;
 
-/// REQ-ENVDRV-011, scenario "Falling back".
+/// Falling back.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusal_moves_an_environment_to_the_next_machine() {
     let home = Home::new(TWO);
@@ -100,7 +100,7 @@ async fn a_refusal_moves_an_environment_to_the_next_machine() {
     assert_eq!(*moved.lock().unwrap(), [(line.to_owned(), at)]);
 }
 
-/// REQ-ENVDRV-011: the machines tried are those the first one names, in its order, and none that
+/// The machines tried are those the first one names, in its order, and none that
 /// only one of them names.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_machines_tried_are_the_first_ones_in_order() {
@@ -125,7 +125,7 @@ async fn the_machines_tried_are_the_first_ones_in_order() {
     assert_eq!(machines, ["a", "c", "b", "e"]);
 }
 
-/// REQ-ENVDRV-011, scenario "Nothing holds it"; REQ-ENVDRV-010 for the kinds.
+/// Nothing holds it.
 #[tokio::test(flavor = "multi_thread")]
 async fn where_nothing_holds_it_every_refusal_is_said_as_the_last_ones_kind() {
     let last = "does = \"refuse\"\nkind = \"EnvConnectionError\"\nwhy = \"no route\"\n";
@@ -139,7 +139,7 @@ async fn where_nothing_holds_it_every_refusal_is_said_as_the_last_ones_kind() {
     assert_eq!(why.message, both);
 }
 
-/// REQ-ENVDRV-011, scenario "Role of one driver".
+/// Role of one driver.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_role_of_one_driver_never_falls_back_to_another() {
     let home = Home::new(&TWO.replace("double:b", "other:b"));
@@ -156,7 +156,7 @@ async fn a_role_of_one_driver_never_falls_back_to_another() {
     assert_eq!(home.heard_by("other"), [] as [Value; 0]);
 }
 
-/// REQ-ENVDRV-011: a call given up is no refusal of the machine's.
+/// A call given up is no refusal of the machine's.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_that_was_cancelled_moves_nowhere() {
     let home = Home::new(&TWO.replace("ResourceUnmet", "Cancelled"));
@@ -210,7 +210,6 @@ async fn a_machine_too_small_for_its_role_is_closed_and_moved_off() {
     assert_eq!(why.message, short);
 }
 
-/// REQ-ENVDRV-017
 #[tokio::test(flavor = "multi_thread")]
 async fn an_amount_left_out_is_measured_and_one_that_is_zero_is_zero() {
     let home = Home::new("[machines.double.a.sandbox.resources]\ngpu_count = 0\nmemory = 7\n");
@@ -225,7 +224,7 @@ async fn an_amount_left_out_is_measured_and_one_that_is_zero_is_zero() {
 }
 
 /// REQ-ENVDRV-013: the sandbox of an open given up is closed where it is answered all the same.
-/// REQ-ENVDRV-012 has it cancelled, by the id it was asked under.
+/// It is cancelled, by the id it was asked under.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandbox_answered_after_its_caller_gave_up_is_closed() {
     let home = Home::new("[machines.double.a]\ndoes = \"late\"\n");
@@ -248,7 +247,7 @@ async fn a_sandbox_answered_after_its_caller_gave_up_is_closed() {
     assert_eq!(home.heard("env.close").len(), 1);
 }
 
-/// REQ-ENVDRV-012: one that stops for its cancellation has nothing to close.
+/// One that stops for its cancellation has nothing to close.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_open_that_was_cancelled_is_not_closed() {
     let home = Home::new("[machines.double.a]\ndoes = \"wait\"\n");
@@ -263,7 +262,7 @@ async fn an_open_that_was_cancelled_is_not_closed() {
     assert_eq!(home.heard("env.close"), [] as [Value; 0]);
 }
 
-/// REQ-ENVDRV-005, scenario "Serving calls while one waits": one process serves every machine.
+/// One process serves every machine.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_machine_is_opened_while_another_waits() {
     let home = Home::new("[machines.double.a]\ndoes = \"wait\"\n[machines.double.b]\n");
@@ -278,7 +277,7 @@ async fn one_machine_is_opened_while_another_waits() {
     asked.abort();
 }
 
-/// REQ-ENVDRV-021, scenario "Program that is missing".
+/// Program that is missing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_driver_that_cannot_be_started_is_unavailable() {
     let home = Home::new("");
@@ -331,7 +330,7 @@ async fn a_sandbox_is_closed_though_whoever_closes_it_gives_up() {
     assert_eq!(home.heard("rpc.cancel"), [] as [Value; 0]);
 }
 
-/// REQ-ENVDRV-021: a call its process died with is `EnvUnavailable`, and the next one is of a new
+/// A call its process died with is `EnvUnavailable`, and the next one is of a new
 /// process, which says hello of its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_driver_that_dies_fails_its_call_and_is_started_for_the_next() {
@@ -350,7 +349,7 @@ async fn a_driver_that_dies_fails_its_call_and_is_started_for_the_next() {
     assert_ne!(pids[0], pids[1]);
 }
 
-/// REQ-ENVDRV-021, scenario "Closing after a crash".
+/// Closing after a crash.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandbox_is_closed_through_a_new_process_where_its_own_is_gone() {
     let home = Home::new("");
@@ -369,7 +368,7 @@ async fn a_sandbox_is_closed_through_a_new_process_where_its_own_is_gone() {
     assert_eq!(&last["params"]["sandbox"]["handle"], name);
 }
 
-/// REQ-ENVDRV-020: closing the environments ends the input of every driver, and waits for it.
+/// Closing the environments ends the input of every driver, and waits for it.
 #[tokio::test(flavor = "multi_thread")]
 async fn closing_ends_the_processes_of_the_drivers() {
     let home = Home::new("");
@@ -498,7 +497,9 @@ async fn a_driver_a_project_brings_opens_nothing() {
         ("local", work.to_str().unwrap())
     );
     let there = format!("theirs{}", work.display());
-    let none = format!("-e 'env={there}': 'theirs' is not a driver; one of double, local");
+    // Humanize's own are among those there are, whether or not they are on this machine.
+    let all = "apple-container, docker, double, local, slurm, ssh, swarm";
+    let none = format!("-e 'env={there}': 'theirs' is not a driver; one of {all}");
     assert_eq!(home.refuses(&there).await.message, none);
     for id in ["local", "theirs"] {
         assert!(!brought.join(id).join("heard.jsonl").exists(), "{id}");
@@ -529,7 +530,7 @@ fn asked() -> impl Strategy<Value = Asked> {
     })
 }
 
-/// INV-ENVDRV-003, REQ-ENVDRV-013: for any interleaving of opens, answers and ones given up, a
+/// REQ-ENVDRV-013: for any interleaving of opens, answers and ones given up, a
 /// call is cancelled once at the most, and each sandbox there may be is closed once.
 #[test]
 fn every_sandbox_is_closed_once_whoever_gave_up_on_it() {

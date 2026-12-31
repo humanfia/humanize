@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import itertools
 import re
+import tomllib
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -20,6 +21,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.support.core.copies import CLIENTS, copies
+from tests.support.manifests import taken
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -392,7 +394,6 @@ def _starts_a_shell(path: Path) -> bool:
 class Unit:
     """A unit whose scripts are read."""
 
-    invariant: str
     files: tuple[str, ...]
     """Where they are written, as globs from the root."""
     stands: dict[str, str]
@@ -429,19 +430,29 @@ _REACH = {
     'eval "$(printf %b "$@")"': "",
     '$(printf %b "$0")': "",
 }
-_COGANCHOR = "packages/hmz-drivers/src/hmz/coganchor"
+_COGANCHOR = "packages/hmz-drivers/_kit/hmz/coganchor"
 _ENVS = "packages/hmz-daemon/src/envs"
 _DESK = "packages/hmz-daemon/src/desk"
-_DRIVERS = "packages/hmz-drivers/src/hmz"
+_DRIVERS = "packages/hmz-drivers/_kit/hmz"
+
+
+def _own(kind: str) -> tuple[str, ...]:
+    """The files of Humanize's own drivers of a kind, each in a directory beside what they share."""
+    manifests = sorted((ROOT / "packages/hmz-drivers").glob("*/hmz.toml"))
+    return tuple(
+        f"packages/hmz-drivers/{at.parent.name}/*_driver/**/*.py"
+        for at in manifests
+        if tomllib.loads(at.read_text("utf-8"))["type"] == kind
+    )
+
 
 #: The units whose `effects.yaml` names what their scripts start.
 UNITS = {
-    "cli": Unit("INV-CLI-005", _reaching("cli"), _REACH),
-    "tui": Unit("INV-TUI-002", _reaching("tui"), _REACH),
-    "web": Unit("INV-WEB-003", _reaching("web"), _REACH),
-    "sdk": Unit("INV-SDK-001", _reaching("sdk"), _REACH),
+    "cli": Unit(_reaching("cli"), _REACH),
+    "tui": Unit(_reaching("tui"), _REACH),
+    "web": Unit(_reaching("web"), _REACH),
+    "sdk": Unit(_reaching("sdk"), _REACH),
     "daemon": Unit(
-        "INV-DAEMON-001",
         ("packages/hmz-daemon/src/**/*.sh", "packages/hmz-daemon/src/**/*.rs"),
         {
             "$SHELL": "${SHELL}",
@@ -479,7 +490,6 @@ UNITS = {
         },
     ),
     "desktop": Unit(
-        "INV-DESKTOP-002",
         ("packages/hmz-desktop/src-tauri/src/**/*.rs", _PROGRAMS),
         {
             **_REACH,
@@ -491,8 +501,8 @@ UNITS = {
         },
     ),
     "envdriver": Unit(
-        "INV-ENVDRV-005",
         (
+            *_own("env-driver"),
             f"{_DRIVERS}/envdrivers/**/*.py",
             f"{_DRIVERS}/drivers/envdriving/**/*.py",
             f"{_COGANCHOR}/machines/**/*.py",
@@ -501,14 +511,15 @@ UNITS = {
         {},
     ),
     "harnessdriver": Unit(
-        "INV-HRNDRV-005",
         (
+            *_own("harness-driver"),
             f"{_DRIVERS}/harnessdrivers/**/*.py",
             f"{_DRIVERS}/drivers/harnessdriving/**/*.py",
+            f"{_COGANCHOR}/agents/acp.py",
             f"{_COGANCHOR}/tailing.py",
             f"{_COGANCHOR}/transport.py",
         ),
-        {"env pwd": "env"},
+        {"env pwd": "env", "{said}": "env"},
         # What a container or a job does, which an env driver starts.
         anothers=("idling",),
     ),
@@ -595,15 +606,17 @@ def _declared(name: str) -> tuple[set[str], set[str]]:
         every.add(entry[1])
         if of_scripts:
             scripts.add(entry[1])
+    if (takes := taken(name)) is not None:
+        other, but = takes
+        without = but.get(("subprocess", "exec"), set())
+        beside, of_its = _declared(other)
+        every |= beside - without
+        scripts |= of_its - without
     return every, scripts
 
 
 @pytest.mark.parametrize("name", UNITS)
 def test_a_script_starts_no_program_that_its_unit_does_not_declare(name: str) -> None:
-    """INV-CLI-005, INV-DESKTOP-002, INV-ENVDRV-005, INV-HRNDRV-005, INV-TUI-002, INV-WEB-003.
-
-    And INV-DAEMON-001 and INV-SDK-001, of the scripts of these.
-    """
     unit = UNITS[name]
     started = _started(unit)
     declared, _ = _declared(name)
@@ -613,27 +626,23 @@ def test_a_script_starts_no_program_that_its_unit_does_not_declare(name: str) ->
         if program not in declared
     }
 
-    assert started, f"{unit.invariant}: no script of {name} was found"
-    assert undeclared == {}, unit.invariant
+    assert started, f"no script of {name} was found"
+    assert undeclared == {}
 
 
 @pytest.mark.parametrize("name", UNITS)
 def test_what_is_declared_for_scripts_is_started_by_one(name: str) -> None:
-    """INV-CLI-005, INV-DESKTOP-002, INV-ENVDRV-005, INV-HRNDRV-005, INV-TUI-002, INV-WEB-003.
-
-    And INV-DAEMON-001 and INV-SDK-001. It shows as well that the scripts are found, and read
-    to their ends.
-    """
+    """Which shows as well that the scripts are found, and read to their ends."""
     _, scripts = _declared(name)
 
     assert scripts
-    assert scripts - set(_started(UNITS[name])) == set(), UNITS[name].invariant
+    assert scripts - set(_started(UNITS[name])) == set()
 
 
 def test_what_carries_a_route_starts_no_program_the_connector_does_not_declare() -> (
     None
 ):
-    """REQ-CON-011: of the script they share, `hmz-connector` runs what comes before `probe`."""
+    """Of the script they share, `hmz-connector` runs what comes before `probe`."""
     script = (ROOT / _PROGRAMS).read_text("utf-8")
     carries, ends, _ = script.partition("\numask 022\n")
     assert ends
@@ -648,7 +657,10 @@ def test_what_carries_a_route_starts_no_program_the_connector_does_not_declare()
 
 
 def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
-    """INV-ENVDRV-005, INV-HRNDRV-005."""
+    for name in ("envdriver", "harnessdriver"):
+        # A place that has nothing in it is one that was moved: nothing would say so else.
+        empty = [one for one in UNITS[name].files if not any(ROOT.glob(one))]
+        assert empty == [], name
     given = {
         str(path.relative_to(ROOT))
         for unit in UNITS.values()
@@ -657,7 +669,7 @@ def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
     }
     starting = {
         str(path.relative_to(ROOT))
-        for package in (_COGANCHOR, _DRIVERS)
+        for package in (_COGANCHOR, _DRIVERS, "packages/hmz-drivers/*/*_driver")
         for path in ROOT.glob(f"{package}/**/*.py")
         if _starts_a_shell(path)
     }

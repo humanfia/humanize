@@ -8,7 +8,7 @@
  * - {@link Client} / {@link connect} / {@link reach}: route racing, reconnect backoff,
  *   idempotent write retries ({@link WRITES}), and resumable subscriptions
  * - {@link bridge} / {@link tauri}: pipe providers for `hmz-web` WebSockets and Tauri desktop IPC
- * - {@link local} / {@link registry} / {@link migrated}: local entry and IndexedDB daemon registry
+ * - {@link local} / {@link registry}: local entry and IndexedDB daemon registry
  *
  * @packageDocumentation
  */
@@ -41,7 +41,8 @@ export const ERRORS: Readonly<{
 
 /**
  * Every daemon RPC method whose parameters accept an `idem` idempotency key.
- * {@link Client.call} attaches a fresh {@link idem} and retries once on {@link Dropped}.
+ * {@link Client.call} attaches a fresh {@link idem} and retries once on {@link Dropped}, under
+ * the same key.
  */
 export const WRITES: Set<string>;
 
@@ -132,7 +133,7 @@ export interface ReachOptions {
   client?: ClientInfo;
   state?: (state: ClientStateKind, detail: string) => void;
   handlers?: PeerHandlers;
-  /** Called when an `ssh` route finds no `hmz`; `gone` aborts if that route fails on its own. */
+  /** Called when an `ssh` route finds no program of Humanize; `gone` aborts if that route fails on its own. */
   asked?: (gone: AbortSignal) => Promise<boolean>;
   signal?: AbortSignal;
 }
@@ -384,13 +385,12 @@ export class Client {
   readonly routes: string[];
   /** Machine management RPC family (`machines.*`). */
   readonly machines: MachinesClient;
-  /** Backward-compatible alias for {@link Client.machines}. */
-  readonly runtimes: MachinesClient;
   /** Subscribes to state transitions; returns an unsubscribe function. */
   watch(fn: (state: ClientState) => void): () => void;
   /**
    * Calls `method` once the session is up. Methods in {@link WRITES} automatically receive
-   * a fresh {@link idem} key and are retried once if the session drops mid-flight.
+   * a fresh {@link idem} key and are retried once, under the same key, if the session drops
+   * mid-flight.
    */
   call(
     method: string,
@@ -469,12 +469,6 @@ export function tauri(internals?: TauriInternals): Provider;
 
 /** Returns the {@link DaemonEntry} for the local daemon (`unix:` on web/macOS, `wsl` on Windows). */
 export function local(where?: LocalPlatform): DaemonEntry;
-
-/**
- * Migrates a legacy route string (stripping `stdio:` from `stdio:ssh:` / `stdio:wsl`),
- * returning `null` for removed route kinds.
- */
-export function migrated(route: string): string | null;
 
 /** Opens the browser IndexedDB registry (`hmz-daemons`) of remote daemons. */
 export function registry(indexedDB?: IDBFactory): DaemonRegistry;

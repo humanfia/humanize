@@ -37,7 +37,7 @@ USAGE: Final = ("hmz [OPTIONS] [COMMAND] [ARGS...]", "hmz -V | --version")
 GROUPS: Final = (
     (
         "Meta and launcher",
-        ("help", "version", "doctor", "update", "migrate"),
+        ("help", "version", "doctor", "update"),
     ),
     ("Interactive frontends", ("tui",)),
     (
@@ -55,7 +55,6 @@ GROUPS: Final = (
             "backup",
             "config",
             "machine",
-            "runtime",
             "account",
             "agent",
             "secret",

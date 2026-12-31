@@ -63,7 +63,7 @@ fn backed(epic: &Written, many: usize) -> Vec<Value> {
     }
 }
 
-/// REQ-DAEMON-037: with no target set, there is nothing to back up to.
+/// With no target set, there is nothing to back up to.
 #[test]
 fn a_backup_needs_a_target() {
     let home = Home::new();
@@ -101,7 +101,7 @@ fn a_backup_needs_a_target() {
     }
 }
 
-/// REQ-DAEMON-037: an epic is pushed as its bundle holds it, every file of it, struck, without
+/// An epic is pushed as its bundle holds it, every file of it, struck, without
 /// its artifacts, and is pulled where it is not.
 #[test]
 fn an_epic_is_backed_up_and_pulled() {
@@ -220,8 +220,8 @@ fn puts(home: &Home, kept: &Path, puts: impl FnOnce(&Path)) {
     git(&at, &["push", "--quiet", "origin", "HEAD:main"]);
 }
 
-/// REQ-DAEMON-037: a chat a target holds is listed as one, of no flow, one an earlier version
-/// kept as an epic too; and it is pulled among the chats.
+/// A chat a target holds is listed as one, of no flow, and is pulled among the
+/// chats; one that 0.2 kept as an epic is an epic, there and here.
 #[test]
 fn a_chat_is_pulled_among_the_chats() {
     let home = Home::new();
@@ -255,8 +255,13 @@ fn a_chat_is_pulled_among_the_chats() {
     let there = held();
     for (at, name) in [TWO, ONE].iter().enumerate() {
         let (one, key) = (&there[at], format!("box/-w/{name}"));
-        assert_eq!((&one["key"], &one["flow"]), (&json!(key), &json!("")));
-        assert_eq!((&one["chat"], &one["here"]), (&json!(true), &json!(false)));
+        let is_chat = *name == ONE;
+        let flow = if is_chat { "" } else { "chat" };
+        assert_eq!((&one["key"], &one["flow"]), (&json!(key), &json!(flow)));
+        assert_eq!(
+            (&one["chat"], &one["here"]),
+            (&json!(is_chat), &json!(false))
+        );
         assert_eq!(one["task"], "what is here?");
     }
     let chats = home
@@ -265,18 +270,22 @@ fn a_chat_is_pulled_among_the_chats() {
         .join("hmz/chats")
         .join(written::flat(&workspace));
     let mut client = home.client();
-    for name in [ONE, TWO] {
+    let epics = home.kept(&workspace);
+    for (name, at, record, other) in [
+        (ONE, &chats, "chat.jsonl", &epics),
+        (TWO, &epics, "epic.jsonl", &chats),
+    ] {
         let asked = json!({"target": "own", "key": format!("box/-w/{name}")});
         let said = client.does("backups.pull", asked.clone());
         assert_eq!(said, json!({"name": name}));
-        let record = written::lines(&chats.join(name).join("chat.jsonl"));
+        let record = written::lines(&at.join(name).join(record));
         let last = record.last().unwrap();
         assert_eq!(last["event"], "imported");
         assert!(
             last["from"].as_str().unwrap().starts_with("box/-w/"),
             "{last}"
         );
-        assert!(!home.kept(&workspace).join(name).exists(), "{name}");
+        assert!(!other.join(name).exists(), "{name}");
         assert_eq!(client.call("backups.pull", asked)["error"]["code"], 400);
     }
     let there = client.does("backups.epics", json!({"target": "own"}));
@@ -287,7 +296,7 @@ fn a_chat_is_pulled_among_the_chats() {
     );
 }
 
-/// REQ-DAEMON-037: what a link in a repository leads to is no epic of it: it is neither listed nor
+/// What a link in a repository leads to is no epic of it: it is neither listed nor
 /// pulled, and a backup that would go there fails, having touched nothing of it.
 #[test]
 fn nothing_behind_a_link_in_a_repository_is_touched() {
@@ -334,7 +343,7 @@ fn nothing_behind_a_link_in_a_repository_is_touched() {
     assert!(!epic.at.exists());
 }
 
-/// REQ-DAEMON-037: a push another machine came before is made again from what is there by then;
+/// A push another machine came before is made again from what is there by then;
 /// and a target removed while a backup to it waited is said to be none.
 #[test]
 fn a_push_another_came_before_is_made_again() {
@@ -537,10 +546,10 @@ fn git_is_told_nothing_but_what_reaches_a_repository() {
     assert_eq!(whose.trim(), WHOSE.map(given).join(" "));
 }
 
-/// REQ-DAEMON-074 (Plain http): a target named by a URL that nothing protects on the way is said to
+/// A target named by a URL that nothing protects on the way is said to
 /// have failed, naming its scheme, and no git is started for it; the one beside it is backed up to.
 #[test]
-fn req_daemon_074_a_target_nothing_protects_is_backed_up_to_by_no_git() {
+fn a_target_nothing_protects_is_backed_up_to_by_no_git() {
     let home = Home::new();
     let kept = repository(&home, "kept.git");
     let tmp = home.env.tmp.path().canonicalize().unwrap();
@@ -612,7 +621,7 @@ fn req_daemon_074_a_target_nothing_protects_is_backed_up_to_by_no_git() {
     assert!(!tmp.join("ran").exists());
 }
 
-/// REQ-DAEMON-037: one target that cannot be reached is said so, and the other is backed up to.
+/// One target that cannot be reached is said so, and the other is backed up to.
 #[test]
 fn a_target_that_cannot_be_reached_is_said() {
     let home = Home::new();
@@ -643,7 +652,7 @@ fn a_target_that_cannot_be_reached_is_said() {
     assert_eq!(refused["error"]["code"], 502);
 }
 
-/// REQ-DAEMON-037: a push the target itself refuses is made once more and then given up, with what
+/// A push the target itself refuses is made once more and then given up, with what
 /// it said of it told without a credential.
 #[test]
 fn a_push_refused_twice_is_said() {
@@ -673,7 +682,7 @@ fn a_push_refused_twice_is_said() {
     assert_eq!(git(&kept, &["for-each-ref"]), "");
 }
 
-/// REQ-DAEMON-037: a backup is seen through by a daemon nobody is left to serve, which then goes.
+/// A backup is seen through by a daemon nobody is left to serve, which then goes.
 #[test]
 fn a_backup_outlasts_whoever_asked_for_it() {
     let home = Home::new();
@@ -707,7 +716,7 @@ fn a_backup_outlasts_whoever_asked_for_it() {
     }
 }
 
-/// REQ-DAEMON-037: what is signed into a target's url, however it is, is in no record and no
+/// What is signed into a target's url, however it is, is in no record and no
 /// answer: of a backup that failed, of a target not reached, and of an epic pulled.
 #[test]
 fn nothing_signed_into_a_target_is_said() {

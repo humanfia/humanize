@@ -53,7 +53,7 @@ struct Stores {
 
 static STORES: LazyLock<Stores> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
-        "../../../hmz-drivers/src/hmz/coganchor/fence/private.json"
+        "../../../hmz-drivers/_kit/hmz/coganchor/fence/private.json"
     ))
     .expect("the bundled list of private stores")
 });
@@ -149,11 +149,11 @@ pub(crate) fn guarded() -> io::Result<Vec<String>> {
 }
 
 /// The stores a fence put up here keeps out: those the environment held for this thread names, and
-/// where that is held beside this process's own ([`seat::hold_beside`]), those its own does too.
+/// where that is held beside another ([`seat::hold_beside`]), those that one does too.
 fn placed() -> io::Result<Vec<Store>> {
     let mut found = Vec::new();
-    if seat::beside() {
-        found = stores(|name| std::env::var_os(name))?;
+    if let Some(beside) = seat::beside() {
+        found = stores(|name| beside.var_os(name))?;
     }
     let named = |one: &Store| (one.path(), one.kind.legacy());
     let mut own: BTreeSet<_> = found.iter().map(named).collect();

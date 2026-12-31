@@ -12,9 +12,11 @@ hmz-daemon - standalone Unix-socket JSON-RPC 2.0 control plane and per-host runn
 
 *hmz-daemon* *stop* [*--json*]
 
-*hmz-daemon* *serve* [*--listen* _SPEC_]... [*--no-color*] [*-q* | *-v*]
+*hmz-daemon* *serve* [*--listen* _SPEC_]... [*-q*]
 
 *hmz-daemon* *service* (*install* | *uninstall* | *status*) [*--json*]
+
+*hmz-daemon* *fetch*
 
 *hmz-daemon* *daemon* [*--ready-fd* _FD_]
 
@@ -36,8 +38,11 @@ its own, which speaks the wire of its unit:
 - a flow of *format = "0"*: the Python worker *hmz.flows.worker* of
   *hmz-flowrt*, started through the coganchor controller on this machine as on
   any other;
-- an env driver or a harness driver of *format = "0"*, and each of Humanize's
-  own: the Python host *hmz.drivers* of *hmz-drivers*.
+- an env driver or a harness driver of *format = "0"*, each of Humanize's own
+  among them: Humanize's Python driver host.
+
+A flow on this machine is held to no fence: it has the user's rights and the
+daemon's whole environment.
 
 It listens on local mode-0600 Unix-domain sockets inside the machine directory
 _MDIR_ alone and never binds a network listener; *serve* starts *hmz-connector*
@@ -75,7 +80,8 @@ for that.
 *serve*
 	Keeps a daemon of this machine running in the foreground, and one
 	*hmz-connector* for each listener of *--listen* and of the setting *listen*,
-	each once, until *SIGINT* or *SIGTERM*; *SIGHUP* is ignored. A daemon that
+	each once, until *SIGINT* or *SIGTERM*, when what it started ends and the
+	runners go on; *SIGHUP* is ignored. A daemon that
 	runs already is left as it is, and one is started once it has ended. It
 	starts *hmz-daemon run* for that, with all *run* says of the login shell;
 	connectors keep the environment of *serve*. Writes *hmz-daemon serve:
@@ -98,8 +104,8 @@ for that.
 	temporary directory where _MDIR_ is in it. One that runs otherwise is started
 	anew; its runners go on. Writes *hmz-daemon service: installed* _PATH_.
 
-	*uninstall* stops, disables and removes it. Writes *hmz-daemon service:
-	uninstalled* _PATH_.
+	*uninstall* stops, disables and removes it; its runners go on. Writes
+	*hmz-daemon service: uninstalled* _PATH_.
 
 	*status* says whether it is installed, enabled and active, its file and its
 	pid.
@@ -107,6 +113,14 @@ for that.
 	With *--json*, *install* and *uninstall* write an object with *action* and
 	*path*, and *status* one with *manager*, *installed*, *enabled*, *active*,
 	*pid* and *path*.
+
+*fetch*
+	Brings Humanize's own drivers of this release, the Python environment they
+	run in and that of a flow without _dependencies_, where they are not there,
+	and writes the directory of the drivers to standard output. The daemon
+	fetches the drivers in the background as it starts, and brings each of the
+	three where a call needs it. A build of a checkout fetches no drivers and
+	names its own _packages/hmz-drivers_.
 
 *daemon*
 	Detaches into a new session (double-fork), acquires _MDIR_/daemon.lock,
@@ -132,26 +146,27 @@ for that.
 	started. *SIGINT* is ignored; *SIGTERM* closes what it holds and ends
 	it.
 
-A daemon that ends, whether by a signal, *daemon.stop* or being idle, removes
+A daemon that ends, whether by a signal, *hmz-daemon stop* or being idle, removes
 its sockets and _MDIR_/daemon.json and leaves its runners running.
 
-# FINDING PYTHON
+# DRIVERS
 
-What a flow of *format = "0"* declares is asked, and the drivers the Python host
-runs are run, on a Python
-interpreter with both *hmz-flowrt* and *hmz-drivers* installed. *hmz-daemon*
-uses the first one that has them out of:
+Humanize's own drivers are the packages in _packages/hmz-drivers/_ of
+https://github.com/humanfia/humanize at the tag *v*_VERSION_. *hmz-daemon* fetches
+them with *git*, or as an archive where *git* cannot, into
+_DATA_/drivers/_VERSION_/, and takes them only where their content has the
+SHA-256 it was built with. A fetch is given up after 900 seconds. The drivers of
+the release before, and of any that still runs, are kept. Without them the
+daemon serves all the same: only what needs one is refused, saying why.
 
-. the absolute path *HMZ_PYTHON* names, tried alone where it is set;
-. the absolute path *HMZ_PYTHON_FOUND* names, tried alone where it is set;
-. _python3_ in the directory *hmz-daemon* itself is in;
-. _python3_ in the directory the *hmz* found on *PATH* is in, once every
-  symbolic link to it is followed, as *uv tool install* leaves one.
+# PYTHON
 
-It hands the one it found to its runners in *HMZ_PYTHON_FOUND*, and to nothing
-else. Where there is none,
-the daemon starts and serves all the same: only what needs a Python flow or
-driver is refused, saying which interpreters were tried.
+A driver of *format = "0"* runs in a Python environment *hmz-daemon* makes under
+_DATA_/python/, from the lock file among its drivers, with *uv* or, where there
+is none, with *python3 -m venv* and *pip*, and from archives alone whose SHA-256
+that file states. It stands on a Python of 3.13 or
+later: the one *HMZ_PYTHON* names; else one *uv* has or fetches; else the first
+_python3_ on *PATH*.
 
 A flow of *format = "0"* runs in an environment of its own under
 _~/.cache/hmz/flow-workers/_, on the machine of its _flow_env_, with *hmz-flowrt*
@@ -186,9 +201,6 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 	listener of the settings is skipped, or that a daemon is started in place of
 	one that ended.
 
-*--no-color*, *-v*, *--verbose*
-	*serve*: taken for the services of earlier releases; without effect.
-
 *-V*, *--version*
 	Print the *hmz-daemon* version and protocol version and exit 0.
 
@@ -204,7 +216,8 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 *1*
 	Fatal startup, lock, socket bind, or runtime error. *stop*: no daemon runs.
 	*serve*: the daemon did not start, or exited unasked. *service*: refused, no
-	service to uninstall, another system, or the service manager failed.
+	service to uninstall, another system, or the service manager failed. *fetch*:
+	it could not be fetched, or is not the release's.
 
 *2*
 	Usage error (unknown flag, missing required option, invalid slot, invalid
@@ -229,7 +242,8 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 	directory _MDIR_.
 
 *HUMANIZE_HOME*
-	An earlier home, looked in only for what is still to be migrated.
+	The home of a release before 0.4: kept from agents as *~/.hmz* is, and read
+	for nothing.
 
 *TMPDIR*, *TEMP*, *TMP*
 	Fallback directory for _MDIR_ (_TMPDIR_/hmz-_UID_) when *XDG_RUNTIME_DIR*
@@ -237,24 +251,32 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 
 *HOME*, *PATH*, *SHELL*, *USER*, *LOGNAME*
 	Base directory for default XDG paths, the login shell *run* asks, and
-	locating *coganchor*, *hmz-connector*, *git*, *hmz*, *uv*, *python3* and
+	locating *coganchor*, *hmz-connector*, *git*, *uv*, *python3* and
 	*format = "1"* plugin executables.
 	Where *HOME*, *SHELL*, or both *USER* and *LOGNAME* are unset or empty,
 	the user's entry in _/etc/passwd_ counts, and where that has none, on
-	Linux, what *getent*(1) answers within 5 seconds. Without a home, and
+	Linux, what *getent*(1) answers within 5 seconds. The home of a _~NAME_ in
+	a path is looked up the same way. Without a home, and
 	without XDG variables that name every directory, *run* does not start.
 	Empty and relative entries of *PATH* are dropped at startup, here and for
 	every process started.
 
 *HMZ_PYTHON*
-	The absolute path of the Python interpreter that flows and drivers run on.
-	Only the user sets it, and what runs under the daemon has it as the daemon
-	does. Unset, it is searched for: see *FINDING PYTHON*.
+	The absolute path of a Python of 3.13 or later: what the environment of the
+	drivers is made on and, where it has *hmz-flowrt*, what flows on this machine
+	run on. Only the user sets it, and what runs under the daemon has it as the
+	daemon does. See *PYTHON*.
 
 *HMZ_PYTHON_FOUND*
 	The same, as filled in where the user named none: by the client that starts
 	the daemon, to its own Python, and by *hmz-daemon* for its runners. Handed
 	to nothing else.
+
+*HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
+	The proxies *git*, the price list, the news of releases and the archive of
+	Humanize's own drivers are reached through, by these names in small letters
+	too. The archive of a flow, a flowverse or any other driver is downloaded
+	through none.
 
 *UV_TOOL_BIN_DIR*
 	Added by *run* at the end of a login shell's *PATH*, with _~/.local/bin_ and
@@ -266,8 +288,8 @@ _MDIR_/daemon.sock, _MDIR_/ingress.sock, _MDIR_/ai-\*.sock
 	Mode-0600 Unix-domain stream sockets served by *hmz-daemon*.
 
 _MDIR_/coganchor.sock
-	The *coganchor controller* every other machine, every fence and every flow
-	worker is reached through; started where none runs.
+	The *coganchor controller* every other machine, every fence, every flow worker
+	and every coding agent is reached through; started where none runs.
 
 _MDIR_/daemon.json, _MDIR_/daemon.lock
 	Presence record (pid, protocol) and startup exclusion lock.
@@ -291,6 +313,12 @@ _DATA_/providers/_CLI_/_NAME_/
 
 _DATA_/flows/, _DATA_/flowverses/, _DATA_/envdrivers/, _DATA_/harnessdrivers/
 	What is installed on this machine, a directory for each.
+
+_DATA_/drivers/_VERSION_/
+	Humanize's own drivers of a release.
+
+_DATA_/python/_DIGEST_/
+	The Python environment drivers run in.
 
 _DATA_/programs/
 	The programs of each release, put there by clients. Read only.
@@ -349,7 +377,7 @@ Start a host runner for a workspace:
 hmz-daemon runner --workspace /srv/project --ready-fd 5
 ```
 
-Run flows and drivers on a Python of your own choosing:
+Have drivers stand on a Python of your own choosing:
 
 ```
 HMZ_PYTHON=/opt/hmz/bin/python3 hmz-daemon run

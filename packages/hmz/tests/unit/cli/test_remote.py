@@ -292,7 +292,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
 def test_the_runners_of_the_daemon_asked_are_listed(
     asked: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-024, hmz-remote(1)."""
+    """hmz-remote(1)."""
     assert main(["remote", "runners"]) == 0
     asked.assert_called_once_with("")
     assert [one.split() for one in capsys.readouterr().out.splitlines()] == [
@@ -337,7 +337,7 @@ def test_runners_that_are_not_listed_are_said_to_be_so(
     asked: mock.Mock,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-CLI-024 (An unreachable controller), and hmz(1) of the error document."""
+    """hmz(1) of the error document."""
     asked.return_value.hosts.list.side_effect = fault
     asked.return_value.wait.return_value = code == 503
     assert main(["remote", "runners", "-t", "box", "--json"]) == status

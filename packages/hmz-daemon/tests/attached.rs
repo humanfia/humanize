@@ -28,10 +28,10 @@ fn req_daemon_025_each_new_slot_is_its_own() {
     }
 }
 
-/// REQ-DAEMON-019: the host is asked to let go of the frontend of a session that closed, which it
+/// The host is asked to let go of the frontend of a session that closed, which it
 /// would else go on counting.
 #[test]
-fn req_daemon_019_a_closed_sessions_frontend_is_let_go() {
+fn a_closed_sessions_frontend_is_let_go() {
     let home = Home::new();
     let said = hello(&home.env, "", json!({}));
     let runner = Played::dials(&home.env, "runner", said, idle(json!({}))).unwrap();
@@ -44,10 +44,10 @@ fn req_daemon_019_a_closed_sessions_frontend_is_let_go() {
     assert_eq!(runner.every("detach"), [json!({"client": "c1"})]);
 }
 
-/// REQ-DAEMON-019: a frontend that ended as it attached is refused, and the one its host made for
+/// A frontend that ended as it attached is refused, and the one its host made for
 /// it is let go of.
 #[test]
-fn req_daemon_019_one_that_ended_as_it_attached_is_let_go() {
+fn one_that_ended_as_it_attached_is_let_go() {
     let home = Home::new();
     let ends: Answers = Box::new(|played, method, params| {
         if method == "attach" {

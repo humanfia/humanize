@@ -130,7 +130,7 @@ for _name, _id in (
 del _name, _id
 
 
-#: What an env driver's id may be: what `-e <id>@<runtime>/...` and `runtimes.<id>` name it by.
+#: What an env driver's id may be: what `-e <id>@<runtime>/...` and `machines.<id>` name it by.
 ENV_DRIVER_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
 
 

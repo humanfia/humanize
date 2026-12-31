@@ -7,11 +7,10 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::epic::{self, Had, SESSIONS, records, where_kept};
-use crate::places::Places;
 
-/// The epic of a directory. One an earlier release wrote for a chat is none.
-pub fn read(places: &Places, at: &Path) -> io::Result<Option<Had>> {
-    Ok(epic::read(places, at)?.filter(|one| !one.chat))
+/// The epic of a directory. A chat is none.
+pub fn read(at: &Path) -> io::Result<Option<Had>> {
+    Ok(epic::read(at)?.filter(|one| !one.chat))
 }
 
 /// The sessions each agent opened, by the ids their CLIs gave them, in the order the agents

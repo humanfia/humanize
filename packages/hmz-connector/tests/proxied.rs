@@ -1,6 +1,6 @@
 //! The WebSocket media and IPFS go out by the HTTP proxy the environment names (hmz-connector(1),
 //! ENVIRONMENT; `protocol/connector/effects.yaml`: `{proxy:url}` and `HTTP_PROXY`, `HTTPS_PROXY`,
-//! `ALL_PROXY`, `NO_PROXY`; REQ-CON-008 of their names in small letters). Relay, tracker, router
+//! `ALL_PROXY`, `NO_PROXY`, in small letters too). Relay, tracker, router
 //! and proxy are this test's own, on this machine.
 
 use std::ffi::OsStr;
@@ -305,7 +305,7 @@ fn runs(does: impl Future<Output = ()>) {
         .block_on(does);
 }
 
-/// REQ-CON-008. One test, since the variables are the whole program's.
+/// One test, since the variables are the whole program's.
 #[test]
 fn the_media_go_by_the_proxy_the_environment_names() {
     let (authority, unknown) = (signed("a test", None), signed("nobody", None));

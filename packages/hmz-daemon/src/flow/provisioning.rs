@@ -1,4 +1,4 @@
-//! The Python environment of the worker of a format 0 flow (REQ-DAEMON-017): made by one script,
+//! The Python environment of the worker of a format 0 flow: made by one script,
 //! which runs on whichever machine the worker is to run on.
 
 use std::fs;
@@ -17,8 +17,7 @@ use crate::catalog::names::{plain, signed_out};
 use crate::catalog::offloaded;
 use crate::catalog::program::run_whole;
 use crate::lifecycle::apart;
-use crate::plugins::for_flows::{Base, FlowPython};
-use crate::plugins::python;
+use crate::plugins::for_flows::{self, Base, FlowPython};
 use crate::seam::Failure;
 
 /// The Python a flow written in it runs on there, and the release of its package.
@@ -229,7 +228,7 @@ impl Provision {
         let script = format!("set -eu\nroot=\"$1\"\nshift\n{script}");
         command.args(["-c", &script, "sh"]).arg(root);
         // Not whichever is first on PATH, which may be too old for the package.
-        let makes = python().map(|one| one.program);
+        let makes = for_flows::find().map(|one| one.program);
         let makes = makes.unwrap_or_else(|_| MAKES.into());
         command.args(self.args(&makes.to_string_lossy()));
         let ran = run_whole(&mut command, PROVISIONING);
@@ -301,7 +300,7 @@ pub async fn here(
 mod tests {
     use super::*;
 
-    /// REQ-DAEMON-017: an environment is named by all that is in it.
+    /// An environment is named by all that is in it.
     #[test]
     fn an_environment_is_named_by_what_is_in_it() {
         let named = |all: &[&str]| {

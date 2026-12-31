@@ -26,10 +26,10 @@ impl ToolCall for Says {
     }
 }
 
-/// REQ-HRNDRV-032: a process a turn's CLI runs in is a program of the run until the turn is
+/// A process a turn's CLI runs in is a program of the run until the turn is
 /// answered, however it ends; one told for a turn there is not, or that has ended, is none.
 #[tokio::test]
-async fn req_hrndrv_032_the_process_of_a_turn_is_the_runs_until_it_is_answered() {
+async fn the_process_of_a_turn_is_the_runs_until_it_is_answered() {
     let sleeping = || {
         let started = std::process::Command::new("sleep").arg("60").spawn();
         started.unwrap()
@@ -324,9 +324,9 @@ async fn a_tool_is_called() {
     assert_eq!(said, whole);
 }
 
-/// REQ-HRNDRV-015: a word goes into the turn, or cuts off what it is doing and goes on from it.
+/// A word goes into the turn, or cuts off what it is doing and goes on from it.
 #[tokio::test]
-async fn req_hrndrv_015_a_turn_is_steered() {
+async fn a_turn_is_steered() {
     let bench = Bench::new();
     let session = bench.session().await;
     let refused = session.steer("early", false).await.unwrap_err();
@@ -348,10 +348,10 @@ async fn req_hrndrv_015_a_turn_is_steered() {
     assert_eq!(bench.said("result"), ["at it", "at it", "turned"]);
 }
 
-/// REQ-HRNDRV-015: a word the CLI takes none of just then is what the turn goes on with, or stays
+/// A word the CLI takes none of just then is what the turn goes on with, or stays
 /// with whoever said it.
 #[tokio::test]
-async fn req_hrndrv_015_a_word_that_does_not_go_in_is_not_lost() {
+async fn a_word_that_does_not_go_in_is_not_lost() {
     let bench = Bench::new();
     let stopped = bench.hangs(HookKind::Stop, |_| Ok(stop("")));
     let session = bench.session().await;
@@ -370,7 +370,7 @@ async fn req_hrndrv_015_a_word_that_does_not_go_in_is_not_lost() {
 /// A word said once the agent has answered, while its stop is still asked about, has the turn go
 /// on: it is neither lost nor left for whichever turn is next.
 #[tokio::test]
-async fn req_hrndrv_015_a_word_said_as_a_turn_stops_is_answered_in_it() {
+async fn a_word_said_as_a_turn_stops_is_answered_in_it() {
     let bench = Bench::new();
     let stops = bench.holds(HookKind::Stop, |_| Ok(stop("")));
     let session = bench.session().await;
@@ -389,9 +389,9 @@ async fn req_hrndrv_015_a_word_said_as_a_turn_stops_is_answered_in_it() {
     assert_eq!(bench.prompts("double"), [each, each].concat());
 }
 
-/// REQ-HRNDRV-021: a harness that serves no steering is asked for none.
+/// A harness that serves no steering is asked for none.
 #[tokio::test]
-async fn req_hrndrv_021_what_a_harness_cannot_do_is_refused() {
+async fn what_a_harness_cannot_do_is_refused() {
     let bench = Bench::new();
     bench.serving("plain", "[]");
     let agent = bench.agent("plain/m").await;
@@ -423,9 +423,9 @@ async fn req_hrndrv_021_what_a_harness_cannot_do_is_refused() {
     assert_eq!(refused.kind, "UnsupportedOperation");
 }
 
-/// REQ-HRNDRV-014: an interrupted turn fails, and the session takes the next.
+/// An interrupted turn fails, and the session takes the next.
 #[tokio::test]
-async fn req_hrndrv_014_a_turn_is_interrupted() {
+async fn a_turn_is_interrupted() {
     let bench = Bench::new();
     let stopped = bench.hangs(HookKind::Stop, |_| Ok(stop("go on")));
     let session = bench.session().await;
@@ -454,24 +454,17 @@ async fn req_hrndrv_014_a_turn_is_interrupted() {
     assert_eq!(all.last().unwrap().0, "closed");
 }
 
-/// REQ-HRNDRV-060: what a program of its CLI calls back is of a turn from its start on, and that is
+/// What a program of its CLI calls back is of a turn from its start on, and that is
 /// over for it as soon as it is given up, before the driver says that it has stopped.
 #[tokio::test]
-async fn req_hrndrv_060_a_turn_that_is_given_up_is_over_for_what_it_calls_back() {
+async fn a_turn_that_is_given_up_is_over_for_what_it_calls_back() {
     let bench = Bench::new();
     let session = bench.session().await;
     let stuck = does(json!([{"say": "at it"}, {"stuck": 1}]));
     let taken = bench.takes(&session, asks(&stuck), "text").await;
-    let harnesses = bench.harnesses();
-    let (plugin, ..) = harnesses
-        .finds("double", Wanted::Known)
-        .await
-        .unwrap()
-        .unwrap();
-    let driving = harnesses.driving(&plugin).await.unwrap();
     let asked = &bench.asked("double", "turn.start")[0];
     let text = |name: &str| asked[name].as_str().unwrap().to_owned();
-    let route = driving.route(&text("session_id")).unwrap();
+    let route = bench.route(&text("session_id")).await;
     let turning = route.turning(&text("session_id")).unwrap();
     assert_eq!(turning.turn_id, text("turn_id"));
     assert!(!turning.over.is_cancelled());
@@ -510,10 +503,10 @@ impl Watch for Holds {
     }
 }
 
-/// REQ-HRNDRV-014, REQ-DAEMON-030: a turn given up while it waits for a line takes none, which
+/// REQ-DAEMON-030: a turn given up while it waits for a line takes none, which
 /// no agent would be told.
 #[tokio::test]
-async fn req_hrndrv_014_a_turn_given_up_takes_no_line() {
+async fn a_turn_given_up_takes_no_line() {
     let bench = Bench::new();
     let watch = Arc::new(Holds::default());
     let opening = Opening {
@@ -743,10 +736,10 @@ async fn req_daemon_030_a_turn_its_cli_was_not_asked_leaves_its_line() {
     assert_eq!((given(&bench), left(&bench)), (4, Vec::new()));
 }
 
-/// REQ-HRNDRV-012, REQ-DAEMON-030: what an earlier turn is charged late says nothing of the one
+/// REQ-DAEMON-030: what an earlier turn is charged late says nothing of the one
 /// going, which its driver sent nobody.
 #[tokio::test]
-async fn req_hrndrv_012_a_late_charge_gives_no_turn() {
+async fn a_late_charge_gives_no_turn() {
     let bench = Bench::new();
     let session = bench.session().await;
     let first = does(json!([{"say": "one"}]));
@@ -780,9 +773,9 @@ async fn a_session_takes_one_turn_at_a_time() {
     assert_eq!(bench.count("ends"), 2);
 }
 
-/// REQ-HRNDRV-024: a goal is told as one, and only where the harness has a command for it.
+/// A goal is told as one, and only where the harness has a command for it.
 #[tokio::test]
-async fn req_hrndrv_024_a_goal_is_told_as_one() {
+async fn a_goal_is_told_as_one() {
     let bench = Bench::new();
     bench.serving("goes", r#"["goal-command"]"#);
     bench.hangs(HookKind::Stop, |moment| {
@@ -829,9 +822,9 @@ async fn req_hrndrv_024_a_goal_is_told_as_one() {
     assert_eq!(said("double"), [json!(["/goal none", false, false])]);
 }
 
-/// REQ-HRNDRV-019: a native line is told as one, and the model it chose is the session's.
+/// A native line is told as one, and the model it chose is the session's.
 #[tokio::test]
-async fn req_hrndrv_019_a_native_line_changes_what_runs() {
+async fn a_native_line_changes_what_runs() {
     let bench = Bench::new();
     let session = bench.session().await;
     let script = json!([{"answer": "at k", "model": "k", "effort": "max"}]);

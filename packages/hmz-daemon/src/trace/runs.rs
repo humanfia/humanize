@@ -85,7 +85,7 @@ impl Part for Runs {
             drivers: app.part(),
             transcripts: Mutex::default(),
             timelines: Mutex::default(),
-            times: when::Reader::default(),
+            times: when::Reader::of(&app.places),
         }
     }
 }

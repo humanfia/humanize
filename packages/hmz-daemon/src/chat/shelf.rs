@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::api::workspace::resolved;
 use crate::api::{DaemonApp, Part};
-use crate::epic::{self, CHATTED, Had, chatted, looked_up, read_chat, strerror};
+use crate::epic::{self, CHATTED, Had, looked_up, read_chat, strerror};
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::session::lock;
@@ -117,20 +117,12 @@ fn looked(places: &Places, name: &str, chat: bool) -> io::Result<Option<PathBuf>
     looked_up(places, name, chat)
 }
 
-/// Whether a name is that of a chat an earlier release kept as an epic, and which is not among
-/// the chats yet.
-pub fn left(places: &Places, name: &str) -> bool {
-    let at = looked(places, name, false).ok().flatten();
-    at.is_some_and(|at| chatted(&at))
-}
-
 /// The workspace a chat was had in or an epic was run in, by its name, or "" for neither.
 pub fn ran_in(shelf: &Shelf, name: &str) -> String {
     let ran = match shelf.named(name) {
         Ok(chat) => chat.workspace.clone(),
         Err(_) => {
             let at = looked(&shelf.places, name, false).ok().flatten();
-            let at = at.filter(|at| !chatted(at));
             let began = at.and_then(|at| epic::first(&at).ok().flatten());
             let of = began.as_ref().and_then(|one| one.get("workspace"));
             of.and_then(|one| one.as_str()).unwrap_or("").to_owned()
@@ -142,32 +134,11 @@ pub fn ran_in(shelf: &Shelf, name: &str) -> String {
     }
 }
 
-/// Whether a workspace is a directory made for one epic or chat alone, by this release or an
-/// earlier one.
-pub fn folderless(places: &Places, workspace: &str) -> bool {
-    let at = Path::new(workspace);
-    let own = places.state.join("nofolder");
-    if at.parent() == Some(own.canonicalize().unwrap_or(own).as_path()) {
-        return true;
-    }
-    let tmp = std::env::temp_dir();
-    let tmp = tmp.canonicalize().unwrap_or(tmp);
-    let named = at.file_name().unwrap_or_default().to_string_lossy();
-    // An earlier release's, but not a machine directory's own `hmz-<uid>`.
-    let was = named.strip_prefix("hmz-").is_some_and(|one| {
-        let plain = |one: u8| one.is_ascii_lowercase() || one.is_ascii_digit() || one == b'_';
-        one.len() == 8 && one.bytes().all(plain) && !one.bytes().all(|one| one.is_ascii_digit())
-    });
-    let uid = nix::unistd::getuid();
-    at.parent() == Some(tmp.join(format!("humanize-{uid}/nofolder")).as_path())
-        || at.parent() == Some(tmp.as_path()) && was
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// REQ-DAEMON-001: why a record cannot be read is said in the system's words alone.
+    /// Why a record cannot be read is said in the system's words alone.
     #[test]
     fn a_record_that_cannot_be_read_says_why() {
         let why = unreadable("x", &io::Error::from_raw_os_error(libc::EIO));

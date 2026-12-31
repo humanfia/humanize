@@ -30,10 +30,21 @@
    },
    "result": {
     "argv": [
-     "<python>",
-     "-Pm",
-     "hmz.coganchor.launch",
-     "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/first/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/first/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/first/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/first/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
+     "<coganchor>",
+     "cog",
+     "--plain",
+     "--map",
+     "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/first/home/.credentials.json",
+     "--map",
+     "<root>/claude/.claude.json=<root>/data/hmz/providers/claude/first/home/.claude.json",
+     "--map",
+     "<root>/home/.claude.json=<root>/data/hmz/providers/claude/first/user/.claude.json",
+     "--map",
+     "<root>/config/anthropic=<root>/data/hmz/providers/claude/first/config/anthropic",
+     "--",
+     "claude",
+     "auth",
+     "login"
     ],
     "cwd": "<root>/data/hmz/providers/claude/first",
     "env": {}
@@ -50,10 +61,21 @@
    },
    "result": {
     "argv": [
-     "<python>",
-     "-Pm",
-     "hmz.coganchor.launch",
-     "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/second/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/second/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/second/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/second/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
+     "<coganchor>",
+     "cog",
+     "--plain",
+     "--map",
+     "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/second/home/.credentials.json",
+     "--map",
+     "<root>/claude/.claude.json=<root>/data/hmz/providers/claude/second/home/.claude.json",
+     "--map",
+     "<root>/home/.claude.json=<root>/data/hmz/providers/claude/second/user/.claude.json",
+     "--map",
+     "<root>/config/anthropic=<root>/data/hmz/providers/claude/second/config/anthropic",
+     "--",
+     "claude",
+     "auth",
+     "login"
     ],
     "cwd": "<root>/data/hmz/providers/claude/second",
     "env": {}
@@ -70,10 +92,21 @@
    },
    "result": {
     "argv": [
-     "<python>",
-     "-Pm",
-     "hmz.coganchor.launch",
-     "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/third/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/third/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/third/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/third/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
+     "<coganchor>",
+     "cog",
+     "--plain",
+     "--map",
+     "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/third/home/.credentials.json",
+     "--map",
+     "<root>/claude/.claude.json=<root>/data/hmz/providers/claude/third/home/.claude.json",
+     "--map",
+     "<root>/home/.claude.json=<root>/data/hmz/providers/claude/third/user/.claude.json",
+     "--map",
+     "<root>/config/anthropic=<root>/data/hmz/providers/claude/third/config/anthropic",
+     "--",
+     "claude",
+     "auth",
+     "login"
     ],
     "cwd": "<root>/data/hmz/providers/claude/third",
     "env": {}
@@ -117,10 +150,21 @@
    },
    "result": {
     "argv": [
-     "<python>",
-     "-Pm",
-     "hmz.coganchor.launch",
-     "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/first/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/first/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/first/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/first/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
+     "<coganchor>",
+     "cog",
+     "--plain",
+     "--map",
+     "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/first/home/.credentials.json",
+     "--map",
+     "<root>/claude/.claude.json=<root>/data/hmz/providers/claude/first/home/.claude.json",
+     "--map",
+     "<root>/home/.claude.json=<root>/data/hmz/providers/claude/first/user/.claude.json",
+     "--map",
+     "<root>/config/anthropic=<root>/data/hmz/providers/claude/first/config/anthropic",
+     "--",
+     "claude",
+     "auth",
+     "login"
     ],
     "cwd": "<root>/data/hmz/providers/claude/first",
     "env": {}
@@ -147,10 +191,21 @@
    },
    "result": {
     "argv": [
-     "<python>",
-     "-Pm",
-     "hmz.coganchor.launch",
-     "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/first/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/first/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/first/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/first/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
+     "<coganchor>",
+     "cog",
+     "--plain",
+     "--map",
+     "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/first/home/.credentials.json",
+     "--map",
+     "<root>/claude/.claude.json=<root>/data/hmz/providers/claude/first/home/.claude.json",
+     "--map",
+     "<root>/home/.claude.json=<root>/data/hmz/providers/claude/first/user/.claude.json",
+     "--map",
+     "<root>/config/anthropic=<root>/data/hmz/providers/claude/first/config/anthropic",
+     "--",
+     "claude",
+     "auth",
+     "login"
     ],
     "cwd": "<root>/data/hmz/providers/claude/first",
     "env": {}
@@ -177,10 +232,21 @@
    },
    "result": {
     "argv": [
-     "<python>",
-     "-Pm",
-     "hmz.coganchor.launch",
-     "{\"cog\": null, \"argv\": [\"claude\", \"auth\", \"login\"], \"cred\": {\"map\": [[\"<root>/claude/.credentials.json\", \"<root>/data/hmz/providers/claude/first/home/.credentials.json\"], [\"<root>/claude/.claude.json\", \"<root>/data/hmz/providers/claude/first/home/.claude.json\"], [\"<root>/home/.claude.json\", \"<root>/data/hmz/providers/claude/first/user/.claude.json\"], [\"<root>/config/anthropic\", \"<root>/data/hmz/providers/claude/first/config/anthropic\"]], \"keep\": []}, \"fence\": null, \"callbacks\": null, \"machine\": \"<root>/run/hmz\"}"
+     "<coganchor>",
+     "cog",
+     "--plain",
+     "--map",
+     "<root>/claude/.credentials.json=<root>/data/hmz/providers/claude/first/home/.credentials.json",
+     "--map",
+     "<root>/claude/.claude.json=<root>/data/hmz/providers/claude/first/home/.claude.json",
+     "--map",
+     "<root>/home/.claude.json=<root>/data/hmz/providers/claude/first/user/.claude.json",
+     "--map",
+     "<root>/config/anthropic=<root>/data/hmz/providers/claude/first/config/anthropic",
+     "--",
+     "claude",
+     "auth",
+     "login"
     ],
     "cwd": "<root>/data/hmz/providers/claude/first",
     "env": {}

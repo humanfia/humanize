@@ -34,18 +34,29 @@ impl Places {
     /// daemon has it before it serves anybody.
     #[cfg(any(test, feature = "fakes"))]
     pub fn under(root: &Path) -> Self {
+        let places = Self::named(root);
+        let mut makes = fs::DirBuilder::new();
+        let made = makes.recursive(true).mode(0o700).create(&places.machine);
+        made.expect("a test's machine directory");
+        places
+    }
+
+    /// Those of a test that reads and writes nothing of them: nothing is there.
+    #[cfg(any(test, feature = "fakes"))]
+    pub fn nowhere() -> Self {
+        Self::named(Path::new("/nonexistent"))
+    }
+
+    #[cfg(any(test, feature = "fakes"))]
+    fn named(root: &Path) -> Self {
         let at = |name: &str| root.join(name).join("hmz");
-        let places = Self {
+        Self {
             config: at("config"),
             data: at("data"),
             state: at("state"),
             cache: at("cache"),
             machine: at("run"),
-        };
-        let mut makes = fs::DirBuilder::new();
-        let made = makes.recursive(true).mode(0o700).create(&places.machine);
-        made.expect("a test's machine directory");
-        places
+        }
     }
 
     /// Those of this process. One that has no home, and whose variables do not name every
@@ -70,14 +81,16 @@ impl Places {
         })
     }
 
-    /// Makes the directories of this machine, and that of the data, which only this user may look
-    /// into. Any other of the home is made by whoever first writes there, and one that is there is
-    /// never changed.
+    /// Makes the directories of this machine, and those of the data and the state, which only this
+    /// user may look into. Any other of the home is made by whoever first writes there, and one
+    /// that is there is never changed.
     pub fn ensure_dirs(&self) -> Result<()> {
         ensure_own_dir(&self.machine)?;
         ensure_own_dir(&self.hosts_dir())?;
         // Where it cannot be made nothing can be kept, which whoever has something to keep is told.
-        let _ = make_private_dir(&self.data);
+        for one in [&self.data, &self.state] {
+            let _ = make_private_dir(one);
+        }
         Ok(())
     }
 

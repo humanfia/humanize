@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::bench::{Bench, Said, Wire, env, spec as spec_of};
 use super::calls::begins;
+use crate::desk::Working;
 use crate::seam::env::Hardware;
 use crate::session::lock;
 
@@ -66,8 +67,9 @@ async fn an_environment_does_what_it_was_granted() {
         let missing = does("env.read", one, json!({"path": "b"}));
         assert_eq!(kind(missing).await, "EnvFileNotFound");
         let taken = does("env.snapshot", one, json!({"name": "here"})).await?;
-        assert_eq!(taken["ref"], "refs/here");
-        does("env.rewind", one, json!({"ref": "refs/here"})).await?;
+        // Among those of its line.
+        assert_eq!(taken["ref"], "refs/run-1/here");
+        does("env.rewind", one, json!({"ref": "refs/run-1/here"})).await?;
         assert_eq!(
             does("env.snapshots", one, json!({})).await?["refs"],
             json!(["refs/1"])
@@ -91,6 +93,53 @@ async fn an_environment_does_what_it_was_granted() {
                 "{method}"
             );
         }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
+/// A rewind is refused naming who else has a turn open in that tree, nothing having
+/// been done; and where nobody has, others begin no turn before it is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_flow_rewinds_where_others_work() {
+    let bench = Bench::new(json!({"envs": [env("one", &["GitEnvMixin"], json!({}))]}));
+    let spec = bench.launch.spec.clone();
+    let (told, envs) = (bench.told.clone(), bench.envs.clone());
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let one = &call["envs"]["one"]["env"];
+        let rewinds = || wire.call("env.rewind", json!({"env": one, "ref": "refs/here"}));
+        rewinds().await?;
+        let at = told.all();
+        let at = at
+            .into_iter()
+            .rev()
+            .find(|one| one.0 == "rewinds")
+            .unwrap()
+            .1;
+        let there = |workdir: &str| {
+            vec![Working {
+                of: "the chat c-1".to_owned(),
+                role: "chat".to_owned(),
+                workdir: workdir.to_owned(),
+            }]
+        };
+        *lock(&told.others) = there(&at);
+        let why = rewinds().await.unwrap_err();
+        assert_eq!(why.kind(), "RewindError");
+        assert!(
+            why.message.starts_with("the chat c-1 is working in "),
+            "{why}"
+        );
+        assert_eq!(count(&envs.log(), "rewound"), 1);
+
+        *lock(&told.others) = there("/");
+        let (waits, mut over) = tokio::sync::oneshot::channel::<()>();
+        *lock(&told.waits) = Some(Box::new(waits));
+        assert!(over.try_recv().is_err());
+        rewinds().await?;
+        assert!(over.await.is_err(), "it is let go of");
+        assert_eq!(count(&envs.log(), "rewound"), 2);
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();
@@ -176,7 +225,7 @@ async fn environments_are_first_told_as_the_flow_has_them() {
     assert!(told.iter().all(|one| one.1 == "one two code"), "{told:?}");
 }
 
-/// REQ-FLOW-030: what a flow derives is there until it lets go of it, or its call ends.
+/// What a flow derives is there until it lets go of it, or its call ends.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_is_derived_is_let_go_of_once() {
     let some = [
@@ -327,7 +376,7 @@ async fn a_variable_set_is_there_for_a_flow_called_and_for_no_later_run() {
     }
 }
 
-/// REQ-FLOW-017: given up as it is made, it is made and let go of.
+/// Given up as it is made, it is made and let go of.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_given_up_as_it_is_made_is_not_left() {
     let bench = Bench::new(json!({
@@ -359,7 +408,7 @@ async fn one_given_up_as_it_is_made_is_not_left() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-017: given up as it is made once more, what was there goes on.
+/// Given up as it is made once more, what was there goes on.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_that_was_there_outlives_whoever_asks_for_it_again() {
     for resumable in [false, true] {
@@ -424,7 +473,7 @@ async fn measured(wire: &Wire, env: &Value) -> Result<[u64; 4], crate::wire::Fau
     Ok(all)
 }
 
-/// REQ-FLOW-037, scenarios "Machine larger than its role asks for", "Role that asks for nothing"
+/// Scenarios "Machine larger than its role asks for", "Role that asks for nothing"
 /// and "Directory derived from an environment", and one acquired from a pool.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_environment_has_what_its_machine_has_whatever_its_role_asks_for() {
@@ -766,7 +815,7 @@ async fn a_pool_goes_nowhere_else_for_what_no_other_machine_mends() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-020: the environment a flow says it runs in, and what is not one it may.
+/// The environment a flow says it runs in, and what is not one it may.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_environment_of_a_flow_is_what_its_turns_work_in() {
     let needs = env("", &["ShellEnvMixin"], json!({}));
@@ -784,7 +833,7 @@ async fn the_environment_of_a_flow_is_what_its_turns_work_in() {
                 .unwrap()
                 .contains("/there/base-")
         );
-        // REQ-FLOW-011: a flow called with none of its own works where its caller does.
+        // A flow called with none of its own works where its caller does.
         let sub = super::calls::begins(&call, json!({}), json!({}));
         let sub = wire.call("call.begin", sub).await?;
         assert_eq!(
@@ -814,7 +863,7 @@ async fn the_environment_of_a_flow_is_what_its_turns_work_in() {
     ran.await.unwrap();
 }
 
-/// INV-FLOW-005, REQ-FLOW-011, for a flow called by another: refused before it is a call, and run
+/// For a flow called by another: refused before it is a call, and run
 /// in the environment it was given otherwise.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subflow_whose_flow_env_lacks_what_it_needs_is_no_call() {
@@ -905,7 +954,7 @@ fn asked() -> impl Strategy<Value = [u32; 4]> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
-    /// INV-FLOW-005: an epic whose flow_env serves less than the flow needs never runs, and one
+    /// An epic whose flow_env serves less than the flow needs never runs, and one
     /// that serves it all does.
     #[test]
     fn a_flow_env_that_lacks_what_the_flow_needs_is_refused(
@@ -938,7 +987,7 @@ proptest! {
         });
     }
 
-    /// INV-FLOW-003: two are of one machine exactly where the machine and who is signed in are.
+    /// Two are of one machine exactly where the machine and who is signed in are.
     /// Where neither says so, they are where they are reached alike, and one that is reached is
     /// not this one.
     #[test]

@@ -6,8 +6,8 @@ hosts of this test that ask for a password and keep what they were sent.
 Covers:
 - REQ-DAEMON-052: A saved sign-in of the user's for git
 - REQ-DAEMON-053: No sign-in for a host only a flow names
-- REQ-DAEMON-070: What somebody else than the user named
-- REQ-DAEMON-071: No variable in the URL of a dependency
+- What somebody else than the user named
+- No variable in the URL of a dependency
 """
 
 from __future__ import annotations
@@ -761,7 +761,7 @@ def test_req_daemon_053_a_private_flow_behind_a_ref_is_installed_by_a_saved_sign
     assert home.signs()
 
 
-def test_req_daemon_070_a_flow_that_another_calls_gets_no_token(home: Home) -> None:
+def test_a_flow_that_another_calls_gets_no_token(home: Home) -> None:
     home.answers_all()
     committed(_flow(home.other.root / "other"))
     calls = _flow(home.at / "calls", body=_calls("git+https://elsewhere.example/other"))
@@ -774,7 +774,7 @@ def test_req_daemon_070_a_flow_that_another_calls_gets_no_token(home: Home) -> N
     assert home.signs() == []
 
 
-def test_req_daemon_070_a_flow_asked_about_as_another_loads_gets_no_token(
+def test_a_flow_asked_about_as_another_loads_gets_no_token(
     home: Home,
 ) -> None:
     home.answers_all()
@@ -791,7 +791,7 @@ def test_req_daemon_070_a_flow_asked_about_as_another_loads_gets_no_token(
     assert home.signs() == []
 
 
-def test_req_daemon_070_a_private_flow_that_another_calls_runs_by_a_saved_sign_in(
+def test_a_private_flow_that_another_calls_runs_by_a_saved_sign_in(
     home: Home,
 ) -> None:
     home.keeps_a_sign_in()
@@ -805,7 +805,7 @@ def test_req_daemon_070_a_private_flow_that_another_calls_runs_by_a_saved_sign_i
     assert home.signs()
 
 
-def test_req_daemon_070_a_flow_the_user_starts_is_theirs_and_what_it_calls_is_not(
+def test_a_flow_the_user_starts_is_theirs_and_what_it_calls_is_not(
     home: Home,
 ) -> None:
     home.answers_all()
@@ -826,7 +826,7 @@ def test_req_daemon_070_a_flow_the_user_starts_is_theirs_and_what_it_calls_is_no
     assert home.signs() == []
 
 
-def test_req_daemon_070_a_flow_that_calls_what_the_user_started_it_as_gets_no_token(
+def test_a_flow_that_calls_what_the_user_started_it_as_gets_no_token(
     home: Home,
 ) -> None:
     home.answers_all()
@@ -846,7 +846,7 @@ def test_req_daemon_070_a_flow_that_calls_what_the_user_started_it_as_gets_no_to
     assert home.signs() == []
 
 
-def test_req_daemon_070_the_refs_of_a_flowverse_a_project_names_get_no_token(
+def test_the_refs_of_a_flowverse_a_project_names_get_no_token(
     home: Home,
 ) -> None:
     home.answers_all()
@@ -859,9 +859,7 @@ def test_req_daemon_070_the_refs_of_a_flowverse_a_project_names_get_no_token(
 
 
 @pytest.mark.parametrize("family", ["envdrivers", "harnessdrivers"])
-def test_req_daemon_070_a_driver_behind_a_ref_gets_no_token(
-    home: Home, family: str
-) -> None:
+def test_a_driver_behind_a_ref_gets_no_token(home: Home, family: str) -> None:
     home.answers_all()
     kind = {"envdrivers": "env-driver", "harnessdrivers": "harness-driver"}[family]
     committed(_driver(home.other.root / "toy", kind))
@@ -881,7 +879,7 @@ def test_req_daemon_070_a_driver_behind_a_ref_gets_no_token(
 
 @pytest.mark.parametrize("by", ["askpass", "configured"])
 @pytest.mark.parametrize("family", ["envdrivers", "harnessdrivers"])
-def test_req_daemon_070_a_dependency_of_a_driver_gets_no_token(
+def test_a_dependency_of_a_driver_gets_no_token(
     home: Home, family: str, by: str
 ) -> None:
     home.asks_no_index()
@@ -903,7 +901,7 @@ def test_req_daemon_070_a_dependency_of_a_driver_gets_no_token(
         assert not (data() / family / "toy").exists()
 
 
-def test_req_daemon_070_a_private_dependency_is_installed_by_a_saved_sign_in(
+def test_a_private_dependency_is_installed_by_a_saved_sign_in(
     home: Home,
 ) -> None:
     home.asks_no_index()
@@ -928,7 +926,7 @@ def test_req_daemon_070_a_private_dependency_is_installed_by_a_saved_sign_in(
         (("https://github.com/a.zip",), False),
     ],
 )
-def test_req_daemon_070_what_installs_dependencies_is_told_by_their_hosts(
+def test_what_installs_dependencies_is_told_by_their_hosts(
     home: Home, urls: tuple[str, ...], *, github: bool
 ) -> None:
     listens = Listens(home)
@@ -953,7 +951,7 @@ def test_req_daemon_070_what_installs_dependencies_is_told_by_their_hosts(
     assert told["GIT_ASKPASS"] == ""
 
 
-def test_req_daemon_070_what_installs_from_an_index_alone_is_told_everything(
+def test_what_installs_from_an_index_alone_is_told_everything(
     home: Home,
 ) -> None:
     listens = Listens(home)
@@ -967,7 +965,7 @@ def test_req_daemon_070_what_installs_from_an_index_alone_is_told_everything(
 
 
 @pytest.mark.parametrize("family", ["envdrivers", "harnessdrivers"])
-def test_req_daemon_071_a_driver_whose_dependency_names_a_variable_is_refused(
+def test_a_driver_whose_dependency_names_a_variable_is_refused(
     home: Home, proof: tuple[Path, Path], family: str
 ) -> None:
     home.asks_no_index()
@@ -1016,7 +1014,7 @@ def test_what_signs_a_dependency_that_is_refused_is_not_shown(
     assert "ter2" not in why
 
 
-def test_req_daemon_070_a_flowverse_at_a_url_a_project_names_gets_no_token(
+def test_a_flowverse_at_a_url_a_project_names_gets_no_token(
     home: Home,
 ) -> None:
     verse = _verse(home.other.root / "flows")
@@ -1037,7 +1035,7 @@ def test_req_daemon_070_a_flowverse_at_a_url_a_project_names_gets_no_token(
     assert home.signs() == []
 
 
-def test_req_daemon_070_a_flowverse_that_a_project_and_the_user_name_is_the_users(
+def test_a_flowverse_that_a_project_and_the_user_name_is_the_users(
     home: Home,
 ) -> None:
     home.answers_all()

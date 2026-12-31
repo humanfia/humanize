@@ -1,6 +1,6 @@
 # Delta: target architecture, `sdk`
 
-Every clause and every item ends with the number of the unit that applies it: 17, 22 or 30, in that order. An item quotes the text it replaces as the units before it left it. A scenario with a number of its own is applied, and tested, with that unit.
+Every clause and every item ends with the number of the unit that applies it: 22 or 30, in that order. An item quotes the text it replaces as the units before it left it. A scenario with a number of its own is applied, and tested, with that unit.
 
 An item, clause or scenario with the comment `beyond the plan; approved with pull request 1827` under its heading is one that appendices A and B of the plan do not hold; where a second comment names "the part", only that part is. The comments go into no live file.
 
@@ -11,34 +11,30 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ## Inbound Contract Diff
 
-### `protocol/sdk/sdk/hmz/sdk/__init__.pyi` (unit 17)
+### `protocol/daemon/hmz-daemon.1.scd`
 
-What `flows.backends` of the daemon answers from that unit on.
+- `DESCRIPTION`, *run* (unit 30)
 
-- Replace, in `Hmz.adding` (unit 17)
-  <!-- beyond the plan; approved with pull request 1827 -->
+````diff
+-	keeping its own *XDG_\** locations, *HUMANIZE_HOME*, *HMZ_PYTHON* and
+-	*HMZ_PYTHON_FOUND*; a shell
++	keeping its own *XDG_\** locations, *HUMANIZE_HOME* and *HMZ_PYTHON*; a shell
+ 	that has not answered within 5 seconds, or fails, leaves its own environment
+````
 
-```python
-        """What the daemon's machine is missing for `backend`, and the command that adds it.
+- `ENVIRONMENT`, *HMZ_PYTHON_FOUND* (unit 30)
 
-        Raises:
-```
-
-  by
-
-```python
-        """What the daemon's machine is missing for `backend`, and how to install its CLI.
-
-        It never names a command that changes the daemon's own Python environment, and says
-        no way to install what the daemon installs itself.
-
-        Raises:
-```
-
+````diff
+-*HMZ_PYTHON_FOUND*
+-	The same, as filled in where the user named none: by the client that starts
+-	the daemon, to its own Python, and by *hmz-daemon* for its runners. Handed
+-	to nothing else.
+-
+````
 
 ## Outbound Effects Diff
 
-All of it is of `protocol/sdk/effects.yaml`.
+All of it is of `protocol/sdk/effects.yaml`, but for what is under the name of another file.
 
 ### The Python of the caller (unit 30)
 
@@ -46,17 +42,25 @@ All of it is of `protocol/sdk/effects.yaml`.
   <!-- beyond the plan; approved with pull request 1827 -->
 
 ```yaml
-    - HMZ_PYTHON  # where it is set already, handed on as it is
+    - HMZ_PYTHON  # handed on as it is
 ```
 
 - Remove (unit 30)
 
 ```yaml
-    - HMZ_PYTHON_FOUND  # where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
+    - HMZ_PYTHON_FOUND  # on that daemon, where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
 ```
 
-## REMOVED Requirements
+### `protocol/daemon/effects.yaml`
 
-### Requirement: REQ-SDK-007 Python of a daemon it starts (unit 30)
-- **Reason:** the daemon makes its own Python. `HMZ_PYTHON` still reaches it, as the rest of the caller's environment does.
-- **Migration:** none for a program that calls the SDK. A flow that used other packages of the caller's Python states them in `dependencies` of its `hmz.toml`, or `HMZ_PYTHON` names that Python.
+- `env.read` (unit 30)
+
+````diff
+-    - HMZ_PYTHON_FOUND  # the same, as whoever starts this process found it
+````
+
+- `env.write` (unit 30)
+
+````diff
+-    - HMZ_PYTHON_FOUND  # for the runners, and unset for all else
+````

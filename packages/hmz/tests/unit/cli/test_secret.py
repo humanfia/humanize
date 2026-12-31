@@ -148,7 +148,7 @@ def test_its_help_is_read_through_hmz_help(capsys: pytest.CaptureFixture[str]) -
 def test_the_help_of_what_makes_a_secret_says_what_it_gives(
     makes: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-001: the help, on standard output, says what whoever holds the secret can do."""
+    """The help, on standard output, says what whoever holds the secret can do."""
     with pytest.raises(SystemExit) as ended:
         main(["secret", makes, "--help"])
     assert ended.value.code == 0

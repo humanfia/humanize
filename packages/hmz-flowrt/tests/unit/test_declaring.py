@@ -477,10 +477,10 @@ class OldAndOfTwoHarnesses(CodexAgent, ClaudeCodeAgent):
         (tuple[OldSkills, ...], "_skills", "skills"),
     ],
 )
-def test_req_flow_040_a_role_that_sets_an_earlier_name_is_refused(
+def test_a_role_that_sets_an_earlier_name_is_refused(
     declared: Any, old: str, new: str
 ) -> None:
-    """REQ-FLOW-040: the role, what it sets and what to write are named.
+    """The role, what it sets and what to write are named.
 
     So it is on a base, and beside another fault.
     """
@@ -918,7 +918,6 @@ class Unpooled(EnvPoolCollection):
 
 
 def test_a_pool_role_that_is_an_environment_is_no_pool() -> None:
-    """REQ-FLOW-013."""
     with pytest.raises(
         FlowDefinitionError, match=r"Unpooled\.one: .*Boxed.* is not an EnvPool"
     ):

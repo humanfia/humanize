@@ -1,4 +1,4 @@
-"""`builtin.grok.grok_driver.hosted`: the daemon route's sessions, read into a trace."""
+"""`grok_driver.hosted`: the daemon route's sessions, read into a trace."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from hmz.harnessdrivers.builtin.grok.grok_driver import hosted, reader
+from grok_driver import hosted, reader
 
 from .logs import ALL
 

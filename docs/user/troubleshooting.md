@@ -43,7 +43,7 @@ A failure Humanize could not classify ends with no brackets: read what the CLI p
 | `(missing: …)` | The CLI is not installed. | Run the install command the line names. |
 | `(sandboxed: …)` | The CLI could not start its own sandbox, or the Linux supervisor could not verify its `/proc` mount. | See [Sandbox refusals](#sandbox-refusals). |
 | `(fenced: …)` | The flow gave the role no network, and the agent tried another host. | Nothing to sign in to. The flow must give the role network access. |
-| `(unmirrored: …)` | A remote workdir's path cannot be created on this machine. | Use a workdir whose path you can create here, or install the CLI on the runtime so it runs there: see [Runtimes](runtimes.md#where-the-agent-s-cli-runs). |
+| `(unmirrored: …)` | A remote workdir's path cannot be created on this machine, or is that workdir itself. | Use a workdir whose path you can create here, or install the CLI on the runtime so it runs there: see [Runtimes](runtimes.md#where-the-agent-s-cli-runs). |
 | `(contended: …)` | Two turns of one CLI share one database. | Humanize retries. |
 | `(killed: …)` | The CLI was killed, often because the machine ran out of memory. | Free memory. Humanize retries once. |
 | `(dropped)` | The connection was lost. | Humanize retries once. |
@@ -92,8 +92,8 @@ Every error in the launch window has a **Documentation** button. See [Humanize D
 | `<name> did not accept this secret.` | The secret you typed for that daemon was rotated or revoked there, mistyped, or the address now reaches another machine. | Run `hmz secret list` on that machine. Make or rotate a secret there with `hmz secret create <name>` or `hmz secret rotate <name>`, then edit the daemon here and type the new secret. |
 | `<route> needs the secret of the daemon it reaches.` | A `tcp` or `p2p` route was saved with no secret, as one an earlier release kept is. | Edit the daemon and type a secret of it, made on that machine with `hmz secret create <name>`. |
 | `hmz is not installed on <name>.` on a remote daemon | The SSH machine has nothing of Humanize, and you clicked **Not now**, pressed <kbd>esc</kbd>, or closed the dialog that offered to install it. Humanize does not retry this machine by itself. | Click **Connect**, then **Install** in the dialog. Or put [the daemon's programs](install.md#offline) on that machine by hand, then click **Connect**. |
-| `hmz <version> on <name> is too old to be reached: it has no daemon command.` | The `hmz` on the SSH machine was released before remote daemons existed, and nothing newer was put there. This happens with a development build, which has no programs to put there. | Install a newer `hmz` on that machine by hand, then click **Connect**. |
-| `hmz <version> is there: hmz <version> could not be put there: <why>`, or `hmz <version> is there without its programs, which could not be put there: <why>` | The programs of this version could not be put on that machine, and the daemon was reached through the version it had. | Fix what `<why>` names, such as a full disk, then click **Connect**. |
+| `hmz <version> on <name> has no hmz-connector, which a connection needs.` | The SSH machine has an `hmz` without the daemon's programs, and none were put there: you clicked **Not now** in Humanize Desktop, or this is a development build, which has none to put there. | Click **Connect**, then **Install** in the dialog. Or put [the daemon's programs](install.md#offline) on that machine by hand, then click **Connect**. |
+| `hmz <version> is there: hmz <version> could not be put there: <why>` | The programs of this version could not be put on that machine, and the daemon was reached through the version it had. | Fix what `<why>` names, such as a full disk, then click **Connect**. |
 | `… is not the archive this hmz-sdk was released with …`, or `… is not the archive this app was released with …` | The archive that came is not the one of the release: a proxy or a mirror changed it, or it was cut short. Nothing of it was unpacked. | Try again, from another network if it stays. Do not use the archive. |
 | `There is no Python with hmz-flowrt and hmz-drivers …` as a chat or an epic starts | The daemon's machine has the programs alone. Flows and the drivers of coding agents are written in Python. | [Install the CLI](install.md#install-the-cli) on that machine, in WSL on Windows, then stop the daemon there and connect again. |
 | A remote daemon shows as failed | The route to that machine is down. | Open **Settings → Daemons**, read the reason in the **State** column, and click **Connect** to try again: see [Connect to other machines](daemons.md). |
@@ -108,7 +108,7 @@ SSH connections never prompt for a password and never accept an unknown host key
 2. If it prompts for a password or fails authentication, add your public key to the remote machine or load it into `ssh-agent`.
 3. If it rejects an unknown host key, connect once interactively (`ssh <host>`) to verify and record the host key, then click **Connect** in **Settings → Daemons**.
 4. If the remote machine has nothing of Humanize, click **Connect** and choose **Install** in the dialog, or [put the programs there by hand](install.md#offline).
-5. If `hmz` on the remote machine is too old (no `daemon` command), update it there to match your local build, then click **Connect**.
+5. If the remote machine has an `hmz` but no `hmz-connector`, click **Connect** to have the daemon's programs put there, or [put them there by hand](install.md#offline).
 
 ### TCP and Tailscale failures {#tcp-and-tailscale-failures}
 

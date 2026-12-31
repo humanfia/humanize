@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor.agents import ReflectiveTool
-from hmz.harnessdrivers.builtin.mcode.mcode_driver.mcode_agent import MiniMaxCodeAgent
 from hmz.harnessdrivers.engine import Failed, Fence, Unrecoverable
+from mcode_driver.mcode_agent import MiniMaxCodeAgent
 from tests.support.daemon.agents_helpers import MCODE, MCODE_CONFIG
 from tests.support.doubles_agents import standins
 
@@ -106,7 +106,7 @@ record.unlink()
 def test_managed_registration(
     agent: MiniMaxCodeAgent, cli: Standins, managed: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-003: the first fenced process can register and clean up."""
+    """The first fenced process can register and clean up."""
     assert not managed.exists()
     assert agent.new(tmp_path / "work")("hello") == "hello"
     # Every process there was is one that was put up under a fence.
@@ -120,7 +120,7 @@ def test_managed_registration(
 def test_no_registration_for_other_installs(
     agent: MiniMaxCodeAgent, managed: Path, source: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-003: neither a marker nor the executable alone earns a grant."""
+    """Neither a marker nor the executable alone earns a grant."""
     marker = managed.parent / "install.json"
     if source == "missing":
         marker.unlink()
@@ -137,7 +137,7 @@ def test_no_registration_for_other_installs(
 def test_linked_registration(
     agent: MiniMaxCodeAgent, cli: Standins, managed: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-003: no launch and no grant through a registration link."""
+    """No launch and no grant through a registration link."""
     outside = tmp_path / "outside"
     outside.mkdir()
     managed.symlink_to(outside)
@@ -153,7 +153,7 @@ def test_linked_registration(
 def test_private_account(
     agent: MiniMaxCodeAgent, cli: Standins, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-004: first and resumed turns share the original account and refresh lock."""
+    """First and resumed turns share the original account and refresh lock."""
     data = Path.home() / ".minimax"
     auth = data / "auth"
     auth.mkdir(parents=True, mode=0o700)
@@ -196,7 +196,7 @@ def test_empty_selected_account(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """REQ-HRNDRV-004: no fallback to another account and no privacy error."""
+    """No fallback to another account and no privacy error."""
     data = tmp_path / "selected"
     (data / "auth").mkdir(parents=True, mode=0o700)
     monkeypatch.setenv("MINIMAX_DATA_DIR", str(data))
@@ -217,7 +217,7 @@ sys.exit("Sign in to MiniMax")
 
 
 def test_linked_account(agent: MiniMaxCodeAgent, cli: Standins, tmp_path: Path) -> None:
-    """REQ-HRNDRV-004: never send the prompt through a linked auth directory."""
+    """Never send the prompt through a linked auth directory."""
     data = Path.home() / ".minimax"
     data.mkdir()
     target = tmp_path / "private"
@@ -233,7 +233,7 @@ def test_linked_account(agent: MiniMaxCodeAgent, cli: Standins, tmp_path: Path) 
 def test_private_account_does_not_install_flow_tools(
     agent: MiniMaxCodeAgent, cli: Standins, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-004: don't change a signed-in user's MCP config or drop tools."""
+    """Don't change a signed-in user's MCP config or drop tools."""
     data = Path.home() / ".minimax"
     (data / "auth").mkdir(parents=True, mode=0o700)
     session = agent.new(tmp_path / "work")

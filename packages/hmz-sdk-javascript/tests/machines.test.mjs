@@ -1,5 +1,4 @@
-// Black-box acceptance tests for Client.machines and Client.runtimes.
-// Covers REQ-SDKJS-003, REQ-SDKJS-004, REQ-SDKJS-005.
+// Black-box acceptance tests for Client.machines.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -41,8 +40,7 @@ const CALLED = [
   ['remove', { driver: 'ssh', name: 'gpu-box' }],
 ]
 
-/** That each method of a family goes as `machines.*` with its params, and answers what the daemon did. */
-const eachMethod = (family) => async () => {
+test('Client.machines sends the matching method with the params given', async () => {
   const seen = []
   const provider = {
     opens: (route) => routeKind(route) === 'unix',
@@ -63,7 +61,7 @@ const eachMethod = (family) => async () => {
   try {
     const keys = []
     for (const [index, [method, given]] of CALLED.entries()) {
-      const answered = given ? await client[family][method](given) : await client[family][method]()
+      const answered = given ? await client.machines[method](given) : await client.machines[method]()
       assert.deepEqual(answered, { answers: index + 1 })
       const [heard, { idem, ...params }] = seen[index]
       assert.equal(heard, `machines.${method}`)
@@ -74,13 +72,11 @@ const eachMethod = (family) => async () => {
     assert.equal(seen.length, CALLED.length)
     assert.ok(keys.every((one) => typeof one === 'string' && one))
     assert.notEqual(keys[0], keys[1])
+    assert.ok(!('runtimes' in client), 'the machines go by one name')
   } finally {
     client.close()
   }
-}
-
-test('REQ-SDKJS-003: Client.machines sends the matching method with the params given', eachMethod('machines'))
-test('REQ-SDKJS-004: Client.runtimes does what Client.machines does', eachMethod('runtimes'))
+})
 
 /** That a write whose session drops is made once more, under the key it had. */
 const madeAgain = (written) => async () => {
@@ -125,8 +121,8 @@ const madeAgain = (written) => async () => {
   }
 }
 
-test('REQ-SDKJS-005: machines.set is a write, made again under its own key', madeAgain('set'))
-test('REQ-SDKJS-005: machines.remove is a write, made again under its own key', madeAgain('remove'))
+test('machines.set is a write, made again under its own key', madeAgain('set'))
+test('machines.remove is a write, made again under its own key', madeAgain('remove'))
 
 test('epic.start and flows.check forward flow_env and LocalEnv overrides', async () => {
   const seen = []

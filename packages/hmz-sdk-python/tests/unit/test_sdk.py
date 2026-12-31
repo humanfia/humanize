@@ -14,10 +14,10 @@ import hmz.sdk.envdrivers
 import hmz.sdk.epics
 import hmz.sdk.flows
 import hmz.sdk.harnessdrivers
+import hmz.sdk.machines
 import hmz.sdk.nous
 import hmz.sdk.programs
 import hmz.sdk.running
-import hmz.sdk.runtimes
 
 
 @pytest.mark.parametrize(
@@ -35,7 +35,7 @@ import hmz.sdk.runtimes
         ("Remotes", hmz.sdk.client),
         ("Route", _hmz_reach_routes),
         ("Run", hmz.sdk.running),
-        ("Runtimes", hmz.sdk.runtimes),
+        ("Machines", hmz.sdk.machines),
         ("EnvDrivers", hmz.sdk.envdrivers),
         ("HarnessDrivers", hmz.sdk.harnessdrivers),
         ("Channel", hmz.sdk.programs),
@@ -71,7 +71,6 @@ def test_all_is_exactly_the_names_of_the_contract() -> None:
         "Remotes",
         "Route",
         "Run",
-        "Runtimes",
         "Unfetched",
         "Unreachable",
         "Unsupported",
@@ -136,9 +135,8 @@ def test_a_name_nobody_has_is_an_attribute_error(name: str) -> None:
         getattr(hmz.sdk, name)
 
 
-# REQ-SDK-003
-def test_req_sdk_003_sdk_is_standalone_with_zero_internal_hmz_dependencies() -> None:
-    """REQ-SDK-003: hmz-sdk has zero hmz-* package dependencies and never imports hmz.flows."""
+def test_sdk_is_standalone_with_zero_internal_hmz_dependencies() -> None:
+    """hmz-sdk has zero hmz-* package dependencies and never imports hmz.flows."""
     import ast
     import tomllib
     from pathlib import Path

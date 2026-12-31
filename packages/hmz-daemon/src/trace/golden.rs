@@ -12,6 +12,7 @@ use super::profile::{Program, Thread};
 use super::{chrome, record, runs, timeline};
 use crate::epic::{Agent, Called, Had, Kept, tree};
 use crate::places::Places;
+use crate::worked::worked;
 
 fn text(of: &Value, name: &str) -> String {
     of[name].as_str().unwrap().to_owned()
@@ -172,7 +173,7 @@ fn records_are_read_as_python_read_them() {
                 .replace("\"/data/", &format!("\"{root}/data/"));
             std::fs::write(epic.join(name), text).unwrap();
         }
-        let ran = match record::read(&places, &epic) {
+        let ran = match record::read(&epic) {
             Ok(Some(ran)) => ran,
             Ok(None) => {
                 assert_eq!(case["none"], true, "case {number}");
@@ -220,7 +221,7 @@ fn called_by(epic: &std::path::Path) -> Vec<Value> {
     tree(epic).iter().map(said).collect()
 }
 
-/// REQ-DAEMON-038: byte for byte.
+/// Byte for byte.
 #[test]
 fn documents_are_drawn_as_python_drew_them() {
     for (at, case) in cases("traces.jsonl").iter().enumerate() {
@@ -255,7 +256,7 @@ fn documents_are_drawn_as_python_drew_them() {
     }
 }
 
-/// REQ-DAEMON-038: a pid is given out again, and a program is of whichever held its parent's as it
+/// A pid is given out again, and a program is of whichever held its parent's as it
 /// was started.
 #[test]
 fn a_program_hangs_from_who_held_its_parents_pid_then() {
@@ -296,21 +297,7 @@ const COMPACT: Style = Style {
     ..Style::DEFAULT
 };
 
-/// The time this thread was at work, whatever else the machine had to do meanwhile.
-fn worked() -> std::time::Duration {
-    // SAFETY: a plain system call, which writes into what it is given.
-    let at = unsafe {
-        let mut at = std::mem::zeroed::<libc::timespec>();
-        assert_eq!(
-            libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &raw mut at),
-            0
-        );
-        at
-    };
-    std::time::Duration::new(at.tv_sec as u64, at.tv_nsec as u32)
-}
-
-/// REQ-DAEMON-038: an epic of many sessions is one document a client can hold, and need not wait
+/// An epic of many sessions is one document a client can hold, and need not wait
 /// for.
 #[test]
 fn fifty_thousand_spans_are_laid_out_quickly_and_compactly() {

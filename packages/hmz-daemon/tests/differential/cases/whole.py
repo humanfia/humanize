@@ -318,7 +318,7 @@ def apart(harness: str, session: str) -> dict[str, Meant]:
     return {
         r"/told/0/records/\d+/text": (
             (
-                "REQ-HRNDRV-027: the harness is lost with its driver, and not killed; how long is "
+                "the harness is lost with its driver, and not killed; how long is "
                 "waited is drawn, up to a second"
             ),
             (

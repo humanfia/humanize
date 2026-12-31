@@ -7,7 +7,7 @@ use serde_json::json;
 
 use written::{Home, carried, sent};
 
-/// REQ-DAEMON-035: what is written in pieces, in order and as much as was declared, is whole.
+/// What is written in pieces, in order and as much as was declared, is whole.
 #[test]
 fn a_file_is_written_at_its_end_and_no_further_than_declared() {
     let home = Home::new().started();
@@ -35,7 +35,7 @@ fn a_file_is_written_at_its_end_and_no_further_than_declared() {
     );
 }
 
-/// REQ-DAEMON-035: a handle is of the session that opened it alone, and of its own kind.
+/// A handle is of the session that opened it alone, and of its own kind.
 #[test]
 fn a_handle_is_no_other_sessions() {
     let home = Home::new().started();
@@ -65,7 +65,7 @@ fn a_handle_is_no_other_sessions() {
     assert_eq!(gone["error"]["code"], 404);
 }
 
-/// REQ-DAEMON-035: a handle ends with its session, and what it held is gone from the disk.
+/// A handle ends with its session, and what it held is gone from the disk.
 #[test]
 fn a_handle_ends_with_its_session() {
     let home = Home::new().started();
@@ -82,7 +82,7 @@ fn a_handle_ends_with_its_session() {
     }
 }
 
-/// REQ-DAEMON-035: a handle a method took is gone, however that went.
+/// A handle a method took is gone, however that went.
 #[test]
 fn a_file_taken_ends_its_handle() {
     let home = Home::new().started();
@@ -102,7 +102,7 @@ fn a_file_taken_ends_its_handle() {
     }
 }
 
-/// REQ-DAEMON-035: a file is read from anywhere in it, a piece at a time to its end.
+/// A file is read from anywhere in it, a piece at a time to its end.
 #[test]
 fn a_file_is_read_a_piece_at_a_time() {
     let home = Home::new();

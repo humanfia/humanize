@@ -21,9 +21,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from dsh_driver.agent import DshAgent, DshAgentConfig
 from hmz.coganchor.agents import Failed
 from hmz.coganchor.agents.skills import Loaded, skills
-from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import DshAgent, DshAgentConfig
 from tests.support.doubles_agents import (
     Endpoint,
     harnessed,
@@ -33,10 +33,12 @@ from tests.support.doubles_agents import (
 )
 from tests.support.homes import setting
 
+from ..support.harness_owner import BUILTIN
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import DshSession
+    from dsh_driver.agent import DshSession
 
 CONFIG = DshAgentConfig(model="deepseek-stand-in", effort="high")
 
@@ -87,7 +89,7 @@ def _saved(home: Path, key: str) -> None:
 def test_a_saved_key_is_sent_to_the_address_of_the_dsh_home_env_file(
     endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-033 (The user's own file)."""
+    """The user's own file."""
     monkeypatch.delenv("DEEPSEEK_BASE_URL")
     monkeypatch.delenv("DEEPSEEK_API_KEY")
     _saved(tmp_path / "dsh", "sk-saved")
@@ -101,7 +103,7 @@ def test_a_saved_key_is_sent_to_the_address_of_the_dsh_home_env_file(
 def test_a_saved_key_is_never_sent_to_an_address_of_a_project_env_file(
     endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-033 (A project that names an address).
+    """A project that names an address.
 
     Nor by the runtime, which reads the `.env` where it is started itself.
     """
@@ -124,8 +126,8 @@ def test_a_saved_key_is_never_sent_to_an_address_of_a_project_env_file(
 _BOTH = """
 import sys
 
-from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import DshAgent, DshAgentConfig
-from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
+from dsh_driver.agent import DshAgent, DshAgentConfig
+from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )
@@ -140,7 +142,7 @@ print(sys.modules["litellm"].__file__)
 def test_a_litellm_turn_before_it_changes_nothing_of_where_a_saved_key_is_sent(
     endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-033 (A project that names an address).
+    """A project that names an address.
 
     Nor where the packages of this Python are within the project itself.
     """
@@ -158,7 +160,8 @@ def test_a_litellm_turn_before_it_changes_nothing_of_where_a_saved_key_is_sent(
     packages.mkdir(parents=True)
     (packages / "litellm").symlink_to(Path(found.origin).parent)
     # On this Python's own path, before its own: the litellm of the project is the one found.
-    monkeypatch.setenv("PYTHONPATH", str(packages))
+    paths = [packages, BUILTIN / "dsh", BUILTIN / "litellm"]
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(map(str, paths)))
     both = tmp_path / "both.py"
     both.write_text(_BOTH)
     worked = project / "worked"

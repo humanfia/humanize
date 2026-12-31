@@ -22,12 +22,13 @@ mod methods;
 mod mixins;
 mod opening;
 mod outworlders;
-mod permission;
+pub(crate) mod permission;
 mod pools;
 mod provisioning;
 mod ready;
 mod remote;
 mod resolving;
+mod rewinding;
 mod roles;
 mod rpc;
 mod running;
@@ -51,6 +52,7 @@ pub use declares::Declaring;
 pub use loading::Epics;
 pub use ready::{Printed, Ready};
 pub use spare::After;
+pub use worker::prepared;
 pub use workers::Workers;
 
 #[cfg(test)]

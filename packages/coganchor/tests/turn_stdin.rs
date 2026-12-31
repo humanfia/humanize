@@ -56,6 +56,23 @@ fn work(machine: &Machine) -> PathBuf {
     work
 }
 
+/// Whether bubblewrap puts up a fence here: it does where `HMZ_BUBBLEWRAP_REQUIRED` is set.
+fn bubblewrapped() -> bool {
+    let said = std::process::Command::new(env!("CARGO_BIN_EXE_coganchor"))
+        .args(["internal", "able", "--sandbox=bwrap"])
+        .output();
+    let said: Value = serde_json::from_slice(&said.unwrap().stdout).unwrap();
+    let holds = cfg!(target_os = "linux") && said["fs"] == true;
+    if !holds {
+        assert!(
+            std::env::var_os("HMZ_BUBBLEWRAP_REQUIRED").is_none(),
+            "{said}"
+        );
+        eprintln!("skipped: bubblewrap puts up no fence here");
+    }
+    holds
+}
+
 /// `way`, with the program run on a target.
 fn native(machine: &Machine, mut way: Value) -> Value {
     let there = machine.root.join("target");
@@ -86,16 +103,23 @@ fn ways(machine: &Machine) -> Vec<(&'static str, Value)> {
         ("native", native(machine, json!({}))),
     ];
     if fences() {
-        let fence = json!({"fence": machine.fence(&[&work(machine)], &[])});
-        ways.push(("fenced", fence));
+        // A device is one inside bubblewrap only where the fence grants it, as each drawn one does.
+        let written = [&work(machine), Path::new("/dev/null")];
+        let mut fence = json!({"fence": machine.fence(&written, &[])});
+        ways.push(("fenced", fence.clone()));
         // One on a target is drawn there again, from its rules.
         let at = work(machine).to_str().unwrap().to_owned();
         let rules =
             [("/", "read"), (&at, "write")].map(|(at, how)| (at.to_owned(), how.to_owned()));
-        let fence = Fence::of(&rules, true, &at, &at, "", &[], &[], &[]).unwrap();
-        let policy: Value = serde_json::from_str(&fence.dumps()).unwrap();
-        let fence = json!({"fence": {"policy": policy}});
-        ways.push(("native, fenced", native(machine, fence)));
+        let ruled = Fence::of(&rules, true, &at, &at, "", &[], &[], &[]).unwrap();
+        let policy: Value = serde_json::from_str(&ruled.dumps()).unwrap();
+        let drawn = json!({"fence": {"policy": policy}});
+        ways.push(("native, fenced", native(machine, drawn)));
+        // A turn on a target is not to name its backend.
+        if bubblewrapped() {
+            fence["fence"]["sandbox"] = json!("bwrap");
+            ways.push(("bubblewrapped", fence));
+        }
     }
     ways
 }
@@ -170,7 +194,7 @@ fn what_the_pipe_takes_is_answered_while_its_output_is_held() {
     for (which, way) in ways(&machine) {
         let [go, full] = ["go", "full"].map(|name| work(&machine).join(format!("{name} {which}")));
         let script = format!(
-            "echo up; {}; head -c {LOTS} /dev/zero | tr '\\0' x; : > '{}'; wc -c",
+            "echo up; {}; printf '%0{LOTS}d\\n' 0; : > '{}'; wc -c",
             until(&go),
             full.display()
         );
@@ -232,6 +256,9 @@ fn input_a_program_closed_is_answered() {
             until(&read)
         );
         let turn = client.turn(&machine, &script, way);
+        if which == "bubblewrapped" {
+            assert_eq!(turn["backend"], "bwrap", "{turn}");
+        }
         client.wrote(&turn["sub"], "up\n");
         let waiting = types(&mut client, &turn, &"x".repeat(LOTS), false);
         assert!(!answers(&mut client, waiting, A_WHILE), "{which}");

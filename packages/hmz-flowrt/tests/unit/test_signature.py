@@ -306,10 +306,8 @@ def test_fields_of_a_machine_are_read_under_either_name_and_refused_where_they_d
         _described(made)
 
 
-def test_req_flow_040_a_flow_that_sets_an_earlier_name_is_refused_as_it_is_loaded() -> (
-    None
-):
-    """REQ-FLOW-040, A flow written for 0.3: of roles that are the function's parameters too."""
+def test_a_flow_that_sets_an_earlier_name_is_refused_as_it_is_loaded() -> None:
+    """Of roles that are the function's parameters too."""
 
     class Old(Coder):
         _permission = Permission()

@@ -26,7 +26,6 @@ pub fn begins(parent: &Value, flow: Value, more: Value) -> Value {
     whole
 }
 
-/// REQ-FLOW-020, REQ-FLOW-021.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_subflow_is_a_call_of_its_own_until_it_ends() {
     let bench = Bench::new(json!({}));
@@ -75,7 +74,7 @@ async fn a_subflow_is_a_call_of_its_own_until_it_ends() {
     assert_eq!(called[0].ended(), Some(Ending::Failed(String::new())));
 }
 
-/// REQ-DAEMON-019: a call going is told by what the journal knows it by.
+/// A call going is told by what the journal knows it by.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_is_told_by_its_number_in_the_journal() {
     let bench = Bench::new(json!({"resumable": true}));
@@ -97,7 +96,6 @@ async fn a_call_is_told_by_its_number_in_the_journal() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-021.
 #[tokio::test(flavor = "multi_thread")]
 async fn flows_called_too_deep_are_refused() {
     let bench = Bench::new(json!({}));
@@ -123,7 +121,7 @@ async fn flows_called_too_deep_are_refused() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-021: what a caller was granted is the most a callee may be handed.
+/// What a caller was granted is the most a callee may be handed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_callee_is_handed_no_more_than_its_caller_holds() {
     let bench = Bench::with(
@@ -254,7 +252,7 @@ async fn a_callee_works_with_what_its_own_role_has() {
     );
 }
 
-/// REQ-FLOW-030: a subflow that goes on after its caller.
+/// A subflow that goes on after its caller.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_a_call_made_goes_once_every_call_under_it_is_over() {
     let bench = Bench::new(json!({
@@ -279,7 +277,7 @@ async fn what_a_call_made_goes_once_every_call_under_it_is_over() {
         let works = "touch begun; while test -d \"$PWD\" && test ! -e go; do sleep 0.02; done";
         let works = json!({"env": sub["envs"]["e"]["env"], "argv": ["/bin/sh", "-c", works]});
         let at = std::path::PathBuf::from(clone["workdir"].as_str().unwrap());
-        let gone = "destroyed temp_clone copy".to_owned();
+        let gone = "destroyed temp_clone copy-run-1".to_owned();
         let (worked, ()) = tokio::join!(wire.call("env.exec", works), async {
             while !at.join("begun").exists() {
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -299,7 +297,7 @@ async fn what_a_call_made_goes_once_every_call_under_it_is_over() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-030, REQ-FLOW-017: a slow release, and the end of a call given up.
+/// A slow release, and the end of a call given up.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_end_of_a_call_waits_for_what_it_made_thirty_seconds_at_most() {
     let bench = Bench::new(json!({
@@ -330,7 +328,11 @@ async fn the_end_of_a_call_waits_for_what_it_made_thirty_seconds_at_most() {
         assert!(early.await.is_err(), "for thirty seconds");
         clock.passes(Duration::from_secs(2));
         ends.await?;
-        assert!(!envs.log().contains(&"destroyed scratch slow".to_owned()));
+        assert!(
+            !envs
+                .log()
+                .contains(&"destroyed scratch slow-run-1".to_owned())
+        );
         // Given up, it is answered, and what it lets go of goes all the same.
         let end = json!({"call": top["call"], "ok": true});
         let (ended, ()) = tokio::join!(wire.calls("ends", "call.end", end), async {
@@ -344,7 +346,10 @@ async fn the_end_of_a_call_waits_for_what_it_made_thirty_seconds_at_most() {
     ran.await.unwrap();
     let log = bench.envs.log();
     for one in ["slow", "slower"] {
-        assert!(log.contains(&format!("destroyed scratch {one}")), "{log:?}");
+        assert!(
+            log.contains(&format!("destroyed scratch {one}-run-1")),
+            "{log:?}"
+        );
     }
 }
 
@@ -352,7 +357,6 @@ pub fn limit<T>(most: T, graceful: bool) -> Option<Limit<T>> {
     Some(Limit { most, graceful })
 }
 
-/// REQ-FLOW-029.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deadline_passed_is_told_once_to_the_call_it_is_of() {
     let bench = Bench::new(json!({}));
@@ -396,7 +400,7 @@ async fn a_deadline_passed_is_told_once_to_the_call_it_is_of() {
     assert_eq!(bench.record().calls()[0].ended(), Some(Ending::Stopped));
 }
 
-/// REQ-FLOW-029: a graceful deadline lets the turn under way end.
+/// A graceful deadline lets the turn under way end.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_graceful_deadline_waits_for_the_turn_under_way() {
     let mut bench = Bench::with(

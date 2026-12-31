@@ -1,22 +1,18 @@
-"""Black-box acceptance tests for `hmz.sdk.Machines` and `Hmz.machines`.
-
-Covers REQ-SDK-004, REQ-SDK-005, REQ-SDK-006, INV-SDK-002.
-"""
+"""Black-box acceptance tests for `hmz.sdk.Machines` and `Hmz.machines`."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from unittest import mock
 
+import pytest
+
 import hmz.sdk
-from hmz.sdk import Hmz, Runtimes
-
-if TYPE_CHECKING:
-    import pytest
+from hmz.sdk import Client, Hmz
 
 
-def test_req_sdk_004_machines_exported_and_cached() -> None:
-    """REQ-SDK-004: `Machines` is in `hmz.sdk.__all__` and `Hmz.machines` is cached."""
+def test_machines_exported_and_cached() -> None:
+    """`Machines` is in `hmz.sdk.__all__` and `Hmz.machines` is cached."""
     assert "Machines" in hmz.sdk.__all__
     from hmz.sdk import Machines
 
@@ -27,8 +23,8 @@ def test_req_sdk_004_machines_exported_and_cached() -> None:
     assert first is second
 
 
-def test_req_sdk_005_machines_rpc_methods(monkeypatch: pytest.MonkeyPatch) -> None:
-    """REQ-SDK-005: `Machines` invokes `machines.*` JSON-RPC methods with `auto` support."""
+def test_machines_rpc_methods(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`Machines` invokes `machines.*` JSON-RPC methods with `auto` support."""
     from hmz.sdk import Machines
 
     raw = mock.Mock(spec=["call", "heard"])
@@ -154,86 +150,10 @@ def test_req_sdk_005_machines_rpc_methods(monkeypatch: pytest.MonkeyPatch) -> No
         assert expected in called_methods
 
 
-def test_req_sdk_006_and_inv_sdk_002_runtimes_alias_parity(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """REQ-SDK-006 & INV-SDK-002: `Hmz.machines` and `Hmz.runtimes` share the same registry."""
-    raw = mock.Mock(spec=["call", "heard"])
-    stored: list[dict[str, Any]] = []
-
-    def fake_call(
-        method: str,
-        params: dict[str, Any] | None = None,
-        *,
-        idem: str | None = None,
-        seconds: float | None = None,
-    ) -> Any:
-        params = params or {}
-        if method in ("machines.drivers", "runtimes.drivers"):
-            return {
-                "env_drivers": [
-                    {
-                        "id": "ssh",
-                        "name": "SSH",
-                        "description": "",
-                        "source": "builtin",
-                        "schema": {
-                            "properties": {"host": {"type": "string", "default": ""}}
-                        },
-                        "discovers": False,
-                    }
-                ]
-            }
-        if method in ("machines.set", "runtimes.set"):
-            entry = {
-                "driver": params["driver"],
-                "name": params["name"],
-                "config": dict(params.get("config", {})),
-                "workdir": params.get("workdir", ""),
-                "fallback": list(params.get("fallback", [])),
-                "auto": bool(params.get("auto", False)),
-            }
-            stored[:] = [
-                one
-                for one in stored
-                if not (
-                    one["driver"] == entry["driver"] and one["name"] == entry["name"]
-                )
-            ]
-            stored.append(entry)
-            return {"local": {}, "machines": list(stored), "runtimes": list(stored)}
-        if method in ("machines.list", "runtimes.list"):
-            return {"local": {}, "machines": list(stored), "runtimes": list(stored)}
-        if method in ("machines.remove", "runtimes.remove"):
-            stored[:] = [
-                one
-                for one in stored
-                if not (
-                    one["driver"] == params["driver"] and one["name"] == params["name"]
-                )
-            ]
-            return {"local": {}, "machines": list(stored), "runtimes": list(stored)}
-        raise AssertionError(f"Unexpected RPC method: {method}")
-
-    raw.call.side_effect = fake_call
-
-    from contextlib import contextmanager
-
-    @contextmanager
-    def fake_session() -> Any:
-        yield raw
-
-    monkeypatch.setattr("hmz.sdk.machines._session", fake_session)
-
-    h = Hmz()
-    assert isinstance(h.runtimes, Runtimes)
-    rec = h.machines.new("ssh", "shared-box", {"host": "10.0.0.1"}, auto=True)
-    h.machines.set(rec)
-
-    found_via_runtimes = h.runtimes.find("ssh", "shared-box")
-    assert found_via_runtimes is not None
-    assert found_via_runtimes.name == "shared-box"
-    assert found_via_runtimes.auto is True
-
-    assert h.runtimes.remove("ssh", "shared-box") is True
-    assert h.machines.find("ssh", "shared-box") is None
+@pytest.mark.parametrize("held", [hmz.sdk, Hmz(), Client(mock.Mock())])
+def test_machines_go_by_no_earlier_name(held: object) -> None:
+    """`runtimes` and `Runtimes` name nothing of the package, of `Hmz` or of a client."""
+    for name in ("runtimes", "Runtimes"):
+        assert name not in dir(held)
+        with pytest.raises(AttributeError):
+            getattr(held, name)

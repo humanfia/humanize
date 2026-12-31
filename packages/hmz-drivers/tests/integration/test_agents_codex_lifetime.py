@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import psutil
 import pytest
 
+from codex_driver.agent import CodexAgent
 from hmz.coganchor.agents import (
     AgentBase,
     Event,
@@ -23,7 +24,6 @@ from hmz.coganchor.agents import (
     Stopped,
 )
 from hmz.coganchor.homes import Home
-from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
 from tests.support.daemon.agents_helpers import CODEX_CONFIG as CONFIG
 from tests.support.doubles_agents import CODEX, Standins, standins
 

@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from hmz.harnessdrivers._shared.pi import traces as pi
-from hmz.harnessdrivers.builtin.omp.omp_driver import OmpDriver
+from omp_driver import OmpDriver
 
 from .logs import ALL, jsonl
 

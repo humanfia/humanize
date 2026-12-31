@@ -265,7 +265,7 @@ fn a_local_target_is_checked_for_what_it_is() {
     assert!(found["fence"]["fs"].is_boolean() && found["fence"]["net"].is_boolean());
 }
 
-/// INV-COGANCHOR-004: one shared anchor of this machine, which outlives each controller, whose
+/// One shared anchor of this machine, which outlives each controller, whose
 /// channels keep their exports to themselves.
 #[test]
 fn one_anchor_per_machine_is_shared_and_outlives_each_controller() {
@@ -591,6 +591,62 @@ fn a_turn_of_a_stand_in_agent_carries_its_streams_and_its_end() {
     );
 }
 
+/// A mirror that is the target's own directory is refused, and nothing in it changed: a mirror's
+/// files are made anew of what the target lists, over what they held.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_mirror_that_is_the_targets_own_directory_is_refused() {
+    let machine = Machine::new();
+    let real = machine.directory("target");
+    let mut control = machine.controlled();
+    let turn = |script: &str| {
+        json!({
+            "cog": {"target": local(&real), "workspace": real, "shadow": real},
+            "argv": ["/bin/sh", "-c", script],
+        })
+    };
+    // Empty, there is nothing in it to lose, and it is a mirror's from then on.
+    let ran = control.turn(turn("for one in *; do :; done"), b"").unwrap();
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    fs::create_dir(real.join("sub")).unwrap();
+    for (name, held) in [("one", "the user's\n"), ("sub/two", "as well\n")] {
+        fs::write(real.join(name), held).unwrap();
+    }
+
+    let ran = control
+        .turn(turn("read a < one; read b < sub/two; echo $a $b"), b"")
+        .unwrap();
+
+    assert_eq!(fs::read(real.join("one")).unwrap(), b"the user's\n");
+    assert_eq!(fs::read(real.join("sub/two")).unwrap(), b"as well\n");
+    assert_eq!(names(&real), ["one", "sub"]);
+    assert_ne!(ran.code, Some(0), "{ran:?}");
+    let why = "cannot keep the local copy of the work at";
+    let why = format!("hmz: {why} {}: ", real.display());
+    assert!(ran.stderr.contains(&why), "{ran:?}");
+}
+
+/// Nor is what comes to be there only as the turn goes on.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_directory_of_a_mirror_that_is_the_targets_own_is_left_as_it_is() {
+    let machine = Machine::new();
+    let real = machine.directory("target");
+    let makes = "/bin/mkdir sub; /bin/cp /bin/sh sub/two; for one in *; do :; done; \
+                 read a < sub/two; exit 0";
+    let ran = machine.controlled().turn(
+        json!({
+            "cog": {"target": local(&real), "workspace": real, "shadow": real},
+            "argv": ["/bin/sh", "-c", makes],
+        }),
+        b"",
+    );
+
+    ran.unwrap();
+    let (is, was) = (fs::read(real.join("sub/two")), fs::read("/bin/sh"));
+    assert!(is.unwrap() == was.unwrap(), "it holds what was put there");
+}
+
 #[test]
 fn a_native_turn_runs_the_targets_program_over_the_cogs_edge() {
     let machine = Machine::new();
@@ -630,7 +686,6 @@ fn a_turn_with_no_cog_is_a_program_of_this_machine() {
     );
 }
 
-/// INV-COGANCHOR-004.
 #[test]
 fn turns_of_every_controller_run_side_by_side_on_one_cog_that_outlives_them() {
     let machine = Machine::new();

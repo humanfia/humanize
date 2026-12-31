@@ -182,7 +182,6 @@ def test_json_is_one_document_and_nothing_is_drawn(
     capsys: pytest.CaptureFixture[str],
     conforms: Callable[[Any, str], None],
 ) -> None:
-    """REQ-CLI-003."""
     chats.follow.return_value = Turn(
         _event("result", "it parses"), answer="it parses", notes=["a new one"]
     )
@@ -253,7 +252,6 @@ def test_a_turn_that_failed_exits_one_with_what_was_said(
     came: dict[str, Any],
     message: str,
 ) -> None:
-    """REQ-CLI-003."""
     chats.follow.return_value = Turn(**came)
 
     assert main(["chat", "start", "-a", "claude/m", "go"]) == 1
