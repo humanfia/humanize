@@ -301,7 +301,8 @@ network:
     # kimi: the server its own CLI runs here, through no proxy
     - http://127.0.0.1:*
     - ws://127.0.0.1:*
-  listen: []
+  listen:
+    - "unix://{rpc:given}/relay-*.sock"  # dsh: its relay, mode 0600
 
 env:
   read:
@@ -547,7 +548,7 @@ subprocess:
     - "{dsh:runtime}"
     - "{settings:acp}"  # acp: a CLI added by hand, its command verbatim
     - env  # dsh: its runtime without the credentials its account does not name; engine: before `docker` and `pwd`
-    - "{python}"  # dsh: what has the controller start its runtime; `pip`, where there is no `uv`
+    - "{python}"  # dsh: what has the controller start its runtime; its relay; `pip`, where there is no `uv`
     # engine: a turn's target, reached to follow the sessions a CLI logs there
     - ssh
     - docker
@@ -569,6 +570,7 @@ subprocess:
     - signal://0
     - signal://SIGTERM
     - signal://SIGKILL  # also the installer driver.prepare started
+    - "unix://{rpc:given}/relay-*.sock"  # dsh: its relay
 
 system:
   clock: true  # engine

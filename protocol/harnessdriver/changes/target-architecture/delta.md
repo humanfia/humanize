@@ -170,30 +170,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 A comment above a group goes with the last line of it.
 
-- `subprocess.exec`, the comment of `{python}` (unit 28)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  - - "{python}"  # dsh: what has the controller start its runtime; `pip`, where there is no `uv`
-  + - "{python}"  # dsh: what has the controller start its runtime; its relay; `pip`, where there is no `uv`
-  ```
-
-- `network.listen`, where nothing is now (unit 28)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  -   listen: []
-  +   listen:
-  +     - "unix://{rpc:given}/relay-*.sock"  # dsh: its relay, mode 0600
-  ```
-
-- `subprocess.ipc`, insert at the end (unit 28)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + - "unix://{rpc:given}/relay-*.sock"  # dsh: its relay
-  ```
-
 - The comment at the head of the file (unit 29)
 
   Gone are `{dsh:runtime}`, `{settings:acp}`, `{harness:state}`, `{sdk:original-tmpdir}` and `{target:argv}`, each where no line has it any more, and that the engine starts a CLI. What is new: every CLI is started by the owner, through coganchor (process.start of openrpc.json).

@@ -68,6 +68,7 @@ KEPT = {
         ("remote-settings.json",),
         "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     ),
+    "dsh": Kept(".dsh", "DSH_HOME", "sessions"),
     "kimi": Kept(".kimi-code", "KIMI_CODE_HOME", "sessions"),
 }
 
@@ -116,7 +117,9 @@ import json, sys
 for line in sys.stdin:
     asked = json.loads(line)
     answers = {
-        "initialize": lambda: {"protocolVersion": "2025-06-18", "capabilities": {}},
+        "initialize": lambda: {
+            "protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+            "serverInfo": {"name": named, "version": "1"}},
         "tools/list": lambda: {"tools": [{"name": named, "inputSchema": {"type": "object"}}]},
         "tools/call": lambda: {"content": [
             {"type": "text", "text": json.dumps(asked["params"]["arguments"])}]},

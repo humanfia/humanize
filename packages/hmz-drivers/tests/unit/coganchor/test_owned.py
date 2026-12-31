@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import owned
+from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence, inside, stores
 from hmz.coganchor.launch import Launch, popen, run, signalled, spawnable
 from hmz.coganchor.owned import (
@@ -143,6 +144,25 @@ def test_nothing_of_humanizes_own_is_read_in_a_clis_place(here: Here) -> None:
     (here.at / "skill" / "SKILL.md").write_text("x")
     held.give(here.at / "skill", here.at / "copied")
     assert (here.at / "copied" / "SKILL.md").read_text() == "x"
+
+
+def test_a_skill_of_a_flow_that_humanize_keeps_is_given_and_nothing_beside_it(
+    here: Here,
+) -> None:
+    """Which its owner's fence lets the CLI read; and no more where it is a link by then."""
+    skill = here.at / "store" / "skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("x")
+    held = agent(here, (str(here.at / "store"), "none"))
+    with pytest.raises(PermissionError):
+        held.give(skill, here.at / "copied")
+
+    held.loads([Loaded("skill", skill, "this flow")])
+    held.give(skill, here.at / "copied")
+
+    assert (here.at / "copied" / "SKILL.md").read_text() == "x"
+    assert not held.permits(write=False)(str(here.at / "store" / "accounts"))
+    assert not held.permits(write=True)(str(skill / "SKILL.md"))
 
 
 @pytest.mark.parametrize("where", ["here", "there"])

@@ -9,15 +9,19 @@ drivers, and go with the last driver that starts its own.
 
 from __future__ import annotations
 
+import tempfile
 from typing import TYPE_CHECKING, Any
 
 from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.agents.hooks import UNTABLED
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from hmz.harnessdrivers.engine import AgentBase, Permit
 
 __all__ = [
+    "directory",
     "in_mirror",
     "is_here",
     "is_mirrored",
@@ -28,6 +32,15 @@ __all__ = [
     "work_of",
     "writes",
 ]
+
+
+def directory(
+    among: str | Path, prefix: str = "hmz."
+) -> tempfile.TemporaryDirectory[str]:
+    """A directory made in one that the CLI is given, gone once it is cleaned up or let go of."""
+    return tempfile.TemporaryDirectory(
+        prefix=prefix, dir=among, ignore_cleanup_errors=True
+    )
 
 
 def is_here(agent: AgentBase) -> bool:

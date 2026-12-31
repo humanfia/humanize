@@ -15,14 +15,15 @@ import subprocess
 from typing import TYPE_CHECKING, Any
 
 from hmz.coganchor.homes import merged, named_merger
-from hmz.coganchor.launch import signalled
+from hmz.coganchor.launch import Launch, signalled, spawnable
 from hmz.coganchor.owned import Process
+from hmz.coganchor.relaying import relayed
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-__all__ = ["binding", "ends", "rewriting"]
+__all__ = ["binding", "ends", "handed", "rewriting"]
 
 
 def rewriting(
@@ -62,6 +63,11 @@ def binding(fence: Any, port: int | None) -> Any:
     if port is None or fence.online:
         return fence
     return fence.granting(listen=[port])
+
+
+def handed(launch: Launch) -> list[str]:
+    """The command that a library which starts the CLI itself is given: of an owner's, `relayed`."""
+    return spawnable(launch) if launch.owned is None else relayed(launch)
 
 
 def ends(proc: subprocess.Popen[Any], grace: float) -> None:
