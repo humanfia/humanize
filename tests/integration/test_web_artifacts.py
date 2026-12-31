@@ -1,4 +1,4 @@
-"""Authenticated artifact download and preview endpoint on `hmz web`."""
+"""Authenticated artifact download and preview endpoint on `hmz-web`."""
 
 from __future__ import annotations
 
@@ -9,15 +9,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.web._internal import reach
+from hmz.sdk import Client
 from tests.support.doubles_web import Browser, served
 from tests.support.records import Epic
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
-
-    from hmz.web._internal.rpc.pipe import Pipe
 
 pytestmark = pytest.mark.usefixtures("daemon")
 
@@ -149,22 +146,6 @@ def test_web_artifact_endpoint_handles_bad_digest_missing_and_damaged(
         assert browser.get(f"/artifacts/{epic.name}/{png_digest}").status == 404
 
 
-class _Cut:
-    """A way to the daemon that is cut as the bytes of a file are asked for."""
-
-    def __init__(self, pipe: Pipe) -> None:
-        self._pipe = pipe
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._pipe, name)
-
-    def sendall(self, data: bytes, /) -> None:
-        if b'"files.read"' in data:
-            self._pipe.close()
-        else:
-            self._pipe.sendall(data)
-
-
 @pytest.mark.parametrize("size", [40, 300_000])
 def test_a_download_cut_as_it_streams_ends_short_and_never_whole(
     tmp_path: Path,
@@ -176,18 +157,21 @@ def test_a_download_cut_as_it_streams_ends_short_and_never_whole(
     epic = Epic("focus", "cut", tmp_path)
     digest = epic.artifact("notes.txt", b"x" * size)
     epic.ends("done")
-    dial = reach.dial
+    call = Client.call
 
-    def cuts(route: str, *, start: Callable[[], object]) -> _Cut:
-        return _Cut(dial(route, start=start))
+    def cuts(self: Client, method: str, *said: Any, **named: Any) -> Any:
+        """A call, the session cut as the bytes of a file are asked for."""
+        if method == "files.read":
+            self.close()
+        return call(self, method, *said, **named)
 
     with served() as site:
         browser = Browser(site)
         browser.signs_in()
-        monkeypatch.setattr(reach, "dial", cuts)
+        monkeypatch.setattr(Client, "call", cuts)
         with pytest.raises(http.client.IncompleteRead) as cut:
             browser.get(f"/artifacts/{epic.path.name}/{digest}")
         assert cut.value.partial == b""
-        monkeypatch.setattr(reach, "dial", dial)
+        monkeypatch.setattr(Client, "call", call)
         assert browser.get(f"/artifacts/{epic.path.name}/{digest}").body == b"x" * size
     assert "Traceback" in capfd.readouterr().err

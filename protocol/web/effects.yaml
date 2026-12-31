@@ -1,7 +1,7 @@
 # ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
 # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
 # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
-# {route:...} a route the page dials, {arg:...} what `hmz web` is given.
+# {route:...} a route the page dials, {arg:...} what `hmz-web` is given.
 # Dialling a route: {route:tmp} each temporary directory the host of an ssh route may name
 # (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp). A p2p route is dialled by
 # hmz-connector, whose effects are in protocol/connector/effects.yaml.
@@ -74,6 +74,9 @@ env:
     - HOME
     - PATH
     - SHELL  # on the far side of a stdio carrier: the login shell its profile is read by
+    - NO_COLOR
+    - FORCE_COLOR
+    - TERM
     - DISPLAY
     - WAYLAND_DISPLAY
     - BROWSER  # by Python's webbrowser module

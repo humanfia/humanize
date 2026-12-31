@@ -10,8 +10,9 @@ import queue
 import secrets
 import threading
 from typing import TYPE_CHECKING
+from unittest import mock
 
-import hmz.web._internal.reach as _hmz_reach
+import hmz.sdk.frontend as _hmz_frontend
 from hmz.web.bridge import WebSocket, rpc
 from tests.support import held
 
@@ -104,6 +105,10 @@ class _Daemon:
     def close(self) -> None:
         self.answers.put(b"")
 
+    def opens(self) -> tuple[_Daemon, str]:
+        """The daemon, as what carries it opens it."""
+        return self, ""
+
 
 def test_what_either_end_says_is_held_no_longer_than_it_is_carried_and_never_logged(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -113,10 +118,12 @@ def test_what_either_end_says_is_held_no_longer_than_it_is_carried_and_never_log
     told = b'{"jsonrpc":"2.0","id":1,"result":"' + telling + b'"}\n'
     daemon = _Daemon()
 
-    def dialled(*_said: object, **_named: object) -> _Daemon:
+    def carrier(route: str) -> _Daemon:
+        assert route == "unix:"
         return daemon
 
-    monkeypatch.setattr(_hmz_reach, "dial", dialled)
+    monkeypatch.setattr(_hmz_frontend, "carrier", carrier)
+    monkeypatch.setattr(_hmz_frontend, "controller", mock.Mock())
     # Every logger enabled down to DEBUG, as a program may set it.
     caplog.set_level(logging.DEBUG)
     request = _Request()
@@ -158,10 +165,12 @@ def test_what_the_page_said_is_let_go_of_once_the_carrying_stops_short_of_it(
     said = secrets.token_hex(24).encode()
     daemon = _Daemon()
 
-    def dialled(*_said: object, **_named: object) -> _Daemon:
+    def carrier(route: str) -> _Daemon:
+        assert route == "unix:"
         return daemon
 
-    monkeypatch.setattr(_hmz_reach, "dial", dialled)
+    monkeypatch.setattr(_hmz_frontend, "carrier", carrier)
+    monkeypatch.setattr(_hmz_frontend, "controller", mock.Mock())
     request = _Request()
     socket_ = WebSocket.accepted(request)  # pyright: ignore[reportArgumentType]
     assert socket_ is not None
@@ -175,3 +184,25 @@ def test_what_the_page_said_is_let_go_of_once_the_carrying_stops_short_of_it(
     assert not carrying.is_alive()
     # `socket_` still holds the protocol, which keeps the last frame it parsed.
     assert held.on_heap(said) == []
+
+
+def test_a_daemon_that_cannot_be_started_is_told_of_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """openapi.yaml, `/rpc`: never started over and over while the page waits to be told."""
+    monkeypatch.setattr(
+        _hmz_frontend, "controller", mock.Mock(return_value=mock.Mock(running=False))
+    )
+    starts = mock.Mock(side_effect=FileNotFoundError("hmz-daemon is not installed"))
+    monkeypatch.setattr("hmz.sdk.Client.local", starts)
+    carried = mock.Mock()
+    monkeypatch.setattr(_hmz_frontend, "carrier", carried)
+    socket_ = mock.Mock()
+
+    rpc(socket_)
+
+    starts.assert_called_once()
+    carried.return_value.opens.assert_not_called()
+    socket_.close.assert_called_once_with(
+        1011, "The daemon cannot be reached: hmz-daemon is not installed"
+    )

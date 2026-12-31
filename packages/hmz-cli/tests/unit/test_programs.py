@@ -647,8 +647,7 @@ def test_a_command_fetches_the_daemon_before_it_starts_one(
         raise ConnectionRefusedError("no further than this")
 
     monkeypatch.setattr("hmz.sdk.client.Client.local", starts)
-    for one in ("cli", "web"):
-        monkeypatch.setattr(f"hmz.{one}._internal.reach.local.start", starts)
+    monkeypatch.setattr("hmz.cli._internal.reach.local.start", starts)
     monkeypatch.setattr("time.sleep", mock.Mock())
     assert _ends(*argv) == 3
     assert there[-1]

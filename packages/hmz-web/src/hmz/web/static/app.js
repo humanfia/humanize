@@ -490,7 +490,7 @@ window.addEventListener('hmz:out', () => {
         'div',
         { class: 'empty' },
         h('strong', {}, t('This browser is not let in.')),
-        pieces('Open the address {command} printed when it started: it carries the key that lets a browser in.', { command: h('code', {}, 'hmz web') }),
+        pieces('Open the address {command} printed when it started: it carries the key that lets a browser in.', { command: h('code', {}, 'hmz-web') }),
       ),
     ),
   )

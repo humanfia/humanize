@@ -1,4 +1,4 @@
-"""Validation of `--host` and `--allow-host` values for `hmz web`."""
+"""Validation of `--host` and `--allow-host` values for `hmz-web`."""
 
 from __future__ import annotations
 

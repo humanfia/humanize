@@ -19,6 +19,8 @@ hmz web
 
 This starts the daemon if none is running, prints the page address, and opens it in your browser. Press <kbd>ctrl+c</kbd>, or close the terminal, to stop serving the page. Stopping `hmz web` does not stop any chats or epics.
 
+`hmz-web` is the same command as a program of its own, with the same options. It does not download `hmz-daemon`, as `hmz web` does the first time: where that program is missing, `hmz-web` says where to get it.
+
 ![hmz web --port 8420 --no-open prints the address of the page, which ends in a key](/shots/user-web-serve.svg)
 
 | Option | What it does |
