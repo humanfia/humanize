@@ -241,7 +241,8 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 	directory _MDIR_.
 
 *HUMANIZE_HOME*
-	An earlier home, looked in only for what is still to be migrated.
+	The home of a release before 0.4: kept from agents as *~/.hmz* is, and read
+	for nothing.
 
 *TMPDIR*, *TEMP*, *TMP*
 	Fallback directory for _MDIR_ (_TMPDIR_/hmz-_UID_) when *XDG_RUNTIME_DIR*

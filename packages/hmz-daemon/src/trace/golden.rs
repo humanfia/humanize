@@ -173,7 +173,7 @@ fn records_are_read_as_python_read_them() {
                 .replace("\"/data/", &format!("\"{root}/data/"));
             std::fs::write(epic.join(name), text).unwrap();
         }
-        let ran = match record::read(&places, &epic) {
+        let ran = match record::read(&epic) {
             Ok(Some(ran)) => ran,
             Ok(None) => {
                 assert_eq!(case["none"], true, "case {number}");

@@ -6,8 +6,7 @@ use serde_json::{Map, Value, json};
 
 use super::PERMISSION;
 use super::figures::labelled;
-use super::shelf::folderless;
-use crate::api::workspace::resolved;
+use crate::api::workspace::{folderless, resolved};
 use crate::epic::{CHATTED, Had, Kept};
 use crate::places::Places;
 
@@ -81,7 +80,7 @@ pub fn row(places: &Places, story: &Had, status: Option<&Value>, going: bool) ->
         "id": story.name(),
         "title": cut(&story.title, TITLE),
         "workspace": workspace,
-        "folderless": folderless(places, &workspace),
+        "folderless": folderless(places, Path::new(&workspace)),
         "workdir": workdir,
         "env": env,
         "agent": assistant.map_or(String::new(), |one| one.spec()),

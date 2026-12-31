@@ -8,9 +8,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::files::strerror;
-use super::json::object;
 use super::lineage::{first, named, unread};
-use super::reading::{Event, Had, chat_began, is};
+use super::reading::{Event, Had};
 use super::taking::{Uncarried, listed, saved};
 use super::{CHATTED, JOURNAL, Liveness, liveness, name_of, under};
 use crate::api::workspace::resolved;
@@ -131,15 +130,7 @@ pub fn find_chat(chats: &Path, workspace: &Path, name: &str) -> Option<PathBuf> 
 
 /// Whether the record one directory holds is a chat's, wherever the directory is.
 pub fn chatted(at: &Path) -> bool {
-    if !at.join(JOURNAL).is_file() {
-        return at.join(CHATTED).is_file();
-    }
-    let data = std::fs::read(at.join(JOURNAL)).unwrap_or_default();
-    let text = String::from_utf8_lossy(&data);
-    // However damaged the record is: which list it belongs in is all this says.
-    let mut said = text.lines().filter_map(|line| object(line.as_bytes()));
-    let began = said.find(|one| is(one, "began"));
-    began.as_ref().is_some_and(chat_began)
+    !at.join(JOURNAL).is_file() && at.join(CHATTED).is_file()
 }
 
 /// Whether one is among those a search of a list finds: of a way to have gone (`went` is how it

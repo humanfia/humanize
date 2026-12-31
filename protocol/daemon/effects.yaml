@@ -38,18 +38,14 @@ filesystem:
     - /etc/passwd  # the home, name and login shell of a user
     - /bin/env  # serve locates the system env utility before querying the login shell
     - /usr/bin/env
-    - ${HOME}/.cache/humanize/{litellm,shadows}/**  # migration planning
+    - ${HOME}/.cache/humanize/{litellm,shadows}/  # whether it is there, to keep it from agents
     - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # the login service, by `service`; on Linux the unit above
-    - ${HOME}/Library/{Application Support,Logs,WebKit,Caches}/ai.humanfia.humanize/
-    - ${HOME}/Library/Application Support/ai.humanfia.humanize/**
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/config.json  # metadata for the fence
     - ${HOME}/Library/{WebKit,Caches}/ai.humanfia.hmz/  # likewise
     - "{sdk:original-tmpdir}/hmz-{uid}/"  # ownership check before excluding the SDK caller's machine store
-    - ${TMPDIR}/hmz-????????/
-    - ${TMPDIR}/humanize-{uid}/nofolder/
     - ${XDG_CONFIG_HOME}/hmz/**
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_STATE_HOME}/hmz/**
@@ -58,8 +54,8 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
-    - ${HUMANIZE_HOME}/**  # read when checking for earlier homes
-    - ${HOME}/.hmz/**
+    - ${HUMANIZE_HOME}/  # whether it is there, to keep it from agents
+    - ${HOME}/.hmz/  # the same
     - "{harness:home}/**"  # each harness's real home: the session logs an epic's directory links to, read for a bundle or a backup; what `reads` of a harness driver's home.open names
     - "{harness:runtime}"  # each harness's program: whether it is there, and where its links lead
     - "{workspace}/**"
@@ -103,7 +99,7 @@ filesystem:
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `service install` and `service uninstall`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # the same
     - ${XDG_DATA_HOME}/hmz/**
-    - ${XDG_STATE_HOME}/hmz/**  # includes the one migration check and its status
+    - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
@@ -320,7 +316,7 @@ env:
 
 subprocess:
   exec:
-    - systemctl  # --user show-environment, to locate an earlier default-path service; and by `service`: daemon-reload, enable, disable, restart, show
+    - systemctl  # by `service`, with --user: show-environment, daemon-reload, enable, disable, restart, show
     - launchctl  # by `service`, on macOS: bootstrap, bootout, print-disabled, list
     - hmz-connector  # by `serve`: one for each listener; and `--version`, of one on PATH
     - ${SHELL}  # sh-family: -ilc for serve, -lc on a stdio destination; csh/tcsh: -l with a command on stdin

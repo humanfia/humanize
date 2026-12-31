@@ -117,7 +117,7 @@ impl Home {
 
     /// How an epic ended, or "" where its record says no end.
     fn how(&self, epic: &Path) -> String {
-        epic::read(&self.places(), epic).unwrap().unwrap().how
+        epic::read(epic).unwrap().unwrap().how
     }
 }
 

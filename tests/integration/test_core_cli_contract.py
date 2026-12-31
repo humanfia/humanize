@@ -51,7 +51,6 @@ OWN: dict[str, list[list[str]]] = {
     "version": [[], ["--json"]],
     "doctor": [[], ["--json"]],
     "update": [],
-    "migrate": [[]],
     "tui": [["-t", "gone"]],
 }
 

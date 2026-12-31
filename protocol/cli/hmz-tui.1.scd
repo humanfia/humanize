@@ -39,8 +39,7 @@ local controller where none runs). It starts no epic on its own.
 
 *1*
 	Refused or runtime error, including an incompatible controller protocol
-	version, the controller closing the connection first, or earlier settings
-	still to be put in place by *hmz migrate*.
+	version, or the controller closing the connection first.
 
 *2*
 	Usage error.
