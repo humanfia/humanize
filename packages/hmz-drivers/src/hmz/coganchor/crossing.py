@@ -11,6 +11,7 @@ Each CLI's :attr:`~hmz.coganchor.backends.Profile.launchers` says which settings
 from __future__ import annotations
 
 import errno
+import json
 import os
 import tomllib
 from typing import TYPE_CHECKING, Any
@@ -201,11 +202,18 @@ def _parsed(path: str, content: bytes) -> Any:
             return yaml.safe_load(content.decode())
         except yaml.YAMLError as why:
             raise ValueError(str(why)) from why
+    text = content.decode()
+    # Plain JSON first, which most of them are: json5 takes many seconds over a file as large
+    # as Claude Code's `.claude.json` grows.
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
     # JSON with comments and trailing commas, as most of these CLIs read their JSON: a file
     # one of them reads that this could not would be one whose hooks went unseen.
     import json5
 
-    return json5.loads(content.decode())
+    return json5.loads(text)
 
 
 def _holds(parsed: object, key: str) -> bool:
