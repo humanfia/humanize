@@ -4,7 +4,7 @@ pub mod added;
 mod admitting;
 mod answers;
 mod check;
-mod composing;
+pub(crate) mod composing;
 mod crossing;
 mod driver;
 mod efforts;

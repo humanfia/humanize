@@ -11,6 +11,7 @@ use super::MARK;
 use super::homes::{Environment, Home};
 use crate::accounts::profile::{credentials, hushes, installed, program_on};
 use crate::coganchor::turns::Taking;
+use crate::harness::composing::grants::straight;
 use crate::wire::Fault;
 use crate::wire::harness::{
     Account, ErrorKind, Needs, ProcessRunParams, ProcessStartParams, Profile,
@@ -137,7 +138,10 @@ impl Asked {
         env.insert(MARK.to_owned(), mark.to_owned());
 
         let map = match known {
-            Some((account, profile)) => mapped(account, profile)?,
+            Some((account, profile)) => {
+                straight(account, profile, None)?;
+                mapped(account, profile)?
+            }
             None => Vec::new(),
         };
         let mut cred = json!({});

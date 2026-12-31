@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::account::{environment, projects};
 use super::fence::{Fence, Machine, rules};
+use super::grants::straight;
 use super::guard::Guard;
 use super::install::{Installed, Own, found};
 use super::paths::{entries, is_of_processes, is_there, made, reached, real};
@@ -392,7 +393,10 @@ impl Composer {
     /// on the machine of the work.
     pub fn projects(&self) -> Result<Vec<(String, String)>, Fault> {
         match &self.account {
-            Some(one) if self.place == Place::There => projects(&self.profile, one),
+            Some(one) if self.place == Place::There => {
+                straight(one, &self.profile, Some(&self.accounts))?;
+                projects(&self.profile, one)
+            }
             _ => Ok(Vec::new()),
         }
     }

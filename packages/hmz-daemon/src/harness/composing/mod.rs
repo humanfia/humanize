@@ -10,7 +10,7 @@
 
 pub mod account;
 pub mod fence;
-mod grants;
+pub mod grants;
 pub mod guard;
 mod hosts;
 pub mod install;
@@ -238,6 +238,10 @@ impl Held<'_> {
         native: bool,
     ) -> Result<Option<Fence>, Fault> {
         self.holds()?;
+        if let Some(account) = self.account {
+            // Whatever holds it, it is signed in by those.
+            grants::straight(account, self.profile, Some(self.accounts))?;
+        }
         if native || self.is_free() {
             return Ok(None);
         }

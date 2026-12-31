@@ -7,7 +7,7 @@ use crate::wire::pyjson::quoted;
 use regex::Regex;
 use serde_json::{Value, json};
 
-use super::profile::{ENV, asks};
+use super::profile::{ENV, asks, linked};
 use super::store::{Saved, Store, Variables, filled};
 use crate::coganchor::program::find;
 use crate::store::settings::read;
@@ -77,7 +77,8 @@ fn shown(at: &std::path::Path) -> Result<String, String> {
 /// Every path the CLI would keep its credentials at is answered by one in the account's own
 /// directory, by this machine's `coganchor`. A key the command reads from its standard input is fed to it by a shell, out of a
 /// variable: a command line is in every user's `ps`. Nothing is written: the directories are made
-/// by [`Store::ready`].
+/// by [`Store::ready`]. Refused where what an account has there is, or is in, a link: the sign-in
+/// would be written where that leads, which may be another account.
 pub fn signing(
     store: &Store,
     one: &Saved,
@@ -91,6 +92,16 @@ pub fn signing(
     let argv = way.argv.iter().flatten();
     let argv: Vec<String> = argv.map(|one| filled(one, &said)).collect();
     let swaps = store.swaps(one, profile)?;
+    if !swaps.is_empty() {
+        let accounts = store.places().data.join("providers");
+        if let Some(at) = linked(profile, &store.at(&one.cli, &one.name)?, Some(&accounts)) {
+            return Err(format!(
+                "{} is or is in a link, and the sign-in would be written where that leads: remove \
+                 it and sign in again",
+                at.display()
+            ));
+        }
+    }
     let argv = if swaps.is_empty() {
         argv
     } else {

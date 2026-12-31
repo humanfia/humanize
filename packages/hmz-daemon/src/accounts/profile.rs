@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use crate::wire::harness::{Accounting, Ask, DriverInfo, Profile, Way, Ways};
 
 use super::store::Variables;
+use crate::harness::composing::paths::real;
 use crate::harness::spec::AUTO;
 
 /// The one rung of a CLI that says nothing of its efforts.
@@ -154,6 +155,22 @@ pub fn credentials(profile: &Profile) -> Vec<(PathBuf, String)> {
         }
     });
     placed.collect()
+}
+
+/// What of an account's own credentials is, or is in, a link beneath the directory that all
+/// `accounts` are in, where that is known: a session on the account may have left one there, and a
+/// CLI signed in with it would use the sign-in of another.
+pub fn linked(profile: &Profile, directory: &Path, accounts: Option<&Path>) -> Option<PathBuf> {
+    // One that Humanize keeps is among all it keeps; one lent, wherever its owner has it.
+    let store = accounts.filter(|one| directory.starts_with(one));
+    let store = store.or(directory.parent()).unwrap_or(directory);
+    let kept = real(store);
+    let all = credentials(profile).into_iter();
+    let mut all = all.map(|one| normal(&directory.join(one.1)));
+    all.find(|at| {
+        let straight = at.strip_prefix(store).map(|rest| kept.join(rest));
+        straight.map_or(true, |straight| real(at) != straight)
+    })
 }
 
 /// `os.path.normpath` of an absolute path.

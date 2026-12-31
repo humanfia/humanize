@@ -588,6 +588,50 @@ fn a_sign_in_writes_into_the_account() {
     }
 }
 
+/// One whose sign-in is, or is in, a link that a session on it left is not signed in again: the new
+/// one would be written into the account that leads to.
+#[test]
+fn a_sign_in_is_not_written_through_a_link() {
+    let env = IsolatedEnv::new();
+    let coganchor = env.tmp.path().join("coganchor");
+    script(&coganchor, "exit 1");
+    settings(
+        &env,
+        &format!("coganchor = {:?}\n", coganchor.display().to_string()),
+    );
+    let ways = json!([{"name": "sign-in", "about": "", "argv": ["one", "login"]}]);
+    let also = json!({"profile": {"ways": ways, "creds": ["auth.json"]}});
+    Driver::install(&env, "one", 1, &[], also);
+    let _daemon = daemon(&env);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let accounts = env.data.join("hmz/providers/one");
+    let theirs = accounts.join("personal/home");
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::write(theirs.join("auth.json"), "theirs").unwrap();
+    let asked = json!({"cli": "one", "name": "work", "way": "sign-in"});
+    client.does("accounts.login", asked.clone());
+    let home = accounts.join("work/home");
+    for (at, to) in [
+        (home.join("auth.json"), "../../personal/home/auth.json"),
+        (home.clone(), "../personal/home"),
+    ] {
+        std::os::unix::fs::symlink(to, &at).unwrap();
+        let said = client.call("accounts.login", asked.clone());
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        let why = said["error"]["message"].as_str().unwrap();
+        let linked = home.join("auth.json").display().to_string();
+        assert!(why.contains(&linked), "{why}");
+        std::fs::remove_file(&at).unwrap();
+        client.does("accounts.login", asked.clone());
+        std::fs::remove_dir(&home).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(theirs.join("auth.json")).unwrap(),
+        "theirs"
+    );
+}
+
 /// `accounts.remove`: gone with its credentials and what it was said to run.
 #[test]
 fn an_account_removed_is_gone_whole() {

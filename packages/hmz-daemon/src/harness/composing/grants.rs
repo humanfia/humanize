@@ -9,8 +9,8 @@ use std::sync::LazyLock;
 use regex::bytes::Regex;
 use serde_json::Value;
 
-use super::paths::{real, text};
-use crate::accounts::profile::credentials;
+use super::paths::text;
+use crate::accounts::profile::{credentials, linked};
 use crate::wire::Fault;
 use crate::wire::harness::{Account, ErrorKind, Profile};
 
@@ -39,6 +39,24 @@ fn document(at: &Path) -> Value {
     serde_json::from_slice(&held(at)).unwrap_or_default()
 }
 
+/// Refuses an account whose sign-in is, or is in, a link, which an earlier turn may have left:
+/// whoever is started with it would be signed in as another.
+pub fn straight(account: &Account, profile: &Profile, accounts: Option<&Path>) -> Result<(), Fault> {
+    let root = account.directory.as_ref().map(Path::new);
+    match root.and_then(|root| linked(profile, root, accounts)) {
+        None => Ok(()),
+        Some(at) => {
+            let why = format!(
+                "the {} account of {} cannot be used: {} is or is in a link",
+                account.name,
+                profile.name,
+                at.display()
+            );
+            Err(ErrorKind::HarnessSandboxed.fault(why))
+        }
+    }
+}
+
 /// The files an account answers its CLI's credentials with, and what is beside one that a CLI
 /// replaces: those that may be read, and those that may be written.
 ///
@@ -53,14 +71,7 @@ pub fn of(
     let Some(root) = account.directory.as_ref().map(PathBuf::from) else {
         return Ok(Default::default());
     };
-    let refused = |why: String| {
-        let why = format!("cannot fence the selected sign-in: {why}");
-        ErrorKind::HarnessSandboxed.fault(why)
-    };
-    // One that Humanize keeps is among all it keeps; one lent, wherever its owner has it.
-    let store = Some(accounts).filter(|one| root.starts_with(one));
-    let store = store.or(root.parent()).unwrap_or(&root);
-    let kept = real(store);
+    straight(account, profile, Some(accounts))?;
     let rewrites = profile.rewrites.iter().flatten();
     let rewrites = rewrites.map(|one| root.join("home").join(one));
     let outside = profile.outside.iter().flatten();
@@ -70,11 +81,6 @@ pub fn of(
     let mut all: Vec<PathBuf> = Vec::new();
     for (_, one) in credentials(profile) {
         let at = root.join(one);
-        // A link that an earlier turn left would have what it leads to be granted.
-        let straight = at.strip_prefix(store).map(|rest| kept.join(rest));
-        if straight.map_or(true, |straight| real(&at) != straight) {
-            return Err(refused(format!("{} is or is in a link", at.display())));
-        }
         if !all.contains(&at) {
             all.push(at);
         }

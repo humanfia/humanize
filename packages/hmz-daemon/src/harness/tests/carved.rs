@@ -185,3 +185,43 @@ async fn req_hrndrv_063_nothing_of_a_process_is_read_for_a_cli() {
     assert_eq!(home["files"], json!({"linked": null}));
 }
 
+/// REQ-DAEMON-102, REQ-HRNDRV-051: an account whose sign-in is, or is in, a link is used by no
+/// program: neither by one that is held by nothing nor by one that its CLI's own sandbox holds.
+#[tokio::test]
+async fn req_daemon_102_an_account_that_leads_to_another_is_not_used() {
+    let chosen: &Value = Box::leak(Box::new(json!({"sandbox": {"native": ["x"]}})));
+    let accounts = "data/hmz/providers/x";
+    for (permission, native) in [(free(), false), (written(), true), (written(), false)] {
+        for is_file in [true, false] {
+            for is_mirrored in [false, true] {
+                if native && is_mirrored {
+                    continue;
+                }
+                let one = One::of(permission.clone(), |world, opened| {
+                    opened.settings = chosen;
+                    let other = world.at(&format!("{accounts}/other/home"));
+                    fs::create_dir_all(&other).unwrap();
+                    fs::write(format!("{other}/auth.json"), "{}").unwrap();
+                    let own = world.at(&format!("{accounts}/own"));
+                    fs::create_dir_all(&own).unwrap();
+                    if is_file {
+                        fs::create_dir(format!("{own}/home")).unwrap();
+                        let at = format!("{own}/home/auth.json");
+                        symlink("../../other/home/auth.json", at).unwrap();
+                    } else {
+                        symlink("../other/home", format!("{own}/home")).unwrap();
+                    }
+                    opened.account = Some(account(json!({"name": "own", "directory": own})));
+                    if is_mirrored {
+                        mirrored(world, opened);
+                    }
+                });
+                let refused = one.starts(json!({"native": native})).await;
+                let case = format!("{permission} {native} {is_file} {is_mirrored}");
+                assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{case}");
+                assert_eq!(turns(&one.pair.far).len(), 0, "{case}");
+            }
+        }
+    }
+}
+
