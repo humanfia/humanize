@@ -71,7 +71,6 @@ HANDED = {
 #: each: where nothing in a package calls those, its programs do not read them.
 COPIED = {
     "places": {
-        "HUMANIZE_HOME": ("former_homes", "location_environment"),
         "XDG_CACHE_HOME": ("cache", "location_environment"),
     },
     "unix": {"HUMANIZE_AICHAN_LINK": ("linked",)},
@@ -143,6 +142,13 @@ KNOWN = {
     },
     "packages/hmz-daemon/src/desk/each.sh": {"GREP_OPTIONS": _DROPPED},
     "packages/hmz-daemon/src/flow/worker.rs": {"HMZ_FLOW_CALLBACK": _DROPPED},
+    "packages/hmz-daemon/src/harness/composing/hosts.rs": dict.fromkeys(
+        (
+            "KIMI_SEARCH_BASE_URL", "MOONSHOT_SEARCH_BASE_URL", "STENCIL_SEARCH_URL",
+            "STENCIL_SPOTLIGHT_URL",
+        ),
+        "of a CLI's own environment: the host it names is left out of those the CLI may reach",
+    ),
     "packages/hmz-daemon/src/harness/programs/starting.rs": {
         "HMZ_FLOW_CALLBACK": _DROPPED
     },
@@ -624,10 +630,6 @@ def test_a_module_that_runs_in_a_program_of_another_package_runs_in_none_of_its_
 
 
 def test_a_function_of_a_copied_module_is_seen_where_it_is_called() -> None:
-    former = COPIED["places"]["HUMANIZE_HOME"]
-    assert _calls("hmz", "places", former) == {
-        "packages/hmz/src/hmz/cli/_internal/migration/__init__.py"
-    }
     assert _calls("hmz-sdk-python", "unix", COPIED["unix"]["HUMANIZE_AICHAN_LINK"]) == {
         "packages/hmz-sdk-python/src/hmz/sdk/client.py"
     }

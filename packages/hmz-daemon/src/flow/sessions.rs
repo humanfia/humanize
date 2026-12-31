@@ -101,11 +101,12 @@ impl Session {
             return;
         };
         inner.close().await;
-        let mut state = lock(&self.state);
-        state.spent = inner.usage();
-        state.inner = None;
-        state.parent = None;
-        drop(state);
+        let gone = {
+            let mut state = lock(&self.state);
+            state.spent = inner.usage();
+            (state.inner.take(), state.parent.take())
+        };
+        drop(gone);
         // Of one that is over, only what it spent may still be asked.
         for one in hooks::KINDS {
             self.hooks.set(one.0, None);

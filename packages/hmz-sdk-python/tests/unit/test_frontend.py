@@ -12,7 +12,6 @@ import sys
 import tempfile
 import threading
 import time
-import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
@@ -271,11 +270,6 @@ def test_the_lock_of_a_settings_file_says_whether_it_is_had(
     lock.symlink_to(lock)
     with frontend.settings_locked(at) as none:
         assert none is None
-
-
-def test_a_settings_file_of_an_earlier_release_is_read_as_this_one_writes_it() -> None:
-    said = tomllib.loads(frontend.settings_from_yaml("theme: dark\nlisten: [p2p]\n"))
-    assert (said["theme"], said["listen"]) == ("dark", ["p2p"])
 
 
 def test_a_file_is_written_whole_with_the_mode_asked_for(tmp_path: Path) -> None:

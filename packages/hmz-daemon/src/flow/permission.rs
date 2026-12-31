@@ -42,7 +42,7 @@ fn rules(permission: &Permission) -> Vec<(String, Access)> {
 
 /// A rule's path tidied, or why it is none: anchored at `/`, `~` or `.`, with no `..`, no glob
 /// and no NUL.
-fn tidied(path: &str) -> Result<String, String> {
+pub(crate) fn tidied(path: &str) -> Result<String, String> {
     let (head, rest) = path.split_once('/').unwrap_or((path, ""));
     let parts: Vec<&str> = rest
         .split('/')

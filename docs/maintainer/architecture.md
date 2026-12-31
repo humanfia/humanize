@@ -256,9 +256,7 @@ writes it, and `tests/integration/test_core_wire_shapes.py` holds it to the orig
 
 A command of `hmz` is one that `packages/hmz/src/hmz/cli` has: `COMMANDS` of `cli/__init__.py` holds
 those that read their own line, and `cli/commands/` those that are declared. No other package adds
-one. What 0.5 had and is a program's now is in `cli/moved.py`: most say the line to run in their
-place, and `hmz connector stdio` and `hmz serve`, which clients and login services of 0.5 run,
-become that program for one minor release more.
+one. What 0.5 had and is a program's now is no command: it is refused as any unknown one is.
 
 | Distribution | Package directory | Ships |
 | --- | --- | --- |

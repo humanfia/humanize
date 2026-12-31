@@ -119,7 +119,6 @@ subprocess:
     - ${SHELL}
     - ls
     - hmz-connector
-    - hmz
     # stdio: there, for a csh or tcsh login shell alone
     - env
     - getconf

@@ -39,10 +39,8 @@ filesystem:
     - "ssh:${HOME}/.local/bin/{hmz-daemon,hmz-connector}"
     - wsl:${XDG_RUNTIME_DIR}/hmz/daemon.json
     - wsl:${TMPDIR}/hmz-{uid}/daemon.json
-    - wsl:${TMPDIR}/humanize-{uid}/daemon.json
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ssh:${TMPDIR}/hmz-{uid}/daemon.json
-    - ssh:${TMPDIR}/humanize-{uid}/daemon.json
   write:
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/.window-state.json
     - ${APPDATA}\ai.humanfia.hmz\.window-state.json

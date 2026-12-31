@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 use super::Recorded;
 use crate::aichan::reach::Reach;
-use crate::api::workspace::resolved;
+use crate::api::workspace::folderless;
 use crate::api::{Ask, DaemonApp};
 use crate::epic::{Had, Liveness, ending, found, liveness, still_held, text};
 use crate::places::Places;
@@ -234,7 +234,7 @@ pub fn row(
         json!({"name": name, "role": one.role, "runs": one.spec()})
     });
     let said = json!({
-        "name": ran.name(), "workspace": workspace, "folderless": folderless(places, workspace),
+        "name": ran.name(), "workspace": workspace, "folderless": folderless(places, Path::new(workspace)),
         "kind": "flow", "flow": ran.flow, "task": first(&ran.task),
         "began": ran.began, "ended": ran.ended, "how": how, "error": ran.error,
         "agents": agents.collect::<Vec<_>>(), "sessions": ran.sessions.len(),
@@ -259,25 +259,6 @@ fn first(task: &str) -> String {
         Some((cut, _)) => format!("{}…", &line[..cut]),
         None => line.to_owned(),
     }
-}
-
-/// Whether a workspace is one made for a run of no folder, of this release or an earlier one.
-fn folderless(places: &Places, workspace: &str) -> bool {
-    let at = Path::new(workspace);
-    let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
-        return false;
-    };
-    let state = PathBuf::from(resolved(&places.state)).join("nofolder");
-    let temporary = PathBuf::from(resolved(&std::env::temp_dir()));
-    let user = nix::unistd::getuid();
-    let earlier = temporary.join(format!("humanize-{user}")).join("nofolder");
-    let random = name.to_str().and_then(|name| name.strip_prefix("hmz-"));
-    let random = random.is_some_and(|rest| {
-        let digits = rest.bytes().all(|one| one.is_ascii_digit());
-        let own = |one| matches!(one, b'a'..=b'z' | b'0'..=b'9' | b'_');
-        rest.len() == 8 && !digits && rest.bytes().all(own)
-    });
-    parent == earlier || parent == state && !state.is_symlink() || parent == temporary && random
 }
 
 #[cfg(test)]
@@ -337,21 +318,5 @@ mod tests {
         assert!(holds("STRASSE ΟΔΟΣ", "straße"));
         assert!(holds("οδος", "ΟΣ"));
         assert!(!holds("οδος", "x"));
-    }
-
-    #[test]
-    fn a_folderless_workspace_is_told_by_where_it_is() {
-        let root = tempfile::tempdir().unwrap();
-        let places = Places::under(root.path());
-        std::fs::create_dir_all(&places.state).unwrap();
-        let state = resolved(&places.state);
-        let temporary = resolved(&std::env::temp_dir());
-        let is = |at: String| folderless(&places, &at);
-        assert!(is(format!("{state}/nofolder/tmp1")));
-        assert!(!is(format!("{state}/nofolder/tmp1/deeper")));
-        assert!(is(format!("{temporary}/hmz-abcd_123")));
-        assert!(!is(format!("{temporary}/hmz-20260101")));
-        assert!(!is(format!("{temporary}/hmz-ABCD1234")));
-        assert!(!is(String::new()));
     }
 }

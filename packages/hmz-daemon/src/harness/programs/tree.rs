@@ -389,8 +389,8 @@ mod tests {
         let found: Vec<i32> = finds.looks().iter().map(|one| one.0.pid).collect();
         assert_eq!(found, [pid]);
         assert!(Tree::new(i32::MAX, &other).looks().is_empty());
-        assert_eq!(swept(&other), 0);
-        assert_eq!(swept(&mark), 1);
+        assert_eq!(swept(&other, &[]), 0);
+        assert_eq!(swept(&mark, &[]), 1);
         within("it ends", &mut || finds.looks().is_empty());
     }
 

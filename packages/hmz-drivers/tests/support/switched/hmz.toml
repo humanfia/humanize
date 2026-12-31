@@ -1,0 +1,12 @@
+# A harness of the tests' own whose owner starts its CLI: `cli.py`, put on PATH as `switched`.
+format = "0"
+type = "harness-driver"
+id = "switched"
+name = "Switched"
+description = "A harness whose owner starts its CLI, which does what its prompt says."
+
+[driver]
+object = "switched_driver:Switched"
+agent-mixins = ["fork"]
+reflective = ["mcp"]
+environment = true

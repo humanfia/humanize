@@ -136,6 +136,7 @@ jobs:
               - packages/coganchor/ci/**
               - packages/hmz-drivers/tests/unit/**
               - packages/hmz-drivers/tests/support/**
+              - packages/hmz-daemon/tests/composed/**
               - protocol/harnessdriver/openrpc.json
               - tests/support/doubles_agents.py
               - tests/support/installed.py

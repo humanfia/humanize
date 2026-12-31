@@ -9,9 +9,32 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 - **Level:** `breaking`
 - **Migration:** Every name that `hmz.sdk` offers today stays. A machine that the SDK provisions gets `hmz-daemon`, `hmz-connector` and `coganchor` and no `hmz` (unit 22): whoever types `hmz` there installs it there. A daemon that the SDK starts is no longer told of the caller's Python by `HMZ_PYTHON_FOUND` (unit 30): a flow that needs packages beside `hmz-flowrt` states them in `dependencies` of its `hmz.toml`, or `HMZ_PYTHON` names a Python that has them, which reaches the daemon as the rest of the caller's environment does. `hmz.sdk.frontend` may change in any release and is for `hmz` and `hmz-web` of the same version alone.
 
+## Inbound Contract Diff
+
+### `protocol/daemon/hmz-daemon.1.scd`
+
+- `DESCRIPTION`, *run* (unit 30)
+
+````diff
+-	keeping its own *XDG_\** locations, *HUMANIZE_HOME*, *HMZ_PYTHON* and
+-	*HMZ_PYTHON_FOUND*; a shell
++	keeping its own *XDG_\** locations, *HUMANIZE_HOME* and *HMZ_PYTHON*; a shell
+ 	that has not answered within 5 seconds, or fails, leaves its own environment
+````
+
+- `ENVIRONMENT`, *HMZ_PYTHON_FOUND* (unit 30)
+
+````diff
+-*HMZ_PYTHON_FOUND*
+-	The same, as filled in where the user named none: by the client that starts
+-	the daemon, to its own Python, and by *hmz-daemon* for its runners. Handed
+-	to nothing else.
+-
+````
+
 ## Outbound Effects Diff
 
-All of it is of `protocol/sdk/effects.yaml`, whose entries `cli`, `tui` and `web` take.
+All of it is of `protocol/sdk/effects.yaml`, but for what is under the name of another file.
 
 ### The Python of the caller (unit 30)
 
@@ -27,3 +50,17 @@ All of it is of `protocol/sdk/effects.yaml`, whose entries `cli`, `tui` and `web
 ```yaml
     - HMZ_PYTHON_FOUND  # on that daemon, where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
 ```
+
+### `protocol/daemon/effects.yaml`
+
+- `env.read` (unit 30)
+
+````diff
+-    - HMZ_PYTHON_FOUND  # the same, as whoever starts this process found it
+````
+
+- `env.write` (unit 30)
+
+````diff
+-    - HMZ_PYTHON_FOUND  # for the runners, and unset for all else
+````

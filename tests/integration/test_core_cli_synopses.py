@@ -468,6 +468,8 @@ def test_every_command_is_in_a_synopsis() -> None:
     named = {words[:at] for words in _by_command() for at in range(1, len(words) + 1)}
 
     assert set(_said()) - named == set()
+    gone = {"web", "ctl", "service", "connector", "serve"}
+    assert not gone & {words[0] for words in {*named, *_said()} if words}
 
 
 def _helped(command: tuple[str, ...]) -> dict[str, bool]:

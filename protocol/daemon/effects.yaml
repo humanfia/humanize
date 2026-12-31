@@ -21,6 +21,7 @@
 # {env-driver:source}, {harness-driver:source}: what `envdrivers.install`, `harnessdrivers.install` name
 # {role:skill}: the repository of a skill that a role of a flow names, by a URL or a path
 # {harness:home}, {harness:home-var}: a harness's real home, and the variable that moves it
+# {harness:state}: each directory a harness keeps its state in
 # {harness:runtime}, {harness:program}: the program of a harness, by its path and as it is started
 # {harness:argv}, {harness:env}: a command a harness driver asks for, and a variable it sets there
 # {home:made}: a directory a harness driver asks for under {harness:home}
@@ -51,21 +52,20 @@ filesystem:
     # To ask the login shell what it exports:
     - /bin/env
     - /usr/bin/env
-    # What earlier releases left, and the login service:
-    - ${HOME}/.cache/humanize/{litellm,shadows}/**
+    # The login service:
     - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
-    # The desktop app's own directories, for the move from earlier releases and for the fence:
-    - ${HOME}/Library/{Application Support,Logs,WebKit,Caches}/ai.humanfia.humanize/
-    - ${HOME}/Library/Application Support/ai.humanfia.humanize/**
+    # The desktop app's own directories, for the fence:
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/config.json
     - ${HOME}/Library/{WebKit,Caches}/ai.humanfia.hmz/
-    # Humanize's own directories, those of earlier releases included:
+    # Directories of earlier releases: whether each is there, to keep it from agents
+    - ${HOME}/.cache/humanize/{litellm,shadows}/
+    - ${HUMANIZE_HOME}/
+    - ${HOME}/.hmz/
+    # Humanize's own directories:
     - "{sdk:original-tmpdir}/hmz-{uid}/"  # whose it is
-    - ${TMPDIR}/hmz-????????/
-    - ${TMPDIR}/humanize-{uid}/nofolder/
     - ${XDG_CONFIG_HOME}/hmz/**
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_STATE_HOME}/hmz/**
@@ -74,8 +74,6 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
-    - ${HUMANIZE_HOME}/**
-    - ${HOME}/.hmz/**
     # What an epic, its flow and its harnesses are given:
     - "{harness:home}/**"  # the sessions of an epic, for a bundle or a backup; what a harness driver asks to read
     - "{harness:runtime}"
@@ -161,6 +159,8 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
     - "{harness:home}/{home:made}/"  # where missing
+    - "{harness:state}/"  # where missing, before a fenced turn
+    - "{harness:runtime}/"  # an empty store of its program, which its CLI fills
     # In a `local` env, by a flow, or by a person in its panels:
     - "{workspace}/**"
     - "{env:path}"
@@ -380,7 +380,7 @@ env:
 
 subprocess:
   exec:
-    - systemctl  # by `service`; and to find an earlier service
+    - systemctl  # by `service`
     - launchctl  # by `service`, on a Mac
     - hmz-connector  # by `serve`
     - ${SHELL}  # what the login shell exports, for `serve` and on a stdio destination

@@ -147,7 +147,12 @@ impl Driver {
     }
 
     async fn asks(&self, method: &str, params: Value) -> Result<Value, String> {
-        let said = within(self.peer.call(method, params)).await;
+        within(self.asked(method, params)).await
+    }
+
+    /// The same, for as long as it takes.
+    async fn asked(&self, method: &str, params: Value) -> Result<Value, String> {
+        let said = self.peer.call(method, params).await;
         said.map_err(|why| match why {
             CallError::Refused(fault) => format!("{}: {}", fault.kind(), fault.message),
             why => why.to_string(),
@@ -263,6 +268,33 @@ async fn until(what: &str, is: impl Fn() -> bool) {
     waited.unwrap_or_else(|_| panic!("{what} never came"));
 }
 
+/// Waits for what is long, for as long as `far` says that more of it has come: how fast it comes is
+/// the machine's to say, and that it goes on is not.
+async fn while_it_goes_on<T>(does: impl Future<Output = T>, far: impl Fn() -> usize) -> T {
+    let mut does = std::pin::pin!(does);
+    let mut was = far();
+    loop {
+        if let Ok(said) = tokio::time::timeout(PATIENCE, &mut does).await {
+            return said;
+        }
+        let now = far();
+        assert!(now > was, "nothing more came after {now}");
+        was = now;
+    }
+}
+
+/// Waits until every one of these has come so far.
+async fn all_read(most: usize, read: impl Fn() -> Vec<usize>) {
+    // One that has all it is waited for does not hide another that has come to a stand.
+    let far = || read().iter().map(|one| *one.min(&most)).sum();
+    let waits = async {
+        while read().iter().any(|one| *one < most) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    while_it_goes_on(waits, far).await;
+}
+
 /// REQ-HRNDRV-057, INV-HRNDRV-007, INV-HRNDRV-008 (Output and an exit together): all of it, in
 /// order and never more than a mebibyte of it unacknowledged, and then the end.
 #[tokio::test(flavor = "multi_thread")]
@@ -302,14 +334,15 @@ async fn inv_hrndrv_008_a_flood_waits_for_its_reader() {
     let (id, _) = driver.starts("yes 0123456").await;
     let read = || {
         let told = driver.told.lock().unwrap();
-        told.said.get(&format!("{id} stdout")).map_or(0, Vec::len)
+        let said = told.said.get(&format!("{id} stdout"));
+        vec![said.map_or(0, Vec::len)]
     };
-    until("a mebibyte", || read() >= MOST).await;
+    all_read(MOST, read).await;
     let beside = driver.shell("echo beside");
     let said = driver.does("process.run", beside).await;
     assert_eq!(decoded(&said["out"]), "beside\n");
     // Longer than all the controller lets wait for this end before it gives a session up.
-    until("much more", || read() >= 64 * MOST).await;
+    all_read(64 * MOST, read).await;
     let stops = json!({"process": id, "grace_ms": 0});
     let how = driver.does("process.stop", stops).await;
     assert!([json!(15), json!(9)].contains(&how["signal"]), "{how}");
@@ -341,10 +374,7 @@ async fn inv_hrndrv_008_several_floods_wait_beside_a_quiet_program() {
     };
     // More of them all than the controller lets wait for this end before it gives a session up.
     for (nth, most) in [8, 16, 24, 32].into_iter().enumerate() {
-        until("much more of each", || {
-            floods.iter().all(|id| read(id) >= most * MOST)
-        })
-        .await;
+        all_read(most * MOST, || floods.iter().map(|id| read(id)).collect()).await;
         let typed = json!({"process": quiet, "data": STANDARD.encode(format!("{nth}\n"))});
         let said = driver.does("process.write", typed).await;
         assert_eq!(said, json!({"open": true}));
@@ -449,11 +479,18 @@ async fn what_is_never_read_is_answered_as_it_is_given_up_or_the_program_ends() 
 async fn a_program_that_writes_more_than_is_answered_is_stopped() {
     let driver = Driver::new().await;
     let pid = driver.root.join("pid");
+    let far = driver.root.join("far");
+    // A mebibyte at a time, for it to say how far it is.
     let does = format!(
-        "echo $$ > '{}'; head -c 33554432 /dev/zero; head -c 33554433 /dev/zero >&2; exec sleep 600",
-        pid.display()
+        "echo $$ > '{}'; far() {{ echo >> '{}'; }}; \
+         for one in $(seq 32); do head -c 1048576 /dev/zero; far; done; \
+         for one in $(seq 32); do head -c 1048576 /dev/zero >&2; far; done; \
+         head -c 1 /dev/zero >&2; exec sleep 600",
+        pid.display(),
+        far.display()
     );
-    let ran = driver.asks("process.run", driver.shell(&does)).await;
+    let ran = driver.asked("process.run", driver.shell(&does));
+    let ran = while_it_goes_on(ran, || fs::read(&far).map_or(0, |one| one.len())).await;
     let why = ran.unwrap_err();
     assert!(why.starts_with("TooLarge"), "{why}");
     assert!(!processes::runs(read(&pid).trim().parse().unwrap()));
@@ -980,10 +1017,10 @@ async fn a_directory_that_is_to_be_there_is_made_for_the_user() {
     driver.ends().await;
 }
 
-/// What names a session is refused, with nothing started: nothing here holds a program to the
-/// permission of one yet.
+/// What names a session that is not there is refused, with nothing started: nothing says what a
+/// program of it is held to.
 #[tokio::test(flavor = "multi_thread")]
-async fn nothing_is_started_for_a_session() {
+async fn nothing_is_started_for_a_session_there_is_not() {
     let driver = Driver::new().await;
     let ran = driver.root.join("ran");
     for (method, params) in [
@@ -995,10 +1032,7 @@ async fn nothing_is_started_for_a_session() {
         let mut params = params;
         params["session_id"] = "s".into();
         let refused = driver.asks(method, params).await.unwrap_err();
-        assert!(
-            refused.starts_with("UnsupportedOperation"),
-            "{method} {refused}"
-        );
+        assert!(refused.starts_with("NotFound"), "{method} {refused}");
     }
     assert!(!ran.exists());
     assert_eq!(driver.home.pid(), None, "a controller was started");

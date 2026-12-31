@@ -29,6 +29,7 @@
 # {rpc:account} the directory of an account a call names
 # {rpc:sessions} the directory a run keeps its sessions in, {rpc:kept} a conversation kept
 # {rpc:skill} a skill a session is given
+# {rpc:given} the directory runs.given names, {rpc:home} the path home.open answers
 # {uv:index} a package index uv's or pip's own configuration or variables name
 # {target:argv} the words of an exec:// target
 # {python} the Python this process runs on, {python:site} where its packages are installed, and
@@ -63,6 +64,7 @@ filesystem:
     - "{rpc:sessions}/**"  # a run's sessions, resumed, forked or kept
     - "{rpc:kept}/**"
     - "{rpc:skill}/**"
+    - "{rpc:home}/**"  # claude, codex, mcode: what the CLI wrote in the home it was started in
     # engine: the virtual homes, and the controller's record
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
@@ -177,6 +179,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
     - "{rpc:account}/**"  # engine: a sign-in its CLI refreshed
     - "{rpc:sessions}/**"  # engine: a run's sessions, and the copies session.keep makes
+    - "{rpc:given}/**"  # agy, devin, dsh, pi: what each writes for its CLI to load
     - "{harness:home}/{harness:kept-paths}/**"  # engine: a session forked or carried on, not kept by a run
     - ${HOME}/.minimax-code/.mcode-active/*.json  # mcode: its registration alone, never through links
     # devin, dsh and pi: what each writes for its CLI to load
@@ -206,6 +209,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
     - "{rpc:account}/**"  # engine: a sign-in its CLI refreshed
     - "{rpc:sessions}/**"  # engine: a run's sessions, and the copies session.keep makes
+    - "{rpc:given}/**"  # agy, devin, dsh, pi: what each writes for its CLI to load
     - "{harness:home}/{harness:kept-paths}/**"  # engine: a session forked or carried on, not kept by a run
     # engine: made empty before a fenced turn, for its fence to be drawn around
     - "{harness:state}/"
@@ -241,6 +245,7 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/homes/**
     - ${TMPDIR}/hmz-{uid}/homes/**
     - "{rpc:sessions}/**"  # engine: a copy half made
+    - "{rpc:given}/**"  # agy, devin, dsh, pi: what each writes for its CLI to load
     - "{harness:home}/{harness:kept-paths}/**/.*.new"  # engine: what a session's file is written as first
     - ${HOME}/.minimax-code/.mcode-active/*.json  # mcode: its registration alone, never through links
     # devin, dsh and pi: what each wrote for its CLI to load

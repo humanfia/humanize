@@ -78,7 +78,7 @@ pub enum Carrier {
     None,
     /// The `hmz-connector` of the version asked for.
     Own,
-    /// One of another version, or the `hmz` of an earlier release.
+    /// One of another version.
     Other,
 }
 
@@ -91,8 +91,8 @@ pub struct Found {
     /// run on that machine, or empty.
     whole: String,
     pub carrier: Carrier,
-    /// The version of what carries a session there, or of an `hmz` that carries none; None where
-    /// there is nothing of Humanize.
+    /// The version of what carries a session there, or else of an `hmz` alone, which carries none;
+    /// None where there is nothing of Humanize.
     pub version: Option<String>,
     /// Which of the programs that putting them there takes it has.
     tools: Vec<String>,

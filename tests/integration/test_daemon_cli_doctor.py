@@ -185,11 +185,11 @@ def test_a_look_at_another_machine_replaces_nothing_there(
     assert "hmz 1.2.3" in controller["summary"]
 
 
-def test_one_too_old_to_be_reached_there_is_left_as_well(
+def test_one_that_cannot_be_reached_there_is_left_as_well(
     host: Host, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    host.has_hmz("1.0.0", connects=False)
+    host.has_hmz("1.0.0")
     controller = _of_box(capsys, status=3)["controller"]
     assert (host.held(), host.fetched()) == ([], [])
     assert controller["status"] == "fail"
-    assert "hmz 1.0.0 on box is too old to be reached" in controller["summary"]
+    assert "hmz 1.0.0 on box has no hmz-connector" in controller["summary"]

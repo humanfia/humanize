@@ -43,7 +43,6 @@ def test_the_commands_are_these() -> None:
         "version",
         "doctor",
         "update",
-        "migrate",
         "tui",
         "run",
     ]

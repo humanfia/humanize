@@ -25,6 +25,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+use super::composing::session::Composer;
 use super::programs::{self, Programs};
 use crate::lifecycle::logs;
 use crate::places::Places;
@@ -63,6 +64,8 @@ pub trait Route: Send + Sync {
     /// Refuses to start a program of it, where the project's settings would have that act on
     /// another machine than the project's.
     async fn crosses(&self) -> Result<(), Failure>;
+    /// What composes its programs, None where its driver starts them by itself.
+    fn composes(&self) -> Option<Arc<Composer>>;
 }
 
 /// What a session was opened with that a program of its CLI may call.
@@ -442,6 +445,11 @@ impl Driving {
     /// Has what the driver says of a session reach it, for as long as there is anybody to.
     pub fn routes(&self, session: &str, to: Weak<dyn Route>) {
         self.routes.holds(session, to);
+    }
+
+    /// Ends what was started for a session, and removes the homes made for it.
+    pub async fn leaves(&self, session: &str) {
+        self.programs.leaves(session).await;
     }
 
     #[cfg(test)]

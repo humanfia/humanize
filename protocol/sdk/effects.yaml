@@ -48,7 +48,6 @@ filesystem:
     # On the machine of an ssh or wsl route, or of a Channel: its daemon, its programs, those in use:
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ssh:{route:tmp}/hmz-{uid}/daemon.json
-    - ssh:{route:tmp}/humanize-{uid}/daemon.json
     - "ssh:${XDG_DATA_HOME}/hmz/programs/**"
     - ssh:/proc/{pid}/exe
     - ssh:${XDG_RUNTIME_DIR}/hmz/hosts/*.json

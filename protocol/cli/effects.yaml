@@ -2,15 +2,13 @@
 # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
 # {source:name} is a value known only at run time, those of protocol/sdk/effects.yaml among them:
 # {arg:...} what the command line names;
-# {harness:skills} a skills folder the controller's `harnesses.skills` names;
-# {home:earlier} each home of an earlier release: ${HOME}/.hmz, and the one ${HUMANIZE_HOME} names.
-# Daemons are dialled, started and provisioned through hmz.sdk alone, but for `hmz serve` and
-# `hmz connector stdio`, which become those programs.
+# {harness:skills} a skills folder the controller's `harnesses.skills` names.
+# Daemons are dialled, started and provisioned through hmz.sdk alone.
 # Beside what stands below, all of protocol/sdk/effects.yaml but
 #   filesystem.read: ${XDG_DATA_HOME}/hmz/providers/**, ${XDG_DATA_HOME}/hmz/programs/**
 #   filesystem.read: ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service, ${HOME}/.ssh/config
 #   filesystem.read: {arg:archive}, {flow:dir}/hmz.toml, ${XDG_RUNTIME_DIR}/hmz/
-#   filesystem.read: ${TMPDIR}/hmz-{uid}/, ssh:{route:tmp}/humanize-{uid}/daemon.json
+#   filesystem.read: ${TMPDIR}/hmz-{uid}/
 #   filesystem.create: ${XDG_DATA_HOME}/hmz/, /tmp/*/, {arg:destination}/
 #   filesystem.delete: /tmp/*/
 #   env.read: HUMANIZE_AICHAN_LINK
@@ -29,45 +27,19 @@ filesystem:
     - "{harness:skills}/**"  # `hmz skill`
     - "{arg:dir}/**"  # `hmz skill --dir`
     - "{arg:file}"  # a file a command names
-    - "{home:earlier}/"  # `hmz migrate`, and the check for it as hmz starts
-    - "{home:earlier}/{settings.yaml,.settings.yaml.lock,.moved}"  # `hmz migrate`
-    - "{home:earlier}/{ai,chats,epics,flows,flowverses,history.jsonl,identity,providers,web-port}{,/**}"  # `hmz migrate`
-    - "${HOME}/.cache/humanize/{litellm,shadows}{,/**}"  # `hmz migrate`
-    - ${XDG_CONFIG_HOME}/hmz/settings.yaml  # `hmz migrate`
-    - "${HOME}/Library/Application Support/ai.humanfia.humanize{,/**}"  # `hmz migrate`, on macOS
-    - ${HOME}/Library/{Logs,WebKit,Caches}/ai.humanfia.humanize/  # `hmz migrate`, on macOS
-    - ${HOME}/Library/Application Support/ai.humanfia.hmz/  # `hmz migrate`, on macOS
-    - ${TMPDIR}/humanize-{uid}/nofolder/  # `hmz migrate`
-    - ${TMPDIR}/humanize-{uid}/nofolder/*/  # `hmz migrate`
-    - ${TMPDIR}/hmz-????????/  # `hmz migrate`
   write:
     - "{harness:skills}/hmz/SKILL.md"  # `hmz skill add`
     - "{harness:skills}/hmz/reference.md"
     - "{arg:dir}/hmz/SKILL.md"
     - "{arg:dir}/hmz/reference.md"
-    - ${XDG_STATE_HOME}/hmz/migration.json  # `hmz migrate`, and the check for it as hmz starts
-    - "${XDG_DATA_HOME}/hmz/{chats,epics}/*/.hmz-migrate-*/*/{chat.jsonl,epic.jsonl}"  # `hmz migrate`
   create:
-    - ${XDG_CONFIG_HOME}/  # `hmz migrate`, and whatever writes settings.toml
+    - ${XDG_CONFIG_HOME}/  # whatever writes settings.toml
     - "{arg:destination-dir}/.*.new"  # `hmz run export`
     - "{harness:skills}/hmz/"  # `hmz skill add`
     - "{harness:skills}/hmz/.*.new"
     - "{arg:dir}/hmz/"
     - "{arg:dir}/hmz/.*.new"
-    - "${XDG_STATE_HOME}{,/hmz}/"  # `hmz migrate`, and the check for it as hmz starts
-    - ${XDG_STATE_HOME}/hmz/.migration.lock  # `hmz migrate`, and the check for it as hmz starts
-    - ${XDG_STATE_HOME}/hmz/.migration.json.*.new  # `hmz migrate`, and the check for it as hmz starts
-    - "${XDG_CONFIG_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`
-    - "${XDG_DATA_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`
-    - "${XDG_DATA_HOME}/hmz/{chats,epics}/*/.hmz-migrate-*{,/**}"  # `hmz migrate`
-    - "${XDG_STATE_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`
-    - "${HOME}/Library/Application Support/.hmz-migrate-*{,/**}"  # `hmz migrate`, on macOS
-    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `hmz migrate`, where there is none
-    - "${XDG_DATA_HOME}{,/hmz}/"  # `hmz migrate`
-    - "${XDG_DATA_HOME}/hmz/{ai,flows,flowverses,identity,providers}{,/**}"  # `hmz migrate`, where there is none
-    - "${XDG_DATA_HOME}/hmz/{chats,epics}{,/**}"  # `hmz migrate`
-    - "${XDG_STATE_HOME}/hmz/{history.jsonl,litellm,web-port}{,/**}"  # `hmz migrate`, where there is none
-    - "${HOME}/Library/Application Support/ai.humanfia.hmz{,/**}"  # `hmz migrate`, on macOS
+    - "${XDG_DATA_HOME}{,/hmz}/"  # for the programs of its release
   delete:
     - "{arg:destination-dir}/.*.new"
     - "{harness:skills}/hmz/SKILL.md"  # `hmz skill rm`
@@ -76,22 +48,7 @@ filesystem:
     - "{arg:dir}/hmz/SKILL.md"
     - "{arg:dir}/hmz/reference.md"
     - "{arg:dir}/hmz/"
-    - ${XDG_STATE_HOME}/hmz/.migration.json.*.new  # `hmz migrate`, and the check for it as hmz starts
-    - "${XDG_CONFIG_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`
-    - "${XDG_DATA_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`
-    - "${XDG_DATA_HOME}/hmz/{chats,epics}/*/.hmz-migrate-*{,/**}"  # `hmz migrate`
-    - "${XDG_STATE_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`
-    - "${HOME}/Library/Application Support/.hmz-migrate-*{,/**}"  # `hmz migrate`, on macOS
-    - "{home:earlier}/{settings.yaml,.settings.yaml.lock,.moved}"  # `hmz migrate`, once the user agrees to a cleanup, as is all below
-    - "{home:earlier}/{ai,chats,epics,flows,flowverses,history.jsonl,identity,providers,web-port}{,/**}"  # `hmz migrate`: what was copied, as long as it is what was verified
-    - "{home:earlier}/"  # `hmz migrate`
-    - "${HOME}/.cache/humanize/{litellm,shadows}{,/**}"  # `hmz migrate`
-    - ${HOME}/.cache/humanize/  # `hmz migrate`
-    - ${XDG_CONFIG_HOME}/hmz/settings.yaml  # `hmz migrate`
-    - "${XDG_DATA_HOME}/hmz/epics/*/*{,/**}"  # `hmz migrate`
-    - "${HOME}/Library/Application Support/ai.humanfia.humanize{,/**}"  # `hmz migrate`, on macOS
-    - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}  # `hmz migrate`
-  tmpdir: true  # Python tries it, for `hmz migrate`
+  tmpdir: true  # Python tries it as it looks for it
 
 network:
   outbound: []
@@ -100,7 +57,6 @@ network:
 env:
   read:
     - CI
-    - HUMANIZE_HOME  # an earlier home, for `hmz migrate` to find
     - NO_COLOR
     - FORCE_COLOR
     - TERM
@@ -117,7 +73,7 @@ subprocess:
   exec:
     - "{python}"  # `hmz update`
     - launchctl  # `hmz doctor`
-    - systemctl  # `hmz doctor`, `hmz migrate`, and the check for it as hmz starts
+    - systemctl  # `hmz doctor`
     - uv  # `hmz update`
     - pipx
   ipc: []

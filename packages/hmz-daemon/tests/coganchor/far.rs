@@ -31,7 +31,13 @@ pub struct Home {
 
 impl Home {
     pub fn new() -> Self {
-        let root = tempfile::Builder::new().prefix("hmz-c").tempdir().unwrap();
+        Self::within(&std::env::temp_dir())
+    }
+
+    /// One in a directory of its own in this one.
+    pub fn within(under: &Path) -> Self {
+        let mut root = tempfile::Builder::new();
+        let root = root.prefix("hmz-c").tempdir_in(under).unwrap();
         let at = |name: &str| root.path().join(name).join("hmz");
         let places = Places {
             config: at("config"),

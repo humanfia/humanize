@@ -196,14 +196,14 @@ fn what_there_is_no_room_for_is_named_where_it_is_a_path() {
     assert_eq!(said, format!("{full}: '/kept/1'"));
 }
 
-/// REQ-DAEMON-036: a chat an earlier version kept as an epic is a chat here.
+/// REQ-DAEMON-036: a chat 0.2 kept as an epic is an epic here.
 #[test]
-fn a_chat_kept_as_an_epic_is_a_chat() {
+fn a_chat_kept_as_an_epic_is_an_epic() {
     let here = here();
     let record = lines(&[began(json!({"kind": null, "flow": "chat"}))]);
     let at = here.brings("1", &record, &[]).unwrap();
-    assert_eq!(at, under(&here.places, Kind::Chat, "/w").join("1"));
-    assert!(at.join(CHATTED).is_file() && !at.join(JOURNAL).exists());
+    assert_eq!(at, under(&here.places, Kind::Epic, "/w").join("1"));
+    assert!(at.join(JOURNAL).is_file() && !at.join(CHATTED).exists());
     let again = here.brings("1", &record, &[]);
     assert!(matches!(again, Err(Refused::Here { .. })), "{again:?}");
 }

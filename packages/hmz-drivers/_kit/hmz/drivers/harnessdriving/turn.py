@@ -250,7 +250,14 @@ class Turn:
         flowing = session.agent.flowing
         if flowing is None or flowing.unoffered is None or not session.offers:
             return
-        if why := flowing.unoffered(session.engine.config.fence):
+        engine = session.engine
+        if engine.owned is None:
+            held: Any = engine.config.fence
+        else:
+            from .owning import fence
+
+            held = fence(engine.owned)
+        if why := flowing.unoffered(held):
             raise unrecoverable(f"{session.agent.harness}: {why}")
 
     # --------------------------------------------------------------------- steering

@@ -36,7 +36,7 @@ use std::path::PathBuf;
 use crate::cli::{CogArgs, CogMode};
 use crate::cog::homes::{Answers, Homeless, Lodgings, Virtual};
 use crate::exit;
-use crate::fence::seat::{Ended, Seat};
+use crate::fence::seat::{self, Ended, Seat};
 use crate::fence::{Fence, Sandbox};
 
 /// What a plain cog reads of its own environment rather than of its program's: where it makes
@@ -237,9 +237,11 @@ pub fn main(mode: &CogMode) -> i32 {
     // The program's environment and directory, where a pipe hands them over: what the cog
     // reads of an environment and a directory while it sets the program up is then the
     // program's, as a turn's is.
-    let seat = match mode.seat.map(crate::fence::seat::handed).transpose() {
-        Ok(handed) => handed.map_or_else(Seat::own, |(env, cwd)| {
+    let mut beside = seat::Beside::Own;
+    let seat = match mode.seat.map(seat::handed_beside).transpose() {
+        Ok(handed) => handed.map_or_else(Seat::own, |(env, cwd, naming)| {
             let cwd = physical(cwd);
+            beside = seat::Beside::Told(naming);
             // What the cog reads of its own environment -- the `PATH` it looks the program and
             // `bwrap` up on, where it makes its scratch -- is then the program's too.
             for (name, value) in owned(&env) {
@@ -262,7 +264,7 @@ pub fn main(mode: &CogMode) -> i32 {
             return exit::FAILED;
         }
     };
-    let _held = crate::fence::seat::hold(seat.env.clone(), seat.cwd.clone());
+    let _held = seat::hold_beside(seat.env.clone(), seat.cwd.clone(), beside);
     let args = match args_of(mode) {
         Ok(args) => args,
         Err(why) => {

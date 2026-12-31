@@ -1162,10 +1162,6 @@ def test_reading_a_run_line_loads_neither_the_interface_nor_the_daemon() -> None
     assert "hmz.cli" in loaded
     assert not {one for one in loaded if _covers("hmz.tui", one)}, loaded
     assert not {one for one in loaded if _covers("hmz.daemon", one)}, loaded
-    # Nor the move of an earlier release's storage, which only a line that names a flow notes.
-    assert not {one for one in loaded if _covers("hmz.cli._internal.migration", one)}, (
-        loaded
-    )
 
 
 def test_what_every_test_shares_knows_coganchor_as_a_program_alone() -> None:
