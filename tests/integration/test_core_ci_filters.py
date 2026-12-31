@@ -56,6 +56,9 @@ PR_CHECK_PLAN = ROOT / ".github/scripts/pr-check-plan.sh"
 #: The full cross-platform verification workflow holding the configurable runtime map.
 FULL_CHECK = ROOT / ".github/workflows/full-check.yml"
 
+#: What the plan of a full check reads its runtimes with.
+YQ, JQ = shutil.which("yq"), shutil.which("jq")
+
 #: What runs one check, here as on a runner.
 CI_RUN_TASK = ROOT / ".github/scripts/ci-run-task.sh"
 
@@ -1155,6 +1158,46 @@ def test_no_check_is_merged_without() -> None:
     assert jobs["debug-bins"]["if"] == (
         "${{ needs.dispatch.outputs.debug_bins == 'true' }}"
     )
+
+
+@pytest.mark.skipif(YQ is None or JQ is None, reason="needs yq and jq")
+@pytest.mark.parametrize("left_out", [None, "hmz", "hmz-web", "integration/core"])
+def test_full_check_is_planned_unless_a_suite_is_left_out(
+    left_out: str | None, tmp_path: Path
+) -> None:
+    dispatch = yaml.safe_load(FULL_CHECK.read_text())["jobs"]["dispatch"]
+    step = next(s for s in dispatch["steps"] if s.get("id") == "plan")
+    runtimes = yaml.safe_load(step["env"]["RUNTIMES"])
+    for runtime in runtimes:
+        runtime["tasks"] = [t for t in runtime["tasks"] if t != left_out]
+    output = tmp_path / "output"
+    output.touch()
+    # Where the machine has them: the PATH of a test holds little.
+    reads = {str(Path(one).parent) for one in (YQ, JQ) if one}
+
+    planned = subprocess.run(
+        ["bash", str(ROOT / step["run"])],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "PATH": os.pathsep.join([*sorted(reads), os.environ["PATH"]]),
+            "RUNTIMES": yaml.safe_dump(runtimes),
+            "ONLY": "",
+            "GITHUB_OUTPUT": str(output),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    if left_out is None:
+        assert planned.returncode == 0, planned.stderr
+        said = dict(line.split("=", 1) for line in output.read_text().splitlines())
+        assert json.loads(said["matrix"]) == runtimes
+        return
+    assert planned.returncode != 0
+    assert f": {left_out.removeprefix('integration/')}" in planned.stderr
+    assert not output.read_text()
 
 
 def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
