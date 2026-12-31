@@ -13,8 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from hmz.tui import own
-from hmz.tui._internal import words
+from hmz.tui import own, words
 from hmz.tui.views import chips
 
 #: hmz's own harness drivers, a directory apiece.

@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
-from hmz.tui._internal.model.figures import money, thousands
+from hmz.tui.model.figures import money, thousands
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence

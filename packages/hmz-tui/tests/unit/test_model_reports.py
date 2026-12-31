@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from hmz.tui._internal.model.look import APPEARANCES
-from hmz.tui._internal.model.reports import KEPT, SENT
+from hmz.tui.model.look import APPEARANCES
+from hmz.tui.model.reports import KEPT, SENT
 
 
 def test_what_is_sent_and_what_is_kept_are_said_apart() -> None:

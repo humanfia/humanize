@@ -25,11 +25,11 @@ from textual.widgets import OptionList
 
 from hmz.coganchor._internal.model import machines
 from hmz.sdk import Hmz
+from hmz.sdk._internal import where
+from hmz.sdk._internal.places import config
+from hmz.sdk._internal.reach import link
 from hmz.sdk._internal.reach.daemons import Daemons
 from hmz.tui import Humanize
-from hmz.tui._internal import where
-from hmz.tui._internal.places import config
-from hmz.tui._internal.reach import link
 from hmz.tui.asking import Asks
 from hmz.tui.pick import calls, daemons
 from hmz.tui.pick.daemons import (

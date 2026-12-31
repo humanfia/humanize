@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import time
 from typing import TYPE_CHECKING
 from unittest import mock
@@ -13,10 +14,10 @@ from textual.content import Content
 from textual.widgets import OptionList
 
 import hmz.tui.pick.flowsetup
-from hmz.tui._internal.model.board import ANYONE, FLOW
-from hmz.tui._internal.model.flows import EnvRole
-from hmz.tui._internal.model.watching import Figures, Shape, Under
 from hmz.tui.interface.prompt import Editor
+from hmz.tui.model.board import ANYONE, FLOW
+from hmz.tui.model.flows import EnvRole
+from hmz.tui.model.watching import Figures, Shape, Under
 from hmz.tui.monitoring.model import (
     OUTWORLDER,
     BoardSeen,
@@ -129,11 +130,7 @@ def _drawn(flow: str) -> tuple[EnvRole, ...]:
 @pytest.fixture
 def daemon() -> Iterator[None]:
     hmz.tui.pick.flowsetup.forget_declared()
-    with (
-        mock.patch("hmz.tui._internal.reach.local.start"),
-        mock.patch("hmz.tui._internal.where.at"),
-    ):
-        yield
+    yield
     hmz.tui.pick.flowsetup.forget_declared()
 
 
@@ -142,7 +139,7 @@ def test_declared_places_asks_the_daemon_off_the_loop_once() -> None:
     envs = [{"name": "ws", "cpu": 1}, {"name": "gpu", "cpu": 2, "gpu": 1}]
     peer = _asked({"name": "u15-flow", "envs": envs})
 
-    with mock.patch("hmz.tui._internal.reach.link.dialed", return_value=(peer, None)):
+    with mock.patch("hmz.sdk.Client.local", return_value=contextlib.nullcontext(peer)):
         found = _drawn("u15-flow")
         assert declared_places("u15-flow") == found
 
@@ -152,11 +149,11 @@ def test_declared_places_asks_the_daemon_off_the_loop_once() -> None:
 
 @pytest.mark.usefixtures("daemon")
 def test_a_flow_that_will_not_load_declares_nothing() -> None:
-    from hmz.tui._internal.rpc import RpcError
+    from hmz.sdk import Refused
 
-    peer = _asked(RpcError(404, "u15-broken cannot be set up: it will not import"))
+    peer = _asked(Refused("u15-broken cannot be set up: it will not import", code=404))
 
-    with mock.patch("hmz.tui._internal.reach.link.dialed", return_value=(peer, None)):
+    with mock.patch("hmz.sdk.Client.local", return_value=contextlib.nullcontext(peer)):
         declared_places("u15-broken")
         deadline = time.monotonic() + 10
         while peer.call.call_count == 0 and time.monotonic() < deadline:

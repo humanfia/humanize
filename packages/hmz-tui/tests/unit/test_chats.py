@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import contextlib
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pytest
 
-from hmz.tui._internal.reach import link, local
+from hmz.sdk import Client
 from hmz.tui.chats import Archived, Deletes, Renames, Resumes
 from hmz.tui.interface import chats
 from hmz.tui.views.chips import calls
@@ -85,12 +86,10 @@ class _Slow:
         *,
         idem: str | None = None,
         seconds: float | None = None,
-        timeout: float | None = None,
     ) -> dict[str, str]:
         del params, idem
-        limit = seconds if timeout is None else timeout
-        if limit is not None and limit < self.seconds:
-            msg = f"no answer to {method!r} in {limit}s"
+        if seconds is not None and seconds < self.seconds:
+            msg = f"no answer to {method!r} in {seconds}s"
             raise TimeoutError(msg)
         return {"slot": "chat:1", "chat": "c1"}
 
@@ -104,13 +103,9 @@ class _Slow:
 
 def _answers(monkeypatch: pytest.MonkeyPatch, slow: _Slow) -> None:
     """Has this machine's daemon, and any other, be this one."""
-
-    def dialed(at: object, *, kind: str) -> tuple[_Slow, dict[str, Any]]:
-        del at, kind
-        return slow, {}
-
-    monkeypatch.setattr(local, "start", lambda: None)
-    monkeypatch.setattr(link, "dialed", dialed)
+    monkeypatch.setattr(
+        Client, "local", mock.Mock(return_value=contextlib.nullcontext(slow))
+    )
     monkeypatch.setattr(chats, "remotes", lambda: slow)
 
 

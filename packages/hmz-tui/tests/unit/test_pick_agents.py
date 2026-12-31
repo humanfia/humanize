@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import pytest
 
-from hmz.tui._internal.model.accounts import Model
-from hmz.tui._internal.model.agents import Runs
-from hmz.tui._internal.model.flows import AgentRole
+from hmz.sdk.frontend import Model, Runs
+from hmz.tui.model.flows import AgentRole
 from hmz.tui.pick.agents import adding, complete, opens_on, serves, settled
 from hmz.tui.pick.calls import agents_here
 
@@ -27,11 +27,7 @@ def _role(name: str, harness: str = "", clis: Iterable[str] = ()) -> AgentRole:
 def _daemon(answer: object) -> Generator[mock.MagicMock]:
     peer = mock.MagicMock()
     peer.call.return_value = answer
-    with (
-        mock.patch("hmz.tui._internal.reach.local.start"),
-        mock.patch("hmz.tui._internal.where.at"),
-        mock.patch("hmz.tui._internal.reach.link.dialed", return_value=(peer, None)),
-    ):
+    with mock.patch("hmz.sdk.Client.local", return_value=contextlib.nullcontext(peer)):
         yield peer
 
 

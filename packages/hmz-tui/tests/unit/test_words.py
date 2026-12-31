@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.tui._internal import words
-from hmz.tui._internal.words import LANGUAGES, known, language, speak, t, texts
+from hmz.tui import words
+from hmz.tui.words import LANGUAGES, known, language, speak, t, texts
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -30,9 +30,7 @@ def test_catalogs_are_packaged_with_words_without_page() -> None:
 
     for lang in LANGUAGES:
         assert (
-            resources.files("hmz.tui._internal.words")
-            .joinpath("i18n", f"{lang}.json")
-            .is_file()
+            resources.files("hmz.tui.words").joinpath("i18n", f"{lang}.json").is_file()
         )
     assert not hasattr(words, "page")
 

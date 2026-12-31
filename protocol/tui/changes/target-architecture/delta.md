@@ -256,17 +256,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
      - PATH  # on an ssh host or in a WSL distribution, for the probe, the install and the carrier: ~/.local/bin first
 ```
 
-## ADDED Requirements
-
-### Requirement: REQ-TUI-007 Daemons through the SDK alone (unit 11)
-
-The TUI SHALL dial, start, provision and register daemons through the public members of `hmz.sdk` alone.
-
-#### Scenario: An SDK that reaches nothing
-- **GIVEN** an `hmz.sdk` whose ways to a daemon raise `OSError`, and a running daemon
-- **WHEN** `hmz tui` is started
-- **THEN** it opens no connection to that daemon and exits with status `3`
-
 ## MODIFIED Requirements
 
 ### Requirement: REQ-TUI-001 Target and workspace attachment on launch (unit 16)

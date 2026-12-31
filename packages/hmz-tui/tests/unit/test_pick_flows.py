@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import enum
 import html
@@ -15,11 +16,10 @@ import pytest
 from pydantic import BaseModel
 from pydantic.json_schema import GenerateJsonSchema
 
-import hmz.tui._internal.model as _hmz_model
-from hmz.tui._internal.model import SpecError
-from hmz.tui._internal.model.budget import Budget, Graceful
-from hmz.tui._internal.model.flows import AgentRole, EnvRole
-from hmz.tui._internal.rpc import RpcError
+import hmz.sdk.frontend
+from hmz.sdk import Refused
+from hmz.sdk.frontend import Budget, Graceful, SpecError
+from hmz.tui.model.flows import AgentRole, EnvRole
 from hmz.tui.pick import flowsetup, placing
 
 if TYPE_CHECKING:
@@ -82,15 +82,15 @@ class _Daemon:
             # The flow's own class refuses a message without a commit.
             given = dict(params["params"])
             if given.get("message") and not given.get("commit"):
-                raise RpcError(400, "Value error, a message needs commit=true")
+                raise Refused("Value error, a message needs commit=true", code=400)
             return {"params": given}
         assert method == "flows.get"
         name = str(params["name"])
         self.asked.append(name)
         if self.refusal:
-            raise RpcError(404, f"{name} cannot be set up: {self.refusal}")
+            raise Refused(f"{name} cannot be set up: {self.refusal}", code=404)
         if name not in self.declared:
-            raise RpcError(404, f"{name} is not a flow on offer here.")
+            raise Refused(f"{name} is not a flow on offer here.", code=404)
         return self.declared[name]
 
     def close(self) -> None:
@@ -102,11 +102,7 @@ def daemon() -> Iterator[_Daemon]:
     """Two flows that load, `talk` only somebody at the prompt; any other is not on offer."""
     held = _Daemon()
     flowsetup.forget_declared()
-    with (
-        mock.patch("hmz.tui._internal.reach.local.start"),
-        mock.patch("hmz.tui._internal.where.at"),
-        mock.patch("hmz.tui._internal.reach.link.dialed", return_value=(held, None)),
-    ):
+    with mock.patch("hmz.sdk.Client.local", return_value=contextlib.nullcontext(held)):
         yield held
     flowsetup.forget_declared()
 
@@ -154,9 +150,7 @@ def test_a_flow_is_asked_of_the_daemon_once_until_it_is_let_go_of(
 
 
 def test_a_daemon_not_reached_is_asked_again() -> None:
-    with mock.patch(
-        "hmz.tui._internal.reach.link.dialed", side_effect=OSError("not up")
-    ):
+    with mock.patch("hmz.sdk.Client.local", side_effect=OSError("not up")):
         assert flowsetup.declared_of("loop") is None
     assert flowsetup.declared_of("loop") is not None
 
@@ -257,7 +251,7 @@ def durations(monkeypatch: pytest.MonkeyPatch) -> None:
             raise SpecError(f"not a duration: {text}")
         return datetime.timedelta(minutes=int(text))
 
-    monkeypatch.setattr(_hmz_model, "parse_duration", parse)
+    monkeypatch.setattr(hmz.sdk.frontend, "parse_duration", parse)
 
 
 @pytest.mark.usefixtures("durations")

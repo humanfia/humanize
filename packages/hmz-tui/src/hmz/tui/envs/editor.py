@@ -22,9 +22,9 @@ from textual.binding import Binding
 from textual.screen import ModalScreen
 from textual.widgets import Static, TextArea
 
-from hmz.tui._internal.words import t
 from hmz.tui.closing import Closes
 from hmz.tui.pick.accounts import handed_over
+from hmz.tui.words import t
 
 from .model import _DOT, LARGE, _encoded, _sized, language_of, unified
 from .reach import _read
@@ -67,12 +67,12 @@ _EDITS = "edits"
 
 
 async def _edits_outside(host: App[Any], desk: Desk, path: str) -> None:
-    from hmz.tui._internal.places import cache, scratch
+    from hmz.sdk.frontend import directories, scratch
 
     say = desk.reach.say
     read = await _read(desk, path, cap=sys.maxsize)
     editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
-    kept = scratch(cache() / _EDITS)
+    kept = scratch(directories().cache / _EDITS)
     try:
         copy = kept / (posixpath.basename(path) or "file")
         copy.write_bytes(read.data)

@@ -12,11 +12,11 @@ from pydantic import BaseModel
 from textual.app import App
 from textual.binding import Binding
 
-from hmz.tui._internal.model.flows import Declaration, EnvRole
 from hmz.tui.app import Humanize
 from hmz.tui.history import History
 from hmz.tui.interface import state
 from hmz.tui.interface.prompt import Editor
+from hmz.tui.model.flows import Declaration, EnvRole
 from hmz.tui.pick.flowsetup import Declared
 
 if TYPE_CHECKING:

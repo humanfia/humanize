@@ -8,8 +8,7 @@ import math
 import pytest
 from pydantic import BaseModel, Field
 
-from hmz.tui._internal.model.agents import Runs
-from hmz.tui._internal.model.budget import Budget, Graceful
+from hmz.sdk.frontend import Budget, Graceful, Runs
 from hmz.tui.dropdown import Value
 from hmz.tui.pick import agents, flowsetup, marks, questions
 

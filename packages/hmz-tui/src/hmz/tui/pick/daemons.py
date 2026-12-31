@@ -15,7 +15,7 @@ from textual import work
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
-from hmz.tui._internal.words import t
+from hmz.tui.words import t
 
 from .accounts import _CALLED
 from .calls import _UNREACHED, LOCAL_DAEMON, _registered, _rpc, remotes
@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
     from textual.app import App
 
-    from hmz.tui._internal.reach.routes import Route
+    from hmz.sdk import Route
 
 __all__ = ["_stands"]
 
@@ -54,6 +54,10 @@ _ALIAS = "alias"
 _SSH_CONFIG, _ROUTED = "ssh-config", "routes"
 _MODES = (_SSH_CONFIG, _ROUTED)
 
+#: The pages of this machine's settings that :func:`hmz.sdk.frontend.carried` carries: never
+#: the accounts, which only a secret sets.
+_CARRIED = ("general", "nous", "runtimes", "backup")
+
 #: The rows of the daemon form besides its name and the host of the ssh config: its mode, its
 #: routes, and the secret an untrusted route is reached with.
 _MODE, _ROUTES, _SECRET = "mode", "routes", "secret"
@@ -61,17 +65,17 @@ _MODE, _ROUTES, _SECRET = "mode", "routes", "secret"
 
 def _aliases() -> list[str]:
     """Every host of the ssh config, or none where it cannot be read."""
-    from hmz.tui._internal.reach import sshconfig
+    from hmz.sdk.frontend import ssh_hosts
 
     try:
-        return sshconfig.aliases()
+        return ssh_hosts()
     except OSError:
         return []
 
 
 def _ssh(one: Mapping[str, Any] | None) -> Route | None:
     """The `ssh` route a daemon is reached by alone, or None where it is not one."""
-    from hmz.tui._internal.reach.routes import Route
+    from hmz.sdk import Route
 
     routes: list[str] = list((one or {}).get("routes") or [])
     if len(routes) != 1:
@@ -92,7 +96,7 @@ def _untrusted(said: str) -> Route | None:
     Returns:
       It, or None where every route that reads as one is trusted.
     """
-    from hmz.tui._internal.reach.routes import Route
+    from hmz.sdk import Route
 
     def parsed(one: str) -> Route | None:
         try:
@@ -291,7 +295,7 @@ class Daemoning(Form["dict[str, Any] | str"]):
         Raises:
           ValueError: Saying what is wrong with them.
         """
-        from hmz.tui._internal.reach.routes import Route
+        from hmz.sdk import Route
 
         if typed[_MODE] == _SSH_CONFIG:
             if not typed[_ALIAS]:
@@ -407,7 +411,7 @@ class Batching(Form[tuple[tuple[str, ...], tuple[str, ...]]]):
           daemons: Every daemon there is to carry them to, by name.
         """
         super().__init__()
-        self._pages: tuple[str, ...] = _registered().CARRIED
+        self._pages: tuple[str, ...] = _CARRIED
         self._daemons = tuple(daemons)
         self._typed_in = {
             **{f"{_PAGE_ROW}{one}": _YES for one in self._pages},
@@ -1073,7 +1077,7 @@ def _carried(pages: Sequence[str]) -> list[tuple[str, dict[str, Any]]]:
       LookupError, OSError, RuntimeError, ValueError: If this machine's daemon was not
         reached or refused, saying why.
     """
-    from hmz.tui._internal.reach.daemons import carried
+    from hmz.sdk.frontend import carried
 
     def asked(method: str, *wanted: str) -> Any:
         return _rpc(LOCAL_DAEMON, method) if set(wanted) & set(pages) else {}

@@ -9,8 +9,8 @@ import pytest
 from textual import work
 from textual.screen import Screen
 
+from hmz.sdk.frontend import Link
 from hmz.tui import Humanize
-from hmz.tui._internal.reach.link import Link
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.form import Form, Question
 from hmz.tui.pick.questions import Installs

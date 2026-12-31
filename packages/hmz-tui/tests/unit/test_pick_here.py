@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from hmz.tui._internal.model.accounts import Model
+from hmz.sdk.frontend import Model
 from hmz.tui.pick.calls import agents_here, kept_here
 
 if TYPE_CHECKING:
@@ -43,11 +44,7 @@ _BACKENDS: dict[str, Any] = {
 def _daemon(answer: object) -> Generator[mock.MagicMock]:
     peer = mock.MagicMock()
     peer.call.return_value = answer
-    with (
-        mock.patch("hmz.tui._internal.reach.local.start"),
-        mock.patch("hmz.tui._internal.where.at"),
-        mock.patch("hmz.tui._internal.reach.link.dialed", return_value=(peer, None)),
-    ):
+    with mock.patch("hmz.sdk.Client.local", return_value=contextlib.nullcontext(peer)):
         yield peer
 
 

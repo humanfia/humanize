@@ -18,8 +18,8 @@ import tomlkit
 from textual.widgets import OptionList
 
 from hmz.sdk import Hmz
+from hmz.sdk._internal.places import config
 from hmz.tui import Humanize
-from hmz.tui._internal.places import config
 from hmz.tui.flows.menu import Flows
 from hmz.tui.flows.questions import Fetches, Uninstalls
 from hmz.tui.pick.runs import Exporting, ImportingEpic

@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.sdk._internal.places import config
 from hmz.tui import Humanize
-from hmz.tui._internal.places import config
 from hmz.tui.flows.menu import Flows
 from hmz.tui.flows.shelf import Shelf
 from hmz.tui.interface import flows as reading

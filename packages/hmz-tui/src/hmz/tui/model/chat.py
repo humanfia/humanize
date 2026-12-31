@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
 
-    from hmz.tui._internal.model.agents import NativeCommand
+    from hmz.sdk.frontend import NativeCommand
 
 __all__ = ["RESERVED", "Prefer", "Resolved", "resolve"]
 

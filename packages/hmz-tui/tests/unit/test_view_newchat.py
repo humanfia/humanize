@@ -10,8 +10,7 @@ import pytest
 from textual.app import App, ComposeResult
 from textual.widgets import Input, OptionList, Static
 
-from hmz.tui import humanfia
-from hmz.tui._internal import words
+from hmz.tui import humanfia, words
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.pick.questions import Installs
 from hmz.tui.shell import Hints
