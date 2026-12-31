@@ -1518,6 +1518,43 @@ def test_a_recalled_conversation_is_forked_as_carried_on_in_another_directory(
     assert _transcript(snapshot, had).read_text() == "the word is papaya\n"
 
 
+@pytest.mark.parametrize("fence", [None, "workspace-write"])
+def test_sessions_kept_through_a_link_are_carried_where_the_permission_reaches_them(
+    spawner: Spawner,
+    claude: _Claude,
+    home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fence: str | None,
+) -> None:
+    """A `projects` the user keeps on another disk, as a session is forked elsewhere."""
+    del claude
+    # Every fence writes `/dev/shm`, which the directory of a test may be in.
+    monkeypatch.setattr("hmz.coganchor.fence.DEVICES", ())
+    had, there, disk = (tmp_path / one for one in ("had", "there", "disk"))
+    for one in (there, disk, home):
+        one.mkdir()
+    (home / "projects").symlink_to(disk)
+    rules = (("/", "read"), (str(had), "write"), (str(there), "write"))
+    agent = _held(tmp_path, _FREE if fence is None else _Permit(rules))
+    session = agent.new(had)
+    session("the word is papaya")
+    written = _transcript(home, had).with_name(f"{session.id}.jsonl")
+    carried = _transcript(home, there).with_name(written.name)
+    for one in (written, carried):
+        one.parent.mkdir()
+    written.write_text("the word is papaya\n")
+
+    if fence is None:
+        session.fork(cwd=there)("what was the word?")
+        assert carried.read_text() == "the word is papaya\n"
+    else:
+        with pytest.raises(PermissionError, match="may not write"):
+            session.fork(cwd=there)("what was the word?")
+        assert not carried.exists()
+    assert len(spawner.started) == (2 if fence is None else 1)
+
+
 def test_a_second_copy_of_a_conversation_is_refused_where_the_first_was_brought_in(
     spawner: Spawner, claude: _Claude, home: Path, tmp_path: Path
 ) -> None:

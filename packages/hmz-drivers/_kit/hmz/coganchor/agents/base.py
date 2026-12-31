@@ -1415,7 +1415,8 @@ class AgentBase(ABC):
         """What of this machine is read, or written, for this agent outside what holds it.
 
         As its fence does (:func:`_within`); or, for a CLI the owner starts, where the owner keeps
-        the session's files and nowhere else, however a link there leads.
+        the session's files, however a link there leads, and for one it starts here also what its
+        permission allows, as a link in its own home may lead anywhere.
         """
         if self.runs is None:
             return _within(self.fenced(), write=write)
@@ -1423,8 +1424,12 @@ class AgentBase(ABC):
         if kept is None:
             return lambda _path: False
         root = os.path.realpath(kept)
+        here = self.permit is not None and self.runs.where == "here"
+        allowed = self.permits(write=write)
         return lambda path: (
-            (at := os.path.realpath(path)) == root or at.startswith(f"{root}{os.sep}")
+            (at := os.path.realpath(path)) == root
+            or at.startswith(f"{root}{os.sep}")
+            or (here and allowed(path))
         )
 
     def permitted(self) -> Fence | None:
