@@ -16,7 +16,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, cast
 
-from hmz.coganchor.types import Found
+from hmz.harnessdrivers._shared.listed import Found
 
 __all__ = ["DATABASE", "FILE_GLOB", "has", "listed", "open_readonly"]
 

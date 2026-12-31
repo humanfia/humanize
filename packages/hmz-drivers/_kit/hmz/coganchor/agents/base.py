@@ -2833,7 +2833,7 @@ class AgentBase(ABC):
             # One that lets everything be written has them already, but in what is carved out.
             every = os.sep in fence.write
             fence = fence.granting(
-                read=[one for one in needs.read if not {one, os.sep} & {*fence.read}],
+                read=[one for one in needs.read if one not in fence.read],
                 write=[
                     one
                     for one in needs.write

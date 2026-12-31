@@ -22,17 +22,15 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sys
-import tempfile
 import threading
 import tomllib
 import urllib.parse
-import weakref
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.harnessdrivers._shared.placed import is_here, sign_in, writes
 from hmz.harnessdrivers.engine import ACP_ALWAYS as _ALWAYS
 from hmz.harnessdrivers.engine import ACP_ANSWERED as _ANSWERED
 from hmz.harnessdrivers.engine import ACP_CAPABILITIES as _CAPABILITIES
@@ -49,7 +47,6 @@ from hmz.harnessdrivers.engine import (
     StreamSessionBase,
     Unrecoverable,
     Usage,
-    providers,
 )
 from hmz.harnessdrivers.engine import acp_bridged as _bridged
 from hmz.harnessdrivers.engine import ended as _ended
@@ -59,8 +56,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
 
     from pydantic import BaseModel
-
-    from hmz.harnessdrivers.engine import Fence
 
 __all__ = ["DevinAgent", "DevinAgentConfig", "DevinSession"]
 
@@ -86,6 +81,12 @@ _SYSTEM_POLICY = {
     / "Devin"
     / "system.json",
 }.get(sys.platform, Path("/etc/devin/system.json"))
+
+#: What the isolated user config is written as, among what is given the CLI to load.
+_ISOLATED_NAME = "hmz.devin.json"
+
+#: What Devin is signed in by, in its data directory.
+_SIGN_IN = "credentials.toml"
 
 #: Isolated user config written for local fenced runs so personal cross-tool rules, MCP
 #: servers, and cloud plugins do not leak into flow sessions while project `AGENTS.md` stays on.
@@ -184,7 +185,7 @@ def _devin_data_dir(environ: Mapping[str, str]) -> Path:
     base = environ.get("XDG_DATA_HOME", "").strip()
     if base:
         return Path(base) / "devin"
-    return Path.home() / ".local" / "share" / "devin"
+    return Path(environ.get("HOME") or Path.home()) / ".local" / "share" / "devin"
 
 
 def _devin_config_dir(environ: Mapping[str, str]) -> Path:
@@ -204,8 +205,8 @@ class DevinAgentConfig(AgentConfig):
       isolated_config: Whether to pass a temporary isolated `config.json` disabling
         cross-tool imports and cloud plugins for local runs. Defaults to `None`, which
         enables isolation whenever the agent runs under a local fence and uses the user's
-        config otherwise. Ignored on remote native anchors where controller-local paths do
-        not exist.
+        config otherwise. Ignored where Devin runs on another machine, which has no file
+        that is written on this one.
       session_store: Optional `DEVIN_SESSION_STORE` override (`"sqlite"` or `"files"`).
         Empty string leaves the environment untouched.
       refusal_fallback: Optional ordered list of fallback models passed via
@@ -300,6 +301,48 @@ class DevinSession(StreamSessionBase):
                 argv += ["--refusal-fallback", fallback.strip()]
         return argv
 
+    def _starts(self) -> dict[str, Any]:
+        """What Devin reaches beyond the session's permission.
+
+        To write, where it keeps its sessions, its configuration and its cache, none of which
+        is in a home of the session's: its installed versions, among the first, stay read-only,
+        as every CLI's own program does. To read, the managed policy it runs under, and a
+        configuration that the agent names. And the hosts of an enterprise's own deployment,
+        for where the session has no network: those the policy and the sign-in it runs under
+        name.
+
+        By what the account says, or this process's own environment, and never by a variable of
+        the flow's, which is to open neither a path nor a host. One that moves Devin to another
+        sign-in leaves it, of the hosts of its account's or the user's, those that one names too.
+        A copy of this driver, which starts Devin itself, goes by all that Devin is started with.
+        """
+        account = self._agent.provider
+        started = self._environ() or dict(os.environ)
+        environ = started
+        if self._agent.owned is not None:
+            environ = dict(os.environ) | dict(
+                account.env if account is not None else {}
+            )
+        data_dir = _devin_data_dir(environ)
+        write = [data_dir, _devin_config_dir(environ), Path.home() / ".cache" / "devin"]
+        if sessions_dir := environ.get("DEVIN_SESSIONS_DIR", "").strip():
+            write.append(Path(sessions_dir))
+        read = [_SYSTEM_POLICY]
+        if named := str(getattr(self._agent.config, "config_file", "") or "").strip():
+            read.append(Path(named))
+        own = sign_in(self._agent, _SIGN_IN) or data_dir / _SIGN_IN
+        named = _credential_hosts(own)
+        if (moved := _devin_data_dir(started)) != data_dir:
+            theirs = _credential_hosts(moved / _SIGN_IN)
+            named = tuple(one for one in named if one in theirs)
+        hosts = (*_system_hosts(), *named)
+        # One under no directory that is named is of no place that a fence could let through.
+        needs = {
+            name: [str(one) for one in said if one.is_absolute()]
+            for name, said in (("read", read), ("write", write))
+        }
+        return {"needs": needs | ({"hosts": list(hosts)} if hosts else {})}
+
     def _stream(
         self, prompt: str, *, schema: type[BaseModel] | None = None
     ) -> Iterator[Event]:
@@ -391,7 +434,7 @@ class DevinSession(StreamSessionBase):
     ) -> None:
         """Sets mode and model, then overrides only a `thought_level` that auto can restore."""
         current_opened = opened
-        if self._turn_config.fence is not None and _needs_bypass(current_opened):
+        if writes(self._agent) is not None and _needs_bypass(current_opened):
             self._settle(
                 proc,
                 self._ask(
@@ -501,7 +544,7 @@ class DevinSession(StreamSessionBase):
     def _answers(self, at: object, method: str, params: dict[str, Any]) -> None:
         """Answers inbound JSON-RPC requests from `devin acp`."""
         if method == "session/request_permission":
-            granted = self._turn_config.fence is not None
+            granted = writes(self._agent) is not None
             self._send(
                 json.dumps(
                     {
@@ -695,9 +738,7 @@ class DevinAgent(AgentBase):
 
     def __init__(self, config: DevinAgentConfig, *, name: str | None = None) -> None:
         super().__init__(config, name=name)
-        self._isolated_dir: Path | None = None
-        self._isolated_file: Path | None = None
-        self._cleanup: weakref.finalize[Any, Any] | None = None
+        self._isolating = threading.Lock()
 
     @classmethod
     def has(cls, at: Path, session_id: str) -> bool:
@@ -711,43 +752,23 @@ class DevinAgent(AgentBase):
         return DevinSession(self, cwd)
 
     def config_path(self) -> str:
-        """Returns the `--config` file path for local runs, or empty on remote native anchors."""
+        """Returns the `--config` file path for local runs, or empty where Devin runs elsewhere."""
         config = self.config
         explicit = str(getattr(config, "config_file", "") or "").strip()
         if explicit:
             return explicit
-        anchor = self.anchor
-        if anchor is not None and anchor.native:
-            # A remote native anchor executes Devin on another machine where a controller-local
-            # temporary file does not exist.
-            return ""
         isolated: bool | None = getattr(config, "isolated_config", None)
-        use_isolated = (config.fence is not None) if isolated is None else isolated
-        if not use_isolated:
+        if isolated is None:
+            isolated = writes(self) is not None
+        if not isolated or not is_here(self):
             return ""
-        if self._isolated_file is None or not self._isolated_file.is_file():
-            # Among what is given its CLI to load, which only this agent's processes read.
-            directory = Path(tempfile.mkdtemp(prefix="hmz.devin.", dir=self.given()))
-            cfg_file = directory / "config.json"
-            cfg_file.write_text(json.dumps(_ISOLATED_CONFIG), encoding="utf-8")
-            self._isolated_dir = directory
-            self._isolated_file = cfg_file
-            self._cleanup = weakref.finalize(
-                self, shutil.rmtree, directory, ignore_errors=True
-            )
-        return str(self._isolated_file)
-
-    def stop(self) -> None:
-        """Stops sessions and removes any temporary isolated config directory."""
-        try:
-            super().stop()
-        finally:
-            cleanup = self._cleanup
-            self._cleanup = None
-            if cleanup is not None:
-                cleanup()
-            self._isolated_dir = None
-            self._isolated_file = None
+        # Among what is given its CLI to load, which no program of the agent's writes, and
+        # which goes with the agent.
+        at = self.given() / _ISOLATED_NAME
+        with self._isolating:
+            if not at.is_file():
+                at.write_text(json.dumps(_ISOLATED_CONFIG), encoding="utf-8")
+        return str(at)
 
     def environment(self) -> dict[str, str]:
         """Adds `DEVIN_SESSION_STORE` when configured on the agent."""
@@ -756,39 +777,6 @@ class DevinAgent(AgentBase):
         if store:
             env["DEVIN_SESSION_STORE"] = store
         return env
-
-    def _effective_credentials_path(self, data_dir: Path) -> Path:
-        """Returns the `credentials.toml` for the effective provider (mapped or default)."""
-        default_path = data_dir / "credentials.toml"
-        provider = self.provider
-        if provider is not None and provider.name:
-            for real, instead in providers.swaps(provider):
-                if Path(real).name == "credentials.toml":
-                    return Path(instead)
-        return default_path
-
-    def fenced(self) -> Fence | None:
-        """Grants Devin's mutable state, policy/config reads, and enterprise hosts under a fence.
-
-        Its installed versions stay read-only, as every CLI's own program does
-        (:meth:`AgentBase.fenced`).
-        """
-        fence = super().fenced()
-        if fence is None:
-            return None
-        environ = dict(os.environ) | self.environment()
-        data_dir = _devin_data_dir(environ)
-        config_dir = _devin_config_dir(environ)
-        cache_dir = Path.home() / ".cache" / "devin"
-        writes = [str(data_dir), str(config_dir), str(cache_dir)]
-        if sessions_dir := environ.get("DEVIN_SESSIONS_DIR", "").strip():
-            writes.append(sessions_dir)
-        reads: list[str] = [str(_SYSTEM_POLICY)]
-        if cfg := self.config_path():
-            reads.append(cfg)
-        creds_path = self._effective_credentials_path(data_dir)
-        extra_hosts = (*_system_hosts(), *_credential_hosts(creds_path))
-        return fence.granting(read=reads, write=writes, hosts=extra_hosts)
 
 
 def _needs_bypass(opened: dict[str, Any]) -> bool:

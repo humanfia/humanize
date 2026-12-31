@@ -9,6 +9,7 @@ drivers, and go with the last driver that starts its own.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hmz.coganchor.agents.config import Unserved
@@ -23,6 +24,7 @@ __all__ = [
     "is_mirrored",
     "is_online",
     "refuses_gate",
+    "sign_in",
     "starts_in",
     "work_of",
     "writes",
@@ -84,6 +86,18 @@ def _writes(permit: Permit) -> bool:
 
 def _holds(root: str, path: str) -> bool:
     return root in ("/", path) or path.startswith(f"{root}/")
+
+
+def sign_in(agent: AgentBase, name: str) -> Path | None:
+    """The file of its account that answers a credential file of its CLI's, by that one's name.
+
+    None where its account has none for it, or it runs as the user does.
+    """
+    from hmz.coganchor import providers
+
+    account = agent.provider
+    kept = () if account is None else providers.swaps(account)
+    return next((Path(at) for real, at in kept if Path(real).name == name), None)
 
 
 def starts_in(session: Any) -> str | None:

@@ -70,6 +70,7 @@ KEPT = {
         "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     ),
     "cursor-agent": Kept(".cursor", "CURSOR_CONFIG_DIR", "chats", ("mcp.json",)),
+    "devin": Kept(".local/share/devin", "", "cli/sessions"),
     "grok": Kept(".grok", "GROK_HOME", "sessions", ("config.toml",)),
 }
 
