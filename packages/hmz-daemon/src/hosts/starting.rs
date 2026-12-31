@@ -20,6 +20,7 @@ use tokio::net::unix::pipe::Receiver;
 use tokio::sync::oneshot;
 use tokio::time::{Instant, timeout_at};
 
+use super::outlasting::outlasts_none;
 use super::{Hosted, Hosts, Left, REDIALLING};
 use crate::epic::{self, under};
 use crate::lifecycle::{apart, groups, logs};
@@ -28,7 +29,6 @@ use crate::plugins;
 use crate::rpc::RpcError;
 use crate::runner::HOLDING;
 use crate::session::lock;
-use crate::trace::noted::Noted;
 
 /// How long a host is given to come up, once the one before it has let its record go.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -40,8 +40,6 @@ const RETRIED: Duration = Duration::from_secs(60);
 const RETRIES: u32 = 20;
 /// How long a runner that let its record go is given to be gone itself.
 const EXITING: Duration = Duration::from_secs(1);
-/// How long what a dead runner had others start on this machine is given to be gone.
-const LEAVING: Duration = Duration::from_secs(10);
 /// How long a runner whose link closed is given to end, after which it is let be.
 const ENDING: Duration = Duration::from_secs(60);
 
@@ -418,7 +416,7 @@ impl Hosts {
                 }
             }
             if !before_boot(&said["started"]) {
-                outlasts_none(&held.0).await;
+                outlasts_none(&held.0, &self.places.machine).await;
             }
             let aside = self.aside(&left);
             let aside = fs::rename(record, &aside).is_ok().then_some(aside);
@@ -602,32 +600,6 @@ async fn kills_left(pid: i32) {
     // SAFETY: a plain system call.
     if pid != unsafe { libc::getpgid(0) } {
         groups::kills_left(pid, || exists(pid)).await;
-    }
-}
-
-/// Waits until no flow worker and no CLI a dead runner had others start is there any more, for
-/// [`LEAVING`] at most: each is ended by who started it, as that sees that the runner is gone.
-async fn outlasts_none(held: &File) {
-    let mut noted = match Noted::read(held) {
-        Ok(noted) => noted,
-        Err(why) => {
-            return logs(format_args!(
-                "what a dead runner had started is unknown: {why}"
-            ));
-        }
-    };
-    let until = Instant::now() + LEAVING;
-    loop {
-        let left = noted.left();
-        if left == 0 {
-            return;
-        }
-        if Instant::now() > until {
-            return logs(format_args!(
-                "{left} of the flow workers and CLIs a dead runner had started are there still"
-            ));
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 

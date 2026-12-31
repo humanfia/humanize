@@ -1,8 +1,6 @@
-//! The socket and the lines over it: who is let in, what one connection carries, what is handed
-//! out and given up.
+//! The lines of a worker: what one connection carries, what is handed out and given up.
 
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use futures_util::future::join_all;
@@ -16,29 +14,6 @@ use crate::seam::run::Outcome;
 
 fn done(value: Value) -> Outcome {
     Outcome::Done(value)
-}
-
-/// REQ-FLOW-014.
-#[tokio::test(flavor = "multi_thread")]
-async fn only_the_holder_of_the_token_is_answered() {
-    let bench = Bench::new(json!({})).on_sockets();
-    let ran = bench.runs(|wire: Wire| async move {
-        let socket = wire.socket();
-        let mode = std::fs::metadata(&socket).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-        assert!(
-            socket
-                .file_name()
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .starts_with("flow-")
-        );
-        let mut wrong = wire.connects(Some("not it")).await;
-        assert_eq!(wrong.hears().await, None);
-        Ok(json!({"value": null}))
-    });
-    assert_eq!(ran.await.unwrap(), done(Value::Null));
 }
 
 /// REQ-FLOW-014, REQ-FLOW-017: a worker need not hold open the connection it gives a call up on.
@@ -86,8 +61,7 @@ async fn a_call_given_up_is_answered_so_and_its_id_is_no_other_calls() {
     let bench = Bench::with(
         json!({"agents": [agent("worker", json!({"capabilities": ["SteeringAgentMixin"]}))]}),
         FakeAgent::serving("Fake1", &["steering"], [Takes::Waits]),
-    )
-    .on_sockets();
+    );
     let spec = bench.launch.spec.clone();
     let (agents, told) = (bench.agent.clone(), bench.told.clone());
     let ran = bench.runs(|wire: Wire| async move {
@@ -205,8 +179,7 @@ async fn a_take_with_nothing_to_take_is_answered_as_its_time_is_up() {
 async fn a_line_too_long_closes_its_connection_and_a_blob_carries_what_no_line_does() {
     let bench = Bench::new(json!({
         "envs": [env("files", &["FilesEnvMixin"], json!({}))],
-    }))
-    .on_sockets();
+    }));
     let spec = bench.launch.spec.clone();
     let ran = bench.runs(|wire: Wire| async move {
         let mut line = wire.connects(None).await;

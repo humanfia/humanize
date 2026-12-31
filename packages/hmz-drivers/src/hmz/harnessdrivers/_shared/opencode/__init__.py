@@ -53,7 +53,9 @@ def opencoded(name: str) -> tuple[Launcher, ...]:
     """What an opencode, or a fork of it calling itself `name`, reads that runs code.
 
     Its config, and the directories whose modules it imports into its own process: plugins, and
-    tools, which mimocode read until 0.1.15.
+    tools, which mimocode read until 0.1.15. And the settings of the npm that opencode installs
+    that directory's packages with (1.19.6), which can name the programs an install runs;
+    mimocode's is held as its fork's, though 0.1.18 installs without reading it.
     """
     return (
         *(
@@ -65,4 +67,5 @@ def opencoded(name: str) -> tuple[Launcher, ...]:
         Launcher(f".{name}/plugin/"),
         Launcher(f".{name}/tools/"),
         Launcher(f".{name}/tool/"),
+        Launcher(f".{name}/.npmrc"),
     )

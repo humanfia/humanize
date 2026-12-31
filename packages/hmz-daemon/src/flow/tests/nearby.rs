@@ -21,7 +21,6 @@ use tokio_util::sync::CancellationToken;
 
 use super::bench::{Bench, STANDS};
 use super::controller::serves;
-use crate::flow::descent;
 use crate::seam::Failure;
 use crate::seam::reach::{Answers, Controller, ControllerSession};
 use crate::seam::run::Outcome;
@@ -73,6 +72,12 @@ async fn told(mut from: impl AsyncRead + Unpin, stream: u8, to: mpsc::UnboundedS
     }
 }
 
+/// Ends a worker as coganchor does: with its process group, which it leads.
+fn kills(pid: i32) {
+    // SAFETY: a plain system call on what the double started and has not waited for.
+    unsafe { libc::killpg(pid, libc::SIGKILL) };
+}
+
 impl Session {
     fn starts(&self, said: &Value) -> Result<Value, Failure> {
         assert_eq!(
@@ -114,12 +119,12 @@ impl Session {
         });
         let printed = tokio::spawn(told(child.stdout.take().unwrap(), 1, to.clone()));
         tokio::spawn(told(child.stderr.take().unwrap(), 2, to.clone()));
-        let (closed, marked) = (self.closed.clone(), token.clone());
+        let closed = self.closed.clone();
         tokio::spawn(async move {
             let status = tokio::select! {
                 status = child.wait() => status,
                 () = closed.cancelled() => {
-                    descent::kills(pid, Some(&marked));
+                    kills(pid);
                     child.wait().await
                 }
             };
@@ -158,9 +163,7 @@ impl ControllerSession for Session {
                     let flows = lock(&self.flows);
                     (flows[of].pid, flows[of].exited.clone())
                 };
-                let token = of.to_owned();
-                let kills = move || descent::kills(pid, Some(&token));
-                tokio::task::spawn_blocking(kills).await.unwrap();
+                kills(pid);
                 let _ = exited.wait_for(|one| *one).await;
                 Ok(json!({"left": 0}))
             }

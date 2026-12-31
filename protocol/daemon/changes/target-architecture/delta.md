@@ -138,24 +138,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 +Have drivers stand on a Python of your own choosing:
 ````
 
-- `ENVIRONMENT`, *HMZ_FLOW_CALLBACK*: coganchor sets it (REQ-COGANCHOR-011) (unit 21)
-
-````diff
--*HMZ_FLOW_CALLBACK*
--	Never read. Set for a flow worker to its token and the socket it calls back
--	on, _TOKEN_:_SOCKET_.
--
-````
-
-- `FILES`, _MDIR_/flow-\*.sock (unit 21)
-
-````diff
--_MDIR_/flow-\*.sock
--	Mode-0600 socket for one flow worker on this machine, removed with it: the
--	daemon's to ask what a flow declares, or of one started ahead.
--
-````
-
 - `DESCRIPTION`, *run* (unit 30)
 
 ````diff
@@ -255,46 +237,6 @@ Texts of descriptions alone.
 
 - `subprocess.exec`, the comment of `uv`: replace `` `uv pip install`, for a flow worker, on its machine, `` by `` `uv pip install`, for the driver hosts, here, and for a flow worker, on its machine, `` (unit 17)
 
-- `filesystem.read`, the comment of `/proc/`: replace `or of a dead flow worker,` by `or of a runner that died,` (unit 21)
-
-- `filesystem.read` (unit 21)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-````diff
--    - /proc/*/environ  # the same: of the processes in the group of this runner or of a flow worker it kills, whether HMZ_FLOW_CALLBACK is that worker's
-+    - /proc/*/environ  # the same: which flow workers and CLIs a runner that died had started on this machine, until none is left (REQ-DAEMON-026)
-````
-
-- `network.listen` (unit 21)
-
-````diff
--    - unix://${XDG_RUNTIME_DIR}/hmz/flow-*.sock  # 0600: the callback socket of a flow worker on this machine, this process's to ask what a flow declares, or of one started ahead
--    - unix://${TMPDIR}/hmz-{uid}/daemon.sock  # the same four, where the machine directory is there
-+    - unix://${TMPDIR}/hmz-{uid}/daemon.sock  # the same three, where the machine directory is there
-````
-
-- `network.listen` (unit 21)
-
-````diff
--    - unix://${TMPDIR}/hmz-{uid}/flow-*.sock
-````
-
-- `env.write` (unit 21)
-
-````diff
--    - HMZ_FLOW_CALLBACK  # `<token>:<socket>`, handed to a flow worker
-````
-
-- `subprocess.exec` (unit 21)
-
-````diff
--    - "{python:flows}"  # `-Pm hmz.flows.worker`: for an epic, through the coganchor controller, on the machine of the worker; here, to ask what a flow declares, or ahead of that (REQ-DAEMON-072); and, of HMZ_PYTHON, `-BPc`, whether it has hmz-flowrt
-+    - "{python:flows}"  # through the coganchor controller, on the machine of the worker: `-Pm hmz.flows.worker`, for an epic, to ask what a flow declares, or ahead of either (REQ-DAEMON-072); and, of HMZ_PYTHON, `-BPc`, whether it has hmz-flowrt
-````
-
-- `subprocess.ipc`, the comment of `signal://SIGKILL`: delete `to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's;` (unit 21)
-
-- `subprocess.ipc`, the comment of `signal://SIGSTOP`: replace `and to a flow worker still there 20 s after it was told to stop, and to what either started that` by `, and to what it started that` (unit 21)
 
 - `env.read` (unit 30)
 
@@ -316,57 +258,6 @@ Texts of descriptions alone.
 - **TO:** `REQ-DAEMON-057` Python named by the user alone (unit 17)
 
 ## MODIFIED Requirements
-
-### Requirement: REQ-DAEMON-014 Flow worker execution (unit 21)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the comment on the order of the units -->
-
-<!-- The scenarios are live, and the sentence for the workers of epics. A worker that is only asked what a flow declares, or that is started ahead, moves with unit 21, as INV-DAEMON-006 does; until then it is started here as it was, on its own socket. -->
-
-WHEN an epic starts, or a call needs what only a flow's code says, the daemon SHALL start a worker process for the flow through the coganchor controller alone, the `[exec].command` of a format 1 flow or the `hmz-flowrt` worker of a format 0 flow, on the resolved `flow_env` for an epic and on this machine otherwise, and exchange every message of `protocol/flow/openrpc.json` with it over the socket and token `HMZ_FLOW_CALLBACK` names.
-
-#### Scenario: Running a format 0 flow on this machine
-- **GIVEN** an installed flow whose `hmz.toml` says `format = "0"` and has no `[exec]`, and a local `flow_env`
-- **WHEN** the epic starts
-- **THEN** `hmz.flows.worker` is started by `flows.start` of the coganchor controller with the target `local`, on the Python of REQ-DAEMON-017 or REQ-DAEMON-093
-- **AND** the epic runs to its end as one of a format 1 flow does
-
-#### Scenario: Running a format 1 flow on this machine
-- **GIVEN** an installed flow whose `hmz.toml` says `format = "1"`, and a local `flow_env`
-- **WHEN** the epic starts
-- **THEN** its `[exec].command` is started in the same way
-
-#### Scenario: What a worker on this machine may reach
-- **GIVEN** a flow on this machine that reads a variable of the daemon's environment and a file of the user's
-- **WHEN** it runs
-- **THEN** it reads both, being held to no fence
-
-#### Scenario: Asking what a flow declares
-- **GIVEN** an installed flow and no epic going
-- **WHEN** a client calls `flows.get`
-- **THEN** a worker on this machine answers `flow.describe` for the entry asked for, the call is answered from it, and that worker is ended
-
-#### Scenario: Running a flow on another machine
-- **GIVEN** a flow whose resolved `flow_env` is a reachable remote machine
-- **WHEN** the epic starts
-- **THEN** the flow's files are put on that machine, in the directory `flow.resolve` answers there
-- **AND** the worker is started there by `flows.start`, and its calls reach the runner through `flows.callback` alone
-
-#### Scenario: Worker startup fails
-- **GIVEN** a flow whose worker cannot be started or exits before its first call
-- **WHEN** the epic starts
-- **THEN** the start is aborted with a structured error saying why, and no worker is left running
-
-#### Scenario: Ending a worker
-- **GIVEN** a worker waiting in `worker.take`
-- **WHEN** its epic has ended or its runner closes
-- **THEN** that `worker.take` is answered `stop` true once no call handed out is unanswered, and a worker still there 20 seconds after that answer is killed
-
-#### Scenario: Closing during a flow
-- **GIVEN** a flow under way
-- **WHEN** its runner closes
-- **THEN** `worker.take` hands out `rpc.cancel` for its `flow.run`, and `stop` once that is answered
-- **AND** the time `hosts.stop` allows the runner (REQ-DAEMON-026) goes on meanwhile
 
 ### Requirement: REQ-DAEMON-016 Out-of-process driver execution (unit 17)
 
@@ -636,11 +527,3 @@ WHEN it makes the environment of REQ-DAEMON-018, the daemon SHALL install only a
 - **GIVEN** an index that serves another archive for a locked version
 - **WHEN** the environment is made
 - **THEN** making it fails naming that package, and no environment of that digest is there
-
-## MODIFIED Invariants
-
-### Invariant: INV-DAEMON-006 Control-plane isolation of flow workers (unit 21)
-- **Category:** `security`
-- **Verification:** `contract`
-
-The daemon SHALL accept the calls of a flow worker, on whichever machine it runs, exclusively through `coganchor controller` and reject any direct connection from a flow worker.

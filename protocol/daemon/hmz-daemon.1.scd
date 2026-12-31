@@ -260,18 +260,10 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 	Added by *run* at the end of a login shell's *PATH*, with _~/.local/bin_ and
 	the system's own directories, where it lacks them.
 
-*HMZ_FLOW_CALLBACK*
-	Never read. Set for a flow worker to its token and the socket it calls back
-	on, _TOKEN_:_SOCKET_.
-
 # FILES
 
 _MDIR_/daemon.sock, _MDIR_/ingress.sock, _MDIR_/ai-\*.sock
 	Mode-0600 Unix-domain stream sockets served by *hmz-daemon*.
-
-_MDIR_/flow-\*.sock
-	Mode-0600 socket for one flow worker on this machine, removed with it: the
-	daemon's to ask what a flow declares, or of one started ahead.
 
 _MDIR_/coganchor.sock
 	The *coganchor controller* every other machine, every fence, every flow worker

@@ -236,7 +236,7 @@ function = "__init__:tidy"
 
 - `hmz.sdk` is a package like any other here: a flow that imports it, for example to raise `hmz.sdk.Refused`, lists `hmz-sdk`.
 - A requirement names a package of an index, or an `https://` or `git+https://` URL without a `$`. Humanize refuses a flow that lists anything else, such as a path or an option of pip, before it installs anything.
-- The first time a flow with `dependencies` is shown, checked or run on a machine, and the first time one without any is run, Humanize makes a Python environment there with [uv](https://docs.astral.sh/uv/), or with `venv` and `pip` where there is no uv. That can take minutes. Later runs, and other flows with the same list, use it again.
+- The first time a flow is shown, checked or run on a machine, Humanize makes a Python environment there with [uv](https://docs.astral.sh/uv/), or with `venv` and `pip` where there is no uv. That can take minutes. Later runs, and other flows with the same list, use it again.
 - If a package cannot be installed, the flow does not start, and the message says why.
 - On this machine, a `HMZ_PYTHON` you set is used as it is where it has `hmz-flowrt`, and nothing is installed for a flow: install what it needs there yourself.
 - A flow [loads another](calling-flows.md) into its own process, so list what that one lists too, written the same.

@@ -20,6 +20,7 @@ use crate::going::Held;
 use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::reach::{Answers, Asked, Clock, Controller, ControllerSession};
+use crate::trace::noted;
 use crate::trace::own::{self, Own};
 
 /// How long an answer takes to reach a worker there, as far as anybody here can tell.
@@ -80,7 +81,9 @@ impl Drop for Opened {
 }
 
 /// Opens a session: closed where it opens once nobody waits for it any more.
-async fn opens(controller: Arc<dyn Controller>) -> Result<Arc<dyn ControllerSession>, Failure> {
+pub(super) async fn opens(
+    controller: Arc<dyn Controller>,
+) -> Result<Arc<dyn ControllerSession>, Failure> {
     let (sends, opened) = oneshot::channel();
     tokio::spawn(async move {
         if let Err(Ok(late)) = sends.send(controller.open().await) {
@@ -99,17 +102,11 @@ async fn followed(
     prints: Prints,
     tells: watch::Sender<bool>,
 ) {
-    // Read as what a worker here prints is.
     let (mut printing, from) = tokio::io::duplex(1 << 16);
     let fate = talk.fate();
     // Of one here, a last line that has no end is told as of any here: where it went by itself.
     let is_told = move || !is_here || !matches!(*fate.borrow(), Fate::Stopped);
-    let printed = tokio::spawn(passes(
-        Some(from),
-        is_told,
-        prints,
-        mpsc::unbounded_channel().1,
-    ));
+    let printed = tokio::spawn(passes(from, is_told, prints));
     let mut how = lost.to_owned();
     while let Some((method, said)) = heard.recv().await {
         match method.as_str() {
@@ -193,6 +190,8 @@ impl Worker {
             talk: talk.clone(),
             dispatch,
         };
+        // Until its number is noted: this process may be killed before it hears of that.
+        let _starting = launch.is_some().then(noted::starts);
         let started = async {
             let mut opened = Opened {
                 session: opens(controller).await?,

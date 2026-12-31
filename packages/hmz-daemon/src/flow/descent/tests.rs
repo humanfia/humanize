@@ -10,28 +10,11 @@ const WAYS: &[Here] = &[
     ASKED,
 ];
 
-#[test]
-#[ignore = "what the next one starts, as a Mac tells the environment of no program of its own"]
-fn waits_to_be_ended() {
-    let _ = std::io::stdin().read_line(&mut String::new());
-}
-
 /// Every way there is to ask says the same of a process, and nothing of one that has ended; and
 /// signals it, and no other that has its number.
 #[test]
 fn a_process_is_said_alike_however_it_is_asked_of() {
-    let starts = || -> Child {
-        let mut one = Command::new(std::env::current_exe().unwrap());
-        one.args([
-            "--ignored",
-            "--exact",
-            "flow::descent::tests::waits_to_be_ended",
-        ]);
-        one.env("SAID_OF_IT", "a word of its own");
-        one.stdin(Stdio::piped()).stdout(Stdio::null());
-        one.spawn().unwrap()
-    };
-    let mut one = starts();
+    let mut one = Command::new("sleep").arg("60").spawn().unwrap();
     let pid = i32::try_from(one.id()).unwrap();
     let of = |way: &Here| {
         let all = way.processes().unwrap();
@@ -44,14 +27,6 @@ fn a_process_is_said_alike_however_it_is_asked_of() {
         assert_eq!((said.parent, said.group), (parent, group));
     }
     let began = std::time::Instant::now();
-    // It is this program still until it has become the other one.
-    let said = "SAID_OF_IT=a word of its own";
-    for way in WAYS {
-        while !way.says(pid, said) {
-            assert!(began.elapsed().as_secs() < 30, "it says its own");
-            std::thread::yield_now();
-        }
-    }
     for way in WAYS {
         let is = |state| of(way).unwrap().state == state;
         let its = of(way).unwrap();
@@ -103,7 +78,7 @@ struct Ending(Child);
 
 impl Drop for Ending {
     fn drop(&mut self) {
-        super::kills(self.0.id().cast_signed(), None);
+        super::kills(self.0.id().cast_signed());
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
@@ -158,10 +133,6 @@ impl Machine for Timeless<'_> {
         self.0.processes()
     }
 
-    fn says(&self, pid: i32, text: &str) -> bool {
-        self.0.says(pid, text)
-    }
-
     fn sends(&self, one: &Process, signal: i32) -> bool {
         self.0.sends(one, signal)
     }
@@ -187,7 +158,7 @@ fn one_that_is_not_waited_for_yet_holds_nothing_up() {
             one.args(["-c", runs]).stdin(Stdio::null());
             let mut one = one.spawn().unwrap();
             let on = Timeless(way, std::time::Instant::now());
-            super::Descent::new(&on, own, one.id().cast_signed(), None).ends();
+            super::Descent::new(&on, own, one.id().cast_signed()).ends();
             one.wait().unwrap();
         }
     }

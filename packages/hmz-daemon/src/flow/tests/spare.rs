@@ -31,8 +31,7 @@ fn launch(bench: &Bench) -> Launch {
 }
 
 fn starts(bench: &Bench, launch: Launch) {
-    let clock = bench.clock.clone();
-    bench.workers.starts_ahead(launch, &bench.places(), clock);
+    bench.workers.starts_ahead(launch, bench.clock.clone());
 }
 
 async fn is_up(bench: &Bench) {

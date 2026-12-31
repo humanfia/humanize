@@ -100,7 +100,7 @@ impl Program {
         }
         let Some(ended) = ended else {
             if left.is_some() {
-                descent::kills(group, None);
+                descent::kills(group);
             } else {
                 groups::kills(group);
             }
