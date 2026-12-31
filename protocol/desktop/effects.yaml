@@ -106,6 +106,7 @@ env:
   write:
     - WSL_UTF8  # on `wsl.exe` asked whether WSL is there
     - PATH  # $HOME/.local/bin in front, on its scripts in WSL and on an ssh host
+    - HOME  # on wget, which fetches the programs on a machine without curl: a directory of that install's own
 
 subprocess:
   exec:

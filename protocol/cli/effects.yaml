@@ -205,6 +205,7 @@ env:
     - TMPDIR  # on the daemon it starts
     - TEXTUAL_DISABLE_KITTY_KEY
     - PATH
+    - HOME  # on wget, which fetches the programs on a machine without curl: a directory of that install's own
     - LC_ALL
     - LANG
 

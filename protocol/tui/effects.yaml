@@ -178,6 +178,7 @@ env:
     - TMPDIR  # on the daemon it starts
     - HMZ_PYTHON_FOUND  # where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
     - PATH  # on an ssh host or in a WSL distribution, for the probe, the install and the carrier: ~/.local/bin first
+    - HOME  # on wget, which fetches the programs on a machine without curl: a directory of that install's own
 
 subprocess:
   exec:
