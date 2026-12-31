@@ -122,8 +122,8 @@ fn a_long_record_is_never_held_whole() {
             assert!(there, "{name} of {}", at.display());
             told.push((name, most.saturating_sub(given), after));
         };
-        tells("read", 0, &|| epic::read(&places, at).unwrap().is_some());
-        tells("read_some", 0, &|| epic::read_some(&places, at).is_some());
+        tells("read", 0, &|| epic::read(at).unwrap().is_some());
+        tells("read_some", 0, &|| epic::read_some(at).is_some());
         tells("sessions", 0, &|| epic::sessions(at).0.is_empty());
         tells("tree", 0, &|| epic::tree(at).len() < 2);
         tells("foreign", 0, &|| epic::foreign(at).is_empty());
@@ -149,7 +149,7 @@ fn a_long_record_is_never_held_whole() {
     assert!(much.is_empty(), "held at the most, in bytes: {much:?}");
 
     // And it says what it says.
-    let ran = epic::read(&places, &at).unwrap().unwrap();
+    let ran = epic::read(&at).unwrap().unwrap();
     assert_eq!(ran.how, "done");
     assert_eq!(ran.spent.unwrap()["cost"].as_f64(), Some(14_999.0));
     assert_eq!(epic::tree(&at)[0].how, "done");

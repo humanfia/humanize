@@ -86,7 +86,6 @@ if TYPE_CHECKING:
     from hmz.sdk._internal.reach.pipes import Pipe
     from hmz.sdk._internal.reach.routes import Route, listener
     from hmz.sdk._internal.rpc.lines import LONGEST
-    from hmz.sdk._internal.settings import from_yaml as settings_from_yaml
     from hmz.sdk._internal.settings import locked as settings_locked
     from hmz.sdk._internal.telemetry import about, answered
     from hmz.sdk.client import Client, Remotes
@@ -191,7 +190,6 @@ __all__ = [
     "secret",
     "service_unit",
     "settings_file",
-    "settings_from_yaml",
     "settings_locked",
     "ssh_hosts",
     "start_daemon",
@@ -283,7 +281,6 @@ _WRITTEN = {
     "runs_written": "hmz.sdk._internal.model.agents",
     "scratch": "hmz.sdk._internal.places",
     "secret": "hmz.sdk._internal.reach.daemons",
-    "settings_from_yaml": "hmz.sdk._internal.settings",
     "settings_locked": "hmz.sdk._internal.settings",
     "start_daemon": "hmz.sdk._internal.reach.local",
     "validate_env_spec": "hmz.sdk.lines",
@@ -318,7 +315,6 @@ _THERE = {
     "read_line": "read",
     "runs_read": "read_back",
     "runs_written": "written",
-    "settings_from_yaml": "from_yaml",
     "settings_locked": "locked",
     "start_daemon": "start",
     "variables": "env",

@@ -488,12 +488,6 @@ def _update(argv: list[str]) -> int:
     return update(argv)
 
 
-def _migrate(argv: list[str]) -> int:
-    from .migrate import migrate
-
-    return migrate(argv)
-
-
 def _tui_cmd(argv: list[str]) -> int:
     from .tui import tui
 
@@ -667,10 +661,6 @@ COMMANDS = {
         "diagnose local installation, sockets, connectors, and controller",
     ),
     "update": (_update, "update hmz to its newest release"),
-    "migrate": (
-        _migrate,
-        "copy data from earlier Humanize releases and report migration status",
-    ),
     "tui": (_tui_cmd, "open the interactive terminal interface"),
     "run": (_run_dispatch, "run, follow, and manage flows"),
 }

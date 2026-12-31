@@ -46,9 +46,6 @@ HOLD = {
         )
     },
     "packages/hmz-sdk-python/src/hmz/sdk/frontend.py": "says it, in `settings_file`",
-    "packages/hmz/src/hmz/cli/_internal/migration/__init__.py": (
-        "puts converted settings in place, under the lock: `test_core_migration.py`"
-    ),
     "packages/hmz/src/hmz/cli/doctor.py": "names it in what it says",
     **dict.fromkeys(
         (
@@ -60,7 +57,6 @@ HOLD = {
     "packages/hmz-drivers/_kit/hmz/coganchor/backends.py": "looks whether it changed",
     "packages/hmz-connector/src/paths.rs": "reads it",
     "packages/hmz-daemon/src/places.rs": "writes by `update_settings`, under the lock",
-    "packages/hmz-daemon/src/store/migration/plan.rs": "looks for what is to be migrated",
 }
 #: What binds names to the path of the settings in Rust, several at once too; and what puts a file
 #: at one, or takes it away. Not seen where a function is handed the path under a name of its own,

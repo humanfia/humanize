@@ -94,7 +94,7 @@ The app then runs that program with `stdio`, looks for no other, and installs no
 
 ### Files of release 0.3
 
-Release 0.3 of the app used the identifier `ai.humanfia.humanize`. Desktop startup uses the current app's directories. On macOS, run `hmz migrate` from a terminal to review copying the earlier Application Support directory, including window placement and `config.json`. Earlier web-view data, caches and logs stay where they are. On Windows, earlier data under `%APPDATA%`, `%LOCALAPPDATA%` and `%ProgramData%` stays in place.
+Release 0.3 of the app used the identifier `ai.humanfia.humanize`. The app reads nothing of its directories and changes nothing in them. Delete them once you need nothing in them.
 
 On Windows, an update also gives the Start menu and desktop shortcuts it keeps the new identifier, which notifications are shown under.
 
