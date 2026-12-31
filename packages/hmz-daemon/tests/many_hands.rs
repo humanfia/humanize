@@ -1,6 +1,7 @@
-//! REQ-DAEMON-029..033, asyncapi.yaml: several clients at once on one epic, and on one chat. What
-//! each does is drawn from a seed, which is said where a sequence fails, and which of them is first
-//! is left to the machine; what became of all of it is held to what is stated.
+//! REQ-DAEMON-029, REQ-DAEMON-030, REQ-DAEMON-031, asyncapi.yaml: several clients at once on one
+//! epic, and on one chat. What each does is drawn from a seed, which is said where a sequence
+//! fails, and which of them is first is left to the machine; what became of all of it is held to
+//! what is stated.
 
 mod chatting;
 mod common;

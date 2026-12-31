@@ -545,7 +545,7 @@ fn shared_channel_routing_pbt() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-011, 012, 013, 014 & INV-COGANCHOR-005: Flow node tests
+// REQ-COGANCHOR-011 & INV-COGANCHOR-005: Flow node tests
 // ---------------------------------------------------------------------------
 
 #[test]
