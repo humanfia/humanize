@@ -69,6 +69,10 @@ struct Target {
     /// What a read fails with, if anything.
     read_fails: Mutex<Option<RemoteError>>,
     write_fails: Mutex<BTreeMap<String, RemoteError>>,
+    /// The inodes of its files where they are asked for, by path: one no file here has for the rest.
+    numbers: Mutex<BTreeMap<String, u64>>,
+    /// The files whose inode was asked for.
+    numbered: Mutex<Vec<String>>,
 }
 
 impl Target {
@@ -135,6 +139,12 @@ impl Remote for Target {
         let entry = self.tree.lock().unwrap()[path].clone();
         let meta = json!({"size": entry.body.len(), "mtime_ns": entry.mtime_ns});
         Ok((entry.body, meta.as_object().unwrap().clone()))
+    }
+
+    fn number(&self, path: &str) -> Result<u64, RemoteError> {
+        self.numbered.lock().unwrap().push(path.into());
+        let numbers = self.numbers.lock().unwrap();
+        Ok(numbers.get(path).copied().unwrap_or(u64::MAX))
     }
 
     fn write_file(&self, path: &str, data: &[u8], mode: Option<u32>) -> Result<Meta, RemoteError> {
@@ -283,6 +293,60 @@ fn a_directory_is_mirrored_as_placeholders() {
     assert!(m.path("sub").is_dir());
     assert_eq!(fs::read_link(m.path("link")).unwrap(), Path::new("a.txt"));
     assert_eq!(m.target.listed(), listed(&["/w"]));
+}
+
+/// Tells the target that a file of its own has the inode the one here has.
+fn number(m: &Mirror, name: &str) {
+    let ino = fs::symlink_metadata(m.path(name)).unwrap().ino();
+    let path = format!("/w/{name}");
+    m.target.numbers.lock().unwrap().insert(path, ino);
+}
+
+#[test]
+fn a_directory_of_the_targets_own_files_is_left_as_it_is() {
+    let m = Mirror::new();
+    m.target.put("/w/sub/z.txt", Entry::file(b"zzz"));
+    fs::create_dir(m.path("sub")).unwrap();
+    for (name, held) in [
+        ("a.txt", "mine"),
+        ("sub/deep.txt", "mine"),
+        ("kept", "mine"),
+    ] {
+        fs::write(m.path(name), held).unwrap();
+    }
+    number(&m, "a.txt");
+    number(&m, "sub/deep.txt");
+
+    let why = m.tree.check().unwrap_err().to_string();
+    let said = format!("{UNMIRRORED} {}: ", m.root.display());
+    assert!(why.starts_with(&said), "{why}");
+    let why = m.tree.ensure_directory(&m.path("")).unwrap_err();
+
+    assert_eq!(why.errno, libc::EBUSY);
+    assert_eq!(names(&m.root), ["a.txt", "kept", "sub"]);
+    for name in ["a.txt", "sub/deep.txt", "kept"] {
+        assert_eq!(fs::read(m.path(name)).unwrap(), b"mine", "{name}");
+    }
+}
+
+#[test]
+fn files_numbered_alike_on_two_file_systems_are_told_apart_by_another() {
+    let m = Mirror::new();
+    for name in ["a.txt", "empty"] {
+        fs::write(m.path(name), "was").unwrap();
+    }
+    number(&m, "a.txt");
+
+    m.tree.check().unwrap();
+    m.tree.ensure_directory(&m.path("")).unwrap();
+
+    assert_eq!(fs::metadata(m.path("a.txt")).unwrap().len(), 5);
+    assert_eq!(fs::metadata(m.path("empty")).unwrap().len(), 0);
+    // Asked until one is found to be another, and of that file system never again.
+    m.tree.invalidate();
+    m.tree.ensure_directory(&m.path("sub")).unwrap();
+    let numbered = m.target.numbered.lock().unwrap().clone();
+    assert_eq!(numbered, listed(&["/w/a.txt", "/w/empty"]));
 }
 
 #[test]

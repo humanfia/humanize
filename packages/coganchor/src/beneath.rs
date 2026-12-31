@@ -448,6 +448,10 @@ impl Stat {
         self.0.st_size as i64
     }
 
+    pub(crate) fn dev(&self) -> u64 {
+        self.0.st_dev as u64
+    }
+
     pub(crate) fn ino(&self) -> u64 {
         self.0.st_ino as u64
     }

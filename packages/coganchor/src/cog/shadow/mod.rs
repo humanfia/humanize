@@ -46,6 +46,19 @@ pub use registry::{REGISTRY_DIR, UNMIRRORED};
 use crate::beneath::{Last, escapes};
 use ledger::Ledger;
 
+/// Why a mirror is refused that would be made over the target's own files.
+const TARGETS_OWN: &str = "it is the target's own directory, whose files it would replace";
+
+/// How many files of a directory are to be the target's own for it to be taken for that: more
+/// than one, where there are more, since two file systems may number a file alike.
+const ENOUGH: usize = 4;
+
+/// How many times a file that is replaced as it is looked at is looked at.
+const LOOKS: usize = 3;
+
+/// Why the target does not say which file one is, that of another may tell.
+const UNTOLD: [i32; 3] = [libc::ENOENT, libc::EACCES, libc::EPERM];
+
 /// What a fetch is written to beside its file before it is moved over it (`_FETCH_SUFFIX`).
 pub const FETCH_SUFFIX: &str = ".hmz-fetch";
 
@@ -55,6 +68,8 @@ trait Remote: Send + Sync {
     fn listdir(&self, path: &str) -> Result<Meta, RemoteError>;
     /// A whole file and `{size, mode, mtime_ns}`.
     fn read_file(&self, path: &str) -> Result<(Vec<u8>, Meta), RemoteError>;
+    /// The inode of a file.
+    fn number(&self, path: &str) -> Result<u64, RemoteError>;
     /// Writes a whole file, returning its `stat`.
     fn write_file(&self, path: &str, data: &[u8], mode: Option<u32>) -> Result<Meta, RemoteError>;
 }
@@ -68,6 +83,10 @@ impl Remote for RemoteClient {
 
     fn read_file(&self, path: &str) -> Result<(Vec<u8>, Meta), RemoteError> {
         RemoteClient::read_file(self, path)
+    }
+
+    fn number(&self, path: &str) -> Result<u64, RemoteError> {
+        RemoteClient::number(self, path)
     }
 
     fn write_file(&self, path: &str, data: &[u8], mode: Option<u32>) -> Result<Meta, RemoteError> {
@@ -170,6 +189,15 @@ impl Listed {
     }
 }
 
+/// Every entry of a `LISTDIR` reply.
+fn parsed(listing: &Meta) -> Result<Vec<Listed>, RemoteError> {
+    listing
+        .get("entries")
+        .and_then(Value::as_array)
+        .and_then(|entries| entries.iter().map(Listed::parse).collect())
+        .ok_or_else(|| RemoteError::new(libc::EPROTO, "a listing the anchor sent is malformed"))
+}
+
 /// What a tree knows, behind its lock.
 struct State {
     /// The generation each directory was last listed in.
@@ -178,6 +206,8 @@ struct State {
     /// Paths that may have been written since last pushed; flushed in sorted order.
     dirty: BTreeSet<String>,
     generation: u64,
+    /// The file systems here, by device, found to hold other files than the target's.
+    apart: HashSet<u64>,
     /// Shared with the other turns in the mirror; `None` for a tree that keeps to itself.
     ledger: Option<Ledger>,
 }
@@ -244,6 +274,7 @@ impl ShadowTree {
                 files: HashMap::new(),
                 dirty: BTreeSet::new(),
                 generation: 0,
+                apart: HashSet::new(),
                 ledger,
             }),
         }
@@ -274,6 +305,27 @@ impl ShadowTree {
             let reached = self.materialize(s, &path, Last::Directory, true)?;
             self.list_directory(s, &reached, true)
         })
+    }
+
+    /// Refuses a mirror that is found to be the target's own directory, asked once the target
+    /// answers and before anything works in it. What is not told now is asked again as each
+    /// directory is listed.
+    pub fn check(&self) -> io::Result<()> {
+        let root = from_path(self.root.named());
+        let Some(listed) = self.router.to_virtual(&root) else {
+            return Ok(());
+        };
+        let looked = self.shared(&mut self.lock(), |s| {
+            let entries = parsed(&self.remote.listdir(&listed)?)?;
+            self.check_apart(s, &root, &entries)
+        });
+        match looked {
+            Err(why) if why.errno == libc::EBUSY => {
+                let why = format!("{UNMIRRORED} {root}: {TARGETS_OWN}");
+                Err(io::Error::new(io::ErrorKind::AlreadyExists, why))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Makes `local` a directory of the mirror without asking the target anything, and returns
@@ -632,14 +684,68 @@ impl ShadowTree {
         Ok(())
     }
 
+    /// Refuses, with `EBUSY`, a directory whose files are the target's very own: as a mirror's
+    /// they would be replaced, there too, by placeholders of what they hold. Asked of the target
+    /// until one file of a file system here is found to be another than the target's.
+    fn check_apart(
+        &self,
+        s: &mut State,
+        local: &str,
+        entries: &[Listed],
+    ) -> Result<(), RemoteError> {
+        let mut same = 0;
+        for entry in entries.iter().filter(|entry| entry.kind == "file") {
+            let path = join(local, &entry.name);
+            if !self.router.is_remote_path(&path) {
+                continue;
+            }
+            let Some(virtual_path) = self.router.to_virtual(&path) else {
+                continue;
+            };
+            // Looked at again where it was replaced meanwhile, which tells nothing.
+            for _ in 0..LOOKS {
+                let Ok(info) = self.root.seen(&path) else {
+                    break;
+                };
+                if !info.is_file() {
+                    break;
+                }
+                if s.apart.contains(&info.dev()) {
+                    return Ok(());
+                }
+                let number = match self.remote.number(&virtual_path) {
+                    Ok(number) => number,
+                    Err(why) if UNTOLD.contains(&why.errno) => break,
+                    Err(why) => return Err(why),
+                };
+                if number == info.ino() {
+                    same += 1;
+                    break;
+                }
+                if self
+                    .root
+                    .seen(&path)
+                    .is_ok_and(|now| now.ino() == info.ino())
+                {
+                    s.apart.insert(info.dev());
+                    return Ok(());
+                }
+            }
+            if same == ENOUGH {
+                break;
+            }
+        }
+        if same == 0 {
+            return Ok(());
+        }
+        tracing::error!("{local} is left as it is: {TARGETS_OWN}");
+        Err(RemoteError::new(libc::EBUSY, TARGETS_OWN).with_filename(local))
+    }
+
     fn apply_listing(&self, s: &mut State, local: &str, listing: &Meta) -> Result<(), RemoteError> {
-        let malformed = || RemoteError::new(libc::EPROTO, "a listing the anchor sent is malformed");
         // Every entry read, and every name checked to be one, before anything is changed here.
-        let entries: Vec<Listed> = listing
-            .get("entries")
-            .and_then(Value::as_array)
-            .and_then(|entries| entries.iter().map(Listed::parse).collect())
-            .ok_or_else(malformed)?;
+        let entries = parsed(listing)?;
+        self.check_apart(s, local, &entries)?;
         let mut expected = HashSet::new();
         for entry in entries {
             let path = join(local, &entry.name);
