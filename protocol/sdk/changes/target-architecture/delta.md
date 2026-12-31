@@ -9,11 +9,9 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 - **Level:** `breaking`
 - **Migration:** Every name that `hmz.sdk` offers today stays. A machine that the SDK provisions gets `hmz-daemon`, `hmz-connector` and `coganchor` and no `hmz` (unit 22): whoever types `hmz` there installs it there. A daemon that the SDK starts is no longer told of the caller's Python by `HMZ_PYTHON_FOUND` (unit 30): a flow that needs packages beside `hmz-flowrt` states them in `dependencies` of its `hmz.toml`, or `HMZ_PYTHON` names a Python that has them, which reaches the daemon as the rest of the caller's environment does. `hmz.sdk.frontend` may change in any release and is for `hmz` and `hmz-web` of the same version alone.
 
-## Inbound Contract Diff
-
 ## Outbound Effects Diff
 
-All of it is of `protocol/sdk/effects.yaml`.
+All of it is of `protocol/sdk/effects.yaml`, whose entries `cli`, `tui` and `web` take.
 
 ### The Python of the caller (unit 30)
 
@@ -21,17 +19,11 @@ All of it is of `protocol/sdk/effects.yaml`.
   <!-- beyond the plan; approved with pull request 1827 -->
 
 ```yaml
-    - HMZ_PYTHON  # where it is set already, handed on as it is
+    - HMZ_PYTHON  # handed on as it is
 ```
 
 - Remove (unit 30)
 
 ```yaml
-    - HMZ_PYTHON_FOUND  # where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
+    - HMZ_PYTHON_FOUND  # on that daemon, where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
 ```
-
-## REMOVED Requirements
-
-### Requirement: REQ-SDK-007 Python of a daemon it starts (unit 30)
-- **Reason:** the daemon makes its own Python. `HMZ_PYTHON` still reaches it, as the rest of the caller's environment does.
-- **Migration:** none for a program that calls the SDK. A flow that used other packages of the caller's Python states them in `dependencies` of its `hmz.toml`, or `HMZ_PYTHON` names that Python.

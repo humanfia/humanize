@@ -81,13 +81,13 @@ Texts of descriptions alone.
 - `env.read` (unit 30)
 
 ````diff
--    - HMZ_PYTHON_FOUND  # the same, as the client that starts this daemon, or this daemon for a runner, fills it in
+-    - HMZ_PYTHON_FOUND  # the same, as whoever starts this process found it
 ````
 
 - `env.write` (unit 30)
 
 ````diff
--    - HMZ_PYTHON_FOUND  # the interpreter this daemon found, handed to its runners and unset for all else
+-    - HMZ_PYTHON_FOUND  # for the runners, and unset for all else
 ````
 
 ## ADDED Requirements

@@ -281,7 +281,7 @@ env:
     - WSL_DISTRO_NAME
     - GIT_SSH_COMMAND
     - GIT_SSH
-    - HMZ_PYTHON  # the interpreter flows and drivers run on, as the user names it
+    - HMZ_PYTHON  # the Python the user names for driver hosts and flows
     - HMZ_PYTHON_FOUND  # the same, as whoever starts this process found it
     - UV_INDEX_URL  # by `uv`
     # dynamic env var pattern: PIP_{option} # by `pip`

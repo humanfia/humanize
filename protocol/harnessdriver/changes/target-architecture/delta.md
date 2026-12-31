@@ -304,8 +304,13 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
   + - "{rpc:given}/**"  # the same, a file written again
   ```
 
-- `subprocess.exec`, in the comment of `{python}`: replace `` ; and `-m pip install --no-cache-dir --target` `` by `` ; its relay, which the SDK starts in place of the runtime and which has the owner start it; and `-m pip install --no-cache-dir --target` `` (unit 28)
+- `subprocess.exec`, the comment of `{python}` (unit 28)
   <!-- beyond the plan; approved with pull request 1827 -->
+
+  ```diff
+  - - "{python}"  # dsh: what has the controller start its runtime; `pip`, where there is no `uv`
+  + - "{python}"  # dsh: what has the controller start its runtime; its relay; `pip`, where there is no `uv`
+  ```
 
 - `network.listen`, where nothing is now (unit 28)
   <!-- beyond the plan; approved with pull request 1827 -->
@@ -313,63 +318,21 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
   ```diff
   -   listen: []
   +   listen:
-  +     - "unix://{rpc:given}/relay-*.sock"  # used by hmz's built-in dsh driver: mode 0600, where its relay hands on the standard input, output and error of the runtime
+  +     - "unix://{rpc:given}/relay-*.sock"  # dsh: its relay, mode 0600
   ```
 
 - `subprocess.ipc`, insert at the end (unit 28)
   <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
-  + - "unix://{rpc:given}/relay-*.sock"  # used by hmz's built-in dsh driver: its relay dials it
+  + - "unix://{rpc:given}/relay-*.sock"  # dsh: its relay
   ```
 
 - The comment at the head of the file (unit 29)
 
-  ```diff
-  - , {dsh:runtime} the runtime the
-  - # DeepSeek Harness SDK bundles, {settings:acp} the command of a CLI added by hand,
-  - # {account:provider}
-  + ,
-  + # {account:provider}
-  ```
+  Gone are `{dsh:runtime}`, `{settings:acp}`, `{harness:state}`, `{sdk:original-tmpdir}` and `{target:argv}`, each where no line has it any more, and that the engine starts a CLI. What is new: every CLI is started by the owner, through coganchor (process.start of openrpc.json).
 
-- The comment at the head of the file (unit 29)
-
-  ```diff
-  - litellm account names, {account:endpoint} the base URL an
-  - # account sets in the variable its harness's profile names as `endpoint`, and {sdk:original-tmpdir} the
-  - # temporary directory of a program running an SDK's private daemon, as it was before that
-  - # daemon moved TMPDIR.
-  + litellm account names, and {account:endpoint} the base URL an
-  + # account sets in the variable its harness's profile names as `endpoint`.
-  ```
-
-- The comment at the head of the file (unit 29)
-
-  ```diff
-  - re-exports: starting a CLI, its home, its hooks, an account's variables. The daemon
-  + re-exports: reading a CLI's stream, its logs and its configuration. Every CLI is started by the
-  + # owner, through coganchor (process.start of openrpc.json). The daemon
-  ```
-
-- The comment at the head of the file (unit 29)
-
-  ```diff
-  - is
-  - # in no manifest of hmz's. What the coganchor controller does for a CLI is stated in
-  - # protocol/coganchor/effects.yaml. {rpc:...}
-  + is
-  + # in no manifest of hmz's. {rpc:...}
-  ```
-
-- The comment at the head of the file (unit 29)
-
-  ```diff
-  - names of its home as its sessions, {harness:state} each directory it keeps its state in, and
-  + names of its home as its sessions, and
-  ```
-
-- `filesystem.read`, delete each of these lines whole, its comment with it (unit 29)
+- `filesystem.read`, delete each of these lines whole, with the comment beside or above it (unit 29)
 
   ```diff
   - - ${XDG_DATA_HOME}/hmz/programs/*/bin/*/coganchor
@@ -388,7 +351,7 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
   - - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   ```
 
-- `filesystem.write`, delete each of these lines whole, its comment with it (unit 29)
+- `filesystem.write`, delete each of these lines whole, with the comment beside or above it (unit 29)
 
   ```diff
   - - ${XDG_RUNTIME_DIR}/hmz/**
@@ -408,7 +371,7 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
   - - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   ```
 
-- `filesystem.create`, delete each of these lines whole, its comment with it (unit 29)
+- `filesystem.create`, delete each of these lines whole, with the comment beside or above it (unit 29)
 
   ```diff
   - - ${XDG_RUNTIME_DIR}/hmz/**
@@ -434,7 +397,7 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
   - - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   ```
 
-- `filesystem.delete`, delete each of these lines whole, its comment with it (unit 29)
+- `filesystem.delete`, delete each of these lines whole, with the comment beside or above it (unit 29)
 
   ```diff
   - - ${XDG_RUNTIME_DIR}/hmz/homes/**
@@ -472,18 +435,14 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 - `filesystem.tmpdir` (unit 29)
 
   ```diff
-  -   tmpdir: true  # used by hmz's built-in agy driver: its ~hmz.* callback plugins, removed with the session; the engine: hmz.*, what a fenced agent may write as its temporary directory, removed with the agent; and `pip`, installing a driver's dependencies
-  +   tmpdir: true  # by `pip`, installing a driver's dependencies
+  -   tmpdir: true  # agy: ~hmz.*, removed with the session; engine: hmz.*, a fenced agent's own, removed with it; `pip`
+  +   tmpdir: true  # `pip`
   ```
 
-- `env.read`, in the comment of `PATH`: replace `where a CLI, coganchor and uv are` by `where a CLI and uv are` (unit 29)
-- `env.read`, in the comment of `TMPDIR`: replace `used by hmz's built-in agy driver: where its ~hmz.* directories are made` by `` by `pip`: where it makes its temporary directory `` (unit 29)
-- `env.write`, in the comment of `DSH_HOME`: replace `used by hmz's built-in dsh driver: the same` by `used by hmz's built-in dsh driver: runs.kept` (unit 29)
-
-- `env.write`, delete each of these lines whole, its comment with it (unit 29)
+- `env.write`, delete each of these lines whole, with the comment beside or above it (unit 29)
 
   ```diff
-  - # dynamic env var pattern: {account:variables} # the engine: set in a CLI from its account; every other of its kind removed
+  - # dynamic env var pattern: {account:variables}
   - - CLAUDE_CONFIG_DIR
   - - CLAUDE_SECURESTORAGE_CONFIG_DIR
   - - CODEX_HOME
@@ -496,7 +455,7 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
   - - MINIMAX_DATA_DIR
   ```
 
-- `subprocess.exec`, delete each of these lines whole, its comment with it (unit 29)
+- `subprocess.exec`, delete each of these lines whole, with the comment beside or above it (unit 29)
 
   ```diff
   - - coganchor
@@ -528,38 +487,21 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
   - - stat
   - - tail
   ```
-  The two comments that stand between them, "What the engine starts to follow the sessions a CLI logs on another machine, ..." and "And what its scripts start there:", go with them.
 
-- `subprocess.exec`, replace (unit 29)
+- `subprocess.exec`, the comment of `{python}` (unit 29)
 
   ```diff
-  - - "{python}"  # used by hmz's built-in dsh driver, through the engine: `-EPm hmz.coganchor.launch`, which the SDK starts in place of the runtime and which has the controller start it; its relay, which the SDK starts in place of the runtime and which has the owner start it; and `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv`
-  + - "{python}"  # `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv`; used by hmz's built-in dsh driver: its relay, which the SDK starts in place of the runtime and which has the owner start it
+  - - "{python}"  # dsh: what has the controller start its runtime; its relay; `pip`, where there is no `uv`
+  + - "{python}"  # dsh: its relay; `pip`, where there is no `uv`
   ```
 
-- `subprocess.ipc`, delete each of these lines whole, its comment with it (unit 29)
+- `subprocess.ipc`, delete each of these lines whole, with the comment beside or above it (unit 29)
 
   ```diff
   - - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
   - - unix://${TMPDIR}/hmz-{uid}/coganchor.sock
   - - signal://0
   - - signal://SIGTERM
-  ```
-
-- `subprocess.ipc`, in the comment of `signal://SIGKILL`: replace `the engine: to the same, where it has not gone; the driver host` by `the driver host` (unit 29)
-
-- `system.clock`, its comment (unit 29)
-
-  ```diff
-  - how long a CLI has been silent, a hook has waited, and an end is waited for
-  + how long a CLI has been silent, and an end is waited for
-  ```
-
-- `system.random`, its comment (unit 29)
-
-  ```diff
-  - the names of homes, sessions and tickets;
-  + the names of sessions;
   ```
 
 ## ADDED Requirements
@@ -576,15 +518,6 @@ WHERE its answer to `driver.hello` has `starts` `owner`, the harness driver SHAL
 #### Scenario: Asking for models
 - **WHEN** the owner sends `models.list` to a driver that said `starts` `owner` and has to ask its CLI
 - **THEN** the CLI is run by a `process.run` with no `session_id`
-
-### Requirement: REQ-HRNDRV-046 No driver at the controller (unit 29)
-
-The harness drivers of Humanize's own SHALL NOT connect to coganchor or start it.
-
-#### Scenario: No controller
-- **GIVEN** a machine with no coganchor program and no controller running
-- **WHEN** a harness driver of Humanize's own answers `driver.hello`, `driver.info` and `session.open`
-- **THEN** no connection to a controller is tried and none is started
 
 ### Requirement: REQ-HRNDRV-049 A harness that cannot run on the machine of the work (unit 18)
 
@@ -715,9 +648,3 @@ WHEN a driver calls `home.open` without `bare` true, the owner SHALL build a hom
 #### Scenario: Two sessions at once
 - **WHEN** two sessions open a home of one CLI
 - **THEN** each is answered another `home`, and what is written into one is not in the other
-
-## REMOVED Invariants
-
-### Invariant: INV-HRNDRV-005 Programs its scripts start (unit 29)
-- **Reason:** the engine has no shell scripts left. The owner reads another machine through coganchor, whose manifest states those programs.
-- **Migration:** none; no caller depends on it.
