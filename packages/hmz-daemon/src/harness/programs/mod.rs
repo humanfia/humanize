@@ -57,7 +57,7 @@ use homes::{Home, Use};
 use program::Program;
 use starting::Asked;
 #[cfg(test)]
-pub(super) use tailing::SAYS;
+pub(super) use tailing::{FREE, SAYS};
 use tree::Tree;
 
 /// The variable every program is told by, and all it starts: what a command under it reaches its
@@ -525,7 +525,10 @@ impl Programs {
                 () = to.closed() => return,
             };
             let begun = match composed {
-                Ok(_) if to.is_closed() || lock(&me.state).ended => Err(Fault::cancelled()),
+                Ok(composed) if to.is_closed() || lock(&me.state).ended => {
+                    composed.attending.unstarted(&me.tasks);
+                    Err(Fault::cancelled())
+                }
                 // To its end, whether or not whoever asked still waits: until then its home is
                 // in use.
                 Ok(composed) => me.begun(composed).await,
@@ -571,14 +574,12 @@ impl Programs {
         })
     }
 
-    async fn begun(&self, composed: Composed) -> Result<Begun, Fault> {
-        let Composed {
-            id,
-            mark,
-            taking,
-            mut home,
-            attending,
-        } = composed;
+    /// The turn of a program, with the home that is in use by it from then on.
+    async fn turn(
+        &self,
+        taking: Taking,
+        mut home: Option<Use>,
+    ) -> Result<(Turn, Option<Use>), Fault> {
         let session = self.session().await?;
         if let Some(home) = &mut home {
             home.is_made(true);
@@ -590,10 +591,9 @@ impl Programs {
             }
             _ => unstarted(why),
         })?;
-        let (running, pid) = (turn.running, turn.pid);
-        if self.here && pid.is_none() {
+        if self.here && turn.pid.is_none() {
             // What it is started in could not be made, which is said in its place.
-            let why = last_said(&running).await;
+            let why = last_said(&turn.running).await;
             blocks(move || {
                 if let Some(home) = &mut home {
                     home.is_made(home.home().is_there());
@@ -603,6 +603,25 @@ impl Programs {
             .await?;
             return Err(ErrorKind::HarnessUnrecoverable.fault(why));
         }
+        Ok((turn, home))
+    }
+
+    async fn begun(&self, composed: Composed) -> Result<Begun, Fault> {
+        let Composed {
+            id,
+            mark,
+            taking,
+            home,
+            attending,
+        } = composed;
+        let (turn, home) = match self.turn(taking, home).await {
+            Ok(began) => began,
+            Err(why) => {
+                attending.unstarted(&self.tasks);
+                return Err(why);
+            }
+        };
+        let (running, pid) = (turn.running, turn.pid);
         let tasks = self.tasks.clone();
         // Bubblewrap is what is seen of one it holds, and all of that runs under it to the end: it
         // has processes of its own numbers.

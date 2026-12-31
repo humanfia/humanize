@@ -13,7 +13,9 @@
 //! said once for each machine in the log of a run: it is no turn's business.
 //!
 //! How long a last copy may take is nowhere said, for all there is may be long: it goes on for as
-//! long as something comes of it, up to where each log ended as it began.
+//! long as something comes of it, up to where each log ended as it began. Only once nobody waits for
+//! it any more, its session being closed or its turn given up, it has [`LAST`] left. Nor is said how
+//! much it may copy, but that it leaves as much room as it takes, for others to go on beside it.
 
 mod globs;
 mod here;
@@ -24,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -40,14 +42,18 @@ use crate::wire::harness::Profile;
 
 /// How long after one copy the next is made: what is new is to be here within 2 seconds.
 const EVERY: Duration = Duration::from_millis(1500);
-/// How long after something last came of it a last copy is tried again where it fails, and how
-/// long after it did.
-const TRYING: Duration = Duration::from_secs(10);
+/// How long a last copy that fails is tried again, from when it first did since anything last came
+/// of it, and how long after each time.
+const TRYING: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 10 });
 const AGAIN: Duration = Duration::from_millis(500);
 /// How long the start of a CLI waits for the last copy of what the one before it kept.
 const SETTLING: Duration = Duration::from_secs(15);
-/// The most of a log one command reads, so that a long one is read in pieces.
+/// How long a last copy goes on that nobody waits for any more.
+pub(super) const LAST: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 300 });
+/// The most of a log one command reads, so that a long one is read in pieces, and the least that is
+/// asked for where one takes too long.
 const MOST: u64 = 8 << 20;
+const LEAST: u64 = 64 << 10;
 /// The longest line that is copied before the CLI has ended.
 const LINE: u64 = 64 << 20;
 /// How many files one command reads at most, whose names are its words.
@@ -56,6 +62,10 @@ const FILES: usize = 128;
 const ANEW: usize = 5;
 /// How much of what is here already is read again, to see that the log still goes on from it.
 const OVERLAP: u64 = 1 << 10;
+
+/// What the tests say is free where some copies are.
+#[cfg(test)]
+pub use here::FREE;
 
 /// The machines whose logs could not be copied, as the log of each run says already: once, however
 /// often they can be in between, and whichever of its sessions it was.
@@ -99,6 +109,7 @@ impl Told {
         &self.0
     }
 
+    /// Where what a CLI kept in such a home is brought.
     fn brought(&self) -> PathBuf {
         self.0.join("brought")
     }
@@ -133,46 +144,52 @@ impl Drop for Told {
 /// moved to goes: `<variable>/<path>=<directory here>` for each it logs conversations under. One
 /// that keeps them right in its home, among all else that is there, brings none.
 ///
-/// It comes as it is laid out from the directory the variable names, so where the CLI's home is
-/// further in, it is not `kept` that takes it ([`landed`]).
-pub(super) fn brings(profile: &Profile, told: &Told, kept: &Path) -> Vec<String> {
-    let (within, into) = match profile.home_in.as_deref().unwrap_or_default() {
-        "" => (String::new(), kept.to_owned()),
-        within => (format!("{within}/"), told.brought()),
+/// It comes as it is laid out from the directory the variable names, and to a directory of its own:
+/// what of it goes where the copies are is put there here ([`landed`]), beside the CLIs that work
+/// there.
+pub(super) fn brings(profile: &Profile, told: &Told) -> Vec<String> {
+    let within = match profile.home_in.as_deref().unwrap_or_default() {
+        "" => String::new(),
+        within => format!("{within}/"),
     };
+    let into = told.brought();
     let one = |root| format!("{}/{within}{root}={}", profile.home_var, into.display());
     globs::roots(profile).into_iter().map(one).collect()
 }
 
 /// Why a file is not copied that does not fit here.
 fn lacks(size: u64) -> String {
-    format!("this machine has no room for a file of {size} bytes")
+    format!("this machine has no room for {size} bytes more in one copy")
 }
 
-/// Puts what was brought here of these patterns where the copies are.
+/// Puts what was brought here where the copies are, and says why where some is not.
+///
+/// All of it is put there that was under the directories the CLI logs conversations under, those
+/// nobody named as well, as of the agents it had: the home it was in is gone, so this is the last
+/// there is of it. Each goes in place as a copy does, over what is there; but a database of a
+/// conversation that is not the session's own over none, which another CLI may be writing.
 fn landed(
     brought: &Path,
     profile: &Profile,
     patterns: &[String],
     kept: &Path,
-) -> std::io::Result<()> {
+) -> std::io::Result<Option<String>> {
     let home = brought.join(profile.home_in.as_deref().unwrap_or_default());
     let named: Vec<_> = patterns
         .iter()
         .filter_map(|one| globs::matching(one))
         .collect();
+    let roots = globs::roots(profile);
     let mut found = BTreeMap::new();
-    for one in walkdir::WalkDir::new(&home).into_iter().flatten() {
+    for one in roots
+        .iter()
+        .flat_map(|one| walkdir::WalkDir::new(home.join(one)))
+    {
+        let Ok(one) = one else { continue };
         let path = one.path().strip_prefix(&home).ok().and_then(Path::to_str);
-        if let Some(path) = path.filter(|_| one.file_type().is_file())
-            && named.iter().any(|glob| glob.is_match(path))
-        {
+        if let Some(path) = path.filter(|_| one.file_type().is_file()) {
             found.insert(path.to_owned(), one.path().metadata()?.len());
         }
-    }
-    let size = found.values().sum();
-    if here::room(kept)? < size {
-        return Err(std::io::Error::other(lacks(size)));
     }
     let copied = |path: &String| {
         let mut whole = here::Whole::of(kept, path)?;
@@ -185,33 +202,38 @@ fn landed(
             }
         }
     };
-    for path in found.keys() {
-        // What is beside a database comes with it.
-        if here::database(path).is_some() {
-            continue;
-        }
+    // What is beside a database comes with it.
+    let all = found.keys().filter(|one| here::database(one).is_none());
+    let is_named = |path: &String| named.iter().any(|glob| glob.is_match(path));
+    let (own, others): (Vec<_>, Vec<_>) = all.partition(|one| is_named(one));
+    // It is here already, and for a moment twice: there is no more for others in leaving it out.
+    let mut room = here::Room::of(kept, false)?;
+    let mut missed = None;
+    let own = own.into_iter().zip(std::iter::repeat(true));
+    let others = others.into_iter().zip(std::iter::repeat(false));
+    for (path, is_own) in own.chain(others) {
         let beside = here::beside(path).filter(|one| found.contains_key(one));
-        let all = std::iter::once(path.clone()).chain(beside);
-        let all: std::io::Result<Vec<_>> = all.map(|one| copied(&one)).collect();
-        match all.and_then(here::Whole::land) {
-            Err(why) if !here::is_in_the_way(&why) => return Err(why),
-            _ => {}
+        let all: Vec<_> = std::iter::once(path.clone()).chain(beside).collect();
+        let size = all.iter().map(|one| found[one]).sum();
+        let mut lands = || {
+            if !is_own && here::is_database(kept, path)? {
+                return Ok(Some(format!("there is another database at {path}")));
+            }
+            if !room.takes(size)? {
+                return Ok(Some(lacks(size)));
+            }
+            let all: std::io::Result<Vec<_>> = all.iter().map(copied).collect();
+            here::Whole::land(all?)?;
+            room.writes(size);
+            Ok(None)
+        };
+        match lands() {
+            Err(why) if here::is_in_the_way(&why) => room.ends(),
+            Err(why) => return Err(why),
+            Ok(why) => missed = missed.or(why),
         }
     }
-    Ok(())
-}
-
-/// Removes what is beside each database here from before then, where that came in its place since,
-/// as the controller puts it there itself.
-fn drops_stale(kept: &Path, since: SystemTime) {
-    for one in walkdir::WalkDir::new(kept).into_iter().flatten() {
-        let path = one.path().strip_prefix(kept).ok().and_then(Path::to_str);
-        let path = path.filter(|_| one.file_type().is_file());
-        if let Some(database) = path.and_then(here::database) {
-            // One that is not there, or in whose way something is, has nothing to be read as.
-            let _ = here::drops_stale(kept, database, since);
-        }
-    }
+    Ok(missed)
 }
 
 /// One log of a listing.
@@ -257,18 +279,30 @@ struct Ended {
     afar: Option<Afar>,
     /// The conversations that were copied as that one had ended.
     copied: BTreeSet<String>,
-    /// Cancelled as the next CLI starts, beside which no database is copied: its own end does.
+    /// Cancelled as the next CLI is to start, beside which no database is copied: its own end does.
     next: CancellationToken,
 }
 
-#[derive(Default)]
 struct State {
     /// The machine, held open between two copies, and as what target.
     anchor: Option<(String, Anchor)>,
     /// Which file each log was as it was last read.
     was: HashMap<String, String>,
-    /// How much of a log is read at once, where that is more for a long line of it.
+    /// How much one command reads, which is less where that took too long.
+    piece: u64,
+    /// The same of a log, where that is more for a long line of it.
     most: HashMap<String, u64>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            anchor: None,
+            was: HashMap::new(),
+            piece: MOST,
+            most: HashMap::new(),
+        }
+    }
 }
 
 /// How much one copy takes.
@@ -304,10 +338,10 @@ struct Copying<'a> {
     alone: bool,
     /// Why some file was passed over, all others being copied.
     missed: Option<String>,
-    /// How much more may be written.
-    room: u64,
-    /// When something last came of it.
-    since: Instant,
+    /// What it may write here, once it is to write anything.
+    room: Option<here::Room>,
+    /// When it first failed since anything last came of it.
+    failing: Option<Instant>,
 }
 
 impl Copying<'_> {
@@ -319,7 +353,7 @@ impl Copying<'_> {
         let Some(first) = self.first.get(&home.at) else {
             let first = logs.iter().map(|one| (one.path.clone(), one.clone()));
             self.first.insert(home.at.clone(), first.collect());
-            self.since = Instant::now();
+            self.failing = None;
             return logs;
         };
         let mut first = first.clone();
@@ -362,15 +396,34 @@ impl Copying<'_> {
         self.missed.get_or_insert(why);
     }
 
-    /// Whether so much more fits here, for what is yet to be written of a file.
-    fn fits(&mut self, of: &str, size: u64) -> bool {
-        let fits = size <= self.room;
-        if fits {
-            self.room -= size;
-        } else {
+    /// Takes room for what is yet to be written of a file, and passes it over where there is none.
+    async fn fits(&mut self, of: &str, size: u64) -> Result<bool, String> {
+        let room = self.room.take();
+        let takes = move |kept: &Path, _: &str| {
+            let mut room = match room {
+                Some(room) => room,
+                None => here::Room::of(kept, true)?,
+            };
+            Ok((room.takes(size)?, room))
+        };
+        let (fits, room) = blocks(&self.afar.kept, "", takes).await?;
+        self.room = Some(room);
+        if !fits {
             self.passes(of, lacks(size));
         }
-        fits
+        Ok(fits)
+    }
+
+    fn counts(&mut self, does: impl FnOnce(&mut here::Room)) {
+        if let Some(room) = &mut self.room {
+            does(room);
+        }
+    }
+
+    /// Whether what failed is tried again.
+    fn tries(&mut self) -> bool {
+        let first = *self.failing.get_or_insert_with(Instant::now);
+        !self.stop.is_cancelled() && first.elapsed() <= TRYING
     }
 }
 
@@ -429,8 +482,12 @@ impl Copies {
         }
     }
 
-    /// Copies all there is of what is behind.
-    pub async fn catches_up(self: &Arc<Self>, controller: &Arc<dyn ControllerSession>) {
+    /// Copies all there is of what is behind, until its time is over.
+    pub async fn catches_up(
+        self: &Arc<Self>,
+        controller: &Arc<dyn ControllerSession>,
+        lapses: impl Future<Output = ()>,
+    ) {
         let behind = {
             let ended = lock(&self.ended);
             // The next CLI may run by now, whose end does this.
@@ -438,21 +495,23 @@ impl Copies {
             afar.map(|afar| (afar, self.lasts(&ended)))
         };
         if let Some((afar, last)) = behind {
-            self.copies_all(controller, &afar, None, &last).await;
+            self.copies_all(controller, &afar, None, &last, lapses)
+                .await;
         }
     }
 
-    /// Copies all there is, now that the CLI has ended.
+    /// Copies all there is, now that the CLI has ended, until its time is over.
     async fn copies_all(
         &self,
         controller: &Arc<dyn ControllerSession>,
         afar: &Afar,
         told: Option<&Told>,
         last: &Last,
+        lapses: impl Future<Output = ()>,
     ) {
-        let stop = last.next.clone();
+        let stop = last.next.child_token();
         let mut copying = self.copying(controller, afar, told, Takes::All, stop);
-        if self.finishes(&mut copying).await {
+        if self.finishes(&mut copying, lapses).await {
             lock(&self.ended).copied.append(&mut copying.named);
         }
     }
@@ -480,20 +539,36 @@ impl Copies {
             anew: HashMap::new(),
             alone: false,
             missed: None,
-            room: 0,
-            since: Instant::now(),
+            room: None,
+            failing: None,
         }
     }
 
-    /// Copies to its end, trying again for a while where it fails, and says whether it could.
-    async fn finishes(&self, copying: &mut Copying<'_>) -> bool {
-        while !self.copies(copying).await {
-            if copying.stop.is_cancelled() || copying.since.elapsed() > TRYING {
-                return false;
+    /// Copies to its end or until its time is over, and says whether it could.
+    async fn finishes(&self, copying: &mut Copying<'_>, lapses: impl Future<Output = ()>) -> bool {
+        let (stop, afar) = (copying.stop.clone(), copying.afar);
+        let ends = async {
+            while !self.copies(copying).await {
+                if !copying.tries() {
+                    return false;
+                }
+                tokio::time::sleep(AGAIN).await;
             }
-            tokio::time::sleep(AGAIN).await;
+            copying.missed.is_none()
+        };
+        tokio::pin!(ends);
+        tokio::select! {
+            biased;
+            done = &mut ends => return done,
+            () = lapses => stop.cancel(),
         }
-        copying.missed.is_none()
+        let done = ends.await;
+        if !done {
+            let within = LAST.as_secs();
+            let why = format!("that was not done {within} s after nobody waited for it any more");
+            self.says(afar, &why);
+        }
+        done
     }
 
     /// Copies what there is, and says whether it could.
@@ -539,6 +614,8 @@ impl Copies {
         if copying.patterns.is_empty() {
             return Ok(false);
         }
+        // What failed before wrote no more.
+        copying.counts(here::Room::ends);
         let homes = match copying.told {
             Some(told) => told.homes(&self.profile),
             None => vec![Home {
@@ -549,20 +626,14 @@ impl Copies {
         };
         let mut more = false;
         for home in homes {
-            let target = &copying.afar.target;
-            if state.anchor.as_ref().is_none_or(|one| one.0 != *target) {
-                let anchor = there::opened(copying.controller, target, &copying.stop).await?;
-                state.anchor = Some((target.clone(), anchor));
-            }
+            opens(state, copying).await?;
             let anchor = held(state)?;
             let logs = there::listed(anchor, &home, &copying.patterns, &copying.stop).await?;
-            let kept = &copying.afar.kept;
-            copying.room = blocks(kept, "", |kept, _| here::room(kept)).await?;
             let logs = copying.goes_to(&home, logs);
             let (lines, others) = logs.into_iter().partition(|one| globs::is_lines(&one.path));
             more |= copied(state, &home, lines, copying).await?;
             if copying.takes == Takes::All {
-                more |= databased(held(state)?, &home, others, copying).await?;
+                more |= databased(state, &home, others, copying).await?;
             }
         }
         Ok(more)
@@ -572,6 +643,48 @@ impl Copies {
 fn held(state: &State) -> Result<&Anchor, String> {
     let anchor = state.anchor.as_ref().map(|one| &one.1);
     anchor.ok_or_else(|| "it is not open".to_owned())
+}
+
+/// Opens the machine, where it is not.
+async fn opens(state: &mut State, copying: &Copying<'_>) -> Result<(), String> {
+    let target = &copying.afar.target;
+    if state.anchor.as_ref().is_none_or(|one| one.0 != *target) {
+        let anchor = there::opened(copying.controller, target, &copying.stop).await?;
+        state.anchor = Some((target.clone(), anchor));
+    }
+    Ok(())
+}
+
+/// Reads these with one command, and has the next ask for less where it took too long, or for more
+/// again where it was soon done.
+async fn reads(
+    state: &mut State,
+    home: &Home,
+    pieces: &[Piece],
+    copying: &mut Copying<'_>,
+) -> Result<Option<Vec<Option<Vec<u8>>>>, String> {
+    let size: u64 = pieces.iter().map(|one| one.to - one.from).sum();
+    let since = Instant::now();
+    match there::read(held(state)?, home, pieces, &copying.stop).await {
+        Ok(read) => {
+            if size >= state.piece / 2 && since.elapsed() < there::ASKING / 4 {
+                state.piece = MOST.min(state.piece * 2);
+            }
+            Ok(read)
+        }
+        Err(failed) => {
+            let less = LEAST.max(size.min(state.piece) / 2);
+            if failed.is_slow && less < state.piece {
+                state.piece = less;
+                for one in pieces {
+                    state.most.remove(&one.of);
+                }
+                // What it asks for now it never failed at.
+                copying.failing = None;
+            }
+            Err(failed.why)
+        }
+    }
 }
 
 /// Does something with a copy here, which waits for this machine's files, to its end.
@@ -645,12 +758,12 @@ async fn copied(
         }
         let to = log
             .size
-            .min(have + state.most.get(&of).copied().unwrap_or(MOST));
+            .min(have + state.most.get(&of).copied().unwrap_or(state.piece));
         let rest = match copying.takes {
             Takes::Some => to - have,
             _ => log.size - have,
         };
-        if copying.fits(&of, rest) {
+        if copying.fits(&of, rest).await? {
             pieces.push(Piece {
                 from: have.saturating_sub(OVERLAP),
                 to,
@@ -665,14 +778,13 @@ async fn copied(
         let (mut size, mut count) = (0, 0);
         for piece in &pieces {
             size += piece.to - piece.from;
-            if count > 0 && (size > MOST || copying.alone) || count == FILES {
+            if count > 0 && (size > state.piece || copying.alone) || count == FILES {
                 break;
             }
             count += 1;
         }
         let asked: Vec<_> = pieces.drain(..count).collect();
-        let read = there::read(held(state)?, home, &asked, &copying.stop).await?;
-        let Some(read) = read else {
+        let Some(read) = reads(state, home, &asked, copying).await? else {
             // Cut short as it was read: read again, now for a last copy, else the next time.
             more = true;
             if copying.alone || count == 1 {
@@ -691,6 +803,7 @@ async fn copied(
             };
         }
     }
+    copying.counts(here::Room::ends);
     Ok(more)
 }
 
@@ -742,7 +855,8 @@ async fn writes(
         copying.done.insert(of);
     }
     if !data.is_empty() || was != have {
-        copying.since = Instant::now();
+        copying.failing = None;
+        copying.counts(|one| one.writes(data.len() as u64));
         let writes = move |kept: &Path, path: &str| here::writes(kept, path, was, have, &data);
         unless_in_the_way(kept, &log.path, writes).await?;
     }
@@ -752,7 +866,7 @@ async fn writes(
 /// Copies the files that are written in place, each whole and with what is beside it, and says
 /// whether there is more.
 async fn databased(
-    anchor: &Anchor,
+    state: &mut State,
     home: &Home,
     logs: Vec<Log>,
     copying: &mut Copying<'_>,
@@ -770,21 +884,25 @@ async fn databased(
         }
         let beside = here::beside(path).filter_map(|one| logs.get(&one));
         let all: Vec<_> = std::iter::once(log).chain(beside).collect();
-        if !copying.fits(&of, all.iter().map(|one| one.size).sum()) {
+        let wrote = copying.room.as_ref().map_or(0, here::Room::wrote);
+        let size = all.iter().map(|one| one.size).sum();
+        if !copying.fits(&of, size).await? {
             continue;
         }
         let mut wholes = Vec::new();
         for log in &all {
-            match whole(anchor, home, log, copying).await? {
+            match whole(state, home, log, copying).await? {
                 Some(whole) => wholes.push(whole),
                 None => break,
             }
         }
         if wholes.len() < all.len() {
+            copying.counts(|one| one.undoes(wrote));
             more |= copying.begins_anew(&of);
             continue;
         }
         copying.done.insert(of);
+        copying.counts(here::Room::ends);
         let lands = move |_: &Path, _: &str| {
             let wholes: Option<Vec<_>> = wholes.into_iter().collect();
             wholes.map_or(Ok(()), here::Whole::land)
@@ -795,9 +913,10 @@ async fn databased(
 }
 
 /// Reads all of a file, None where it is another by now, or shorter, and nothing in it where
-/// something is in the way of its copy.
+/// something is in the way of its copy. Where a part of it fails, that part is tried again: from the
+/// start, a long one might never be read to its end.
 async fn whole(
-    anchor: &Anchor,
+    state: &mut State,
     home: &Home,
     log: &Log,
     copying: &mut Copying<'_>,
@@ -809,19 +928,32 @@ async fn whole(
     while whole.size < log.size {
         let piece = Piece {
             from: whole.size,
-            to: log.size.min(whole.size + MOST),
+            to: log.size.min(whole.size + state.piece),
             log: log.clone(),
             was: 0,
             have: 0,
             of: String::new(),
         };
-        let said = there::read(anchor, home, &[piece], &copying.stop).await?;
+        let said = match opens(state, copying).await {
+            Ok(()) => reads(state, home, &[piece], copying).await,
+            why => why.map(|()| None),
+        };
+        let said = match said {
+            Err(_) if copying.tries() => {
+                state.anchor = None;
+                tokio::time::sleep(AGAIN).await;
+                continue;
+            }
+            said => said?,
+        };
         let Some(data) = said.and_then(|mut all| all.pop().flatten()) else {
             return Ok(None);
         };
+        let size = data.len() as u64;
         let adds = move |_: &Path, _: &str| whole.adds(&data).map(|()| whole);
         whole = blocks(kept, &log.path, adds).await?;
-        copying.since = Instant::now();
+        copying.counts(|one| one.writes(size));
+        copying.failing = None;
     }
     Ok(Some(Some(whole)))
 }
@@ -835,8 +967,10 @@ pub(super) struct Tail {
     told: Option<Told>,
     /// Whether the program may be the CLI of its session.
     is_cli: bool,
-    /// When it was started.
-    since: SystemTime,
+    /// What was copied of the conversations of the CLI before it, and whether a last copy of that
+    /// was stopped for it.
+    copied: BTreeSet<String>,
+    stopped: bool,
     /// Set as the program ends, after which only the last copy is made.
     over: CancellationToken,
     /// What copies until then.
@@ -854,13 +988,15 @@ impl Tail {
         told: Option<Told>,
         is_cli: bool,
     ) -> Arc<Self> {
+        let (mut copied, mut stopped) = (BTreeSet::new(), false);
         {
             let mut ended = lock(&copies.ended);
             ended.running += 1;
             ended.named.extend(afar.conversation.clone());
             if is_cli {
                 ended.clis += 1;
-                ended.copied.clear();
+                copied = std::mem::take(&mut ended.copied);
+                stopped = *copies.lasts.borrow() > 0;
                 std::mem::take(&mut ended.next).cancel();
             }
         }
@@ -871,7 +1007,8 @@ impl Tail {
             afar,
             told,
             is_cli,
-            since: SystemTime::now(),
+            copied,
+            stopped,
             over: over.clone(),
             ticks: Mutex::default(),
             left: AtomicBool::new(false),
@@ -904,8 +1041,9 @@ impl Tail {
     }
 
     /// Copies all there is, now that the program has ended and was counted out ([`Self::leaves`]);
-    /// or, beside a CLI of its session that still runs, all that is copied of one that does.
-    pub async fn ends(&self, last: Option<Last>) {
+    /// or, beside a CLI of its session that still runs, all that is copied of one that does. It ends
+    /// however far it is once `lapses` does.
+    pub async fn ends(&self, last: Option<Last>, lapses: impl Future<Output = ()>) {
         // The copy under way is given up at once, and lets go of what this needs.
         let ticks = lock(&self.ticks).take();
         if let Some(ticks) = ticks {
@@ -916,7 +1054,7 @@ impl Tail {
         }
         let Some(last) = last else {
             let mut copying = self.copying(Takes::Lines, CancellationToken::new());
-            self.copies.finishes(&mut copying).await;
+            self.copies.finishes(&mut copying, lapses).await;
             return;
         };
         // One whose home is gone with it has left nothing to be copied later.
@@ -924,22 +1062,40 @@ impl Tail {
             lock(&self.copies.ended).afar = Some(self.afar.clone());
         }
         let (controller, told) = (&self.controller, self.told.as_ref());
-        let copies = self.copies.copies_all(controller, &self.afar, told, &last);
-        copies.await;
+        let copies = &self.copies;
+        copies
+            .copies_all(controller, &self.afar, told, &last, lapses)
+            .await;
+    }
+
+    /// Counts out one whose program never was, and says whether what the CLI before it kept is not
+    /// all here, the last copy of that having been stopped for nothing.
+    pub fn is_for_nothing(&self) -> bool {
+        self.leaves();
+        let mut ended = lock(&self.copies.ended);
+        if ended.clis == 0 {
+            ended.copied.extend(self.copied.iter().cloned());
+        }
+        let is_all = ended.named.is_subset(&ended.copied);
+        ended.clis == 0 && !is_all && (ended.afar.is_some() || self.stopped)
+    }
+
+    /// Makes the copy again that was stopped for a program that never was.
+    pub async fn makes_up(&self, lapses: impl Future<Output = ()>) {
+        if lock(&self.copies.ended).afar.is_none() {
+            let why = "that was stopped for a CLI that did not start, and its home is gone";
+            return self.copies.says(&self.afar, why);
+        }
+        self.copies.catches_up(&self.controller, lapses).await;
     }
 
     async fn lands(&self, told: &Told) {
         let (brought, kept) = (told.brought(), self.afar.kept.clone());
         let copying = self.copying(Takes::All, CancellationToken::new());
         let (profile, patterns) = (self.copies.profile.clone(), copying.patterns);
-        let since = self.since;
-        let landed = blocking(move || {
-            landed(&brought, &profile, &patterns, &kept)?;
-            drops_stale(&kept, since);
-            Ok(())
-        });
-        if let Err(why) = landed.await {
-            self.copies.says(&self.afar, &why.to_string());
+        let landed = blocking(move || landed(&brought, &profile, &patterns, &kept));
+        if let Some(why) = landed.await.unwrap_or_else(|why| Some(why.to_string())) {
+            self.copies.says(&self.afar, &why);
         }
     }
 
