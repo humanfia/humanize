@@ -102,6 +102,8 @@ pub trait Machine: Send + Sync {
 
     /// Reaches it, and learns what it has.
     async fn probe(&self) -> Result<(), Failure>;
+    /// Learns of a workdir what [`placement`](Self::placement) says of where it is mirrored here.
+    async fn settles(&self, _work: &Arc<Work>, _workdir: &str) {}
     async fn absolute(&self, path: &str) -> Result<String, Failure>;
     /// Humanize's state directory there.
     async fn state(&self) -> Result<String, Failure>;

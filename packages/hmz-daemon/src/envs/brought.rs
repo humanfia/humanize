@@ -2,6 +2,7 @@
 //! sandbox says so, or another reached through an anchor. Closing it takes down what the driver
 //! brought up.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime};
@@ -14,11 +15,11 @@ use super::drivers::Host;
 use super::far::{Far, Link};
 use super::here::{Here, LOCAL, placed};
 use super::holds::Claim;
-use super::machine::{Env, Machine, Running, Shared, Terminal};
+use super::machine::{Env, Machine, Running, Shared, Terminal, runs, script};
 use super::making::Making;
 use super::trouble::error;
 use super::work::Work;
-use super::{driver, names, paths};
+use super::{driver, names, paths, same};
 use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::env::{Entry, Hardware, Placement};
@@ -54,6 +55,9 @@ pub struct Brought {
     given_up: CancellationToken,
     /// Where the agents working on it keep their mirrors of it.
     mirrors: String,
+    /// The workspaces looked at, and whether each is certain to be another directory than the one
+    /// at its path here.
+    others: Mutex<HashMap<String, bool>>,
     me: Weak<Self>,
 }
 
@@ -107,6 +111,7 @@ impl Brought {
             here: Arc::new(Here::new(Path::new(&from.state), shared.clone())),
             mirrors: names::mirrors(&from.state, &request.name),
             state: Mutex::default(),
+            others: Mutex::default(),
             given_up: CancellationToken::new(),
             request,
             shared,
@@ -253,6 +258,25 @@ impl Brought {
     }
 }
 
+/// Whether its mirrors are apart from the path it has a workspace at, whatever is there.
+fn is_apart(sandbox: &Sandbox) -> bool {
+    sandbox.is_managed() || sandbox.is_mirrored()
+}
+
+/// Whether a workspace of a machine is certain to be another directory than the one at its path
+/// here, if any is.
+async fn is_another(on: &dyn Machine, work: &Arc<Work>, workspace: &str) -> bool {
+    let at = workspace.to_owned();
+    let here = tokio::task::spawn_blocking(move || same::looks(&at)).await;
+    let (at, number) = match here {
+        Ok(same::Here::Another) => return true,
+        Ok(same::Here::Seen { at, number }) => (at, number),
+        Ok(same::Here::Unknown) | Err(_) => return false,
+    };
+    let said = runs(on, work, &script(same::LOOK, &[&at]), "/").await;
+    said.is_ok_and(|(status, said, _)| status == 0 && same::is_another(number, &said))
+}
+
 /// A sandbox's own name, which is no other's: opening is idempotent by it.
 pub fn named(id: &str, provider: &str, role: &str) -> String {
     let runtime = if provider.is_empty() { id } else { provider };
@@ -351,11 +375,13 @@ impl Machine for Brought {
         placement.wire.unfenced = up.unfenced;
         if let Some(anchor) = &mut placement.wire.anchor {
             if let Some(workspace) = &anchor.workspace
-                && (sandbox.is_managed() || sandbox.is_mirrored())
+                && (is_apart(sandbox) || lock(&self.others).get(workspace) != Some(&true))
             {
                 // Kept with the machine, whose target is its own: one kept between turns by the
                 // target would outlive it. So is one the driver says is mirrored apart, whose
-                // mirror at the same path here would be the very directory it holds.
+                // mirror at the same path here would be the very directory it holds, and one that
+                // may be that directory for all that is known. Any other is mirrored at its own
+                // path, where a CLI finds what it kept of a conversation it had there.
                 anchor.shadow = Some(paths::join(&self.mirrors, &names::digest(workspace)));
             }
             anchor.target_paths = sandbox.path.clone().filter(|one| !one.is_empty());
@@ -369,6 +395,31 @@ impl Machine for Brought {
 
     async fn probe(&self) -> Result<(), Failure> {
         self.on().await?.probe().await
+    }
+
+    async fn settles(&self, work: &Arc<Work>, workdir: &str) {
+        let Some(up) = self.is_up().filter(|up| !up.is_here()) else {
+            return;
+        };
+        if is_apart(&up.sandbox) {
+            return;
+        }
+        let anchor = up.on.placement(&self.there(&up, workdir)).wire.anchor;
+        let Some(workspace) = anchor.and_then(|one| one.workspace) else {
+            return;
+        };
+        if lock(&self.others).contains_key(&workspace) {
+            return;
+        }
+        let is_another = is_another(&*up.on, work, &workspace).await;
+        if !is_another {
+            logs(format_args!(
+                "{}: {workspace} may be this machine's own directory: what agents here work in is \
+                 kept apart from it",
+                up.identity
+            ));
+        }
+        lock(&self.others).insert(workspace, is_another);
     }
 
     async fn absolute(&self, path: &str) -> Result<String, Failure> {

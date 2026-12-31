@@ -1,7 +1,8 @@
 //! What is each machine's own, and each workspace's on one: its copies, its anchors, its mirrors,
 //! and where it is found to be.
 
-use std::os::unix::fs::symlink;
+use std::fs::Permissions;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,7 +11,7 @@ use hmz_daemon::seam::env::{Command, EnvDriver};
 use hmz_daemon::seam::reach::{Controller, Envs};
 
 use crate::controller::{Double, Over};
-use crate::far::{machines, there};
+use crate::far::{There, machines, there};
 use crate::home::{Home, need, soon};
 use crate::local::here;
 
@@ -54,6 +55,56 @@ async fn a_machine_of_this_ones_directories_is_mirrored_apart_from_them() {
     assert_eq!(kept, b"the user's");
     // It goes on: nobody here brought it up.
     assert_eq!(there.home.heard("env.close").len(), 0);
+}
+
+/// A machine whose driver does not say so is looked at: a shared home, or this very machine.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_directory_that_is_this_machines_too_is_mirrored_apart_unasked() {
+    let there = there("b").await;
+    let sub = there.env.subdir("sub").await.unwrap();
+    let scratch = there.env.scratch("id").await.unwrap();
+
+    let mirrors = there.home.places.state.join("envs/mirrors");
+    for env in [&there.env, &sub, &scratch] {
+        let one = shadow(env);
+        assert!(one.starts_with(&mirrors), "{}", one.display());
+    }
+}
+
+/// Has the machine say another number, and another file system, of every directory.
+fn says(there: &There, ls: &str, stat: &str) {
+    let bin = there.home.work().with_file_name("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for (name, does) in [("ls", ls), ("stat", stat)] {
+        let at = bin.join(name);
+        std::fs::write(&at, format!("#!/bin/sh\n{does}\n")).unwrap();
+        std::fs::set_permissions(&at, Permissions::from_mode(0o755)).unwrap();
+    }
+    let path = std::env::var("PATH").unwrap();
+    *there.double.path.lock().unwrap() = Some(format!("{}:{path}", bin.display()));
+}
+
+/// Another directory at the same path is mirrored at that path, where a CLI finds the
+/// conversations it had there again; one that cannot be told from this machine's is not.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_directory_that_is_another_ones_is_mirrored_at_its_own_path() {
+    let there = there("b").await;
+    let cases = [
+        ("ext4", "echo 7 /there", "echo ef53", false),
+        ("nfs", "echo 7 /there", "echo 6969", false),
+        ("fuse", "echo 7 /there", "echo 65735546", true),
+        ("unsaid", "exit 1", "exit 1", true),
+        ("odd", "echo what", "echo ef53", true),
+    ];
+    for (name, ls, stat, is_apart) in cases {
+        says(&there, ls, stat);
+
+        let sub = there.env.subdir(name).await.unwrap();
+
+        let anchor = sub.placement().wire.anchor.unwrap();
+        assert_eq!(anchor.shadow.is_some(), is_apart, "{name}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

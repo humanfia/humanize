@@ -209,7 +209,7 @@ An epic or a chat started without a folder works in `<state>/nofolder/<random>/`
 | `…/clones/<id>-<epic>-<digest>.lock` | A lock the process holding the copy keeps. | With the copy |
 | `…/scratch/<id>-<epic>-<digest>/` | A scratch directory a flow asked for. | As a temporary copy |
 | `…/worktrees/<ref>-<hex8>/` | A `git` worktree a flow added without naming a directory. `<ref>` is the reference checked out, or `head`. | Never |
-| `envs/mirrors/<unit>/<digest>/` | The local mirror of the working directory of an environment in a container, a swarm service or a Slurm job. `<unit>` is its name. | With the container, service or job |
+| `envs/mirrors/<unit>/<digest>/` | The local mirror of the working directory of an environment in a container, a swarm service or a Slurm job, or on a machine whose working directory may be this machine's own at the same path. `<unit>` is its name. | With the container, service or job, or when its environment is closed |
 
 A directory ending in `….part.<pid>` is a copy in progress; `….part.gone.<random>.<pid>` is a removal in progress. You can delete `envs/` when no epic is using it.
 

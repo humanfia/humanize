@@ -86,9 +86,25 @@ impl Env {
         })
     }
 
-    fn derived(&self, workdir: String, workspace: Option<String>) -> Arc<dyn EnvDriver> {
+    async fn derived(
+        &self,
+        workdir: String,
+        workspace: Option<String>,
+    ) -> Result<Arc<dyn EnvDriver>, Failure> {
+        self.settles(&workdir).await?;
         let machine = self.machine.clone();
-        Self::make(machine, workdir, workspace, &self.asked, Some(true))
+        let made = Self::make(machine, workdir, workspace, &self.asked, Some(true));
+        Ok(made)
+    }
+
+    /// Has the machine learn where agents here are to work for a workdir that is there.
+    async fn settles(&self, workdir: &str) -> Result<(), Failure> {
+        let (machine, workdir) = (self.machine.clone(), workdir.to_owned());
+        let learns = |work: Arc<Work>| async move {
+            machine.settles(&work, &workdir).await;
+            Ok(())
+        };
+        self.begins(false).does(learns).await
     }
 
     /// The machine, while it may still be asked for something.
@@ -133,7 +149,7 @@ impl Env {
             let why = format!("the workdir {} is not there", self.workdir);
             return Err(unavailable(why));
         }
-        Ok(())
+        self.settles(&self.workdir).await
     }
 
     /// The workdir, absolute as the machine says it, and what is in it.
@@ -497,7 +513,7 @@ impl EnvDriver for Env {
         let at = paths::normal(&machine.absolute(&workdir).await?);
         let workspace = paths::normal(&machine.absolute(&self.workspace).await?);
         machine.mkdir(&at, Some(&workspace)).await?;
-        Ok(self.derived(workdir, Some(self.workspace.clone())))
+        self.derived(workdir, Some(self.workspace.clone())).await
     }
 
     async fn worktree(
@@ -522,7 +538,7 @@ impl EnvDriver for Env {
             machine::adds_worktree(&*machine, &work, &source, &at, git_ref.as_deref()).await
         });
         added.await?;
-        Ok(self.derived(target, None))
+        self.derived(target, None).await
     }
 
     async fn temp_clone(&self, id: &str, holder: &str) -> Result<Arc<dyn EnvDriver>, Failure> {
@@ -542,7 +558,7 @@ impl EnvDriver for Env {
         let turn = holds::turn(&key).await;
         self.open()?;
         if holds::held(&key, holder)? {
-            return Ok(self.derived(target, None));
+            return self.derived(target, None).await;
         }
         let (at, holder) = (target.clone(), holder.to_owned());
         let made = self.begins(false).does(|work| async move {
@@ -555,8 +571,9 @@ impl EnvDriver for Env {
             Ok((making, turn))
         });
         let (mut making, _turn) = made.await?;
+        let copy = self.derived(target, None).await?;
         making.0 = None;
-        Ok(self.derived(target, None))
+        Ok(copy)
     }
 
     async fn destroy_temp_clone(&self, id: &str) -> Result<(), Failure> {
@@ -603,7 +620,7 @@ impl EnvDriver for Env {
         });
         let made = made.await;
         made.map_err(|why| scratch(why, &format!("make {target}")))?;
-        Ok(self.derived(target, None))
+        self.derived(target, None).await
     }
 
     async fn destroy_scratch(&self, id: &str) -> Result<(), Failure> {
