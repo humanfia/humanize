@@ -15,6 +15,7 @@
 //!   (a credential's, [`crate::cog::swaps`]).
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -115,6 +116,62 @@ pub enum Place {
     Local,
 }
 
+/// Pairs `(FROM, TO)`, found by what they name: a home may have one for each file in it, and every
+/// path of a program is looked up.
+#[derive(Debug)]
+struct Table {
+    /// Longest named path first, so a path under two takes the one that says most.
+    pairs: Vec<(String, String)>,
+    /// Where the first that names a path is, of those that name one.
+    paths: HashMap<String, usize>,
+    /// Where those are that name a pattern.
+    patterns: Vec<usize>,
+}
+
+impl Table {
+    fn of(pairs: &[(String, String)]) -> Table {
+        let mut pairs: Vec<(String, String)> = pairs
+            .iter()
+            .map(|(named, instead)| (normalise(named), normalise(instead)))
+            .collect();
+        pairs.sort_by_cached_key(|(named, _)| std::cmp::Reverse(named.chars().count()));
+        let (mut paths, mut patterns) = (HashMap::new(), Vec::new());
+        for (at, (named, _)) in pairs.iter().enumerate() {
+            if policy::head(named).len() < named.len() {
+                patterns.push(at);
+            } else {
+                paths.entry(named.clone()).or_insert(at);
+            }
+        }
+        Table {
+            pairs,
+            paths,
+            patterns,
+        }
+    }
+
+    /// What the first that says anything about `path` answers it with, and how long what that names
+    /// is, as [`policy::answered`] reads each.
+    fn answered(&self, path: &str) -> Option<(usize, String)> {
+        // It names `path`, or as much of it as comes before a `/` or a `.`.
+        let ends = path
+            .char_indices()
+            .filter(|(_, one)| matches!(one, '/' | '.'))
+            .map(|(at, _)| at)
+            .chain([path.len()]);
+        let first = ends.filter_map(|end| self.paths.get(&path[..end])).min();
+        let patterns = self
+            .patterns
+            .iter()
+            .take_while(|at| first.is_none_or(|first| *at < first));
+        patterns.chain(first).find_map(|at| {
+            let entry = &self.pairs[*at];
+            let found = policy::answered(std::slice::from_ref(entry), path)?;
+            Some((entry.0.chars().count(), found))
+        })
+    }
+}
+
 /// The routing decisions of one session.
 #[derive(Debug)]
 pub struct Router {
@@ -123,10 +180,9 @@ pub struct Router {
     aliases: Vec<(String, String)>,
     local_paths: Vec<String>,
     local_programs: Vec<String>,
-    /// Longest named path first, so a path under two takes the one that says most.
-    redirects: Vec<(String, String)>,
+    redirects: Table,
     /// The same, for what is mapped.
-    maps: Vec<(String, String)>,
+    maps: Table,
     /// What the target said it is at the handshake; unset until then.
     platform: OnceLock<String>,
     /// What [`Router::settles`] came to once the platform was known; never the answer of
@@ -160,16 +216,8 @@ impl Router {
             .iter()
             .map(|(name, root)| (normalise(name), normalise(root)))
             .collect();
-        let table = |pairs: &[(String, String)]| {
-            let mut held: Vec<(String, String)> = pairs
-                .iter()
-                .map(|(named, instead)| (normalise(named), normalise(instead)))
-                .collect();
-            held.sort_by_key(|(named, _)| std::cmp::Reverse(named.chars().count()));
-            held
-        };
-        let redirects = table(&config.redirects);
-        let maps = table(&config.maps);
+        let redirects = Table::of(&config.redirects);
+        let maps = Table::of(&config.maps);
         // A hole written as the workspace's own path is a hole in the mirror that path now
         // reaches, and a program kept here is the program in the mirror, for the same reason.
         let mut local_paths = config.local_paths.clone();
@@ -230,12 +278,12 @@ impl Router {
 
     /// The kept redirects, normalised, longest named path first.
     pub fn redirects(&self) -> &[(String, String)] {
-        &self.redirects
+        &self.redirects.pairs
     }
 
     /// The mapped redirects, normalised, longest named path first.
     pub fn maps(&self) -> &[(String, String)] {
-        &self.maps
+        &self.maps.pairs
     }
 
     /// The one spelling of an absolute, normalised path that routing compares
@@ -362,15 +410,11 @@ impl Router {
     pub fn answer(&self, path: &str) -> Option<(String, bool)> {
         let mut best: Option<(usize, String, bool)> = None;
         for (held, kept) in [(&self.maps, false), (&self.redirects, true)] {
-            for entry in held {
-                let long = entry.0.chars().count();
-                if best.as_ref().is_some_and(|(most, ..)| long <= *most) {
-                    break;
-                }
-                if let Some(found) = policy::answered(std::slice::from_ref(entry), path) {
-                    best = Some((long, found, kept));
-                    break;
-                }
+            let Some((long, found)) = held.answered(path) else {
+                continue;
+            };
+            if best.as_ref().is_none_or(|(most, ..)| long > *most) {
+                best = Some((long, found, kept));
             }
         }
         best.map(|(_, found, kept)| (found, kept))

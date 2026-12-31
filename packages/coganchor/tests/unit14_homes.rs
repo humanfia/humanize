@@ -88,6 +88,7 @@ fn env(home: &Path) -> HashMap<String, String> {
 fn under(tmp: &Path) -> Options {
     Options {
         under: Some(tmp.to_path_buf()),
+        program: Some(env!("CARGO_BIN_EXE_coganchor").into()),
         ..Options::default()
     }
 }

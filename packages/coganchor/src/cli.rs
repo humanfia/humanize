@@ -63,6 +63,8 @@ pub enum Internal {
     Relay(RelayArgs),
     /// Make a native turn's directory on the target, in its machine directory, and say where.
     Session,
+    /// Say the paths of a virtual home in one database again, as standard input asks.
+    Records,
 }
 
 /// `coganchor internal relay`.

@@ -190,13 +190,13 @@ pub(super) fn failed(why: &str) -> rusqlite::Error {
     rusqlite::Error::SqliteFailure(ffi::Error::new(ffi::SQLITE_ERROR), Some(why.to_owned()))
 }
 
-/// Calls `each` with a connection to the database at `place`, which was `seen` there as it was
+/// Calls `each` with a connection to the database at `place`, which was `file` there as it was
 /// judged, until `until` at the latest, letting it read, and write `column` of `table` alone. Where
 /// `judged`, a program held to a fence may have made what is in it, and nothing its schema says is
 /// run.
 pub(super) fn on<T>(
     place: &Place,
-    seen: &Stat,
+    file: (u64, u64),
     (table, column): (&str, &str),
     judged: bool,
     until: Instant,
@@ -210,7 +210,7 @@ pub(super) fn on<T>(
             at: place.at.as_os_str().as_bytes().to_vec(),
             dir: place.dir.as_raw_fd(),
             name: OsStr::as_bytes(&place.name).to_vec(),
-            file: identity(&seen.0),
+            file,
         }))
     });
     // Let go of after the connection, which removes its journal as it is closed.
@@ -246,7 +246,7 @@ pub(super) fn on<T>(
     each(&connection)
 }
 
-/// Whether a statement of [`super::records`] does `action`.
+/// Whether a statement of [`super::respeller`] does `action`.
 fn allowed(action: &AuthAction<'_>, table: &str, column: &str) -> Authorization {
     let allowed = match action {
         AuthAction::Select | AuthAction::Read { .. } | AuthAction::Transaction { .. } => true,
@@ -284,9 +284,14 @@ mod tests {
         let seen = place.seen().unwrap().unwrap();
         meanwhile();
         let until = Instant::now() + Duration::from_secs(10);
-        on(&place, &seen, ("t", "path"), true, until, |database| {
-            database.query_row("select octet_length(path) from t", [], |row| row.get(0))
-        })
+        on(
+            &place,
+            identity(&seen.0),
+            ("t", "path"),
+            true,
+            until,
+            |database| database.query_row("select octet_length(path) from t", [], |row| row.get(0)),
+        )
         .ok()
     }
 
@@ -336,25 +341,32 @@ mod tests {
         let place = Place::of(&at).unwrap();
         let seen = place.seen().unwrap().unwrap();
         let until = Instant::now() + Duration::from_secs(1);
-        on(&place, &seen, ("t", "path"), true, until, |database| {
-            assert_eq!(database.execute("update t set path = 'two'", [])?, 1);
-            for refused in [
-                "delete from t",
-                "insert into t values (1)",
-                "create table u (n)",
-                "attach ':memory:' as other",
-                "select randomblob(1000)",
-                "with recursive r(n) as (select 1 union all select n + 1 from r) \
+        on(
+            &place,
+            identity(&seen.0),
+            ("t", "path"),
+            true,
+            until,
+            |database| {
+                assert_eq!(database.execute("update t set path = 'two'", [])?, 1);
+                for refused in [
+                    "delete from t",
+                    "insert into t values (1)",
+                    "create table u (n)",
+                    "attach ':memory:' as other",
+                    "select randomblob(1000)",
+                    "with recursive r(n) as (select 1 union all select n + 1 from r) \
                  select count(*) from r",
-            ] {
-                let said = database.prepare(refused).and_then(|mut one| {
-                    one.query([])?.next()?;
-                    Ok(())
-                });
-                assert!(said.is_err(), "{refused}");
-            }
-            Ok(())
-        })
+                ] {
+                    let said = database.prepare(refused).and_then(|mut one| {
+                        one.query([])?.next()?;
+                        Ok(())
+                    });
+                    assert!(said.is_err(), "{refused}");
+                }
+                Ok(())
+            },
+        )
         .unwrap();
         assert!(Instant::now() < until + Duration::from_secs(2));
     }
