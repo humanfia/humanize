@@ -486,7 +486,7 @@ def _earlier() -> str:
     except (OSError, subprocess.SubprocessError):
         return ""
     said = re.findall(r"(?m)^hmz (\S+)$", ran.stdout.decode(errors="replace"))
-    return said[-1] if said and ran.returncode == 0 else ""
+    return daemon_bin.tagged(said[-1]) if said and ran.returncode == 0 else ""
 
 
 def _running() -> Literal["none", "running", "unknown"]:

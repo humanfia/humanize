@@ -194,6 +194,8 @@ class Machine:
           Unreachable: If it did not say so in time.
           Unsupported: If it has no `sh`.
         """
+        from hmz.sdk._internal.reach import daemon
+
         said = self._asks("probe", until=time.monotonic() + _ASKING)
         held: dict[str, list[str]] = {}
         for one in said:
@@ -215,7 +217,7 @@ class Machine:
             whole=cast('Literal["", "yes", "broken"]', last("whole")),
             connector=cast('Literal["", "own", "other", "earlier"]', kind),
             carrier=(carrier.split() or ["", ""])[-1] if kind != "earlier" else "",
-            hmz=last("hmz") if "hmz" in held else None,
+            hmz=daemon.tagged(last("hmz")) if "hmz" in held else None,
             daemon=cast('Literal["none", "running", "unknown"]', last("daemon")),
             tools=frozenset(held.get("tool", ())),
         )
@@ -410,7 +412,10 @@ class Machine:
         try:
             while status is None:
                 now = time.monotonic()
-                if lasts is not None and now >= lasts:
+                # Whoever is told something may take long over it: what came meanwhile is heard
+                # first, where the last answer is not there yet.
+                late = lasts is not None and now >= lasts
+                if late and (done or came.empty()):
                     if isinstance(channel, Commanded):
                         status = channel.gone()
                         channel.stops()
@@ -422,7 +427,7 @@ class Machine:
                         f"{self._name} did not answer in time, and is let go of"
                     )
                 try:
-                    one = came.get(timeout=min(until - now, _TELLING))
+                    one = came.get(timeout=0 if late else min(until - now, _TELLING))
                 except queue.Empty:
                     if idle:
                         idle()
@@ -431,7 +436,7 @@ class Machine:
                         and isinstance(channel, Commanded)
                         and channel.gone() is not None
                     ):
-                        lasts = now + _GRACE
+                        lasts = time.monotonic() + _GRACE
                     continue
                 if isinstance(one, OSError):
                     raise self._unreached(" ".join(str(one).split())) from one
@@ -440,7 +445,7 @@ class Machine:
                 if not isinstance(one, str):
                     status = one
                     break
-                size += len(one)
+                size += len(one) + 1
                 if size > _MOST:
                     raise self._unreached("it printed too much")
                 mark, _, said = one.partition(" ")
@@ -449,7 +454,7 @@ class Machine:
                     if hears is not None:
                         hears(said)
                     if said in _LAST or said.startswith("failed "):
-                        done, lasts = True, now + _GRACE
+                        done, lasts = True, time.monotonic() + _GRACE
                 elif one.strip():
                     otherwise = one.strip()
             return self._answered(answers, status, otherwise, of)

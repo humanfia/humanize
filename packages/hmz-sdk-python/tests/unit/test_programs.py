@@ -729,7 +729,7 @@ def test_what_is_on_this_machine(
     (released.programs / "0.4.0").mkdir()
     on_path = nowhere / "path"
     on_path.mkdir()
-    (on_path / "hmz").write_text("#!/bin/sh\necho hmz 0.5.3\n")
+    (on_path / "hmz").write_text("#!/bin/sh\necho hmz 0.5.3b2\n")
     (on_path / "hmz").chmod(0o755)
     monkeypatch.setenv("PATH", str(on_path), prepend=os.pathsep)
     before = _contents(nowhere)
@@ -737,7 +737,7 @@ def test_what_is_on_this_machine(
     assert said.system == PLATFORM.partition("-")[0]
     assert said.arch == MACHINE
     assert said.versions == ("0.4.9", "0.5.0")
-    assert (said.ready, said.earlier, said.daemon) == (False, "0.5.3", "none")
+    assert (said.ready, said.earlier, said.daemon) == (False, "0.5.3-beta.2", "none")
     assert _contents(nowhere) == before
     assert not (nowhere / "run/hmz").exists()
 

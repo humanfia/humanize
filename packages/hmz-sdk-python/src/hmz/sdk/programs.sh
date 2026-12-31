@@ -2,7 +2,9 @@
 # ssh, in WSL, or through a channel of a caller's. The SDK, `hmz-connector` and the desktop app all
 # run this one text, as `/bin/sh -c 'eval "$1"' sh TEXT MODE ARGUMENT...`, one of:
 #
-#   connect VERSION [ROUTE]     becomes the `hmz-connector` there, or the `hmz` of an earlier release
+#   connect VERSION [ROUTE [TOKEN]]
+#                               becomes the `hmz-connector` there, or the `hmz` of an earlier release;
+#                               with a TOKEN runs it, and says `TOKEN end` on standard error after it
 #   probe TOKEN VERSION         says what is there, and changes nothing
 #   fetch TOKEN VERSION URL     downloads an archive, and unpacks nothing of it
 #   send TOKEN VERSION          the same, of the archive on standard input
@@ -172,14 +174,25 @@ finds() {
 #@ connect
 if [ "$mode" = connect ]; then
   finds "$3"
-  route=$4
+  route=$4 token=$5
   set -- stdio
   [ -z "$route" ] || set -- stdio --route "$route"
-  [ -z "$carrier" ] || exec "$carrier" "$@"
   # The one minor release after the first without it, this goes: an `hmz` of 0.5 and before.
-  ! command -v hmz >/dev/null 2>&1 || exec hmz connector "$@"
-  echo "hmz is not installed on this machine: it has neither hmz-connector nor hmz." >&2
-  exit 1
+  if [ -z "$carrier" ] && command -v hmz >/dev/null 2>&1; then
+    carrier=hmz
+    set -- connector "$@"
+  fi
+  if [ -z "$carrier" ]; then
+    echo "hmz is not installed on this machine: it has neither hmz-connector nor hmz." >&2
+    code=1
+  else
+    [ -n "$token" ] || exec "$carrier" "$@"
+    "$carrier" "$@"
+    code=$?
+  fi
+  # `ssh` stays for as long as anything a profile left there may write to the session.
+  [ -z "$token" ] || echo "$token end" >&2
+  exit "$code"
 fi
 
 #@ probe fetch send place remove
@@ -292,7 +305,7 @@ leads() {
   done
   [ ! -L "$at" ] || return 1
   to=${at%/*}/
-  [ ! -d "$to" ] || at=$(cd "$to" 2>/dev/null && pwd -P)/${at##*/}
+  [ ! -d "$to" ] || at=$(cd -P "$to" 2>/dev/null && pwd)/${at##*/}
   [ "${at%/*}" ] || [ "$to" = / ]
 }
 

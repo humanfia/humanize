@@ -819,7 +819,7 @@ def test_the_release_a_link_of_the_user_s_leads_to_stays(
 
 
 @pytest.mark.parametrize(
-    "way", ["relative", "chained", "directory", "dangling", "round"]
+    "way", ["relative", "folded", "chained", "directory", "dangling", "round"]
 )
 def test_a_login_service_s_link_is_followed_to_its_end(
     released: Released, far: Far, way: str
@@ -830,11 +830,21 @@ def test_a_login_service_s_link_is_followed_to_its_end(
     unit = far.home / ".config" / "systemd" / "user" / "hmz-daemon.service"
     unit.parent.mkdir(parents=True)
     link = far.home / ".local" / "bin" / "hmz-daemon"
-    link.parent.mkdir(parents=True)
+    if way == "folded":
+        # As `stow` does: a relative link is read from where the directory is, not its link. The
+        # bash that some systems have as `sh` would find it from either.
+        far.shell = _shell("dash")
+        kept = far.home / "dotfiles" / "cli" / ".local" / "bin"
+        kept.mkdir(parents=True)
+        link.parent.symlink_to(kept)
+    else:
+        link.parent.mkdir(parents=True)
     unit.write_text(f"[Service]\nExecStart={link} run\n")
     led = far.programs / "0.5.1" / "hmz-daemon"
     if way == "relative":
         link.symlink_to("../share/hmz/programs/0.5.1/hmz-daemon")
+    elif way == "folded":
+        link.symlink_to("../../../../.local/share/hmz/programs/0.5.1/hmz-daemon")
     elif way == "chained":
         (far.home / "opt").mkdir()
         (far.home / "opt" / "one").symlink_to(led)
@@ -1020,6 +1030,38 @@ def test_a_machine_that_says_nothing_whole_is_let_go_of(
         assert time.monotonic() - began < 10
     finally:
         os.kill(int(pid.read_text()), signal.SIGKILL)
+
+
+def test_a_caller_slow_to_be_told_hears_that_the_archive_came(
+    released: Released, far: Far, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-019: whoever is told of it may take longer than the end is waited for."""
+    # The end of `send` comes while the caller is still told how much was taken.
+    route = _ssh(far, monkeypatch)
+    far.has("cat", f'{shutil.which("cat")} "$@"; exec {shutil.which("sleep")} 1')
+    sent = 0
+
+    def heard(one: Any) -> None:
+        nonlocal sent
+        if one.step == "sending":
+            sent += 1
+            if sent == 2:
+                time.sleep(2.5)
+
+    assert Programs(route).provision(source="push", heard=heard).how == "pushed"
+    assert sent > 1
+    assert far.left() == [VERSION]
+
+
+def test_a_beta_s_hmz_is_called_as_its_release_is(released: Released, far: Far) -> None:
+    """REQ-SDK-001: Python writes the version of a pre-release in a way of its own."""
+    for said, tag in (
+        ("0.6.0b1", "0.6.0-beta.1"),
+        ("0.6.0a12", "0.6.0-alpha.12"),
+        ("0.5.1", "0.5.1"),
+    ):
+        far.has("hmz", f"echo hmz {said}")
+        assert Programs(far).probe().earlier == tag
 
 
 @pytest.mark.parametrize("does", ["exec cat /dev/zero", "exec yes 'Welcome to box'"])

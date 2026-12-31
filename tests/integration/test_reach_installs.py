@@ -131,11 +131,15 @@ def test_nobody_said_to_install(host: Host) -> None:
 
 
 @pytest.mark.parametrize("update", [True, False])
+@pytest.mark.parametrize(
+    ("version", "said"), [(VERSION, VERSION), ("1.2.3-beta.4", "1.2.3b4")]
+)
 def test_an_hmz_of_this_release_carries_the_route_itself(
-    host: Host, update: bool
+    host: Host, monkeypatch: pytest.MonkeyPatch, update: bool, version: str, said: str
 ) -> None:
-    """REQ-SDK-013, REQ-SDK-015, REQ-SDK-022: it is of no other release."""
-    host.has_hmz(VERSION)
+    """REQ-SDK-013, REQ-SDK-015, REQ-SDK-022: it is of no other release, a beta neither."""
+    host.releases(monkeypatch, version)
+    host.has_hmz(said)
     with contextlib.suppress(OSError):
         Client.named("box", update=update).close()
     assert host.fetched() == []
