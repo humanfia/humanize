@@ -286,8 +286,8 @@ impl FakeSession {
             said["pid"] = 1.into();
             said["backend"] = "open".into();
         }
-        if prefix == "turns" && params["cog"]["target"].is_null() {
-            // No process ever has it.
+        let is_here = params["cog"]["target"].is_null();
+        if prefix == "turns" && is_here && *lock(&self.far.numbering) {
             said["pid"] = i32::MAX.into();
         }
         if prefix == "turns" && !params["fence"].is_null() && !*lock(&self.far.unfenced) {

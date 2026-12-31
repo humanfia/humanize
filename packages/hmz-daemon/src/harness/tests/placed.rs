@@ -27,6 +27,7 @@ fn owned(files: &[&str], far: &Arc<FakeController>) -> Bench {
     for one in [&["starts"], files].concat() {
         std::fs::write(bench.package("double").join(one), "").unwrap();
     }
+    far.numbers();
     bench.means.controller = Some(far.clone());
     bench.drivers = bench.drivers.clone().reaching(far.clone());
     bench

@@ -69,6 +69,7 @@ pub struct FakeController {
     pub(super) calls: Mutex<Vec<(String, Value)>>,
     pub(super) failing: Mutex<HashMap<String, VecDeque<Failure>>>,
     pub(super) unfenced: Mutex<bool>,
+    pub(super) numbering: Mutex<bool>,
     pub(super) saying: Mutex<HashMap<String, Value>>,
     pub(super) keeping: Mutex<HashMap<String, Arc<Semaphore>>>,
     pub(super) answering: Mutex<HashMap<String, Arc<dyn Answers>>>,
@@ -86,6 +87,7 @@ impl FakeController {
             calls: Mutex::default(),
             failing: Mutex::default(),
             unfenced: Mutex::default(),
+            numbering: Mutex::default(),
             saying: Mutex::default(),
             keeping: Mutex::default(),
             answering: Mutex::default(),
@@ -136,6 +138,12 @@ impl FakeController {
     /// Puts no fence up from now on around a turn that is to have one, and says so.
     pub fn unfences(&self) {
         *lock(&self.unfenced) = true;
+    }
+
+    /// Says a pid from now on of a turn of this machine, as is so of one that was started: one
+    /// that no process ever has.
+    pub fn numbers(&self) {
+        *lock(&self.numbering) = true;
     }
 
     /// Keeps the answers of a method to itself from now on, though what is asked is done: each is

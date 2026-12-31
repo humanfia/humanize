@@ -153,7 +153,8 @@ impl Drop for Lab {
 }
 
 fn decoded(said: &Value) -> String {
-    String::from_utf8(STANDARD.decode(said.as_str().unwrap()).unwrap()).unwrap()
+    let said = said.as_str().unwrap_or_else(|| panic!("no data: {said}"));
+    String::from_utf8(STANDARD.decode(said).unwrap()).unwrap()
 }
 
 impl Chat<'_> {
@@ -492,6 +493,7 @@ fn req_daemon_100_a_cli_runs_where_the_machine_of_the_work_has_it() {
         let mut chat = lab.chat("workspace-write", "double/m", Some("double@box/"));
         let reads = json!({"path": "note"});
         let said = chat.asks(&[("work.read", reads)]);
+        assert!(said[0]["data"].is_string(), "{said:?}");
         assert_eq!(decoded(&said[0]["data"]), "there");
         let ran = chat.runs("cat note; echo x > made", json!({"callbacks": false}));
         assert_eq!(ran.out, "there", "{ran:?}");
