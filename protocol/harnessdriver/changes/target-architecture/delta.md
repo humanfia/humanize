@@ -11,237 +11,20 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 ## Compatibility
 
 - **Level:** breaking
-- **Migration:** a format 0 harness driver that imports a name removed from `hmz.harnessdrivers.engine` no longer loads (unit 29). Use `Edits` for `Home` and `Virtual`, `Permit` for `Fence`, and `popen` or `run`, which the owner now places, for `anchored` and `elsewhere`. The wire protocol only grows: a driver of protocol 1.1.0 is sent nothing new and works as it did (unit 14).
+- **Migration:** a format 0 harness driver that imports a name removed from `hmz.harnessdrivers.engine` no longer loads (unit 29). Use `Edits` for `Home` and `Virtual`, `Permit` for `Fence`, and `popen` or `run`, which the owner now places, for `anchored` and `elsewhere`. The wire protocol only grows: a driver of protocol 1.1.0 is sent nothing new and works as it did.
 
 ## Inbound Contract Diff
 
 ### `protocol/harnessdriver/openrpc.json`
 
-- `info.version` (unit 14)
+- `process.write`, `description`, insert before its first sentence, with a space after (unit 29)
 
   ```diff
-  - 1.1.0
-  + 1.2.0
+  + Answered once the program's pipe took it.
   ```
 
-- `info.description` (unit 14)
-
-  ```diff
-  - The driver starts the CLI itself through the coganchor controller (protocol/coganchor/openrpc.json).
-  + A driver whose answer to driver.hello says starts "owner" has its owner start every CLI, by process.start and process.run; one that does not say it starts the CLI itself through the coganchor controller (protocol/coganchor/openrpc.json), as in 1.1.0. What is marked x-since 1.2.0 passes only between an owner and a driver that says it.
-  ```
-
-- `driver.hello`, `result.schema.properties`, insert a member that is not required (unit 14)
-
-  ```diff
-  + "starts": {
-  +   "enum": ["owner"],
-  +   "description": "Since 1.2.0: the driver has its owner start every CLI. Absent: it starts them itself, through coganchor.",
-  +   "x-since": "1.2.0"
-  + }
-  ```
-
-- `session.open`, `params`, append (unit 14)
-
-  ```diff
-  + {
-  +   "name": "runs",
-  +   "required": false,
-  +   "schema": { "$ref": "#/components/schemas/Runs" },
-  +   "description": "Always sent to a driver that says starts, and to no other.",
-  +   "x-since": "1.2.0"
-  + }
-  ```
-
-- `session.move`, `params`, append (unit 14)
-
-  ```diff
-  + {
-  +   "name": "runs",
-  +   "required": false,
-  +   "schema": { "$ref": "#/components/schemas/Runs" },
-  +   "description": "Always sent to a driver that says starts, and to no other.",
-  +   "x-since": "1.2.0"
-  + }
-  ```
-
-- `session.open`, `params.permission.description` (unit 14)
-
-  ```diff
-  - Drawn by the driver into the fence it hands coganchor, or held by the CLI's own sandbox.
-  + What the session is held to. Drawn into a fence by whoever starts the CLI, or held by the CLI's own sandbox.
-  ```
-
-- `session.move`, `description`, append after a space (unit 14)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + A home built and a process started for the session before stay as they were until they are closed.
-  ```
-
-- `session.fence`: add `"deprecated": true`, and to `errors` `{"$ref": "#/components/errors/UnsupportedOperation"}` (unit 14)
-  <!-- beyond the plan; approved with pull request 1827 -->
-  <!-- the part: the error `UnsupportedOperation` -->
-
-- `session.fence`, `description`, append after a space (unit 14)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + For a driver that says no starts; one that says it refuses it UnsupportedOperation, its owner knowing the fence.
-  ```
-
-- `session.close`, `description`, append after a space (unit 14)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + The owner then stops what it still runs for the session and removes its homes.
-  ```
-
-- `session.record`, `params.holder.description` (unit 14)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  - Null while it cannot be said.
-  + Null while it cannot be said, and always from a driver that says starts: its owner knows it.
-  ```
-
-- `session.record`, `params.harness.description`, append after a space (unit 14)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + Absent from a driver that says starts.
-  ```
-
-- `agent.check`, `params.probe.description`, append after a space (unit 14)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + Always false for a driver that says starts.
-  ```
-
-- `agent.check`, `result.schema.properties.prediction.description`, append after a space (unit 14)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + From a driver that says starts, the holder only where the CLI's own sandbox would be it, else null.
-  ```
-
-- `components.schemas.Placement.properties.anchor`: add `"deprecated": true` (unit 14)
-
-- `components.schemas.Placement.properties.anchor.description` (unit 14)
-
-  ```diff
-  - Null for this machine.
-  + Null for this machine. Deprecated: for a driver that says no starts; runs says what any other needs of it.
-  ```
-
-- `components.schemas.Agent.properties.fence_backend`: add `"deprecated": true` (unit 14)
-
-- `components.schemas.Agent.properties.fence_backend.description`, append after a space (unit 14)
-
-  ```diff
-  + For a driver that says no starts.
-  ```
-
-- `x-notifications`, `turn.process`, `description`, append after a space (unit 14)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + Never sent by a driver that says starts.
-  ```
-
-### `protocol/harnessdriver/openrpc.json`: new schemas and methods (unit 14)
-
-Each schema below is a closed object (`additionalProperties` false) of `components.schemas` with `x-since` `1.2.0`. A field that is required is so marked under "Req.".
-
-`Runs`: "Where and how the owner runs the session's CLI." The owner removes `given`, `unpacked` and `skills` with the session.
-
-| Field | Type | Req. | Meaning |
-| :--- | :--- | :--- | :--- |
-| `where` | enum `here`, `there`, `apart` | yes | this machine; the machine of the work; a third one |
-| `cwd` | string | yes | the directory the CLI works in, as its machine names it, a mirror included |
-| `home` | string or null | yes | the CLI's own home on that machine; null where it has none |
-| `kept` | string `^/` or null | yes | the directory of this machine the conversation's files are in; null where the CLI keeps none |
-| `given` | string `^/` or null | yes | a directory of this machine the driver writes and the CLI only reads; null unless `where` is `here` |
-| `unpacked` | string or null | yes | a directory on the CLI's machine, of the session's own, that the CLI may write |
-| `skills` | string or null | yes | a directory on the CLI's machine holding `<name>/SKILL.md` of each skill the permission lets be read |
-| `answers` | boolean | yes | whether `process.start` takes `answered` there |
-| `fenced` | boolean | yes | whether the permission holds the CLI to anything there |
-| `native` | boolean | yes | whether the CLI's own sandbox was chosen to hold it |
-| `tools` | string[], minItems 1 | yes | the command that is the MCP server of the session's tools |
-| `hook` | string[], minItems 1 | yes | the command a CLI's hook table runs |
-
-`Needs`: "What the program reaches beyond the session's permission."
-
-| Field | Type | Req. | Meaning |
-| :--- | :--- | :--- | :--- |
-| `read` | string[], default [] | no | absolute paths it may read |
-| `write` | string[], default [] | no | absolute paths it may write |
-| `listen` | integer[] 1–65535, default [] | no | loopback ports it may bind |
-| `hosts` | string[], default [] | no | hosts it may reach, as `hosts` of `Profile` spells them |
-
-`Start`, the params shared by `process.start` and `process.run`:
-
-| Field | Type | Req. | Meaning |
-| :--- | :--- | :--- | :--- |
-| `session_id` | Id | no | without: a program of this machine, held to nothing, with no callbacks |
-| `account` | Account or null | without `session_id` | with a session, its agent's is taken and this is refused InvalidParams |
-| `argv` | string[], minItems 1 | yes | the CLI's command; the owner resolves the program and adds the account's arguments and the home's flag |
-| `cwd` | string | no | default `runs.cwd`, or the owner's directory without a session |
-| `env` | object of string | no | default {}; set after the account's and before the home's |
-| `unset` | string[] | no | default []; removed last |
-| `home` | Id | no | a home of `home.open`; one process at a time |
-| `needs` | Needs | no | default {} |
-| `answered` | [string, string][] | no | default []; absolute path pairs: what the program opens at the first is served from the second |
-| `native` | boolean | no | default false; true: no fence, the CLI's own sandbox holding it |
-| `callbacks` | boolean | no | default true with a session: tools, `clis`, hooks and preload reach the owner |
-
-**New methods** (`x-since: "1.2.0"`; each also has the five errors every method has)
-
-| Method | Direction | Params | Result | Further errors |
-| :--- | :--- | :--- | :--- | :--- |
-| `home.open` | driver-to-owner | `session_id`: Id, optional. `account`: Account or null, required without `session_id`. `reads`: string[], default [], files under the home to answer. `rewrites`: string[], default [], files copied beside the profile's `rewrites`. `without`: string[], default [], globs neither linked nor made. `scoped`: [string, string][], default [], a name under the home and the absolute directory it is. `bare`: boolean, default false: nothing linked, the home variable still naming the user's. `lodges`: boolean, default true: the session's skills are put in it. | `home`: Id. `at`: string or null, its path; null where it is built as its process starts on another machine. `files`: object of string or null, per `reads`; null where missing or not readable under the permission. | NotFound 404, UnsupportedOperation 409 (the CLI has no such home), HarnessSandboxed 409, HarnessDropped 502, HarnessUnrecoverable 502 |
-| `home.write` | driver-to-owner | `home`: Id, required. `files`: {`path`: string, `text`: string}[], default []. `own`: {`path`: glob, `back`: boolean, default false}[], default []: a linked directory becomes the home's own, a link per entry; `back`: what is new or changed goes back as the home closes. `copies`: {`path`: glob, `less`: globs, default []}[], default []. `makes`: string[], default []: directories made in the user's home where missing and writable under the permission. Applied in the order `makes`, `own`, `copies`, `files`; every path relative to the home. | Nothing | NotFound 404, Conflict 409 (its process was started), HarnessSandboxed 409, HarnessUnrecoverable 502 |
-| `home.close` | driver-to-owner | `home`: Id, required | Nothing; idempotent | Conflict 409 (its process runs), HarnessUnrecoverable 502 |
-| `process.start` | driver-to-owner | `Start`, and `input`: boolean, default true; false: standard input ends at once | `process`: Id. `pid`: integer or null, on this machine. `holder`: Holder or null. | NotFound 404, Conflict 409 (`home` in use), HarnessNotInstalled 502, HarnessSandboxed 409, HarnessDropped 502, HarnessUnrecoverable 502, UnsupportedOperation 409 (`answered` where `runs.answers` is false) |
-| `process.run` | driver-to-owner | `Start`, and `stdin`: base64 string, optional; `timeout_ms`: integer ≥ 1, optional | `code`: integer or null. `signal`: integer or null. `out`, `err`: base64 string. `timed_out`: boolean. A cancel stops the program. | as `process.start` |
-| `process.write` | driver-to-owner | `process`: Id, required. `data`: base64 string of at most 8388608 bytes, optional. `eof`: boolean, default false: input ends after `data`. Answered once the program's pipe took it. | `open`: boolean; false: the program has ended, as far as the owner was told. Input a running program no longer reads is dropped unsaid. | NotFound 404 |
-| `process.signal` | driver-to-owner | `process`: Id, required. `signal`: integer 1–64, required. `to`: enum `program`, `tree`, default `program`. `pids`: integer[], optional, of those `process.look` answers, in place of `to`. | Nothing; one that ended is no error | NotFound 404, UnsupportedOperation 409 (`pids` of another machine) |
-| `process.stop` | driver-to-owner | `process`: Id, required. `grace_ms`: integer 0–15000, default 5000 | `code`: integer or null. `signal`: integer or null. Idempotent. | NotFound 404 |
-| `process.look` | driver-to-owner | `process`: Id, required | `running`: boolean. `waiting`: integer ≥ 0, callbacks of it the owner has not answered. `tree`: {`pid`, `parent`: integer; `started`: number, seconds since the epoch; `cpu_ms`: integer}[] or null; null on another machine; zombies left out. | NotFound 404 |
-| `work.read` | driver-to-owner | `session_id`: Id, required. `path`: string, required, absolute or relative to `runs.cwd` | `data`: base64 string or null; null: nothing is there | NotFound 404, HarnessSandboxed 409, HarnessDropped 502, HarnessUnrecoverable 502 |
-| `process.output` | owner-to-driver | `process`: Id, required. `stream`: enum `stdout`, `stderr`, required. `data`: base64 string of 1 to 262144 bytes, required | Nothing; the answer is the acknowledgement | NotFound 404 |
-| `process.exited` | owner-to-driver | `process`: Id, required. `code`: integer or null, required. `signal`: integer or null, required | Nothing | NotFound 404 |
-
-A process id stays known until `process.exited` is answered and, after it, for `process.stop` and `process.look` until its session or the driver process ends.
 ### `protocol/harnessdriver/asyncapi.yaml`
 
-- `info.version` (unit 14)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  -   version: 1.0.0
-  +   version: 1.1.0
-  ```
-
-- `info.description`, "Lifetime" (unit 14)
-
-  ```diff
-  - End of standard input tells it to interrupt
-  -     every turn, end every CLI it runs, and exit 0.
-  + End of standard input tells it to interrupt
-  +     every turn, end every CLI it started itself, and exit 0; its owner ends those it started
-  +     for it.
-  ```
-
-- `components.messages.TurnProcess.summary` (unit 14)
-
-  ```diff
-  - where another program started it.
-  + where a program other than the driver and its owner started it.
-  ```
-
-The new calls are of the message `Call`; no message is added.
 ### `protocol/harnessdriver/schemas/harness-driver.schema.json`
 
 ### `protocol/harnessdriver/sdk/hmz/harnessdrivers/engine.pyi`
@@ -809,24 +592,6 @@ The harness drivers of Humanize's own SHALL NOT connect to coganchor or start it
 - **WHEN** a harness driver of Humanize's own answers `driver.hello`, `driver.info` and `session.open`
 - **THEN** no connection to a controller is tried and none is started
 
-### Requirement: REQ-HRNDRV-047 Older drivers sent nothing new (unit 14)
-
-WHERE the answer to `driver.hello` has no `starts`, the owner SHALL NOT send that driver any method or parameter marked `x-since` `1.2.0`.
-
-#### Scenario: A driver of protocol 1.1.0
-- **GIVEN** an installed format 1 driver that refuses every parameter 1.1.0 does not state
-- **WHEN** a turn is taken with it
-- **THEN** its `session.open` has no `runs`, and the turn lands
-
-### Requirement: REQ-HRNDRV-048 New calls from an older driver (unit 14)
-
-IF a driver whose answer to `driver.hello` had no `starts` calls a method marked `x-since` `1.2.0`, THEN the owner SHALL refuse it with kind `UnsupportedOperation`.
-
-#### Scenario: Not said
-- **GIVEN** a driver whose answer to `driver.hello` had no `starts`
-- **WHEN** it calls `process.start`
-- **THEN** it is refused `UnsupportedOperation` and no program is started
-
 ### Requirement: REQ-HRNDRV-049 A harness that cannot run on the machine of the work (unit 18)
 
 IF a driver refuses a `session.open` whose `runs.where` is `there` with kind `UnsupportedOperation` while `placement.harness.kind` is `auto`, THEN the owner SHALL open the session again with `runs.where` `here`.
@@ -887,42 +652,6 @@ IF `needs`, `answered` or `scoped` of a session's call names a path that is, hol
 - **WHEN** `needs.write` names the directory that holds `daemon.sock`
 - **THEN** the call is refused `HarnessSandboxed`
 
-### Requirement: REQ-HRNDRV-053 A home of the CLI's own (unit 14)
-
-WHEN a driver calls `home.open` without `bare` true, the owner SHALL build a home in which each file the profile's `rewrites` or the call's `rewrites` names is a copy, what `without` names is absent and every other entry leads to the user's.
-
-#### Scenario: Reading a configuration
-- **GIVEN** a user's home with a `config.toml`
-- **WHEN** `home.open` names it in `reads`
-- **THEN** `files` holds its text
-
-#### Scenario: Two sessions at once
-- **WHEN** two sessions open a home of one CLI
-- **THEN** each is answered another `home`, and what is written into one is not in the other
-
-### Requirement: REQ-HRNDRV-054 The user's home left as it was (unit 14)
-
-The owner SHALL NOT change the user's home by anything `home.write` puts in `files`, in `copies` or in an `own` whose `back` is false.
-
-#### Scenario: Tools written into a configuration
-- **GIVEN** a home whose `mcp.json` was written by `home.write`
-- **WHEN** its process ends and `home.close` is answered
-- **THEN** the user's `mcp.json` holds the bytes it held before
-
-### Requirement: REQ-HRNDRV-055 What goes back to the user's home (unit 14)
-
-WHEN a home closes, the owner SHALL write each file that is new or changed in an `own` whose `back` is true, other than one of `files` or `copies`, to its place in the user's home, unless what is there is newer or the session's permission keeps it from being written.
-
-#### Scenario: A conversation begun
-- **GIVEN** an `own` of `v2/sessions` with `back` true
-- **WHEN** the CLI makes `v2/sessions/a.json` and the home closes
-- **THEN** the user's home has `v2/sessions/a.json` with those bytes
-
-#### Scenario: Newer in the user's home
-- **GIVEN** the same `own`, and a `v2/sessions/b.json` the CLI changed
-- **WHEN** the user's `v2/sessions/b.json` was changed after that and the home closes
-- **THEN** the user's `v2/sessions/b.json` holds the bytes it held before the home closed
-
 ### Requirement: REQ-HRNDRV-056 A home shows only what may be read (unit 18)
 
 IF the permission of a session keeps a path from being read, THEN the owner SHALL leave that path out of every copy of `home.open` and `home.write` and answer it null in `files`.
@@ -931,27 +660,6 @@ IF the permission of a session keeps a path from being read, THEN the owner SHAL
 - **GIVEN** a permission whose `granular` gives `none` on the CLI's `config.toml`
 - **WHEN** `home.open` names it in `reads`
 - **THEN** `files` has null for it, and the home has no copy of it
-
-### Requirement: REQ-HRNDRV-057 The end told last (unit 14)
-
-WHEN a process of `process.start` has ended, the owner SHALL send `process.exited` once, after every `process.output` of that process was answered.
-
-#### Scenario: Output and an exit together
-- **WHEN** a program writes 3 MiB and exits with 7
-- **THEN** the driver is sent all 3 MiB and then `process.exited` with `code` 7
-
-### Requirement: REQ-HRNDRV-058 A process stopped whole (unit 14)
-
-WHEN a driver calls `process.stop`, the owner SHALL send SIGTERM to the program and every process it started, SIGKILL to those left after `grace_ms`, and answer once none is left.
-
-#### Scenario: A child that ignores the signal
-- **GIVEN** a program whose child ignores SIGTERM and has a session of its own
-- **WHEN** `process.stop` is called with `grace_ms` 200
-- **THEN** it is answered once neither runs
-
-#### Scenario: Stopped twice
-- **WHEN** `process.stop` is called for a process that has ended
-- **THEN** it is answered with how that process ended
 
 ### Requirement: REQ-HRNDRV-059 Callbacks answered by the owner (unit 19)
 
@@ -985,7 +693,7 @@ WHILE `process.look` answers `waiting` above 0, the harness driver SHALL count n
 - **WHEN** a tool of the flow takes 8 seconds over MCP
 - **THEN** the turn goes on
 
-### Requirement: REQ-HRNDRV-062 Nothing left of a session (unit 14)
+### Requirement: REQ-HRNDRV-062 Nothing left of a session (unit 18)
 
 WHEN a session is closed or its driver process ends, the owner SHALL stop every process it started for that session and remove every home it built for it.
 
@@ -994,7 +702,7 @@ WHEN a session is closed or its driver process ends, the owner SHALL stop every 
 - **WHEN** the driver process is killed
 - **THEN** the CLI and all it started are gone, its home is removed, and the conversation's files are in `runs.kept`
 
-### Requirement: REQ-HRNDRV-063 Files of the work read (unit 14)
+### Requirement: REQ-HRNDRV-063 Files of the work read (unit 18)
 
 WHEN a driver calls `work.read`, the owner SHALL answer the bytes of that file on the machine of the work, or null where nothing is there.
 
@@ -1037,122 +745,19 @@ IF neither a fence nor the CLI's own sandbox can hold the permission of an agent
 
 ## MODIFIED Requirements
 
-### Requirement: REQ-HRNDRV-008 Bidirectional stdio NDJSON JSON-RPC wire protocol compliance (unit 14)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the scenarios; the sentence is the live one -->
+### Requirement: REQ-HRNDRV-053 A home of the CLI's own (unit 18)
+<!-- the part: the scenario "Two sessions at once" -->
 
-WHEN the owner starts a harness-driver process, the driver SHALL serve every `owner-to-driver` method of `protocol/harnessdriver/openrpc.json` over standard input and output as `protocol/harnessdriver/asyncapi.yaml` states.
+WHEN a driver calls `home.open` without `bare` true, the owner SHALL build a home in which each file the profile's `rewrites` or the call's `rewrites` names is a copy, what `without` names is absent and every other entry leads to the user's.
 
-#### Scenario: Describing the driver
-- **GIVEN** a process that answered `driver.hello`
-- **WHEN** the owner sends `driver.info`
-- **THEN** it answers a `Profile` whose `name` is the package's id and whose `aliases` hold that id and every alias of the manifest
-
-#### Scenario: One turn with a hook and a tool
-- **GIVEN** an open session with a hook hung and a tool offered
-- **WHEN** the owner sends `turn.start` and the agent reaches for the tool
-- **THEN** the hook and the tool are each called once, the driver streams `turn.event` and `turn.usage`, and answers a `TurnResult`
-
-#### Scenario: Rejecting undeclared methods or invalid parameters
-- **WHEN** the owner sends an unknown method or parameters the document does not allow
-- **THEN** the driver answers error `-32601` or `-32602`, and its sessions stay open
+#### Scenario: Reading a configuration
+- **GIVEN** a user's home with a `config.toml`
+- **WHEN** `home.open` names it in `reads`
+- **THEN** `files` holds its text
 
 #### Scenario: Two sessions at once
-- **GIVEN** two sessions of one process, each with a turn in flight
-- **WHEN** the second turn ends first
-- **THEN** it is answered first, and the first goes on undisturbed
-
-### Requirement: REQ-HRNDRV-009 Opening the conversation (unit 14)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the scenarios; the sentence is the live one -->
-
-IF a call arrives before `driver.hello` was answered, THEN the harness driver SHALL refuse it with kind `InvalidRequest` and keep serving.
-
-#### Scenario: A call before hello
-- **GIVEN** a driver process just started
-- **WHEN** the owner sends `driver.info`
-- **THEN** it is refused `InvalidRequest`
-- **AND** a `driver.hello` sent next is answered with `protocol` `1`
-
-#### Scenario: Another protocol
-- **WHEN** the owner sends `driver.hello` with a `protocol` other than `1`
-- **THEN** it is refused `ProtocolMismatch`
-
-### Requirement: REQ-HRNDRV-018 Recording the conversation (unit 14)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the scenarios; the sentence is the live one -->
-
-WHEN the CLI names a conversation or what holds it to its permission changes, the harness driver SHALL send `session.record`, go on once it is answered, and land no turn of a conversation whose name was not recorded.
-
-#### Scenario: The name cannot be written
-- **GIVEN** a `session.record` of a new name answered with an error
-- **WHEN** the turn is about to land
-- **THEN** the driver sends it again, and where that is an error too the turn fails with kind `HarnessUnrecoverable`
-
-#### Scenario: The holder cannot be written
-- **GIVEN** a driver whose answer to `driver.hello` had no `starts`, and a conversation whose name is recorded
-- **WHEN** a `session.record` of a new holder is answered with an error
-- **THEN** the turn goes on, and the driver sends it again as the next attempt ends
-
-### Requirement: REQ-HRNDRV-020 Admission without spending (unit 14)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the scenarios; the sentence is the live one -->
-
-WHEN the owner sends `agent.check`, the harness driver SHALL answer how well the agent's spending can be counted and whether its permission could be held, without starting a session and without sending the harness a prompt.
-
-#### Scenario: A grant nothing can hold
-- **GIVEN** a driver whose answer to `driver.hello` had no `starts`, a machine that can put up no fence and a CLI with no sandbox of its own
-- **WHEN** a `workspace-write` permission is checked with `probe` true
-- **THEN** `unheld` says why
-
-#### Scenario: An effort the harness has no word for
-- **WHEN** the agent names an effort its harness has no word for, or one the row of its model in `offered` does not hold
-- **THEN** the call is refused `HarnessUnrecoverable`
-
-#### Scenario: A model nobody has listed
-- **WHEN** `offered` is null and the agent names an effort the harness has a word for
-- **THEN** the call is answered
-
-### Requirement: REQ-HRNDRV-031 Machine of a harness its driver placed (unit 14)
-
-WHERE `placement.harness.kind` is `auto`, `placement.anchor` names another machine and `session.open` had no `runs`, the harness driver SHALL say in `harness` of `session.record` whether the CLI runs on that machine or on this one.
-
-#### Scenario: The CLI is installed on the machine of the work
-- **GIVEN** a session placed so on a machine where its CLI is installed and can be fenced
-- **WHEN** its first turn names the conversation
-- **THEN** `session.record` has `harness` `env`
-
-#### Scenario: The CLI is only here
-- **GIVEN** a session placed so on a machine without its CLI
-- **WHEN** its first turn names the conversation
-- **THEN** `session.record` has `harness` `local`
-
-### Requirement: REQ-HRNDRV-032 Process of a turn told (unit 14)
-
-WHEN a program other than the driver process and its owner starts the CLI of a turn on this machine, the harness driver SHALL send `turn.process` with the number of the CLI's process before it answers that turn.
-
-#### Scenario: A fenced agent in a profile
-- **GIVEN** an agent the coganchor controller holds to its permission on this machine, and an epic started with `profile_environment` true
-- **WHEN** the agent runs a program that lasts a second
-- **THEN** the epic's profile names that program
-
-#### Scenario: A CLI on another machine
-- **WHEN** a turn's CLI runs on another machine
-- **THEN** no `turn.process` is sent for it
-
-## ADDED Invariants
-
-### Invariant: INV-HRNDRV-007 Output whole and in order (unit 14)
-- **Category:** `ordering`
-- **Verification:** `pbt`
-
-The owner SHALL send each byte a process writes to a stream exactly once in `process.output`, in the order written to that stream, whatever sizes it is written and acknowledged in.
-
-### Invariant: INV-HRNDRV-008 Output not acknowledged (unit 14)
-- **Category:** `boundary`
-- **Verification:** `pbt`
-
-The owner SHALL have at most 1048576 bytes of a process's output sent and not acknowledged, both streams together, and SHALL lose none of what the process writes meanwhile.
+- **WHEN** two sessions open a home of one CLI
+- **THEN** each is answered another `home`, and what is written into one is not in the other
 
 ## REMOVED Invariants
 

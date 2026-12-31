@@ -10,7 +10,7 @@ use std::ops::Deref;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use crate::wire::harness::{DriverInfo, ErrorKind, Owner, method};
@@ -31,9 +31,11 @@ use super::{DiscoveredPlugin, Kind, Process};
 use crate::api::{DaemonApp, Part};
 use crate::catalog::manifest::FILE;
 use crate::catalog::program::{ENDING, GIVEN_UP};
-use crate::harness::Driving;
+use crate::coganchor::{CogAnchorClient, Kind as Asker};
+use crate::harness::{Driving, Owning};
 use crate::places::Places;
 use crate::seam::Failure;
+use crate::seam::reach::Controller;
 use crate::session::lock;
 use crate::store::secrets::utc_stamp;
 
@@ -55,7 +57,7 @@ const KNOWN: Duration = Duration::from_secs(5);
 /// process with memory of its own.
 const LOADING: (usize, usize) = (4, 8);
 
-/// What the process that prepares a driver asks of its owner: nothing.
+/// What the process that prepares an env driver asks of its owner: nothing.
 struct Nothing;
 
 impl Serve for Nothing {
@@ -74,6 +76,8 @@ pub struct Drivers(Arc<Pool>);
 struct Pool {
     places: Places,
     owner: Owner,
+    /// What the programs of a driver that has its owner start them are started by.
+    controller: OnceLock<Arc<dyn Controller>>,
     held: Mutex<HashMap<PathBuf, Arc<Slot>>>,
     /// Every process of a harness driver that was started and may not have ended, held in a slot
     /// or not.
@@ -96,6 +100,13 @@ struct Pool {
 }
 
 impl Pool {
+    /// Starts the process of a driver.
+    async fn starts(&self, plugin: &DiscoveredPlugin) -> Result<Driving, Failure> {
+        let controller = self.controller.get().cloned();
+        let follows = |one| self.follows(one);
+        Driving::start(&self.places, plugin, &self.owner, controller, follows).await
+    }
+
     /// Has a process that was just started be seen to its end. Once they were closed it is ended
     /// here: nobody would later.
     fn follows(&self, process: Arc<Process>) -> Result<(), Failure> {
@@ -156,7 +167,9 @@ struct Slot {
 
 impl Part for Drivers {
     fn new(app: &DaemonApp) -> Self {
+        let controller = CogAnchorClient::of(app.places.clone(), Asker::Daemon);
         Self::keeping(&app.places, owner(&app.places), Some(IDLE), Some(KNOWN))
+            .reaching(Arc::new(controller))
     }
 }
 
@@ -197,7 +210,7 @@ async fn asks(
     method: &str,
     params: Value,
     patience: Duration,
-) -> Result<(), String> {
+) -> Result<Value, String> {
     let fails = async |why: CallError| match process.lost(why).await {
         Err(fault) => fault.message,
         Ok(why) => why,
@@ -207,7 +220,7 @@ async fn asks(
         Err(why) => return Err(fails(why).await),
     };
     match tokio::time::timeout(patience, pending.wait()).await {
-        Ok(Ok(_)) => Ok(()),
+        Ok(Ok(said)) => Ok(said),
         Ok(Err(why)) => Err(fails(why).await),
         Err(_) => Err(unanswered(&process.id, method, patience)),
     }
@@ -315,6 +328,13 @@ impl Drivers {
         Self::keeping(places, owner, idle, idle)
     }
 
+    /// The same, what a driver has its owner start being started by this controller. The first
+    /// said is the one.
+    pub fn reaching(self, controller: Arc<dyn Controller>) -> Self {
+        let _ = self.0.controller.set(controller);
+        self
+    }
+
     /// As [`Self::of`] does, `known` being how long one that was only asked what it is is kept.
     fn keeping(
         places: &Places,
@@ -325,6 +345,7 @@ impl Drivers {
         Self(Arc::new(Pool {
             places: places.clone(),
             owner,
+            controller: OnceLock::new(),
             held: Mutex::default(),
             started: Mutex::default(),
             told: Mutex::default(),
@@ -388,14 +409,7 @@ impl Drivers {
                 let process = tokio::select! {
                     biased;
                     () = self.0.over.cancelled() => return Err(is_over()),
-                    process = Driving::start(
-                        &self.0.places,
-                        plugin,
-                        &self.0.owner,
-                        |one| self.0.follows(one),
-                    ) => {
-                        Arc::new(process?)
-                    }
+                    process = self.0.starts(plugin) => Arc::new(process?),
                 };
                 *held = Some((now, process.clone()));
                 process
@@ -435,9 +449,18 @@ impl Drivers {
         plugin: &DiscoveredPlugin,
         cancelled: &CancellationToken,
     ) -> Result<(), String> {
-        let process = Arc::new(Process::start(&self.0.places, plugin, Arc::new(Nothing)).await?);
+        let is_harness = plugin.manifest.kind == Kind::Harness.as_str();
+        let owning = is_harness.then(|| Arc::new(Owning::new(self.0.controller.get().cloned())));
+        let places = &self.0.places;
+        let process = match &owning {
+            Some(owning) => {
+                Process::start_until(places, plugin, owning.clone(), owning.over()).await
+            }
+            None => Process::start(places, plugin, Arc::new(Nothing)).await,
+        };
+        let process = Arc::new(process?);
         // One of an env has the time it takes, whatever becomes of who asked.
-        if plugin.manifest.kind == Kind::Harness.as_str() {
+        if is_harness {
             let followed = self.0.follows(process.clone());
             followed.map_err(|_| GIVEN_UP.to_owned())?;
         }
@@ -448,7 +471,13 @@ impl Drivers {
         let owner = &self.0.owner;
         let hello = json!({ "protocol": "1", "owner": owner, "plugin": Process::plugin(plugin) });
         tokio::select! {
-            said = asks(&process, method::DRIVER_HELLO, hello, HELLO) => said?,
+            said = asks(&process, method::DRIVER_HELLO, hello, HELLO) => {
+                let said = said?;
+                if let Some(owning) = owning {
+                    let hello = serde_json::from_value(said);
+                    owning.greeted(&hello.map_err(|why| why.to_string())?);
+                }
+            }
             () = cancelled.cancelled() => return Err(GIVEN_UP.to_owned()),
         }
         own.greeted = true;
@@ -460,7 +489,7 @@ impl Drivers {
             }
         };
         let _ = tokio::time::timeout(Process::ENDING, process.close()).await;
-        said
+        said.map(drop)
     }
 
     /// Whether nobody was told yet that a package is passed over, for why.

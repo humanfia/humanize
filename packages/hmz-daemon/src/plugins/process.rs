@@ -28,6 +28,8 @@ pub struct Process {
     pub id: String,
     pub peer: Peer,
     ended: watch::Receiver<Option<String>>,
+    /// Set once nothing is left of what was started for it, where anything is.
+    over: Option<watch::Receiver<bool>>,
     /// Since when its standard input is closed.
     closed: Arc<OnceLock<Instant>>,
     pid: i32,
@@ -87,6 +89,26 @@ impl Process {
         plugin: &DiscoveredPlugin,
         serve: Arc<dyn Serve>,
     ) -> Result<Self, Unstarted> {
+        Self::starts(places, plugin, serve, None).await
+    }
+
+    /// As [`Self::start`], of one that has `serve` start programs for it. They are ended with it,
+    /// and `over` is set once nothing is left of them: only then has it ended.
+    pub async fn start_until(
+        places: &Places,
+        plugin: &DiscoveredPlugin,
+        serve: Arc<dyn Serve>,
+        over: watch::Receiver<bool>,
+    ) -> Result<Self, Unstarted> {
+        Self::starts(places, plugin, serve, Some(over)).await
+    }
+
+    async fn starts(
+        places: &Places,
+        plugin: &DiscoveredPlugin,
+        serve: Arc<dyn Serve>,
+        over: Option<watch::Receiver<bool>>,
+    ) -> Result<Self, Unstarted> {
         let id = plugin.manifest.id.clone();
         let (of, places) = (plugin.clone(), places.clone());
         let launch = tokio::task::spawn_blocking(move || launch(&places, &of)).await;
@@ -140,6 +162,7 @@ impl Process {
             id,
             peer,
             ended,
+            over,
             closed,
             pid,
             killed,
@@ -164,6 +187,15 @@ impl Process {
     pub async fn close(&self) {
         self.peer.flush_then_close();
         let _ = self.ended.clone().wait_for(Option::is_some).await;
+        self.is_over().await;
+    }
+
+    /// Waits until nothing is left of what was started for it.
+    async fn is_over(&self) {
+        if let Some(mut over) = self.over.clone() {
+            // Whoever would set it is gone with all it had.
+            let _ = over.wait_for(|over| *over).await;
+        }
     }
 
     /// Ends it as [`Process::close`] does, and as [`Process::kill`] once `patience` is over since
@@ -174,6 +206,7 @@ impl Process {
         if closes.await.is_err() {
             self.kill();
             let _ = self.ended.clone().wait_for(Option::is_some).await;
+            self.is_over().await;
         }
     }
 
@@ -182,13 +215,18 @@ impl Process {
         self.closed.get().copied().unwrap_or_else(Instant::now) + patience
     }
 
+    /// Whether it has, and nothing is left of what was started for it.
     pub fn has_ended(&self) -> bool {
+        self.is_gone() && self.over.as_ref().is_none_or(|over| *over.borrow())
+    }
+
+    fn is_gone(&self) -> bool {
         self.ended.borrow().is_some()
     }
 
     /// Ends it now, with every process it started in its session.
     pub fn kill(&self) {
-        if !self.has_ended() {
+        if !self.is_gone() {
             self.killed.cancel();
             // At once, whoever sees to the rest of it: this process may be about to end.
             groups::tells(self.pid);

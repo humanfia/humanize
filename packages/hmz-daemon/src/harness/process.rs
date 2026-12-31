@@ -21,20 +21,23 @@ use async_trait::async_trait;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
+use tokio::sync::watch;
 
+use super::programs::{self, Programs};
 use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Process};
 use crate::seam::Failure;
+use crate::seam::reach::Controller;
 use crate::session::lock;
 
 /// The most bytes the blobs of one process may come to at once, and the most of the answers to it
 /// that it has yet to read and close before it is refused another tool.
 const KEPT: u64 = 1 << 30;
 /// How long a driver that has that much to read is waited for while it reads none of it.
-const READING: Duration = Duration::from_secs(30);
+pub(super) const READING: Duration = Duration::from_secs(30);
 /// What a message holds beside its params, at most.
-const AROUND: usize = 1024;
+pub(super) const AROUND: usize = 1024;
 /// How long a process is given to say hello.
 const HELLO: Duration = Duration::from_secs(60);
 
@@ -54,16 +57,17 @@ pub trait Route: Send + Sync {
 type Routes = Mutex<HashMap<String, Weak<dyn Route>>>;
 
 /// This end of the conversation: what the driver calls, carried out.
-struct Owning {
+pub(crate) struct Owning {
     blobs: Arc<Blobs>,
     routes: Arc<Routes>,
+    programs: Arc<Programs>,
 }
 
-fn dumps(value: &Value) -> String {
+pub(super) fn dumps(value: &Value) -> String {
     value.to_string()
 }
 
-fn read<T: DeserializeOwned>(params: Map<String, Value>) -> Result<T, Fault> {
+pub(super) fn read<T: DeserializeOwned>(params: Map<String, Value>) -> Result<T, Fault> {
     let read = serde_json::from_value(Value::Object(params));
     read.map_err(|why| ErrorKind::InvalidParams.fault(why.to_string()))
 }
@@ -80,6 +84,34 @@ fn fitting<T: DeserializeOwned>(params: Map<String, Value>) -> Result<T, Fault> 
 }
 
 impl Owning {
+    /// One that has yet to say hello, whose programs are started by this controller.
+    pub(crate) fn new(controller: Option<Arc<dyn Controller>>) -> Self {
+        let blobs = Arc::new(Blobs::new(KEPT));
+        Self {
+            programs: Programs::new(controller, blobs.clone()),
+            blobs,
+            routes: Arc::default(),
+        }
+    }
+
+    /// The same, its programs being of another machine, whose processes are not to be seen here.
+    #[cfg(test)]
+    pub(crate) fn elsewhere(controller: Arc<dyn Controller>) -> Self {
+        let mut owning = Self::new(Some(controller.clone()));
+        owning.programs = Programs::elsewhere(controller, owning.blobs.clone());
+        owning
+    }
+
+    /// Takes in what a driver answered as it was said hello to.
+    pub(crate) fn greeted(&self, hello: &DriverHelloResult) {
+        self.programs.greeted(hello.starts);
+    }
+
+    /// Set once nothing is left of what was started for the driver.
+    pub(crate) fn over(&self) -> watch::Receiver<bool> {
+        self.programs.over()
+    }
+
     fn route(&self, params: &Map<String, Value>) -> Result<Arc<dyn Route>, Fault> {
         let id = params.get("session_id").and_then(Value::as_str);
         let id = id.unwrap_or("");
@@ -213,11 +245,19 @@ impl Serve for Owning {
                 call.settled(done);
             }
             method::HOOK_INVOKE | method::TOOL_INVOKE | method::SESSION_RECORD => self.asked(call),
+            does if programs::serves(does) => match self.restored(&mut call) {
+                Ok(()) => self.programs.takes(call),
+                Err(why) => call.fail(why),
+            },
             does => {
                 let why = format!("There is no method {does}.");
                 call.fail(ErrorKind::MethodNotFound.fault(why));
             }
         }
+    }
+
+    fn closed(&self) {
+        self.programs.ends();
     }
 }
 
@@ -244,6 +284,7 @@ pub struct Driving {
     process: Arc<Process>,
     blobs: Arc<Blobs>,
     routes: Arc<Routes>,
+    programs: Arc<Programs>,
     /// Whether it said hello.
     greeted: AtomicBool,
 }
@@ -265,15 +306,11 @@ impl Driving {
         places: &Places,
         plugin: &DiscoveredPlugin,
         owner: &Owner,
+        controller: Option<Arc<dyn Controller>>,
         follows: impl FnOnce(Arc<Process>) -> Result<(), Failure>,
     ) -> Result<Self, Failure> {
-        let blobs = Arc::new(Blobs::new(KEPT));
-        let routes = Arc::<Routes>::default();
-        let owning = Owning {
-            blobs: blobs.clone(),
-            routes: routes.clone(),
-        };
-        let process = Process::start(places, plugin, Arc::new(owning)).await;
+        let owning = Arc::new(Owning::new(controller));
+        let process = Process::start_until(places, plugin, owning.clone(), owning.over()).await;
         let process = process.map_err(|one| {
             let kind = if one.passes {
                 ErrorKind::HarnessDropped
@@ -284,8 +321,9 @@ impl Driving {
         })?;
         let driving = Self {
             process: Arc::new(process),
-            blobs,
-            routes,
+            blobs: owning.blobs.clone(),
+            routes: owning.routes.clone(),
+            programs: owning.programs.clone(),
             greeted: AtomicBool::new(false),
         };
         follows(driving.process.clone())?;
@@ -297,7 +335,8 @@ impl Driving {
         };
         let hello = driving.call::<DriverHelloResult>(method::DRIVER_HELLO, &hello);
         match tokio::time::timeout(HELLO, hello).await {
-            Ok(said) => said.map(|_| {
+            Ok(said) => said.map(|said| {
+                owning.greeted(&said);
                 driving.greeted.store(true, Ordering::SeqCst);
                 driving
             }),
@@ -306,6 +345,11 @@ impl Driving {
                 Err(Failure::new(ErrorKind::HarnessDropped.as_str(), why))
             }
         }
+    }
+
+    /// Whether the driver has its owner start its CLIs.
+    pub fn starts(&self) -> bool {
+        self.programs.starts()
     }
 
     pub fn is_closed(&self) -> bool {

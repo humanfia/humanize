@@ -132,7 +132,7 @@ WHEN the owner starts a harness-driver process, the driver SHALL serve every `ow
 #### Scenario: One turn with a hook and a tool
 - **GIVEN** an open session with a hook hung and a tool offered
 - **WHEN** the owner sends `turn.start` and the agent reaches for the tool
-- **THEN** the driver starts the CLI through coganchor, sends `hook.invoke` and `tool.invoke`, streams `turn.event` and `turn.usage`, and answers a `TurnResult`
+- **THEN** the hook and the tool are each called once, the driver streams `turn.event` and `turn.usage`, and answers a `TurnResult`
 
 #### Scenario: Rejecting undeclared methods or invalid parameters
 - **WHEN** the owner sends an unknown method or parameters the document does not allow
@@ -151,7 +151,7 @@ IF a call arrives before `driver.hello` was answered, THEN the harness driver SH
 - **GIVEN** a driver process just started
 - **WHEN** the owner sends `driver.info`
 - **THEN** it is refused `InvalidRequest`
-- **AND** a `driver.hello` sent next is answered `{"protocol": "1"}`
+- **AND** a `driver.hello` sent next is answered with `protocol` `1`
 
 #### Scenario: Another protocol
 - **WHEN** the owner sends `driver.hello` with a `protocol` other than `1`
@@ -332,7 +332,7 @@ WHEN the CLI names a conversation or what holds it to its permission changes, th
 - **THEN** the driver sends it again, and where that is an error too the turn fails with kind `HarnessUnrecoverable`
 
 #### Scenario: The holder cannot be written
-- **GIVEN** a conversation whose name is recorded
+- **GIVEN** a driver whose answer to `driver.hello` had no `starts`, and a conversation whose name is recorded
 - **WHEN** a `session.record` of a new holder is answered with an error
 - **THEN** the turn goes on, and the driver sends it again as the next attempt ends
 
@@ -354,7 +354,7 @@ WHERE `turn.start` has `native` true, the harness driver SHALL read the prompt a
 WHEN the owner sends `agent.check`, the harness driver SHALL answer how well the agent's spending can be counted and whether its permission could be held, without starting a session and without sending the harness a prompt.
 
 #### Scenario: A grant nothing can hold
-- **GIVEN** a machine that can put up no fence and a CLI with no sandbox of its own
+- **GIVEN** a driver whose answer to `driver.hello` had no `starts`, a machine that can put up no fence and a CLI with no sandbox of its own
 - **WHEN** a `workspace-write` permission is checked with `probe` true
 - **THEN** `unheld` says why
 
@@ -520,7 +520,7 @@ WHEN a turn of the litellm driver runs under an account, the driver SHALL send i
 
 ### Requirement: REQ-HRNDRV-031 Machine of a harness its driver placed
 
-WHERE `placement.harness.kind` is `auto` and `placement.anchor` names another machine, the harness driver SHALL say in `harness` of `session.record` whether the CLI runs on that machine or on this one.
+WHERE `placement.harness.kind` is `auto`, `placement.anchor` names another machine and `session.open` had no `runs`, the harness driver SHALL say in `harness` of `session.record` whether the CLI runs on that machine or on this one.
 
 #### Scenario: The CLI is installed on the machine of the work
 - **GIVEN** a session placed so on a machine where its CLI is installed and can be fenced
@@ -534,7 +534,7 @@ WHERE `placement.harness.kind` is `auto` and `placement.anchor` names another ma
 
 ### Requirement: REQ-HRNDRV-032 Process of a turn told
 
-WHEN a program other than the driver process starts the CLI of a turn on this machine, the harness driver SHALL send `turn.process` with the number of the CLI's process before it answers that turn.
+WHEN a program other than the driver process and its owner starts the CLI of a turn on this machine, the harness driver SHALL send `turn.process` with the number of the CLI's process before it answers that turn.
 
 #### Scenario: A fenced agent in a profile
 - **GIVEN** an agent the coganchor controller holds to its permission on this machine, and an epic started with `profile_environment` true
@@ -786,6 +786,77 @@ IF a turn of the litellm driver runs under an account of Vertex AI while `VERTEX
 - **WHEN** a turn on a model of Vertex AI runs under no account
 - **THEN** it is sent with the sign-in that file holds
 
+### Requirement: REQ-HRNDRV-047 Older drivers sent nothing new
+
+WHERE the answer to `driver.hello` has no `starts`, the owner SHALL NOT send that driver any method or parameter marked `x-since` `1.2.0`.
+
+#### Scenario: A driver of protocol 1.1.0
+- **GIVEN** an installed format 1 driver that refuses every parameter 1.1.0 does not state
+- **WHEN** a turn is taken with it
+- **THEN** its `session.open` has no `runs`, and the turn lands
+
+### Requirement: REQ-HRNDRV-048 New calls from an older driver
+
+IF a driver whose answer to `driver.hello` had no `starts` calls a method marked `x-since` `1.2.0`, THEN the owner SHALL refuse it with kind `UnsupportedOperation`.
+
+#### Scenario: Not said
+- **GIVEN** a driver whose answer to `driver.hello` had no `starts`
+- **WHEN** it calls `process.start`
+- **THEN** it is refused `UnsupportedOperation` and no program is started
+
+### Requirement: REQ-HRNDRV-053 A home of the CLI's own
+
+WHEN a driver calls `home.open` without `bare` true, the owner SHALL build a home in which each file the profile's `rewrites` or the call's `rewrites` names is a copy, what `without` names is absent and every other entry leads to the user's.
+
+#### Scenario: Reading a configuration
+- **GIVEN** a user's home with a `config.toml`
+- **WHEN** `home.open` names it in `reads`
+- **THEN** `files` holds its text
+
+### Requirement: REQ-HRNDRV-054 The user's home left as it was
+
+The owner SHALL NOT change the user's home by anything `home.write` puts in `files`, in `copies` or in an `own` whose `back` is false.
+
+#### Scenario: Tools written into a configuration
+- **GIVEN** a home whose `mcp.json` was written by `home.write`
+- **WHEN** its process ends and `home.close` is answered
+- **THEN** the user's `mcp.json` holds the bytes it held before
+
+### Requirement: REQ-HRNDRV-055 What goes back to the user's home
+
+WHEN a home closes, the owner SHALL write each file that is new or changed in an `own` whose `back` is true, other than one of `files` or `copies`, to its place in the user's home, unless what is there is newer or the session's permission keeps it from being written.
+
+#### Scenario: A conversation begun
+- **GIVEN** an `own` of `v2/sessions` with `back` true
+- **WHEN** the CLI makes `v2/sessions/a.json` and the home closes
+- **THEN** the user's home has `v2/sessions/a.json` with those bytes
+
+#### Scenario: Newer in the user's home
+- **GIVEN** the same `own`, and a `v2/sessions/b.json` the CLI changed
+- **WHEN** the user's `v2/sessions/b.json` was changed after that and the home closes
+- **THEN** the user's `v2/sessions/b.json` holds the bytes it held before the home closed
+
+### Requirement: REQ-HRNDRV-057 The end told last
+
+WHEN a process of `process.start` has ended, the owner SHALL send `process.exited` once, after every `process.output` of that process was answered.
+
+#### Scenario: Output and an exit together
+- **WHEN** a program writes 3 MiB and exits with 7
+- **THEN** the driver is sent all 3 MiB and then `process.exited` with `code` 7
+
+### Requirement: REQ-HRNDRV-058 A process stopped whole
+
+WHEN a driver calls `process.stop`, the owner SHALL send SIGTERM to the program and every process it started, SIGKILL to those left after `grace_ms`, and answer once none is left.
+
+#### Scenario: A child that ignores the signal
+- **GIVEN** a program whose child ignores SIGTERM and has a session of its own
+- **WHEN** `process.stop` is called with `grace_ms` 200
+- **THEN** it is answered once neither runs
+
+#### Scenario: Stopped twice
+- **WHEN** `process.stop` is called for a process that has ended
+- **THEN** it is answered with how that process ended
+
 ## Invariants
 
 ### Invariant: INV-HRNDRV-001 Manifest-only discovery safety
@@ -823,3 +894,15 @@ The engine of Humanize's own harness drivers SHALL start through its own shell s
 - **Verification:** `contract`
 
 The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver, what a driver depends on, or a flow.
+
+### Invariant: INV-HRNDRV-007 Output whole and in order
+- **Category:** `ordering`
+- **Verification:** `pbt`
+
+The owner SHALL send each byte a process writes to a stream exactly once in `process.output`, in the order written to that stream, whatever sizes it is written and acknowledged in.
+
+### Invariant: INV-HRNDRV-008 Output not acknowledged
+- **Category:** `boundary`
+- **Verification:** `pbt`
+
+The owner SHALL have at most 1048576 bytes of a process's output sent and not acknowledged, both streams together, and SHALL lose none of what the process writes meanwhile.

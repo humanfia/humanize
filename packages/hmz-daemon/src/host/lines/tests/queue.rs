@@ -343,7 +343,14 @@ async fn comes_out(all: Vec<Moves>) -> Checked {
         is_stale: false,
     };
     for one in all {
-        played.plays(one).await?;
+        // By the second: what comes due at two times is looked at after each of them.
+        if let Moves::Passes(seconds) = one {
+            for _ in 0..seconds {
+                played.plays(Moves::Passes(1)).await?;
+            }
+        } else {
+            played.plays(one).await?;
+        }
     }
     for at in 0..SEATS.len() {
         while !played.landing[at].is_empty() {
@@ -386,6 +393,28 @@ proptest! {
     ) {
         paused(comes_out(all))?;
     }
+}
+
+/// REQ-DAEMON-030: a line goes into the turn that begins as the word ahead of both is given up,
+/// though another waits for it that a word of its own agent still holds back.
+#[test]
+fn a_line_goes_to_the_turn_that_nothing_holds_back_any_more() {
+    let all = vec![
+        Moves::Says(2),
+        Moves::Begins(0),
+        Moves::Says(0),
+        Moves::Says(0),
+        Moves::Says(2),
+        Moves::Begins(2),
+        Moves::Ends(0),
+        Moves::Passes(1),
+        Moves::Ends(2),
+        Moves::Says(0),
+        Moves::Begins(3),
+        Moves::Begins(1),
+        Moves::Passes(5),
+    ];
+    paused(comes_out(all)).unwrap();
 }
 
 /// REQ-DAEMON-030, "A harness that refuses a line": what becomes of it is recorded once, and not

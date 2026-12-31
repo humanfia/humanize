@@ -48,6 +48,7 @@ mod fake_session;
 mod fake_tests;
 pub mod fence;
 pub mod flows;
+pub mod homes;
 mod link;
 pub mod program;
 pub mod running;

@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
+use futures_util::stream::FuturesUnordered;
+use futures_util::{FutureExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc, watch};
 
@@ -19,6 +20,10 @@ use crate::session::lock;
 /// How much of what a command wrote may be unread before it is held, and is let go on once half
 /// of that is read.
 const UNREAD: usize = 1 << 20;
+/// How much one that is `whole` writes before it is held, though all of it be read: what this end
+/// has not come to yet waits at the controller, which gives a session up for having too much
+/// there, and none of that is left once a hold is answered.
+const AT_ONCE: usize = 256 << 10;
 /// How much is kept of one let go of to end, which is not held: the newest.
 const ENDING: usize = 8 << 20;
 
@@ -105,7 +110,8 @@ pub struct Fenced {
     pub command: bool,
 }
 
-/// A program running. Dropped before it ended, it is killed with all it started.
+/// A program running. Dropped before it ended, it is killed with all it started. Of one that is
+/// `whole`, nothing it writes is ever dropped: a slow reader has it wait, until it is let go of.
 pub struct Running {
     session: Arc<dyn ControllerSession>,
     of: Of,
@@ -131,8 +137,12 @@ struct Heard {
 struct State {
     unread: VecDeque<(Stream, Vec<u8>)>,
     size: usize,
+    /// How much came since it was last let write.
+    since: usize,
     /// How much of what it wrote was dropped unread.
     dropped: usize,
+    /// Whether all it writes is kept until it is read.
+    whole: bool,
     killed: bool,
     /// How many signals it was sent that end whatever does not see to them.
     ending: usize,
@@ -149,12 +159,14 @@ impl Running {
     pub(super) fn started(
         session: Arc<dyn ControllerSession>,
         of: Of,
+        whole: bool,
         said: &Value,
     ) -> Result<Self, Failure> {
         let id = said[of.key()]
             .as_str()
             .ok_or_else(|| failure::unreadable(&of.method("start")))?;
         let heard = Arc::new(Heard::default());
+        lock(&heard.state).whole = whole;
         let told = session.follow(id);
         tokio::spawn(follows(heard.clone(), told, session.clone(), of, id.into()));
         Ok(Self {
@@ -170,6 +182,34 @@ impl Running {
     /// Its handle.
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    /// As [`Self::read`], with what it wrote to the same stream after that: `most` bytes at most.
+    pub async fn read_most(&self, most: usize) -> Option<(Stream, Vec<u8>)> {
+        let (stream, mut data) = self.read().await?;
+        let mut state = lock(&self.heard.state);
+        if data.len() > most {
+            let rest = data.split_off(most);
+            state.size += rest.len();
+            state.unread.push_front((stream, rest));
+        }
+        while let Some((_, more)) = state
+            .unread
+            .pop_front_if(|(of, more)| *of == stream && data.len() + more.len() <= most)
+        {
+            state.size -= more.len();
+            data.extend(more);
+        }
+        drop(state);
+        self.heard.drained.notify_one();
+        Some((stream, data))
+    }
+
+    /// Lets one that is held for its reader run to its end, and keeps what it writes until then.
+    /// For one all of whose processes have ended, or are being killed: what is left is little.
+    pub fn lets_go(&self) {
+        lock(&self.heard.state).killed = true;
+        self.heard.drained.notify_one();
     }
 
     async fn asks(&self, does: &str, mut params: Value) -> Result<(), Failure> {
@@ -231,6 +271,16 @@ impl Running {
         said
     }
 
+    /// Sends it a signal, or with `tree` all that it started as well, and nothing more: one held
+    /// for its reader stays so.
+    pub async fn sends(&self, signal: i32, tree: bool) -> Result<(), Failure> {
+        let mut params = json!({ "sig": signal });
+        if tree {
+            params["tree"] = true.into();
+        }
+        self.asks("signal", params).await
+    }
+
     /// Sets the window of its terminal.
     pub async fn resize(&self, rows: u16, cols: u16) -> Result<(), Failure> {
         let window = json!({ "rows": rows, "cols": cols });
@@ -252,6 +302,9 @@ impl Running {
         }
         let (does, mut params) = match self.of {
             Of::Flow => ("stop", json!({})),
+            Of::Turn if lock(&self.heard.state).whole => {
+                ("signal", json!({ "sig": libc::SIGKILL, "tree": true }))
+            }
             _ => ("signal", json!({ "sig": libc::SIGKILL })),
         };
         params[self.of.key()] = self.id.as_str().into();
@@ -357,8 +410,13 @@ async fn follows(
     id: String,
 ) {
     let mut held = false;
+    // The holds and the ends of them not answered yet, and whether a hold is among them.
+    let (mut asked, mut holding) = (FuturesUnordered::new(), false);
     loop {
         tokio::select! {
+            biased;
+            // Each is sent as it is first looked at here, so in this order.
+            Some::<bool>(answered) = asked.next(), if !asked.is_empty() => holding &= !answered,
             one = told.recv() => {
                 if heard.hears(one) {
                     return;
@@ -366,12 +424,21 @@ async fn follows(
             }
             () = heard.drained.notified() => {}
         }
-        let holds = heard.holds(held);
-        if of == Of::Exec && holds != held {
+        // Nothing it wrote follows the answer to a hold.
+        let more = holding || !told.is_empty();
+        let holds = heard.holds(of, held, more);
+        if holds != held {
             held = holds;
-            let params = json!({ "exec": id, "held": held });
-            // One that fails has ended, or its session has, which is told of next.
-            let _ = session.call("exec.hold", params).await;
+            holding = held;
+            lock(&heard.state).since = 0;
+            let mut params = json!({ "held": held });
+            params[of.key()] = id.as_str().into();
+            let session = session.clone();
+            asked.push(async move {
+                // One that fails has ended, or its session has, which is told of next.
+                let _ = session.call(&of.method("hold"), params).await;
+                held
+            });
         }
     }
 }
@@ -428,6 +495,7 @@ impl Heard {
                 let data = data.unwrap_or_default();
                 if !data.is_empty() {
                     state.size += data.len();
+                    state.since += data.len();
                     state.unread.push_back((stream, data));
                     state.bounds();
                 }
@@ -452,9 +520,17 @@ impl Heard {
         ended
     }
 
-    fn holds(&self, held: bool) -> bool {
+    /// Whether it is to be held from now on, `more` being whether something it wrote has come that
+    /// was not taken in.
+    fn holds(&self, of: Of, held: bool, more: bool) -> bool {
         let state = lock(&self.state);
-        !state.let_go() && state.size > if held { UNREAD / 2 } else { UNREAD }
+        if state.let_go() || !(of == Of::Exec || state.whole) {
+            return false;
+        }
+        match held {
+            true => state.size > UNREAD / 2 || (state.whole && more),
+            false => state.size > UNREAD || (state.whole && state.since > AT_ONCE),
+        }
     }
 
     fn kills(&self, of: Of) {
@@ -470,12 +546,12 @@ impl Heard {
 impl State {
     /// Whether it is let run to its end whatever it wrote.
     fn let_go(&self) -> bool {
-        self.killed || (self.ending > 0 && self.waiting > 0)
+        self.killed || (!self.whole && self.ending > 0 && self.waiting > 0)
     }
 
     /// Drops the oldest of what one let go of wrote.
     fn bounds(&mut self) {
-        while self.let_go() && self.size > ENDING {
+        while !self.whole && self.let_go() && self.size > ENDING {
             let Some((_, data)) = self.unread.pop_front() else {
                 return;
             };

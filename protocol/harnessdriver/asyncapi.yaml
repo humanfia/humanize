@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Humanize HarnessDriver Stdio Transport
-  version: 1.0.0
+  version: 1.1.0
   description: |
     JSON-RPC 2.0 between the hmz process that drives agents of a harness, called the owner, and
     one harness-driver process it started, over the driver's standard input and output. Both
@@ -23,7 +23,8 @@ info:
 
     Lifetime: driver.hello comes first. One process serves every session its owner opens of one
     package, for as many runs as the owner holds. End of standard input tells it to interrupt
-    every turn, end every CLI it runs, and exit 0.
+    every turn, end every CLI it started itself, and exit 0; its owner ends those it started
+    for it.
 
     Starting: the process has its owner's environment, and runs in a session of its own, so that
     an interrupt or a signal to the owner's process group does not cut that ending short. No
@@ -189,7 +190,7 @@ components:
             $ref: './openrpc.json#/components/schemas/Charge'
     TurnProcess:
       name: turn.process
-      summary: The process of this machine that a turn's CLI runs in, where another program started it.
+      summary: The process of this machine that a turn's CLI runs in, where a program other than the driver and its owner started it.
       payload:
         type: object
         required: [jsonrpc, method, params]

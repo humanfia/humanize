@@ -2,8 +2,8 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize HarnessDriver Wire Protocol",
-    "version": "1.1.0",
-    "description": "JSON-RPC 2.0, one object per line, that hmz and a harness-driver process speak over the process's standard input and output (transport: asyncapi.yaml). The owner -- the hmz process that drives agents of the harness -- starts the process. `x-direction` says who calls each method: `owner-to-driver`, or `driver-to-owner` for what a turn needs of the flow and the run. The process is the `[exec].command` of a format 1 package, or hmz's Python driver host for a format 0 package, and speaks this document alike in both cases. The driver starts the CLI itself through the coganchor controller (protocol/coganchor/openrpc.json). Every error is {code, message, data} with data.kind one of ErrorKind; a caller decides by kind and data, never by code or message.",
+    "version": "1.2.0",
+    "description": "JSON-RPC 2.0, one object per line, that hmz and a harness-driver process speak over the process's standard input and output (transport: asyncapi.yaml). The owner -- the hmz process that drives agents of the harness -- starts the process. `x-direction` says who calls each method: `owner-to-driver`, or `driver-to-owner` for what a turn needs of the flow and the run. The process is the `[exec].command` of a format 1 package, or hmz's Python driver host for a format 0 package, and speaks this document alike in both cases. A driver whose answer to driver.hello says starts \"owner\" has its owner start every CLI, by process.start and process.run; one that does not say it starts the CLI itself through the coganchor controller (protocol/coganchor/openrpc.json), as in 1.1.0. What is marked x-since 1.2.0 passes only between an owner and a driver that says it. Every error is {code, message, data} with data.kind one of ErrorKind; a caller decides by kind and data, never by code or message.",
     "license": {
       "name": "Apache-2.0"
     }
@@ -49,6 +49,13 @@
           "properties": {
             "protocol": {
               "const": "1"
+            },
+            "starts": {
+              "enum": [
+                "owner"
+              ],
+              "description": "Since 1.2.0: the driver has its owner start every CLI. Absent: it starts them itself, through coganchor.",
+              "x-since": "1.2.0"
             }
           }
         }
@@ -791,7 +798,7 @@
           "schema": {
             "type": "boolean"
           },
-          "description": "Whether to ask this machine what it can put up; without, `unheld` holds the CLI's own refusal alone."
+          "description": "Whether to ask this machine what it can put up; without, `unheld` holds the CLI's own refusal alone. Always false for a driver that says starts."
         }
       ],
       "result": {
@@ -827,7 +834,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Null where something other than its holder refuses the session first."
+              "description": "Null where something other than its holder refuses the session first. From a driver that says starts, the holder only where the CLI's own sandbox would be it, else null."
             }
           }
         }
@@ -894,7 +901,7 @@
           "schema": {
             "$ref": "#/components/schemas/Permission"
           },
-          "description": "Drawn by the driver into the fence it hands coganchor, or held by the CLI's own sandbox."
+          "description": "What the session is held to. Drawn into a fence by whoever starts the CLI, or held by the CLI's own sandbox."
         },
         {
           "name": "skills",
@@ -1023,6 +1030,15 @@
             "default": false
           },
           "description": "Only with carry_on, else InvalidParams: that conversation is this session's own, whose driver process is gone, and `placement` is the one it had. It is gone on with in its place, on whichever machine its CLI runs; no copy is made. SessionError where it is not at its place, or where the CLI of the lost process still has it open."
+        },
+        {
+          "name": "runs",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Runs"
+          },
+          "description": "Always sent to a driver that says starts, and to no other.",
+          "x-since": "1.2.0"
         }
       ],
       "result": {
@@ -1098,7 +1114,7 @@
     {
       "name": "session.move",
       "summary": "Have the session's next turns work somewhere else.",
-      "description": "Between turns. Refused, leaving the session where it was, as a fork there would be: onto another machine, into another directory a harness that forks only in place, or where its CLI, once it took a turn, would run somewhere else than it did. Answers whether the conversation there is a new one, whose history the CLI takes along as a fork of itself; the session then has no id until the CLI names it again. One that has taken no turn starts afresh there, unless it was opened with `regain`: its conversation goes along as that of one that has.",
+      "description": "Between turns. Refused, leaving the session where it was, as a fork there would be: onto another machine, into another directory a harness that forks only in place, or where its CLI, once it took a turn, would run somewhere else than it did. Answers whether the conversation there is a new one, whose history the CLI takes along as a fork of itself; the session then has no id until the CLI names it again. One that has taken no turn starts afresh there, unless it was opened with `regain`: its conversation goes along as that of one that has. A home built and a process started for the session before stay as they were until they are closed.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1114,6 +1130,15 @@
           "schema": {
             "$ref": "#/components/schemas/Placement"
           }
+        },
+        {
+          "name": "runs",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Runs"
+          },
+          "description": "Always sent to a driver that says starts, and to no other.",
+          "x-since": "1.2.0"
         }
       ],
       "result": {
@@ -1311,7 +1336,8 @@
     {
       "name": "session.fence",
       "summary": "The fence the session's agent works in, for a `!` command a person runs beside it.",
-      "description": "The command itself is run by the owner, through coganchor.",
+      "description": "The command itself is run by the owner, through coganchor. For a driver that says no starts; one that says it refuses it UnsupportedOperation, its owner knowing the fence.",
+      "deprecated": true,
       "paramStructure": "by-name",
       "params": [
         {
@@ -1366,6 +1392,9 @@
         },
         {
           "$ref": "#/components/errors/HarnessSandboxed"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
         }
       ],
       "x-direction": "owner-to-driver"
@@ -1373,7 +1402,7 @@
     {
       "name": "session.close",
       "summary": "End a session and what it runs.",
-      "description": "Idempotent: closing one that is not open answers the same. A turn in flight is answered Cancelled first.",
+      "description": "Idempotent: closing one that is not open answers the same. A turn in flight is answered Cancelled first. The owner then stops what it still runs for the session and removes its homes.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1644,6 +1673,138 @@
       "x-direction": "owner-to-driver"
     },
     {
+      "name": "process.output",
+      "summary": "Bytes a program wrote.",
+      "description": "The answer is the acknowledgement.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "process",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "stream",
+          "required": true,
+          "schema": {
+            "enum": [
+              "stdout",
+              "stderr"
+            ]
+          }
+        },
+        {
+          "name": "data",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "1 to 262144 bytes."
+          }
+        }
+      ],
+      "result": {
+        "name": "taken",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-direction": "owner-to-driver",
+      "x-since": "1.2.0"
+    },
+    {
+      "name": "process.exited",
+      "summary": "A program ended.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "process",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "code",
+          "required": true,
+          "schema": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "signal",
+          "required": true,
+          "schema": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "taken",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-direction": "owner-to-driver",
+      "x-since": "1.2.0"
+    },
+    {
       "name": "hook.invoke",
       "summary": "A hooked moment arose inside the CLI: call the flow's hook and answer its verdict.",
       "description": "The CLI waits for the answer. pre_tool_use is sent only while `hooks` names it; every other moment is sent whenever it arises, and the owner answers one no hook hangs at with the verdict that changes nothing -- allow, no block, answer null -- so a hook hung in the middle of a turn has the rest of it. The driver waits 900 seconds and then goes on as if so answered, but for ask_user, which it waits for without limit. A question sends the `asks` event, then a notification moment, then ask_user. A verdict changes something only where the driver's mixins name the hook; a refusal's reason reaches the agent also where the CLI's own refusal carries none. Where the hook raised, the owner answers InternalError and cancels the turn; a tool then waiting is refused.",
@@ -1877,7 +2038,7 @@
               }
             ]
           },
-          "description": "Null while it cannot be said."
+          "description": "Null while it cannot be said, and always from a driver that says starts: its owner knows it."
         },
         {
           "name": "harness",
@@ -1888,7 +2049,7 @@
               "local"
             ]
           },
-          "description": "Where the CLI runs, where `placement.harness.kind` is `auto` and the work is on another machine: env, on that machine; local, on this one. Absent where the placement says it, and until it is known."
+          "description": "Where the CLI runs, where `placement.harness.kind` is `auto` and the work is on another machine: env, on that machine; local, on this one. Absent where the placement says it, and until it is known. Absent from a driver that says starts."
         }
       ],
       "result": {
@@ -1918,6 +2079,1212 @@
         }
       ],
       "x-direction": "driver-to-owner"
+    },
+    {
+      "name": "home.open",
+      "summary": "Build a home of the CLI's own.",
+      "description": "UnsupportedOperation: the CLI has no such home.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session_id",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "account",
+          "required": false,
+          "schema": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Account"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Required without `session_id`."
+        },
+        {
+          "name": "reads",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "description": "Files under the home to answer."
+        },
+        {
+          "name": "rewrites",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "description": "Files copied beside the profile's `rewrites`."
+        },
+        {
+          "name": "without",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "description": "Globs neither linked nor made."
+        },
+        {
+          "name": "scoped",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "default": []
+          },
+          "description": "A name under the home and the absolute directory it is."
+        },
+        {
+          "name": "bare",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": "Nothing linked, the home variable still naming the user's."
+        },
+        {
+          "name": "lodges",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": true
+          },
+          "description": "The session's skills are put in it."
+        }
+      ],
+      "result": {
+        "name": "home",
+        "schema": {
+          "type": "object",
+          "required": [
+            "home",
+            "at",
+            "files"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "home": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "at": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Its path; null where it is built as its process starts on another machine."
+            },
+            "files": {
+              "type": "object",
+              "additionalProperties": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "description": "Per `reads`; null where missing or not readable under the permission."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        },
+        {
+          "$ref": "#/components/errors/HarnessSandboxed"
+        },
+        {
+          "$ref": "#/components/errors/HarnessDropped"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "driver-to-owner",
+      "x-since": "1.2.0"
+    },
+    {
+      "name": "home.write",
+      "summary": "Say what else is in a home, before its process is started.",
+      "description": "Applied in the order `makes`, `own`, `copies`, `files`; every path relative to the home. Conflict: its process was started.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "home",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "files",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "text"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            },
+            "default": []
+          }
+        },
+        {
+          "name": "own",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "A glob."
+                },
+                "back": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "What is new or changed goes back as the home closes."
+                }
+              }
+            },
+            "default": []
+          },
+          "description": "A linked directory becomes the home's own, a link per entry."
+        },
+        {
+          "name": "copies",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "A glob."
+                },
+                "less": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "default": [],
+                  "description": "Globs."
+                }
+              }
+            },
+            "default": []
+          }
+        },
+        {
+          "name": "makes",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "description": "Directories made in the user's home where missing and writable under the permission."
+        }
+      ],
+      "result": {
+        "name": "written",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/HarnessSandboxed"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "driver-to-owner",
+      "x-since": "1.2.0"
+    },
+    {
+      "name": "home.close",
+      "summary": "Remove a home, writing back what goes back.",
+      "description": "Idempotent. Conflict: its process runs.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "home",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "closed",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "driver-to-owner",
+      "x-since": "1.2.0"
+    },
+    {
+      "name": "process.start",
+      "summary": "Start a program, whose output comes as process.output.",
+      "description": "UnsupportedOperation: `answered` where `runs.answers` is false. Conflict: `home` in use. A process id stays known until `process.exited` is answered and, after it, for `process.stop` and `process.look` until its session or the driver process ends.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session_id",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "description": "Without: a program of this machine, held to nothing, with no callbacks."
+        },
+        {
+          "name": "account",
+          "required": false,
+          "schema": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Account"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Required without `session_id`. With a session, its agent's is taken and this is refused InvalidParams."
+        },
+        {
+          "name": "argv",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "description": "The CLI's command; the owner resolves the program and adds the account's arguments and the home's flag."
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Default `runs.cwd`, or the owner's directory without a session."
+        },
+        {
+          "name": "env",
+          "required": false,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {}
+          },
+          "description": "Set after the account's and before the home's."
+        },
+        {
+          "name": "unset",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "description": "Removed last."
+        },
+        {
+          "name": "home",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "description": "A home of `home.open`; one process at a time."
+        },
+        {
+          "name": "needs",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Needs",
+            "default": {}
+          }
+        },
+        {
+          "name": "answered",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "default": []
+          },
+          "description": "Absolute path pairs: what the program opens at the first is served from the second."
+        },
+        {
+          "name": "native",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": "True: no fence, the CLI's own sandbox holding it."
+        },
+        {
+          "name": "callbacks",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Default true with a session: tools, `clis`, hooks and preload reach the owner."
+        },
+        {
+          "name": "input",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": true
+          },
+          "description": "False: standard input ends at once."
+        }
+      ],
+      "result": {
+        "name": "process",
+        "schema": {
+          "type": "object",
+          "required": [
+            "process",
+            "pid",
+            "holder"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "process": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "pid": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "On this machine."
+            },
+            "holder": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/Holder"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/HarnessNotInstalled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessSandboxed"
+        },
+        {
+          "$ref": "#/components/errors/HarnessDropped"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        }
+      ],
+      "x-direction": "driver-to-owner",
+      "x-since": "1.2.0"
+    },
+    {
+      "name": "process.run",
+      "summary": "Run a program to its end and answer all it wrote.",
+      "description": "UnsupportedOperation: `answered` where `runs.answers` is false. Conflict: `home` in use. A cancel stops the program.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session_id",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "description": "Without: a program of this machine, held to nothing, with no callbacks."
+        },
+        {
+          "name": "account",
+          "required": false,
+          "schema": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Account"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Required without `session_id`. With a session, its agent's is taken and this is refused InvalidParams."
+        },
+        {
+          "name": "argv",
+          "required": true,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          "description": "The CLI's command; the owner resolves the program and adds the account's arguments and the home's flag."
+        },
+        {
+          "name": "cwd",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Default `runs.cwd`, or the owner's directory without a session."
+        },
+        {
+          "name": "env",
+          "required": false,
+          "schema": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {}
+          },
+          "description": "Set after the account's and before the home's."
+        },
+        {
+          "name": "unset",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": []
+          },
+          "description": "Removed last."
+        },
+        {
+          "name": "home",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "description": "A home of `home.open`; one process at a time."
+        },
+        {
+          "name": "needs",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/Needs",
+            "default": {}
+          }
+        },
+        {
+          "name": "answered",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "default": []
+          },
+          "description": "Absolute path pairs: what the program opens at the first is served from the second."
+        },
+        {
+          "name": "native",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": "True: no fence, the CLI's own sandbox holding it."
+        },
+        {
+          "name": "callbacks",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Default true with a session: tools, `clis`, hooks and preload reach the owner."
+        },
+        {
+          "name": "stdin",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "contentEncoding": "base64"
+          }
+        },
+        {
+          "name": "timeout_ms",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "result": {
+        "name": "ran",
+        "schema": {
+          "type": "object",
+          "required": [
+            "code",
+            "signal",
+            "out",
+            "err",
+            "timed_out"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "signal": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "out": {
+              "type": "string",
+              "contentEncoding": "base64"
+            },
+            "err": {
+              "type": "string",
+              "contentEncoding": "base64"
+            },
+            "timed_out": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Conflict"
+        },
+        {
+          "$ref": "#/components/errors/HarnessNotInstalled"
+        },
+        {
+          "$ref": "#/components/errors/HarnessSandboxed"
+        },
+        {
+          "$ref": "#/components/errors/HarnessDropped"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        }
+      ],
+      "x-direction": "driver-to-owner",
+      "x-since": "1.2.0"
+    },
+    {
+      "name": "process.write",
+      "summary": "Write to a program's standard input.",
+      "description": "Input a running program no longer reads is dropped unsaid.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "process",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "data",
+          "required": false,
+          "schema": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "At most 8388608 bytes."
+          }
+        },
+        {
+          "name": "eof",
+          "required": false,
+          "schema": {
+            "type": "boolean",
+            "default": false
+          },
+          "description": "Input ends after `data`."
+        }
+      ],
+      "result": {
+        "name": "written",
+        "schema": {
+          "type": "object",
+          "required": [
+            "open"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "open": {
+              "type": "boolean",
+              "description": "False: the program has ended, as far as the owner was told."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-direction": "driver-to-owner",
+      "x-since": "1.2.0"
+    },
+    {
+      "name": "process.signal",
+      "summary": "Send a program a signal.",
+      "description": "One that ended is no error. UnsupportedOperation: `pids` of another machine.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "process",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "signal",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          }
+        },
+        {
+          "name": "to",
+          "required": false,
+          "schema": {
+            "enum": [
+              "program",
+              "tree"
+            ],
+            "default": "program"
+          }
+        },
+        {
+          "name": "pids",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "description": "Of those `process.look` answers, in place of `to`."
+        }
+      ],
+      "result": {
+        "name": "sent",
+        "schema": {
+          "$ref": "#/components/schemas/Nothing"
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/UnsupportedOperation"
+        }
+      ],
+      "x-direction": "driver-to-owner",
+      "x-since": "1.2.0"
+    },
+    {
+      "name": "process.stop",
+      "summary": "Stop a program and all it started.",
+      "description": "Idempotent.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "process",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "grace_ms",
+          "required": false,
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 15000,
+            "default": 5000
+          }
+        }
+      ],
+      "result": {
+        "name": "stopped",
+        "schema": {
+          "type": "object",
+          "required": [
+            "code",
+            "signal"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "signal": {
+              "oneOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-direction": "driver-to-owner",
+      "x-since": "1.2.0"
+    },
+    {
+      "name": "process.look",
+      "summary": "Look at a program and the processes it started.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "process",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        }
+      ],
+      "result": {
+        "name": "looked",
+        "schema": {
+          "type": "object",
+          "required": [
+            "running",
+            "waiting",
+            "tree"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "running": {
+              "type": "boolean"
+            },
+            "waiting": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Callbacks of it the owner has not answered."
+            },
+            "tree": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "pid",
+                      "parent",
+                      "started",
+                      "cpu_ms"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "pid": {
+                        "type": "integer"
+                      },
+                      "parent": {
+                        "type": "integer"
+                      },
+                      "started": {
+                        "type": "number",
+                        "description": "Seconds since the epoch."
+                      },
+                      "cpu_ms": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Null on another machine; zombies left out."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        }
+      ],
+      "x-direction": "driver-to-owner",
+      "x-since": "1.2.0"
+    },
+    {
+      "name": "work.read",
+      "summary": "Read a file of the machine of the work.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "session_id",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Absolute or relative to `runs.cwd`."
+        }
+      ],
+      "result": {
+        "name": "read",
+        "schema": {
+          "type": "object",
+          "required": [
+            "data"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "data": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "contentEncoding": "base64"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Null: nothing is there."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/HarnessSandboxed"
+        },
+        {
+          "$ref": "#/components/errors/HarnessDropped"
+        },
+        {
+          "$ref": "#/components/errors/HarnessUnrecoverable"
+        }
+      ],
+      "x-direction": "driver-to-owner",
+      "x-since": "1.2.0"
     },
     {
       "name": "blob.create",
@@ -2278,7 +3645,7 @@
     {
       "name": "turn.process",
       "summary": "Driver to owner: the process of this machine that a turn's CLI runs in, where another program started it.",
-      "description": "Sent as soon as the driver knows it, for a CLI that is no child of the driver process, as one the coganchor controller started here is. It is the turn's until the turn is answered. None is sent for a CLI that runs on another machine.",
+      "description": "Sent as soon as the driver knows it, for a CLI that is no child of the driver process, as one the coganchor controller started here is. It is the turn's until the turn is answered. None is sent for a CLI that runs on another machine. Never sent by a driver that says starts.",
       "params": [
         {
           "name": "session_id",
@@ -3307,7 +4674,8 @@
               "bwrap"
             ],
             "default": "",
-            "description": "Empty: as this machine's settings choose."
+            "description": "Empty: as this machine's settings choose. For a driver that says no starts.",
+            "deprecated": true
           },
           "strictness": {
             "enum": [
@@ -3412,7 +4780,8 @@
                 "type": "null"
               }
             ],
-            "description": "Null for this machine."
+            "description": "Null for this machine. Deprecated: for a driver that says no starts; runs says what any other needs of it.",
+            "deprecated": true
           },
           "env": {
             "type": "string",
@@ -4322,6 +5691,167 @@
             "maxLength": 65600
           }
         }
+      },
+      "Runs": {
+        "type": "object",
+        "description": "Where and how the owner runs the session's CLI. The owner removes `given`, `unpacked` and `skills` with the session.",
+        "required": [
+          "where",
+          "cwd",
+          "home",
+          "kept",
+          "given",
+          "unpacked",
+          "skills",
+          "answers",
+          "fenced",
+          "native",
+          "tools",
+          "hook"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "where": {
+            "enum": [
+              "here",
+              "there",
+              "apart"
+            ],
+            "description": "This machine; the machine of the work; a third one."
+          },
+          "cwd": {
+            "type": "string",
+            "description": "The directory the CLI works in, as its machine names it, a mirror included."
+          },
+          "home": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The CLI's own home on that machine; null where it has none."
+          },
+          "kept": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^/"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The directory of this machine the conversation's files are in; null where the CLI keeps none."
+          },
+          "given": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^/"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A directory of this machine the driver writes and the CLI only reads; null unless `where` is `here`."
+          },
+          "unpacked": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A directory on the CLI's machine, of the session's own, that the CLI may write."
+          },
+          "skills": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A directory on the CLI's machine holding `<name>/SKILL.md` of each skill the permission lets be read."
+          },
+          "answers": {
+            "type": "boolean",
+            "description": "Whether `process.start` takes `answered` there."
+          },
+          "fenced": {
+            "type": "boolean",
+            "description": "Whether the permission holds the CLI to anything there."
+          },
+          "native": {
+            "type": "boolean",
+            "description": "Whether the CLI's own sandbox was chosen to hold it."
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "The command that is the MCP server of the session's tools."
+          },
+          "hook": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "The command a CLI's hook table runs."
+          }
+        },
+        "x-since": "1.2.0"
+      },
+      "Needs": {
+        "type": "object",
+        "description": "What the program reaches beyond the session's permission.",
+        "additionalProperties": false,
+        "properties": {
+          "read": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "Absolute paths it may read."
+          },
+          "write": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "Absolute paths it may write."
+          },
+          "listen": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "default": [],
+            "description": "Loopback ports it may bind."
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "Hosts it may reach, as `hosts` of `Profile` spells them."
+          }
+        },
+        "x-since": "1.2.0"
       }
     },
     "errors": {

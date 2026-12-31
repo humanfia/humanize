@@ -393,3 +393,65 @@ async fn a_worker_is_answered_until_its_callbacks_are_closed() {
     session.call("callbacks.close", params).await.unwrap();
     assert!(far.asks(&callbacks, "", "flow", "x").await.is_err());
 }
+
+/// What a program writes is kept whole for whoever reads it late, the program being held meanwhile,
+/// where it is started so.
+#[tokio::test]
+async fn a_turn_kept_whole_waits_to_be_read_and_loses_nothing() {
+    const SIZE: usize = 100_000;
+    let all: Vec<(u8, Vec<u8>)> = (0..100).map(|one| (1, vec![one; SIZE])).collect();
+    let far = FakeController::new(move |_| Does::Writes(all.clone(), 3));
+    let session = far.open().await.unwrap();
+    let taking = Taking {
+        whole: true,
+        ..Taking::default()
+    };
+    let turn = Turn::start(&session, taking).await.unwrap();
+    let held = async {
+        while far.called("turns.hold") == 0 {
+            settles().await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(20), held)
+        .await
+        .unwrap();
+    assert_eq!(turn.running.status(), None);
+    let mut said = Vec::new();
+    while let Some((_, data)) = turn.running.read_most(70_000).await {
+        assert!(data.len() <= 70_000);
+        said.extend(data);
+    }
+    let whole: Vec<u8> = (0..100).flat_map(|one| vec![one; SIZE]).collect();
+    assert!(said == whole, "{} bytes", said.len());
+    assert_eq!(
+        (turn.running.wait().await, turn.running.dropped()),
+        (Status::Exited(3), 0)
+    );
+}
+
+#[tokio::test]
+async fn a_home_is_kept_between_two_turns_and_used_by_one_at_a_time() {
+    use super::homes::Home;
+
+    let far = echoes();
+    let session = far.open().await.unwrap();
+    let mut home = Home::open(&session).await.unwrap();
+    let starts = async || {
+        let taking = Taking {
+            home: Some(serde_json::json!({ "at": home.at })),
+            ..Taking::default()
+        };
+        Turn::start(&session, taking).await
+    };
+    let first = starts().await.unwrap();
+    assert_eq!(starts().await.err().unwrap().code, Some(409));
+    first.running.kill().await.unwrap();
+    first.running.wait().await;
+    let second = starts().await.unwrap();
+    assert!(Home::is_used(&home.close().await.unwrap_err()));
+    second.running.kill().await.unwrap();
+    second.running.wait().await;
+    home.close().await.unwrap();
+    home.close().await.unwrap();
+    assert_eq!(far.called("homes.close"), 2);
+}
