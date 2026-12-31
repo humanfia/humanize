@@ -25,6 +25,7 @@ from rich.console import Group
 from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
+from textual import work
 from textual.filter import NoColor
 from textual.theme import Theme
 
@@ -39,7 +40,7 @@ from hmz.tui.history import History
 from hmz.tui.model.figures import short
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.agents import Held, opens_on, settled
-from hmz.tui.pick.calls import LOCAL_DAEMON, agents_here, kept_here
+from hmz.tui.pick.calls import LOCAL_DAEMON, agents_here, apart, kept_here
 from hmz.tui.pick.flowsetup import budget_from, declaration, declared_of, params_of
 from hmz.tui.pick.runtimes import opened_in
 from hmz.tui.selecting import Transcript
@@ -477,6 +478,13 @@ class _State(Stage[None]):
         #: The lines said to a chat while the daemon is asked which host holds it, in the
         #: order typed, or None while it is not being asked.
         self._chat_looking: list[str] | None = None
+        #: The coding agents installed here, as the daemon last said (`_reads_agents`);
+        #: whether each has been asked what it runs, which one just installed has not; and
+        #: whether it is known by now what there is to open on. A daemon may first have the
+        #: packages of the agents' drivers to bring, which takes it minutes.
+        self._agents: dict[str, tuple[Model, ...]] = {}
+        self._models_asked = False
+        self._agents_known = asyncio.Event()
         #: What `/env` named of a chat no host held yet, and that chat: opened once its host
         #: lists its envs, and forgotten where it is not carried on.
         self._env_wanted: tuple[str, str] | None = None
@@ -785,28 +793,44 @@ class _State(Stage[None]):
 
     def _chat_agent(
         self,
-        kept: Mapping[str, Any] | None = None,
-        agents: Mapping[str, tuple[Model, ...]] | None = None,
+        kept: Mapping[str, Any],
     ) -> Runs | None:
         """The agent a chat started here talks to, or None while there is none to talk to.
 
         Args:
-          kept: What the daemon answered `settings.get` with just now, or None to ask it.
-          agents: What the daemon answered is installed just now, or None to ask it.
+          kept: What the daemon answered `settings.get` with just now. Not as it said when
+            this opened: `/settings`, another frontend and the last chat here all write it.
 
         Returns:
           The one this workspace remembers for its chats, else the first agent there is to
-          open on.
+          open on, as the daemon last said.
         """
-        # As the daemon says now, not as it said when this opened: `/settings`, another
-        # frontend and the last chat here all write it.
-        if kept is None:
-            kept = self._kept_here()
         remembered = read_back(kept.get("chat") or None)
         if isinstance(remembered, Runs):
             return remembered
-        spare = opens_on(agents_here()[0] if agents is None else agents)
+        spare = opens_on(self._agents)
         return spare[0] if spare else None
+
+    @work(exclusive=True, group="agents")
+    async def _reads_agents(self, kept: Mapping[str, Any] | None = None) -> None:
+        """Asks the daemon what is installed here, for what falls back on it.
+
+        Off the screen's thread, and left behind where this closes meanwhile: a daemon that
+        has yet to bring the packages of the drivers answers once it has, minutes later.
+
+        Args:
+          kept: What `settings.get` answered just now, to choose the agent of the next chat
+            by, or None to choose one only where there is none yet.
+        """
+        self._agents, _ = await apart(agents_here)
+        if self._declared is not None:
+            self._models = settled(self._models, self._declared.agents, self._agents)
+        begun = bool(self._chat_id) or self._starting
+        if self._chat_runs is None or (kept is not None and not begun):
+            self._chat_runs = self._chat_agent(kept or {})
+        if not self._agents or self._models_asked or opens_on(self._agents):
+            self._agents_known.set()
+        self._draw()
 
     @property
     def _monitor(self) -> Figures:

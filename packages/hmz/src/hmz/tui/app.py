@@ -60,12 +60,12 @@ from hmz.tui.monitoring.model import Drawn, Placed, declared_places, needs, plac
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.noticing import Noticed, local
 from hmz.tui.pick.accounts import asks
-from hmz.tui.pick.agents import settled
 from hmz.tui.pick.calls import (
     _UNREACHED,
     LOCAL_DAEMON,
     _rpc,
     agents_here,
+    apart,
     asking,
     keeps_here,
     let_go,
@@ -423,18 +423,16 @@ class Humanize(_Flows):
         return held.first() if held else self.query_one(Editor)
 
     def _reads_here(self) -> None:
-        """Asks the daemon what is installed here and what this workspace remembers.
+        """Asks the daemon what this workspace remembers, and then what is installed here.
 
-        Once, as this is mounted: the agent a chat opens talking to, what `$<name>` prefers
-        and the agent a role of the flow held ready falls back on.
+        As this is mounted: the agent a chat opens talking to, what `$<name>` prefers and the
+        agent a role of the flow held ready falls back on.
         """
         kept = self._kept_here()
-        agents, _ = agents_here()
-        if self._declared is not None:
-            self._models = settled(self._models, self._declared.agents, agents)
-        self._chat_runs = self._chat_agent(kept, agents)
+        self._chat_runs = self._chat_agent(kept)
         if self._prefer_from == "settings":
             self._prefer = _prefer_of(kept)
+        self._reads_agents(kept)
 
     def _role_named(self, agent: str) -> str:
         """The agent role one agent of the run going or the last one fills, or "" for none."""
@@ -528,6 +526,12 @@ class Humanize(_Flows):
 
     @work
     async def _asks_what_runs(self) -> None:
+        """Asks what runs here, and takes what is known then as all there is to open on."""
+        await self._asks_each()
+        self._models_asked = True
+        self._reads_agents()
+
+    async def _asks_each(self) -> None:
         """Asks each backend here what it runs, for the account nobody chose, where it is due.
 
         Only the ones never asked or asked too long ago: what a CLI runs is kept, and this is
@@ -545,7 +549,6 @@ class Humanize(_Flows):
         is looked at again just before it is asked, and one the daemon has asked in the
         meantime is only read.
         """
-        import asyncio
 
         def asked() -> dict[str, str]:
             """When each installed CLI last said what it runs as the account nobody chose."""
@@ -568,18 +571,14 @@ class Humanize(_Flows):
         from hmz.sdk.frontend import overdue
 
         try:
-            due = [
-                cli
-                for cli, when in (await asyncio.to_thread(asked)).items()
-                if overdue(when)
-            ]
+            due = [cli for cli, when in (await apart(asked)).items() if overdue(when)]
         except _UNREACHED as why:
             self.log(f"failed to read which backends report their models: {why}")
             return
         for backend in due:
             try:
-                if overdue((await asyncio.to_thread(asked)).get(backend, "")):
-                    await asyncio.to_thread(
+                if overdue((await apart(asked)).get(backend, "")):
+                    await apart(
                         _rpc,
                         LOCAL_DAEMON,
                         "accounts.models",
@@ -593,14 +592,7 @@ class Humanize(_Flows):
                 continue
             # Which may be the first model there is to open on, for an interface that opened
             # with nothing installed to talk to.
-            agents, _ = await asyncio.to_thread(agents_here)
-            if self._declared is not None:
-                self._models = settled(self._models, self._declared.agents, agents)
-            if self._chat_runs is None:
-                self._chat_runs = await asyncio.to_thread(
-                    self._chat_agent, None, agents
-                )
-            self._draw()
+            self._reads_agents()
 
     def _tells_of_releases(self) -> None:
         """Says, once, that a newer release of Humanize is out, as this machine's daemon knows it.
@@ -1321,11 +1313,18 @@ class Humanize(_Flows):
                 "red",
             )
             return
-        agents, unavailable = agents_here()
+        self._opens_settings(opens)
+
+    @work(exclusive=True, group="settings")
+    async def _opens_settings(self, page: int | None) -> None:
+        """Opens the settings menu, once the daemon has said what is installed here.
+
+        Args:
+          page: Which page to open inside, or None for the screen of them all.
+        """
+        agents, unavailable = await apart(agents_here)
         agents.update(unavailable)
-        self.push_screen(
-            Adjusts(agents, page=opens, unavailable=frozenset(unavailable))
-        )
+        self.push_screen(Adjusts(agents, page=page, unavailable=frozenset(unavailable)))
 
     @on(Adjusts.Settled)
     def _took_settings(self, event: Adjusts.Settled) -> None:
@@ -1345,6 +1344,7 @@ class Humanize(_Flows):
             self._chat_runs = self._chat_agent(kept)
             if self._prefer_from == "settings":
                 self._prefer = _prefer_of(kept)
+            self._reads_agents(kept)
             self._draw()
         if said.enable_sentry is not None:
             # Written down by the menu, on the daemon; reporting from this process starts or

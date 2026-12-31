@@ -297,6 +297,7 @@ class _Chats(_Hosts):
             kept = self._kept_here()
             self._forgets_prefer(kept)
             self._chat_runs = self._chat_agent(kept)
+            self._reads_agents(kept)
             if self._epic_as or self._slot.startswith("chat:"):
                 from hmz.sdk.frontend import chat_slot
 
@@ -743,7 +744,20 @@ class _Chats(_Hosts):
             self._chat_looking = [text]
             self._finds_chat(self._chat_id)
             return
+        elif left and self._chat_runs is None and not self._agents_known.is_set():
+            # A new one, before it is known which agent there is to talk to.
+            self._chat_looking = [text]
+            self._waits_for_agents()
+            return
         self._says_held(text, held)
+
+    @work(group="holding")
+    async def _waits_for_agents(self) -> None:
+        """Says what was typed before it was known which agents there are, once it is."""
+        await self._agents_known.wait()
+        waited, self._chat_looking = self._chat_looking or [], None
+        for text in waited:
+            self._says_to_chat(text)
 
     @work(group="holding")
     async def _finds_chat(self, chat: str) -> None:

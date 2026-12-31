@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -498,6 +499,10 @@ def machine(tmp_path: Path) -> Iterator[Machine]:
         made.ends()
 
 
+#: How long an interface told to end may take over it, in seconds, on a machine at its limit.
+_AT_ONCE = 10.0
+
+
 def _opened(
     machine: Machine, *argv: str, cwd: Path
 ) -> tuple[subprocess.Popen[bytes], int, bytearray]:
@@ -637,3 +642,35 @@ def test_a_terminal_interface_opens_the_workspace_named_and_starts_nothing(
     assert until(left, "the interface to end") == 0, bytes(drawn[-4000:])
     with Client.local() as client:
         assert client.runs.list().total == 0
+
+
+@pytest.mark.skipif(daemon_bin.found() is None, reason="needs hmz-daemon built")
+def test_a_terminal_interface_ends_while_what_it_asked_is_unanswered(
+    machine: Machine, tmp_path: Path
+) -> None:
+    """Left while the daemon still brings the packages of the drivers, which may take minutes."""
+    brings, asked = tmp_path / "brings", tmp_path / "asked"
+    brings.mkdir()
+    uv = brings / "uv"
+    uv.write_text(f"#!/bin/sh\n: > '{asked}'\nexec sleep 60\n")
+    uv.chmod(0o755)
+    # With no Python named, the daemon makes an environment, by the `uv` of its path.
+    machine.env.pop("HMZ_PYTHON", None)
+    machine.env["PATH"] = f"{brings}:{machine.env['PATH']}"
+    settings = Path(machine.env["XDG_CONFIG_HOME"], "hmz/settings.toml")
+    settings.parent.mkdir(parents=True)
+    settings.write_text("enable_sentry = false\n")
+
+    opened, terminal, drawn = _opened(machine, cwd=tmp_path)
+    until(lambda: asked.exists() or None, "the packages to be asked for")
+    pressed = time.monotonic()
+
+    def left() -> int | None:
+        with contextlib.suppress(OSError):
+            os.write(terminal, b"\x11")
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            return opened.wait(0.5)
+        return None
+
+    assert until(left, "the interface to end") == 0, bytes(drawn[-4000:])
+    assert time.monotonic() - pressed < _AT_ONCE

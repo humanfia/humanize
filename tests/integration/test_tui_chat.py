@@ -32,8 +32,10 @@ from hmz.tui.chats import Resumes
 from hmz.tui.envs.pages import Envs
 from hmz.tui.flows.menu import Flows
 from hmz.tui.interface import chats as interface_chats
+from hmz.tui.interface import state
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
+from hmz.tui.pick.flowsetup import budget_from, declared_of
 from tests.support import daemons
 from tests.support.doubles_acp import PLAIN, install_plain, plainly
 from tests.support.doubles_tui import (
@@ -68,6 +70,7 @@ from tests.support.kept import Settings
 from tests.support.records import chats, epics, read
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from textual.pilot import Pilot
@@ -160,6 +163,68 @@ async def test_a_chat_says_it_is_starting_until_it_has_started(
         drawn = await shows(pilot, "heard hello", "◉ Done")
         assert "Starting…" not in drawn
     del workspace
+
+
+@pytest.fixture
+def installed(monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
+    """Holds what the daemon says is installed until this is set, as one bringing drivers does."""
+    let_go, asks = threading.Event(), state.agents_here
+
+    def held() -> Any:
+        assert let_go.wait(60)
+        return asks()
+
+    monkeypatch.setattr(state, "agents_here", held)
+    yield let_go
+    let_go.set()
+
+
+async def test_what_is_typed_before_the_agents_are_known_is_said_once_they_are(
+    workspace: Path, installed: threading.Event
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        drawn = await shows(pilot, "Reading…")
+        assert "No agent" not in drawn
+
+        await typed(pilot, "hello")
+        await typed(pilot, "there")
+
+        drawn = await shows(pilot, "❯ hello", "❯ there")
+        assert "Starting…" in status(drawn)
+        assert heard(workspace) == []
+
+        installed.set()
+        # In one turn or in two, as its host takes them: each once, in the order typed.
+        both = ["hello", "there"]
+        await until(
+            pilot,
+            lambda: "\n".join(heard(workspace)).split() == both,
+            "both to be said",
+        )
+        drawn = await shows(pilot, "◉ Done")
+        assert "No coding agent is installed." not in drawn
+
+
+async def test_a_flow_started_before_the_agents_are_known_starts_once_they_are(
+    workspace: Path, installed: threading.Event, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own_flow(workspace)
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await shows(pilot, "Reading…")
+        # What setting it up on `/flow` leaves, but for an agent of its role.
+        monkeypatch.setattr(app, "_flow_named", OWN)
+        monkeypatch.setattr(app, "_declared", declared_of(OWN))
+        monkeypatch.setattr(app, "_budget", budget_from({"cost": 1}))
+        app._starts("hello")  # noqa: SLF001 -- as a `$` line does
+        await pilot.pause()
+        assert "No coding agent is installed." not in screen(app)
+        assert started(workspace) == []
+
+        installed.set()
+        await until(pilot, lambda: bool(started(workspace)), "the flow to start")
+        assert "No coding agent is installed." not in screen(app)
 
 
 async def test_a_refused_start_puts_the_status_line_back_at_rest(

@@ -96,8 +96,9 @@ def _rpc(
 async def apart[**P, T](does: Callable[P, T], *said: P.args, **given: P.kwargs) -> T:
     """Does something off the screen's thread that may be answered long after the program ends.
 
-    What opens a chat is (:data:`_OPENS`): `asyncio.to_thread` has its threads joined as the
-    program quits, which would then hang until the chat had opened. This one's is not.
+    What opens a chat is (:data:`_OPENS`), and what a daemon says is installed before it has
+    brought the packages of its drivers. The threads of `asyncio.to_thread` are waited for a
+    moment as the program quits; this one's is not at all.
 
     Args:
       does: What to do.

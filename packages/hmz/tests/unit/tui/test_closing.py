@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -10,6 +12,7 @@ from textual.app import App
 from textual.screen import Screen
 
 from hmz.tui import humanfia
+from hmz.tui.closing import Unawaited
 from hmz.tui.dropdown import Dropdown, Value
 from hmz.tui.envs.editor import Editing
 from hmz.tui.envs.reach import Desk, Reach
@@ -163,3 +166,35 @@ async def test_a_page_answered_twice_closes_alone_with_the_first_answer(
         await _until(pilot, lambda: bool(answers))
         assert pilot.app.screen is under
         assert answers == ["the answer"]
+
+
+def test_a_loop_ends_with_what_was_begun_done_and_what_never_ends_left() -> None:
+    never, written = threading.Event(), list[str]()
+
+    def writes() -> None:
+        time.sleep(0.2)
+        written.append("done")
+
+    async def asks() -> None:
+        asyncio.get_running_loop().set_default_executor(Unawaited())
+        assert await asyncio.to_thread(lambda: "answered") == "answered"
+        with pytest.raises(LookupError, match="refused"):
+            await asyncio.to_thread(_refuses)
+        both = [
+            asyncio.create_task(asyncio.to_thread(one)) for one in (writes, never.wait)
+        ]
+        await asyncio.sleep(0.05)
+        for one in both:
+            one.cancel()
+
+    began = time.monotonic()
+    try:
+        asyncio.run(asks())
+        assert time.monotonic() - began < 10
+        assert written == ["done"]
+    finally:
+        never.set()
+
+
+def _refuses() -> None:
+    raise LookupError("refused")
