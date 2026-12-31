@@ -429,6 +429,7 @@ def _case(
     variant: str = "",
 ) -> dict[str, Any]:
     """What one session is started with, or what refuses it."""
+    from hmz.coganchor import homes
     from hmz.drivers._internal.wire import Fault
 
     permission, where, account, holder = asked
@@ -456,11 +457,12 @@ def _case(
     if hasattr(engine, "_listening"):
         engine._listening = _LISTENS  # noqa: SLF001
     try:
-        home = engine.homed()
-        spec = engine.virtual()
-        launch = engine.spawned(
-            [session.agent.program, "--said"], session.conversation.cwd, home, spec
-        )
+        conversation = session.conversation
+        edits, starts = conversation._edits(), conversation._starts()  # noqa: SLF001
+        home = engine.homed(edits=edits)
+        spec = homes.asked(engine.virtual(), edits)
+        command = [session.agent.program, "--said"]
+        launch = engine.spawned(command, conversation.cwd, home, spec, **starts)
         said = launch.spec()
         environ = engine._environ()  # noqa: SLF001
         if environ is None:

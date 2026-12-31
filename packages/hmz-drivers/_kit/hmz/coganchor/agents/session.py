@@ -3110,7 +3110,9 @@ class SessionBase(ABC):
     def _edits(self) -> Edits | None:
         """What this session's driver asks of the home each process the owner starts is in.
 
-        What :meth:`_merges` is to a CLI this process starts, which such a driver does not say.
+        What :meth:`_merges` is to a CLI this process starts. A copy of such a driver's package
+        starts its CLI itself, in a home :func:`hmz.coganchor.homes.asked` says how much of
+        this is done to.
 
         Returns:
           What is asked, or None, as here, for nothing beyond what its CLI's profile says of it.
@@ -3155,15 +3157,16 @@ class SessionBase(ABC):
                     with contextlib.suppress(OSError):
                         housed.drop()
                 raise
-        skills, merges = self._carrying(), self._merges()
-        home = self._agent.homed(skills, merges)
+        from hmz.coganchor import homes
+
+        skills, merges, edits = self._carrying(), self._merges(), self._edits()
+        home = self._agent.homed(skills, merges, edits)
         if home is not None and home.argv:
             # Named on the command line, for a CLI no variable moves: right after its name.
             argv = [*argv[:1], *home.argv, *argv[1:]]
         try:
-            spawned = self._agent.spawned(
-                argv, self.cwd, home, self._agent.virtual(skills, merges)
-            )
+            spec = homes.asked(self._agent.virtual(skills, merges), edits)
+            spawned = self._agent.spawned(argv, self.cwd, home, spec, **self._starts())
         except BaseException:
             if home is not None:
                 home.drop()

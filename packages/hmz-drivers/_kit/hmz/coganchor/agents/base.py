@@ -2493,6 +2493,7 @@ class AgentBase(ABC):
         self,
         skills: Iterable[Loaded] | None = None,
         merges: Iterable[tuple[str, str]] = (),
+        edits: Edits | None = None,
     ) -> Home | None:
         """A virtual home for one process of this agent's CLI, built now, or None for none.
 
@@ -2508,6 +2509,7 @@ class AgentBase(ABC):
           skills: The flow's skills the process is to carry, or None for every one this agent
             was given.
           merges: What its session merges into it (:meth:`SessionBase._merges`).
+          edits: What its session's driver asks of it (:meth:`SessionBase._edits`).
 
         Returns:
           The home, or None for a CLI started in the user's own, or in one built elsewhere.
@@ -2523,7 +2525,7 @@ class AgentBase(ABC):
         anchor = self.anchor
         if anchor is not None and (anchor.native or elsewhere(anchor)):
             return None
-        spec = self.virtual(skills, merges)
+        spec = homes.asked(self.virtual(skills, merges), edits)
         if spec is None:
             return None
         if (at := self.keeps) is not None and self._linking():
@@ -2547,6 +2549,7 @@ class AgentBase(ABC):
             answered=swaps.swap,
             readable=_within(fence, write=False),
             writable=_within(fence, write=True),
+            edits=edits,
         )
 
     def given(self) -> Path:
@@ -2790,8 +2793,9 @@ class AgentBase(ABC):
           virtual: What the virtual home is made of, for a CLI under a harness on another
             machine, whose anchor builds it there around the CLI (:meth:`virtual`); None for
             every skill this agent was given and nothing merged.
-          **over: For a CLI the owner starts, what else it is started with: what a
-            :class:`~hmz.coganchor.owned.Start` says. The rest is the owner's to add.
+          **over: What else it is started with (:meth:`SessionBase._starts`): for a CLI the
+            owner starts, what a :class:`~hmz.coganchor.owned.Start` says, the rest being the
+            owner's to add; for one started here, `needs` alone.
 
         Returns:
           The launch: `argv` under what the controller holds it under -- the anchor's cog,
@@ -2804,7 +2808,7 @@ class AgentBase(ABC):
             machine cannot fence the commands run on it.
         """
         from hmz.coganchor import owned
-        from hmz.coganchor.fence import Holder
+        from hmz.coganchor.fence import WRITE, Holder
         from hmz.coganchor.launch import Launch
 
         if self._by_owner is not None:
@@ -2815,11 +2819,30 @@ class AgentBase(ABC):
         if owned.bound() is not None:
             raise RuntimeError(f"{self._id}: its owner opened no session for it")
         assert not isinstance(home, owned.Housed)  # noqa: S101 -- the owner built none
+        needs = owned.Needs.of(over.pop("needs", {}))
+        if over:
+            raise NotImplementedError(
+                f"{self._id}: only an owner starts its CLI with {', '.join(over)}"
+            )
         fence = self.fenced()
         if fence is not None and home is not None:
             # Its own virtual home, and none of the agent's others: not one another of its
             # processes runs in, nor one being built for the next.
             fence = fence.granting(write=[home.at])
+        if fence is not None:
+            # One that lets everything be written has them already, but in what is carved out.
+            every = os.sep in fence.write
+            fence = fence.granting(
+                read=[one for one in needs.read if not {one, os.sep} & {*fence.read}],
+                write=[
+                    one
+                    for one in needs.write
+                    if one not in fence.write
+                    and not (every and fence.level(one) == WRITE)
+                ],
+                hosts=[one for one in needs.hosts if one not in fence.hosts],
+                listen=[one for one in needs.listen if one not in fence.listen],
+            )
         if fence is not None and self._config.machine is not None:
             # Held by the anchor rather than around it, on both machines: see `_abroad`.
             launch = Launch.of(

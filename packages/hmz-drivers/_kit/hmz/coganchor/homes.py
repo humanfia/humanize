@@ -58,7 +58,7 @@ import secrets
 import shutil
 import stat
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 
@@ -71,6 +71,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
     from hmz.coganchor.backends import Profile
+    from hmz.coganchor.owned import Edits
 
 __all__ = [
     "GIVEN",
@@ -78,6 +79,7 @@ __all__ = [
     "UNPACKED",
     "Home",
     "Virtual",
+    "asked",
     "build",
     "homing",
     "merged",
@@ -292,6 +294,27 @@ def virtual(
         flag="" if profile.home_var else profile.home_flag,
         # A private home's databases are its own, brought back with what they name.
         records=() if private else profile.records,
+    )
+
+
+def asked(spec: Virtual | None, edits: Edits | None) -> Virtual | None:
+    """A home as a driver written for an owner that builds its CLI's homes asks for it.
+
+    But for `makes`, `files` and `own`, which :func:`build` does as it builds it.
+
+    Raises:
+      NotImplementedError: For what only an owner does.
+    """
+    if spec is None or edits is None:
+        return spec
+    owned = any(_globbed(name) or "/" in name for name, _ in edits.own)
+    if edits.bare or edits.copies or owned:
+        raise NotImplementedError("only an owner builds such a home")
+    return replace(
+        spec,
+        rewrites=(*spec.rewrites, *edits.rewrites),
+        private=(*spec.private, *edits.without),
+        scoped=(*spec.scoped, *edits.scoped),
     )
 
 
@@ -535,6 +558,7 @@ def build(
     answered: Callable[[str], str | None] = lambda _path: None,
     readable: Callable[[str], bool] = lambda _path: True,
     writable: Callable[[str], bool] = lambda _path: True,
+    edits: Edits | None = None,
 ) -> Home:
     """Builds one virtual home on this machine, for one process of the CLI about to start.
 
@@ -554,6 +578,7 @@ def build(
       writable: Whether it may write one, every link in it followed: where the home is
         written back to as it is dropped (:meth:`Home.drop`), and where a merger makes
         anything among the user's files.
+      edits: What a driver written for an owner that builds its CLI's homes asks of this one.
 
     Returns:
       The home, to be dropped once the process is over.
@@ -566,6 +591,9 @@ def build(
     """
     said = os.environ if environ is None else environ
     real = spec.real(said)
+    for one in edits.makes if edits is not None else ():
+        if writable(str(real / one)):
+            (real / one).mkdir(parents=True, exist_ok=True)
     parent = os.path.realpath(under)
     into = unlinked(parent)
     try:
@@ -579,6 +607,9 @@ def build(
                 theirs.update(
                     merging(at, json.loads(argument), readable, writable) or ()
                 )
+            if edits is not None:
+                _edited(at, real, edits, readable)
+                theirs.update(name for name, back in edits.own if back)
             # Paths a home never dropped wrote down, followed before the CLI reads them.
             _respelled(at, spec.records, writable=writable, left=True)
         except BaseException:
@@ -587,7 +618,7 @@ def build(
     finally:
         os.close(into)
     # What a merge made the home's own in place of a link is the driver's, never written back
-    # -- unless the merger said its files are still the user's.
+    # -- unless the merger, or what the driver asked, said its files are still the user's.
     linked = tuple(one for one in linked if (at / one).is_symlink() or one in theirs)
     held = tuple(one for one in held if one in linked)
     sets = [(spec.variable, str(at))] if spec.variable else []
@@ -617,6 +648,52 @@ def build(
         readable=readable,
         writable=writable,
     )
+
+
+def _edited(
+    at: Path, real: Path, edits: Edits, readable: Callable[[str], bool]
+) -> None:
+    """Does to a home just built what is left of a driver's edits (:func:`asked`).
+
+    Args:
+      at: The home.
+      real: The user's own.
+      edits: What is asked of it.
+      readable: What the agent may read.
+    """
+
+    def text(name: str) -> str | None:
+        # The home's own copy, for what is copied into it, or else what the user has.
+        copied = at / name
+        found = copied if copied.is_file() and not copied.is_symlink() else real / name
+        if found != copied and not readable(str(found)):
+            return None
+        try:
+            return found.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+
+    for name, _ in edits.own:
+        held = at / name
+        if held.is_symlink():
+            theirs = held.resolve()
+            held.unlink()
+            held.mkdir()
+            for one in theirs.iterdir() if theirs.is_dir() else ():
+                _link(held, one.name, one)
+        held.mkdir(exist_ok=True)
+    if callable(edits.files):
+        files = edits.files({name: text(name) for name in edits.reads})
+    else:
+        files = edits.files
+    for name, said in files.items():
+        one = at / name
+        one.parent.mkdir(parents=True, exist_ok=True)
+        if not one.parent.resolve().is_relative_to(at.resolve()):
+            raise OSError(f"{name} is in a directory of the user's own")
+        # Unlinked first, so that whatever is there, what is written is the home's.
+        one.unlink(missing_ok=True)
+        one.write_text(said, encoding="utf-8")
 
 
 #: What may follow `hmz.` in a name :func:`_made` makes, as :func:`tempfile.mkdtemp` picks them.
