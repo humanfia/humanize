@@ -649,6 +649,42 @@ async def test_a_driver_nobody_wrote_a_form_for_gets_one_from_its_schema(
     }
 
 
+async def test_a_runtime_edited_keeps_what_its_form_does_not_ask(
+    workspace: Path, tmp_path: Path
+) -> None:
+    _toy(workspace)
+    config = {"endpoint": "tcp://toybox:9", "slots": 2, "token": "s3cret"}
+    with Client.local() as hmz:
+        hmz.machines.set(
+            "toy", "box", config, workdir="/srv", fallback=("ssh:gpu2",), auto=True
+        )
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await into_settings(pilot, "runtimes")
+        page = await on(pilot, Adjusts)
+        # Its driver is known once its fields go by what the driver calls them.
+        await shows(pilot, "Endpoint: tcp://toybox:9")
+        await opens(pilot, "toy/box")
+        await until(pilot, lambda: "corrects" in rows(app), "what to do with it")
+        await opens(pilot, "corrects")
+        await on(pilot, Runtiming)
+        await onto(pilot, "slots")
+        await pilot.press("backspace", "3", "enter")
+        await pilot.click("#act-done")
+        await until(pilot, lambda: app.screen is page, "the form to close")
+        await shows(pilot, "toy/box answers: toy 1.0; 3 CPUs, 1G")
+    saved = kept(tmp_path)["machines"]
+    assert isinstance(saved, dict)
+    # `fast` and `flavour`, which nobody said, are still left for the driver to say.
+    assert saved["toy"]["box"] == {
+        **config,
+        "slots": 3,
+        "workdir": "/srv",
+        "fallback": ["ssh:gpu2"],
+        "auto": True,
+    }
+
+
 async def test_the_runtimes_page_moves_no_button_once_the_drivers_are_read(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

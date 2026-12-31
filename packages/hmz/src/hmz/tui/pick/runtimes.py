@@ -797,6 +797,7 @@ def _runtime_of(said: Mapping[str, Any]) -> MachineRecord | None:
             fallback=tuple(
                 str(one) for one in cast("Sequence[object]", said.get("fallback") or ())
             ),
+            auto=said.get("auto") is True,
         )
     except ValueError:
         return None
@@ -1236,6 +1237,8 @@ class Runtiming(Form["MachineRecord"]):
             config=config,
             workdir="" if probe else typed.get(_WORKDIR, "").strip(),
             fallback=() if probe else tuple(_listed(typed.get(_FALLEN_TO, ""))),
+            # No row asks it, so it is kept as it was.
+            auto=self._one is not None and self._one.auto,
         )
 
     @work(exclusive=True)
