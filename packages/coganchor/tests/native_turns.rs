@@ -122,7 +122,7 @@ fn home(more: Value) -> String {
     let mut home = json!({
         "variable": "CODEX_HOME", "default": ".codex", "rewrites": ["config.toml"],
         "outside": [], "lodges": "", "secures": "", "private": [], "made": [], "kept": [],
-        "skills": [], "flag": "", "merges": [], "records": [], "keeps": "", "scoped": [],
+        "skills": [], "flag": "", "records": [], "keeps": "", "scoped": [],
     });
     let said = home.as_object_mut().unwrap();
     said.extend(more.as_object().unwrap().clone());

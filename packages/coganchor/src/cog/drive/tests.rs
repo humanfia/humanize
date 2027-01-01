@@ -1090,7 +1090,7 @@ fn virtual_home(skill: &Path, secures: &str) -> Virtual {
             "variable": "CLAUDE_CONFIG_DIR", "default": ".claude", "rewrites": ["settings.json"],
             "outside": [["settings.json", ".claude.json"]], "lodges": "skills", "secures": secures,
             "private": ["projects"], "made": [], "kept": [], "skills": [["review", skill]],
-            "flag": "", "merges": [], "records": [["db/*.sqlite", "t", "c"]], "keeps": "",
+            "flag": "", "records": [["db/*.sqlite", "t", "c"]], "keeps": "",
         })
         .to_string(),
     )

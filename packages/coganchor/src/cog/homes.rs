@@ -1,6 +1,5 @@
 //! A CLI's virtual home: a directory standing in for its own home for one process of it, built
 //! as it starts and dropped when it stops.
-//! The mergers it names are [`crate::cog::mergers`].
 //!
 //! - what the CLI rewrites (`Virtual::rewrites`) is a *copy* of the user's own, so what it
 //!   writes lands in the copy and goes with it;
@@ -43,7 +42,6 @@ use nix::unistd::{UnlinkatFlags, symlinkat, unlinkat};
 use serde_json::{Map, Value};
 
 use crate::beneath::Root;
-use crate::cog::mergers::{self, pyjson};
 use crate::proto::json::to_os;
 
 pub use answers::{Answers, Pairs};
@@ -51,6 +49,12 @@ pub use lodge::{Homeless, Lodged, Lodgings, finish, opened};
 pub use paths::realpath;
 pub use reach::Judge;
 pub use scripts::{BACK, SCRIPT, words};
+
+/// Every key `--home` may have.
+const KEYS: [&str; 18] = [
+    "variable", "default", "lodges", "secures", "flag", "keeps", "at", "rewrites", "private",
+    "made", "kept", "copies", "outside", "skills", "own", "scoped", "files", "records",
+];
 
 /// What one CLI's virtual home is made of, wherever it is built: what `--home` is given.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -79,8 +83,6 @@ pub struct Virtual {
     pub skills: Vec<(String, String)>,
     /// The flag that moves the home where no variable does, or "".
     pub flag: String,
-    /// What a driver merges in once it is built, as `(merger, its argument as JSON)`.
-    pub merges: Vec<(String, String)>,
     /// Where the CLI writes down paths of its home, as `(database glob, table, column)`.
     pub records: Vec<(String, String, String)>,
     /// The absolute directory its conversations are kept in instead of the user's home, or "".
@@ -103,12 +105,18 @@ pub struct Virtual {
 }
 
 impl Virtual {
-    /// Reads `--home JSON`: what `Virtual.dumps` wrote, and refuses what `Virtual` refuses.
+    /// Reads `--home JSON`, and refuses a home with any other key or one that breaks the rules of
+    /// its keys.
     pub fn loads(said: &str) -> Result<Virtual, String> {
         let wrong = || format!("not a virtual home: {said:?}");
         let held: Value =
             serde_json::from_str(said).map_err(|error| format!("{}: {error}", wrong()))?;
         let held = held.as_object().ok_or_else(wrong)?;
+        if let Some(other) = held.keys().find(|one| !KEYS.contains(&one.as_str())) {
+            return Err(format!(
+                "not a virtual home: it may not have the key {other:?}"
+            ));
+        }
         let text = |key: &str, required: bool| -> Result<String, String> {
             match held.get(key) {
                 Some(Value::String(one)) => Ok(one.clone()),
@@ -165,7 +173,6 @@ impl Virtual {
             kept: names("kept")?,
             skills: pairs("skills", true)?,
             flag: text("flag", false)?,
-            merges: pairs("merges", false)?,
             records: tuples("records", 3, false)?
                 .into_iter()
                 .map(|one| (one[0].clone(), one[1].clone(), one[2].clone()))
@@ -181,7 +188,7 @@ impl Virtual {
         Ok(spec)
     }
 
-    /// It, as the one JSON line `Virtual.dumps` writes: the same bytes.
+    /// It, as the one line of JSON that [`Virtual::loads`] reads.
     pub fn dumps(&self) -> String {
         let strings =
             |all: &[String]| Value::Array(all.iter().cloned().map(Value::String).collect());
@@ -206,7 +213,6 @@ impl Virtual {
         held.insert("kept".into(), strings(&self.kept));
         held.insert("skills".into(), pairs(&self.skills));
         held.insert("flag".into(), self.flag.clone().into());
-        held.insert("merges".into(), pairs(&self.merges));
         held.insert(
             "records".into(),
             Value::Array(
@@ -223,7 +229,7 @@ impl Virtual {
             ),
         );
         held.insert("keeps".into(), self.keeps.clone().into());
-        // What Python's `Virtual` has not, only where it says something.
+        // Each of these only where it says something.
         if !self.at.is_empty() {
             held.insert("at".into(), self.at.clone().into());
         }
@@ -239,11 +245,10 @@ impl Virtual {
                 held.insert(key.into(), pairs(all));
             }
         }
-        pyjson::dumps(&Value::Object(held), pyjson::Layout::Compact)
+        Value::Object(held).to_string()
     }
 
-    /// `Virtual.__post_init__`: refuses a virtual home that would name something outside
-    /// itself.
+    /// Refuses a virtual home that would name something outside itself.
     pub fn checked(&self) -> Result<(), String> {
         for name in [&self.variable, &self.secures] {
             if !name.is_empty() && !name.chars().all(|one| one == '_' || one.is_alphanumeric()) {
@@ -527,8 +532,7 @@ fn environment() -> HashMap<String, String> {
 /// # Errors
 ///
 /// Whatever stopped it being built -- a turn that must not run, since a CLI pointed at half a
-/// home is one that has lost its settings -- with nothing of it left; `InvalidInput` for a
-/// merge no merger has, and whatever a merger refused.
+/// home is one that has lost its settings -- with nothing of it left.
 pub fn build_with(
     spec: &Virtual,
     environ: &HashMap<String, String>,
@@ -560,26 +564,12 @@ pub fn build_with(
     };
     let outside = outside(spec, environ);
     let built = built(&outside, &laying).and_then(|(linked, mut owned)| {
-        let mut theirs: Vec<OsString> = Vec::new();
-        for (name, argument) in &spec.merges {
-            let said: Value = serde_json::from_str(argument)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-            let reaches = |write| {
-                let options = &options;
-                move |path: &str| options.reaches(Path::new(path), write)
-            };
-            theirs.extend(
-                mergers::merge(name, &dir, &said, &reaches(false), &reaches(true))?
-                    .into_iter()
-                    .map(OsString::from),
-            );
-        }
         laying.files(&owned)?;
         laying.built(&mut owned);
         let layout = laying.layout(&owned)?;
-        Ok((linked, theirs, owned, layout))
+        Ok((linked, owned, layout))
     });
-    let ((linked, held), theirs, owned, layout) = match built {
+    let ((linked, held), owned, layout) = match built {
         Ok(one) => one,
         Err(error) => {
             // The directory itself is its maker's, where the caller said it.
@@ -590,16 +580,6 @@ pub fn build_with(
             return Err(error);
         }
     };
-    // What a merge made the home's own in place of a link is the driver's, never written back
-    // -- unless the merger said its files are still the user's.
-    let linked: Vec<OsString> = linked
-        .into_iter()
-        .filter(|one| is_link(&dir.join(one)) || theirs.contains(one))
-        .collect();
-    let held: Vec<OsString> = held
-        .into_iter()
-        .filter(|one| linked.contains(one))
-        .collect();
     // Paths an earlier home never dropped wrote down, followed before the CLI reads them.
     records::Respelling {
         at: &dir,
@@ -1106,7 +1086,7 @@ impl Home {
         let moved = self.written_back(&|at| between.apart(at));
         drop(between);
         self.led_to(&moved)?;
-        // Built where this one is, whose path a merger may write down, and this one put back.
+        // Built where this one is, whose path `files` may say, and this one put back.
         let aside = loop {
             let aside = self.dir.with_file_name(named());
             if fs::symlink_metadata(&aside).is_err() {
@@ -1392,6 +1372,9 @@ mod tests {
         for one in [&left, &young, &alien] {
             std::fs::create_dir(one).unwrap();
         }
+        // With a home in it, and what its program left there.
+        std::fs::create_dir(left.join("hmz.h0m30000")).unwrap();
+        std::fs::write(left.join("hmz.h0m30000/auth.json"), "a token").unwrap();
         std::os::unix::fs::symlink(elsewhere.path(), &linked).unwrap();
         let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
         for one in [&live.dir, &left, &alien, elsewhere.path()] {
@@ -1457,7 +1440,7 @@ mod tests {
         let spec = super::Virtual {
             variable: "X".into(),
             default: ".x".into(),
-            merges: vec![("no merger's".into(), "{}".into())],
+            files: vec![("x".into(), "not base64".into())],
             ..super::Virtual::default()
         };
         let homing = super::homing_in(&root).unwrap();
