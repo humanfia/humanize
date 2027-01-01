@@ -72,6 +72,7 @@ KEPT = {
         ("remote-settings.json",),
         "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     ),
+    "codex": Kept(".codex", "CODEX_HOME", "sessions", ("config.toml",)),
     "dsh": Kept(".dsh", "DSH_HOME", "sessions"),
     "kimi": Kept(".kimi-code", "KIMI_CODE_HOME", "sessions"),
     "litellm": Kept(

@@ -647,6 +647,7 @@ class AgentBase(ABC):
         # told before it knew what it was. An agent whose config is refused here is one
         # nothing ever gets a reference to, so a half-built one is no state anybody can reach.
         self._config = config
+        self._by_owner: Owned | None = None
         self._serves(config)
         #: What this agent's turns are to think at, where a flow has said something other
         #: than what it was configured with, and None where it has not.
@@ -775,7 +776,6 @@ class AgentBase(ABC):
         #: What takes that directory and the one its virtual homes are built in away: called
         #: as the agent is stopped, and by the collector for one merely let go of.
         self._sweeping: list[weakref.finalize[..., Any]] = []
-        self._by_owner: Owned | None = None
 
     @property
     def owned(self) -> Owned | None:

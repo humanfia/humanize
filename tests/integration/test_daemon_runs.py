@@ -348,8 +348,10 @@ def test_a_start_is_found_by_its_attempt_as_it_starts_its_daemon_gone_and_once_m
     epic = hmz.epics.attempt(attempt)[1]
     began = json.loads((under(workspace) / epic / JOURNAL).read_text().splitlines()[0])
     assert began["attempt"] == attempt
-    assert until((workspace / "attempt").is_file)
-    assert (workspace / "attempt").read_text() == attempt
+    # The file is there a moment before what the flow writes in it.
+    said = workspace / "attempt"
+    assert until(lambda: said.is_file() and said.read_text())
+    assert said.read_text() == attempt
 
     # What cannot be read among the epics of the workspace may be the one: not known.
     torn = under(workspace) / "20260101T000000.000Z-ffffff"

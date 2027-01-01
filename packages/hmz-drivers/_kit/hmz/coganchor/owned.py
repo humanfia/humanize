@@ -161,12 +161,15 @@ class Permit:
       online: Whether it may reach the network.
       fenced: Whether it is held to anything at all, by a fence or by the CLI's own sandbox: which
         of them, :class:`Runs` says.
+      whole: Whether it writes whatever its user may, as one that writes the user's home does
+        (:meth:`~hmz.coganchor.fence.Fence.of`): every path, but what a rule takes back.
     """
 
     rules: tuple[tuple[str, str], ...]
     cwd: str
     online: bool
     fenced: bool
+    whole: bool = False
 
     def reads(self, path: str | os.PathLike[str]) -> bool:
         """Whether it may read a path."""

@@ -652,7 +652,7 @@ def test_a_codex_named_in_sandbox_native_is_fenced_where_it_asks_before_a_comman
     finally:
         agent.stop()
 
-    assert not agent.holds(fence)
+    assert not agent.holds()
     assert wrapped
     assert not any(one.open or one.online for one in wrapped)
     (opened,) = _told(codex, "thread/start")

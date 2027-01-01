@@ -10,8 +10,10 @@ drivers, and go with the last driver that starts its own.
 from __future__ import annotations
 
 import os
+import posixpath
 import stat
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,19 +22,26 @@ from hmz.coganchor.agents.hooks import UNTABLED
 from hmz.coganchor.beneath import brought, copied, unlinked
 
 if TYPE_CHECKING:
-    from hmz.harnessdrivers.engine import AgentBase, Permit
+    from hmz.harnessdrivers.engine import AgentBase, Fence, Permit
 
 __all__ = [
+    "Grant",
     "directory",
+    "grant",
+    "granted",
     "in_mirror",
     "is_here",
+    "is_local",
     "is_mirrored",
     "is_online",
+    "is_there",
+    "program",
     "refuses_gate",
     "starts_in",
     "stays",
     "straight",
     "takes_in",
+    "trusts_own_sandbox",
     "work_of",
     "writes",
 ]
@@ -109,6 +118,45 @@ def is_mirrored(agent: AgentBase) -> bool:
     return is_here(agent) and agent.works_afar
 
 
+def is_local(agent: AgentBase) -> bool:
+    """Whether this machine runs its CLI on work of its own."""
+    if agent.runs is not None:
+        return agent.runs.where == "here" and not agent.works_afar
+    return agent.config.machine is None
+
+
+def is_there(agent: AgentBase) -> bool:
+    """Whether its CLI is the one of the machine its work is on, which is not brought up for it."""
+    if agent.runs is not None:
+        return agent.runs.where == "there"
+    from hmz.coganchor.machines import AnchoredConfig
+
+    of: Any = agent
+    if (anchor := of._anchor) is not None:  # noqa: SLF001
+        return bool(anchor.native)
+    # Not up yet, which only one named outright says of before.
+    machine = agent.config.machine
+    return isinstance(machine, AnchoredConfig) and machine.anchor.native
+
+
+def trusts_own_sandbox(agent: AgentBase, cli: str) -> bool:
+    """Whether `sandbox.native` names a CLI, and this machine runs it on work of its own.
+
+    As the settings are now: an owner says what they were as its session was opened, which is
+    not enough once the person has taken the name away, and is needed all the same, since that
+    owner starts none without a fence otherwise.
+
+    Args:
+      agent: The agent.
+      cli: What the settings call its CLI, which another package that drives it does not change.
+    """
+    if not is_local(agent) or (agent.runs is not None and not agent.runs.native):
+        return False
+    from hmz.coganchor.fence import natives
+
+    return cli in natives()
+
+
 def refuses_gate(agent: AgentBase) -> None:
     """Refuses a gate to a turn whose CLI runs in a mirror of the machine its work is on.
 
@@ -138,17 +186,120 @@ def writes(agent: AgentBase) -> bool | None:
 
 
 def _writes(permit: Permit) -> bool:
-    """By the rules that no later one takes away."""
+    return not permit.fenced or "write" in _standing(permit).values()
+
+
+def _standing(permit: Permit) -> dict[str, str]:
+    """The rules that no later one takes away, each path with its access."""
     rules = permit.rules
-    return not permit.fenced or any(
-        access == "write"
-        and not any(_holds(later, path) for later, _ in rules[at + 1 :])
+    return {
+        path: access
         for at, (path, access) in enumerate(rules)
-    )
+        if not any(_holds(later, path) for later, _ in rules[at + 1 :])
+    }
 
 
 def _holds(root: str, path: str) -> bool:
     return root in ("/", path) or path.startswith(f"{root}/")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Grant:
+    """What an agent is held to, as a sandbox that a CLI has of its own is told it.
+
+    Attributes:
+      online: Whether it may reach the network.
+      open: Whether it is held to nothing.
+      writes: Whether it may write anywhere.
+      outward: Whether it may write anywhere but where it works.
+      plain: Whether it reads everything, and writes all that is beneath each of `roots`: what a
+        list of directories to write says in full.
+      roots: The directories it writes.
+    """
+
+    online: bool
+    open: bool
+    writes: bool
+    outward: bool
+    plain: bool
+    roots: tuple[str, ...]
+
+    def may_write(self, path: str) -> bool:
+        """Whether a path is one of its roots, or beneath one."""
+        at = posixpath.normpath(path)
+        return any(_holds(root, at) for root in self.roots)
+
+
+def grant(agent: AgentBase) -> Grant | None:
+    """What an agent is held to, by whatever holds it, or None for one driven by hand."""
+    if agent.permit is not None:
+        return _permitted(agent.permit)
+    fence = agent.config.fence
+    return None if fence is None else granted(fence)
+
+
+def _permitted(permit: Permit) -> Grant:
+    if not permit.fenced:
+        return Grant(
+            online=permit.online,
+            open=True,
+            writes=True,
+            outward=True,
+            plain=True,
+            roots=("/",),
+        )
+    standing = _standing(permit)
+    written = [path for path, access in standing.items() if access == "write"]
+    # A fence that writes where it works writes the temporary directories too, whatever a rule at
+    # one of them says.
+    own = (permit.cwd, *_temporary()) if permit.writes(permit.cwd) else ()
+    whole = ("/",) if permit.whole else ()
+    roots = tuple(dict.fromkeys((*own, *whole, *written)))
+    taken = any(
+        any(root != path and _holds(root, path) for root in roots)
+        if access == "read"
+        else access == "none"
+        for path, access in standing.items()
+        if path not in roots
+    )
+    return Grant(
+        online=permit.online,
+        open=permit.online and "/" in roots and not taken,
+        writes=bool(written),
+        outward=any(not _holds(permit.cwd, path) for path in (*whole, *written)),
+        plain=not taken and ("/" in roots or standing.get("/") == "read"),
+        roots=roots,
+    )
+
+
+def granted(fence: Fence) -> Grant:
+    """What a fence grants the CLI it is put around."""
+    return Grant(
+        online=fence.online,
+        open=fence.open,
+        writes=fence.writes,
+        outward=fence.outward,
+        plain=not (fence.keep or fence.deny) and fence.allows("/"),
+        roots=fence.write,
+    )
+
+
+def _temporary() -> tuple[str, ...]:
+    """The directories for what is temporary, each as it is spelled and with its links followed."""
+    named = os.environ.get("TMPDIR", "")
+    spelled = ("/tmp", "/var/tmp", *((named,) if named.startswith("/") else ()))  # noqa: S108
+    return tuple(
+        dict.fromkeys(one for path in spelled for one in (path, os.path.realpath(path)))
+    )
+
+
+def program(command: str) -> str:
+    """What a CLI is asked for as, for a question no session has: an owner knows where it is."""
+    from hmz.coganchor import backends, owned
+
+    if owned.bound() is not None:
+        return command
+    return backends.elsewhere(command) or command
 
 
 def starts_in(session: Any) -> str | None:

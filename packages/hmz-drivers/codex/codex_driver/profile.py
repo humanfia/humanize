@@ -6,8 +6,8 @@ fails, what it reaches, and the ways an account of it is made.
 
 from __future__ import annotations
 
-from hmz.coganchor.types import Asked, Way
 from hmz.harnessdrivers import Launcher, Profile, Sign
+from hmz.harnessdrivers._shared.ways import Asked, Way
 
 __all__ = ["PROFILE"]
 
@@ -76,7 +76,7 @@ PROFILE = Profile(
     works=(".agents/skills/*/SKILL.md", ".codex/skills/*/SKILL.md"),
     # What its app server rewrites: `config.toml`, where it writes the trust of every
     # workspace it opened a thread that may write in. A copy in a virtual home for each
-    # server, which goes with it (:mod:`hmz.coganchor.homes`).
+    # server, which goes with it.
     rewrites=("config.toml",),
     # And a flow's own skills go beside the user's, in that same home.
     lodges="skills",

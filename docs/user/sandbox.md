@@ -137,7 +137,7 @@ native = ["codex"]
 When `sandbox.native` replaces the Humanize fence, the exclusions for stored accounts, daemon secrets, run records and Humanize's cache do not apply, and Codex's own program is not kept read-only. Codex's sandbox limits what the commands it runs may write and whether they reach the network. It does not limit Codex itself, the MCP servers and hooks it starts, or what anything reads.
 :::
 
-Humanize honors only `codex` and fences any other name in the list as usual. Codex still runs in the Humanize fence when the permission takes a path back under a wider rule, when Codex's sandbox cannot start on this machine, when the work is on another machine, or when a flow checks each permission request. When Codex uses its own sandbox, its session shows a notice, once per agent, starting with `codex: held to its permission by Codex's own sandbox`.
+Humanize honors only `codex` and fences any other name in the list as usual. Codex still runs in the Humanize fence when the permission takes a path back under a wider rule, when it does not let Codex read everything, when Codex's sandbox cannot start on this machine, when the work is on another machine, or when a flow checks each permission request. When Codex uses its own sandbox, its session shows a notice, once per agent, starting with `codex: held to its permission by Codex's own sandbox`.
 
 If your organization's Codex requirements forbid approval `never`, Codex keeps its own sandbox and runs with approval `on-request`. Humanize refuses every request to run outside that sandbox. If the requirements forbid the sandbox the permission needs, the session fails before its first turn.
 
