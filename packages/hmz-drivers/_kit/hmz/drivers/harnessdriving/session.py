@@ -273,8 +273,13 @@ class Session:
             cancelled,
         )
         if not here and agent.stays(config):
+            if placement.harness.kind == "env":
+                raise landing.remembering(agent, placement, config)
             # Its owner opens it again where it can.
-            raise landing.refused(agent, placement, landing.stayed(agent, config))
+            raise unsupported(
+                f"{agent.harness} keeps its own memory as it was asked to only where it runs "
+                "on this machine"
+            )
         return waited(
             lambda: self._made(
                 config, placement, owned.runs.cwd, origin, kept, owned=owned

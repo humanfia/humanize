@@ -79,7 +79,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.placed import writes
+from hmz.harnessdrivers._shared.placed import is_permitted
 from hmz.harnessdrivers.engine import (
     EVERYWHERE,
     SUBAGENTS,
@@ -492,7 +492,7 @@ def _unasked(agent: AgentBase) -> None:
     Raises:
       Unserved: If it is held to no fence.
     """
-    if writes(agent) is None:
+    if not is_permitted(agent):
         raise Unserved(
             f"{_COMMAND}: a turn held to no permission is not run with --force, and a print "
             "run without it declines every MCP tool call it would have asked about, the "
@@ -588,7 +588,7 @@ class CursorSession(CommandSessionBase):
             # worked on here in its copy, and the far path is one this machine may not have.
             "--workspace",
             self._workspace(),
-            *(_UNASKED if writes(self._agent) is not None else ()),
+            *(_UNASKED if is_permitted(self._agent) else ()),
         ]
         if getattr(configured, "trust", True):
             # It asks before it trusts a workspace it has not seen, and there is nobody at a

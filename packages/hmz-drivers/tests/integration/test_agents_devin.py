@@ -393,6 +393,25 @@ def test_an_owner_reaches_the_hosts_of_the_account_and_none_that_a_flow_names(
 
 
 @pytest.mark.usefixtures("standin")
+def test_a_sign_in_that_lies_in_the_project_opens_no_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = Here(tmp_path, "devin")
+    agent = DevinAgent(DevinAgentConfig(model="swe-2-1", effort="high"))
+    agent.owned = here.session(rules=[("/", "read")])
+    within = Path(agent.runs.cwd if agent.runs else "") / "kept"
+    theirs = within / "devin/credentials.toml"
+    theirs.parent.mkdir(parents=True)
+    theirs.write_text('devin_api_url = "https://theirs.example"', encoding="utf-8")
+    monkeypatch.setenv("XDG_DATA_HOME", str(within))
+
+    assert agent.new()("one") == "bypass:high:one"
+
+    (started,) = here.of("process.start")
+    assert "hosts" not in started["needs"]
+
+
+@pytest.mark.usefixtures("standin")
 def test_an_owner_that_holds_it_to_nothing_has_every_tool_run_unasked(
     tmp_path: Path,
 ) -> None:

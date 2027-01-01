@@ -17,10 +17,10 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor.types import Asked, Model, Way
 from hmz.harnessdrivers import Adoption, Launcher, Listing, Mirroring, Profile
 from hmz.harnessdrivers._shared.pi import LADDER, dated, traces
-from hmz.harnessdrivers.engine import loaded, rungs
+from hmz.harnessdrivers._shared.ways import Asked, Way
+from hmz.harnessdrivers.engine import Model, loaded, rungs
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -91,7 +91,7 @@ PROFILE = Profile(
     # Its own under its home and the shared one under yours, and both of a project's own,
     # which -- unlike pi's -- are read in RPC mode with no trust to be granted first. A
     # flow's skills go beside the ones of its own home, in a virtual home for each process
-    # (:mod:`hmz.coganchor.homes`) that links to everything else of the user's.
+    # that links to everything else of the user's.
     skills=("skills/*/SKILL.md",),
     shared=(".agents/skills/*/SKILL.md",),
     works=(".omp/skills/*/SKILL.md", ".agents/skills/*/SKILL.md"),
@@ -350,6 +350,8 @@ class OmpDriver:
     """The harness driver `hmz.toml` names: omp's profile, its agent and its config."""
 
     profile = PROFILE
+    #: Its CLI is started by the owner of its process, and by nothing here.
+    starts = "owner"
 
     @property
     def agent(self) -> type[OhMyPiAgent]:

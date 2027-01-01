@@ -599,7 +599,7 @@ def test_an_opencode_that_cannot_be_asked_fails_the_turn_and_not_the_chat(
     program = bare / "opencode"
     program.write_text("#!/bin/sh\necho disk full >&2\nexit 3\n")
     program.chmod(0o755)
-    with Owner(BUILTIN / "opencode") as owner:
+    with starting(Owner(BUILTIN / "opencode"), tmp_path) as owner:
         talk = Talk(
             owner, work, agent=agent(harness="opencode", model="vendor/m", effort="")
         )

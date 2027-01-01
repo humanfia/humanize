@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.placed import is_here, sign_in, writes
+from hmz.harnessdrivers._shared.placed import is_here, is_permitted, sign_in, users_own
 from hmz.harnessdrivers.engine import ACP_ALWAYS as _ALWAYS
 from hmz.harnessdrivers.engine import ACP_ANSWERED as _ANSWERED
 from hmz.harnessdrivers.engine import ACP_CAPABILITIES as _CAPABILITIES
@@ -141,10 +141,13 @@ def _system_hosts(policy_path: Path | None = None) -> tuple[str, ...]:
     return (host,) if host else ()
 
 
-def _credential_hosts(creds_path: Path) -> tuple[str, ...]:
-    """Reads any custom API/webapp hosts recorded in `credentials.toml`."""
+def _credential_hosts(creds_path: Path, work: str | None = None) -> tuple[str, ...]:
+    """Reads any custom API/webapp hosts recorded in `credentials.toml`.
+
+    None of one that lies in `work`, where that is given: it may be a project's.
+    """
     try:
-        data = tomllib.loads(creds_path.read_text(encoding="utf-8"))
+        data = tomllib.loads(users_own(creds_path, work) or "")
     except (OSError, ValueError):
         return ()
     hosts: list[str] = []
@@ -331,7 +334,8 @@ class DevinSession(StreamSessionBase):
         if named := str(getattr(self._agent.config, "config_file", "") or "").strip():
             read.append(Path(named))
         own = sign_in(self._agent, _SIGN_IN) or data_dir / _SIGN_IN
-        named = _credential_hosts(own)
+        work = None if self._agent.owned is None else self._workspace()
+        named = _credential_hosts(own, work)
         if (moved := _devin_data_dir(started)) != data_dir:
             theirs = _credential_hosts(moved / _SIGN_IN)
             named = tuple(one for one in named if one in theirs)
@@ -434,7 +438,7 @@ class DevinSession(StreamSessionBase):
     ) -> None:
         """Sets mode and model, then overrides only a `thought_level` that auto can restore."""
         current_opened = opened
-        if writes(self._agent) is not None and _needs_bypass(current_opened):
+        if is_permitted(self._agent) and _needs_bypass(current_opened):
             self._settle(
                 proc,
                 self._ask(
@@ -544,7 +548,7 @@ class DevinSession(StreamSessionBase):
     def _answers(self, at: object, method: str, params: dict[str, Any]) -> None:
         """Answers inbound JSON-RPC requests from `devin acp`."""
         if method == "session/request_permission":
-            granted = writes(self._agent) is not None
+            granted = is_permitted(self._agent)
             self._send(
                 json.dumps(
                     {
@@ -759,7 +763,7 @@ class DevinAgent(AgentBase):
             return explicit
         isolated: bool | None = getattr(config, "isolated_config", None)
         if isolated is None:
-            isolated = writes(self) is not None
+            isolated = is_permitted(self)
         if not isolated or not is_here(self):
             return ""
         # Among what is given its CLI to load, which no program of the agent's writes, and

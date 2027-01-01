@@ -23,11 +23,13 @@ from hmz.harnessdrivers._shared.placed import (
     is_there,
     refuses_gate,
     trusts_own_sandbox,
+    users_own,
     writes,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import Path
 
 
 def _agent(where: str | None, *, afar: bool = False) -> Any:
@@ -279,3 +281,25 @@ def test_what_is_held_to_nothing_and_what_nobody_holds_are_told_apart() -> None:
     assert grant(_held(_permit(fenced=False))) == Grant(
         online=True, open=True, writes=True, outward=True, plain=True, roots=("/",)
     )
+
+
+def test_a_configuration_is_a_user_s_by_a_whole_path_outside_the_work_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    work, home = tmp_path / "work", tmp_path / "home"
+    for at in (work, home):
+        at.mkdir()
+        (at / "said.json").write_text(at.name)
+    (home / "led.json").symlink_to(work / "said.json")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(home)
+
+    assert users_own(home / "said.json", str(work)) == "home"
+    # Wherever that is of the CLI, it is where this process runs of this one.
+    assert users_own("said.json") is None
+    assert users_own("said.json", str(work)) is None
+    assert users_own(work / "said.json", str(work)) is None
+    assert users_own(home / "led.json", str(work)) is None
+    # A home that is worked in is the user's all the same.
+    assert users_own(home / "said.json", str(tmp_path)) == "home"
+    assert users_own(home / "none.json", str(work)) is None

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from .configuring import Agent
     from .placing import Placement
 
-__all__ = ["carries", "crossed", "landed", "refused", "ungated"]
+__all__ = ["carries", "crossed", "landed", "refused", "remembering", "ungated"]
 
 
 def landed(
@@ -85,7 +85,7 @@ def landed(
         and (on is None or on.same(placement) or there is not None)
     ):
         # Refused before anything is asked of that machine or built for it.
-        raise refused(agent, placement, stayed(agent, config))
+        raise remembering(agent, placement, config)
     try:
         put = _put(
             agent,
@@ -209,20 +209,6 @@ def ungated(agent: Agent, hung: frozenset[str]) -> None:
     )
 
 
-def stayed(agent: Agent, config: AgentConfig) -> Fault:
-    """The refusal of a harness elsewhere that does with its memory as asked only here."""
-    scoped = config.memory and config.memory_dir is not None
-    keeps = (
-        "scopes its own memory to this machine's run directory"
-        if scoped
-        else "keeps its own memory out of a turn"
-    )
-    return unsupported(
-        f"{agent.harness} {keeps} only where this machine starts it; "
-        "pass no harness_env, or a LocalEnv"
-    )
-
-
 def refused(agent: Agent, placement: Placement, why: Fault) -> Fault:
     """A refusal, in the words a harness that cannot run where it was asked is refused in."""
     said = (
@@ -230,6 +216,24 @@ def refused(agent: Agent, placement: Placement, why: Fault) -> Fault:
         f"({_choice(placement)}) says: {why}"
     )
     return told(why.kind, said, **{k: v for k, v in why.data.items() if k != "kind"})
+
+
+def remembering(agent: Agent, placement: Placement, config: AgentConfig) -> Fault:
+    """The refusal of a harness asked to run where it cannot keep its memory as it is asked to."""
+    scoped = config.memory and config.memory_dir is not None
+    keeps = (
+        "scopes its own memory to this machine's run directory"
+        if scoped
+        else "keeps its own memory out of a turn"
+    )
+    return refused(
+        agent,
+        placement,
+        unsupported(
+            f"{agent.harness} {keeps} only where this machine starts it; "
+            "pass no harness_env, or a LocalEnv"
+        ),
+    )
 
 
 def _choice(placement: Placement) -> str:

@@ -84,7 +84,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.placed import is_here, is_mirrored, is_online, writes
+from hmz.harnessdrivers._shared.placed import (
+    is_here,
+    is_mirrored,
+    is_online,
+    is_permitted,
+    writes,
+)
 from hmz.harnessdrivers.engine import ACP_ALWAYS as _ALWAYS
 from hmz.harnessdrivers.engine import ACP_ANSWERED as _ANSWERED
 from hmz.harnessdrivers.engine import ACP_CAPABILITIES as _CAPABILITIES
@@ -971,7 +977,7 @@ class GrokBuildSession(StreamSessionBase):
           params: What it asked with, which carries the options for a permission.
         """
         if method == "session/request_permission":
-            granted = writes(self._agent) is not None
+            granted = is_permitted(self._agent)
             self._send(
                 json.dumps(
                     {
@@ -1234,7 +1240,7 @@ class GrokBuildSession(StreamSessionBase):
           What it said, which is nothing for a line saying nothing worth showing.
         """
         if error:
-            if _LOCKED in line and writes(self._agent) is not None:
+            if _LOCKED in line and is_permitted(self._agent):
                 self._locked_out = line.strip()
             return
         said = _parsed(line)
@@ -1513,7 +1519,7 @@ def _leads(agent: AgentBase) -> bool | None:
       The key into :data:`_LEADING`.
     """
     leader: bool | None = getattr(agent.config, "leader", False)
-    return leader if writes(agent) is None else False
+    return leader if not is_permitted(agent) else False
 
 
 #: The flags :func:`_extras` writes, without what each is given.
@@ -1862,7 +1868,7 @@ class GrokBuildAgent(AgentBase):
         Returns:
           The source of the lock, or "" where there is none.
         """
-        if writes(self) is None or not is_here(self) or self.works_afar:
+        if not is_permitted(self) or not is_here(self) or self.works_afar:
             return ""
         if self._probed is None:
             self._probed = requirements.locked(_COMMAND)

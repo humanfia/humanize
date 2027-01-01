@@ -33,6 +33,7 @@ from hmz.harnessdrivers._shared.placed import (
     account_of,
     is_here,
     is_online,
+    is_permitted,
     is_there,
     writes,
 )
@@ -843,7 +844,7 @@ class AntigravityCLISession(StreamSessionBase):
             # wide enough value in exponents, which is not a duration anything can parse.
             "--print-timeout",
             f"{config.print_timeout:.3f}s",
-            *(_UNASKED if writes(self._agent) is not None else ()),
+            *(_UNASKED if is_permitted(self._agent) else ()),
             *(() if config.memory else (_FORGETS,)),
         ]
         # How hard to think is said one of two ways here and the model chooses which: a name
@@ -1007,9 +1008,7 @@ class AntigravityCLISession(StreamSessionBase):
             self._previous = Usage({**self._previous, **cumulative})
             # It says how the run ended in a word rather than only in its exit status, and a
             # run that was cancelled or refused is not a turn that landed.
-            if writes(self._agent) is not None and (
-                denied := told.get("denied_actions")
-            ):
+            if is_permitted(self._agent) and (denied := told.get("denied_actions")):
                 # Told to ask nothing, what agy still refuses is not the fence's doing but an
                 # organization's admin controls -- the console's, which no file shows before
                 # the turn, included -- or a deny rule of the user's. Said rather than left a
@@ -1324,7 +1323,7 @@ class AntigravityCLIAgent(AgentBase):
           The words, the first time there are any; None every other time, for an agent
           nobody fenced, and where the settings hold it to nothing.
         """
-        if self._instead_said or writes(self) is None:
+        if self._instead_said or not is_permitted(self):
             return None
         if (admin := self._policed(self.config)) is None:
             return None

@@ -7,6 +7,7 @@ Claude Code's settings left alone under a fence -- each through a turn of a scri
 
 from __future__ import annotations
 
+import errno
 import json
 import subprocess
 from typing import TYPE_CHECKING, Any
@@ -14,8 +15,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.coganchor import backends, fence, providers
+from hmz.coganchor.owned import Refused
 from hmz.harnessdrivers._shared.opencode.opencode_agent import OpencodeAgent
-from hmz.harnessdrivers.engine import Failed, Fence
+from hmz.harnessdrivers.engine import Failed, Fence, Unserved
 from mimo_driver.mimo_agent import (
     MimoCodeAgent,
     MimoCodeAgentConfig,
@@ -25,6 +27,7 @@ from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Spawner, fenceable
 
 from ..support import client
+from ..support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -409,3 +412,119 @@ def test_a_launcher_that_never_fetched_its_binary_is_not_installed() -> None:
     )
 
     assert backends.trouble("mimo", said, status=1) == "missing"
+
+
+def _owned(
+    tmp_path: Path, *rules: tuple[str, str], memory: bool = False, **where: Any
+) -> tuple[MimoCodeAgent, Scripted]:
+    """One whose owner starts its CLI, held to those rules, and that owner."""
+    data = tmp_path / "home/.local/share/mimocode"
+    owner = Scripted(tmp_path / "given", data)
+    agent = _mimo(memory=memory)
+    agent.owned = owner.session(str(tmp_path), list(rules), **where)
+    return agent, owner
+
+
+@pytest.mark.parametrize("data", ["", "elsewhere"])
+def test_an_owner_is_asked_to_keep_its_memory_apart(
+    spawner: Spawner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, data: str
+) -> None:
+    """Of every process of such a turn, wherever a flow has its data."""
+
+    def debug(_self: MimoCodeSession, what: str, *, strict: bool) -> object:
+        del what, strict
+        return {"memory": _FORGOTTEN}
+
+    monkeypatch.setattr(MimoCodeSession, "_debug", debug)
+    monkeypatch.delenv("MIMOCODE_HOME", raising=False)
+    kept = tmp_path / "run/mimo"
+    agent, owner = _owned(
+        tmp_path, (str(tmp_path), "write"), kept=str(kept), answers=True
+    )
+    agent.keeps = tmp_path / "run"
+    if data:
+        agent.env_vars = {"XDG_DATA_HOME": str(tmp_path / data)}
+    agent.new(tmp_path)("go")
+
+    (asked,) = owner.asked
+    pairs = {tuple(one) for one in asked["answered"]}
+    homes = [tmp_path / "home/.local/share"]
+    homes += [tmp_path / data] if data else []
+    for home in homes:
+        assert (str(home / "mimocode/memory"), str(kept / "memory")) in pairs
+    indexed = str(tmp_path / "home/.claude/projects")
+    assert (indexed, str(kept / ".claude/projects")) in pairs
+    said = json.loads(spawner.last.environ["MIMOCODE_CONFIG_CONTENT"])
+    assert said["memory"] == _FORGOTTEN
+
+
+@pytest.mark.parametrize(
+    ("keeps", "kept", "answers", "moved", "why"),
+    [
+        (False, "run/mimo", True, False, "where the run keeps its sessions"),
+        (True, "run/mimo", False, False, "where the run keeps its sessions"),
+        # A run that keeps no conversations: its CLI has the user's own home.
+        (True, "home", True, False, "where the run keeps its sessions"),
+        (True, "run/mimo", True, True, "MIMOCODE_HOME"),
+    ],
+)
+def test_memory_no_owner_can_keep_apart_is_refused(
+    spawner: Spawner,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    keeps: bool,
+    kept: str,
+    answers: bool,
+    moved: bool,
+    why: str,
+) -> None:
+    monkeypatch.delenv("MIMOCODE_HOME", raising=False)
+    agent, _ = _owned(
+        tmp_path,
+        (str(tmp_path), "write"),
+        kept=str(tmp_path / kept),
+        answers=answers,
+    )
+    if keeps:
+        agent.keeps = tmp_path / "run"
+    if moved:
+        agent.env_vars = {"MIMOCODE_HOME": str(tmp_path / "moved")}
+    with pytest.raises(Unserved, match=why):
+        agent.new(tmp_path)("go")
+    assert not spawner.started
+
+
+def test_a_config_an_owner_refuses_to_ask_for_refuses_the_turn_as_it_does(
+    spawner: Spawner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """With the kind it gave, which says what may be done about it."""
+    monkeypatch.delenv("MIMOCODE_HOME", raising=False)
+    agent, owner = _owned(
+        tmp_path,
+        (str(tmp_path), "write"),
+        kept=str(tmp_path / "run/mimo"),
+        answers=True,
+    )
+    agent.keeps = tmp_path / "run"
+    refused = Refused(errno.EACCES, "no fence can hold it")
+    refused.kind = "HarnessSandboxed"
+
+    def refuses(*_said: Any, **_more: Any) -> Any:
+        raise refused
+
+    monkeypatch.setattr(owner, "runs", refuses)
+    with pytest.raises(Refused, match="no fence can hold it") as raised:
+        agent.new(tmp_path)("go")
+    assert raised.value.kind == "HarnessSandboxed"
+    assert not spawner.started
+
+
+@pytest.mark.parametrize(("reads", "told"), [(False, "1"), (True, None)])
+def test_an_owner_s_permission_says_whether_claude_s_settings_are_left_alone(
+    spawner: Spawner, tmp_path: Path, reads: bool, told: str | None
+) -> None:
+    home = [(str(tmp_path / "home"), "read")] if reads else []
+    rules = (*home, (str(tmp_path / "work"), "write"))
+    agent, _ = _owned(tmp_path, *rules, memory=True)
+    agent.new(tmp_path)("go")
+    assert spawner.last.environ.get("MIMOCODE_DISABLE_CLAUDE_CODE") == told

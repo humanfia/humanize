@@ -3159,7 +3159,9 @@ class SessionBase(ABC):
                 raise
         from hmz.coganchor import homes
 
-        skills, merges, edits = self._carrying(), self._merges(), self._edits()
+        skills, merges = self._carrying(), self._merges()
+        # What it merges says all of it, for a driver that says the home it is to be given so too.
+        edits = None if merges else self._edits()
         home = self._agent.homed(skills, merges, edits)
         if home is None and edits is not None and (edits.files or edits.own):
             raise NotImplementedError(

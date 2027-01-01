@@ -157,6 +157,10 @@ VARIANTS: Final[
 #: The drivers whose CLI a variable switches onto a cloud, and what an account of one says.
 _CLOUDS: Final[Mapping[str, Mapping[str, str]]] = {
     "claude": {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "eu-west-1"},
+    "omp": {
+        "CLAUDE_CODE_USE_FOUNDRY": "1",
+        "ANTHROPIC_FOUNDRY_RESOURCE": "a-resource",
+    },
 }
 
 #: The port a CLI serves itself on, for one that does.
@@ -464,7 +468,9 @@ def _case(
         engine._listening = _LISTENS  # noqa: SLF001
     try:
         conversation = session.conversation
-        edits, starts = conversation._edits(), conversation._starts()  # noqa: SLF001
+        starts = conversation._starts()  # noqa: SLF001
+        # As a session of a driver that starts its CLI itself has it.
+        edits = None if conversation._merges() else conversation._edits()  # noqa: SLF001
         home = engine.homed(edits=edits)
         spec = homes.asked(engine.virtual(), edits)
         command = [session.agent.program, "--said"]
