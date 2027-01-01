@@ -388,7 +388,7 @@ fn a_chat_told_to_end_before_it_has_a_name_is_named() {
 #[test]
 fn a_driver_that_dies_as_it_lists_takes_no_commands_with_it() {
     let home = Home::new();
-    let mut chat = Chat::start(&home, "echo one");
+    let mut chat = Chat::free(&home, "echo one");
     chat.between();
     let natives = |chat: &mut Chat| {
         let said = chat.calls("chat.commands", json!({}))["result"]["entries"].clone();
@@ -571,7 +571,7 @@ fn nothing_is_stopped_while_a_chat_is_taken_to_its_model() {
 fn a_command_is_run_though_the_conversation_is_lost() {
     let home = Home::new();
     home.told("sole");
-    let mut chat = Chat::start(&home, "leave");
+    let mut chat = Chat::free(&home, "leave");
     chat.between();
     left(&home);
     chat.say("!echo printed");
@@ -1550,7 +1550,7 @@ fn a_chat_begun_with_a_command_is_moved() {
     let there = home.env.workspace.join("there");
     std::fs::create_dir(&there).unwrap();
     let env = format!("local{}", there.display());
-    let mut chat = Chat::start(&home, "!pwd");
+    let mut chat = Chat::free(&home, "!pwd");
     chat.between();
     let moved = chat.calls("chat.move", json!({"env": env}));
     assert_eq!(moved["result"], json!({"env": env}), "{moved}");
@@ -1564,7 +1564,7 @@ fn a_chat_begun_with_a_command_is_moved() {
 #[test]
 fn what_a_command_printed_is_carried_into_the_next_turn() {
     let home = Home::new();
-    let mut chat = Chat::start(&home, "!pwd");
+    let mut chat = Chat::free(&home, "!pwd");
     chat.between();
     let shell = chat.seen.iter().find(|one| one["type"] == "shell");
     let shell = shell.unwrap();
@@ -1904,7 +1904,7 @@ fn a_worktree_of_no_repository_is_refused() {
 #[test]
 fn a_command_that_runs_is_no_turn() {
     let home = Home::new();
-    let mut chat = Chat::start(&home, "echo one");
+    let mut chat = Chat::free(&home, "echo one");
     chat.between();
     chat.say("!touch began; while [ -d \"$PWD\" ] && [ ! -e landed ]; do sleep 0.05; done");
     let began = home.env.workspace.join("began");
@@ -1931,7 +1931,7 @@ fn a_command_that_runs_is_no_turn() {
 fn a_command_that_runs_goes_with_its_host() {
     for by_signal in [false, true] {
         let home = Home::new();
-        let mut chat = Chat::start(&home, "echo one");
+        let mut chat = Chat::free(&home, "echo one");
         chat.between();
         chat.say("!echo $$ > pid; while [ -d \"$PWD\" ]; do sleep 0.05; done");
         let said = home.env.workspace.join("pid");
@@ -1960,7 +1960,7 @@ fn a_chat_begun_with_a_command_is_done_once_it_is_told() {
     let home = Home::new();
     let line =
         "!touch began; while [ -d \"$PWD\" ] && [ ! -e landed ]; do sleep 0.05; done; echo printed";
-    let mut chat = Chat::start(&home, line);
+    let mut chat = Chat::free(&home, line);
     let began = home.env.workspace.join("began");
     eventually("the command run", || began.exists().then_some(()));
     let status = chat.calls("hosts.status", json!({}));

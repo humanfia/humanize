@@ -1,6 +1,7 @@
 //! The daemon's side of an agent, over the double of a harness driver in processes of its own.
 
 mod agents;
+mod beside;
 mod books;
 pub(super) mod callbacks;
 mod carved;

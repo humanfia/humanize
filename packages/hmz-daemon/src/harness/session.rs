@@ -7,9 +7,8 @@ use std::time::Duration;
 
 use crate::wire::flow::{Moment, Verdict};
 use crate::wire::harness::{
-    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionFenceParams,
-    SessionFenceResult, SessionKeepParams, SessionNativesParams, SessionNativesResult,
-    TurnSteerParams, method,
+    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionKeepParams,
+    SessionNativesParams, SessionNativesResult, TurnSteerParams, method,
 };
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
@@ -584,16 +583,9 @@ impl AgentSession for Talk {
     }
 
     async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
-        let live = self.current().opens().await?;
-        if live.driving.starts() {
-            return Ok(live.driving.fence(&live.id).await?);
-        }
-        let asked = SessionFenceParams {
-            session_id: live.id,
-        };
-        let said = live.driving.call(method::SESSION_FENCE, &asked).await?;
-        let said: SessionFenceResult = said;
-        Ok(said.fence)
+        // One that is lost says so, whatever is asked of it.
+        self.current().opens().await?;
+        self.holds_beside().await
     }
 
     fn interrupt(&self) {

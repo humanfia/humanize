@@ -255,8 +255,8 @@ async fn what_holds_a_command_held_for_a_cli_is_not_what_holds_the_cli() {
     assert_eq!(kind(), "fence");
 }
 
-/// What a person runs beside a conversation is held as its CLI is, by who started that: to nothing
-/// where it is free, and to the same rules however often it is asked.
+/// What a person runs beside a conversation is held to the rules its CLI is, by who started that, and
+/// to no less however often it is asked; and has nothing of what that CLI needs besides.
 #[tokio::test]
 async fn a_command_beside_a_session_is_held_as_its_programs_are() {
     let far = FakeController::new(has);
@@ -268,9 +268,22 @@ async fn a_command_beside_a_session_is_held_as_its_programs_are() {
     bench.turn(&session, &does(starts)).await.unwrap();
     let calls = far.calls().into_iter().rev();
     let turn = calls.into_iter().find(|one| one.0 == "turns.start");
-    let turn = turn.unwrap().1;
-    let fence = session.fence().await.unwrap();
-    assert_eq!(json!(fence), turn["fence"]);
+    let turn = turn.unwrap().1["fence"].clone();
+    for _ in 0..2 {
+        let fence = json!(session.fence().await.unwrap());
+        assert_eq!(fence["sandbox"], turn["sandbox"]);
+        let (ours, its) = (&fence["policy"], &turn["policy"]);
+        for same in ["drawn", "online", "private", "deny", "requested"] {
+            assert_eq!(ours[same], its[same], "{same}");
+        }
+        let all = |of: &Value, name: &str| super::held::listed(of, name);
+        for name in ["read", "write"] {
+            let has = all(its, name);
+            let wider = all(ours, name).into_iter().find(|one| !has.contains(one));
+            assert_eq!(wider, None, "{name}");
+        }
+        assert!(all(ours, "write").len() < all(its, "write").len());
+    }
     assert!(bench.asked("double", "session.fence").is_empty());
 }
 

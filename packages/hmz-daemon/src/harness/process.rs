@@ -451,11 +451,6 @@ impl Driving {
         self.routes.holds(session, to);
     }
 
-    /// What holds a command that a person runs beside a session whose CLI this process starts.
-    pub async fn fence(&self, session: &str) -> Result<Option<Map<String, Value>>, Fault> {
-        self.programs.fence(session, &self.process.peer).await
-    }
-
     /// Ends what was started for a session, and removes the homes made for it.
     pub async fn leaves(&self, session: &str) {
         self.programs.leaves(session).await;

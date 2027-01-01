@@ -628,6 +628,11 @@ impl Seat {
         Ok(live)
     }
 
+    /// What composes its programs now, None where its driver starts them by itself.
+    pub fn composer(&self) -> Option<Arc<Composer>> {
+        lock(&self.state).composer.clone()
+    }
+
     /// Asks its driver for a session, by an id that no other had.
     async fn asks(&self, driving: &Using, asked: &mut SessionOpenParams) -> Result<Live, Failure> {
         asked.session_id = uuid::Uuid::new_v4().simple().to_string();
@@ -671,8 +676,7 @@ impl Seat {
     /// Refuses the settings its project has by now, as [`Self::works`] did those it had, and the
     /// hooks that are hung by now, as they were where its CLI was put.
     async fn stays_whole(&self) -> Result<(), Failure> {
-        let composer = lock(&self.state).composer.clone();
-        let Some(composer) = composer else {
+        let Some(composer) = self.composer() else {
             return Ok(());
         };
         landing::gates(&self.plan, &*self.talk()?, &composer)?;
@@ -1163,7 +1167,7 @@ impl Route for Seat {
     }
 
     fn composes(&self) -> Option<Arc<Composer>> {
-        lock(&self.state).composer.clone()
+        self.composer()
     }
 }
 

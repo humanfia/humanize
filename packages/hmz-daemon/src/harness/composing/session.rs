@@ -350,6 +350,11 @@ impl Composer {
         &self.lodging.rooms
     }
 
+    /// The temporary directory of all that is run for the session.
+    pub fn scratch(&self) -> &Path {
+        &self.lodging.rooms.scratch
+    }
+
     /// The environment that each of its programs begins with.
     pub fn env(&self) -> &Environment {
         &self.env

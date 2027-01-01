@@ -317,8 +317,9 @@ pub trait AgentSession: Send + Sync {
     /// has got to there: one that may fork this session, closed or not.
     fn copies(&self, name: &str) -> Arc<dyn AgentDriver>;
 
-    /// What confines what this session runs, as the coganchor controller takes it, or None where
-    /// it is held to nothing. A session that cannot say refuses, which is never no fence.
+    /// What confines a command that a person runs beside this session, as the coganchor controller
+    /// takes it: its permission, and None where that holds nothing. A session that cannot say
+    /// refuses, which is never no fence.
     async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure>;
 
     /// Stops the turn in flight, if any, which then fails.

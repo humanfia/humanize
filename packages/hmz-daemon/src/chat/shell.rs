@@ -1,5 +1,8 @@
-//! A `!` command of a chat, run where its assistant works and held to what it is held to.
+//! A `!` command of a chat, run where its assistant works and held to what the permission of that
+//! says.
 
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -7,6 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::coganchor::running::Stream;
 use crate::coganchor::turns::{Taking, Turn};
+use crate::harness::OURS;
 use crate::seam::Failure;
 use crate::seam::agent::AgentSession;
 use crate::seam::env::{Command, EnvDriver, Ran};
@@ -43,9 +47,9 @@ pub fn unheld(command: &str, why: Failure) -> Ran {
     said(command, Err(why), true)
 }
 
-/// Runs a command, never held to less than the assistant's own: one that cannot be confined, or
-/// whose confinement cannot be said, is not run. It fails only where the conversation that would
-/// say is lost.
+/// Runs a command, never held to less than the permission of its assistant: one that cannot be
+/// confined, or whose confinement cannot be said, is not run. It fails only where the conversation
+/// that would say is lost.
 pub async fn runs(
     command: &str,
     session: &Arc<dyn AgentSession>,
@@ -76,8 +80,16 @@ pub async fn runs(
     })
 }
 
-/// Runs a command in a directory of this machine inside the fence its agent works in, as a turn of
-/// the controller's: given up, it is killed with all it started.
+/// What a command is handed of the surroundings of this process: all but what those say to it alone.
+fn handed(vars: impl Iterator<Item = (OsString, OsString)>) -> BTreeMap<String, String> {
+    let said = vars
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));
+    said.filter(|(name, _)| !OURS.contains(&name.as_str()))
+        .collect()
+}
+
+/// Runs a command in a directory of this machine inside a fence of its own, as a turn of the
+/// controller's: given up, it is killed with all it started.
 async fn fenced(
     command: &str,
     fence: Map<String, Value>,
@@ -85,13 +97,10 @@ async fn fenced(
     controller: &Arc<dyn Controller>,
 ) -> Result<Ran, Failure> {
     let session = controller.open().await?;
-    let vars = std::env::vars_os();
-    let vars = vars
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)));
     let taking = Taking {
         argv: ["bash", "-c", command].map(str::to_owned).into(),
         cwd: Some(workdir.to_owned()),
-        env: Some(vars.collect()),
+        env: Some(handed(std::env::vars_os())),
         fence: Some(fence.into()),
         ..Taking::default()
     };
@@ -145,7 +154,7 @@ mod tests {
     use crate::chat::doubles::{Fenced, Here};
     use crate::coganchor::fake::{Does, FakeController};
 
-    /// A fence as a harness driver says one.
+    /// A fence as an assistant's session says one.
     fn fence() -> Map<String, Value> {
         let fence = json!({"policy": {"rules": []}, "sandbox": "bwrap"});
         fence.as_object().unwrap().clone()
@@ -201,7 +210,7 @@ mod tests {
         }
     }
 
-    /// Only for an assistant its harness says is held to nothing does the
+    /// Only for an assistant whose session says it is held to nothing does the
     /// environment itself run it, wherever that is.
     #[tokio::test]
     async fn a_command_of_an_assistant_held_to_nothing_is_run_where_it_works() {
@@ -239,6 +248,22 @@ mod tests {
         assert_eq!((ran.status, &*ran.stdout), (0, ""));
         let no = fenced("no", held(), "/work", &controller).await;
         assert_eq!(said("no", no, true).status, 126);
+    }
+
+    /// What this process was itself told to reach whoever started it by is not for a command.
+    #[test]
+    fn a_command_is_handed_nothing_that_is_said_to_this_process_alone() {
+        let vars = [
+            "HOME",
+            "HMZ_CALLBACK",
+            "HMZ_FLOW_CALLBACK",
+            "HMZ_PYTHON_FOUND",
+            "PATH",
+        ];
+        let vars = vars.map(|name| (OsString::from(name), OsString::from("x")));
+        let given = handed(vars.into_iter());
+        let names: Vec<&str> = given.keys().map(String::as_str).collect();
+        assert_eq!(names, ["HOME", "PATH"]);
     }
 
     #[test]
