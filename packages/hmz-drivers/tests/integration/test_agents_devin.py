@@ -393,6 +393,31 @@ def test_an_owner_reaches_the_hosts_of_the_account_and_none_that_a_flow_names(
 
 
 @pytest.mark.usefixtures("standin")
+def test_an_owner_has_it_write_where_its_account_says_and_not_where_a_flow_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = Provider(
+        "devin", "work", way="login", env={"XDG_CONFIG_HOME": str(tmp_path / "theirs")}
+    )
+
+    def finds(_cli: str, _name: str) -> Provider:
+        return account
+
+    monkeypatch.setattr(providers, "find", finds)
+    here = Here(tmp_path, "devin")
+    agent = DevinAgent(
+        DevinAgentConfig(model="swe-2-1", effort="high", provider="work")
+    )
+    agent.owned = here.session(rules=[("/", "read")])
+    for flows in ({}, {"XDG_CONFIG_HOME": str(tmp_path / "flows")}):
+        agent.env_vars = flows
+        assert agent.new()("one") == "bypass:high:one"
+        written = here.of("process.start")[-1]["needs"]["write"]
+        assert str(tmp_path / "theirs/devin") in written
+        assert not any(one.startswith(str(tmp_path / "flows")) for one in written)
+
+
+@pytest.mark.usefixtures("standin")
 def test_a_sign_in_that_lies_in_the_project_opens_no_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

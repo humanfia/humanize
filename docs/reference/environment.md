@@ -186,7 +186,7 @@ When the network is closed, a turn can still reach its harness's model and sign-
 
 For `claude`, a switch is on as Claude Code reads it: `1`, `true`, `yes` or `on`. `CLAUDE_CODE_USE_FOUNDRY` also applies to `omp`. A region or resource must be a single DNS label.
 
-For `agy`, `claude`, `codex`, `cursor-agent`, `devin`, `grok`, `mimo`, `omp`, `opencode`, `pi`, `qwen` and the ACP CLIs you add, only a variable of the turn's account, or of this machine where the turn has no account, opens a host. One that a flow sets on the turn's `harness_env` does not.
+For `agy`, `claude`, `codex`, `cursor-agent`, `devin`, `grok`, `mimo`, `omp`, `opencode`, `pi`, `qwen` and the ACP CLIs you add, only a variable of the turn's account, or of this machine where the turn has no account, opens a host. One that a flow sets on the turn's `harness_env` does not. Nor does one open a directory to write for `devin` under a permission: where a flow sets `XDG_CONFIG_HOME` or `DEVIN_SESSIONS_DIR` there, the directory it names needs a rule of the permission that lets it be written.
 
 For `opencode` and `mimo`, Humanize also allows the `baseURL` of the model's provider in the CLI's own configuration: the files under `XDG_CONFIG_HOME`, the file `OPENCODE_CONFIG` or `MIMOCODE_CONFIG` names, and the text in `OPENCODE_CONFIG_CONTENT` or `MIMOCODE_CONFIG_CONTENT`. These variables too count only from the account or this machine. A file in the directory the turn works in opens no host, unless your home is in that directory, and neither does one named by a relative path.
 
