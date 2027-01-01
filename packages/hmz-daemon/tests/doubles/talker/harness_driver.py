@@ -34,7 +34,8 @@ neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it can
 sessions it had. While there is one `~/.talker/down` every turn fails before its conversation is
 named, and while there is one `~/.talker/deaf` no turn that begins takes a word. While there is one
 `~/.talker/early` it puts no word into a turn, and refuses each with what that file holds. While
-there is one `~/.talker/unsure` it does not say whether it can hold an agent to its permission.
+there is one `~/.talker/unsure` it does not say whether it can hold an agent to its permission, and
+while there is one `~/.talker/native` it says that its own sandbox does.
 While there is one `~/.talker/holds` every turn waits to be told a word or stopped, whatever it is
 given: before its conversation is named, where that file says `early`.
 
@@ -237,8 +238,11 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
             return {"sessions": collected(Path(params["home"]), params["sessions"])}
         case "agent.check":
             waits("unsure")
-            counted = {"counting": "exact", "uncounted": "", "prediction": None}
-            return {**counted, "unheld": unheld(params)}
+            counted = {"counting": "exact", "uncounted": "", "unheld": unheld(params)}
+            holds = (
+                {"holder": "native", "why": ""} if (HOME / "native").exists() else None
+            )
+            return {**counted, "prediction": holds}
         case "session.open":
             carried_on(params)
             waits("slow")

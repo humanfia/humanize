@@ -168,7 +168,8 @@ def test_what_will_not_load_says_why_and_is_tried_again_once_changed(
     work: Path,
 ) -> None:
     package = work.parent / "package"
-    shutil.copytree(SCRIPTED, package)
+    # Of which a test that loads it itself may have left some.
+    shutil.copytree(SCRIPTED, package, ignore=shutil.ignore_patterns("__pycache__"))
     source = package / "scripted.py"
     whole = source.read_text(encoding="utf-8")
     source.write_text(whole.replace("PROFILE = Profile(", "PROFILE = profile("))
