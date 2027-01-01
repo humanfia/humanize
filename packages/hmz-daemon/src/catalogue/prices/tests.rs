@@ -163,6 +163,21 @@ async fn a_list_a_day_old_is_fetched_in_the_background() {
     assert_eq!(kept.input(), Some(6.0));
 }
 
+/// A run held to a cost waits for no list where the one kept is fresh, whatever its source says now.
+#[tokio::test]
+async fn a_fresh_list_serves_a_run_as_it_is() {
+    let kept = Kept::new();
+    let stopped = CancellationToken::new();
+    kept.says(&list("5"));
+    assert!(kept.list.ready(&stopped).await.unwrap());
+    kept.says(&list("6"));
+    kept.clock.passes(LEFT_ALONE);
+    kept.ages(LEFT_ALONE);
+    assert!(kept.list.ready(&stopped).await.unwrap());
+    kept.idle().await;
+    assert_eq!(kept.input(), Some(5.0));
+}
+
 /// What cannot be read leaves what is kept serving, a run held to a cost among those served.
 #[tokio::test]
 async fn a_source_that_cannot_be_read_leaves_what_is_kept() {
@@ -250,15 +265,21 @@ async fn a_price_that_is_no_number_refuses_them_all() {
 async fn a_kept_price_that_is_no_number_refuses_them_all() {
     let kept = Kept::new();
     kept.sets("");
-    let said =
-        r#"{"models": {"m": {"per_million": {"input": 1}, "tiers": {"9": {"input": 1e999}}}}}"#;
-    std::fs::write(kept.at(), said).unwrap();
     let why = format!(
         "the price list kept at {} prices m's input tokens at inf dollars, which is not a number; \
          point the setting prices at a list that prices it, or set it to false, or delete it",
         kept.at().display()
     );
-    assert_eq!(kept.list.read().unwrap_err().0, why);
+    for one in [
+        r#"{"per_million": {"input": 1}, "tiers": {"9": {"input": 1e999}}}"#,
+        r#"{"per_million": {"input": 1e999}}"#,
+    ] {
+        std::fs::write(kept.at(), format!(r#"{{"models": {{"m": {one}}}}}"#)).unwrap();
+        // Another writing of it, whenever that was.
+        kept.clock.passes(DAY);
+        kept.ages(Duration::ZERO);
+        assert_eq!(kept.list.read().unwrap_err().0, why);
+    }
     std::fs::write(kept.at(), "no json").unwrap();
     kept.ages(DAY);
     assert!(kept.list.read().unwrap().is_empty());

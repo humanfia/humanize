@@ -313,7 +313,8 @@ fn an_account_is_named_by_one_plain_part_of_a_path() {
     let mut client = client(&env);
     let key = json!({"ONE_KEY": "sk-1"});
     let refused = [
-        ".", "..", "../a", "a/b", "/a", ".hidden", "-x", "_x", "a b", "a\n", "a\0b", "\u{e9}",
+        ".", "..", "../a", "a/b", "/a", ".hidden", "-x", "_x", "a b", "x;y", "a\n", "a\0b",
+        "\u{e9}",
     ];
     for name in refused {
         for (method, way, answers) in [

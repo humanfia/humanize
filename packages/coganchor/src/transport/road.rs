@@ -932,6 +932,44 @@ mod tests {
         );
     }
 
+    /// The line an ssh target is sent, which whatever shell somebody signs in with there reads,
+    /// comes to the words it was made of.
+    #[test]
+    fn a_line_is_read_as_its_words_by_every_account_shell() {
+        let words: [&[&str]; 2] = [
+            &["=sh", "=missing-program"],
+            &[
+                "",
+                "v1!2",
+                "!7",
+                "a!0b",
+                "it's $HOME!history",
+                "literal \\041\nand a trailing newline\n",
+            ],
+        ];
+        let road = Road::to(&Target::parse("ssh://box").unwrap());
+        let mut read = 0;
+        for shell in ["sh", "bash", "ksh", "zsh", "csh", "tcsh"] {
+            for words in words {
+                let says = ["/bin/sh", "-c", r#"printf "%s\0" "$@""#, "sh"];
+                let argv: Vec<_> = says.iter().chain(words).map(OsString::from).collect();
+                let line = road.try_line(&argv).unwrap().pop().unwrap();
+                let ran = match Command::new(shell).arg("-c").arg(line).output() {
+                    // One that this machine has not got.
+                    Err(why) if why.kind() == io::ErrorKind::NotFound => break,
+                    ran => ran.unwrap(),
+                };
+                let why = String::from_utf8_lossy(&ran.stderr);
+                assert!(ran.status.success(), "{shell}: {why}");
+                let said = String::from_utf8(ran.stdout).unwrap();
+                let said: Vec<_> = said.split_terminator('\0').collect();
+                assert_eq!(said, words, "{shell}");
+                read += 1;
+            }
+        }
+        assert!(read >= words.len());
+    }
+
     fn line(target: &str, argv: &[&str]) -> Vec<String> {
         let argv: Vec<OsString> = argv.iter().map(OsString::from).collect();
         Road::to(&Target::parse(target).unwrap())

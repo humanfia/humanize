@@ -935,6 +935,12 @@ fn ice_servers_come_on_a_line_or_not_at_all() {
         coganchor::controller::ice_servers(&b"{\"ice_servers\":[\"stun:x:1\"]}\n"[..]).unwrap(),
         ["stun:x:1"]
     );
+    let one = json!({"urls": "stun:x:1"});
+    let line = format!("{}\n", json!({"ice_servers": ["stun:y:2", one]}));
+    let read = coganchor::controller::ice_servers(line.as_bytes()).unwrap();
+    assert_eq!(read, [json!("stun:y:2"), one]);
+    coganchor::controller::ice_servers(&br#"{"ice_servers": [{"url": "stun:x"}]}"#[..])
+        .unwrap_err();
     assert!(
         coganchor::controller::ice_servers(&b""[..])
             .unwrap()
@@ -1257,12 +1263,12 @@ fn a_turn_whose_harness_is_another_machine_says_no_pid() {
         json!({
             "cog": {"target": format!("local:{}", ws.display()), "harness": "exec://elsewhere",
                     "workspace": "/w", "shadow": here.join("mirror").to_str().unwrap()},
-            "argv": ["sh", "-c", "echo far"],
+            "argv": ["sh", "-c", "echo far; exit 3"],
             "env": {"PATH": "/usr/bin:/bin"},
         }),
     );
     let (_, exited) = client.until("turns.exited", &far["sub"]);
-    assert_eq!(exited["exit_code"], 0, "{exited}");
+    assert_eq!(exited["exit_code"], 3, "{exited}");
     assert!(far.get("pid").is_none(), "{far}");
     let plain = client.ok("turns.start", json!({"argv": ["true"]}));
     client.until("turns.exited", &plain["sub"]);

@@ -682,6 +682,45 @@ mod tests {
         assert_eq!(py_repr("x\ny\0"), "'x\\ny\\x00'");
     }
 
+    /// The real `ssh -G` says how it read what it is told, and reaches nobody.
+    #[test]
+    fn ssh_reads_an_option_whose_value_holds_a_space_as_it_was_written() {
+        for (key, value, read) in [
+            ("IdentityFile", "/a/id two", "identityfile /a/id two"),
+            ("identityfile", "/a/id two", "identityfile /a/id two"),
+            ("CertificateFile", "/a/id two", "certificatefile /a/id two"),
+            ("IdentityAgent", "/a/an agent", "identityagent /a/an agent"),
+            ("ControlPath", "/a/a socket", "controlpath /a/a socket"),
+            (
+                "RevokedHostKeys",
+                "/a/no more",
+                "revokedhostkeys /a/no more",
+            ),
+            ("XAuthLocation", "/an x/xauth", "xauthlocation /an x/xauth"),
+            ("User", "a b", "user a b"),
+            ("ProxyCommand", "nc gw 22", "proxycommand nc gw 22"),
+            ("SendEnv", "ONE TWO", "sendenv TWO"),
+            ("SetEnv", "ONE='a b' TWO=c", "setenv ONE=a b"),
+            (
+                "LocalForward",
+                "8080 there:80",
+                "localforward 8080 [there]:80",
+            ),
+        ] {
+            let told = ssh_flags(&[(key.to_owned(), value.to_owned())]);
+            let dump = std::process::Command::new("ssh")
+                .args(["-F", "/dev/null", "-G"])
+                .args(told)
+                .arg("box")
+                .output()
+                .unwrap();
+            let why = String::from_utf8_lossy(&dump.stderr);
+            assert!(dump.status.success(), "{key}: {why}");
+            let said = String::from_utf8_lossy(&dump.stdout);
+            assert!(said.lines().any(|one| one == read), "{key}: {said}");
+        }
+    }
+
     #[test]
     fn a_user_is_its_own_field() {
         let target = Target::parse("ssh://me@box:2201?F=/c").unwrap();

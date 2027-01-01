@@ -818,3 +818,34 @@ fn a_docker_container_is_reached_through_docker_exec_in_its_own_temporary_direct
         );
     }
 }
+
+/// What a CLI kept under a home that its account moved, in a directory of the turn's own, is
+/// brought here before that directory goes; and nothing else of the home is.
+#[test]
+fn what_a_turn_keeps_under_a_moved_home_is_brought_here_before_it_goes() {
+    let machine = Machine::new();
+    let (target, creds) = (machine.directory("target"), machine.directory("creds"));
+    let brought = machine.dir.join("brought");
+    fs::write(creds.join(".credentials.json"), "a token\n").unwrap();
+    let script = r#"
+        mkdir -p "$CLAUDE_CONFIG_DIR/projects/-w"
+        echo kept > "$CLAUDE_CONFIG_DIR/projects/-w/s1.jsonl"; echo "$CLAUDE_CONFIG_DIR"; exit 3
+    "#;
+    let cog = json!({
+        "target": format!("local:{}", target.display()), "workspace": "/w", "native": true,
+        "project": [format!("CLAUDE_CONFIG_DIR={}", creds.display())],
+        "bring": [format!("CLAUDE_CONFIG_DIR/projects={}", brought.display())],
+    });
+    let asked = json!({
+        "cog": cog, "argv": ["/bin/sh", "-c", script], "env": machine.environment(),
+    });
+
+    let said = machine.controlled().turn(asked, b"").unwrap();
+
+    // However the turn ended.
+    assert_eq!(said.code, Some(3), "{said:?}");
+    let log = fs::read_to_string(brought.join("projects/-w/s1.jsonl"));
+    assert_eq!(log.unwrap(), "kept\n");
+    assert!(!brought.join(".credentials.json").exists());
+    assert!(!Path::new(said.stdout.trim()).exists());
+}

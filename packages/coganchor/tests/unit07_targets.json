@@ -2054,5 +2054,36 @@
  {
   "said": "tcp://host:port",
   "error": "malformed target 'tcp://host:port'; expected tcp://HOST:PORT"
+ },
+ {
+  "said": "tcp://::1:9",
+  "describe": "tcp://::1:9",
+  "scheme": "tcp",
+  "host": "::1",
+  "port": 9,
+  "path": "",
+  "options": []
+ },
+ {
+  "said": "exec://t?argv=/x&cache=/a%22b",
+  "error": "malformed target 'exec://t?argv=/x&cache=/a%22b'; cache='/a\"b' is not an exec option"
+ },
+ {
+  "said": "docker://c?env=MAIL=a%40b&exec=a%2Bb%26c@ssh://me@h?IdentityFile=/k",
+  "describe": "docker://c?env=MAIL=a%40b&exec=a%2Bb%26c@ssh://me@h?IdentityFile=/k",
+  "scheme": "docker",
+  "host": "c",
+  "port": 0,
+  "path": "ssh://me@h?IdentityFile=/k",
+  "options": [
+   [
+    "env",
+    "MAIL=a@b"
+   ],
+   [
+    "exec",
+    "a+b&c"
+   ]
+  ]
  }
 ]

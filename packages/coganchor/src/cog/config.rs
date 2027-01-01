@@ -801,17 +801,21 @@ mod tests {
             assert_eq!(taken.is_ok(), native.is_empty(), "{taken:?}");
         }
         AnchorConfig::from_args(&args(&[home, "claude"])).unwrap();
+        // Nor is one refused to a CLI that runs where its work is, on a machine of its own.
+        let taken = AnchorConfig::from_args(&args(&["--harness=same", home, "claude"])).unwrap();
+        assert!(taken.home.is_some());
         let with_target_paths = AnchorConfig::from_args(&args(&[
             "--target=ssh://box",
             "--native",
             "--target-path=~/bin",
+            "--target-path=~",
             "--target-path=/opt/tools/bin",
             "claude",
         ]))
         .unwrap();
         assert_eq!(
             with_target_paths.target_paths,
-            vec!["~/bin".to_owned(), "/opt/tools/bin".to_owned()]
+            ["~/bin", "~", "/opt/tools/bin"]
         );
     }
 }

@@ -1,8 +1,11 @@
 //! Outworlders: asked, shown, and away.
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
 use super::bench::{Bench, Wire, agent};
+use super::calls::limit;
 use crate::seam::run::Outcome;
 use crate::session::lock;
 
@@ -157,4 +160,30 @@ async fn a_question_of_an_epic_that_is_stopped_is_cancelled() {
         Err(why)
     });
     assert_eq!(ran.await.unwrap(), Outcome::Stopped);
+}
+
+/// Nobody is asked once the time of the epic is spent: the flow is told that it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_is_asked_once_a_budget_is_spent() {
+    let mut bench = asks();
+    bench.launch.budget.duration = limit(60.0, true);
+    lock(&bench.person.answers).push_back(json!("blue"));
+    let person = bench.person.clone();
+    let clock = bench.clock.clone();
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let user = &call["agents"]["user"]["outworlder"];
+        let open = json!({"outworlder": user});
+        let session = wire.call("outworlder.open", open).await?["session"].clone();
+        clock.passes(Duration::from_secs(61));
+        let ask = json!({
+            "outworlder": user, "session": session, "prompt": "which?", "context": [],
+        });
+        let why = wire.call("outworlder.run", ask).await.unwrap_err();
+        assert_eq!(why.kind(), "DurationExceeded");
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    assert!(lock(&person.asked).is_empty());
 }

@@ -296,8 +296,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-101: what is found in a file, and which cannot be read, is what the engine in
-    /// Python finds, whose tests have these cases too.
+    /// REQ-DAEMON-101: what is found in a file, and which cannot be read.
     #[test]
     fn req_daemon_101_a_file_is_read_as_every_cli_would() {
         let cases: Value = serde_json::from_str(include_str!("cases.json")).unwrap();

@@ -171,6 +171,99 @@ fn a_turn_writes_its_clis_state_and_never_its_clis_program() {
     }
 }
 
+// --- what a fence carves out ----------------------------------------------------------------
+
+/// What a program tries of a workdir where one directory is kept out of its reach and another to
+/// reading, and of a file that Humanize keeps: whether each went through.
+const CARVED: &str = r#"
+import json, os, sys
+work, cached = sys.argv[1:]
+def at(*names):
+    return os.path.join(work, *names)
+def tried(how, *given):
+    try:
+        how(*given)
+    except OSError:
+        return False
+    return True
+def writes(path):
+    with open(path, "w") as file:
+        file.write("changed")
+def reads(path):
+    with open(path) as file:
+        file.read()
+print(json.dumps({
+    "write ok": tried(writes, at("ok")),
+    "read cache": tried(reads, cached),
+    "write cache": tried(writes, cached),
+    "read secret": tried(reads, at("secret", "key")),
+    "list secret": tried(os.listdir, at("secret")),
+    "write ro": tried(writes, at("ro", "notes")),
+    "read ro": tried(reads, at("ro", "notes")),
+    "make new": tried(writes, at("new")),
+    "move secret": tried(os.rename, at("secret"), at("moved")),
+    "link secret": tried(os.link, at("secret", "key"), at("ro", "key")),
+}))
+"#;
+
+/// What lies beneath a path that is written and is itself kept out of reach, or to reading, stays
+/// so whatever is written around it; and so does what Humanize keeps in a cache that is.
+#[test]
+fn a_fence_holds_what_it_carves_out_of_a_grant() {
+    for sandbox in backends(&Machine::apart()) {
+        for granted in [&[("/", "read"), (".", "write")][..], &[("/", "write")]] {
+            let mut machine = Machine::apart();
+            let (home, work) = (machine.directory("home"), machine.directory("work"));
+            let (secret, ro) = (
+                machine.directory("work/secret"),
+                machine.directory("work/ro"),
+            );
+            let caches = machine.directory("caches");
+            let cached = machine
+                .directory("caches/hmz/archives/digest")
+                .join("flow.py");
+            machine.set("XDG_CACHE_HOME", &caches);
+            let (key, notes, ok) = (secret.join("key"), ro.join("notes"), work.join("ok"));
+            for at in [&key, &notes, &ok, &cached] {
+                fs::write(at, "original").unwrap();
+            }
+            let carved = [
+                (text(&caches), "write"),
+                ("./secret", "none"),
+                ("./ro", "read"),
+            ];
+            let policy = drawn(&[granted, &carved].concat(), &work, &home).dumps();
+            let answer = able(machine.command(BIN), sandbox, Some(&policy));
+            let selected = answer["backend"].as_str().unwrap();
+
+            let tries = py(CARVED, &[text(&work), text(&cached)]);
+            let said = done(&mut put_up(&machine, &policy, sandbox, &work, &tries));
+
+            let said: Value = serde_json::from_str(&well(&said)).unwrap();
+            let expected = json!({
+                "write ok": true,
+                "read cache": false,
+                "write cache": false,
+                "read secret": false,
+                // Bubblewrap mounts an empty directory over it.
+                "list secret": selected == "bwrap",
+                "write ro": false,
+                "read ro": true,
+                // Landlock grants what was there, entry by entry.
+                "make new": selected != "landlock",
+                "move secret": false,
+                "link secret": false,
+            });
+            assert_eq!(said, expected, "{sandbox} {granted:?}");
+            let read = |at: &Path| fs::read_to_string(at).unwrap();
+            assert_eq!(read(&ok), "changed");
+            for at in [&key, &notes, &cached] {
+                assert_eq!(read(at), "original", "{}", at.display());
+            }
+        }
+    }
+}
+
 // --- what a fence reads ---------------------------------------------------------------------
 
 /// Reads the file the permission keeps the agent from, and says whether it could.

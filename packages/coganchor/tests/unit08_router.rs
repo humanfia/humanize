@@ -206,7 +206,11 @@ fn rewriting() {
 fn a_redirect_answers_by_the_entry_that_says_most() {
     let router = router(
         RouterConfig {
-            redirects: p(&[("/h/.c", "/p/all"), ("/h/.c/creds.json", "/p/creds.json")]),
+            redirects: p(&[
+                ("/h/.c", "/p/all"),
+                ("/h/.c/creds.json", "/p/creds.json"),
+                ("/x", "/y/./z"),
+            ]),
             ..Default::default()
         },
         "",
@@ -217,6 +221,7 @@ fn a_redirect_answers_by_the_entry_that_says_most() {
     );
     assert_eq!(router.swap("/h/.c/other").as_deref(), Some("/p/all/other"));
     assert_eq!(router.swap("/h/elsewhere"), None);
+    assert_eq!(router.swap("/x").as_deref(), Some("/y/z"));
 }
 
 #[test]
