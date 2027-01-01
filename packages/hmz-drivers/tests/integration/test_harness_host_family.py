@@ -15,7 +15,7 @@ from tests.support.daemon.agents_helpers import OPENCODE
 from tests.support.doubles_agents import CHATTING, Standins, standins
 
 from ..support.harness_owner import BUILTIN, Owner
-from ..support.harness_programs import KEPT, runs, starting
+from ..support.harness_programs import KEPT, fault, runs, starting
 from ..support.harness_talk import Talk, agent, opening, placement
 from .test_agents_omp import OMP
 from .test_agents_pi import PI
@@ -164,6 +164,27 @@ def test_a_turn_given_up_ends_its_cli_and_the_next_is_taken(
     assert going.refused().kind == "Cancelled"
     owner.waits(lambda: not running(pid), 30)
     assert talk.turn(prompt="two")["text"] == "two"
+
+
+@pytest.mark.parametrize(
+    ("harness", "method"),
+    [
+        *((harness, "process.start") for harness in FAMILY),
+        *((harness, "home.open") for harness in ("pi", "qwen", "omp")),
+        ("opencode", "process.run"),
+    ],
+    indirect=["harness"],
+)
+@pytest.mark.parametrize("kind", ["HarnessSandboxed", "HarnessMissing"])
+def test_what_the_owner_refuses_a_cli_for_is_what_the_turn_is_refused_with(
+    owner: Owner, held: Standins, tmp_path: Path, method: str, kind: str
+) -> None:
+    """Its kind and its words, whichever it was asked first; and no CLI goes on without it."""
+    why = "nothing of this machine's holds it"
+    owner.on[method] = lambda _asked: fault(kind, why)
+    refused = talks(owner, tmp_path).start(prompt="one").refused()
+    assert (refused.kind, refused.message) == (kind, why)
+    assert "one" not in prompts(held)
 
 
 #: A machine that the work is on, and another that the harness is asked to run on.
