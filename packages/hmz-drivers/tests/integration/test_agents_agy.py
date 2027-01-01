@@ -31,7 +31,6 @@ from hmz.coganchor.agents import (
     ReflectiveTool,
     Unserved,
 )
-from hmz.coganchor.agents.skills import Loaded
 from tests.support.doubles_agents import (
     Call,
     Standins,
@@ -42,6 +41,7 @@ from tests.support.homes import setting
 
 from ..support.harness_programs import TOOLS
 from ..support.owner_here import Here, owning
+from ..support.owner_scripted import serving
 
 CONFIG = AntigravityCLIAgentConfig(model="gemini-stand-in", effort="high")
 
@@ -142,42 +142,15 @@ def standin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     return held
 
 
-@pytest.fixture(params=["its owner", "itself"])
+@pytest.fixture
 def agy(
-    request: pytest.FixtureRequest,
     standin: Standins,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Standins:
-    """The CLI, started by the owner, or by the engine for an agent that has none."""
-    if request.param == "its owner":
-        owning(AntigravityCLIAgent, "agy", tmp_path, monkeypatch)
+    """The CLI, started by the owner of each agent."""
+    owning(AntigravityCLIAgent, "agy", tmp_path, monkeypatch)
     return standin
-
-
-@pytest.mark.parametrize("agy", ["itself"], indirect=True)
-def test_a_turn_runs_in_a_virtual_home_of_humanizes_agents_and_the_flows_skills(
-    agy: Standins, tmp_path: Path
-) -> None:
-    real = tmp_path / "home" / ".gemini" / "antigravity-cli"
-    (real / "agents").mkdir(parents=True)
-    (real / "agents" / "mine.md").write_text("the user's own\n")
-    skill = tmp_path / "flow" / "review"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: review\n---\n")
-    agent = AntigravityCLIAgent(
-        AntigravityCLIAgentConfig(model="gemini-stand-in", effort="high")
-    )
-    agent.loads([Loaded("review", skill)])
-
-    said = agent.new()("home")
-
-    found = said.split()
-    assert "agents/hmz-read-only.md" in found
-    assert "agents/mine.md" in found
-    assert "skills/review" in found
-    assert sorted(one.name for one in (real / "agents").iterdir()) == ["mine.md"]
-    assert not (real / "skills").exists()
 
 
 def test_a_turn_says_what_it_did_and_what_it_spent(agy: Standins) -> None:
@@ -290,43 +263,19 @@ def _plugins_sorted_last(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pat
     return tmp_path / "a"
 
 
-@pytest.mark.parametrize("agy", ["itself"], indirect=True)
 def test_a_tool_the_flow_offers_is_called_through_a_plugin_of_humanizes(
     agy: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    asked: list[str] = []
-    session = AntigravityCLIAgent(CONFIG).new(
-        _plugins_sorted_last(tmp_path, monkeypatch)
-    )
+    works = _plugins_sorted_last(tmp_path, monkeypatch)
+    agent = serving(AntigravityCLIAgent(CONFIG), "secret")
+    session = agent.new(works)
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
 
-    def secret() -> str:
-        asked.append("secret")
-        return "zanzibar-417"
-
-    session.offers([ReflectiveTool("secret", "Says the secret word.", secret)])
-
-    assert session("call secret") == "zanzibar-417"
-    assert asked == ["secret"]
+    assert session("call secret") == "{}"
     session.offers(None)
     assert session("call secret") == "no tool secret"
     first, second = agy.calls()
     assert first.pid != second.pid
-
-
-@pytest.mark.parametrize("agy", ["itself"], indirect=True)
-def test_a_fence_pinned_for_a_conversation_is_no_sandbox_asked_of_agy(
-    agy: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Which way its fence is put up is Humanize's own, with a flow's tools offered too."""
-    session = AntigravityCLIAgent(replace(CONFIG, fence_backend="bwrap")).new(
-        _plugins_sorted_last(tmp_path, monkeypatch)
-    )
-    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "kiwi")])
-
-    assert session("hello") == "hello"
-    assert session("call secret") == "kiwi"
-    assert agy.calls()
-    assert all("--sandbox" not in call.argv for call in agy.calls())
 
 
 @pytest.mark.parametrize("afar", [False, True])
@@ -393,23 +342,20 @@ def test_tools_carried_beside_what_it_is_given_are_gone_with_the_session(
 
 
 def _beside(
-    started: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[AntigravityCLISession, AntigravityCLIAgent, Here | None]:
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[AntigravityCLISession, AntigravityCLIAgent, Here]:
     """A session offering a tool, whose plugin is in the temporary directory `t`.
 
-    Started by its owner, who says what serves the tools, or by the engine: each answers `{}`.
+    Its owner says what serves the tool, which answers `{}`.
     """
     (tmp_path / "t").mkdir()
     (tmp_path / "srv").mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "t"))
-    here = None if started == "itself" else Here(tmp_path, "agy")
-    if here is None:
-        _given(tmp_path / "a", monkeypatch)
+    here = Here(tmp_path, "agy")
     agent = AntigravityCLIAgent(CONFIG)
-    if here is not None:
-        agent.owned = here.session(
-            cwd=str(tmp_path / "srv"), tools=(sys.executable, "-c", TOOLS, "secret")
-        )
+    agent.owned = here.session(
+        cwd=str(tmp_path / "srv"), tools=(sys.executable, "-c", TOOLS, "secret")
+    )
     session = agent.new(tmp_path / "srv")
     session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "{}")])
     return session, agent, here
@@ -421,11 +367,10 @@ def _added(call: Call) -> Path:
     return Path(named[-1])
 
 
-@pytest.mark.parametrize("started", ["its owner", "itself"])
 def test_tools_carried_beside_what_it_is_given_stay_while_one_process_has_them(
-    standin: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, started: str
+    standin: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session, _, _ = _beside(started, tmp_path, monkeypatch)
+    session, _, _ = _beside(tmp_path, monkeypatch)
 
     for _ in range(3):
         assert session("call secret") == "{}"
@@ -438,12 +383,11 @@ def test_tools_carried_beside_what_it_is_given_stay_while_one_process_has_them(
     assert not list((tmp_path / "t").iterdir())
 
 
-@pytest.mark.parametrize("started", ["its owner", "itself"])
 def test_tools_carried_beside_what_it_is_given_are_made_anew_for_a_new_process(
-    standin: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, started: str
+    standin: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """As what the agent ran may have written there: one that ended by itself, or for others."""
-    session, _, _ = _beside(started, tmp_path, monkeypatch)
+    session, _, _ = _beside(tmp_path, monkeypatch)
     assert session("call secret") == "{}"
     first = _added(standin.calls()[-1])
 
@@ -467,8 +411,7 @@ def test_an_owner_whose_tools_are_reached_another_way_has_it_started_again_with_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Never written over where the process that is up has it, which what that runs may change."""
-    session, agent, here = _beside("its owner", tmp_path, monkeypatch)
-    assert here is not None
+    session, agent, here = _beside(tmp_path, monkeypatch)
     assert session("call secret") == "{}"
     (first,) = (tmp_path / "t").iterdir()
 

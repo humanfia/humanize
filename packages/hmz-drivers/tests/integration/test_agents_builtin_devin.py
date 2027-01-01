@@ -16,17 +16,13 @@ from devin_driver.devin_agent import (
     DevinAgentConfig,
     DevinSession,
 )
-from hmz.coganchor import fence as fences
-from hmz.coganchor import providers
 from hmz.coganchor.agents import Budget, Failed, Moment, ReflectiveTool, driver
 from hmz.coganchor.agents.event import Unrecoverable
-from hmz.coganchor.fence import Fence
-from hmz.drivers._internal.model.accounts import Provider
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import fenceable
 from tests.support.coganchor.doubles_u5 import configured, heard, line, spawning
 
 from ..support import client
+from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping
@@ -59,8 +55,9 @@ def _home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-def _agent(**said: Any) -> DevinAgent:
-    return DevinAgent(DevinAgentConfig(**configured("claude-opus-5", said)))
+def _agent(held: Held | None = None, **said: Any) -> DevinAgent:
+    agent = DevinAgent(DevinAgentConfig(**configured("claude-opus-5", said)))
+    return agent if held is None else held.on(agent)
 
 
 def _update(**update: Any) -> str:
@@ -236,7 +233,7 @@ def test_turn_streams_events_meters_tokens_extracts_tool_name_and_cleans_config(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     spawned = spawning(monkeypatch, answers=_acp())
-    agent = _agent(effort="high", fence=Fence(write=("/",), online=True))
+    agent = _agent(effort="high", held=Held(write=("/",), online=True))
     heard(agent)
     seen_tools: list[str] = []
 
@@ -272,6 +269,8 @@ def test_turn_streams_events_meters_tokens_extracts_tool_name_and_cleans_config(
         json.loads(cfg_path.read_text(encoding="utf-8"))["read_config_from"]["cloud"]
         is False
     )
+    # Which goes with the session it was written for.
+    assert cfg_path.is_relative_to(agent.given())
 
     sent = _told(process.told)
     assert [one["method"] for one in sent] == [
@@ -287,9 +286,6 @@ def test_turn_streams_events_meters_tokens_extracts_tool_name_and_cleans_config(
         "configId": "thought_level",
         "value": "high",
     }
-
-    agent.stop()
-    assert not cfg_path.exists()
 
 
 def _thinking_devin(
@@ -428,6 +424,7 @@ def test_devin_refuses_an_override_when_the_new_model_omits_its_thought_level(
     assert [one["method"] for one in sent] == [
         "initialize",
         "session/load",
+        "session/set_mode",
         "session/set_config_option",
     ]
     assert sent[-1]["params"]["configId"] == "model"
@@ -583,8 +580,9 @@ def test_multi_request_usage_updates_accumulate_and_trip_output_budget(
     assert session2.spent()["output"] == 18.0
 
 
-def test_permission_request_is_granted_under_fence_and_refused_without_one(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("held", [Held(write=("/",)), None])
+def test_a_permission_asked_mid_turn_is_granted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, held: Held | None
 ) -> None:
     perm_req = line(
         {
@@ -600,26 +598,15 @@ def test_permission_request_is_granted_under_fence_and_refused_without_one(
         }
     )
 
-    spawned_fenced = spawning(
+    spawned = spawning(
         monkeypatch, answers=_acp((perm_req, _chunk("agent_message_chunk", "ok")))
     )
-    fenced_agent = _agent(fence=Fence(write=("/",), online=True))
-    heard(fenced_agent)
-    events = _turn(fenced_agent.new(tmp_path), "run")
+    agent = _agent(held=held)
+    heard(agent)
+    events = _turn(agent.new(tmp_path), "run")
     assert events[-1].text == "ok"
-    reply = next(one for one in _told(spawned_fenced[0].told) if one.get("id") == 99)
+    reply = next(one for one in _told(spawned[0].told) if one.get("id") == 99)
     assert reply["result"]["outcome"] == {"outcome": "selected", "optionId": "allow-1"}
-
-    spawned_open = spawning(monkeypatch, answers=_acp((perm_req,), stop="cancelled"))
-    open_agent = _agent()
-    heard(open_agent)
-    with pytest.raises(Failed, match="Humanize did not permit a tool call"):
-        _turn(open_agent.new(tmp_path), "run")
-    reply_open = next(one for one in _told(spawned_open[0].told) if one.get("id") == 99)
-    assert reply_open["result"]["outcome"] == {
-        "outcome": "selected",
-        "optionId": "deny-1",
-    }
 
 
 def test_public_offers_bridges_mcp_tools_and_schema_is_appended_once(
@@ -648,33 +635,13 @@ def test_public_offers_bridges_mcp_tools_and_schema_is_appended_once(
     agent.stop()
 
 
-def _held(agent: DevinAgent, monkeypatch: pytest.MonkeyPatch, where: Path) -> Fence:
-    """The fence that a turn of it puts around the CLI, as one with no owner does."""
-    held: list[Fence] = []
-
-    def inside(argv: Any, fence: Fence, *, sandbox: str = "") -> Any:
-        del sandbox
-        held.append(fence)
-        return argv
-
-    monkeypatch.setattr(fences, "enforceable", fenceable)
-    monkeypatch.setattr(fences, "inside", inside)
-    spawning(monkeypatch, answers=_acp())
-    _turn(agent.new(where))
-    return held[0]
-
-
-def test_fenced_carves_out_install_grants_config_and_policy_and_preserves_ports(
+def test_an_owner_is_asked_for_the_policy_the_sessions_and_the_hosts_by_their_ports(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     data_home = tmp_path / "xdg-data"
     config_home = tmp_path / "xdg-config"
     sessions_dir = tmp_path / "scratch-sessions"
-    install_bin = (
-        data_home / "devin" / "cli" / "_versions" / "3000.16.16" / "bin" / "devin"
-    )
-    install_bin.parent.mkdir(parents=True)
-    install_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+    (data_home / "devin").mkdir(parents=True)
     (data_home / "devin" / "credentials.toml").write_text(
         'api_server_url = "https://custom.corp.example:8443"\n'
         'devin_api_url = "https://devin-api.corp.example"\n'
@@ -697,50 +664,23 @@ def test_fenced_carves_out_install_grants_config_and_policy_and_preserves_ports(
 
     work = tmp_path / "work"
     work.mkdir()
-    agent = _agent(fence=Fence(read=(str(work),), write=(), online=False))
-    fenced = _held(agent, monkeypatch, work)
-    # Devin installation binary must be read-only (never writable) under the fence.
-    assert fenced.allows(install_bin, write=True) is False
-    assert fenced.allows(install_bin, write=False) is True
+    agent = _agent(held=Held(read=(str(work),), online=False))
+    spawned = spawning(monkeypatch, answers=_acp())
+    _turn(agent.new(work))
+    (asked,) = cast("Scripted", agent.owned.owner).asked
+    needs = asked["needs"]
     # Managed policy and isolated --config file must be readable under a restrictive fence.
-    assert fenced.allows(policy, write=False) is True
-    cfg_path = Path(agent.config_path())
-    assert fenced.allows(cfg_path, write=False) is True
-    assert cfg_path.is_relative_to(agent.given())
+    assert needs["read"] == [str(policy)]
+    at = spawned[0].args
+    assert Path(at[at.index("--config") + 1]).is_relative_to(agent.given())
     # Mutable state and explicit port hosts are granted cleanly without choking on bad URLs.
-    assert str(sessions_dir) in fenced.write
-    assert "acme.enterprise.example:9443" in fenced.hosts
-    assert "custom.corp.example:8443" in fenced.hosts
-    assert "devin-api.corp.example" in fenced.hosts
-    assert "webapp.corp.example" in fenced.hosts
-    agent.stop()
-
-
-def test_fenced_reads_named_providers_credentials_not_personal_ones(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    data_home = tmp_path / "xdg-data"
-    (data_home / "devin").mkdir(parents=True)
-    (data_home / "devin" / "credentials.toml").write_text(
-        'api_server_url = "https://personal.example"\n', encoding="utf-8"
-    )
-    monkeypatch.setenv("XDG_DATA_HOME", str(data_home))
-    named_provider = Provider(cli="devin", name="work", way="login")
-    signed = providers.at(named_provider) / "home" / "credentials.toml"
-    signed.parent.mkdir(parents=True)
-    signed.write_text(
-        'api_server_url = "https://work-account.example:8443"\n', encoding="utf-8"
-    )
-
-    def find_provider(_cli: str, _name: str) -> Provider:
-        return named_provider
-
-    monkeypatch.setattr(providers, "find", find_provider)
-
-    agent = _agent(provider="work", fence=Fence(write=(str(tmp_path),), online=False))
-    fenced = _held(agent, monkeypatch, tmp_path)
-    assert "work-account.example:8443" in fenced.hosts
-    assert "personal.example" not in fenced.hosts
+    assert str(sessions_dir) in needs["write"]
+    assert set(needs["hosts"]) == {
+        "acme.enterprise.example:9443",
+        "custom.corp.example:8443",
+        "devin-api.corp.example",
+        "webapp.corp.example",
+    }
     agent.stop()
 
 

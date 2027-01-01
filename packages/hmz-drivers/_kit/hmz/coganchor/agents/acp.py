@@ -57,7 +57,6 @@ import json
 import os
 import shlex
 import signal
-import stat
 import subprocess
 import threading
 from dataclasses import dataclass, field
@@ -65,13 +64,12 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor._internal.model.accounts import AUTO
-from hmz.coganchor.beneath import Resolved
 from hmz.coganchor.launch import Launch, popen, run
 from hmz.coganchor.owned import Refused, work_file
 
 from . import stderr
 from .background import BackgroundWait
-from .base import AgentBase, SessionBase, _within
+from .base import AgentBase, SessionBase
 from .config import AgentConfig, Unserved
 from .event import Event, Failed, Saying, Unrecoverable
 from .session import _ended
@@ -79,12 +77,13 @@ from .session_process import DRAIN_SECONDS
 from .watchdog import Watchdog
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Iterator, Mapping
     from io import BufferedReader
 
     from pydantic import BaseModel
 
     from hmz.coganchor.fence import Fence
+    from hmz.coganchor.owned import Process
 
 #: The version of the protocol this speaks, as an integer. Sent on the way in and read back
 #: out of the answer: an agent answers with the version it will actually speak, which is the
@@ -120,8 +119,8 @@ _GRANTS = ("allow_once", "allow_always")
 _ALWAYS = "_always"
 
 #: How a tool call reaching past the fence is refused: the one kind that refuses without the
-#: agent writing a rule down for the next time, which is what `reject_always` does in the one
-#: ACP server whose behaviour it was checked against (see grok's `_REFUSES`).
+#: agent writing a rule down for the next time, which is what `reject_always` does in Grok Build,
+#: the one ACP server whose behaviour it was checked against.
 _REFUSES = ("reject_once",)
 
 #: The kinds of tool call that change what they name, which the fence has to let be written
@@ -232,7 +231,7 @@ class AcpConnection:
     argv: list[str]
     environ: dict[str, str] | None = None
     cwd: str | None = None
-    proc: subprocess.Popen[str] | None = None
+    proc: Process | None = None
     #: What each request is waiting for, by the id it was sent under, and the lock that keeps
     #: two threads from writing half a line each.
     answers: dict[int, Any] = field(default_factory=dict[int, Any])
@@ -417,7 +416,7 @@ class _Terminal:
     only thing worth watching was happening.
     """
 
-    proc: subprocess.Popen[bytes]
+    proc: Process
     limit: int
     said: bytes = b""
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -487,7 +486,7 @@ class _Terminal:
         if self.proc.poll() is None:
             # Asking a process to stop and then making it is the same call whichever way its
             # streams were opened, which is the whole of what the cast says.
-            _ended(cast("subprocess.Popen[str]", self.proc))
+            _ended(self.proc)
 
 
 class AcpSession(SessionBase):
@@ -567,11 +566,9 @@ class AcpSession(SessionBase):
         if self._link is not None:
             return self._link
         agent = cast("AcpAgent", self._agent)
-        argv = self._agent.spawned(list(agent.command), self.cwd, **self._starts())
-        anchor = self._agent.anchor
+        argv = self._agent.spawned(list(agent.command), **self._starts())
         offered = self._reads_files or self._writes_files or self._terminals
-        runs = self._agent.runs
-        if offered and runs is not None and runs.where != "here":
+        if offered and self._agent.runs.where != "here":
             raise Failed(
                 1,
                 argv,
@@ -580,32 +577,18 @@ class AcpSession(SessionBase):
                 "machine's; reads_files, writes_files and terminals offer it this one, and "
                 "must be off for a turn that lands there",
             )
-        if offered and anchor is not None and anchor.native:
-            # The CLI is the target's own, so a file this client read and a command it ran
-            # would be this machine's -- which is not where the work lands. Refused where the
-            # conversation opens rather than answered from the wrong machine.
-            raise Failed(
-                1,
-                argv,
-                "",
-                f"this agent's CLI runs on {anchor.target}, whose files and commands are "
-                "that machine's; reads_files, writes_files and terminals offer it this "
-                "one, and must be off for a turn that lands there",
-            )
         # What the shelf held, read before the process is started, as the account is.
         pathed = self._agent.shelf.names()
         link = AcpConnection(
             argv=argv,
             environ=self._environ(),
-            cwd=None if self._agent.anchor is not None else self._workspace(),
+            cwd=self._workspace(),
             errors_to=self._agent.errors_to,
         )
         self._as, self._pathed = self._agent.node().name, pathed
         self._telling = self._agent.toolbox.names()
         try:
             link.start()
-            # Its turns run in this process from here: what holds it holds the session.
-            self._runs_in(argv)
             self._agreed(
                 self._settle(
                     link,
@@ -635,22 +618,13 @@ class AcpSession(SessionBase):
     def _starts(self) -> Mapping[str, Any]:
         """What whoever added this CLI declared that it needs.
 
-        The hosts its model is at, for where the session has no network, and the directories it
-        keeps its state in: those last for an agent without an owner alone, who knows them, and
-        which of what they hold is not the CLI's. Nothing is said for one that declared nothing,
-        nor of a path that is under no directory anybody named, which no fence could let through.
+        The hosts its model is at, for where the session has no network. Nothing is said for one
+        that declared none.
         """
         from hmz.coganchor import backends
 
-        hosts, state = backends.declared(self._agent.backend)
-        said = state if self._agent.owned is None else ()
-        written = [os.path.expanduser(one) for one in said]  # noqa: PTH111
-        needs = {
-            "hosts": list(hosts),
-            "write": [one for one in written if os.path.isabs(one)],  # noqa: PTH117
-        }
-        needs = {name: said for name, said in needs.items() if said}
-        return {"needs": needs} if needs else {}
+        hosts, _ = backends.declared(self._agent.backend)
+        return {"needs": {"hosts": list(hosts)}} if hosts else {}
 
     def _offering(self) -> dict[str, Any]:
         """What this client says it can do, which is nothing it was not asked for.
@@ -871,12 +845,8 @@ class AcpSession(SessionBase):
             link.refuse(at, f"{path}: outside what this agent may read", _FAILED)
             return
 
-        def may(named: str) -> bool:
-            return not self._outside(named, write=False)
-
         try:
-            owned = self._agent.owned is not None
-            held = self._fetched(path) if owned else self._opened(path, may)
+            held = self._fetched(path)
         except _Withheld:
             link.refuse(at, f"{path}: outside what this agent may read", _FAILED)
             return
@@ -922,31 +892,10 @@ class AcpSession(SessionBase):
         with io.TextIOWrapper(io.BytesIO(held), encoding="utf-8") as reading:
             return reading.read()
 
-    @staticmethod
-    def _opened(path: str, may: Callable[[str], bool]) -> str:
-        """The same of an agent this process starts itself: read here, where `may` lets it."""
-        # Where its links lead now, held through no link, judged again there -- never on
-        # procfs, whose entries are this client's own -- and read only while it is the
-        # file judged.
-        with Resolved.of(os.path.realpath(path)) as found:
-            seen = found.entry()
-            if not found.allowed(may, seen):
-                raise _Withheld
-            if seen is None:
-                raise FileNotFoundError(
-                    errno.ENOENT, os.strerror(errno.ENOENT), found.at
-                )
-            if not stat.S_ISREG(seen.st_mode):
-                # A device or a pipe, which a read of the whole would never finish.
-                raise _Odd
-            with os.fdopen(found.reopened(seen), encoding="utf-8") as reading:
-                return reading.read()
-
     def _writes(self, link: AcpConnection, at: object, params: dict[str, Any]) -> None:
         """Writes a file for the agent.
 
-        The directories it is under are made where this process writes it, and have to be there
-        where the owner does.
+        The directories it is under have to be there.
 
         Args:
           link: The agent.
@@ -958,18 +907,9 @@ class AcpSession(SessionBase):
             link.refuse(at, f"{path}: outside what this agent may write", _FAILED)
             return
 
-        def may(named: str) -> bool:
-            return not self._outside(named, write=True)
-
         text = str(params.get("content") or "")
         try:
-            if self._agent.owned is not None:
-                self._sent(str(path), text)
-            else:
-                self._put(path, text, may)
-        except _Withheld:
-            link.refuse(at, f"{path}: outside what this agent may write", _FAILED)
-            return
+            self._sent(str(path), text)
         except _Odd:
             link.refuse(at, f"{path}: not a regular file", _FAILED)
             return
@@ -990,41 +930,15 @@ class AcpSession(SessionBase):
           ValueError: It is no text that can be.
           subprocess.TimeoutExpired: It was not in time.
         """
-        owned = self._agent.owned
-        assert owned is not None  # noqa: S101
         # What its account adds to any command of the session comes after, and is not read.
         argv = ["/bin/sh", "-c", _WRITING, "humanize", path]
-        launch = Launch(argv, owned=owned.start({}, callbacks=False))
+        launch = Launch(argv, owned=self._agent.owned.start({}, callbacks=False))
         ended = run(launch, input=text.encode("utf-8"), timeout=_WRITTEN)
         if ended.returncode == _ODD:
             raise _Odd
         if ended.returncode:
             said = ended.stderr.decode("utf-8", "replace").strip()
             raise OSError(said or f"writing it ended with {ended.returncode}")
-
-    @staticmethod
-    def _put(path: Path, text: str, may: Callable[[str], bool]) -> None:
-        """The same of an agent this process starts itself: written here, where `may` lets it."""
-        # The directories it is under made where the agent may write them, and it judged
-        # again where it is held: never on procfs, whose entries are this client's own.
-        with Resolved.of(os.path.realpath(path), make=may) as found:
-            seen = found.entry()
-            if not found.allowed(may, seen):
-                raise _Withheld
-            if seen is not None and not stat.S_ISREG(seen.st_mode):
-                raise _Odd
-            # Opened without waiting for a reader, and written only where what was opened
-            # is a regular file: a pipe or a device put there since it was looked at is
-            # never waited on.
-            flags = (
-                os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_NONBLOCK
-            )
-            held = os.open(found.name, flags, 0o666, dir_fd=found.dir)
-            if not stat.S_ISREG(os.fstat(held).st_mode):
-                os.close(held)
-                raise _Odd
-            with os.fdopen(held, "w", encoding="utf-8") as writing:
-                writing.write(text)
 
     def _terminal(
         self, link: AcpConnection, method: str, at: object, params: dict[str, Any]
@@ -1078,41 +992,31 @@ class AcpSession(SessionBase):
             str(params.get("command") or ""),
             *(str(one) for one in cast("list[Any]", params.get("args") or [])),
         ]
-        # The environment the agent itself runs under, plus what it named for this command:
-        # a command run beside the agent is one run as the agent, which is what an account
-        # signed in for these turns has to reach.
-        environ = dict(self._environ() or os.environ)
         asked: dict[str, str] = {}
         for one in cast("list[Any]", params.get("env") or []):
             if isinstance(one, dict):
                 held = cast("dict[str, Any]", one)
                 asked[str(held.get("name") or "")] = str(held.get("value") or "")
-        owned = self._agent.owned
-        if owned is not None:
-            # A program of the session, which its owner holds as it does the agent.
-            account = self._agent.provider
-            command = ["env", *_settings(asked), *argv]
-            if account is not None and account.args:
-                # Its owner puts those after any command of the session's, and they are the CLI's
-                # alone: here they are what the shell calls `$1` and on, which nothing reads.
-                said = shlex.join(command)
-                command = ["/bin/sh", "-c", f"exec {said}", "humanize"]
-            walled: list[str] = Launch(
-                command,
-                owned=owned.start(
-                    {} if account is None else account.env, callbacks=False
-                ),
-            )
-        else:
-            walled = self._walled(argv, asked)
-        if walled == argv:
-            environ |= asked
+        # A program of the session, which its owner holds as it does the agent.
+        account = self._agent.provider
+        command = ["env", *_settings(asked), *argv]
+        if account is not None and account.args:
+            # Its owner puts those after any command of the session's, and they are the CLI's
+            # alone: here they are what the shell calls `$1` and on, which nothing reads.
+            said = shlex.join(command)
+            command = ["/bin/sh", "-c", f"exec {said}", "humanize"]
+        launch = Launch(
+            command,
+            owned=self._agent.owned.start(
+                {} if account is None else account.env, callbacks=False
+            ),
+        )
         # Nothing and nothing at all are the same answer: a client holding none of what a
         # command said is a client the agent asked for output it cannot use.
         limit = _counted(params.get("outputByteLimit")) or _OUTPUT
         try:
             proc = popen(
-                walled,
+                launch,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 # Together, because a terminal is one screen: a command's complaints belong
@@ -1120,7 +1024,7 @@ class AcpSession(SessionBase):
                 stderr=subprocess.STDOUT,
                 # Bytes, because the limit the agent names is in bytes and because a command
                 # that wrote something that is not text is not a turn to fail.
-                env=environ,
+                env=self._environ(),
                 cwd=str(params.get("cwd") or self._workspace()),
             )
         except OSError as why:
@@ -1144,10 +1048,7 @@ class AcpSession(SessionBase):
     def _outside(self, path: str | os.PathLike[str], *, write: bool) -> bool:
         """Whether the fence keeps the agent from a path this client was asked to touch.
 
-        Judged as Humanize judges what it reads or writes for an agent outside its fence
-        (:func:`~hmz.coganchor.agents.base._within`): this client is not inside the wall and
-        follows links itself where it opens a file, so the path with its links followed, and
-        each root of the fence where it leads through no link the agent could have made.
+        Judged by the session's own permission, as its owner judges it.
 
         Args:
           path: The path, as the agent named it.
@@ -1156,46 +1057,7 @@ class AcpSession(SessionBase):
         Returns:
           Whether it is out of reach, which is never for an agent held to no fence.
         """
-        if self._agent.permit is not None:
-            return not self._agent.permits(write=write)(os.fspath(path))
-        fence = self._agent.fenced()
-        if fence is None or fence.open:
-            return False
-        return not _within(fence, write=write)(os.fspath(path))
-
-    def _walled(self, argv: list[str], named: dict[str, str]) -> list[str]:
-        """A command this client runs for the agent, inside the fence the agent is in.
-
-        A terminal is this client's own process rather than the agent's, and so is outside
-        the wall :meth:`~hmz.coganchor.agents.base.AgentBase.spawned` put around the agent:
-        a command the agent could not run itself would otherwise be one it had this client
-        run for it. So it is put inside the same one -- with what the agent named for its
-        environment set by `env` inside the wall rather than on the wrapper outside it, since
-        a `PYTHONPATH` or an `LD_PRELOAD` the agent chose is code the wrapper would otherwise
-        run before the wall is up.
-
-        Args:
-          argv: The command, as the agent asked for it.
-          named: What the agent asked for it to be run with.
-
-        Returns:
-          The command to run: `argv` itself for an agent held to no fence.
-        """
-        fence = self._agent.fenced()
-        if fence is None:
-            return argv
-        rest = self._agent.natively(fence)
-        if rest.open:
-            return argv
-        from hmz.coganchor import statepaths
-        from hmz.coganchor.fence import inside
-
-        read = statepaths.programs(argv[0], rest)
-        return inside(
-            ["env", *_settings(named), *argv],
-            rest.granting(read=read),
-            sandbox=self._agent.config.fence_backend,
-        )
+        return not self._agent.permits(write=write)(os.fspath(path))
 
     def _reaches(self, params: dict[str, Any]) -> bool:
         """Whether a tool call names a file the fence keeps the agent from.

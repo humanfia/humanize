@@ -472,6 +472,14 @@ def test_what_codex_remembers_is_the_flow_s_where_it_is_given_a_place(
     (without,) = opened["without"]
     assert without.startswith("memories")
     assert not here.of("home.write")
+    # Which it keeps only where it is told to: it does not by itself.
+    (started,) = here.of("process.start")
+    argv: list[str] = started["argv"]
+    told = [
+        argv[at : at + 2] for at, one in enumerate(argv) if one in ("--enable", "-c")
+    ]
+    assert ["--enable", "memories"] in told
+    assert ["-c", "memories.generate_memories=true"] in told
 
 
 # --------------------------------------------------------------- what goes, and what is left

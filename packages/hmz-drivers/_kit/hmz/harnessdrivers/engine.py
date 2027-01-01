@@ -11,23 +11,16 @@ A harness driver's agent subclasses one of the bases here, and its sessions one 
 
 Around them: the :class:`Event` a turn yields and its kinds, the hooks a flow hangs on an
 agent (:class:`Moment`, :class:`Occasion`, :class:`Verdict` ...), the helpers that start a
-program as a turn of this run starts one (:func:`popen`, :func:`run`), a CLI's home built for
-one run (:func:`merged`, :func:`merger`, and what a merger copies the user's files with and
-makes a directory among them with, outside the agent's fence: :func:`copied` and
-:func:`unlinked`), the flow's own
-tools served to a CLI
-(:class:`Toolbox`, :func:`serve`),
-a skill as a listing of a CLI's says it (:class:`Skill`, :func:`shortened_skill`), and the
-session readers a trace is built
-of (:class:`Session`, :class:`Action`, ..., and :mod:`wire`, protobuf read by field number
-with no schema to read it against), which read a CLI's home through no link
-(:func:`records`, :func:`opened`, and :func:`reached` for what is opened by name).
+program as a turn of this run starts one (:func:`popen`, :func:`run`), the flow's own tools
+served to a CLI (:class:`Toolbox`, :func:`serve`), a skill as a listing of a CLI's says it
+(:class:`Skill`, :func:`shortened_skill`), and the session readers a trace is built of
+(:class:`Session`, :class:`Action`, ..., and :mod:`wire`, protobuf read by field number with no
+schema to read it against), which read a CLI's home through no link (:func:`records`,
+:func:`opened`, and :func:`reached` for what is opened by name).
 
 What a driver asks its CLI's catalogue with is here too: :func:`loaded`, the one JSON object
 a CLI printed; :func:`rungs`, the efforts one model takes; and :func:`strict`, a JSON Schema
-held closed as a strict structured output takes it -- beside :func:`supervises`, whether a
-turn can be supervised on this machine at all, and :func:`open_everywhere`, whether a fence
-holds nothing on any machine it is drawn on, rather than on this one alone.
+held closed as a strict structured output takes it.
 
 The owner of a driver's process starts its CLIs, over the calls of `protocol/harnessdriver`:
 :func:`popen` and :func:`run` do so as they are, and answer a :class:`Process`. For that are
@@ -39,9 +32,9 @@ itself.
 Everything here is the very object Humanize's own drivers use, re-exported: a package
 importing it from here rather than from `hmz.coganchor` keeps working when the engine's
 modules move. The modules a driver reaches for whole -- the facts of every CLI
-(:mod:`~hmz.coganchor.backends`), the accounts (:mod:`~hmz.coganchor.providers`), the models
-(:mod:`~hmz.coganchor.models`), prices, settings and a litellm account as litellm's own
-parameters (:mod:`~hmz.harnessdrivers._shared.litellm_params`) -- are here as modules.
+(:mod:`~hmz.coganchor.backends`), the models (:mod:`~hmz.coganchor.models`), prices, settings
+and a litellm account as litellm's own parameters
+(:mod:`~hmz.harnessdrivers._shared.litellm_params`) -- are here as modules.
 """
 
 from __future__ import annotations
@@ -50,7 +43,7 @@ import json
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
-    from hmz.coganchor import backends, models, prices, providers
+    from hmz.coganchor import backends, models, prices
     from hmz.coganchor.agents import ReflectiveCommand, ReflectiveTool
     from hmz.coganchor.agents._inputs import snapshot
     from hmz.coganchor.agents.acp import (
@@ -95,7 +88,6 @@ if TYPE_CHECKING:
         SessionBase,
         StreamSessionBase,
         identifying,
-        open_everywhere,
     )
     from hmz.coganchor.agents.config import (
         CUTOFFS,
@@ -105,7 +97,6 @@ if TYPE_CHECKING:
         Budget,
         Unfenced,
         Unserved,
-        anchored,
     )
     from hmz.coganchor.agents.event import (
         KINDS,
@@ -147,16 +138,10 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents.skills import shortened as shortened_skill
     from hmz.coganchor.agents.tools import Toolbox, serve
     from hmz.coganchor.agents.watchdog import Watchdog
-    from hmz.coganchor.anchor import AnchorConfig
-    from hmz.coganchor.anchor import elsewhere as runs_elsewhere
-    from hmz.coganchor.backends import elsewhere, named, program
-    from hmz.coganchor.beneath import copied, opened, reached, unlinked
-    from hmz.coganchor.fence import Fence, inside, natives
-    from hmz.coganchor.homes import Home, Virtual, merged, merger
-    from hmz.coganchor.launch import popen, run, signalled, spawnable
-    from hmz.coganchor.machines import AnchoredConfig
+    from hmz.coganchor.backends import named, program
+    from hmz.coganchor.beneath import opened, reached
+    from hmz.coganchor.launch import popen, run, signalled
     from hmz.coganchor.owned import Edits, Permit, Process, Runs, work_file
-    from hmz.coganchor.providers.redirect import supervises
     from hmz.coganchor.relaying import relayed
     from hmz.coganchor.statepaths import programs
     from hmz.coganchor.types import Model, Way
@@ -205,8 +190,6 @@ __all__ = [
     "Action",
     "AgentBase",
     "AgentConfig",
-    "AnchorConfig",
-    "AnchoredConfig",
     "Attempt",
     "BackgroundWait",
     "Budget",
@@ -215,9 +198,7 @@ __all__ = [
     "Edits",
     "Event",
     "Failed",
-    "Fence",
     "Gate",
-    "Home",
     "Hook",
     "Hooks",
     "Hung",
@@ -248,57 +229,42 @@ __all__ = [
     "Unserved",
     "Usage",
     "Verdict",
-    "Virtual",
     "Watchdog",
     "Way",
     "about",
     "acp_bridged",
-    "anchored",
     "answers",
     "arriving",
     "backends",
-    "copied",
-    "elsewhere",
     "ended",
-    "fetched",
     "identifying",
-    "inside",
     "label",
     "litellm_params",
     "loaded",
     "mapping",
-    "merged",
-    "merger",
     "models",
     "named",
-    "natives",
-    "open_everywhere",
     "opened",
     "popen",
     "prices",
     "program",
     "programs",
-    "providers",
     "reached",
     "records",
     "relayed",
     "run",
     "rungs",
-    "runs_elsewhere",
     "say",
     "serve",
     "settings",
     "shortened_skill",
     "signalled",
     "snapshot",
-    "spawnable",
     "strict",
     "summarize",
-    "supervises",
     "text_of",
     "title_of",
     "truncate",
-    "unlinked",
     "wanted",
     "wire",
     "work_file",
@@ -319,8 +285,6 @@ _WRITTEN = {
     "Action": "hmz.drivers.tracing.session",
     "AgentBase": "hmz.coganchor.agents.base",
     "AgentConfig": "hmz.coganchor.agents.config",
-    "AnchorConfig": "hmz.coganchor.anchor",
-    "AnchoredConfig": "hmz.coganchor.machines",
     "Attempt": "hmz.coganchor.agents.metering",
     "BACKGROUND_CLEANUP": "hmz.coganchor.agents.background",
     "BACKGROUND_WAIT": "hmz.coganchor.agents.background",
@@ -334,9 +298,7 @@ _WRITTEN = {
     "Edits": "hmz.coganchor.owned",
     "Event": "hmz.coganchor.agents.event",
     "Failed": "hmz.coganchor.agents.event",
-    "Fence": "hmz.coganchor.fence",
     "Gate": "hmz.coganchor.agents.hooks",
-    "Home": "hmz.coganchor.homes",
     "Hook": "hmz.coganchor.agents.hooks",
     "Hooks": "hmz.coganchor.agents.hooks",
     "Hung": "hmz.coganchor.agents.hooks",
@@ -376,56 +338,42 @@ _WRITTEN = {
     "Unserved": "hmz.coganchor.agents.config",
     "Usage": "hmz.coganchor.agents.event",
     "Verdict": "hmz.coganchor.agents.hooks",
-    "Virtual": "hmz.coganchor.homes",
     "WAITING": "hmz.coganchor.agents.hooks",
     "WINDOW": "hmz.coganchor.agents.base",
     "Watchdog": "hmz.coganchor.agents.watchdog",
     "Way": "hmz.coganchor.types",
     "about": "hmz.coganchor.agents.hooks",
     "acp_bridged": "hmz.coganchor.agents.acp",
-    "anchored": "hmz.coganchor.agents.config",
     "answers": "hmz.coganchor.agents.hooks",
     "arriving": "hmz.coganchor.agents.hooks",
     "backends": "hmz.coganchor.backends",
-    "copied": "hmz.coganchor.beneath",
-    "elsewhere": "hmz.coganchor.backends",
     "ended": "hmz.coganchor.agents.session",
     "identifying": "hmz.coganchor.agents.base",
-    "inside": "hmz.coganchor.fence",
     "label": "hmz.drivers.tracing.session",
     "litellm_params": "hmz.harnessdrivers._shared.litellm_params",
     "mapping": "hmz.drivers.tracing.session",
-    "merged": "hmz.coganchor.homes",
-    "merger": "hmz.coganchor.homes",
     "models": "hmz.coganchor.models",
     "named": "hmz.coganchor.backends",
-    "natives": "hmz.coganchor.fence",
-    "open_everywhere": "hmz.coganchor.agents.base",
     "opened": "hmz.coganchor.beneath",
     "popen": "hmz.coganchor.launch",
     "prices": "hmz.coganchor.prices",
     "program": "hmz.coganchor.backends",
     "programs": "hmz.coganchor.statepaths",
-    "providers": "hmz.coganchor.providers",
     "reached": "hmz.coganchor.beneath",
     "records": "hmz.drivers.tracing.session",
     "relayed": "hmz.coganchor.relaying",
     "run": "hmz.coganchor.launch",
-    "runs_elsewhere": "hmz.coganchor.anchor",
     "say": "hmz.coganchor.agents.event",
     "serve": "hmz.coganchor.agents.tools",
     "settings": "hmz.drivers._internal.settings",
     "shortened_skill": "hmz.coganchor.agents.skills",
     "signalled": "hmz.coganchor.launch",
     "snapshot": "hmz.coganchor.agents._inputs",
-    "spawnable": "hmz.coganchor.launch",
     "strict": "hmz.coganchor.agents.schemas",
     "summarize": "hmz.drivers.tracing.session",
-    "supervises": "hmz.coganchor.providers.redirect",
     "text_of": "hmz.drivers.tracing.session",
     "title_of": "hmz.drivers.tracing.session",
     "truncate": "hmz.drivers.tracing.session",
-    "unlinked": "hmz.coganchor.beneath",
     "wanted": "hmz.drivers.tracing.session",
     "wire": "hmz.drivers.tracing.readers._wire",
     "work_file": "hmz.coganchor.owned",
@@ -446,8 +394,6 @@ _CALLED = {
     "litellm_params": "",
     "models": "",
     "prices": "",
-    "providers": "",
-    "runs_elsewhere": "elsewhere",
     "settings": "",
     "shortened_skill": "shortened",
     "wire": "",
@@ -489,39 +435,6 @@ def loaded(said: str) -> dict[str, Any]:
     if not isinstance(held, dict):
         raise TypeError("expected an object saying what it runs")
     return cast("dict[str, Any]", held)
-
-
-def fetched(anchor: AnchorConfig, path: str) -> bytes | None:
-    """One file of the machine an anchor reaches, as that machine has it.
-
-    For a driver whose CLI runs here for work on another machine, and reads its project's own
-    files there through this machine's mirror of it.
-
-    Args:
-      anchor: What reaches the machine the work is on.
-      path: The file, as that machine names it.
-
-    Returns:
-      What it holds, or None where no file is there: none of that name, or a path through
-      something that is no directory.
-
-    Raises:
-      ValueError: If that machine answered that the file cannot be read -- a directory where
-        the file is asked for among them, which is there and is no file.
-      OSError: If it cannot be reached.
-    """
-    import errno
-
-    from hmz.coganchor.opened import Opened, TargetError
-
-    opened, _ = Opened.at(anchor)
-    with opened:
-        try:
-            return opened.read(path)
-        except TargetError as why:
-            if why.errno in (errno.ENOENT, errno.ENOTDIR):
-                return None
-            raise ValueError(why.strerror) from why
 
 
 def rungs(profile: Profile, said: object) -> tuple[str, ...]:

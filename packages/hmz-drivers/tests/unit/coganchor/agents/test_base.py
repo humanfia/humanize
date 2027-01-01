@@ -10,14 +10,10 @@ from __future__ import annotations
 import gc
 import json
 import os
-import re
-import shlex
 import stat
-import sys
 import threading
 import time
 from dataclasses import dataclass, replace
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, cast
 
 import pytest
@@ -26,7 +22,6 @@ from pydantic import BaseModel
 from hmz.coganchor import nous
 from hmz.coganchor._internal.model.accounts import Provider
 from hmz.coganchor._internal.model.reflective import ReflectiveCommand, ReflectiveTool
-from hmz.coganchor._internal.rpc.errors import Code, RpcError
 from hmz.coganchor.agents import AcpAgentConfig
 from hmz.coganchor.agents.allowance import Allowance, Ledger
 from hmz.coganchor.agents.base import (
@@ -53,14 +48,8 @@ from hmz.coganchor.agents.event import (
 )
 from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
 from hmz.coganchor.agents.skills import Loaded
-from hmz.coganchor.anchor import AnchorConfig
-from hmz.coganchor.fence import READ, WRITE, Fence
-from hmz.coganchor.machines import AnchoredConfig
-from hmz.coganchor.opened import TargetError
-from hmz.coganchor.providers import at
 from tests.support.coganchor.doubles_core import (
     PromptGoal,
-    Run,
     Scripted,
     Steered,
     Turns,
@@ -68,18 +57,13 @@ from tests.support.coganchor.doubles_core import (
     heard,
 )
 from tests.support.coganchor.doubles_u4 import Spawner
-from tests.support.coganchor.doubles_u5 import afar, carried, spawning
 from tests.support.homes import setting
-
-from ....support.doubles_controller import controlled
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator, Mapping
     from pathlib import Path
 
     from hmz.coganchor.agents.metering import Charge
-    from hmz.coganchor.controller import Turn
-    from hmz.coganchor.launch import Launch
 
 
 class _Verdict(BaseModel):
@@ -1056,332 +1040,13 @@ def test_a_session_carries_the_flows_skills_it_was_told(tmp_path: Path) -> None:
     assert session.skills == ("a", "b", "c")
 
 
-def test_a_cli_that_rewrites_its_home_is_started_in_a_virtual_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    real = tmp_path / "real"
-    real.mkdir()
-    (real / "settings.json").write_text("{}\n", encoding="utf-8")
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(real))
-    skill = tmp_path / "flow" / "review"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: review\n---\n", encoding="utf-8")
-    agent = Scripted(backend="claude")
-    agent.loads([Loaded("review", skill)])
-
-    home = agent.homed()
-
-    assert home is not None
-    assert home.real == real
-    assert (home.at / "skills" / "review" / "SKILL.md").exists()
-    assert not (home.at / "settings.json").is_symlink()
-    assert home.environ({})["CLAUDE_CONFIG_DIR"] == str(home.at)
-    assert agent.homed([]) is not None
-    home.drop()
-    assert not home.at.exists()
-    assert (real / "settings.json").exists()
-    assert Scripted(backend="dsh").homed() is None
-
-
-def _walled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Scripted:
-    """A fenced Claude reading and writing only its workdir, with a home of its own."""
-    monkeypatch.setenv("HOME", str(tmp_path / "user"))
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "user" / ".claude"))
-    (tmp_path / "user" / ".claude").mkdir(parents=True)
-    work = tmp_path / "work"
-    work.mkdir()
-    walls = Fence(read=(str(work),), write=(str(work),))
-    return Scripted(AgentConfig(model="m", effort="", fence=walls), backend="claude")
-
-
-def test_a_fenced_agent_may_not_write_humanizes_own_cache(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fence = _walled(tmp_path, monkeypatch).fenced()
-
-    assert fence is not None
-    cache = tmp_path / "user" / ".cache" / "hmz"
-    assert not fence.allows(cache / "shadows" / "planted.json", write=True)
-    assert fence.allows(tmp_path / "user" / ".claude" / "x", write=True)
-
-
-@pytest.mark.usefixtures("supervised")
-def test_a_fence_lets_the_supervisor_started_inside_it_be_read(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ours = tmp_path / "built" / "coganchor"
-    ours.parent.mkdir()
-    ours.touch()
-    monkeypatch.setattr("hmz.coganchor.binary.found", lambda: ours)
-
-    def walled(agent: Scripted) -> tuple[Launch, Fence]:
-        launch = agent.spawned(["claude"])
-        assert launch.fence is not None
-        return launch, Fence.loads(json.dumps(launch.fence["policy"]))
-
-    # Nothing supervises a turn whose sessions stay where its CLI keeps them.
-    launch, fence = walled(_walled(tmp_path / "left", monkeypatch))
-    assert launch.cred is None
-    assert str(ours) not in fence.read
-    # One whose sessions a run keeps is supervised, by `coganchor` again inside the wall,
-    # which a fence that reads its workdir alone has to let be read.
-    agent = _walled(tmp_path / "kept", monkeypatch)
-    agent.keeps = tmp_path / "epic"
-    launch, fence = walled(agent)
-    assert launch.cred is not None
-    assert str(ours) in fence.read
-
-
-def test_an_agent_that_names_its_sandbox_is_fenced_by_it_whatever_the_settings_choose(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    walled = _walled(tmp_path, monkeypatch)
-    agent = Scripted(replace(walled.config, fence_backend="bwrap"), backend="claude")
-
-    launch = agent.spawned(["claude"])
-
-    assert launch.fence is not None
-    assert launch.fence["sandbox"] == "bwrap"
-    assert "sandbox" not in (walled.spawned(["claude"]).fence or {})
-
-
-def test_a_fence_held_without_pseudo_terminals_is_said_once_a_session_with_its_remedy(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def forecast(
-        fence: Fence, *, supervised: bool = False, sandbox: str = ""
-    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
-        del supervised, sandbox
-        return fence, {}, True, {}
-
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
-    walls = Fence(read=("/",), write=("/nowhere",))
-    agent = Scripted(AgentConfig(model="m", effort="", fence=walls))
-    said = heard(agent)
-    session = agent.new()
-
-    session("one")
-    session("two")
-
-    (notice,) = [one.text for one in said if one.kind == "notice"]
-    assert "pseudo-terminal" in notice
-    assert "user namespaces" in notice
-    assert "bubblewrap" in notice
-
-
-def test_a_write_landlock_withdraws_is_said_from_the_fence_before_its_stores_are_carved_out(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # As the controller protects a fence: the requested write holding a store is withdrawn,
-    # and said to be, only where it is still written in the fence it is asked about.
-    def forecast(
-        fence: Fence, *, supervised: bool = False, sandbox: str = ""
-    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
-        del supervised, sandbox
-        if "/w" not in fence.write:
-            return fence, {}, False, {}
-        held = replace(
-            fence,
-            write=tuple(one for one in fence.write if one != "/w"),
-            read=(*fence.read, "/w"),
-        )
-        return held, {"/w": "/w/store"}, False, {}
-
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
-    walls = Fence(read=("/",), write=("/w",), requested=("/w",))
-    agent = Scripted(AgentConfig(model="m", effort="", fence=walls))
-    said = heard(agent)
-
-    agent.new()("one")
-
-    (notice,) = [one.text for one in said if one.kind == "notice"]
-    assert "/w (to protect /w/store)" in notice
-
-
-def test_a_cli_state_landlock_closes_to_keep_its_program_is_said_once_a_session_with_its_remedy(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def forecast(
-        fence: Fence, *, supervised: bool = False, sandbox: str = ""
-    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
-        del supervised, sandbox
-        return fence, {}, False, {"/h/.codex": "/h/.codex/packages"}
-
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
-    walls = Fence(read=("/",), write=("/nowhere",))
-    agent = Scripted(AgentConfig(model="m", effort="", fence=walls))
-    said = heard(agent)
-    session = agent.new()
-
-    session("one")
-    session("two")
-
-    (notice,) = [one.text for one in said if one.kind == "notice"]
-    assert "/h/.codex" in notice
-    assert "resume" in notice
-    assert "bubblewrap" in notice
-
-
-def test_a_mac_session_whose_fence_requests_no_writes_asks_this_machine_nothing_at_its_turns(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    asked: list[Fence] = []
-
-    def forecast(
-        fence: Fence, *, supervised: bool = False, sandbox: str = ""
-    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
-        del supervised, sandbox
-        asked.append(fence)
-        return fence, {}, True, {}
-
-    monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr("hmz.coganchor.fence.forecast", forecast)
-    walls = Fence(read=("/",), write=("/nowhere",))
-    agent = Scripted(AgentConfig(model="m", effort="", fence=walls))
-    said = heard(agent)
-    held = len(asked)
-
-    agent.new()("one")
-
-    assert len(asked) == held
-    assert not [one for one in said if one.kind == "notice"]
-
-
-@pytest.mark.parametrize("requested", [False, True])
-@pytest.mark.parametrize(
-    ("method", "refusal", "raised", "said"),
-    [
-        pytest.param(
-            "targets.check",
-            RpcError(Code.UPSTREAM, "the target went away"),
-            ConnectionError,
-            "went away",
-            id="the target lost",
-        ),
-        pytest.param(
-            "session.hello",
-            RpcError(Code.PROTOCOL_MISMATCH, "another protocol", {"protocol": "0"}),
-            TargetError,
-            "another Humanize started it",
-            id="the controller refusing the session",
-        ),
-    ],
-)
-def test_a_target_asked_about_a_sessions_fence_fails_it_as_an_os_error_whatever_refuses(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    requested: bool,
-    method: str,
-    refusal: RpcError,
-    raised: type[OSError],
-    said: str,
-) -> None:
-    far = controlled(monkeypatch)
-    far.failing[method] = refusal
-    rules = [("/", READ), *([(".", WRITE)] if requested else [])]
-    walls = Fence.of(rules=rules, online=True, workdir=tmp_path, home=tmp_path / "h")
-    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
-    machine = AnchoredConfig(anchor=anchor)
-    agent = Scripted(AgentConfig(model="m", effort="", fence=walls, machine=machine))
-
-    with pytest.raises(raised, match=said):
-        agent.new()("one")
-
-
-def test_stopping_a_fenced_agent_takes_its_scratch_and_its_homes_away(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    agent = _walled(tmp_path, monkeypatch)
-    fence = agent.fenced()
-    home = agent.homed()
-    assert fence is not None
-    assert home is not None
-    with open(os.path.join(fence.tmp, "left.bin"), "wb") as left:  # noqa: PTH118, PTH123
-        left.write(b"what a turn wrote")
-    assert home.at.parent.name.startswith("hmz.")
-
-    agent.stop()
-
-    assert not os.path.exists(fence.tmp)  # noqa: PTH110
-    assert not home.at.parent.exists()
-
-
-def test_a_fenced_agents_home_follows_no_link_it_could_have_planted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    agent = _walled(tmp_path, monkeypatch)
-    real = tmp_path / "user" / ".claude"
-    secret = tmp_path / "secret"
-    secret.write_text("key\n")
-    (real / "settings.json").symlink_to(secret)
-    bashrc = tmp_path / "bashrc"
-    bashrc.write_text("theirs\n")
-    os.utime(bashrc, (1_000_000, 1_000_000))
-    (real / ".credentials.json").symlink_to(bashrc)
-    (real / "token").write_text("old\n")
-    os.utime(real / "token", (1_000_000, 1_000_000))
-
-    home = agent.homed()
-
-    assert home is not None
-    assert not (home.at / "settings.json").exists()
-    for name, said in ((".credentials.json", "payload\n"), ("token", "new\n")):
-        (home.at / name).unlink()
-        (home.at / name).write_text(said)
-    home.drop()
-    assert bashrc.read_text() == "theirs\n"
-    assert (real / "token").read_text() == "new\n"
-
-
-def test_a_harness_on_another_machine_has_its_virtual_home_built_there(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    machine = afar(monkeypatch, tmp_path)
-    agent = Scripted(
-        AgentConfig(model="m", effort="", machine=machine), backend="claude"
-    )
-    for name in ("a", "b"):
-        (tmp_path / name).mkdir()
-        (tmp_path / name / "SKILL.md").write_text(f"{name}\n")
-    agent.loads([Loaded("a", tmp_path / "a"), Loaded("b", tmp_path / "b")])
-    merges = (("qwen:settings", '{"x": 1}'),)
-
-    assert agent.homed() is None
-    told = carried(
-        agent.spawned(["claude"], virtual=agent.virtual([agent.loaded[1]], merges))
-    )
-    every = carried(agent.spawned(["claude"]))
-
-    assert told.variable == "CLAUDE_CONFIG_DIR"
-    assert told.rewrites == (".claude.json", "backups", "settings.json")
-    # As this machine has them: the home built there links to those paths.
-    assert told.skills == (("b", str(tmp_path / "b")),)
-    assert told.merges == merges
-    assert every.skills == (("a", str(tmp_path / "a")), ("b", str(tmp_path / "b")))
-    assert every.merges == ()
-
-
-def test_a_harness_elsewhere_with_no_virtual_home_is_told_of_none(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    machine = afar(monkeypatch, tmp_path)
-    agent = Scripted(AgentConfig(model="m", effort="", machine=machine), backend="dsh")
-
-    line = agent.spawned(["dsh"])
-
-    assert not any(one.startswith("--home=") for one in shlex.split(line[-1]))
-
-
 # -- where a session works, and its forks ----------------------------------------------
 
 
 def test_a_session_works_where_it_was_opened(tmp_path: Path) -> None:
     agent = Scripted()
     assert agent.new(tmp_path).cwd == str(tmp_path)
-    assert agent.new().cwd == os.path.abspath(os.getcwd())  # noqa: PTH100, PTH109
+    assert Scripted().new().cwd == os.path.abspath(os.getcwd())  # noqa: PTH100, PTH109
 
 
 def test_a_backend_with_no_fork_refuses_one() -> None:
@@ -1497,11 +1162,11 @@ class _Run:
         del agent, session, holder
 
 
-@pytest.fixture
-def supervised(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A machine whose turns are supervised, so a run keeps its agents' sessions itself."""
-    monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: True)
-    setting(KEEPING, value=True)
+def _runs(agent: AgentBase, run: _Run) -> None:
+    """Has a run drive an agent, whose owner keeps the sessions of its CLI with the run's."""
+    agent.epic = run
+    runs = replace(agent.owned.runs, kept=str(run.at / agent.backend))
+    agent.owned = replace(agent.owned, runs=runs)
 
 
 #: What the Claude conversation `_claude_kept` keeps was told.
@@ -1519,7 +1184,6 @@ def _claude_kept(at: Path) -> Path:
     return project
 
 
-@pytest.mark.usefixtures("supervised")
 def test_a_recalled_conversation_is_brought_in_as_a_fork_of_it_takes_its_first_turn(
     tmp_path: Path,
 ) -> None:
@@ -1532,7 +1196,7 @@ def test_a_recalled_conversation_is_brought_in_as_a_fork_of_it_takes_its_first_t
     agent = Scripted(backend="claude", script=_forking())
     child = agent.recall("told", tmp_path / "snapshot", tmp_path).fork()
     run = _Run(tmp_path / "epic")
-    agent.epic = run
+    _runs(agent, run)
     assert not run.at.exists()
     assert child.named is None
 
@@ -1550,7 +1214,6 @@ def test_a_recalled_conversation_is_brought_in_as_a_fork_of_it_takes_its_first_t
     assert agent.opened == [child.id]
 
 
-@pytest.mark.usefixtures("supervised")
 def test_a_conversation_cut_from_another_is_recalled_with_its_whole_line(
     tmp_path: Path,
 ) -> None:
@@ -1568,7 +1231,7 @@ def test_a_conversation_cut_from_another_is_recalled_with_its_whole_line(
     rollout("somebody-else")
     agent = Scripted(backend="codex", script=_forking())
     child = agent.recall("third", tmp_path / "snapshot").fork()
-    agent.epic = _Run(tmp_path / "epic")
+    _runs(agent, _Run(tmp_path / "epic"))
 
     child("go on")
 
@@ -1576,7 +1239,6 @@ def test_a_conversation_cut_from_another_is_recalled_with_its_whole_line(
     assert {path.name for path in brought.iterdir()} == line
 
 
-@pytest.mark.usefixtures("supervised")
 def test_a_first_turn_that_could_not_bring_the_conversation_in_tries_again(
     tmp_path: Path,
 ) -> None:
@@ -1585,11 +1247,12 @@ def test_a_first_turn_that_could_not_bring_the_conversation_in_tries_again(
     agent = Scripted(backend="claude", script=_forking())
     child = agent.recall("told", tmp_path / "snapshot").fork()
     run = _Run(tmp_path / "taken" / "epic")
-    agent.epic = run
+    _runs(agent, run)
 
     with pytest.raises(RuntimeError, match="cannot be carried on"):
         child("one")
     run.at = tmp_path / "epic"
+    _runs(agent, run)
     child("two")
 
     brought = run.at / "claude" / "projects" / "-where-it-was-had"
@@ -1597,12 +1260,11 @@ def test_a_first_turn_that_could_not_bring_the_conversation_in_tries_again(
     assert run.said == [(child.id, "told")]
 
 
-@pytest.mark.usefixtures("supervised")
 def test_one_copy_is_brought_in_for_every_fork_carrying_it_on(tmp_path: Path) -> None:
     _claude_kept(tmp_path / "snapshot")
     agent = Scripted(backend="claude", script=_forking())
     run = _Run(tmp_path / "epic")
-    agent.epic = run
+    _runs(agent, run)
     first = agent.recall("told", tmp_path / "snapshot").fork()
     second = agent.recall("told", tmp_path / "snapshot").fork()
 
@@ -1623,14 +1285,8 @@ def test_a_conversation_kept_otherwise_where_it_is_brought_in_is_left_as_it_is(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keeping: str
 ) -> None:
     """Another copy is the run's own, or the user's, and is refused before any is copied."""
-    monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: True)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "home"))
-    if keeping == "the run":
-        setting(KEEPING, value=True)
-        into = tmp_path / "epic" / "claude"
-    else:
-        setting(KEEPING, value=False)
-        into = tmp_path / "home"
+    into = tmp_path / ("epic/claude" if keeping == "the run" else "home")
     _claude_kept(tmp_path / "snapshot")
     held = into / "projects" / "-where-it-was-had" / "told.jsonl"
     held.parent.mkdir(parents=True)
@@ -1638,7 +1294,10 @@ def test_a_conversation_kept_otherwise_where_it_is_brought_in_is_left_as_it_is(
     agent = Scripted(backend="claude", script=_forking())
     child = agent.recall("told", tmp_path / "snapshot").fork()
     run = _Run(tmp_path / "epic")
-    agent.epic = run
+    if keeping == "the run":
+        _runs(agent, run)
+    else:
+        agent.epic = run
 
     with pytest.raises(RuntimeError, match="another copy of conversation told is kept"):
         child("what was the codeword?")
@@ -1649,14 +1308,13 @@ def test_a_conversation_kept_otherwise_where_it_is_brought_in_is_left_as_it_is(
     assert run.said == []
 
 
-@pytest.mark.usefixtures("supervised")
 def test_a_conversation_kept_as_it_stands_is_recalled_from_there(
     tmp_path: Path,
 ) -> None:
     """Only its own files, laid out as they sat, and recalled as they were when kept."""
     agent = Scripted(backend="claude", script=_forking())
-    agent.epic = _Run(tmp_path / "epic")
     session = agent.new(tmp_path)
+    _runs(agent, _Run(tmp_path / "epic"))
     session("the codeword is papaya")
     home = agent.kept()
     assert home is not None
@@ -1674,7 +1332,7 @@ def test_a_conversation_kept_as_it_stands_is_recalled_from_there(
     later = Scripted(backend="claude", script=_forking())
     later("a conversation of its own first, so that the fork is not named s-1 too")
     child = later.recall(session.id, tmp_path / "snapshot").fork()
-    later.epic = _Run(tmp_path / "later")
+    _runs(later, _Run(tmp_path / "later"))
     child("what was the codeword?")
     brought = later.kept()
     assert brought is not None
@@ -1683,14 +1341,13 @@ def test_a_conversation_kept_as_it_stands_is_recalled_from_there(
     ).read_text() == TOLD
 
 
-@pytest.mark.usefixtures("supervised")
 def test_what_is_kept_beside_a_clis_sessions_is_no_conversation_of_them(
     tmp_path: Path,
 ) -> None:
     """A copy kept under `.kept` holds the id too, and is no file of the conversation."""
     agent = Scripted(backend="claude", script=_forking())
-    agent.epic = _Run(tmp_path / "epic")
     session = agent.new(tmp_path)
+    _runs(agent, _Run(tmp_path / "epic"))
     session("the codeword is papaya")
     home = agent.kept()
     assert home is not None
@@ -1709,7 +1366,6 @@ def test_what_is_kept_beside_a_clis_sessions_is_no_conversation_of_them(
     assert kept == [f"projects/-where-it-was-had/{session.id}.jsonl"]
 
 
-@pytest.mark.usefixtures("supervised")
 def test_a_link_named_for_a_conversation_is_neither_kept_nor_brought_in(
     tmp_path: Path,
 ) -> None:
@@ -1721,8 +1377,8 @@ def test_a_link_named_for_a_conversation_is_neither_kept_nor_brought_in(
     secret = tmp_path / "secret"
     secret.write_text("not the agent's\n")
     agent = Scripted(backend="claude", script=_forking())
-    agent.epic = _Run(tmp_path / "epic")
     session = agent.new(tmp_path)
+    _runs(agent, _Run(tmp_path / "epic"))
     session("the codeword is papaya")
     home = agent.kept()
     assert home is not None
@@ -1739,7 +1395,7 @@ def test_a_link_named_for_a_conversation_is_neither_kept_nor_brought_in(
     later = Scripted(backend="claude", script=_forking())
     later("a conversation of its own first, so that the fork is not named s-1 too")
     child = later.recall(session.id, tmp_path / "snapshot").fork()
-    later.epic = _Run(tmp_path / "later")
+    _runs(later, _Run(tmp_path / "later"))
     child("what was the codeword?")
     brought = later.kept()
     assert brought is not None
@@ -1759,11 +1415,10 @@ def test_a_conversation_is_kept_only_once_it_is_one(tmp_path: Path) -> None:
         session.keep(tmp_path)
 
 
-@pytest.mark.usefixtures("supervised")
 def test_a_conversation_nothing_kept_is_not_kept(tmp_path: Path) -> None:
     agent = Scripted(backend="claude", script=_forking())
-    agent.epic = _Run(tmp_path / "epic")
     session = agent.new(tmp_path)
+    _runs(agent, _Run(tmp_path / "epic"))
     session("hello")
     with pytest.raises(RuntimeError, match=f"no conversation {session.id} under"):
         session.keep(tmp_path / "snapshot")
@@ -1903,10 +1558,8 @@ def test_an_agent_says_where_it_runs() -> None:
     assert agent.node().name == ""
     assert dict(agent.environment()) == {}
     assert agent.hushed() == frozenset()
-    assert agent.anchor is None
     assert agent.nous == "double/m1"
     assert agent.stand_in("double/m1") is agent
-    assert agent.fenced() is None
 
 
 def test_a_tier_or_web_switch_the_backend_cannot_carry_is_refused() -> None:
@@ -1937,144 +1590,6 @@ def test_an_account_made_through_the_litellm_gateway_there_was_is_refused(
         assert Scripted(config, backend="double").config.provider == "gw"
 
 
-def test_a_carve_out_landlock_cannot_hold_is_refused_as_the_config_arrives(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from hmz.coganchor import fence
-    from hmz.coganchor.agents.config import Unfenced
-
-    def unlisted(given: Fence) -> str | None:
-        return "[Errno 13] Permission denied: '/w/shut'" if given.deny else None
-
-    def enforceable(*, net: bool) -> bool:
-        return True
-
-    monkeypatch.setattr("sys.platform", "linux")
-    monkeypatch.setattr(fence, "enforceable", enforceable)
-    monkeypatch.setattr(fence, "unheld", unlisted)
-    carved = Fence(read=("/",), write=("/w",), deny=("/w/shut/secret",))
-
-    with pytest.raises(Unfenced, match="what it carves out cannot be held"):
-        Scripted(AgentConfig(model="m", effort="", fence=carved))
-    assert Scripted(AgentConfig(model="m", effort="", fence=Fence(write=("/w",))))
-
-
-@pytest.mark.usefixtures("serving")
-def test_a_fence_open_here_alone_is_held_on_the_target(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A fence open here only through the home is held on the target all the same.
-
-    Its rules write the home, which is everything a user other than root may change. The anchor
-    that runs the turn carries them, for the target to draw again as its own user, and a harness
-    on another machine, which no fence holds, is refused it. Drawn as root, the rules it carries
-    hold something. Rules that leave a fence open wherever they are drawn need nothing there.
-    """
-    from hmz.coganchor.agents.config import Unfenced
-    from hmz.coganchor.launch import Launch
-
-    if os.geteuid() == 0:
-        pytest.skip("drawn as root, the home writes only root's own directories")
-    far = controlled(monkeypatch)
-    far.dirs.add(str(tmp_path))
-    ran: list[AnchorConfig] = []
-
-    def command(self: AnchorConfig, argv: list[str], **_: object) -> Launch:
-        ran.append(self)
-        return Launch(argv)
-
-    monkeypatch.setattr(AnchorConfig, "command", command)
-    home = tmp_path / "h"
-    native = AnchoredConfig(
-        anchor=AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
-    )
-    supervised = AnchoredConfig(
-        anchor=AnchorConfig(target="ssh://box", workspace=str(tmp_path))
-    )
-    harnessed = AnchoredConfig(
-        anchor=AnchorConfig(target="ssh://box", harness="ssh://gpu", workspace="/w")
-    )
-    sent: Fence | None = None
-    for rules, held in (
-        ([("/", READ), ("~", WRITE)], True),
-        ([("~", WRITE)], True),
-        ([("/", WRITE)], False),
-    ):
-        walls = Fence.of(rules=rules, online=True, workdir=tmp_path, home=home)
-        assert walls.open
-        for machine in (native, supervised):
-            agent = Scripted(
-                AgentConfig(model="m", effort="", fence=walls, machine=machine)
-            )
-            agent.spawned(["cli"])
-            told = ran.pop().fence
-            assert (told is not None) is held, (rules, machine)
-            if told is not None:
-                # The rules themselves, for the target to draw again as its own user.
-                assert (told.drawn, told.online) == (walls.drawn, walls.online)
-                sent = told
-        if held:
-            with pytest.raises(
-                Unfenced, match="cannot hold a harness that runs on another"
-            ):
-                Scripted(
-                    AgentConfig(model="m", effort="", fence=walls, machine=harnessed)
-                )
-        else:
-            assert Scripted(
-                AgentConfig(model="m", effort="", fence=walls, machine=harnessed)
-            )
-    assert sent is not None
-    monkeypatch.setattr(os, "geteuid", lambda: 0)
-    rooted = Fence.of(rules=sent.drawn, online=sent.online, workdir=tmp_path, home=home)
-    assert not rooted.open
-
-
-@pytest.mark.parametrize(
-    ("backend", "supervised", "asked"),
-    [
-        # Here, with the backend this machine's settings choose.
-        ("", False, "auto"),
-        # Supervised for work on another machine: walled in by Landlock alone, whatever the
-        # agent names.
-        ("bwrap", True, "landlock"),
-    ],
-)
-def test_a_refusal_ends_with_what_the_backend_holding_the_agent_lacks(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    backend: str,
-    supervised: bool,
-    asked: str,
-) -> None:
-    """What the controller says that backend lacks, in the answer that refused the agent."""
-    from hmz.coganchor import fence
-    from hmz.coganchor.agents.config import Unfenced
-
-    def able(sandbox: str = fence.AUTO) -> fence.Able:
-        return fence.Able(fs=True, net=False, net_missing=f"what {sandbox} lacks")
-
-    monkeypatch.setattr("sys.platform", "linux")
-    monkeypatch.setattr(fence, "able", able)
-    offline = Fence.of(
-        rules=[("/", READ), (".", WRITE)],
-        online=False,
-        workdir=tmp_path,
-        home=tmp_path / "h",
-    )
-    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path))
-    config = AgentConfig(
-        model="m",
-        effort="",
-        fence=offline,
-        machine=AnchoredConfig(anchor=anchor) if supervised else None,
-        fence_backend=backend,
-    )
-
-    with pytest.raises(Unfenced, match=f"needs what {asked} lacks$"):
-        Scripted(config)
-
-
 def test_reconfigure_keeps_what_it_had_when_refused() -> None:
     agent = Scripted()
     was = agent.config
@@ -2084,30 +1599,6 @@ def test_reconfigure_keeps_what_it_had_when_refused() -> None:
     better = replace(was, model="m2")
     agent.reconfigure(better)
     assert agent.config is better
-
-
-def test_runs_on_is_only_for_an_agent_that_has_opened_nothing() -> None:
-    agent = Scripted(script=answering(named="s"))
-    agent.runs_on(None)
-    assert agent.config.machine is None
-    agent("go")
-    with pytest.raises(RuntimeError, match="already opened a session"):
-        agent.runs_on(None)
-
-
-def test_a_memory_kept_out_only_here_refuses_a_machine_whose_own_cli_runs_the_turn(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """As the agent is made, and as it is put on a machine (`runs_on`)."""
-    monkeypatch.setattr(Scripted, "forgets_afar", False)
-    native = AnchoredConfig(anchor=AnchorConfig(target="ssh://box", native=True))
-    with pytest.raises(Unserved, match="memory"):
-        Scripted(AgentConfig(model="m", effort="", memory=False, machine=native))
-    Scripted(AgentConfig(model="m", effort="", machine=native))
-    agent = Scripted(AgentConfig(model="m", effort="", memory=False))
-    with pytest.raises(Unserved, match="memory"):
-        agent.runs_on(native)
-    assert agent.config.machine is None
 
 
 def test_a_clone_is_another_agent_set_up_the_same(tmp_path: Path) -> None:
@@ -2144,35 +1635,6 @@ def test_stopping_closes_every_session() -> None:
     assert [one.moment for one in ended] == [Moment.SESSION_END]
 
 
-@pytest.mark.parametrize("backend", ["claude", "codex"])
-def test_a_machine_that_cannot_supervise_keeps_sessions_through_the_virtual_home(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
-) -> None:
-    """Linked into the run from the home each process starts in, and supervised by nothing."""
-    monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: False)
-    setting(KEEPING, value=True)
-    user = tmp_path / "home"
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(user))
-    monkeypatch.setenv("CODEX_HOME", str(user))
-    (user / "sessions").mkdir(parents=True)
-    agent = Scripted(backend=backend)
-    agent.epic = _Run(tmp_path / "epic")
-    into = tmp_path / "epic" / backend
-
-    home = agent.homed()
-    assert home is not None
-    try:
-        assert home.keeps == into
-        assert (home.at / "sessions").resolve() == (into / "sessions").resolve()
-        assert not any(
-            one.startswith("--keep") for one in agent.spawned(["x"], home=home)
-        )
-    finally:
-        home.drop()
-    assert agent.kept() == into
-    assert list((user / "sessions").iterdir()) == []
-
-
 def test_a_cli_keeping_sessions_below_its_home_keeps_them_there_unsupervised(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2191,138 +1653,14 @@ def test_where_an_agent_keeps_its_sessions(tmp_path: Path) -> None:
     assert agent.kept() is None
     agent.keeps = tmp_path
     assert agent.keeps == tmp_path
+    # Where they are is for its owner to say.
+    assert agent.kept() is None
+    runs = replace(agent.owned.runs, kept=str(tmp_path / "double"))
+    agent.owned = replace(agent.owned, runs=runs)
     assert agent.kept() == tmp_path / "double"
     agent.keeps = None
     assert agent.keeps is None
     assert KEEPING == "sessions_in_epic"
-
-
-def test_sessions_logged_on_another_machine_are_kept_in_the_run_as_copies(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    setting(KEEPING, value=True)
-    native = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
-    afar = AnchorConfig(target="ssh://box", harness="ssh://gpu", workspace="/w")
-    here = AnchorConfig(target="tcp://box:9", workspace="/w", native=True)
-    for anchor, copied in ((native, True), (afar, True), (here, False)):
-        machine = AnchoredConfig(anchor=anchor)
-        agent = Scripted(
-            AgentConfig(model="m", effort="", machine=machine), backend="claude"
-        )
-        agent.keeps = tmp_path
-        assert agent.anchor == anchor
-        assert (agent.kept() == tmp_path / "claude") is copied
-    setting(KEEPING, value=False)
-    assert agent.kept() != tmp_path / "claude"
-
-
-def test_a_native_turn_brings_back_sessions_kept_under_a_home_it_projects(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    setting(KEEPING, value=True)
-    team = Provider(cli="claude", name="team")
-    (at(team) / "home").mkdir(parents=True)
-    (at(team) / "home" / ".credentials.json").write_text("{}")
-
-    class Signed(Scripted):
-        @property
-        def provider(self) -> Provider | None:
-            return team
-
-    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
-    machine = AnchoredConfig(anchor=anchor)
-    agent = Signed(AgentConfig(model="m", effort="", machine=machine), backend="claude")
-    agent.keeps = tmp_path / "epic"
-
-    cog = agent.spawned(["claude"]).cog
-
-    kept = tmp_path / "epic" / "claude"
-    assert cog is not None
-    assert f"CLAUDE_CONFIG_DIR/projects={kept}" in cog["bring"]
-    assert not any(".credentials" in one for one in cog["bring"])
-    assert "hmz." in cog["tell"]
-
-
-def _native(tmp_path: Path, backend: str, *kept: str) -> tuple[AgentBase, Provider]:
-    """An agent of the target's own CLI, under an account whose directory holds `kept`."""
-    team = Provider(cli=backend, name="team")
-    for one in kept:
-        (at(team) / one).parent.mkdir(parents=True, exist_ok=True)
-        (at(team) / one).write_text("{}")
-
-    class Signed(Scripted):
-        @property
-        def provider(self) -> Provider | None:
-            return team
-
-    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
-    machine = AnchoredConfig(anchor=anchor)
-    agent = Signed(AgentConfig(model="m", effort="", machine=machine), backend=backend)
-    return agent, team
-
-
-@pytest.mark.parametrize(
-    ("backend", "kept", "left"),
-    [
-        # Cursor's own sign-in on a Mac keeps its token at `~/.cursor/auth.json`.
-        (
-            "cursor-agent",
-            ("home/cli-config.json", "user/.cursor/auth.json"),
-            "user/.cursor/auth.json",
-        ),
-        # Claude's `~/.claude.json`, not carried where no home of the account's is projected
-        # for the profile to place it in instead.
-        (
-            "claude",
-            ("user/.claude.json", "config/anthropic/token.json"),
-            "user/.claude.json",
-        ),
-        # OpenCode's home, which Humanize does not carry to the runtime, holding no
-        # credential: nothing of the account is carried.
-        ("opencode", ("home/auth.json.lock",), "home"),
-    ],
-)
-def test_a_native_turn_never_starts_under_an_account_it_cannot_carry(
-    tmp_path: Path, backend: str, kept: tuple[str, ...], left: str
-) -> None:
-    agent, team = _native(tmp_path, backend, *kept)
-
-    with pytest.raises(ValueError, match=re.escape(str(at(team) / left))):
-        agent.spawned([backend])
-
-
-@pytest.mark.parametrize(
-    ("backend", "kept", "projected"),
-    [
-        # Cursor's own sign-in on Linux, its token under XDG_CONFIG_HOME.
-        (
-            "cursor-agent",
-            ("home/cli-config.json", "config/cursor/auth.json"),
-            [("CURSOR_CONFIG_DIR", "home"), ("XDG_CONFIG_HOME", "config")],
-        ),
-        # Claude's, whose `~/.claude.json` the profile places inside the home projected
-        # beside it, and a lock left beside that file, which is no credential.
-        (
-            "claude",
-            ("home/.credentials.json", "user/.claude.json", "user/.claude.json.lock"),
-            [("CLAUDE_CONFIG_DIR", "home")],
-        ),
-    ],
-)
-def test_a_native_turn_projects_the_roots_that_carry_its_account(
-    tmp_path: Path,
-    backend: str,
-    kept: tuple[str, ...],
-    projected: list[tuple[str, str]],
-) -> None:
-    agent, team = _native(tmp_path, backend, *kept)
-
-    cog = agent.spawned([backend]).cog
-
-    assert cog is not None
-    assert sorted(cog["project"]) == sorted(
-        f"{variable}={at(team) / under}" for variable, under in projected
-    )
 
 
 def test_a_journal_is_told_every_session_opened(tmp_path: Path) -> None:
@@ -2457,69 +1795,6 @@ def test_a_turn_whose_session_the_run_cannot_write_down_fails_unopened(
     assert agent.opened == []
     with pytest.raises(RuntimeError, match="has not run a turn"):
         _ = session.id
-
-
-def test_a_native_cli_whose_target_never_said_its_fence_leaves_what_held_its_session(
-    tmp_path: Path,
-) -> None:
-    from hmz.coganchor.fence import Holder
-    from hmz.coganchor.holding import Holding
-    from hmz.coganchor.launch import Launch
-
-    # What the target said of the fence around the CLI it ran each turn: that its drawing
-    # held nothing; then nothing at all, its CLI failing before any fence went up there.
-    said = iter([(("open", False),), ()])
-
-    def script(session: Turns, prompt: str) -> Iterable[Event]:
-        del prompt
-        launch = Launch(["cli"], holding=Holding(Holder.FENCE, online=True, away=True))
-        assert launch.holding is not None
-        launch.holding.started(
-            cast("Turn", SimpleNamespace(backend="", fenced=next(said)))
-        )
-        session.runs_in(launch)
-        session.tells("s-1")
-        return [Event(kind="result", text="done")]
-
-    agent = Scripted(script=script)
-    agent.epic = run = Run(tmp_path)
-    session = agent.new()
-
-    session("one")
-    session("two")
-
-    # Held by nothing, as the first turn's target said; the second claims no fence its target
-    # was never seen to put up.
-    assert run.holders == [("s-1", {"kind": "none", "limitations": []})]
-
-
-def test_a_session_in_a_process_never_said_to_it_is_written_down_held_by_what_is_unknown(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from hmz.coganchor.launch import popen
-
-    class Native(Scripted):
-        def natively(self, fence: Fence) -> Fence:
-            # The CLI's own sandbox holding all of it, as Codex's does under `sandbox.native`.
-            return fence.without(filesystem=True, network=True)
-
-    spawning(monkeypatch)
-
-    def script(session: Turns, prompt: str) -> Iterable[Event]:
-        del prompt
-        # Started by the driver itself, outside the session bases, and never said to it.
-        popen(agent.spawned(["cli"])).wait()
-        session.tells("s-1")
-        return [Event(kind="result", text="done")]
-
-    config = AgentConfig(model="m", effort="", fence=Fence(online=False))
-    agent = Native(config, script=script)
-    agent.epic = run = Run(tmp_path)
-
-    agent.new()("one")
-
-    # Not known: never the agent's own sandbox holding a CLI that runs nothing.
-    assert run.holders == [("s-1", None)]
 
 
 # -- asking the person -----------------------------------------------------------------
@@ -2702,108 +1977,3 @@ def test_identifying_names_the_cli_only_for_the_protocol_class() -> None:
     assert identifying(AcpAgentConfig, "mycli") == {"cli": "mycli"}
     assert identifying(_OwnConfig, "claude") == {}
     assert identifying(AgentConfig, "x") == {}
-
-
-class _Serving:
-    """A session to the controller that opens callbacks handles and reaches nothing."""
-
-    def __init__(self) -> None:
-        self.answering: list[Any] = []
-
-    def serving(self, answering: Any) -> _Serving:
-        self.answering.append(answering)
-        return self
-
-    def handle(self) -> str:
-        return "callbacks-1"
-
-    def close(self) -> None:
-        pass
-
-
-@pytest.fixture
-def serving(monkeypatch: pytest.MonkeyPatch) -> _Serving:
-    """This process's session to the controller, as one that reaches nothing."""
-    from hmz.coganchor import controller
-
-    held = _Serving()
-    monkeypatch.setattr(controller, "shared", lambda: held)
-    return held
-
-
-def _offering(agent: AgentBase) -> None:
-    """Has `agent` offer a tool and shelve a command line."""
-    tix = ReflectiveTool(
-        "tix",
-        "Tickets.",
-        mode="cli",
-        commands=(ReflectiveCommand("go", "Go.", lambda: None),),
-    )
-    agent.shelf.shelves(1, [tix])
-    agent.toolbox.offers(
-        1, [ReflectiveTool("shout", "Says a word louder.", lambda: "HI")]
-    )
-
-
-@pytest.mark.parametrize(
-    "anchor",
-    [
-        None,
-        AnchorConfig(target="ssh://box", harness="same"),
-        AnchorConfig(target="ssh://box", harness="ssh://gpu"),
-    ],
-    ids=["here", "harness-there", "harness-elsewhere"],
-)
-def test_a_turn_reaches_the_flow_through_its_cog_wherever_it_runs(
-    tmp_path: Path, serving: _Serving, anchor: AnchorConfig | None
-) -> None:
-    machine = (
-        None
-        if anchor is None
-        else AnchoredConfig(anchor=replace(anchor, workspace=str(tmp_path)))
-    )
-    agent = Scripted(
-        AgentConfig(model="m", effort="", machine=machine), backend="claude"
-    )
-    _offering(agent)
-
-    launch = agent.spawned(["claude"])
-
-    assert agent.toolbox.command() == ["coganchor", "internal", "tools"]
-    assert launch.callbacks == {"callbacks": "callbacks-1", "clis": ["tix"]}
-    assert len(serving.answering) == 1, "one handle an agent"
-    agent.spawned(["claude"])
-    assert len(serving.answering) == 1
-    answer = serving.answering[0]
-    assert answer("cli", '{"name": "nope", "argv": []}') == json.dumps(
-        {"code": 127, "out": "", "err": "nope: command not found\n"}
-    )
-    listed = json.loads(
-        answer("tools", '{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}')
-    )
-    assert [one["name"] for one in listed["result"]["tools"]] == ["shout"]
-    assert answer("tools", '{"jsonrpc": "2.0", "method": "initialized"}') is None
-    agent.stop()
-
-
-def test_a_native_turn_calls_back_through_its_cog_too(
-    tmp_path: Path, serving: _Serving
-) -> None:
-    anchor = AnchorConfig(target=f"local:{tmp_path}", native=True, workspace="/w")
-    config = AgentConfig(model="m", effort="", machine=AnchoredConfig(anchor=anchor))
-    agent = Scripted(config, backend="claude")
-    _offering(agent)
-
-    launch = agent.spawned(["claude"])
-
-    assert launch.callbacks == {"callbacks": "callbacks-1", "clis": ["tix"]}
-    assert launch.cog is not None
-    assert "path" not in launch.cog
-
-
-def test_a_turn_with_nothing_to_call_back_takes_no_callbacks(serving: _Serving) -> None:
-    agent = Scripted(AgentConfig(model="m", effort=""), backend="claude")
-
-    assert agent.spawned(["claude"]).callbacks is None
-    agent.hooks.on(Moment.PRE_TOOL_USE, lambda _: None)
-    assert agent.spawned(["claude"]).callbacks == {"callbacks": "callbacks-1"}

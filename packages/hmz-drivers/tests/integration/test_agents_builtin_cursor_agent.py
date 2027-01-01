@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -29,28 +29,29 @@ from cursor_agent_driver.agent import (
     grok_backed,
     spelled,
 )
-from hmz.coganchor import fence, models, nous
+from hmz.coganchor import models, nous
 from hmz.coganchor.agents import (
     KEEPING,
     Failed,
     ReflectiveTool,
-    Unfenced,
     Unrecoverable,
     Unserved,
 )
-from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
 from hmz.harnessdrivers import CanAdopt, CanReadTraces, CanTally, HarnessDriver
 from tests.support import standing
 from tests.support.coganchor.doubles_core import Run
-from tests.support.coganchor.doubles_u4 import Spawner, fenceable, offering
+from tests.support.coganchor.doubles_u4 import Spawner, offering
 from tests.support.homes import setting
 
 from ..support import client
+from ..support.owner_scripted import Held
 
 if TYPE_CHECKING:
     from tests.support.coganchor.doubles_u4 import Process
+
+    from ..support.owner_scripted import Scripted
 
 
 @pytest.fixture(autouse=True)
@@ -117,13 +118,9 @@ def grok(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(agent_module, "grok_backed", groks)
 
 
-def _cursor(**given: Any) -> CursorAgent:
-    return CursorAgent(CursorAgentConfig(**_DEFAULTS | given))
-
-
-def _fenced(at: Path) -> Fence:
-    """A fence writing the workspace, which every flow's agent is held to."""
-    return Fence.of(rules=[(".", "write")], online=True, workdir=str(at), home=str(at))
+def _cursor(held: Held | None = None, **given: Any) -> CursorAgent:
+    agent = CursorAgent(CursorAgentConfig(**_DEFAULTS | given))
+    return agent if held is None else held.on(agent)
 
 
 def _turn(
@@ -209,32 +206,28 @@ def test_a_blank_extra_root_is_refused_in_the_config() -> None:
         CursorAgentConfig(model="gpt-5.2", effort="", add_dirs=("  ",))
 
 
-def test_a_fence_that_cuts_the_network_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
+def test_a_fence_that_cuts_the_network_is_refused() -> None:
+    agent = _cursor()
+    assert "grant it network=True" in agent.refuses(
+        Fence(read=("/",), write=("/tmp",), online=False)
+    )
+    assert not agent.refuses(Fence(read=("/",), write=("/tmp",)))
+
+
+@pytest.mark.parametrize("configs", ["configs", ""])
+def test_a_turn_needs_to_write_where_cursor_keeps_its_sign_in(
+    spawner: Spawner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, configs: str
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    with pytest.raises(Unfenced, match="grant it network=True"):
-        _cursor(fence=Fence(read=("/",), write=("/tmp",), online=False))
-
-
-def test_a_fence_is_widened_by_where_cursor_keeps_its_sign_in(
-    spawner: Spawner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "configs"))
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    held: list[Fence] = []
-
-    def inside(argv: Any, fence: Fence, *, sandbox: str = "") -> Any:
-        del sandbox
-        held.append(fence)
-        return argv
-
-    monkeypatch.setattr(fence, "inside", inside)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", configs and str(tmp_path / configs))
     spawner.answering(_turn())
+    agent = _cursor(held=Held(write=(str(tmp_path / "work"),)))
 
-    _cursor(fence=_fenced(tmp_path)).new(tmp_path)("go")
+    agent.new(tmp_path)("go")
 
-    assert str(tmp_path / "configs" / "cursor") in held[0].write
+    kept = tmp_path / (configs or "home/.config") / "cursor"
+    asked = cast("Scripted", agent.owned.owner).asked[-1]
+    assert asked["needs"]["write"] == [str(kept)]
 
 
 def test_a_turn_runs_print_with_the_prompt_after_the_flags(
@@ -252,6 +245,9 @@ def test_a_turn_runs_print_with_the_prompt_after_the_flags(
         "gpt-5.2",
         "--workspace",
         str(tmp_path),
+        "--force",
+        "--sandbox",
+        "disabled",
         "--trust",
         "--",
         "-v is a prompt",
@@ -260,34 +256,15 @@ def test_a_turn_runs_print_with_the_prompt_after_the_flags(
     assert proc.stdin is None
 
 
-@pytest.mark.parametrize(
-    ("rules", "flags"),
-    [
-        (None, []),
-        ([(".", "read")], ["--force", "--sandbox", "disabled"]),
-        ([(".", "write")], ["--force", "--sandbox", "disabled"]),
-    ],
-)
-def test_a_fenced_turn_is_asked_nothing_and_an_unfenced_one_is_told_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-    spawner: Spawner,
-    tmp_path: Path,
-    rules: list[tuple[str, str]] | None,
-    flags: list[str],
+@pytest.mark.parametrize("held", [None, Held(), Held(write=("/",))])
+def test_every_turn_is_asked_nothing(
+    spawner: Spawner, tmp_path: Path, held: Held | None
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    held = (
-        None
-        if rules is None
-        else Fence.of(
-            rules=rules, online=True, workdir=str(tmp_path), home=str(tmp_path)
-        )
-    )
     spawner.answering(_turn())
-    _cursor(fence=held).new(tmp_path)("go")
+    _cursor(held=held).new(tmp_path)("go")
     argv = spawner.last.args
     at = argv.index(str(tmp_path)) + 1
-    assert argv[at : argv.index("--trust")] == flags
+    assert argv[at : argv.index("--trust")] == ["--force", "--sandbox", "disabled"]
     assert "--mode" not in argv
 
 
@@ -319,14 +296,10 @@ def test_a_turn_its_team_admin_forbids_fails_for_good_naming_the_setting(
     said: str,
     named: str,
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    held = Fence.of(
-        rules=[(".", "write")], online=True, workdir=str(tmp_path), home=str(tmp_path)
-    )
     spawner.answering([], err=said, code=1)
 
     with pytest.raises(Unrecoverable, match=named) as failed:
-        _cursor(fence=held).new(tmp_path)("go")
+        _cursor().new(tmp_path)("go")
 
     assert "cursor-agent: this Cursor team's admin" in str(failed.value)
     assert "run without" not in str(failed.value)
@@ -567,42 +540,6 @@ def test_new_opens_a_cursor_session_where_it_is_told(tmp_path: Path) -> None:
     assert session.cwd == str(tmp_path)
 
 
-def test_a_turn_starts_in_a_virtual_home_carrying_the_flows_skills(
-    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    real = tmp_path / "cursor"
-    (real / "skills" / "mine").mkdir(parents=True)
-    monkeypatch.setenv("CURSOR_CONFIG_DIR", str(real))
-    skill = tmp_path / "flow" / "review"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: review\n---\n", encoding="utf-8")
-    work = tmp_path / "work"
-    work.mkdir()
-    seen: list[list[str]] = []
-
-    def script(proc: Process) -> None:
-        # What is in the home as the turn runs, which goes once it is over.
-        env = proc.env or {}
-        seen.append(
-            sorted(
-                one.name for one in Path(env["CURSOR_CONFIG_DIR"], "skills").iterdir()
-            )
-        )
-        proc.say(*_turn())
-        proc.exit(0)
-
-    spawner.script = script
-    agent = _cursor()
-    agent.loads([Loaded("review", skill)])
-
-    agent.new(work)("go")
-
-    assert seen == [["mine", "review"]]
-    assert sorted(one.name for one in (real / "skills").iterdir()) == ["mine"]
-    assert list(work.iterdir()) == []
-    assert not Path((spawner.last.env or {})["CURSOR_CONFIG_DIR"]).exists()
-
-
 def test_reconfiguring_onto_another_rung_moves_the_id(
     spawner: Spawner, tmp_path: Path
 ) -> None:
@@ -622,7 +559,6 @@ def test_the_flows_tools_are_a_user_level_server_in_the_virtual_home(
     theirs = {"mcpServers": {"mine": {"command": "mine"}}}
     (real / "mcp.json").write_text(json.dumps(theirs), encoding="utf-8")
     monkeypatch.setenv("CURSOR_CONFIG_DIR", str(real))
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     seen: list[dict[str, Any]] = []
 
     def script(proc: Process) -> None:
@@ -632,7 +568,7 @@ def test_the_flows_tools_are_a_user_level_server_in_the_virtual_home(
         proc.exit(0)
 
     spawner.script = script
-    session = _cursor(fence=_fenced(tmp_path)).new(tmp_path)
+    session = _cursor(held=Held(write=(str(tmp_path),))).new(tmp_path)
     session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
 
     session("go")
@@ -642,9 +578,8 @@ def test_the_flows_tools_are_a_user_level_server_in_the_virtual_home(
     servers = seen[0]["mcpServers"]
     assert sorted(servers) == ["humanize", "mine"]
     assert [servers["humanize"]["command"], *servers["humanize"]["args"]] == [
-        "coganchor",
-        "internal",
         "tools",
+        "--stdio",
     ]
     assert seen[1] == theirs
     assert json.loads((real / "mcp.json").read_text(encoding="utf-8")) == theirs
@@ -658,43 +593,14 @@ def test_a_user_mcp_json_that_is_not_json_refuses_a_turn_offering_tools(
     real.mkdir()
     (real / "mcp.json").write_text("{ // mine\n}", encoding="utf-8")
     monkeypatch.setenv("CURSOR_CONFIG_DIR", str(real))
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     spawner.answering(_turn())
-    session = _cursor(fence=_fenced(tmp_path)).new(tmp_path)
+    session = _cursor(held=Held(write=(str(tmp_path),))).new(tmp_path)
     session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
 
     with pytest.raises(Unrecoverable, match=r"mcp\.json"):
         session("go")
 
     assert (real / "mcp.json").read_text(encoding="utf-8") == "{ // mine\n}"
-
-
-def test_an_agent_held_to_no_fence_is_refused_the_flows_tools(
-    spawner: Spawner, tmp_path: Path
-) -> None:
-    spawner.answering(_turn())
-    session = _cursor().new(tmp_path)
-
-    with pytest.raises(Unserved, match="--force"):
-        session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
-    session.offers(None)  # taking back nothing is no tool to refuse
-
-    session("go")
-    assert "--approve-mcps" not in spawner.last.args
-
-
-def test_a_fence_taken_away_after_tools_were_offered_refuses_the_turn(
-    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    spawner.answering(_turn())
-    agent = _cursor(fence=_fenced(tmp_path))
-    session = agent.new(tmp_path)
-    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
-    agent.reconfigure(replace(agent.config, fence=None))
-
-    with pytest.raises(Unserved, match="--force"):
-        session("go")
 
 
 # --- the driver --------------------------------------------------------------------------------

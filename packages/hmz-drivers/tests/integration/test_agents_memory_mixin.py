@@ -4,7 +4,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -16,15 +17,11 @@ from claude_driver.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
-from codex_driver.agent import CodexAgent
-from codex_driver.config import CodexAgentConfig
 from grok_driver.agent import (
     GrokBuildAgent,
     GrokBuildAgentConfig,
 )
-from hmz.coganchor import homes
 from hmz.coganchor.agents import Unserved
-from hmz.coganchor.fence import Fence
 from mcode_driver.mcode_agent import (
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
@@ -37,10 +34,9 @@ from omp_driver.agent import (
     OhMyPiAgent,
     OhMyPiAgentConfig,
 )
-from qwen_driver.qwen_agent import (
-    QwenCodeAgent,
-    QwenCodeAgentConfig,
-)
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # ----------------------------------------------------------- default-off across chat & flow
 
@@ -82,168 +78,18 @@ def test_claude_default_off_vs_scoped_memory(tmp_path: Path) -> None:
     assert scoped.is_dir()
 
 
-def test_codex_default_off_vs_scoped_memory_isolates_user_home(tmp_path: Path) -> None:
-    user = tmp_path / "user"
-    real = user / ".codex"
-    (real / "memories").mkdir(parents=True)
-    (real / "memories" / "user.md").write_text("global codex memory\n")
-    (real / "memories_1.sqlite").write_bytes(b"global db")
-    scoped = tmp_path / "run-mem" / "worker"
-    under = tmp_path / "homes"
-    under.mkdir()
-
-    off = CodexAgent(CodexAgentConfig(model="gpt-5", effort="", memory=False))
-    off_argv = off._argv(())
-    assert "--disable" in off_argv
-    assert "memories" in off_argv
-    assert "memories.generate_memories=false" in off_argv
-
-    on = CodexAgent(
-        CodexAgentConfig(model="gpt-5", effort="", memory=True, memory_dir=scoped)
+def test_scoped_memory_dir_is_fixed_on_reconfigure(tmp_path: Path) -> None:
+    config = ClaudeCodeAgentConfig(
+        model="claude-haiku-4-5",
+        effort="",
+        memory=True,
+        memory_dir=tmp_path / "run-mem" / "worker",
     )
-    on_argv = on._argv(())
-    assert "--enable" in on_argv
-    assert "memories" in on_argv
-    assert "memories.generate_memories=true" in on_argv
-
-    spec = on.virtual()
-    assert spec is not None
-    home = homes.build(spec, {"HOME": str(user)}, under=under)
-    try:
-        assert (home.at / "memories").is_symlink()
-        assert (home.at / "memories").resolve() == (scoped / "memories").resolve()
-        assert not (home.at / "memories" / "user.md").exists()
-        assert not (home.at / "memories_1.sqlite").exists()
-        (home.at / "memories" / "role.md").write_text("scoped codex note\n")
-    finally:
-        home.drop()
-
-    assert (scoped / "memories" / "role.md").read_text() == "scoped codex note\n"
-    assert (real / "memories" / "user.md").read_text() == "global codex memory\n"
-    assert not (real / "memories" / "role.md").exists()
-
-
-def test_grok_default_off_vs_scoped_memory_isolates_user_home(tmp_path: Path) -> None:
-    user = tmp_path / "user"
-    real = user / ".grok"
-    (real / "memory-v2").mkdir(parents=True)
-    (real / "memory-v2" / "user.md").write_text("global grok memory\n")
-    scoped = tmp_path / "run-mem" / "worker"
-    under = tmp_path / "homes"
-    under.mkdir()
-
-    off = GrokBuildAgent(
-        GrokBuildAgentConfig(model="grok-code", effort="", memory=False)
-    )
-    assert off.environment()["GROK_MEMORY"] == "0"
-
-    on = GrokBuildAgent(
-        GrokBuildAgentConfig(
-            model="grok-code", effort="", memory=True, memory_dir=scoped
-        )
-    )
-    assert on.environment()["GROK_MEMORY"] == "1"
-
-    spec = homes.asked(on.virtual(), on.new(tmp_path)._edits())
-    assert spec is not None
-    home = homes.build(spec, {"HOME": str(user)}, under=under)
-    try:
-        assert (home.at / "memory-v2").is_symlink()
-        assert (home.at / "memory-v2").resolve() == (scoped / "memory-v2").resolve()
-        assert (home.at / "memory").is_symlink()
-        assert (home.at / "memory").resolve() == (scoped / "memory").resolve()
-        assert not (home.at / "memory-v2" / "user.md").exists()
-        (home.at / "memory-v2" / "role.md").write_text("scoped grok note\n")
-    finally:
-        home.drop()
-
-    assert (scoped / "memory-v2" / "role.md").read_text() == "scoped grok note\n"
-    assert (real / "memory-v2" / "user.md").read_text() == "global grok memory\n"
-    assert not (real / "memory-v2" / "role.md").exists()
-
-
-def test_qwen_default_off_vs_scoped_memory_isolates_user_home(tmp_path: Path) -> None:
-    user = tmp_path / "user"
-    real = user / ".qwen"
-    (real / "memories").mkdir(parents=True)
-    (real / "memories" / "user.md").write_text("global qwen memory\n")
-    (real / "QWEN.md").write_text("global qwen md\n")
-    scoped = tmp_path / "run-mem" / "worker"
-    under = tmp_path / "homes"
-    under.mkdir()
-
-    off = QwenCodeAgent(
-        QwenCodeAgentConfig(model="qwen3-coder", effort="", memory=False)
-    )
-    off_spec = off.virtual()
-    assert off_spec is not None
-    assert "memories" in off_spec.private
-    assert "QWEN.md" in off_spec.private
-
-    on = QwenCodeAgent(
-        QwenCodeAgentConfig(
-            model="qwen3-coder", effort="", memory=True, memory_dir=scoped
-        )
-    )
-    on_spec = on.virtual()
-    assert on_spec is not None
-    home = homes.build(on_spec, {"HOME": str(user)}, under=under)
-    try:
-        assert (home.at / "memories").is_symlink()
-        assert (home.at / "memories").resolve() == (scoped / "memories").resolve()
-        assert not (home.at / "memories" / "user.md").exists()
-        assert not (home.at / "QWEN.md").exists()
-        (home.at / "memories" / "role.md").write_text("scoped qwen note\n")
-    finally:
-        home.drop()
-
-    assert (scoped / "memories" / "role.md").read_text() == "scoped qwen note\n"
-    assert (real / "memories" / "user.md").read_text() == "global qwen memory\n"
-    assert not (real / "memories" / "role.md").exists()
-
-
-def test_scoped_memory_dir_is_writable_in_fence_and_fixed_on_reconfigure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from hmz.coganchor.agents import base as agent_base
-
-    def _no_fence(self: object, _config: object) -> None:
-        del self, _config
-
-    def _pass_through(
-        policy: Fence, *, supervised: bool = False, sandbox: str = ""
-    ) -> tuple[Fence, dict[str, str], bool, dict[str, str]]:
-        del supervised, sandbox
-        return policy, {}, False, {}
-
-    scoped = tmp_path / "run-mem" / "worker"
-    other = tmp_path / "run-mem" / "other"
-    fence = Fence(read=("/",), write=(str(tmp_path / "work"),), online=True)
-    monkeypatch.setattr(ClaudeCodeAgent, "_fences", _no_fence)
-    monkeypatch.setattr(agent_base, "_protected", _pass_through)
-    agent = ClaudeCodeAgent(
-        ClaudeCodeAgentConfig(
-            model="claude-haiku-4-5",
-            effort="",
-            memory=True,
-            memory_dir=scoped,
-            fence=fence,
-        )
-    )
-    fenced = agent.fenced()
-    assert fenced is not None
-    assert any(Path(one).resolve() == scoped.resolve() for one in fenced.write)
+    agent = ClaudeCodeAgent(config)
+    other = replace(config, memory_dir=tmp_path / "run-mem" / "other")
 
     with pytest.raises(Unserved, match="fixed for the agent"):
-        agent.reconfigure(
-            ClaudeCodeAgentConfig(
-                model="claude-haiku-4-5",
-                effort="",
-                memory=True,
-                memory_dir=other,
-                fence=fence,
-            )
-        )
+        agent.reconfigure(other)
 
 
 def test_non_memory_harnesses_still_disable_memory_when_memory_false(

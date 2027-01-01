@@ -36,6 +36,7 @@ from omp_driver.agent import (
 from tests.support.doubles_agents import Standins, kinds, standins
 
 from ..support.harness_owner import BUILTIN
+from ..support.owner_scripted import Held
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -537,27 +538,15 @@ def test_a_host_tool_called_off_is_not_answered(omp: Standins) -> None:
     assert omp.said()[-1] == "late unanswered"
 
 
-@pytest.mark.parametrize("writes", [False, True])
-def test_a_fenced_agent_is_asked_nothing_whatever_the_fence_writes(
-    omp: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, writes: bool
+@pytest.mark.parametrize("held", [None, Held(), Held(write=("/",))])
+def test_an_agent_is_asked_nothing_whatever_it_is_held_to(
+    omp: Standins, tmp_path: Path, held: Held | None
 ) -> None:
-    from hmz.coganchor.fence import Fence
-
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return True
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del fence, sandbox
-        return argv
-
-    # Held by nothing here: what is checked is what omp is told, not what the fence refuses.
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     work = (tmp_path / "work").resolve()
     work.mkdir()
-    drawn = Fence(read=("/",), write=(str(work),) if writes else ())
-    agent = OhMyPiAgent(dataclasses.replace(CONFIG, fence=drawn))
+    agent = OhMyPiAgent(CONFIG)
+    if held is not None:
+        held.on(agent)
     asked: list[Question] = []
 
     def answers(question: Question) -> str:
@@ -569,25 +558,6 @@ def test_a_fenced_agent_is_asked_nothing_whatever_the_fence_writes(
     assert agent.new(work)("approve") == "approve"
     assert omp.calls()[0].flag("--approval-mode") == "yolo"
     assert asked == []
-
-
-def test_an_approval_of_an_unfenced_agent_is_put_to_whoever_drives_it(
-    omp: Standins,
-) -> None:
-    agent = OhMyPiAgent(CONFIG)
-    asked: list[Question] = []
-
-    def answers(question: Question) -> str:
-        asked.append(question)
-        return "Approve"
-
-    agent.ask = answers
-
-    assert agent.new()("approve") == "Approve"
-    assert omp.calls()[0].flag("--approval-mode") is None
-    assert [(one.text, one.options) for one in asked] == [
-        ("Allow tool: write\nPath: hello.txt", ("Approve", "Deny"))
-    ]
 
 
 def test_a_callback_offered_is_a_host_tool_run_here_when_reached_for(

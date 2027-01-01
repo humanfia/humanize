@@ -108,9 +108,6 @@ filesystem:
     - ${PROGRAMDATA}/Antigravity/admin_settings.json
     - /etc/antigravity/admin_settings.json
     - ${HOME}/.gemini/**  # agy: its configuration, to start it anew once that changed
-    # claude: the project's settings, for what a process of it is billed by
-    - "{workspace}/.claude/settings.json"
-    - "{workspace}/.claude/settings.local.json"
     # agy and qwen: the project's configuration, to start the CLI anew once that changed
     - "{workspace}/**"
     # agy: the same, above the workspace

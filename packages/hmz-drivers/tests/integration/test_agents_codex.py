@@ -13,8 +13,7 @@ import dataclasses
 import json
 import sys
 import threading
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psutil
 import pytest
@@ -31,8 +30,7 @@ from hmz.coganchor.agents import (
     ReflectiveTool,
     Verdict,
 )
-from hmz.coganchor.fence import READ, WRITE, Fence
-from hmz.drivers._internal.places import config
+from hmz.coganchor.fence import READ, WRITE
 from tests.support.daemon.agents_helpers import CODEX_CONFIG as CONFIG
 from tests.support.doubles_agents import (
     CODEX,
@@ -42,41 +40,17 @@ from tests.support.doubles_agents import (
 )
 from tests.support.homes import setting
 
+from ..support.owner_scripted import fenced
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
 
 @pytest.fixture
 def codex(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     held = standins(tmp_path, monkeypatch)
     held.install("codex", CODEX)
     return held
-
-
-def _fenced(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    rules: list[tuple[str, str]],
-    *,
-    online: bool = True,
-) -> Fence:
-    """A fence of those rules, taken to be put up here though nothing is put up at all.
-
-    What is checked is what Codex is told inside it, not the fence itself.
-    """
-
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return True
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del fence, sandbox
-        return argv
-
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    # Where the stand-in looks for rules beside Humanize's, for it to say what it was told.
-    (tmp_path / "home" / ".codex" / "rules").mkdir(parents=True, exist_ok=True)
-    return Fence.of(
-        rules=rules, online=online, workdir=tmp_path, home=tmp_path / "home"
-    )
 
 
 def _on(monkeypatch: pytest.MonkeyPatch, platform: str) -> None:
@@ -112,24 +86,6 @@ def test_a_turn_says_what_it_did_and_what_it_spent(codex: Standins) -> None:
     assert launch.env["HMZ_TEST_INHERITED"] == "from-the-flow"
     (opened,) = _told(codex, "thread/start")
     assert opened["model"] == "gpt-stand-in"
-
-
-def test_a_run_keeps_its_threads_where_no_supervisor_answers_their_paths(
-    codex: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Linked from the server's virtual home into the run, and none of them in the user's."""
-    monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: False)
-    setting("sessions_in_epic", value=True)
-    agent = CodexAgent(CONFIG)
-    agent.keeps = tmp_path / "epic"
-    session = agent.new()
-
-    assert session("log") == "log"
-
-    kept = tmp_path / "epic" / "codex" / "sessions" / "rollout-t-1.jsonl"
-    assert json.loads(kept.read_text()) == {"thread": "t-1"}
-    assert agent.kept() == tmp_path / "epic" / "codex"
-    assert not list((tmp_path / "home").glob(".codex/sessions/*"))
 
 
 def test_one_server_holds_the_thread_across_turns(codex: Standins) -> None:
@@ -284,10 +240,9 @@ def test_a_turn_that_has_gone_silent_is_ended_by_the_watchdog(
 
 
 def test_an_approval_is_put_to_the_hook_and_refused(
-    codex: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    codex: Standins,
 ) -> None:
-    fence = _fenced(monkeypatch, tmp_path, [("/", READ), (".", WRITE)])
-    agent = CodexAgent(dataclasses.replace(CONFIG, fence=fence))
+    agent = fenced(CodexAgent(CONFIG))
     seen: list[Occasion] = []
 
     def gate(occasion: Occasion) -> Verdict:
@@ -304,30 +259,28 @@ def test_an_approval_is_put_to_the_hook_and_refused(
 
 
 def test_an_approval_nobody_refused_is_accepted(
-    codex: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    codex: Standins,
 ) -> None:
-    fence = _fenced(monkeypatch, tmp_path, [("/", READ), (".", WRITE)])
-    agent = CodexAgent(dataclasses.replace(CONFIG, fence=fence))
+    agent = fenced(CodexAgent(CONFIG))
 
     assert json.loads(agent.new()("approve")) == {"decision": "accept"}
 
 
-def test_an_approval_asked_of_an_agent_with_no_fence_is_refused(
+def test_an_approval_asked_of_an_agent_held_to_nothing_is_refused(
     codex: Standins,
 ) -> None:
-    """Driven by hand, Codex asks over its own defaults, and Humanize has no yes to give."""
+    """It was told to ask nothing, and nothing would hold what a yes gives."""
     assert json.loads(CodexAgent(CONFIG).new()("approve")) == {"decision": "decline"}
 
 
 def test_requirements_forbidding_never_run_it_asking_and_grant_what_it_asks(
-    codex: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    codex: Standins,
 ) -> None:
     """Read from the server before any thread, so nothing is refused on the way."""
     (codex.bin / "requirements").write_text(
         json.dumps({"allowedApprovalPolicies": ["on-request", "untrusted"]})
     )
-    fence = _fenced(monkeypatch, tmp_path, [("/", READ), (".", WRITE)])
-    agent = CodexAgent(dataclasses.replace(CONFIG, fence=fence))
+    agent = fenced(CodexAgent(CONFIG))
     told: list[str] = []
     agent.watch(
         lambda _who, _session, event: (
@@ -348,7 +301,7 @@ def test_requirements_forbidding_never_run_it_asking_and_grant_what_it_asks(
 
 
 def test_requirements_nothing_will_do_under_fail_the_session_before_a_thread(
-    codex: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    codex: Standins,
 ) -> None:
     """`never` forbidden and every request reviewed by a model: no grant is held by that."""
     (codex.bin / "requirements").write_text(
@@ -359,8 +312,7 @@ def test_requirements_nothing_will_do_under_fail_the_session_before_a_thread(
             }
         )
     )
-    fence = _fenced(monkeypatch, tmp_path, [("/", READ), (".", WRITE)])
-    agent = CodexAgent(dataclasses.replace(CONFIG, fence=fence))
+    agent = fenced(CodexAgent(CONFIG))
 
     with pytest.raises(Failed, match="approvals reviewers auto_review") as failed:
         agent.new()("hello")
@@ -432,13 +384,11 @@ def test_a_command_line_named_unsandboxed_is_ruled_out_of_the_sandbox(
     # A fence that writes nothing, which is Codex's `read-only` sandbox -- told here as the
     # fence holding it, the platform being one Codex's sandbox cannot start inside a fence on.
     _on(monkeypatch, "linux")
-    fence = _fenced(monkeypatch, tmp_path, [("/", READ)], online=False)
     theirs = tmp_path / "home" / ".codex" / "rules"
+    theirs.mkdir(parents=True)
     (theirs / "default.rules").write_text("")
-    config = dataclasses.replace(
-        CONFIG, fence=fence, unsandboxed=(*unsandboxed, "absent")
-    )
-    session = CodexAgent(config).new()
+    config = dataclasses.replace(CONFIG, unsandboxed=(*unsandboxed, "absent"))
+    session = fenced(CodexAgent(config), ("/", READ), online=False).new()
     session.shelves(
         [
             ReflectiveTool(
@@ -489,13 +439,12 @@ def test_a_fence_around_codex_is_read_for_its_sandbox_and_holds_it(
     panics, so every command of a `read-only` turn would fail. The fence holds it instead.
     """
     _on(monkeypatch, platform)
-    fence = _fenced(
-        monkeypatch,
-        tmp_path,
-        [("/", READ), ("~", user), (".", local)],
-        online=online,
-    )
-    agent = CodexAgent(dataclasses.replace(CONFIG, fence=fence))
+    home = tmp_path / "home"
+    # Where the stand-in looks for rules beside Humanize's, for it to say what it was told.
+    (home / ".codex" / "rules").mkdir(parents=True)
+    agent = CodexAgent(CONFIG)
+    rules = (("/", READ), (str(home), user), (agent.owned.runs.cwd, local))
+    fenced(agent, *rules, online=online, whole=user == WRITE)
     try:
         said = list(agent.new(tmp_path).stream("rules"))
     finally:
@@ -512,201 +461,6 @@ def test_a_fence_around_codex_is_read_for_its_sandbox_and_holds_it(
         if sandbox == "read-only"
         else None
     )
-
-
-@pytest.mark.parametrize(
-    ("local", "online", "policy"),
-    [
-        (WRITE, False, "workspaceWrite"),
-        (WRITE, True, "workspaceWrite"),
-        (READ, False, "readOnly"),
-    ],
-)
-def test_a_codex_named_in_sandbox_native_is_held_by_its_own_sandbox(
-    codex: Standins,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    local: str,
-    online: bool,
-    policy: str,
-) -> None:
-    """Nothing is put around Codex: each turn tells its sandbox what it can say of the fence."""
-    wrapped: list[Fence] = []
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del sandbox
-        wrapped.append(fence)
-        return argv
-
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr("codex_driver.agent._starts", lambda: True)
-    settings = config() / "settings.toml"
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text('sandbox = {native = ["codex"]}\n', encoding="utf-8")
-    (tmp_path / "home" / ".codex" / "rules").mkdir(parents=True)
-    fence = Fence.of(
-        rules=[("/", READ), ("~", READ), (".", local)],
-        online=online,
-        workdir=tmp_path,
-        home=tmp_path / "home",
-    )
-    agent = CodexAgent(dataclasses.replace(CONFIG, fence=fence))
-    try:
-        said = list(agent.new(tmp_path).stream("rules"))
-    finally:
-        agent.stop()
-
-    told = json.loads(said[-1].text)["policy"]
-    assert told["type"] == policy
-    assert told["networkAccess"] is online
-    if policy == "workspaceWrite":
-        # The workdir, or a root above it -- `/tmp`, where the tests' own directories are.
-        assert any(
-            tmp_path == Path(root) or tmp_path.is_relative_to(root)
-            for root in told["writableRoots"]
-        )
-        assert not any(one.startswith("/dev") for one in told["writableRoots"])
-    assert not wrapped
-
-
-def test_a_codex_named_in_sandbox_native_is_fenced_where_its_sandbox_cannot_carve(
-    codex: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`writableRoots` has no word for a carve-out: the fence is held from outside instead."""
-    wrapped: list[Fence] = []
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del sandbox
-        wrapped.append(fence)
-        return argv
-
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return True
-
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr("codex_driver.agent._starts", lambda: True)
-    _on(monkeypatch, "linux")
-
-    def unheld(fence: Fence) -> str | None:
-        del fence
-        return None
-
-    monkeypatch.setattr("hmz.coganchor.fence.unheld", unheld)
-    settings = config() / "settings.toml"
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text('sandbox = {native = ["codex"]}\n', encoding="utf-8")
-    (tmp_path / "home" / ".codex" / "rules").mkdir(parents=True)
-    (tmp_path / "secret").mkdir()
-    fence = Fence.of(
-        rules=[("/", READ), (".", WRITE), ("./secret", "none")],
-        online=True,
-        workdir=tmp_path,
-        home=tmp_path / "home",
-    )
-    agent = CodexAgent(dataclasses.replace(CONFIG, fence=fence))
-    try:
-        said = list(agent.new(tmp_path).stream("rules"))
-    finally:
-        agent.stop()
-
-    # Under a fence that writes, a fence from outside leaves Codex told nothing of its sandbox.
-    assert json.loads(said[-1].text)["policy"] is None
-    assert wrapped
-
-
-def test_a_codex_named_in_sandbox_native_is_fenced_where_it_asks_before_a_command(
-    codex: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A command Codex is granted runs outside its sandbox: the fence is held from outside."""
-    wrapped: list[Fence] = []
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del sandbox
-        wrapped.append(fence)
-        return argv
-
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return True
-
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr("codex_driver.agent._starts", lambda: True)
-    settings = config() / "settings.toml"
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text('sandbox = {native = ["codex"]}\n', encoding="utf-8")
-    (tmp_path / "home" / ".codex" / "rules").mkdir(parents=True)
-    fence = Fence.of(
-        rules=[("/", READ), ("~", READ), (".", WRITE)],
-        online=False,
-        workdir=tmp_path,
-        home=tmp_path / "home",
-    )
-    # What a hook hung on PERMISSION_REQUEST runs a Codex agent at.
-    asking = dataclasses.replace(CONFIG, fence=fence, approvals="untrusted")
-    agent = CodexAgent(asking)
-    try:
-        said = list(agent.new(tmp_path).stream("rules"))
-    finally:
-        agent.stop()
-
-    assert not agent.holds()
-    assert wrapped
-    assert not any(one.open or one.online for one in wrapped)
-    (opened,) = _told(codex, "thread/start")
-    assert opened["approvalPolicy"] == "untrusted"
-    assert json.loads(said[-1].text)["policy"] is None
-
-
-def test_a_codex_its_sandbox_held_is_started_again_inside_the_fence_once_it_asks(
-    codex: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A server started with nothing around it is not the one a granted command runs under."""
-    wrapped: list[Fence] = []
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del sandbox
-        wrapped.append(fence)
-        return argv
-
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return True
-
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr("codex_driver.agent._starts", lambda: True)
-    settings = config() / "settings.toml"
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text('sandbox = {native = ["codex"]}\n', encoding="utf-8")
-    (tmp_path / "home" / ".codex" / "rules").mkdir(parents=True)
-    fence = Fence.of(
-        rules=[("/", READ), ("~", READ), (".", WRITE)],
-        online=False,
-        workdir=tmp_path,
-        home=tmp_path / "home",
-    )
-    # The feature named by the flow, so the command a server is started with says the same
-    # whether or not a fence is put around it: only the fence tells the two servers apart.
-    held = dataclasses.replace(
-        CONFIG, fence=fence, features=(("use_legacy_landlock", True),)
-    )
-    agent = CodexAgent(held)
-    try:
-        session = agent.new(tmp_path)
-        list(session.stream("rules"))
-        assert not wrapped
-        # A hook hung on PERMISSION_REQUEST between two turns of a running agent.
-        agent.reconfigure(dataclasses.replace(held, approvals="untrusted"))
-        said = list(session.stream("rules"))
-    finally:
-        agent.stop()
-
-    assert wrapped
-    assert not any(one.open or one.online for one in wrapped)
-    assert json.loads(said[-1].text)["policy"] is None
 
 
 def _natively(session: Any, line: str) -> list[Event]:

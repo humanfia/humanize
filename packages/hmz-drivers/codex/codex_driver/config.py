@@ -185,8 +185,7 @@ class CodexAgentConfig(AgentConfig):
         and every request answered by this client, which grants it unless a hook hung on
         `PERMISSION_REQUEST` refuses. A policy said here is kept on an installation that
         refuses `danger-full-access`, in the sandbox it is stepped down to -- but for `never`,
-        which is read as "" there and everywhere; an agent with no fence is told nothing,
-        this included.
+        which is read as "" there and everywhere.
       unsandboxed: The `cli`-mode tools (:meth:`~hmz.harnessdrivers.engine.SessionBase.shelves`)
         Codex runs outside its own sandbox, each by an execpolicy rule in the virtual home
         (:meth:`~.agent.CodexAgent._edits`). Codex's `read-only` sandbox refuses the socket a

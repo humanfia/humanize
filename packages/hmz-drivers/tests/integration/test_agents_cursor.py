@@ -8,7 +8,6 @@ on a `result`. A turn resumes its chat with `--resume=<id>`.
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -27,12 +26,12 @@ from hmz.coganchor.agents import (
     ReflectiveTool,
     Unrecoverable,
 )
-from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
 from tests.support.doubles_agents import MCP, Standins, kinds, standins
 from tests.support.homes import setting
 
 from ..support.owner_here import Here, owning
+from ..support.owner_scripted import fenced, serving
 
 CONFIG = CursorAgentConfig(model="composer-2.5", effort="high")
 
@@ -92,16 +91,14 @@ def standin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     return held
 
 
-@pytest.fixture(params=["its owner", "itself"])
+@pytest.fixture
 def cursor(
-    request: pytest.FixtureRequest,
     standin: Standins,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Standins:
-    """The CLI, started by the owner, or by the engine for an agent that has none."""
-    if request.param == "its owner":
-        owning(CursorAgent, "cursor-agent", tmp_path, monkeypatch)
+    """The CLI, started by the owner of each agent."""
+    owning(CursorAgent, "cursor-agent", tmp_path, monkeypatch)
     return standin
 
 
@@ -179,46 +176,18 @@ class Word(BaseModel):
     word: str
 
 
-@pytest.mark.parametrize("cursor", ["itself"], indirect=True)
 def test_the_flows_tools_are_a_server_of_the_user_level_beside_theirs(
-    cursor: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    cursor: Standins, tmp_path: Path
 ) -> None:
-
-    # Taken to be put up here though nothing is: what is checked is what Cursor is given.
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return True
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del fence, sandbox
-        return argv
-
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    held = Fence.of(
-        rules=[(".", "write")], online=True, workdir=tmp_path, home=tmp_path / "home"
-    )
     theirs = tmp_path / "home/.cursor/mcp.json"
     theirs.parent.mkdir(parents=True, exist_ok=True)
     said = {"mcpServers": {"mine": {"command": "mine"}}}
     theirs.write_text(json.dumps(said))
-    heard: list[str] = []
+    agent = serving(fenced(CursorAgent(CONFIG)), "shout")
+    session = agent.new(tmp_path)
+    session.offers([ReflectiveTool("shout", "Shouts a word.", _shouting, Word)])
 
-    def shout(given: Word) -> str:
-        heard.append(given.word)
-        return given.word.upper()
-
-    def whisper(given: Word) -> str:
-        return given.word.lower()
-
-    session = CursorAgent(replace(CONFIG, fence=held)).new(tmp_path)
-    session.offers([ReflectiveTool("shout", "Shouts a word.", shout, Word)])
-
-    assert session("tool shout hello") == "humanize,mine:shout:HELLO"
-    assert heard == ["hello"]
-
-    session.offers([ReflectiveTool("whisper", "Whispers a word.", whisper, Word)])
-    assert session("tool whisper HI") == "humanize,mine:whisper:hi"
+    assert session("tool shout hello") == 'humanize,mine:shout:{"word": "hello"}'
 
     session.offers(None)
     assert session("servers") == "mine"

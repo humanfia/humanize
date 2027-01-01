@@ -41,7 +41,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.harnessdrivers._shared.clouds import FOUNDRY, hosts
 from hmz.harnessdrivers._shared.pi.agent import PiAgent, PiSession, listed
-from hmz.harnessdrivers._shared.placed import is_permitted
 from hmz.harnessdrivers.engine import AgentConfig, Event, serve
 
 if TYPE_CHECKING:
@@ -64,8 +63,7 @@ NATIVES = "PI_NATIVES_DIR"
 #: tier of its gate it is -- a read, a write, or something it executes -- and the gate only asks.
 #: Asking is not a grant hmz may hold, and a turn waiting
 #: on an approval nobody is there to give is a flow that has stopped. So whatever the fence writes,
-#: omp is asked nothing and the fence holds the grant; an agent with no fence, one driven by
-#: hand, is told no mode at all, leaving omp wherever its own configuration leaves it.
+#: omp is asked nothing and the fence holds the grant.
 #:
 #: Nothing can forbid it, so nothing is read for it first: `--approval-mode` is a runtime
 #: override, above every layer omp reads -- the agent directory's `config.yml`, a project's,
@@ -112,11 +110,7 @@ _FORGETTING = Path(__file__).with_name("forgetting.yml")
 
 def _unpacked(agent: AgentBase) -> str:
     """Where a turn held away from its work unpacks its native addons, or ""."""
-    if agent.runs is None:
-        fence, anchor = agent.config.fence, agent.anchor
-        if fence is None or fence.open or (anchor is not None and anchor.native):
-            return ""
-    elif agent.runs.where == "there" or not agent.runs.fenced:
+    if agent.runs.where == "there" or not agent.runs.fenced:
         return ""
     return str(agent.unpacked())
 
@@ -172,9 +166,7 @@ class OhMyPiSession(PiSession):
             self._named = None
             if self._forked_from is not None:
                 argv += ["--fork", self._forked_from]
-        if is_permitted(self._agent):
-            argv += ["--approval-mode", _UNATTENDED]
-        return argv
+        return [*argv, "--approval-mode", _UNATTENDED]
 
     def _state_query(self) -> str:
         if self._id is None:

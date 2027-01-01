@@ -882,7 +882,12 @@ def test_a_sandbox_whose_close_is_refused_goes_without_another_call(
 
 def test_a_sandbox_refused_time_and_again_is_tried_by_one(toy: Toy) -> None:
     """Asking again meanwhile has it tried then, and no more often from then on."""
-    toy.package(HASTY.replace("0.04)", "0.5)") + CLINGING)
+    told = CLINGING.replace(
+        "            raise GoneError",
+        "            log('refused', sandbox.handle)\n            raise GoneError",
+    )
+    assert told != CLINGING
+    toy.package(HASTY.replace("0.04)", "0.5)") + told)
     with toy.owner() as owner:
         box = owner.call("env.open", config=HERE, request=request())
         for _ in range(20):
@@ -891,6 +896,10 @@ def test_a_sandbox_refused_time_and_again_is_tried_by_one(toy: Toy) -> None:
         tries = len(toy.did("close"))
         threading.Event().wait(1.75)
         assert 1 <= len(toy.did("close")) - tries <= 4
+        # Right after one refused, and so half a second before the next: a try between the two
+        # lines below would take it down before its owner does.
+        refused = len(toy.did("refused"))
+        until(lambda: len(toy.did("refused")) > refused)
         _lets(toy)
         assert owner.call("env.close", sandbox=box) == {}
         threading.Event().wait(1)

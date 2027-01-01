@@ -79,7 +79,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.placed import is_permitted, is_there
+from hmz.harnessdrivers._shared.placed import is_there
 from hmz.harnessdrivers.engine import (
     EVERYWHERE,
     SUBAGENTS,
@@ -108,8 +108,7 @@ if TYPE_CHECKING:
 #: only be this CLI: `agent` is a name anything on a machine could have taken.
 _COMMAND = "cursor-agent"
 
-#: What a fenced turn is run with, whatever its fence writes, and said to no other turn, in
-#: Cursor's own vocabulary:
+#: What every turn is run with, whatever its fence writes, in Cursor's own vocabulary:
 #: `--force` is Run Everything, which asks nothing, and `--sandbox disabled` leaves Cursor's
 #: own sandbox out of it. Its command line has no flag that withholds the tools that write
 #: files while keeping the shell -- what it takes away is all or nothing, `--mode plan` and
@@ -119,10 +118,6 @@ _COMMAND = "cursor-agent"
 #: that fence (see the module) and because, under an anchor, the command it wraps is run on
 #: the target while the wrapper opens its user namespace here, which this machine may not lend
 #: and which holds nothing of the target either way.
-#:
-#: A turn nobody fenced, one driven by hand, is not given this or any other flag, and runs in
-#: the posture `cursor-agent` keeps for a turn nobody has said anything about: what it asks
-#: before, what it runs itself, which sandbox it opens in.
 #:
 #: What a team's admin may forbid of this is kept on Cursor's servers, set in its dashboard and
 #: fetched with the sign-in as a run starts: no file on this machine says it and no command of
@@ -478,28 +473,6 @@ def _served(
     return files
 
 
-def _unasked(agent: AgentBase) -> None:
-    """Refuses the flow's callbacks to an agent whose turns are not run asking nothing.
-
-    A turn nobody fenced is given none of :data:`_UNASKED`, and a print run without `--force`
-    declines whatever it would have asked about -- an MCP tool among them, unless the user's
-    own permission rules happen to allow it. So the model would be shown the flow's tools and
-    refused each call of them, which is a flow quietly not doing what it says.
-
-    Args:
-      agent: The agent.
-
-    Raises:
-      Unserved: If it is held to no fence.
-    """
-    if not is_permitted(agent):
-        raise Unserved(
-            f"{_COMMAND}: a turn held to no permission is not run with --force, and a print "
-            "run without it declines every MCP tool call it would have asked about, the "
-            "flow's own tools among them; give this agent a permission to offer it tools"
-        )
-
-
 class CursorSession(CommandSessionBase):
     """A Cursor chat, resumed by the id its first turn reported.
 
@@ -588,7 +561,7 @@ class CursorSession(CommandSessionBase):
             # worked on here in its copy, and the far path is one this machine may not have.
             "--workspace",
             self._workspace(),
-            *(_UNASKED if is_permitted(self._agent) else ()),
+            *_UNASKED,
         ]
         if getattr(configured, "trust", True):
             # It asks before it trusts a workspace it has not seen, and there is nobody at a
@@ -612,19 +585,15 @@ class CursorSession(CommandSessionBase):
         """Says which of the flow's callbacks the agent may reach for, as every session does.
 
         Raises:
-          Unserved: If the agent is held to no fence (:func:`_unasked`).
           NotImplementedError: If Cursor runs on the machine of its work, whose home is given no
             file: its owner may open the session again with the CLI on this one. One on a third
             machine is.
         """
-        if tools:
-            agent = self._agent
-            if is_there(agent, agent.config):
-                raise NotImplementedError(
-                    f"{_COMMAND} is offered the flow's mcp-mode tools anywhere but on the "
-                    "machine of the work; pass no harness_env, or that of another machine"
-                )
-            _unasked(agent)
+        if tools and is_there(self._agent):
+            raise NotImplementedError(
+                f"{_COMMAND} is offered the flow's mcp-mode tools anywhere but on the "
+                "machine of the work; pass no harness_env, or that of another machine"
+            )
         super().offers(tools)
 
     def _edits(self) -> Edits | None:
@@ -633,15 +602,10 @@ class CursorSession(CommandSessionBase):
         Asked every turn, each being a process of its own in a home built for it: so a tool
         offered or taken back between two turns is in front of the next one, and a turn with
         nothing offered adds nothing to the copy of the user's file.
-
-        Raises:
-          Unserved: If callbacks are offered and the agent has since been configured with no
-            fence (:func:`_unasked`).
         """
         box = self._agent.toolbox
         if not box.offered():
             return None
-        _unasked(self._agent)
         return Edits(reads=(_SERVERS,), files=_served(box.config()["mcpServers"]))
 
     def _starts(self) -> dict[str, Any]:

@@ -34,7 +34,6 @@ from hmz.harnessdrivers._shared.placed import (
     directory,
     is_here,
     is_online,
-    is_permitted,
     is_there,
     writes,
 )
@@ -62,7 +61,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.harnessdrivers.engine import Loaded, Toolbox
+    from hmz.harnessdrivers.engine import Toolbox
 
 #: What the CLI is installed as. The tarball calls the file `antigravity` and the installer
 #: puts it down under this name, which is what a command line reaches for.
@@ -78,10 +77,6 @@ _COMMAND = "agy"
 #: (:class:`AntigravityCLIAgent`); what it may reach for is the agent it is started as
 #: (:func:`_defined`). Neither of its modes is reached for: `--mode plan` writes the file it is
 #: asked to all the same, checked against agy 1.2, and `--mode accept-edits` is one that asks.
-#:
-#: A turn nobody fenced, one driven by hand, is not given this or any other flag, and runs at
-#: whatever `agy --print` runs at when it is started by hand: the CLI's own default approval and
-#: the soft-denials its print mode makes in place of the questions it would have asked.
 _UNASKED = ("--dangerously-skip-permissions",)
 
 #: What keeps agy's own memory out of a process, the whole of it: the persistent Markdown memory
@@ -304,18 +299,18 @@ def _defined(agent: AgentBase, config: AgentConfig) -> str | None:
     """Which of Humanize's agents a turn at this config is started as, if any.
 
     Args:
-      agent: The agent, which may be held by its owner.
+      agent: The agent.
       config: What it is to run at.
 
     Returns:
       :data:`_READER` where its fence writes nothing, or :data:`_BROWSER` there where web
       search was turned on and the fence does not cut the network; :data:`_OFFLINE` wherever
       else web search was turned off or the fence cuts the network, whose web tools no fence
-      can hold; and None -- the CLI's own default agent -- otherwise, a turn nobody fenced
-      included.
+      can hold; and None -- the CLI's own default agent -- otherwise.
     """
-    offline = config.web_search is False or not is_online(agent, config)
-    if writes(agent, config) is False:
+    # Of one that is only asked about, which has no session, what its config says.
+    offline = config.web_search is False or (agent.is_owned and not is_online(agent))
+    if agent.is_owned and not writes(agent):
         return _BROWSER if config.web_search and not offline else _READER
     return _OFFLINE if offline else None
 
@@ -848,7 +843,7 @@ class AntigravityCLISession(StreamSessionBase):
             # wide enough value in exponents, which is not a duration anything can parse.
             "--print-timeout",
             f"{config.print_timeout:.3f}s",
-            *(_UNASKED if is_permitted(self._agent) else ()),
+            *_UNASKED,
             *(() if config.memory else (_FORGETS,)),
         ]
         # How hard to think is said one of two ways here and the model chooses which: a name
@@ -895,18 +890,22 @@ class AntigravityCLISession(StreamSessionBase):
     def _edits(self) -> Edits | None:
         """Humanize's agents (:data:`_AGENTS`), in every home that is built for it.
 
-        None for an account that names a home of its own (:meth:`AntigravityCLIAgent.virtual`),
-        and for the target's own agy, which runs in its own there: only a flag moves it.
+        None for an account that names a home of its own with `--app_data_dir`, which is the home
+        the process starts in: one flag is all agy takes. And for the target's own agy, which runs
+        in its own there: only a flag moves it.
+
+        Raises:
+          Unserved: If such an account's turn would be started as one of those agents, which are
+            nowhere agy would look.
         """
         agent = self._agent
-        # Asked where it runs first, as that has a machine of the work brought up that is to say.
-        if _homes_itself(agent.node().args) or (not is_here(agent) and is_there(agent)):
+        if _homes_itself(agent.node().args):
+            # Said before the first turn too (:meth:`AntigravityCLIAgent._serves`); here for an
+            # account that a step down its chain has changed to since.
+            if _defined(agent, agent.config) is not None:
+                raise Unserved(_OWN_HOME)
             return None
-        if agent.runs is None and not is_here(agent):
-            # On a third machine, where only an owner writes into a home: nothing is asked of it
-            # where the turn is started as none of them.
-            return None if _defined(agent, agent.config) is None else _AGENTS
-        return _AGENTS
+        return None if is_there(agent) else _AGENTS
 
     def _starts(self) -> Mapping[str, Any]:
         """With the plugin to read, where that is not among what the CLI is given."""
@@ -933,12 +932,12 @@ class AntigravityCLISession(StreamSessionBase):
             owner may open the session again with the CLI on this one.
         """
         agent = cast("AntigravityCLIAgent", self._agent)
-        if tools and not is_here(agent, agent.config):
+        if tools and not is_here(agent):
             raise NotImplementedError(
                 f"{_COMMAND} is offered the flow's mcp-mode tools only where this machine "
                 "starts it; pass no harness_env, or a LocalEnv"
             )
-        admin = agent._policed(agent.config)  # noqa: SLF001 -- its own agent's
+        admin = agent._policed()  # noqa: SLF001 -- its own agent's
         if tools and admin is not None and (admin.plugins or admin.mcp):
             off = (
                 "plugins (pluginControls.pluginsDisabled)"
@@ -1054,7 +1053,7 @@ class AntigravityCLISession(StreamSessionBase):
             self._previous = Usage({**self._previous, **cumulative})
             # It says how the run ended in a word rather than only in its exit status, and a
             # run that was cancelled or refused is not a turn that landed.
-            if is_permitted(self._agent) and (denied := told.get("denied_actions")):
+            if denied := told.get("denied_actions"):
                 # Told to ask nothing, what agy still refuses is not the fence's doing but an
                 # organization's admin controls -- the console's, which no file shows before
                 # the turn, included -- or a deny rule of the user's. Said rather than left a
@@ -1319,20 +1318,17 @@ class AntigravityCLIAgent(AgentBase):
             that writes nothing, or kept off the web -- where no virtual home of Humanize's
             carries that agent, and agy would run its default agent in its place: the target's
             own agy, driven natively, which runs in its own home there; and an account naming
-            a home of its own with `--app_data_dir` (:meth:`virtual`), refused here as well as
+            a home of its own with `--app_data_dir`, refused here as well as
             where a turn is spawned, so that it is said before the first turn rather than at
             it. And a fenced agent whose commands agy's admin settings would deny every one of
             (:func:`_unheld`), said when the session opens rather than at each command.
         """
         super()._serves(config)
-        if (
-            writes(self, config) is not None
-            and (admin := self._policed(config)) is not None
-        ):
+        if self.is_owned and (admin := self._policed()) is not None:
             _unheld(admin)
         if _defined(self, config) is None:
             return
-        if is_there(self, config):
+        if self.is_owned and is_there(self):
             raise Unserved(
                 f"{_COMMAND} cannot be held to reading or off the web natively on another "
                 "machine: what holds it there is an agent of Humanize's, which is in a home "
@@ -1344,34 +1340,38 @@ class AntigravityCLIAgent(AgentBase):
         if account is not None and _homes_itself(account.args):
             raise Unserved(_OWN_HOME)
 
+    def _moves(self) -> bool:
+        """As every CLI's, but for an account that names a home of its own with `--app_data_dir`.
+
+        That is the home the process starts in: one flag is all agy takes.
+        """
+        return super()._moves() and not _homes_itself(self.node().args)
+
     #: Where agy reads its organization's admin settings on this machine (:data:`_ADMIN`).
     admin: ClassVar[Path] = _ADMIN
 
     #: Whether what agy's admin settings make of a fenced turn has been said, which is once.
     _instead_said: bool = False
 
-    def _policed(self, config: AgentConfig) -> _Admin | None:
+    def _policed(self) -> _Admin | None:
         """The admin settings agy runs under, where they are this machine's to read.
-
-        Args:
-          config: What its turns are to run at.
 
         Returns:
           Them, or None where there are none, or where agy runs on another machine -- natively
           on the target or as a harness put elsewhere -- whose settings are its own.
         """
-        return _admin(self.admin) if is_here(self, config) else None
+        return _admin(self.admin) if is_here(self) else None
 
     def _instead(self) -> str | None:
         """What a fenced agent runs at instead, its admin settings having said so: said once.
 
         Returns:
-          The words, the first time there are any; None every other time, for an agent
-          nobody fenced, and where the settings hold it to nothing.
+          The words, the first time there are any; None every other time, and where the
+          settings hold it to nothing.
         """
-        if self._instead_said or not is_permitted(self):
+        if self._instead_said:
             return None
-        if (admin := self._policed(self.config)) is None:
+        if (admin := self._policed()) is None:
             return None
         held: list[str] = []
         if admin.terminal == "PROCEED_IN_SANDBOX":
@@ -1388,40 +1388,6 @@ class AntigravityCLIAgent(AgentBase):
             return None
         self._instead_said = True
         return f"{_COMMAND} {', and '.join(held)}, as its admin settings ({admin.where}) say"
-
-    def virtual(
-        self,
-        skills: Iterable[Loaded] | None = None,
-        merges: Iterable[tuple[str, str]] = (),
-    ) -> Any:
-        """The home a process of agy starts in, or None for one that names its own.
-
-        As every CLI's (:meth:`AgentBase.virtual`), named to agy by `--app_data_dir` rather
-        than by a variable.
-
-        None for an account that names a home of its own with that flag, which is the home the
-        process starts in, as it always was: one flag is all agy takes. Its turns run without
-        the flow's skills, and one that would be started as an agent of Humanize's is refused,
-        that agent being nowhere agy would look.
-
-        Args:
-          skills: The flow's skills the process is to carry, or None for every one.
-          merges: What its session merges into it besides.
-
-        Returns:
-          It, or None for an agy started somewhere it is not built.
-
-        Raises:
-          Unserved: If the account names a home of its own and the turn would be started as
-            an agent of Humanize's.
-        """
-        if _homes_itself(self.node().args):
-            # Said before the first turn too (:meth:`_serves`); here for an account a step
-            # down its chain has changed to since.
-            if _defined(self, self.config) is not None:
-                raise Unserved(_OWN_HOME)
-            return None
-        return super().virtual(skills, merges)
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> AntigravityCLISession:
         """Opens a new Antigravity conversation, in the directory it is given or in this one."""

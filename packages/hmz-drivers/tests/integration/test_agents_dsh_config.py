@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -11,6 +13,8 @@ from dsh_driver.agent import DshAgent, DshAgentConfig
 from hmz.coganchor.agents import Failed
 from hmz.coganchor.agents.skills import Loaded, skills
 from tests.support.doubles_agents import Endpoint, serving
+
+from ..support.owner_here import owning
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -29,6 +33,24 @@ def endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Endpoi
         monkeypatch.setenv("DEEPSEEK_BASE_URL", held.url)
         monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-stand-in")
         yield held
+
+
+@pytest.fixture(autouse=True)
+def _ran(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Has the runtime of every agent be one that its owner really starts."""
+    kept = str(tmp_path / "dsh")
+    owning(
+        DshAgent, "dsh", tmp_path, monkeypatch, cwd=str(tmp_path), home=kept, kept=kept
+    )
+    yield
+    # Some 100 MB of each: the runtime unpacks itself where its owner says.
+    for unpacked in tmp_path.glob("*/unpacked"):
+        shutil.rmtree(unpacked, ignore_errors=True)
+
+
+def _keeps(agent: DshAgent, at: Path) -> None:
+    """Has its sessions kept in a directory of a run's, as its owner says."""
+    agent.owned = replace(agent.owned, runs=replace(agent.owned.runs, kept=str(at)))
 
 
 def _skill(root: Path, name: str, body: str) -> Path:
@@ -70,7 +92,7 @@ def test_original_provider_roots_and_home_layer_precedence_survive_epic_storage(
     before = {path: path.read_text(encoding="utf-8") for path in (profile, home)}
     agent = DshAgent(DshAgentConfig(model="deepseek-stand-in", effort="high"))
     if kept:
-        agent.keeps = tmp_path / "epic"
+        _keeps(agent, tmp_path / "epic")
     try:
         session = agent.new(tmp_path)
         assert "CUSTOM" in _load(session, "custom-visible")
@@ -90,7 +112,7 @@ def test_explicit_empty_home_uses_the_workspace_in_catalog_and_runtime(
     assert [one.name for one in skills("dsh", tmp_path)] == ["at-cwd"]
     agent = DshAgent(DshAgentConfig(model="deepseek-stand-in", effort="high"))
     if kept:
-        agent.keeps = tmp_path / "epic"
+        _keeps(agent, tmp_path / "epic")
     try:
         assert "WORKSPACE-HOME" in _load(agent.new(tmp_path), "at-cwd")
     finally:
@@ -114,7 +136,7 @@ def test_configured_homes_and_custom_root_yield_to_the_flow_and_project(
     )
     agent = DshAgent(DshAgentConfig(model="deepseek-stand-in", effort="high"))
     if kept:
-        agent.keeps = tmp_path / "epic"
+        _keeps(agent, tmp_path / "epic")
     agent.loads(
         [
             Loaded(name, _skill(tmp_path / "flow", name, "FLOW"), "flow")
@@ -144,7 +166,7 @@ def test_disabled_user_provider_stays_absent_while_flow_skills_load(
     _patch(tmp_path / "dsh", "- id: skill-filesystem\n  disabled: true\n")
     agent = DshAgent(DshAgentConfig(model="deepseek-stand-in", effort="high"))
     if kept:
-        agent.keeps = tmp_path / "epic"
+        _keeps(agent, tmp_path / "epic")
     agent.loads(
         [Loaded("brought", _skill(tmp_path / "flow", "brought", "FLOW"), "flow")]
     )
@@ -163,7 +185,7 @@ def test_user_patch_edits_apply_to_new_runtimes_without_interrupting_a_conversat
     _skill(home / "skills", "mine", "USER-SNAPSHOT")
     patch = _patch(home, "- id: skill-filesystem\n  config: {watch: false}\n")
     agent = DshAgent(DshAgentConfig(model="deepseek-stand-in", effort="high"))
-    agent.keeps = tmp_path / "epic"
+    _keeps(agent, tmp_path / "epic")
     agent.loads(
         [
             Loaded(name, _skill(tmp_path / "flow", name, f"FLOW-{name}"), "flow")
@@ -202,7 +224,7 @@ def test_a_comment_only_user_patch_is_refused_as_in_the_native_runtime(
     _patch(tmp_path / "dsh", "# No overrides.\n")
     agent = DshAgent(DshAgentConfig(model="deepseek-stand-in", effort="high"))
     if kept:
-        agent.keeps = tmp_path / "epic"
+        _keeps(agent, tmp_path / "epic")
     try:
         with pytest.raises(
             ValueError if kept else Failed,

@@ -17,14 +17,11 @@ from devin_driver.devin_agent import (
 )
 from hmz.coganchor import backends, harnessed, providers
 from hmz.coganchor.agents import ReflectiveTool
-from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Provider
 from tests.support.doubles_agents import Standins, kinds, standins
 
 from ..support.owner_here import Here, owning
-
-#: An open fence so the stand-in runs directly while exercising fenced mode & isolated config.
-OPEN = Fence(write=("/",), online=True)
+from ..support.owner_scripted import fenced
 
 #: What it still reads of what is not its own: the instructions of the project.
 AGENTS = "agents_standard"
@@ -188,23 +185,21 @@ def standin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     return held
 
 
-@pytest.fixture(params=["its owner", "itself"])
+@pytest.fixture
 def devin(
-    request: pytest.FixtureRequest,
     standin: Standins,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Standins:
-    """The CLI, started by the owner, or by the engine for an agent that has none."""
-    if request.param == "its owner":
-        owning(DevinAgent, "devin", tmp_path, monkeypatch)
+    """The CLI, started by the owner of each agent."""
+    owning(DevinAgent, "devin", tmp_path, monkeypatch)
     return standin
 
 
 def test_real_subprocess_keeps_session_warm_and_resumes_after_restart(
     devin: Standins, tmp_path: Path
 ) -> None:
-    agent = DevinAgent(DevinAgentConfig(model="swe-2-1", effort="high", fence=OPEN))
+    agent = fenced(DevinAgent(DevinAgentConfig(model="swe-2-1", effort="high")))
     session = agent.new(tmp_path)
     try:
         first = list(session.stream("one"))
@@ -232,7 +227,7 @@ def test_real_subprocess_keeps_session_warm_and_resumes_after_restart(
 
 
 def test_hard_cutoff_terminates_wedged_turn(devin: Standins, tmp_path: Path) -> None:
-    agent = DevinAgent(DevinAgentConfig(model="swe-2-1", effort="low", fence=OPEN))
+    agent = fenced(DevinAgent(DevinAgentConfig(model="swe-2-1", effort="low")))
     session = agent.new(tmp_path)
     wedged = threading.Event()
     agent.watch(

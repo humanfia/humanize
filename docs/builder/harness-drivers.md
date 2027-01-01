@@ -141,8 +141,8 @@ hmz starts the CLI, not your driver: the session bases, `popen` and `run` each a
 and hmz puts the agent's fence around it, gives it the agent's account and home, starts it on the
 machine its work asks for, and writes down what held it (see
 [Keys of `holder`](../reference/events.md#keys-of-holder)). For a library that starts its CLI
-itself, hand the library the command `relayed` answers in place of the CLI's own; `spawnable` is
-refused. Start no CLI with `subprocess`: nothing would hold it to the agent's permission.
+itself, hand the library the command `relayed` answers in place of the CLI's own. Start no CLI with
+`subprocess`: nothing would hold it to the agent's permission.
 
 hmz also builds the home the CLI runs in: the user's own, linked, with the files the profile's
 `rewrites` names copied. For anything else, have the session's `_edits()` answer an `Edits`. Its
@@ -179,13 +179,12 @@ class Session(CommandSessionBase):
 
 class Agent(AgentBase):
     def new(self, cwd=None):
-        if self.runs is not None and self.runs.where != "here":
+        if self.runs.where != "here":
             raise NotImplementedError("my-cli is given its settings on this machine alone")
         return Session(self, cwd)
 ```
 
-hmz reads and writes those files within the agent's permission. A session that says `_merges` and no
-`_edits` is refused.
+hmz reads and writes those files within the agent's permission.
 
 `files`, `own` and `copies` are only for a CLI that runs on this machine. For work on another machine
 that has the CLI, hmz runs it there, and a turn that asks for any of the three is refused. Refuse the

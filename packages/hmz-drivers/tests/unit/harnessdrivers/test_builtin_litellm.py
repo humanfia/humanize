@@ -18,15 +18,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
+from hmz.coganchor import providers
+from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Provider
 from hmz.harnessdrivers.engine import (
     Failed,
-    Fence,
     ReflectiveCommand,
     ReflectiveTool,
     SessionBase,
     Unrecoverable,
-    providers,
 )
 from litellm_driver.litellm_agent import (
     LOCAL_HEADERS,
@@ -106,9 +106,7 @@ def _answer(*pieces: str, thinking: str = "", **usage: Any) -> list[Any]:
 
 
 def _agent(tmp_path: Path, **given: Any) -> LiteLLMAgent:
-    agent = LiteLLMAgent(LiteLLMAgentConfig(**_DEFAULTS | given))
-    agent.keeps = tmp_path / "kept"
-    return agent
+    return LiteLLMAgent(LiteLLMAgentConfig(**_DEFAULTS | given))
 
 
 def _kept(agent: LiteLLMAgent, session: SessionBase) -> list[dict[str, Any]]:

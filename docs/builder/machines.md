@@ -270,14 +270,6 @@ Pass keyword arguments to construct a frozen `AnchorConfig`. These match the opt
 
 Read `config.capabilities` to inspect the connection mode without connecting: `anchor:supervised`, `anchor:native-cli`, and `anchor:afar` when the harness runs remotely.
 
-### Give an agent a machine
-
-Set `machine` on an `AgentConfig` (from `hmz.coganchor.agents`) below the flow API to control where an agent's turns run (`None` uses the local machine). A managed machine starts on the agent's first turn and stops when the agent object is gone, leaving the workspace intact.
-
-`AnchoredConfig(anchor=...)`, from `hmz.coganchor.machines`, is an existing machine. Call `hmz.coganchor.agents.anchored("ssh://box")` to build one from a target string. Containers, services and jobs are brought up by the [env drivers](env-drivers.md), for environments alone.
-
-To support a machine of your own, subclass `MachineConfig` (implement `create()`) and `MachineBase` (implement `start()` to return an `AnchorConfig`, and `stop()`). Read `capabilities` on a machine config to see what it promises before anything starts: `remote`, `isolated`, `managed`, and `linux` or `darwin`, plus the anchor's own words.
-
 ## Good to know
 
 - Containers and jobs also start before the flow's first line, so a refusal uses zero tokens.

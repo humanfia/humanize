@@ -50,20 +50,16 @@ import re
 import sys
 import threading
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.harnessdrivers._shared.host import places
 from hmz.harnessdrivers._shared.placed import (
-    in_mirror,
     is_here,
     is_online,
-    is_permitted,
-    ported,
     refuses_gate,
     stays,
-    work_of,
     writes,
 )
 from hmz.harnessdrivers.engine import (
@@ -83,14 +79,15 @@ from hmz.harnessdrivers.engine import (
     Unrecoverable,
     Usage,
     snapshot,
+    work_file,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     from pydantic import BaseModel
 
-    from hmz.harnessdrivers.engine import Loaded, Toolbox
+    from hmz.harnessdrivers.engine import Toolbox
 
 #: What the CLI is installed as.
 _COMMAND = "qwen"
@@ -183,11 +180,6 @@ _UNWARNED = "QWEN_CODE_SUPPRESS_YOLO_WARNING"
 #: call ends on; run with `stream-json`, it puts each to this driver as a `can_use_tool`
 #: control request, and gives up on it a minute later. Every one is answered here
 #: (:meth:`QwenCodeSession._answer`), but a mode that asks is still not a way to hold a grant.
-#:
-#: Written only where there is a fence. An agent driven by hand carries none and is run with
-#: no flag at all -- left at whatever `qwen` itself is run at -- since there is no mode for
-#: saying nothing: `--approval-mode ""` is a word Qwen Code reads as a mode spelled wrong
-#: rather than as a flag withdrawn.
 _APPROVAL = "yolo"
 
 #: What it is run at instead in a folder its folder trust has not trusted, which Qwen Code
@@ -220,8 +212,8 @@ _QUESTION = "ask_user_question"
 #: no more able than the shell to change what the fence keeps unwritten. Qwen Code's own
 #: refusing modes deny it beside the shell, which is the company it keeps here too.
 #:
-#: Nothing at all is withheld for a fence that writes somewhere -- every tool, the fence
-#: deciding where its writes land -- or for an agent with no fence, which is said nothing.
+#: Nothing at all is withheld for a fence that writes somewhere: every tool, the fence
+#: deciding where its writes land.
 _WRITERS = ("edit", "notebook_edit", "write_file")
 
 #: The section of `settings.json` Qwen Code's own memory is set in, and its two switches there,
@@ -421,10 +413,6 @@ def _merged(given: Mapping[str, Any], reads: Callable[[], str | None]) -> str:
     return json.dumps(held, indent=2) + "\n"
 
 
-#: The same, for an agent that starts its CLI itself.
-_MERGES = ported("qwen:settings", _SETTINGS, _merged)
-
-
 def _listed(said: object) -> list[Any]:
     """A moment's entries of a hook table, or none for anything that is not a list of them."""
     return list(cast("list[Any]", said)) if isinstance(said, list) else []
@@ -548,7 +536,7 @@ def _remembered(over: list[_Layer]) -> Path | str | None:
 
 def _distrusted(
     layers: list[_Layer], environment: dict[str, str], cwd: Path
-) -> Path | None:
+) -> Path | str | None:
     """The file that turns folder trust on, where `cwd` is not a folder it trusts.
 
     Qwen Code runs such a folder at `default` or `plan` whatever it is told. A folder is
@@ -767,7 +755,7 @@ class QwenCodeSession(StreamSessionBase):
             return ""
         environment = self._environ() or dict(os.environ)
         # Where Qwen Code finds itself: the session's directory, or this machine's mirror of it.
-        cwd = Path(in_mirror(self, self.cwd))
+        cwd = Path(self._workspace())
         layers = _layers(environment, cwd)
         distrusted = _distrusted(layers, environment, cwd)
         # The layers over the user's, where the run's own settings are: the system layer, and
@@ -795,7 +783,7 @@ class QwenCodeSession(StreamSessionBase):
                 " settings, so no hook of this flow's could refuse a tool before it runs"
             )
             raise Unrecoverable(1, [_COMMAND], "", said)
-        if not is_permitted(self._agent) or distrusted is None:
+        if distrusted is None:
             return ""
         self._mode = _DISTRUSTED
         return self._shifted(
@@ -816,8 +804,8 @@ class QwenCodeSession(StreamSessionBase):
 
         Returns:
           The file, as a refusal is to name it, and what it says: by its path on the machine it
-          is on; or, for work on another that an owner has this machine show, by where it is in
-          the project, as the path it has here is none the person knows.
+          is on; or, for work on another that this machine shows, by where it is in the project,
+          as the path it has here is none the person knows.
 
         Raises:
           OSError: If the work's machine cannot be read or reached.
@@ -827,16 +815,16 @@ class QwenCodeSession(StreamSessionBase):
             at = cwd / ".qwen" / _SETTINGS
             return at, _loaded(at)
         within = f".qwen/{_SETTINGS}"
-        there: Path | str = Path(self.cwd) / within
-        if agent.runs is not None:
-            there = f"the project's {within} on the machine of its work"
-        if agent.permit is not None and not agent.permit.reads(within):
+        there = f"the project's {within} on the machine of its work"
+        if not agent.permit.reads(within):
             return there, {}
         try:
-            raw = work_of(self, within)
+            raw = work_file(self, within)
         except OSError as failed:
-            is_kept = agent.permit is not None and agent.permit.fenced
-            if not is_kept or getattr(failed, "kind", "") != "HarnessSandboxed":
+            if (
+                not agent.permit.fenced
+                or getattr(failed, "kind", "") != "HarnessSandboxed"
+            ):
                 raise
             raw = None
         return there, {} if raw is None else _parsed(raw)
@@ -1077,20 +1065,18 @@ class QwenCodeSession(StreamSessionBase):
             "--model",
             self._agent.config.model,
         ]
-        if is_permitted(self._agent):
-            # Everything the fence leaves is approved without being asked: a flow watches its
-            # agent rather than gating it. And where there is no fence, no flag: an agent
-            # driven by hand is started with neither and runs at whatever `qwen` runs at.
-            argv += ["--approval-mode", self._mode]
-            if self._mode == _DISTRUSTED:
-                argv += ["--allowed-tools", ",".join(_ALLOWED)]
+        # Everything the fence leaves is approved without being asked: a flow watches its
+        # agent rather than gating it.
+        argv += ["--approval-mode", self._mode]
+        if self._mode == _DISTRUSTED:
+            argv += ["--allowed-tools", ",".join(_ALLOWED)]
         if _asked(self._agent.config, "partial_messages", default=False):
             # Off in the CLI and off here, because it is a different stream to read rather
             # than more of the same one, and an install that says nothing gets what `qwen`
             # itself does. On, the words arrive as the model writes them.
             argv += ["--include-partial-messages"]
         withheld: list[str] = []
-        if writes(self._agent) is False:
+        if not writes(self._agent):
             withheld += _WRITERS
         if self._agent.config.web_search is False or not is_online(self._agent):
             # Decided by the network alone, whatever the fence lets the agent write.
@@ -1149,9 +1135,7 @@ class QwenCodeSession(StreamSessionBase):
             # refused: the compile it would have saved is all that is lost.
             with contextlib.suppress(OSError):
                 held[_COMPILED] = str(places.machine().joinpath(*_CACHE))
-        # Only where the fence is what holds it: an agent driven by hand is run at whatever
-        # `qwen` runs at, and if that is `yolo` the warning is its user's to read.
-        if is_permitted(self._agent) and self._mode == _APPROVAL:
+        if self._mode == _APPROVAL:
             held[_UNWARNED] = "1"
         return held
 
@@ -1184,16 +1168,8 @@ class QwenCodeSession(StreamSessionBase):
             memory=self._agent.config.memory,
         )
 
-    def _merges(self) -> tuple[tuple[str, str], ...]:
-        """What :meth:`_managing` says, merged into the virtual home's copy of `settings.json`.
-
-        The home is the user's own as :meth:`_edits` has it, wherever the CLI runs, a harness's
-        own machine among them (:func:`_merged`).
-        """
-        return _MERGES(self._telling())
-
     def _edits(self) -> Edits:
-        """The home a process is started in, where the owner builds it, and what it is less.
+        """The home a process is started in, and what it is less.
 
         A copy of the user's `settings.json` with :meth:`_managing` merged in, links to
         everything else, and the flow's skills beside theirs. What keeps the CLI's memory is
@@ -1252,8 +1228,7 @@ class QwenCodeSession(StreamSessionBase):
         if kind == "system" and said.get("subtype") == "init":
             running = str(said.get("permission_mode") or "")
             if (
-                is_permitted(self._agent)
-                and running
+                running
                 and running != self._mode
                 # Moved there by something read beforehand did not see: an IDE's trust, say.
                 and (
@@ -1546,32 +1521,6 @@ class QwenCodeAgent(AgentBase):
                 return False
             self._modes.add(mode)
             return True
-
-    def virtual(
-        self,
-        skills: Iterable[Loaded] | None = None,
-        merges: Iterable[tuple[str, str]] = (),
-    ) -> Any:
-        """The same home where this process starts the CLI, less its memory in a turn without.
-
-        Neither linked nor made there (:data:`_FORGOTTEN`): Qwen Code finds no such file
-        where it looks for one, and what it writes there goes with the home.
-        """
-        spec = super().virtual(skills, merges)
-        if spec is None:
-            return spec
-        if not self.config.memory:
-            return replace(spec, private=(*spec.private, *_FORGOTTEN))
-        if self.config.memory_dir is not None:
-            return replace(
-                spec,
-                private=(*spec.private, "QWEN.md"),
-                scoped=(
-                    *spec.scoped,
-                    ("memories", str(self.config.memory_dir / "memories")),
-                ),
-            )
-        return spec
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> QwenCodeSession:
         """Opens a new Qwen Code session, in the directory it is given or in this one.

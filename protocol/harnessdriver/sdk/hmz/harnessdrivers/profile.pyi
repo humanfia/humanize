@@ -85,8 +85,8 @@ class Launcher:
     that Humanize recognizes, programs under some of its state directories, and Humanize's
     callback helpers. Code a plugin loads into the CLI runs there too, and requests to HTTP
     hooks and network MCP servers normally leave from there. Claude Code can also apply a
-    project's `env` to its own process. :mod:`hmz.coganchor.crossing` checks these settings
-    when the CLI runs apart from its work.
+    project's `env` to its own process. These settings are checked before a CLI is run apart
+    from its work.
 
     Attributes:
       path: The file, relative to a directory the CLI works in, in `/`-separated parts; or
@@ -198,10 +198,10 @@ class Profile:
         the project it is for. A backend may read more than one such directory.
       rewrites: What under its home it rewrites while it runs, relative to the home -- the
         configuration it keeps its own notes in, which is the user's. Non-empty for a CLI whose
-        every process is started in a virtual home instead (:mod:`hmz.coganchor.homes`), where
-        each of these is a copy of the user's that goes with the process and everything else
-        is a link to theirs. Empty for a CLI started in the user's own home, which is every
-        one that has not said otherwise.
+        every process is started in a virtual home instead, where each of these is a copy of
+        the user's that goes with the process and everything else is a link to theirs. Empty
+        for a CLI started in the user's own home, which is every one that has not said
+        otherwise.
       outside: For each of those it keeps outside its home while `home_var` is unset, where --
         `(path under the home, path under the user's own)`. Claude Code's `.claude.json` is
         at `~/.claude.json` until `CLAUDE_CONFIG_DIR` moves it inside: the copy is made of
@@ -217,7 +217,7 @@ class Profile:
       records: Where it writes down a path of its own home that it reads back later, as
         `(database under its home, as a glob; table; column)`. One written in a virtual home
         names that home, which is gone once the process is: as the home is dropped, each is
-        said again with its links followed (:meth:`hmz.coganchor.homes.Home.drop`).
+        said again with its links followed.
       home_flag: The command-line flag that moves its home, for a CLI no variable moves --
         given the home relative to the directory `home_dir` is in, which is the only way agy's
         `--app_data_dir` takes one. What its virtual home is named to it by, in place of a
@@ -303,7 +303,7 @@ class Profile:
         what is at the other end of this. Empty for a backend whose endpoint's ids are not
         ids a turn of it could name -- one that spells a model `provider/id` out of several
         endpoints at once, or one whose endpoint speaks a protocol of its own -- whose own
-        answer is already the account's. :mod:`hmz.coganchor.models` is what reads it.
+        answer is already the account's.
       signs: What this CLI says when a turn stops that no other one says, and which kind of
         failure each of those makes it. Read before :data:`SIGNS`, which is what every one of
         them says. Empty for a backend whose failures read like everybody else's.

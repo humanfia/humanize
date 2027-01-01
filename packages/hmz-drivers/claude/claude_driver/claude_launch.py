@@ -13,7 +13,7 @@ import re
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from hmz.harnessdrivers._shared.placed import is_here, is_online, starts_in, writes
+from hmz.harnessdrivers._shared.placed import is_here, is_online, writes
 from hmz.harnessdrivers.engine import (
     AgentBase,
     Failed,
@@ -140,12 +140,6 @@ def anthropic(model: str) -> bool:
 #: out and do none of it. An agent that writes nothing is held by its tools instead (see
 #: :data:`_WRITING_TOOLS`), and runs at this mode as well.
 #:
-#: An agent with no fence, one driven by hand, is told no mode at all: the flag is left off
-#: altogether, which leaves it at whatever `claude --print` would have run at on this account
-#: -- the way :meth:`ClaudeCodeSession._command` says `--effort` only where there is an
-#: effort. A mode spelled "" would be a flag carrying nothing, which is a mode named badly
-#: rather than a mode unasked for.
-#:
 #: An account's managed settings may forbid this mode (`"disableBypassPermissionsMode":
 #: "disable"`), and a Claude told it on such an account does not refuse: it starts the turn at
 #: `default` and says so in its `system/init`. So :data:`DECLINED` is where a fenced agent
@@ -249,7 +243,7 @@ class Launching(StreamSessionBase):
                 probe = run(
                     argv,
                     env=environ,
-                    cwd=starts_in(self),
+                    cwd=self._workspace(),
                     capture_output=True,
                     text=True,
                     timeout=15,
@@ -393,7 +387,7 @@ class Launching(StreamSessionBase):
         """
         return self._agent.hooks.hooked(Moment.PRE_TOOL_USE)
 
-    def _configured(self) -> tuple[tuple[str, ...], bool, bool, bool | None, bool]:
+    def _configured(self) -> tuple[tuple[str, ...], bool, bool, bool, bool]:
         """What of the config a Claude started now would be built with and cannot be told.
 
         Claude's own tool rules -- the allow rules, the web tools withheld, and the grant its
@@ -416,13 +410,11 @@ class Launching(StreamSessionBase):
             self._asks(),
         )
 
-    def _grant(self) -> bool | None:
-        """What the session's permission lets a Claude started now write.
+    def _grant(self) -> bool:
+        """Whether the session's permission lets a Claude started now write anywhere.
 
-        Returns:
-          None for an agent driven by hand, which has no permission and is told nothing; else
-          whether that writes anywhere, by its rules alone: what its fence has besides is the
-          CLI's own state, which every one of them grants.
+        By its rules alone: what its fence has besides is the CLI's own state, which every one
+        of them grants.
         """
         return writes(self._agent)
 
@@ -495,22 +487,13 @@ class Launching(StreamSessionBase):
 
         Raises:
           Unserved: If they drop the flow's own callbacks, which reach Claude only on an
-            `--mcp-config`, or the allow rules an agent with no fence was given, which are the
-            only grant such an agent has: started, it would run without either and say
-            nothing of it.
+            `--mcp-config`: started, it would run without them and say nothing of it.
         """
         offers = bool(self._agent.toolbox.names())
-        bounds = self._grant() is None and bool(
-            getattr(self._agent.config, "allowed_tools", ())
-        )
         dropped = [
-            f"{key} in {self._forbidding[key]} drops {what}"
-            for key, what, needed in (
-                ("disableSideloadFlags", "the flow's callbacks", offers),
-                (MANAGED_MCP, "the flow's callbacks", offers),
-                ("allowManagedPermissionRulesOnly", "allowed_tools", bounds),
-            )
-            if needed and key in self._forbidding
+            f"{key} in {self._forbidding[key]} drops the flow's callbacks"
+            for key in ("disableSideloadFlags", MANAGED_MCP)
+            if offers and key in self._forbidding
         ]
         if dropped:
             raise Unserved(

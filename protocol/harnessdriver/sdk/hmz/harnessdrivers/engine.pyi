@@ -16,37 +16,25 @@ names, and what each is for, are:
   `programs`, `IN_SHAPE`, and the ACP driver `AcpAgent`, `AcpAgentConfig`, `AcpSession`,
   `McpServer` with `ACP_ALWAYS`, `ACP_ANSWERED`, `ACP_CAPABILITIES`, `ACP_GRANTS`,
   `ACP_SAYS`, `ACP_VERSION`, `acp_bridged`.
-- Settings: `Budget`, `CUTOFFS`, `OUTCOMES`, `SERVICE_TIERS`, `Unfenced`, `Unserved`,
-  `anchored`.
+- Settings: `Budget`, `CUTOFFS`, `OUTCOMES`, `SERVICE_TIERS`, `Unfenced`, `Unserved`.
 - What a turn yields: `Event` and `KINDS`, `Failed`, `Question`, `Saying`, `Stopped`,
   `Unrecoverable`, `Usage`, `say`; and `Attempt`, one try of a turn, which what it spends is
   charged to (below).
 - Hooks: `Moment`, `Occasion`, `Verdict`, `Gate`, `Hook`, `Hooks`, `Hung`, `Unhooked`,
   `EVERYWHERE`, `SUBAGENTS`, `WAITING`, `about`, `answers`, `arriving`.
-- Starting a CLI: `popen`, `run`, `signalled`, `spawnable`, `program`, `elsewhere`,
-  `runs_elsewhere`, `named`, `NativeCommand`, `Watchdog`, `BackgroundWait`,
-  `BACKGROUND_WAIT`, `BACKGROUND_CLEANUP`, `snapshot`, and
-  `supervises` (whether a turn can be supervised on this machine at all). Of a driver that says
-  `starts` in its answer to driver.hello, `popen` (one held open, a `Process`), `run` (one run
-  to its end) and `signalled` have the owner start or signal it (process.start, process.run and
-  process.signal of protocol/harnessdriver/openrpc.json), and never this process; `Runs` is
-  where and how it runs, as session.open says it; and `relayed` the command a library that
-  starts its CLI itself is given in place of the CLI, which has the owner start it.
+- Starting a CLI: `popen` (one held open, a `Process`), `run` (one run to its end) and
+  `signalled`, each started by the owner (process.start, process.run and process.signal of
+  protocol/harnessdriver/openrpc.json) and never by this process; `Runs`, where and how it
+  runs, as session.open says it; `relayed`, the command a library that starts its CLI itself
+  is given in place of the CLI, which has the owner start it; `program`, `named`,
+  `NativeCommand`, `Watchdog`, `BackgroundWait`, `BACKGROUND_WAIT`, `BACKGROUND_CLEANUP`,
+  and `snapshot`.
 - Asking a CLI what it runs, what `CanListModels` answers: `loaded` (the one JSON object a
   CLI printed), `rungs` (the efforts one model takes: its CLI's ladder narrowed to what the
   CLI said of it, the whole ladder where it said nothing); and `strict` (a JSON Schema held
   closed with every property required, as a strict structured output takes it); and `Model` (one
   model at the rungs it takes) and `Way` (one way an account is made).
-- Its home and the machine it works on: `Home`, `Virtual`, `merged`, `merger`, `Fence`,
-  `inside`, `natives`, `AnchorConfig`, `AnchoredConfig`, and `fetched` (one file of the
-  machine an anchor reaches, as that machine has it, or None where nothing is there). A
-  merger is called with the home, what `merged` was given, and the agent's `readable` and
-  `writable` judges, and copies the user's files only through `copied` (a directory copied
-  for an agent through no link, of it what a judge lets the agent read), and makes a
-  directory among them only through `unlinked` (a directory reached from `/` through no
-  link, one missing on the way made where a judge lets it). `open_everywhere` says whether a
-  fence holds nothing on any machine it is drawn on, rather than on this one alone. Of a driver
-  that says `starts`:
+- Its home and the machine it works on:
   `Edits`, what a driver asks of the home its CLI is started in (home.open and home.write of
   protocol/harnessdriver/openrpc.json: `reads`, `rewrites`, `without`, `scoped`, `bare`,
   `files`, `own`, `copies`, `makes`); `Permit`, what the session is held to, asked by
@@ -66,8 +54,7 @@ names, and what each is for, are:
   is none) and `reached` (whether a path is one as it is asked, for what is opened by its
   name, such as a database, which then opens whatever stands there).
 - Whole modules: `backends`, `litellm_params` (a litellm account as litellm's own model string
-  and parameters: `prefix`, `spelled`, `credentials`), `models`, `prices`, `providers`,
-  `settings`.
+  and parameters: `prefix`, `spelled`, `credentials`), `models`, `prices`, `settings`.
 
 What a turn spends is the driver's to report and the engine's to count, attempt by attempt:
 each try of a turn at one agent is an `Attempt` -- every try again, every try of a stand-in the
@@ -199,8 +186,6 @@ __all__ = [
     "Action",
     "AgentBase",
     "AgentConfig",
-    "AnchorConfig",
-    "AnchoredConfig",
     "Attempt",
     "BackgroundWait",
     "Budget",
@@ -209,9 +194,7 @@ __all__ = [
     "Edits",
     "Event",
     "Failed",
-    "Fence",
     "Gate",
-    "Home",
     "Hook",
     "Hooks",
     "Hung",
@@ -242,57 +225,42 @@ __all__ = [
     "Unserved",
     "Usage",
     "Verdict",
-    "Virtual",
     "Watchdog",
     "Way",
     "about",
     "acp_bridged",
-    "anchored",
     "answers",
     "arriving",
     "backends",
-    "copied",
-    "elsewhere",
     "ended",
-    "fetched",
     "identifying",
-    "inside",
     "label",
     "litellm_params",
     "loaded",
     "mapping",
-    "merged",
-    "merger",
     "models",
     "named",
-    "natives",
-    "open_everywhere",
     "opened",
     "popen",
     "prices",
     "program",
     "programs",
-    "providers",
     "reached",
     "records",
     "relayed",
     "run",
     "rungs",
-    "runs_elsewhere",
     "say",
     "serve",
     "settings",
     "shortened_skill",
     "signalled",
     "snapshot",
-    "spawnable",
     "strict",
     "summarize",
-    "supervises",
     "text_of",
     "title_of",
     "truncate",
-    "unlinked",
     "wanted",
     "wire",
     "work_file",

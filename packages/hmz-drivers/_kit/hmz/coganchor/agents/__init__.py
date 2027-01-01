@@ -49,7 +49,6 @@ if TYPE_CHECKING:
         Budget,
         Unfenced,
         Unserved,
-        anchored,
     )
     from hmz.coganchor.agents.event import (
         KINDS,
@@ -175,7 +174,6 @@ __all__ = [
     "Unserved",
     "Usage",
     "Verdict",
-    "anchored",
     "blinded",
 ]
 
@@ -240,7 +238,6 @@ _WRITTEN = {
     "Verdict": "hmz.coganchor.agents.hooks",
     "WHOSE": "hmz.coganchor._internal.model.board",
     "WINDOW": "hmz.coganchor.agents.base",
-    "anchored": "hmz.coganchor.agents.config",
     "blinded": "hmz.coganchor.agents.allowance",
 }
 

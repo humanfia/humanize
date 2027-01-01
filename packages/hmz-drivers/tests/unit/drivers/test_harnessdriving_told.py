@@ -22,7 +22,6 @@ from hmz.coganchor.agents import (
     Usage,
     Verdict,
 )
-from hmz.coganchor.anchor import NotInstalled
 from hmz.coganchor.types import Billing, Counting
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers._internal.wire import Fault
@@ -40,7 +39,6 @@ if TYPE_CHECKING:
 @pytest.mark.parametrize(
     ("error", "kind"),
     [
-        (NotInstalled("claude is not installed"), "HarnessNotInstalled"),
         (Unfenced("no landlock"), "HarnessSandboxed"),
         (Stopped("stopped"), "SessionError"),
         (Failed(1, ["x"], fault="throttled"), "HarnessThrottled"),
