@@ -108,9 +108,10 @@ impl Package {
                 None => self.is_kin(rest, true),
             };
         }
-        // pnpm keeps each package in a directory of its own, `.pnpm/ID/node_modules/PACKAGE`.
+        // pnpm, Bun and Yarn keep each package in a directory of its own in one of theirs,
+        // `.pnpm/ID/node_modules/PACKAGE`.
         let store = dirname(dirname(&self.modules));
-        basename(store) == ".pnpm"
+        [".pnpm", ".bun", ".store"].contains(&basename(store))
             && below(path, store)
                 .and_then(|rest| rest.split_once('/'))
                 .and_then(|(_, rest)| rest.strip_prefix("node_modules/"))
