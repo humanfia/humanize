@@ -81,7 +81,8 @@ pub struct Controller {
     leaving: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
-/// How many sessions are open, and since when that count is what it is.
+/// How many connections are open, and when the last session ended: a connection whose hello was
+/// taken.
 struct Activity {
     open: usize,
     since: Instant,
@@ -140,18 +141,17 @@ impl Controller {
     }
 
     fn opened(&self, session: &Arc<Session>) {
-        let mut activity = locked(&self.activity);
-        activity.open += 1;
-        activity.since = Instant::now();
         let mut sessions = locked(&self.sessions);
         sessions.retain(|one| one.strong_count() > 0);
         sessions.push(Arc::downgrade(session));
     }
 
-    fn closed(&self) {
+    fn closed(&self, session: &Session) {
         let mut activity = locked(&self.activity);
         activity.open = activity.open.saturating_sub(1);
-        activity.since = Instant::now();
+        if session.hello.load(Ordering::SeqCst) {
+            activity.since = Instant::now();
+        }
     }
 
     /// Ends whatever every open session started, at once; the nodes it started go as their
@@ -191,6 +191,9 @@ pub async fn serve(
     let tick = controller
         .idle
         .clamp(Duration::from_millis(10), Duration::from_secs(1));
+    // Looked at all the same while connections come faster than that.
+    let mut looks = tokio::time::interval(tick);
+    looks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let me = nix::unistd::getuid().as_raw();
     let mut touching = Instant::now();
     loop {
@@ -212,7 +215,7 @@ pub async fn serve(
                 }
                 Err(e) => tracing::warn!("cannot accept a connection: {e}"),
             },
-            () = tokio::time::sleep(tick) => {
+            _ = looks.tick() => {
                 if controller.idle() {
                     tracing::info!("no session for {}s; ending", controller.idle.as_secs_f64());
                     break;
@@ -227,8 +230,17 @@ pub async fn serve(
     0
 }
 
-/// One session, from its first line to its last.
-pub(super) async fn run(stream: UnixStream, controller: Arc<Controller>) {
+/// One session, from its first line to its last. It counts as open from this call on, before the
+/// future is first polled: a controller idle until then does not end under it.
+pub(super) fn run(
+    stream: UnixStream,
+    controller: Arc<Controller>,
+) -> impl Future<Output = ()> + Send + 'static {
+    locked(&controller.activity).open += 1;
+    served(stream, controller)
+}
+
+async fn served(stream: UnixStream, controller: Arc<Controller>) {
     let (reading, writing) = stream.into_split();
     let mut lines = FramedRead::new(reading, LinesCodec::new_with_max_length(MAX_LINE));
     let (out, mut queue) = mpsc::unbounded_channel::<String>();
@@ -298,7 +310,7 @@ pub(super) async fn run(stream: UnixStream, controller: Arc<Controller>) {
         }
     }
     session.close();
-    controller.closed();
+    controller.closed(&session);
     drop(session);
     let _ = writer.await;
 }

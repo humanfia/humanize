@@ -753,6 +753,37 @@ fn an_idle_controller_ends() {
     assert!(started.record.exists() && free(&started.record));
 }
 
+/// Nor is it kept by whoever goes on connecting and is refused at its hello.
+#[test]
+fn an_idle_controller_ends_though_sessions_are_refused() {
+    let dir = short();
+    let started = start(dir.path(), "2", "").unwrap();
+    let client = json!({"name": "t", "kind": "cli"});
+    let hello = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "session.hello",
+        "params": {"protocol": newer(PROTOCOL), "client": client},
+    });
+    let (began, mut refused) = (Instant::now(), 0);
+    // Until there is none to connect to.
+    while let Ok(mut stream) = UnixStream::connect(&started.socket) {
+        let mut said = String::new();
+        if writeln!(stream, "{hello}").is_ok()
+            && matches!(BufReader::new(&stream).read_line(&mut said), Ok(read) if read > 0)
+        {
+            let said: Value = serde_json::from_str(&said).unwrap();
+            assert_eq!(said["error"]["code"], 426);
+            refused += 1;
+        }
+        drop(stream);
+        assert!(began.elapsed() < Duration::from_secs(15), "it is kept");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert!(refused > 5, "{refused}");
+    assert!(began.elapsed() >= Duration::from_millis(1800));
+}
+
 /// Whether nobody holds the lock of a record.
 fn free(record: &Path) -> bool {
     let lock = std::fs::File::open(format!("{}.lock", record.display())).unwrap();
