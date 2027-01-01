@@ -775,6 +775,66 @@ fn req_coganchor_011_a_flow_keeps_its_socket_however_long_it_runs() {
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 
+// INV-COGANCHOR-005: a line of a flow's worker, and an answer to one, is whole up to the longest
+// there may be, and one byte more is refused.
+#[test]
+fn inv_coganchor_005_a_flows_line_is_whole_up_to_its_bound() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local",
+            "argv": ["/bin/sh", "-c", "echo \"$HMZ_FLOW_CALLBACK\"; exec sleep 600"],
+            "fence": {"rules": [], "online": true},
+            "callbacks": callbacks,
+        }),
+    );
+    let said = written(&mut client, flow["sub"].as_str().unwrap(), 1);
+    let (token, socket) = said.trim_end().split_once(':').unwrap();
+    let mut worker = UnixStream::connect(socket).unwrap();
+    let timeout = Some(Duration::from_secs(15));
+    worker.set_read_timeout(timeout).unwrap();
+    worker.set_write_timeout(timeout).unwrap();
+    let hello = json!({"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}});
+    worker.write_all(format!("{hello}\n").as_bytes()).unwrap();
+    let mut reads = BufReader::new(worker.try_clone().unwrap());
+
+    let longest = "x".repeat(FLOW_CALLBACK_MAX_BYTES);
+    worker.write_all(format!("{longest}\n").as_bytes()).unwrap();
+    let asked = loop {
+        let said = client.hear();
+        if said["method"] == "flows.callback" {
+            break said;
+        }
+    };
+    assert!(asked["params"]["line"] == longest, "not the whole line");
+    let answer = "y".repeat(FLOW_CALLBACK_MAX_BYTES);
+    let said = json!({"jsonrpc": "2.0", "id": asked["id"], "result": {"line": answer}});
+    client
+        .writer
+        .write_all(format!("{said}\n").as_bytes())
+        .unwrap();
+    let mut heard = String::new();
+    reads.read_line(&mut heard).unwrap();
+    assert!(heard.trim_end() == answer, "not the whole answer");
+
+    worker
+        .write_all(format!("{longest}x\n").as_bytes())
+        .unwrap();
+    let mut heard = String::new();
+    reads.read_line(&mut heard).unwrap();
+    let refused: Value = serde_json::from_str(&heard).unwrap();
+    assert_eq!(refused["error"]["code"], 413, "{refused}");
+
+    client.ok("flows.stop", json!({"flow": flow["flow"]}));
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
 // REQ-COGANCHOR-011: a worker runs in the fence it was given, however that is said, and in none
 // only where nothing is asked to be held.
 #[cfg(target_os = "linux")]

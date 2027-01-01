@@ -194,6 +194,13 @@ mod tests {
             "--flag=/r"
         );
         assert_eq!(rewrite_path_prefix("/w:/w/x", "/w", "/r", false), "/r:/r/x");
+        for (said, rewritten) in [
+            ("cd '/w'", "cd '/r'"),
+            ("cd \"/w\"/x", "cd \"/r\"/x"),
+            ("a:/w;b", "a:/r;b"),
+        ] {
+            assert_eq!(rewrite_path_prefix(said, "/w", "/r", false), rewritten);
+        }
         assert_eq!(rewrite_path_prefix("cd /W/x", "/w", "/r", true), "cd /r/x");
         assert_eq!(rewrite_path_prefix("cd /W/x", "/w", "/r", false), "cd /W/x");
     }

@@ -8,6 +8,8 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use coganchor::cog::homes::{Answers, BACK, Home, Options, SCRIPT, Virtual, build_with, words};
@@ -764,6 +766,45 @@ fn a_path_of_the_home_the_cli_wrote_down_is_followed_as_it_goes() {
     );
 }
 
+/// A link that the CLI left in its home where it writes paths down is judged by where it leads: a
+/// database that it could not have written stays as it is.
+#[test]
+fn a_database_a_link_of_the_home_leads_to_is_judged_where_it_leads() {
+    let tmp = tmp();
+    let (user, homes) = (tmp.path.join("user"), tmp.path.join("homes"));
+    for one in [&user.join(".codex/sessions"), &homes] {
+        fs::create_dir_all(one).expect("made");
+    }
+    let home = build_with(
+        &codex(),
+        &env(&user),
+        Options {
+            readable: inside(&[&user, &homes]),
+            writable: inside(&[&user, &homes]),
+            ..under(&homes)
+        },
+    )
+    .expect("built");
+    write(&home.dir().join("sessions/a.jsonl"), "{}\n");
+    let written = home.dir().join("sessions/a.jsonl").display().to_string();
+    let (store, own) = (tmp.path.join("store.sqlite"), user.join("own.sqlite"));
+    for (at, name) in [(&store, "state_5.sqlite"), (&own, "state_6.sqlite")] {
+        let connection = threads(at);
+        let table = "create table threads (id text, rollout_path text)";
+        connection.execute(table, []).expect("made");
+        connection
+            .execute("insert into threads values ('a', ?)", [&written])
+            .expect("inserted");
+        symlink(at, home.dir().join(name)).expect("linked");
+    }
+
+    home.drop_home().expect("dropped");
+
+    assert_eq!(rows(&store), HashMap::from([(s("a"), written)]));
+    let users = user.join(".codex/sessions/a.jsonl").display().to_string();
+    assert_eq!(rows(&own), HashMap::from([(s("a"), users)]));
+}
+
 /// Codex's home, its conversations in the user's, as `homes.virtual` makes it.
 fn codex() -> Virtual {
     Virtual {
@@ -1003,6 +1044,130 @@ fn a_directory_planted_as_a_link_is_not_written_through() {
     home.drop_home().expect("dropped");
 
     assert!(!outside.join(".bashrc").exists());
+}
+
+/// Claude's home in `user`, with a sign-in that is a while old, and another's files in `store`.
+fn beside_a_store(tmp: &Path) -> (PathBuf, PathBuf) {
+    let (user, store) = (user(tmp), tmp.join("store"));
+    write(&store.join(".credentials.json"), "stored\n");
+    timed(&store.join(".credentials.json"), 1_000_000);
+    timed(&user.join(".claude/.credentials.json"), 1_000_000);
+    fs::create_dir(tmp.join("homes")).expect("made");
+    (user, store)
+}
+
+/// What is written back lands in the directory that was judged, though another program of the
+/// user's puts a link in its place the moment it was.
+#[test]
+fn a_directory_swapped_for_a_link_once_judged_is_not_written_through() {
+    let tmp = tmp();
+    let (user, store) = beside_a_store(&tmp.path);
+    let (real, moved) = (user.join(".claude"), user.join("moved"));
+    let granted = inside(&[&user]);
+    let (judged, led, to) = (real.join(".credentials.json"), store.clone(), moved.clone());
+    let at = real.clone();
+    let home = build_with(
+        &claude(),
+        &env(&user),
+        Options {
+            writable: Box::new(move |path| {
+                let allowed = granted(path);
+                if Path::new(path) == judged && !to.exists() {
+                    fs::rename(&at, &to).expect("moved");
+                    symlink(&led, &at).expect("linked");
+                }
+                allowed
+            }),
+            ..under(&tmp.path.join("homes"))
+        },
+    )
+    .expect("built");
+
+    renamed(&home.dir().join(".credentials.json"), "refreshed\n", None);
+    home.drop_home().expect("dropped");
+
+    assert!(is_link(&real));
+    assert_eq!(read(&store.join(".credentials.json")), "stored\n");
+    assert_eq!(read(&moved.join(".credentials.json")), "refreshed\n");
+}
+
+/// What a program saved in its home is read as it was looked at, though a link is put in its place
+/// while where it goes is judged.
+#[test]
+fn a_saved_file_swapped_for_a_link_once_looked_at_is_not_read_through() {
+    let tmp = tmp();
+    let (user, store) = beside_a_store(&tmp.path);
+    let real = user.join(".claude/.credentials.json");
+    let granted = inside(&[&user]);
+    let (judged, led) = (real.clone(), store.join(".credentials.json"));
+    let homes = tmp.path.join("homes");
+    let (under_homes, swapped) = (homes.clone(), Arc::new(AtomicBool::new(false)));
+    let swaps = Arc::clone(&swapped);
+    let home = build_with(
+        &claude(),
+        &env(&user),
+        Options {
+            writable: Box::new(move |path| {
+                if Path::new(path) == judged {
+                    let home = fs::read_dir(&under_homes).expect("listed").next();
+                    let saved = home.expect("a home").expect("its name").path();
+                    let saved = saved.join(".credentials.json");
+                    fs::remove_file(&saved).expect("unlinked");
+                    symlink(&led, &saved).expect("linked");
+                    swaps.store(true, Ordering::Relaxed);
+                }
+                granted(path)
+            }),
+            ..under(&homes)
+        },
+    )
+    .expect("built");
+
+    renamed(&home.dir().join(".credentials.json"), "refreshed\n", None);
+    home.drop_home().expect("dropped");
+
+    assert!(swapped.load(Ordering::Relaxed));
+    assert_ne!(read(&real), "stored\n");
+    assert_eq!(read(&store.join(".credentials.json")), "stored\n");
+}
+
+/// A user who keeps the CLI's files elsewhere, with links to them, has them read and written there.
+#[test]
+fn the_users_own_links_are_followed_where_they_lead() {
+    let tmp = tmp();
+    let user = user(&tmp.path);
+    let dotfiles = user.join("dotfiles");
+    write(&dotfiles.join("settings"), "{\"dotfile\": true}\n");
+    write(&dotfiles.join("credentials"), "token\n");
+    timed(&dotfiles.join("credentials"), 1_000_000);
+    for (name, to) in [
+        ("settings.json", "settings"),
+        (".credentials.json", "credentials"),
+    ] {
+        let at = user.join(".claude").join(name);
+        fs::remove_file(&at).expect("unlinked");
+        symlink(Path::new("../dotfiles").join(to), &at).expect("linked");
+    }
+    let home = build_with(
+        &claude(),
+        &env(&user),
+        Options {
+            readable: inside(&[&tmp.path]),
+            writable: inside(&[&user]),
+            ..under(&tmp.path)
+        },
+    )
+    .expect("built");
+    assert_eq!(
+        read(&home.dir().join("settings.json")),
+        "{\"dotfile\": true}\n"
+    );
+
+    renamed(&home.dir().join(".credentials.json"), "refreshed\n", None);
+    home.drop_home().expect("dropped");
+
+    assert_eq!(read(&dotfiles.join("credentials")), "refreshed\n");
+    assert!(is_link(&user.join(".claude/.credentials.json")));
 }
 
 #[test]

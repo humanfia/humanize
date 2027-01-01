@@ -2,7 +2,7 @@
 //! Each runs on a `local:` target, or on one reached through a stand-in for `ssh` or `docker`:
 //! this machine either way, while the workspace the CLI is given is the target's own copy.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -526,6 +526,11 @@ fn a_program_a_fenced_native_cli_replaced_in_its_home_is_never_written_back() {
     let program = real.join("packages/standalone/bin/codex");
     fs::create_dir_all(program.parent().unwrap()).unwrap();
     fs::write(&program, "installed\n").unwrap();
+    let names = |at: &Path| -> BTreeSet<_> {
+        let all = fs::read_dir(at).unwrap();
+        all.map(|one| one.unwrap().file_name()).collect()
+    };
+    let (before, there) = (read(real.join("auth.json")), names(&real));
     // The releases its installer keeps in its home, kept to reading as an agent's fence keeps
     // them.
     let mut fence = readonly(&driven.machine.dir.join("home"), &[]);
@@ -558,8 +563,11 @@ fn a_program_a_fenced_native_cli_replaced_in_its_home_is_never_written_back() {
     // is written back is at first, is made in the home itself.
     if held["backend"] != "landlock" {
         assert_eq!(read(real.join("auth.json")), "refreshed\n");
+    } else {
+        assert_eq!(read(real.join("auth.json")), before);
     }
     assert_eq!(read(program), "installed\n");
+    assert_eq!(names(&real), there);
 }
 
 #[test]

@@ -1946,5 +1946,113 @@
  {
   "said": "SSH://box",
   "error": "unsupported target 'SSH://box'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID, exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
+ },
+ {
+  "said": "docker://c1?env=EMPTY=",
+  "describe": "docker://c1?env=EMPTY=",
+  "scheme": "docker",
+  "host": "c1",
+  "port": 0,
+  "path": "",
+  "options": [
+   [
+    "env",
+    "EMPTY="
+   ]
+  ],
+  "cache": "/tmp/hmz",
+  "owned": true,
+  "line": [
+   "docker",
+   "exec",
+   "-i",
+   "-e",
+   "EMPTY=",
+   "c1",
+   "prog",
+   "a b",
+   "it's"
+  ]
+ },
+ {
+  "said": "docker://c1?env=MAIL=a%40b&exec=a%2Bb%26c@ssh://me@daemon",
+  "describe": "docker://c1?env=MAIL=a%40b&exec=a%2Bb%26c@ssh://me@daemon",
+  "scheme": "docker",
+  "host": "c1",
+  "port": 0,
+  "path": "ssh://me@daemon",
+  "options": [
+   [
+    "env",
+    "MAIL=a@b"
+   ],
+   [
+    "exec",
+    "a+b&c"
+   ]
+  ],
+  "cache": "/tmp/hmz",
+  "owned": true,
+  "line": [
+   "env",
+   "-u",
+   "DOCKER_HOST",
+   "-u",
+   "DOCKER_CONTEXT",
+   "-u",
+   "DOCKER_TLS",
+   "-u",
+   "DOCKER_TLS_VERIFY",
+   "-u",
+   "DOCKER_CERT_PATH",
+   "docker",
+   "--host",
+   "ssh://me@daemon",
+   "exec",
+   "-i",
+   "-e",
+   "MAIL=a@b",
+   "c1",
+   "a+b&c",
+   "prog",
+   "a b",
+   "it's"
+  ]
+ },
+ {
+  "said": "docker://c1?novalue",
+  "error": "malformed target 'docker://c1?novalue'; expected docker://CONTAINER?user=UID[:GID]&env=NAME=VALUE&exec=WORD&..."
+ },
+ {
+  "said": "docker://c1?user=",
+  "error": "malformed target 'docker://c1?user='; user='' is not a docker exec option"
+ },
+ {
+  "said": "docker://c1?user=1:x",
+  "error": "malformed target 'docker://c1?user=1:x'; user='1:x' is not a docker exec option"
+ },
+ {
+  "said": "docker://c1?env=A=a%0Ab",
+  "error": "malformed target 'docker://c1?env=A=a%0Ab'; env='A=a\\nb' is not a docker exec option"
+ },
+ {
+  "said": "docker://c1?exec=a%00b",
+  "error": "malformed target 'docker://c1?exec=a%00b'; exec='a\\x00b' is not a docker exec option"
+ },
+ {
+  "said": "slurm://42@n1",
+  "error": "unsupported target 'slurm://42@n1'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID, exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
+ },
+ {
+  "said": "slurm://42?",
+  "error": "unsupported target 'slurm://42?'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID, exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
+ },
+ {
+  "said": "peer://t@b:7",
+  "error": "unsupported target 'peer://t@b:7'; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], apple-container://CONTAINER, slurm://JOBID, exec://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]"
+ },
+ {
+  "said": "tcp://host:port",
+  "error": "malformed target 'tcp://host:port'; expected tcp://HOST:PORT"
  }
 ]

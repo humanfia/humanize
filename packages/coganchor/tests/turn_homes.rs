@@ -260,6 +260,28 @@ fn req_coganchor_022_the_names_of_what_cannot_be_listed_are_kept() {
     assert!(!said.text().contains("hidden-name"), "{said:?}");
 }
 
+/// REQ-COGANCHOR-022: a file of Humanize's own is told by what it is, under whatever name the
+/// user's home has it.
+#[test]
+fn req_coganchor_022_a_private_file_is_left_out_under_another_name() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    let store = machine.user.join(".local/share/hmz");
+    fs::create_dir_all(&store).unwrap();
+    fs::write(store.join("secrets.json"), "secret").unwrap();
+    machine.has("open.json", "open");
+    fs::hard_link(store.join("secrets.json"), machine.cli().join("a.json")).unwrap();
+    let said = homed(
+        &machine,
+        "ls \"$CLI\"; cat \"$CLI/a.json\" 2>/dev/null; echo ran",
+        json!({"rewrites": ["a.json", "open.json"]}),
+        json!({"fence": machine.fence(&[], &[])}),
+    );
+    assert_eq!(said.text(), "open.json\nran\n", "{said:?}");
+}
+
 /// A file goes back only where the program could have written it.
 #[test]
 fn nothing_is_written_back_past_the_fence() {

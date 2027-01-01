@@ -62,6 +62,8 @@ struct World {
     fails: HashMap<&'static str, i32>,
     readonly: bool,
     links: Vec<&'static str>,
+    /// Whether no directory can be made.
+    full: bool,
     kept_in_mirror: Option<PathBuf>,
     settles: bool,
     redirects: Vec<(String, String)>,
@@ -129,7 +131,7 @@ impl Session for World {
     }
     fn make_parents(&self, path: &str) -> bool {
         self.note("parents", path);
-        true
+        !self.full
     }
     fn writes(&self) -> bool {
         !self.readonly
@@ -717,6 +719,31 @@ fn two_paths_are_planted_one_below_the_other() {
         .cloned()
         .collect();
     assert_eq!(parents.len(), 1);
+}
+
+/// The program is told by its own call that the directory is not there, and the next call that
+/// makes something there has it made.
+#[test]
+fn a_directory_that_cannot_be_made_is_asked_for_again() {
+    let mut world = World {
+        maps: vec![("/h/a".into(), "/r/d/a".into())],
+        full: true,
+        ..World::default()
+    };
+    let (mut dispatcher, asked) = (Dispatcher::new(), |world: &World| {
+        let calls = world.calls.borrow();
+        calls.iter().filter(|(name, _)| name == "parents").count()
+    });
+    for (full, times) in [(true, 1), (true, 2), (false, 3), (false, 3)] {
+        world.full = full;
+        let memory = fake(&[(1, "/h/a")]);
+        let flags = (libc::O_CREAT | libc::O_WRONLY) as u64;
+        let mut call = stopped("openat", &[FDCWD, 1, flags]);
+        let outcome = dispatcher.dispatch(&memory, &world, &mut call);
+        assert_eq!(outcome, Outcome::Verdict(ALLOW));
+        assert_eq!(planted(&memory, &call), "/r/d/a");
+        assert_eq!(asked(&world), times);
+    }
 }
 
 /// The path planted for argument 1 of `call`, as the tracee would read it.
