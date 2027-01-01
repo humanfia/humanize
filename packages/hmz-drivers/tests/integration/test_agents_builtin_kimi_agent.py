@@ -1742,8 +1742,8 @@ def test_an_owner_is_asked_for_the_port_of_a_daemon_with_no_network_and_no_other
     ports = [int(one["argv"][one["argv"].index("--port") + 1]) for one in owner.asked]
     assert ports[0] == port
     assert ports[1] == port or (port == 0 and ports[1] > 0)
-    asked = [one.get("needs", {}).get("listen") for one in owner.asked]
-    assert asked == [None, [ports[1]]]
+    asked = [one.get("needs", {}) for one in owner.asked]
+    assert asked == [{}, {"listen": [ports[1]]}]
 
 
 def test_the_home_an_owner_made_goes_with_the_daemon(
@@ -1776,6 +1776,6 @@ def test_a_daemon_that_would_run_on_another_machine_is_refused_as_a_session_open
     agent = made()
     agent.owned = owner.session(tmp_path, where=where, afar=True)
 
-    with pytest.raises(NotImplementedError, match="runs on this machine"):
+    with pytest.raises(NotImplementedError, match="only where this machine starts it"):
         agent.new(tmp_path)
     assert (server, owner.asked) == ([], [])

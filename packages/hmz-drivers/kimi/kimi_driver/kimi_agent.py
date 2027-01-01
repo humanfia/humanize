@@ -2397,7 +2397,7 @@ class KimiCodeCLIAgent(AgentBase):
                         home = self.homed()
                     else:
                         home = self.housed(self._edits(self._naming))
-                        needs = {"needs": {} if online else {"listen": [port]}}
+                        needs = self._starts_at(port)
                     spawned = self.spawned(argv, home=home, **needs)
                     environ = self._environ()
                     self._server = _AppServer(
@@ -2417,6 +2417,10 @@ class KimiCodeCLIAgent(AgentBase):
                 # agent is collected, and at exit for one held to the end.
                 weakref.finalize(self, self._server.forgets)
             return self._server
+
+    def _starts_at(self, port: int) -> dict[str, Any]:
+        """What else the daemon is started with, to serve at a port."""
+        return {"needs": {} if is_online(self) else {"listen": [port]}}
 
     def _held(self) -> object:
         """What the daemon starting now is held to, for one held to something else to be another."""

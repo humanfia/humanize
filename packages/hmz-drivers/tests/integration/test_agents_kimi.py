@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import gc
 import json
+import threading
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -465,7 +466,18 @@ def test_an_agent_that_is_let_go_of_leaves_no_daemon_and_no_home(
     session = agent.new(tmp_path / "work")
     session("one")
     assert here.programs.last().tree()
+    asking: list[int] = []
 
+    def noted(
+        does: Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> Callable[[dict[str, Any]], dict[str, Any]]:
+        def notes(asked: dict[str, Any]) -> dict[str, Any]:
+            asking.append(threading.get_ident())
+            return does(asked)
+
+        return notes
+
+    here.on = {method: noted(does) for method, does in here.on.items()}
     del session, agent
     gc.collect()
 
@@ -475,6 +487,9 @@ def test_an_agent_that_is_let_go_of_leaves_no_daemon_and_no_home(
     ):
         assert time.monotonic() < until
         time.sleep(0.02)
+    # By a thread of its own: the one that collects may be the one that reads the answers.
+    assert asking
+    assert threading.get_ident() not in asking
 
 
 def test_the_watchdog_sees_whether_the_daemon_of_an_owner_works(

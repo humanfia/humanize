@@ -251,6 +251,21 @@ def test_held_turns_lock_their_data_directory_where_each_may_write(
         assert "native" not in asked
 
 
+def test_the_lock_of_a_linked_home_is_one_by_either_name(
+    data: Path, tmp_path: Path
+) -> None:
+    """The CLI names it by where its home leads, or by what that is called."""
+    here = Here(tmp_path, "mcode")
+    linked = tmp_path / "linked"
+    linked.symlink_to(data)
+    _agent(here, data, home=str(linked), kept=str(linked), answers=True).new()("one")
+
+    (asked,) = here.of("process.start")
+    locks = dict(one for one in asked["answered"] if one[0].endswith(".lock"))
+    assert locks.keys() == {f"{data}.lock", f"{linked}.lock"}
+    assert set(locks.values()) == {f"{linked}/linked.lock"}
+
+
 @pytest.mark.parametrize("answers", [False, True])
 def test_what_a_turn_migrates_is_migrated_once(
     data: Path, tmp_path: Path, mcode: Standins, *, answers: bool
@@ -479,7 +494,7 @@ def test_its_owner_is_to_run_it_on_this_machine(
     data: Path, tmp_path: Path, where: str
 ) -> None:
     here = Here(tmp_path, "mcode")
-    with pytest.raises(NotImplementedError, match="only where it runs on this machine"):
+    with pytest.raises(NotImplementedError, match="only where this machine starts it"):
         _agent(here, data, where=where).new()
     assert not here.asked
 

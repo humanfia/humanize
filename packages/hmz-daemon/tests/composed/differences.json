@@ -158,13 +158,6 @@
   },
   {
     "of": "refused",
-    "with": ["HarnessSandboxed"],
-    "drivers": ["mcode"],
-    "variants": ["not kept"],
-    "why": "Narrower: where its run keeps no conversation, the engine has the CLI's lock in the machine directory of Humanize, which `needs` may not name. The driver has it in the CLI's own home for that, which the fence lets it write."
-  },
-  {
-    "of": "refused",
     "without": ["ValueError"],
     "with": ["UnsupportedOperation"],
     "drivers": ["agy", "cursor-agent", "devin", "mimo", "opencode"],
