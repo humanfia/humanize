@@ -211,6 +211,9 @@ jobs:
               - protocol/daemon/openrpc.json
               - protocol/daemon/schemas/epic-record.schema.json
               - tests/integration/*_daemon*.py
+              - tests/support/coganchor/**
+              - tests/support/daemon/**
+              - tests/support/doubles_agents.py
               - tests/support/doubles_ssh.py
               - tests/support/loopback.py
               - tests/support/core/constants.py
