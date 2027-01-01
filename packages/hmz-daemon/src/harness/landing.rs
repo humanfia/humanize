@@ -164,6 +164,7 @@ impl Seat {
                 profile,
                 harness,
                 program,
+                is_added,
                 account,
                 placement,
                 permission,

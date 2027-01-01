@@ -1,6 +1,6 @@
 //! The mergers a virtual home names: each folds what a driver manages into the copy of a CLI's
 //! configuration in the home just built. Ports of the `@merger` functions in the built-in
-//! harness drivers of agy, codex, grok, mcode, pi and qwen, under `hmz.harnessdrivers`.
+//! harness drivers of codex, mcode, pi and qwen, under `hmz.harnessdrivers`.
 //! [Unit 14]
 //!
 //! A merger is known on either side by one name, `<harness's id>:<what it merges>`, which
@@ -8,9 +8,7 @@
 //! only to a cog of the same release: the one a machine runs is the one this release ships. Each
 //! writes the bytes its Python one writes.
 
-mod agy;
 mod codex;
-mod grok;
 mod mcode;
 mod pi;
 pub(crate) mod pyjson;
@@ -22,10 +20,8 @@ use std::path::Path;
 use serde_json::Value;
 
 /// Every merger's name, as `homes.named_merger` registers it.
-pub const NAMES: [&str; 7] = [
-    "agy:agents",
+pub const NAMES: [&str; 5] = [
     "codex:rules",
-    "grok:model",
     "mcode:servers",
     "mcode:state",
     "pi:provider",
@@ -56,9 +52,7 @@ pub fn merge(
     let may = May { readable, writable };
     let none = |done: io::Result<()>| done.map(|()| Vec::new());
     match name {
-        "agy:agents" => none(agy::agents(home, &may)),
         "codex:rules" => none(codex::ruled(home, said, &may)),
-        "grok:model" => none(grok::entered(home, said, &may)),
         "mcode:servers" => none(mcode::plugged(home, said, &may)),
         "mcode:state" => mcode::unlinked(home, said, &may),
         "pi:provider" => none(pi::declare(home, said, &may)),
@@ -113,8 +107,8 @@ pub(crate) fn said_field<'a>(said: &'a Value, field: &str) -> io::Result<&'a Val
 }
 
 /// Replaces the link `into` (to the user's own directory) with a directory of the home's own
-/// holding a link to each of that directory's entries but `ours`: what `agy._agents` and
-/// `codex._ruled` both do before writing their own files beside them.
+/// holding a link to each of that directory's entries but `ours`: what `codex._ruled` does before
+/// writing its own file beside them.
 ///
 /// Returns nothing; the directory is there after it, the user's own untouched. One the agent may
 /// not read has nothing in it.

@@ -144,7 +144,7 @@ def test_grok_default_off_vs_scoped_memory_isolates_user_home(tmp_path: Path) ->
     )
     assert on.environment()["GROK_MEMORY"] == "1"
 
-    spec = on.virtual()
+    spec = homes.asked(on.virtual(), on.new(tmp_path)._edits())
     assert spec is not None
     home = homes.build(spec, {"HOME": str(user)}, under=under)
     try:

@@ -85,6 +85,17 @@ pub fn added(places: &Places, name: &str) -> Result<Option<Vec<String>>, String>
     read.map_err(|why| broken(name, &at, &why))
 }
 
+/// The paths that the harness added under a name was declared to keep its state at, as its entry
+/// writes them.
+pub fn state(settings: &Value, name: &str) -> Vec<String> {
+    let all = settings["clis"][name]["state"].as_array();
+    let all = all.into_iter().flatten().map(|one| match one {
+        Value::String(word) => word.clone(),
+        other => other.to_string(),
+    });
+    all.filter(|one| !one.trim().is_empty()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,6 +119,7 @@ mod tests {
             [clis.whole]
             command = ["whole", "acp"]
             hosts = ["api.example.com"]
+            state = ["~/.whole", " "]
             [clis.slip]
             command = ["x"]
             hots = "y"
@@ -124,6 +136,11 @@ mod tests {
         assert_eq!(read("mine"), words(&["my-agent", "--acp"]));
         assert_eq!(read("whole"), words(&["whole", "acp"]));
         assert_eq!(read("other"), Ok(None));
+        let settings = read_settings_json(&at).unwrap();
+        assert_eq!(state(&settings, "whole"), ["~/.whole"]);
+        for none in ["mine", "slip", "host", "other"] {
+            assert!(state(&settings, none).is_empty(), "{none}");
+        }
         // What has one obvious fix is read as fixed.
         assert_eq!(read("slip"), words(&["x"]));
         for (name, why) in [

@@ -145,7 +145,10 @@ impl Recorded {
         // Written by whoever recorded it too.
         let settings = root.join("home/.config/hmz/settings.toml");
         std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
-        std::fs::write(settings, "[sandbox]\nnative = []\n").unwrap();
+        // With what a person who added this harness's CLI would declare of it.
+        let state = said(&root.join("data/my-agent"));
+        let declared = format!("[clis.{id}]\ncommand = [\"my-agent\"]\nstate = [{state:?}]\n");
+        std::fs::write(settings, format!("[sandbox]\nnative = []\n{declared}")).unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread();
         let runtime = { runtime }.enable_all().build().unwrap();
         let echoes = |_: &_| Does::Echoes;
@@ -238,12 +241,17 @@ impl Recorded {
             _ => "skills/note",
         };
         let kept = self.root.join("epic/sessions").join(&self.profile.name);
+        let is_added = case.is_added();
         Composer::new(Opened {
             places: &Places::resolve().unwrap(),
             settings: &json!({ "sandbox": { "native": native } }),
             profile: self.profile.clone(),
             harness: self.id.clone(),
-            program: self.profile.name.clone(),
+            program: match is_added {
+                true => self.at("data/my-agent/bin/my-agent"),
+                false => self.profile.name.clone(),
+            },
+            is_added,
             account,
             placement: read(&self.placement(case)),
             permission: read(&self.permission(case)),
@@ -269,6 +277,11 @@ impl Recorded {
 
     /// The permission of a case: one of every driver's, or of what the CLI of this one keeps.
     fn permission(&self, case: &Case) -> Value {
+        if case.variant == "declared state, home written" {
+            let granular = json!([{"path": "~", "access": "write"}]);
+            let preset = "workspace-write";
+            return json!({"preset": preset, "network": false, "granular": granular});
+        }
         if case.variant != "state denied" {
             return case.permission.clone();
         }
@@ -346,7 +359,8 @@ impl Recorded {
         // What its driver says of the home alone, which the record of its engine has nothing of.
         let mut own: Vec<Value> = Vec::new();
         let mut asked = json!({
-            "session_id": session, "argv": self.said(case, recorded), "native": native,
+            "session_id": session, "argv": placing.placed(&self.said(case, recorded)),
+            "native": native,
             "answered": placing.placed(&match &recorded["answered"] {
                 Value::Null => json!(self.asks(recorded)),
                 answered => answered.clone(),
@@ -440,7 +454,8 @@ impl Recorded {
     /// The words of a program, its own as a command: which on this machine is where the CLI is.
     fn words(&self, case: &Case, argv: &Value) -> Value {
         let mut argv: Vec<String> = read(argv);
-        if case.place.is_here() {
+        // One that a person added is asked for by where it is.
+        if case.place.is_here() && !case.is_added() {
             let is = Path::new(&argv[0]).canonicalize().unwrap();
             let found = &self.about["beside"][0]["program"];
             assert_eq!(Some(said(&is).as_str()), found.as_str());
@@ -584,6 +599,11 @@ fn permission(name: &str) -> Value {
 }
 
 impl Case {
+    /// Whether its CLI is one that a person added and declared the state of.
+    fn is_added(&self) -> bool {
+        self.variant.starts_with("declared state")
+    }
+
     fn of(name: &str) -> Self {
         let words: Vec<_> = name.split(" | ").collect();
         let place = match words[1] {

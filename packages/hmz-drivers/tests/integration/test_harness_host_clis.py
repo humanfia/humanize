@@ -13,7 +13,7 @@ import pytest
 from tests.support import doubles_agents, doubles_core
 
 from ..support.harness_owner import BUILTIN, ROOT, Owner
-from ..support.harness_programs import TOOLS, runs, standing_alone, starting
+from ..support.harness_programs import TOOLS, fault, runs, standing_alone, starting
 from ..support.harness_talk import Talk, agent, homed, opening, placement
 
 if TYPE_CHECKING:
@@ -435,6 +435,67 @@ def test_codex_app_server_over_the_wire(
         crashed = talk.start(prompt="crash").refused()
         assert crashed.kind != "Cancelled"
         assert talk.turn(prompt="again", onward=True)["text"]
+
+
+def test_grok_is_refused_elsewhere_where_its_memory_is_kept_out_only_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the words of a harness that cannot run where it was asked to."""
+    doubles_agents.standins(tmp_path, monkeypatch)
+    grok = agent(harness="grok", model="grok-4.6", effort="high", memory=False)
+    on: dict[str, Any] = {"kind": "env", "on": None, "env_vars": {}}
+    with starting(Owner(BUILTIN / "grok"), tmp_path) as owner:
+        refused = owner.refused(
+            "session.open",
+            **opening(
+                tmp_path,
+                agent=grok,
+                placement=placement(tmp_path, harness=on),
+                runs=runs(tmp_path, where="there", given=None),
+            ),
+        )
+    assert refused.kind == "UnsupportedOperation"
+    assert refused.message == (
+        "local: grok's harness cannot run where harness_env (env) says: grok keeps its own "
+        "memory out of a turn only where this machine starts it; pass no harness_env, or a "
+        "LocalEnv"
+    )
+
+
+@pytest.mark.parametrize(
+    ("package", "harness", "model", "refused"),
+    [
+        ("acp", "my-agent", "default", "process.start"),
+        ("agy", "agy", "gemini-3.8-pro-high", "process.start"),
+        ("agy", "agy", "gemini-3.8-pro-high", "home.open"),
+        ("cursor_agent", "cursor-agent", "composer-2.5", "process.start"),
+        ("devin", "devin", "swe-2-1", "process.start"),
+        ("grok", "grok", "grok-4.6", "process.start"),
+    ],
+)
+def test_a_refusal_of_the_owner_reaches_the_flow_as_it_was_said(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    package: str,
+    harness: str,
+    model: str,
+    refused: str,
+) -> None:
+    held = doubles_agents.standins(tmp_path, monkeypatch)
+    held.install(harness, "sys.exit(9)")
+    work = tmp_path / "project"
+    work.mkdir()
+    one = agent(harness=harness, model=model, effort="")
+    if package == "acp":
+        one["command"] = [harness]
+    with starting(Owner(BUILTIN / package), tmp_path) as owner:
+        talk = Talk(owner, work, agent=one)
+        no = fault("HarnessSandboxed", f"no room, says {refused}", 403)
+        owner.on[refused] = lambda _asked: no
+        why = talk.start(prompt="hello").refused()
+    assert (why.kind, why.message) == ("HarnessSandboxed", f"no room, says {refused}")
+    assert owner.of(refused)
+    assert not held.calls(harness)
 
 
 def test_a_harness_that_starts_no_program(

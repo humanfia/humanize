@@ -38,9 +38,14 @@ BUILTIN = ROOT / "packages" / "hmz-drivers"
 #: Those of them whose owner starts their CLIs, which `driver.hello` says, by their directories.
 OWNED = frozenset(
     {
+        "acp",
+        "agy",
         "claude",
         "codex",
+        "cursor_agent",
+        "devin",
         "dsh",
+        "grok",
         "kimi",
         "litellm",
         "mcode",

@@ -25,12 +25,15 @@ from hmz.coganchor.beneath import brought, unlinked
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
+    from hmz.coganchor.anchor import AnchorConfig
     from hmz.coganchor.owned import Housed
-    from hmz.harnessdrivers.engine import AgentBase, Fence, Permit
+    from hmz.drivers._internal.model.accounts import Provider
+    from hmz.harnessdrivers.engine import AgentBase, AgentConfig, Fence, Permit
 
 __all__ = [
     "Grant",
     "Reach",
+    "account_of",
     "directory",
     "goes_back",
     "grant",
@@ -48,6 +51,7 @@ __all__ = [
     "reach",
     "reads_of_home",
     "refuses_gate",
+    "sign_in",
     "signed",
     "starts_in",
     "stays",
@@ -62,22 +66,17 @@ _log = logging.getLogger(__name__)
 
 
 def directory(
-    among: str | Path, prefix: str = "hmz."
+    among: str | Path | None = None, prefix: str = "hmz."
 ) -> tempfile.TemporaryDirectory[str]:
-    """A directory made in one that the CLI is given, gone once it is cleaned up or let go of."""
+    """A directory that this user alone enters, gone once it is cleaned up or let go of.
+
+    Args:
+      among: The one that it is made in, or None for the temporary directory.
+      prefix: What its name begins with.
+    """
     return tempfile.TemporaryDirectory(
         prefix=prefix, dir=among, ignore_cleanup_errors=True
     )
-
-
-def is_here(agent: AgentBase) -> bool:
-    """Whether this machine runs its CLI, on work of this machine or in a mirror of another's."""
-    if agent.runs is not None:
-        return agent.runs.where == "here"
-    from hmz.coganchor.anchor import elsewhere
-
-    anchor = agent.anchor
-    return anchor is None or not (anchor.native or elsewhere(anchor))
 
 
 def stays(agent: AgentBase) -> None:
@@ -91,6 +90,33 @@ def stays(agent: AgentBase) -> None:
             f"{agent.backend} is driven only where this machine starts it; "
             "pass no harness_env, or a LocalEnv"
         )
+
+
+def account_of(agent: AgentBase, config: AgentConfig) -> Provider | None:
+    """The account that an agent is to run as at a config, or None for one that names none."""
+    from hmz.coganchor import providers
+
+    return providers.find(agent.backend, config.provider) if config.provider else None
+
+
+def _anchored(agent: AgentBase, config: AgentConfig | None) -> AnchorConfig | None:
+    """Its anchor, or at a config not settled yet the one that says, which brings nothing up."""
+    return agent.anchor if config is None else getattr(config.machine, "anchor", None)
+
+
+def is_here(agent: AgentBase, config: AgentConfig | None = None) -> bool:
+    """Whether this machine runs its CLI, on work of this machine or in a mirror of another's.
+
+    Args:
+      agent: The agent.
+      config: What it is to run at, or None for what it runs at now.
+    """
+    if agent.runs is not None:
+        return agent.runs.where == "here"
+    from hmz.coganchor.anchor import elsewhere
+
+    anchor = _anchored(agent, config)
+    return anchor is None or not (anchor.native or elsewhere(anchor))
 
 
 def straight(path: str) -> int:
@@ -194,17 +220,22 @@ def is_local(agent: AgentBase) -> bool:
     return agent.config.machine is None
 
 
-def is_there(agent: AgentBase) -> bool:
-    """Whether its CLI is the one of the machine its work is on, which is not brought up for it."""
+def is_there(agent: AgentBase, config: AgentConfig | None = None) -> bool:
+    """Whether its CLI is the one of the machine its work is on, which is not brought up for it.
+
+    Args:
+      agent: The agent.
+      config: What it is to run at, or None for what it runs at now.
+    """
     if agent.runs is not None:
         return agent.runs.where == "there"
     from hmz.coganchor.machines import AnchoredConfig
 
     of: Any = agent
-    if (anchor := of._anchor) is not None:  # noqa: SLF001
+    if config is None and (anchor := of._anchor) is not None:  # noqa: SLF001
         return bool(anchor.native)
     # Not up yet, which only one named outright says of before.
-    machine = agent.config.machine
+    machine = (config or agent.config).machine
     return isinstance(machine, AnchoredConfig) and machine.anchor.native
 
 
@@ -236,9 +267,14 @@ def refuses_gate(agent: AgentBase) -> None:
         raise Unserved(UNTABLED)
 
 
-def is_online(agent: AgentBase) -> bool:
-    """Whether what holds its CLI leaves it the network, as nothing at all does."""
-    held = agent.config.fence if agent.permit is None else agent.permit
+def is_online(agent: AgentBase, config: AgentConfig | None = None) -> bool:
+    """Whether what holds its CLI leaves it the network, as nothing at all does.
+
+    Args:
+      agent: The agent.
+      config: What it is to run at, or None for what it runs at now.
+    """
+    held = (config or agent.config).fence if agent.permit is None else agent.permit
     return held is None or held.online
 
 
@@ -250,15 +286,19 @@ def is_permitted(agent: AgentBase) -> bool:
     return agent.permit is not None or agent.config.fence is not None
 
 
-def writes(agent: AgentBase) -> bool | None:
+def writes(agent: AgentBase, config: AgentConfig | None = None) -> bool | None:
     """Whether what holds its CLI lets anything be written, or None where nothing does.
 
     What tells a CLI whether to have its file-writing tools: one that may write nowhere has none
     of them, and one that may write somewhere has them all, held to where by its fence.
+
+    Args:
+      agent: The agent.
+      config: What it is to run at, or None for what it runs at now.
     """
     if agent.permit is not None:
         return _writes(agent.permit)
-    fence = agent.config.fence
+    fence = (config or agent.config).fence
     return None if fence is None else fence.writes
 
 
@@ -278,6 +318,18 @@ def _standing(permit: Permit) -> dict[str, str]:
 
 def _holds(root: str, path: str) -> bool:
     return root in ("/", path) or path.startswith(f"{root}/")
+
+
+def sign_in(agent: AgentBase, name: str) -> Path | None:
+    """The file of its account that answers a credential file of its CLI's, by that one's name.
+
+    None where its account has none for it, or it runs as the user does.
+    """
+    from hmz.coganchor import providers
+
+    account = agent.provider
+    kept = () if account is None else providers.swaps(account)
+    return next((Path(at) for real, at in kept if Path(real).name == name), None)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

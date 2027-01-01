@@ -158,6 +158,7 @@ class Session:
             origin=origin,
             kept=kept,
         )
+        self._offers(self.engine, self.conversation, self.placement)
         self._listens()
 
     def _keeps_to(self, kept: params.Kept) -> None:
@@ -322,9 +323,11 @@ class Session:
 
         landing.crossed(self.agent, config.machine, cwd)
         engine = self.agent.builds(
-            config, prices=self._prices, env_vars=placement.harness.env_vars
+            config,
+            prices=self._prices,
+            env_vars=placement.harness.env_vars,
+            owned=owned,
         )
-        engine.owned = owned
         engine.loads(Loaded(name=name, at=at) for name, at in self._skills)
         engine.epic = self._epic
         engine.errors_to = self.printer
@@ -372,17 +375,36 @@ class Session:
                 "another machine's work"
             )
 
+    def _offers(
+        self, engine: AgentBase, conversation: SessionBase, placement: Placement
+    ) -> None:
+        """Has an agent made for it offered the flow's own tools, or ends one that cannot be.
+
+        Raises:
+          Fault: UnsupportedOperation, where its CLI cannot be offered them where it runs.
+        """
+        try:
+            # A fork comes with its original's, which are the original's owner's to answer.
+            if self._tools or conversation.tools:
+                conversation.offers(self._tools)
+            if self._programs or conversation.clis:
+                conversation.shelves(self._programs)
+        except BaseException as why:
+            _stopped(engine, conversation)
+            if not isinstance(why, NotImplementedError):
+                raise
+            said, runs = unsupported(str(why)), engine.runs
+            is_afar = runs is not None and runs.where != "here"
+            if is_afar and placement.harness.kind == "env":
+                said = landing.refused(self.agent, placement, said)
+            raise said from why
+
     def _listens(self) -> None:
         """Has what its agent says, spends and asks reach the owner."""
         self._moments.hangs(self.hung)
         self.engine.watch(self._heard)
         self.conversation.bills(self._bills)
         self.conversation.pid_told(self.hosts)
-        # A fork comes with its original's, which are the original's owner's to answer.
-        if self._tools or self.conversation.tools:
-            self.conversation.offers(self._tools)
-        if self._programs or self.conversation.clis:
-            self.conversation.shelves(self._programs)
 
     def _ran(self, engine: AgentBase) -> str | None:
         """Where an agent of its own runs its CLI, where that was left to be decided here."""
@@ -626,6 +648,8 @@ class Session:
             origin=origin,
             kept=None if origin is not None else self._carries,
         )
+        # Before anything of the one it has is let go of: refused there, it stays where it is.
+        self._offers(engine, conversation, placement)
         self._left.append((self.engine, self.conversation))
         self._moments.lets_go()
         self.engine, self.conversation = engine, conversation

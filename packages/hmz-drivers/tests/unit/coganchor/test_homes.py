@@ -18,12 +18,14 @@ from hmz.coganchor.backends import named
 from hmz.coganchor.homes import (
     Home,
     Virtual,
+    asked,
     build,
     homing,
     merged,
     merger,
     virtual,
 )
+from hmz.coganchor.owned import Edits
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -1415,3 +1417,97 @@ def test_scoped_entries_redirect_to_run_dir_and_never_touch_user_home(
     assert not (real / "memory-v2" / "run.md").exists()
     # Virtual round-trip preserves scoped entries.
     assert Virtual.loads(spec.dumps()) == spec
+
+
+def test_a_home_is_built_as_a_driver_written_for_an_owner_asks_for_it(
+    tmp_path: Path,
+) -> None:
+    user = _user(tmp_path)
+    (user / ".claude" / "plans").mkdir()
+    (user / ".claude" / "notes").write_text("theirs")
+    edits = Edits(
+        reads=("settings.json", "missing.json"),
+        rewrites=(".credentials.json",),
+        without=("notes",),
+        scoped=(("plans", str(tmp_path / "scoped")),),
+        files=lambda read: {
+            "settings.json": f"{read['settings.json']}{read['missing.json']}",
+            "agents/one.md": "one",
+        },
+        own=(("agents", False),),
+        makes=("logs", "shut"),
+    )
+    (user / ".claude" / "agents").mkdir()
+    (user / ".claude" / "agents" / "theirs.md").write_text("theirs")
+
+    spec = asked(CLAUDE, edits)
+    assert spec is not None
+    home = build(
+        spec,
+        {"HOME": str(user)},
+        under=tmp_path,
+        writable=lambda path: not path.endswith("shut"),
+        edits=edits,
+    )
+
+    assert (home.at / "logs").resolve() == user / ".claude" / "logs"
+    assert not (user / ".claude" / "shut").exists()
+    assert (home.at / "settings.json").read_text() == '{"theirs": true}\nNone'
+    assert (home.at / "agents" / "one.md").read_text() == "one"
+    assert (home.at / "agents" / "theirs.md").read_text() == "theirs"
+    assert not (home.at / ".credentials.json").is_symlink()
+    assert not (home.at / "notes").exists()
+    assert (home.at / "plans").resolve() == tmp_path / "scoped"
+    home.drop()
+    assert [one.name for one in (user / ".claude" / "agents").iterdir()] == [
+        "theirs.md"
+    ]
+    assert (user / ".claude" / "settings.json").read_text() == '{"theirs": true}\n'
+
+
+def test_what_a_cli_changes_in_a_directory_of_its_homes_own_goes_back_where_asked(
+    tmp_path: Path,
+) -> None:
+    user = _user(tmp_path)
+    for one in ("kept", "gone"):
+        (user / ".claude" / one).mkdir()
+        (user / ".claude" / one / "theirs").write_text("theirs")
+    edits = Edits(own=(("kept", True), ("gone", False)))
+    spec = asked(CLAUDE, edits)
+    assert spec is not None
+    home = build(spec, {"HOME": str(user)}, under=tmp_path, edits=edits)
+
+    for one in ("kept", "gone"):
+        assert not (home.at / one).is_symlink()
+        assert (home.at / one / "theirs").read_text() == "theirs"
+        (home.at / one / "new").write_text("new")
+    home.drop()
+
+    assert (user / ".claude" / "kept" / "new").read_text() == "new"
+    assert not (user / ".claude" / "gone" / "new").exists()
+
+
+def test_a_home_asked_for_is_never_written_through_to_the_users_own(
+    tmp_path: Path,
+) -> None:
+    user = _user(tmp_path)
+    (user / ".claude" / "agents").mkdir()
+    edits = Edits(files={"agents/one.md": "one"})
+
+    with pytest.raises(OSError, match="of the user's own"):
+        build(CLAUDE, {"HOME": str(user)}, under=tmp_path, edits=edits)
+
+    assert not list((user / ".claude" / "agents").iterdir())
+
+
+@pytest.mark.parametrize(
+    "edits",
+    [
+        Edits(bare=True),
+        Edits(copies=(("a", ()),)),
+        Edits(own=(("a/*", False),)),
+    ],
+)
+def test_what_only_an_owner_does_to_a_home_is_refused(edits: Edits) -> None:
+    with pytest.raises(NotImplementedError):
+        asked(CLAUDE, edits)

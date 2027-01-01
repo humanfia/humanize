@@ -49,7 +49,15 @@ impl Harnesses {
             predicted.is_some_and(|one| one.holder == Predicted::Native)
         };
         // One that starts no program is held by its driver, which has said how.
-        if !said.unheld.is_empty() || !plan.needs_environment() {
+        if !plan.needs_environment() {
+            return Ok(());
+        }
+        if !said.unheld.is_empty() {
+            // Refused by the CLI itself, wherever it is put.
+            said.prediction = Some(Prediction {
+                holder: Predicted::Refused,
+                why: said.unheld.clone(),
+            });
             return Ok(());
         }
         let settings = read(&self.places.settings_toml());

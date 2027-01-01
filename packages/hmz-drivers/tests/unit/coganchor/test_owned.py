@@ -247,9 +247,28 @@ def test_what_its_placement_says_is_said_again_or_unset(
     env = {"KEY": "mine", "GONE": "x", "ALIKE": "a", "NEW": "n"}
     said = start.said(["cli"], env, None)
     assert said["env"] == {"KEY": "mine", "ALIKE": "a", "NEW": "n"}
-    assert sorted(said["unset"]) == ["OFF", "URL"]
+    # But what its owner takes away by itself.
+    assert said["unset"] == ["URL"]
     # All of it stands where nothing else is said.
     assert start.said(["cli"], None, None) == {"argv": ["cli"], "session_id": "s"}
+
+
+def test_a_program_of_a_session_is_not_said_to_be_without_what_its_placement_says(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its owner takes that away before it says the home, which said again would go as well."""
+    monkeypatch.setattr(os, "environ", {"PATH": "/bin", "KEY": "mine", "OLD": "1"})
+    placed = {"KEY": None, "CLI_HOME": None, "SAID": "theirs"}
+    start = Start(owner=_nobody(), session="s", placed=placed)
+
+    said = start.said(["cli"], {"PATH": "/bin"}, None)
+    assert sorted(said["unset"]) == ["OLD", "SAID"]
+    said = start.said(["cli"], {"PATH": "/bin", "KEY": "mine"}, None)
+    assert said["env"] == {"KEY": "mine"}
+
+    alone = Start(owner=_nobody(), placed=placed)
+    said = alone.said(["cli"], {"PATH": "/bin"}, None)
+    assert sorted(said["unset"]) == ["CLI_HOME", "KEY", "OLD", "SAID"]
 
 
 def test_what_a_program_is_started_with_besides_is_said_where_it_says_something() -> (

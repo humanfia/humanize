@@ -6,22 +6,7 @@
   "at_left": false,
   "built": {
    "agents": {
-    "dir": true
-   },
-   "agents/hmz-offline.md": {
-    "mode": 420,
-    "text": "---\nname: hmz-offline\ndescription: Works on this machine, without the web.\ntools: [view_file, grep_search, find_by_name, list_dir, run_command, write_to_file, replace_file_content, manage_task, generate_image, ask_question]\nsubagent: false\n---\n# Offline\n\nYou have no tool that reaches the web, and the commands you run cannot reach it either.\n"
-   },
-   "agents/hmz-read-only-web.md": {
-    "mode": 420,
-    "text": "---\nname: hmz-read-only-web\ndescription: Reads, the web included, and runs commands that change nothing.\ntools: [view_file, grep_search, find_by_name, list_dir, run_command, read_url_content, search_web]\nexcludeDefaultComponents: true\nsubagent: false\n---\n# Reader\n\nYou may read files, search them, run commands, and read and search the web. You may not change\nanything: no tool here writes a file, and any command that tries to write is refused. When\nasked to change something, say that you cannot.\n"
-   },
-   "agents/hmz-read-only.md": {
-    "mode": 420,
-    "text": "---\nname: hmz-read-only\ndescription: Reads, and runs commands that change nothing.\ntools: [view_file, grep_search, find_by_name, list_dir, run_command]\nexcludeDefaultComponents: true\nsubagent: false\n---\n# Reader\n\nYou may read files, search them, and run commands. You may not change anything: no tool here\nwrites a file, and any command that tries to write is refused. When asked to change something,\nsay that you cannot.\n"
-   },
-   "agents/mine.md": {
-    "link": "{root}/user/.gemini/antigravity-cli/agents/mine.md"
+    "link": "{root}/user/.gemini/antigravity-cli/agents"
    },
    "conversations": {
     "link": "{root}/user/.gemini/antigravity-cli/conversations"
@@ -62,8 +47,9 @@
     "text": "c\n"
    }
   },
-  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[[\"agy:agents\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[],\"records\":[],\"keeps\":\"\"}",
   "linked": [
+   "agents",
    "conversations"
   ],
   "sets": []
@@ -73,25 +59,9 @@
    "--app_data_dir=../../{home}"
   ],
   "at_left": false,
-  "built": {
-   "agents": {
-    "dir": true
-   },
-   "agents/hmz-offline.md": {
-    "mode": 420,
-    "text": "---\nname: hmz-offline\ndescription: Works on this machine, without the web.\ntools: [view_file, grep_search, find_by_name, list_dir, run_command, write_to_file, replace_file_content, manage_task, generate_image, ask_question]\nsubagent: false\n---\n# Offline\n\nYou have no tool that reaches the web, and the commands you run cannot reach it either.\n"
-   },
-   "agents/hmz-read-only-web.md": {
-    "mode": 420,
-    "text": "---\nname: hmz-read-only-web\ndescription: Reads, the web included, and runs commands that change nothing.\ntools: [view_file, grep_search, find_by_name, list_dir, run_command, read_url_content, search_web]\nexcludeDefaultComponents: true\nsubagent: false\n---\n# Reader\n\nYou may read files, search them, run commands, and read and search the web. You may not change\nanything: no tool here writes a file, and any command that tries to write is refused. When\nasked to change something, say that you cannot.\n"
-   },
-   "agents/hmz-read-only.md": {
-    "mode": 420,
-    "text": "---\nname: hmz-read-only\ndescription: Reads, and runs commands that change nothing.\ntools: [view_file, grep_search, find_by_name, list_dir, run_command]\nexcludeDefaultComponents: true\nsubagent: false\n---\n# Reader\n\nYou may read files, search them, and run commands. You may not change anything: no tool here\nwrites a file, and any command that tries to write is refused. When asked to change something,\nsay that you cannot.\n"
-   }
-  },
+  "built": {},
   "dropped": {},
-  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[[\"agy:agents\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[],\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": []
  },
@@ -564,162 +534,6 @@
     "{at}"
    ]
   ]
- },
- "grok": {
-  "argv": [],
-  "at_left": false,
-  "built": {
-   "config.toml": {
-    "mode": 420,
-    "text": "# theirs\ntheme = \"dark\" # a comment\n\n[model.\"mine\"]\nmodel = \"m\"\nlist = [\n  1, # one\n  2,\n]\n\n[model.\"hmz-0123456789ab/grok-4\"]\nmodel = \"grok-4\"\nbase_url = \"http://gw.example/v1\"\napi_backend = \"responses\"\nenv_key = \"XAI_API_KEY\"\nhidden = true\n[ui]\nwrap = true\n"
-   },
-   "skills": {
-    "dir": true
-   }
-  },
-  "dropped": {
-   "user": {
-    "dir": true
-   },
-   "user/.grok": {
-    "dir": true
-   },
-   "user/.grok/config.toml": {
-    "mode": 420,
-    "mtime": 1600000000000000000,
-    "text": "# theirs\ntheme = \"dark\" # a comment\n\n[model.\"mine\"]\nmodel = \"m\"\nlist = [\n  1, # one\n  2,\n]\n\n[ui]\nwrap = true\n"
-   }
-  },
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"hmz-0123456789ab/grok-4\\\", \\\"entry\\\": {\\\"model\\\": \\\"grok-4\\\", \\\"base_url\\\": \\\"http://gw.example/v1\\\", \\\"api_backend\\\": \\\"responses\\\", \\\"env_key\\\": \\\"XAI_API_KEY\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "linked": [],
-  "sets": [
-   [
-    "GROK_HOME",
-    "{at}"
-   ]
-  ]
- },
- "grok-bare": {
-  "argv": [],
-  "at_left": false,
-  "built": {
-   "config.toml": {
-    "mode": 420,
-    "text": "[model.\"hmz-x/mé\"]\nmodel = \"mé\\n\"\nhidden = true\n"
-   }
-  },
-  "dropped": {},
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"hmz-x/m\\\\u00e9\\\", \\\"entry\\\": {\\\"model\\\": \\\"m\\\\u00e9\\\\n\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "linked": [],
-  "sets": [
-   [
-    "GROK_HOME",
-    "{at}"
-   ]
-  ]
- },
- "grok-crlf-dotted": {
-  "argv": [],
-  "at_left": false,
-  "built": {
-   "config.toml": {
-    "mode": 420,
-    "text": "a = 1\nmodel.foo.x = 1 # theirs\n\n[model.k]\nmodel = \"x\"\nhidden = true\n# c\n[ui]\nz = 1\n"
-   }
-  },
-  "dropped": {
-   "user": {
-    "dir": true
-   },
-   "user/.grok": {
-    "dir": true
-   },
-   "user/.grok/config.toml": {
-    "mode": 420,
-    "mtime": 1600000000000000000,
-    "text": "a = 1\r\nmodel.foo.x = 1 # theirs\r\n# c\r\n[ui]\rz = 1\r\n"
-   }
-  },
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"k\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "linked": [],
-  "sets": [
-   [
-    "GROK_HOME",
-    "{at}"
-   ]
-  ]
- },
- "grok-flat": {
-  "argv": [],
-  "at_left": false,
-  "built": {
-   "config.toml": {
-    "mode": 420,
-    "text": "theme = 'dark'\ntext = \"\"\"\n[model.not]\n\"\"\"\n\n[model.plain]\nmodel = \"x\"\n"
-   }
-  },
-  "dropped": {
-   "user": {
-    "dir": true
-   },
-   "user/.grok": {
-    "dir": true
-   },
-   "user/.grok/config.toml": {
-    "mode": 420,
-    "mtime": 1600000000000000000,
-    "text": "theme = 'dark'\ntext = \"\"\"\n[model.not]\n\"\"\"\n"
-   }
-  },
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"plain\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\"}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "linked": [],
-  "sets": [
-   [
-    "GROK_HOME",
-    "{at}"
-   ]
-  ]
- },
- "grok-not-toml": {
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"plain\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\"}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "error": "Unrecoverable",
-  "left": []
- },
- "grok-replaced": {
-  "argv": [],
-  "at_left": false,
-  "built": {
-   "config.toml": {
-    "mode": 420,
-    "text": "[model.a]\nx = 1\n\n[model.k]\nmodel = \"x\"\nhidden = true\n[ui]\nz = 1\n"
-   }
-  },
-  "dropped": {
-   "user": {
-    "dir": true
-   },
-   "user/.grok": {
-    "dir": true
-   },
-   "user/.grok/config.toml": {
-    "mode": 420,
-    "mtime": 1600000000000000000,
-    "text": "[model.a]\nx = 1\n\n[model.k]\nmodel = \"old\"\n\n[model.k.sub]\ny = 2\n\n[ui]\nz = 1\n"
-   }
-  },
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"k\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "linked": [],
-  "sets": [
-   [
-    "GROK_HOME",
-    "{at}"
-   ]
-  ]
- },
- "grok-twice": {
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"k\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\"}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "error": "Unrecoverable",
-  "left": []
  },
  "mcode": {
   "argv": [],

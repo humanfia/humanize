@@ -19,11 +19,22 @@ pub(super) const OPEN: &str = "open";
 pub struct HeldBy {
     holder: Holder,
     fences: Fences,
+    /// Whether it calls back, as a command that a client holds for its CLI does not.
+    calls: bool,
 }
 
 impl HeldBy {
-    pub(super) fn new(holder: Holder, fences: Fences) -> Self {
-        Self { holder, fences }
+    pub(super) fn new(holder: Holder, fences: Fences, calls: bool) -> Self {
+        Self {
+            holder,
+            fences,
+            calls,
+        }
+    }
+
+    /// Whether it is of the CLI after this one, and not of a command held for this one.
+    pub fn is_followed_by(&self, next: &Self) -> bool {
+        next.calls || !self.calls
     }
 
     /// As it is by now, `before` being what fenced the commands of the session that ran where its

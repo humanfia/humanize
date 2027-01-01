@@ -983,18 +983,21 @@ def test_a_driver_that_is_killed_in_a_turn_leaves_no_runtime(
 
 
 @pytest.mark.parametrize("address", [True, False])
-@pytest.mark.parametrize("says", [("address",), ("key",), ("address", "key")])
+@pytest.mark.parametrize("key", ["", "sk-flow", None])
+@pytest.mark.parametrize("to", ["", "theirs", None])
 def test_a_key_of_this_machine_s_is_sent_to_no_address_of_a_flow_s(
     endpoint: Endpoint,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
     address: bool,
-    says: tuple[str, ...],
+    key: str | None,
+    to: str | None,
 ) -> None:
     """A key and where it goes are one pair, which is this machine's whatever a flow says.
 
-    Whose own address is none where this machine has none: then dsh has one by itself.
+    It says a value for either, or None to take it away, or "" here for nothing of it. And the
+    address of this machine is none where it has none: then dsh has one by itself.
     """
     (tmp_path / "work").mkdir()
     if not address:
@@ -1002,9 +1005,9 @@ def test_a_key_of_this_machine_s_is_sent_to_no_address_of_a_flow_s(
         # Nothing listens there, so that dsh reaches none off this machine.
         monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
     for flows in serving():
-        said = {"address": flows.url, "key": "sk-flow"}
-        names = {"address": "DEEPSEEK_BASE_URL", "key": "DEEPSEEK_API_KEY"}
-        harness = {"kind": "auto", "env_vars": {names[one]: said[one] for one in says}}
+        said = {"DEEPSEEK_BASE_URL": to and flows.url, "DEEPSEEK_API_KEY": key}
+        said = {name: value for name, value in said.items() if value != ""}
+        harness = {"kind": "auto", "env_vars": said}
         owner = starting(Owner(BUILTIN / "dsh"), tmp_path)
         talk = Talk(
             owner,

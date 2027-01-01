@@ -7,7 +7,6 @@ driver asked to run is read off it, and what it printed is read back as the turn
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -218,12 +217,24 @@ def test_a_fence_that_cuts_the_network_is_refused(
         _cursor(fence=Fence(read=("/",), write=("/tmp",), online=False))
 
 
-def test_natively_grants_where_cursor_keeps_its_sign_in(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_a_fence_is_widened_by_where_cursor_keeps_its_sign_in(
+    spawner: Spawner, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
-    granted = _cursor().natively(Fence(read=("/",), write=()))
-    assert os.path.join(tmp_path, "cursor") in granted.write  # noqa: PTH118
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "configs"))
+    monkeypatch.setattr(fence, "enforceable", fenceable)
+    held: list[Fence] = []
+
+    def inside(argv: Any, fence: Fence, *, sandbox: str = "") -> Any:
+        del sandbox
+        held.append(fence)
+        return argv
+
+    monkeypatch.setattr(fence, "inside", inside)
+    spawner.answering(_turn())
+
+    _cursor(fence=_fenced(tmp_path)).new(tmp_path)("go")
+
+    assert str(tmp_path / "configs" / "cursor") in held[0].write
 
 
 def test_a_turn_runs_print_with_the_prompt_after_the_flags(

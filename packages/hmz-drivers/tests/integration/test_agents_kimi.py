@@ -12,8 +12,10 @@ from __future__ import annotations
 import contextlib
 import gc
 import json
+import sys
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psutil
@@ -35,14 +37,13 @@ from tests.support.doubles_agents import (
 from tests.support.homes import setting
 
 from ..support.harness_owner import BUILTIN, Owner
-from ..support.harness_programs import fault, starting
+from ..support.harness_programs import TOOLS, fault, starting
 from ..support.harness_talk import Talk
 from ..support.harness_talk import agent as agent_
 from ..support.owner_here import Here
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
 
 CONFIG = KimiCodeCLIAgentConfig(model="kimi-code/stand-in", effort="high")
@@ -367,6 +368,32 @@ def test_an_owner_starts_the_daemon_naming_the_flow_s_tools_beside_the_user_s(
     ] * 2
     assert here.programs.closed == list(here.programs.homes)
     assert not any(one.tree() for one in here.programs.running.values())
+
+
+@pytest.mark.parametrize("has", [False, True])
+def test_an_owner_has_it_keep_its_home_where_the_flow_runs_it_without_that_variable(
+    here: Here, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, has: bool
+) -> None:
+    """So that the flow's tool is found there, while another variable is gone as the flow says."""
+    if has:
+        monkeypatch.setenv("KIMI_CODE_HOME", str(tmp_path / "mine"))
+    monkeypatch.setenv("ANOTHER", "mine")
+    agent = KimiCodeCLIAgent(CONFIG)
+    agent.owned = here.session(tools=(sys.executable, "-c", TOOLS, "lookup"))
+    placed = {"KIMI_CODE_HOME": None, "ANOTHER": None}
+    here.programs.opened["s1"]["placement"] = {"harness": {"env_vars": placed}}
+    agent.env_vars = placed
+    session = agent.new(tmp_path / "work")
+    session.offers([_lookup(lambda said: f"found {said.word}")])
+    try:
+        answered = session('tool lookup {"word": "kiwi"}')
+        environ = here.programs.last().tree()[0].environ()
+    finally:
+        agent.stop()
+
+    assert answered == 'lookup: {"word": "kiwi"}'
+    assert Path(environ["KIMI_CODE_HOME"]).is_relative_to(tmp_path / "homes")
+    assert "ANOTHER" not in environ
 
 
 @pytest.mark.parametrize("wrong", ["{", "[]", '{"mcpServers": []}'])

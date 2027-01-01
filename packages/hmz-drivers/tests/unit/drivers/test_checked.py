@@ -120,16 +120,23 @@ def test_a_harness_that_stays_here_is_asked_whether_it_could_be_supervised(
     assert left["unheld"] == ""
 
 
-def test_a_grant_a_cli_refuses_anywhere_says_why() -> None:
+def test_a_grant_a_cli_refuses_anywhere_says_why(
+    plain: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Whatever machine fences it."""
-    said = asks(
-        "cursor-agent",
-        CLOSED,
-        root=BUILTIN / "cursor_agent",
-        elsewhere=True,
-        probe=False,
-    )
+    # Of one whose owner starts it, that owner says what holds it.
+    said = asks("mcode", CLOSED, elsewhere=True, probe=False)
     assert said["unheld"]
+    assert said["prediction"] is None
+
+    from hmz.coganchor.agents import AgentBase
+
+    def refuses(*_: object) -> str:
+        return "It never does."
+
+    monkeypatch.setattr(AgentBase, "refuses", refuses)
+    said = starts(plain, CLOSED, elsewhere=True, probe=False)
+    assert said["unheld"].endswith("It never does.")
     assert said["prediction"] == {"holder": "refused", "why": said["unheld"]}
 
 

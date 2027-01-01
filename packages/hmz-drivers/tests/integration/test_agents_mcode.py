@@ -448,6 +448,38 @@ def test_a_turn_reads_its_owner_s_copies_of_the_user_s_settings(
     assert (data / "config.yaml").read_text() == settings
 
 
+@pytest.mark.parametrize("has", [False, True])
+def test_a_turn_keeps_its_home_where_the_flow_runs_it_without_that_variable(
+    data: Path,
+    tmp_path: Path,
+    mcode: Standins,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    has: bool,
+) -> None:
+    """So that the flow's tool and its memory said off are read there."""
+    if has:
+        monkeypatch.setenv("MINIMAX_DATA_DIR", str(data))
+    monkeypatch.setenv("ANOTHER", "mine")
+    # As its CLI takes its data directory: the user's own where no variable names another.
+    mcode.install("mcode", UNNAMED + SEES + MCODE)
+    here = Here(tmp_path, "mcode")
+    agent = _agent(here, data)
+    placed = {"MINIMAX_DATA_DIR": None, "ANOTHER": None}
+    here.programs.opened["s1"]["placement"] = {"harness": {"env_vars": placed}}
+    agent.env_vars = placed
+    session = agent.new()
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "x")])
+
+    assert session("one") == "one"
+
+    seen = json.loads((tmp_path / "home" / "seen").read_text())
+    assert list(seen["mcp.json"]["mcpServers"]) == ["humanize"]
+    assert yaml.safe_load(seen["config.yaml"])["memory"]["enabled"] is False
+    assert seen["another"] is False
+    _unchanged(data)
+
+
 @pytest.mark.parametrize(
     ("name", "text", "said"),
     [
@@ -524,12 +556,18 @@ if not _done.exists():
     _layout.write_text("after")
 """
 
+#: Takes the user's own data directory where it is named none.
+UNNAMED = r"""
+os.environ.setdefault("MINIMAX_DATA_DIR", os.path.join(os.environ["HOME"], ".minimax"))
+"""
+
 #: Notes what the files of its data directory say that a flow has a say in.
 SEES = r"""
 _at = pathlib.Path(os.environ["MINIMAX_DATA_DIR"])
 with open(os.path.join(os.environ["HOME"], "seen"), "a") as _seen:
     print(json.dumps({"mcp.json": json.loads((_at / "mcp.json").read_text()),
-                      "config.yaml": (_at / "config.yaml").read_text()}), file=_seen)
+                      "config.yaml": (_at / "config.yaml").read_text(),
+                      "another": "ANOTHER" in os.environ}), file=_seen)
 """
 
 #: Notes what it has of the session it carries on.
