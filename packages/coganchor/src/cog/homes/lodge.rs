@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use super::reach::Judge;
-use super::{Answers, Home, Homing, Options, Pairs, Virtual, homed, mkdtemp, realpath};
+use super::{Answers, Home, Homing, Options, Pairs, Virtual, homed, realpath};
 use crate::beneath::{entries, unlinked};
 use crate::fence::Fence;
 use crate::fence::seat::overlay;
@@ -169,7 +169,7 @@ impl Lodgings {
         let standing = Standing::new();
         let (dir, homing, shared) = if spec.at.is_empty() {
             let homing = super::homing()?;
-            (realpath(&mkdtemp(Some(&homing.dir))?), Some(homing), None)
+            (homing.made()?, Some(homing), None)
         } else {
             let at = PathBuf::from(&spec.at);
             let mut all = locked(&self.0);
@@ -364,6 +364,124 @@ fn alone(at: &Path) -> io::Result<()> {
 /// [`Homing`] with a directory for a home in it, for `homes.open`: where that is.
 pub fn opened() -> io::Result<(Homing, PathBuf)> {
     let homing = super::homing()?;
-    let at = realpath(&mkdtemp(Some(&homing.dir))?);
+    let at = homing.made()?;
     Ok((homing, at))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+    use crate::fence::seat;
+
+    /// A user's home and a machine directory, which are this thread's for as long as it is held.
+    struct User {
+        at: PathBuf,
+        _held: (seat::Holding, tempfile::TempDir),
+    }
+
+    impl User {
+        fn new() -> User {
+            let held = tempfile::tempdir().unwrap();
+            let at = realpath(held.path());
+            for name in ["run", ".x"] {
+                fs::DirBuilder::new().create(at.join(name)).unwrap();
+            }
+            fs::set_permissions(at.join("run"), fs::Permissions::from_mode(0o700)).unwrap();
+            fs::write(at.join(".x/a"), "the user's").unwrap();
+            let env = [("HOME", at.clone()), ("XDG_RUNTIME_DIR", at.join("run"))];
+            let env = env.map(|(name, at)| (name.into(), at.into_os_string()));
+            let holding = seat::hold(Some(env.into()), None);
+            User {
+                at,
+                _held: (holding, held),
+            }
+        }
+    }
+
+    fn spec(at: &Path) -> Virtual {
+        Virtual {
+            variable: "X".into(),
+            default: ".x".into(),
+            rewrites: vec!["a".into()],
+            at: at.to_str().unwrap().into(),
+            ..Virtual::default()
+        }
+    }
+
+    /// Puts a link to `to` where the directory `at` is, which is moved out of its way.
+    fn replaced(at: &Path, to: &Path) {
+        fs::rename(at, at.with_extension("moved")).unwrap();
+        symlink(to, at).unwrap();
+    }
+
+    /// A home is built in the directory that was made for it, of a turn's own or kept between
+    /// turns: where a link is in its place, the turn has none, and what that leads to stays as
+    /// it is.
+    #[test]
+    fn a_home_is_built_through_no_link() {
+        for kept in [false, true] {
+            for full in [false, true] {
+                let user = User::new();
+                let elsewhere = user.at.join("elsewhere");
+                fs::create_dir(&elsewhere).unwrap();
+                if full {
+                    fs::write(elsewhere.join("kept"), "kept").unwrap();
+                }
+                let opened = kept.then(|| opened().unwrap());
+                let at = opened.as_ref().map_or(Path::new(""), |one| &one.1);
+                let fence = Fence {
+                    write: vec![user.at.to_str().unwrap().into()],
+                    ..Fence::default()
+                };
+                // Asked once the directory is there, and before anything is built in it.
+                let held = |fence: &Fence| {
+                    let made = fence.write.last().unwrap();
+                    replaced(Path::new(made), &elsewhere);
+                    Ok(fence.clone())
+                };
+                let lodgings = Lodgings::default();
+                let lodged = lodgings.lodge(&spec(at), Some(&fence), held, Answers::default());
+                let why = lodged.err().expect("no home is built");
+                assert!(matches!(why, Homeless::Unbuilt(_)), "{why}");
+                let left = fs::read_dir(&elsewhere).unwrap().count();
+                assert_eq!(left, usize::from(full), "{kept}");
+            }
+        }
+    }
+
+    /// Where a link is in the place of a home that was opened, neither is one built nor one closed.
+    #[test]
+    fn a_link_where_a_home_was_opened_is_no_home() {
+        let user = User::new();
+        let elsewhere = user.at.join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        let (homing, at) = opened().unwrap();
+        assert_eq!(at.parent(), Some(&*homing.dir));
+        replaced(&at, &elsewhere);
+        let lodgings = Lodgings::default();
+        let held = |fence: &Fence| Ok(fence.clone());
+        let lodged = lodgings.lodge(&spec(&at), None, held, Answers::default());
+        assert!(lodged.is_err());
+        assert!(lodgings.close(at.to_str().unwrap()).is_err());
+        assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+    }
+
+    /// The directory for a home is made in the one of homes that is held, whatever has been put
+    /// in the place of that since.
+    #[test]
+    fn a_directory_for_a_home_is_made_in_the_one_held() {
+        let user = User::new();
+        let elsewhere = user.at.join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        let homing = super::super::homing().unwrap();
+        replaced(&homing.dir, &elsewhere);
+        let made = homing.made().unwrap();
+        assert!(fs::symlink_metadata(&made).is_err());
+        assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+        let moved = homing.dir.with_extension("moved");
+        assert!(moved.join(made.file_name().unwrap()).is_dir());
+    }
 }
