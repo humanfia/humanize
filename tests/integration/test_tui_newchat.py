@@ -44,9 +44,8 @@ pytestmark = [pytest.mark.usefixtures("daemon", "loops"), pytest.mark.timeout(18
 
 
 @pytest.fixture
-def asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Chats:
+def asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Chats:
     """The stand-in `claude` on `PATH`, and every `chat.*` the interface asks kept."""
-    del asking
     stand_in(tmp_path, monkeypatch)
     return Chats().install(monkeypatch)
 

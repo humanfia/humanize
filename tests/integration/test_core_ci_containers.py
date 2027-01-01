@@ -98,7 +98,7 @@ def test_every_test_of_coganchor_runs_in_a_container(tmp_path: Path) -> None:
             "CI_SHARED_DIRECTORY": str(tmp_path / "shared"),
             "GITHUB_ACTIONS": "",
             # Not what the run that this test is part of was told, which would build a release too.
-            **dict.fromkeys(("RUN_RUST", "RUN_UNIT", "RUN_INT"), "true"),
+            **dict.fromkeys(("RUN_RUST", "RUN_UNIT"), "true"),
             "RUN_MUSL_RELEASE": "false",
         },
         check=False,
@@ -127,8 +127,7 @@ def test_every_test_of_coganchor_runs_in_a_container(tmp_path: Path) -> None:
         if "pytest" in run
     ]
     assert len(python) == len(containers) - len(rust)
-    for suite in ("unit", "integration"):
-        assert f"packages/hmz-drivers/tests/{suite}/coganchor" in python
+    assert python == ["packages/hmz-drivers/tests/unit/coganchor"]
 
 
 def test_a_container_has_what_the_fences_are_made_of(tmp_path: Path) -> None:

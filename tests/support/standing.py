@@ -3,8 +3,7 @@
 Each of these replaces what would reach out of the process -- a build of `coganchor`, an env
 driver imported and made -- with a stand-in. `tests/support/unit.py` applies every one to every
 unit test; an integration test of a harness driver's agent run against stand-in processes applies
-them itself, with those of the Python client of `coganchor`
-(`packages/hmz-drivers/tests/support/client.py`).
+them itself.
 """
 
 from __future__ import annotations

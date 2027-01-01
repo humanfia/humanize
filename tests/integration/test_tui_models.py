@@ -36,9 +36,8 @@ pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
 
 @pytest.fixture
-def binaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def binaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Where the stand-in `claude` is on `PATH`, and the files that hold its answer back are."""
-    del asking
     stand_in(tmp_path, monkeypatch)
     return tmp_path / "bin"
 

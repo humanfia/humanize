@@ -28,7 +28,7 @@ import threading
 import time
 from typing import TYPE_CHECKING
 
-from hmz.coganchor._internal.model.figures import lasting
+from hmz.drivers._internal.model.figures import lasting
 
 from .event import Unrecoverable
 

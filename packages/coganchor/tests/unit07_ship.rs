@@ -253,6 +253,73 @@ fn a_machine_there_is_no_build_for_is_sent_nothing() {
     assert_eq!(fs::read_dir(&far).unwrap().count(), 0);
 }
 
+/// A machine of another platform is sent the build of that one, and not this machine's.
+#[test]
+fn a_machine_is_sent_the_build_of_its_own_platform() {
+    let world = world();
+    let far = world.root.join("another-home");
+    fs::create_dir_all(&far).unwrap();
+    // Neither of those that there is to be no build for.
+    let (said, platform) = [
+        ("Darwin x86_64", "darwin-x86_64"),
+        ("Linux x86_64", "linux-x86_64"),
+    ]
+    .into_iter()
+    .find(|one| Some(one.1) != ship::here().as_deref())
+    .unwrap();
+    let shelf = world.build.parent().unwrap().parent().unwrap();
+    let build = shelf.join(platform).join("coganchor");
+    fs::create_dir_all(build.parent().unwrap()).unwrap();
+    fs::write(&build, "#!/bin/sh\nexit 2\n").unwrap();
+    let prefix = world.root.join("another.sh");
+    script(
+        &prefix,
+        &format!(
+            "case \"$*\" in *uname*) echo {said}; exit;; esac\n\
+             unset XDG_CACHE_HOME\nexec env HOME='{}' \"$@\"\n",
+            far.display()
+        ),
+    );
+    let spelled = format!("exec://another?argv={}", prefix.display());
+    let road = Road::to(&Target::parse(&spelled).unwrap());
+
+    let path = ship::installed(&road).unwrap();
+
+    assert_eq!(fs::read(&path).unwrap(), fs::read(&build).unwrap());
+    let digest = ship::digest(&build).unwrap();
+    assert!(path.ends_with(&format!("coganchor-{digest}")), "{path}");
+}
+
+/// An install that the far side ends badly is said, with what it wrote, and asked for again.
+#[test]
+fn an_install_that_fails_over_there_is_said_as_such() {
+    let world = world();
+    let far = world.root.join("full-home");
+    fs::create_dir_all(&far).unwrap();
+    let prefix = world.root.join("full.sh");
+    let is_full = world.root.join("is-full");
+    fs::write(&is_full, "").unwrap();
+    script(
+        &prefix,
+        &format!(
+            "case \"$*\" in *uname*) ;; *) if [ -e '{}' ]; then\n\
+             cat > /dev/null; echo '/kept/there'; echo 'no space left' >&2; exit 3; fi;; esac\n\
+             unset XDG_CACHE_HOME\nexec env HOME='{}' \"$@\"\n",
+            is_full.display(),
+            far.display()
+        ),
+    );
+    let spelled = format!("exec://full?argv={}", prefix.display());
+    let road = Road::to(&Target::parse(&spelled).unwrap());
+
+    let why = ship::installed(&road).unwrap_err().to_string();
+
+    assert!(why.contains("could not install coganchor on"), "{why}");
+    assert!(why.ends_with(": no space left"), "{why}");
+    fs::remove_file(&is_full).unwrap();
+    ship::installed(&road).unwrap();
+}
+
 #[test]
 fn an_exec_prefix_may_quote_and_name_its_cache() {
     let world = world();

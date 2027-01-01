@@ -1131,10 +1131,11 @@ class QwenCodeSession(StreamSessionBase):
         if _asked(self._agent.config, "compile_cache", default=True) and not (
             held.get(_COMPILED) or os.environ.get(_COMPILED) or self._agent.works_afar
         ):
-            # A machine directory that is not this user's alone is a cache unmade, not a turn
-            # refused: the compile it would have saved is all that is lost.
+            # A machine directory that is not there, or not this user's alone, is a cache unmade
+            # and not a turn refused: the compile it would have saved is all that is lost.
             with contextlib.suppress(OSError):
-                held[_COMPILED] = str(places.machine().joinpath(*_CACHE))
+                if places.private_directory(at := places.machine_path()):
+                    held[_COMPILED] = str(at.joinpath(*_CACHE))
         if self._mode == _APPROVAL:
             held[_UNWARNED] = "1"
         return held

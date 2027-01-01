@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 
 from hmz.coganchor import beneath
-from hmz.coganchor._internal import places
 from hmz.coganchor.beneath import Resolved, unlinked
+from hmz.drivers._internal import places
 
 
 def test_a_walk_from_the_root_passes_through_no_link(tmp_path: Path) -> None:

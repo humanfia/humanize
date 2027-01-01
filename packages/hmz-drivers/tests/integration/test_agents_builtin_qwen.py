@@ -36,7 +36,6 @@ from tests.support.coganchor.doubles_u5 import (
     spawning,
 )
 
-from ..support import client
 from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
@@ -55,7 +54,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 _SYSTEM = "QWEN_CODE_SYSTEM_SETTINGS_PATH"
@@ -360,6 +359,32 @@ def test_the_effort_is_merged_into_a_copy_of_the_user_s_settings(
     }
     assert settings["mcpServers"] == {"mine": {"command": "mine"}}
     assert json.loads(theirs.read_text()) == said
+
+
+@pytest.mark.parametrize(
+    ("mode", "kept"), [(None, False), (0o700, True), (0o770, False)]
+)
+def test_what_node_compiles_is_kept_in_the_machine_directory_where_it_is_the_users_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: int | None, kept: bool
+) -> None:
+    run = tmp_path / "run"
+    run.mkdir(mode=0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
+    machine = run / "hmz"
+    if mode is not None:
+        machine.mkdir()
+        machine.chmod(mode)
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    housed(monkeypatch, "QWEN_HOME")
+    agent = _agent()
+    heard(agent)
+
+    _turn(agent.new(tmp_path))
+
+    told = (spawned[0].env or {}).get("NODE_COMPILE_CACHE")
+    assert told == (str(machine / "compiled/qwen") if kept else None)
+    # Nobody but the daemon makes that directory, and the cache is for Node to make.
+    assert [one.name for one in run.rglob("*")] == ([] if mode is None else ["hmz"])
 
 
 def test_without_headless_defaults_none_is_said(

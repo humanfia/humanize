@@ -27,14 +27,13 @@ from typing import (
     overload,
 )
 
-from hmz.coganchor._internal.model.accounts import AUTO
+from hmz.drivers._internal.model.accounts import AUTO
 
 from .event import Event, Failed, Stopped, Unrecoverable, Usage, say
 from .hooks import Moment, Occasion, Verdict
 from .metering import Attempt, statement
 
 if TYPE_CHECKING:
-    import asyncio
     from collections.abc import (
         Callable,
         Iterable,
@@ -197,71 +196,6 @@ def _shaped[T: BaseModel](said: str, schema: type[T]) -> T:
     raise ValueError(f"the turn did not answer as a {schema.__name__}: {said[:200]}")
 
 
-def _lands[T](landed: asyncio.Future[T], answered: T) -> None:
-    """Hands a thread's answer to whoever awaited it, unless nobody is waiting any more."""
-    if not landed.done():  # a task that was cancelled is not one to answer
-        landed.set_result(answered)
-
-
-def _failed(landed: asyncio.Future[Any], why: BaseException) -> None:
-    """Raises a thread's failure where it was awaited, unless nobody is waiting any more."""
-    if not landed.done():
-        landed.set_exception(why)
-
-
-def _posted(
-    loop: asyncio.AbstractEventLoop, what: Callable[..., None], *said: Any
-) -> None:
-    """Says something back to a loop from the thread that was working for it.
-
-    A loop that has gone takes nothing more: the flow that was awaiting this went with it,
-    and a thread that raised on its way to a closed loop would only put a traceback on the
-    terminal a run is watched from.
-
-    Args:
-      loop: The loop to say it to.
-      what: What to call there.
-      said: What to call it with.
-    """
-    with contextlib.suppress(RuntimeError):
-        loop.call_soon_threadsafe(what, *said)
-
-
-async def _awaited[T](call: Callable[[], T], named: str) -> T:
-    """Runs one blocking call on a thread of its own, so the loop is free while it takes.
-
-    A turn is minutes of waiting on a process, and a flow that ran one on its own event loop
-    would hold up every other turn it has going for as long as that one took. So a turn takes
-    a thread and gives the loop back: ten thousand of them at once are ten thousand coroutines
-    over as many threads as are actually running, which is what waiting on a process costs.
-
-    A thread cannot be taken back, so a task cancelled while it waits here stops waiting and
-    leaves the turn to finish -- which is what stopping the agent is for.
-
-    Args:
-      call: What to run, which is the turn as the flow asked for it.
-      named: What to call the thread, so that a wide run says whose turn each of them is.
-
-    Returns:
-      Whatever the call answered.
-    """
-    import asyncio
-
-    loop = asyncio.get_running_loop()
-    landed: asyncio.Future[T] = loop.create_future()
-
-    def carry() -> None:
-        try:
-            answered = call()
-        except BaseException as why:  # noqa: BLE001 -- carried across, not handled
-            _posted(loop, _failed, landed, why)
-        else:
-            _posted(loop, _lands, landed, answered)
-
-    threading.Thread(target=carry, name=named, daemon=True).start()
-    return await landed
-
-
 #: How far back a rate is measured unless something asks for another window. Five minutes is
 #: long enough to carry across the gaps a flow leaves -- a turn that thinks, a round it sleeps
 #: off, a commit it makes -- and short enough that a run which has gone quiet reads as quiet.
@@ -345,57 +279,6 @@ class Meter:
                 hour=self._hour,
                 tiered=self._tiered,
             )
-
-    def rate(self, over: float = WINDOW, now: float | None = None) -> Usage:
-        """How fast it is being spent, by kind, over the last stretch of it.
-
-        Seconds on the clock rather than seconds an agent was talking: a flow sleeps between
-        rounds, commits, reads what the last turn wrote, and that time is time the tokens were
-        spent over. A window longer than the run itself is the run itself, so a rate read a
-        minute in is what that minute came to rather than a fifth of it.
-
-        Args:
-          over: How far back to measure, in seconds.
-          now: The moment to measure at, defaulting to this one. Given only so a test can say.
-
-        Returns:
-          Tokens a second, by kind, with `input` and `output` always among them.
-        """
-        moment = time.monotonic() if now is None else now
-        window = max(over, 0.0)
-        with self._lock:
-            while self._recent and self._recent[0][0] < moment - window:
-                self._recent.popleft()
-            lately = Usage({"input": 0.0, "output": 0.0})
-            for _, usage, _ in self._recent:
-                lately = lately + usage
-            return lately / min(window, max(moment - self._began, 0.0))
-
-    def juice(self, over: float = WINDOW, now: float | None = None) -> float:
-        """What an average turn of the model came out with, over the last stretch of the run.
-
-        A turn of the model rather than a turn of the flow: one request and the answer to it,
-        of which the work a flow asks for is many. How much of an answer that comes to is what
-        the effort a model runs at moves -- so it is the number to steer by when what is being
-        held is how hard the thing is thinking, rather than how fast a bill is running up.
-
-        Args:
-          over: How far back to measure, in seconds.
-          now: The moment to measure at, defaulting to this one. Given only so a test can say.
-
-        Returns:
-          Output tokens per turn, and nothing at all where no turn has landed in the window --
-          which reads as nothing to go on rather than as a turn that said nothing.
-        """
-        moment = time.monotonic() if now is None else now
-        window = max(over, 0.0)
-        with self._lock:
-            while self._recent and self._recent[0][0] < moment - window:
-                self._recent.popleft()
-            turns = sum(1 for _, _, taken in self._recent if taken)
-            if not turns:
-                return 0.0
-            return sum(usage.output for _, usage, _ in self._recent) / turns
 
 
 class SessionBase(ABC):
@@ -868,38 +751,6 @@ class SessionBase(ABC):
         """
         return self._meter.spent()
 
-    def rate(self, over: float = WINDOW) -> Usage:
-        """How fast this conversation is spending, by kind, over the last stretch of it.
-
-        `session.rate().output` is output tokens a second, over seconds on the clock rather
-        than seconds the agent was talking -- the same reckoning the interface's own readout
-        is, so that a flow and a person watching it are reading the same thing.
-
-        Args:
-          over: How far back to measure, in seconds. The whole run where it is younger than
-            that, so a rate read a minute in is what that minute came to.
-
-        Returns:
-          Tokens a second, by kind.
-        """
-        return self._meter.rate(over)
-
-    def juice(self, over: float = WINDOW) -> float:
-        """What an average turn of the model came out with, over the last stretch of it.
-
-        A turn of the model, not a turn of the flow: one request and the answer to it, of
-        which a turn a flow asks for is many. It is what an effort moves -- a model asked to
-        think harder writes more per answer, and takes longer over it -- so this is the number
-        to steer by when what is being held is how hard it is thinking.
-
-        Args:
-          over: How far back to measure, in seconds.
-
-        Returns:
-          Output tokens per turn, and 0.0 where no turn has landed in the window.
-        """
-        return self._meter.juice(over)
-
     def bills(self, to: Bill | None) -> None:
         """Has what every attempt of this conversation is charged go where `to` says.
 
@@ -984,7 +835,7 @@ class SessionBase(ABC):
         self._meter.spend(usage, turn=turn)
         self._agent._meter.spend(usage, turn=turn)
         if self._standing_for is not None:
-            # The turn is the owner's. The run's allowance already counts this agent.
+            # The turn is the owner's.
             self._standing_for._meter.spend(usage, turn=turn)
         if checks:
             # Read where it is written, which is why a budget is worth having at all: the
@@ -1256,39 +1107,6 @@ class SessionBase(ABC):
             clock.cancel()
         self._sofar = []
 
-    def _allowed(self) -> None:
-        """Refuses the turn where the run has already spent everything it was allowed.
-
-        Blocked means raising rather than waiting or answering empty. Waiting is a deadlock:
-        an allowance only ever runs out -- time and tokens rise and never fall -- so nothing
-        that waits here is ever released. Answering "" is worse than a deadlock, because a
-        flow cannot tell an exhausted turn from a failed one: a Ralph loop's stall counter
-        would take three empty rounds to notice, and a goal loop would spin on empty answers
-        for as long as it was left alone.
-
-        Raises:
-            Stopped: If the run is over its allowance. `Stopped` rather than a failure,
-                because a flow that catches a failed turn goes round again -- which would be
-                the run taking every remaining round for nothing.
-        """
-        if (held := self._agent.allowance) is not None and (why := held.over()):
-            # Every session of the run at once rather than this one: the allowance is the
-            # run's, so the moment one reading says it is full it is full for all of them,
-            # and there is no set of blocked sessions to collect before the run can stop.
-            held.stops()
-            raise Stopped(f"{self._agent.id}: {why} spent")
-
-    def _reckoned(self) -> None:
-        """Reads the run against its allowance now this turn has added what it added.
-
-        At both edges of a turn rather than only at the front, because for a loop that drops
-        its session every round the turn edges are the session edges -- and a run read only
-        as a turn opens would take one whole turn more than it was allowed, which for a model
-        thinking at length is the expensive one.
-        """
-        if (held := self._agent.allowance) is not None and held.over():
-            held.stops()
-
     def _cutting(self) -> str:
         """Why the turn now running is to stop short, or "" while it is not."""
         owner = self._standing_for
@@ -1472,55 +1290,6 @@ class SessionBase(ABC):
             if not suppress:
                 raise
             return None
-
-    @overload
-    async def aturn(self, prompt: str, *, suppress: bool = False) -> str: ...
-
-    @overload
-    async def aturn[T: BaseModel](
-        self, prompt: str, *, suppress: bool = False, schema: type[T]
-    ) -> T | None: ...
-
-    async def aturn[T: BaseModel](
-        self, prompt: str, *, suppress: bool = False, schema: type[T] | None = None
-    ) -> str | T | None:
-        """The same turn as :meth:`__call__`, awaited: `await session.aturn(prompt)`.
-
-        For a flow written as `async def run`, which is how one drives many conversations at
-        once: the turn runs on a thread of its own and the loop is handed back, so the other
-        conversations keep going while this one thinks. The session is still a sequence -- two
-        turns awaited on one session are one after the other, as two called on it are.
-
-        Args:
-          prompt: The input prompt for this turn.
-          suppress: Whether a turn that fails answers with nothing, as for :meth:`__call__`.
-          schema: The shape to answer in, as for :meth:`__call__`.
-
-        Returns:
-          What :meth:`__call__` would have answered with.
-        """
-        if schema is None:
-            return await _awaited(
-                lambda: self(prompt, suppress=suppress), f"{self._agent.id}-turn"
-            )
-        return await _awaited(
-            lambda: self(prompt, suppress=suppress, schema=schema),
-            f"{self._agent.id}-turn",
-        )
-
-    async def apursue(self, objective: str, *, suppress: bool = False) -> str:
-        """The same goal as :meth:`pursue`, awaited: `await session.apursue(objective)`.
-
-        Args:
-          objective: What the agent is to have achieved before it stops.
-          suppress: Whether a goal that fails answers with nothing, as for :meth:`pursue`.
-
-        Returns:
-          What :meth:`pursue` would have answered with.
-        """
-        return await _awaited(
-            lambda: self.pursue(objective, suppress=suppress), f"{self._agent.id}-goal"
-        )
 
     def stream(
         self,
@@ -1875,21 +1644,6 @@ class SessionBase(ABC):
         Yields:
           What the agent said, in the order it said it.
         """
-        # Before the turn opens on anything, whether the run has anything left to spend.
-        # Here rather than on `SESSION_START` and `SESSION_END`, for three reasons a reader
-        # will otherwise look for those moments and not find this: their verdict is thrown
-        # away today, and making them refusable would change a hook contract that is
-        # published as non-refusable; `SESSION_END` never fires for a session a Ralph loop
-        # drops mid-round, which is the commonest shape a long run has; and a moment is the
-        # *flow's* seam, so an allowance a person set would be defeatable by a flow hanging a
-        # hook on it. This is `SessionBase`'s own, every driver inherits it, and no driver
-        # can opt out.
-        #
-        # Ahead of the stop rather than behind it, because a run out of money stops its own
-        # agents: every turn after the first one to notice would otherwise be refused with
-        # `was stopped`, which is true and says nothing about why. What a person needs off
-        # the first line of a stopped run is which of the three ran out.
-        self._allowed()
         if self._agent._stopped:
             raise Stopped(f"{self._agent.id} was stopped")
         # Before anything else, for a session that is a fork and has not opened yet: this
@@ -1995,12 +1749,6 @@ class SessionBase(ABC):
                 prompt, goal, again = stopping.because, False, again + 1
         finally:
             self._budgeted()
-            # And what the turn just spent, read against the run's allowance. The turn that
-            # ended still yields what it said -- the same argument a per-turn budget's `end`
-            # makes: a turn cut off has still done what it did, its edits are on disk, and a
-            # loop reading an exception in place of them would take the round again. What
-            # this does is make it the last one.
-            self._reckoned()
             self._heard(Event(kind="ends", text=""))
 
     def _falling_back(
@@ -2424,11 +2172,10 @@ class SessionBase(ABC):
         taken from the CLI before the endpoint was ever asked: three ids it shipped with, none
         of them ones that gateway serves.
 
-        So the failure says it. When the list was taken and whether the refused id is even in
-        it are the two facts that tell a stale catalogue from a model this account genuinely
-        may not have, and both are one file read away -- nothing here reaches the network to
-        find out, the turn having already failed and the person being the one who decides
-        whether to ask again.
+        So the failure says it: whether the refused id is even in the list tells a stale
+        catalogue from a model this account genuinely may not have. Nothing here reaches the
+        network to find out, the turn having already failed and the person being the one who
+        decides whether to ask again.
 
         Returns:
           The clause that goes in brackets after what the CLI said.
@@ -2438,7 +2185,6 @@ class SessionBase(ABC):
         try:
             account = self._agent.node().name
             held = [one.name for one in models.offered(self._agent.backend, account)]
-            when = models.asked(self._agent.backend, account).partition("T")[0]
         except (OSError, ValueError):
             # An account that has gone, a backend nothing here knows: the turn failed for
             # what it named rather than for this, and a fix nobody can build is left as the
@@ -2450,16 +2196,15 @@ class SessionBase(ABC):
                 'this account has not been checked for models; the "Refresh models" '
                 "button under its models checks it"
             )
-        asked = f" (asked {when})" if when else ""
         if model in held:
             return (
-                f"the {len(held)} models this account was last offered{asked} still list "
+                f"the {len(held)} models this account was last offered still list "
                 'it, so that list is stale; the "Refresh models" button under its models '
                 "checks again"
             )
         return (
             f"it is not among the {len(held)} models this account was last offered"
-            f'{asked}; the "Refresh models" button under its models checks again, and '
+            '; the "Refresh models" button under its models checks again, and '
             "lists what it can run"
         )
 
@@ -2811,13 +2556,6 @@ class SessionBase(ABC):
         if self._started and not self._ended:
             self._ended = True
             self._fire(Moment.SESSION_END)
-            # One reading as the conversation ends, so that a run whose last session closes
-            # on the end of its allowance is written down as spent rather than as done. It
-            # reads and does not stop: stopping an agent closes its sessions, which comes
-            # back through here, and `Ledger.stops` is what makes that safe rather than this
-            # being the place to find out.
-            if (held := self._agent.allowance) is not None:
-                held.over()
         self._shut()
         # And whatever this conversation was offering the agent: a callback that outlived the
         # conversation offering it would be one the flow can no longer see the point of.

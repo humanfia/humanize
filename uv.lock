@@ -952,7 +952,6 @@ dependencies = [
     { name = "psutil" },
     { name = "pydantic" },
     { name = "pyyaml" },
-    { name = "semver" },
     { name = "tomlkit" },
     { name = "typing-extensions" },
 ]
@@ -983,7 +982,6 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "python-dotenv", marker = "extra == 'dsh'", specifier = ">=1.2.3" },
     { name = "pyyaml", specifier = ">=6.0.3" },
-    { name = "semver", specifier = ">=3.0.4" },
     { name = "tomlkit", specifier = ">=0.15.1" },
     { name = "typing-extensions", specifier = ">=4.13" },
     { name = "websockets", marker = "extra == 'kimi'", specifier = ">=17.4,<18" },

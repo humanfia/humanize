@@ -189,6 +189,17 @@ mod tests {
         ] {
             assert_eq!(granted(name, held), expected, "{name} {held}");
         }
+        // Whatever the file is written in.
+        let file = "credentials.toml";
+        for (held, expected) in [
+            (
+                "api_key = \"one\"\n",
+                (vec![format!("home/{file}")], none()),
+            ),
+            ("refresh_token = \"one\"\n", (none(), beside())),
+        ] {
+            assert_eq!(granted_of("devin", &[(file, held)]), expected, "{held}");
+        }
     }
 
     /// Where a CLI writes its sign-ins in place, or has a command of the user's beside them, the

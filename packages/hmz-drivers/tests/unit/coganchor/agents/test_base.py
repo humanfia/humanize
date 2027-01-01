@@ -12,22 +12,17 @@ import json
 import os
 import stat
 import threading
-import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, cast
 
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import nous
-from hmz.coganchor._internal.model.accounts import Provider
 from hmz.coganchor._internal.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.agents import AcpAgentConfig
-from hmz.coganchor.agents.allowance import Allowance, Ledger
 from hmz.coganchor.agents.base import (
     KEEPING,
     KEPT,
-    WINDOW,
     AgentBase,
     CommandSessionBase,
     Meter,
@@ -48,6 +43,7 @@ from hmz.coganchor.agents.event import (
 )
 from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
 from hmz.coganchor.agents.skills import Loaded
+from hmz.drivers._internal.model.accounts import Provider
 from tests.support.coganchor.doubles_core import (
     PromptGoal,
     Scripted,
@@ -57,7 +53,8 @@ from tests.support.coganchor.doubles_core import (
     heard,
 )
 from tests.support.coganchor.doubles_u4 import Spawner
-from tests.support.homes import setting
+
+from ....support import book
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator, Mapping
@@ -101,7 +98,6 @@ def _kinds(events: list[Event]) -> list[tuple[str, str]]:
 def test_a_fresh_meter_has_spent_nothing() -> None:
     meter = Meter()
     assert dict(meter.spent()) == {"input": 0.0, "output": 0.0}
-    assert meter.juice() == 0.0
 
 
 def test_a_meter_adds_what_was_spent_and_ignores_nothing() -> None:
@@ -129,34 +125,6 @@ def test_a_meter_adds_one_hour_cache_writes_beside_the_kinds() -> None:
     meter.spend(Usage(hour=2.0))
     assert dict(meter.spent()) == {"input": 0.0, "output": 0.0, "cache_write": 15.0}
     assert meter.spent().hour == 7.0
-
-
-def test_a_meters_rate_is_over_the_window() -> None:
-    meter = Meter()
-    now = time.monotonic() + 10 * WINDOW  # the run is older than any window asked about
-    meter.spend(Usage(output=600), now=now - WINDOW - 1)  # outside the window
-    meter.spend(Usage(input=30, output=60), now=now - 10)
-    rate = meter.rate(over=60, now=now)
-    assert (rate.input, rate.output) == (0.5, 1.0)
-    assert meter.rate(over=0, now=now).output == 0.0
-
-
-def test_a_young_meters_rate_is_over_its_whole_life() -> None:
-    meter = Meter()
-    began = time.monotonic()
-    meter.spend(Usage(output=100), now=began)
-    rate = meter.rate(over=WINDOW, now=began + 10)
-    assert rate.output == pytest.approx(10, rel=0.1)
-
-
-def test_juice_is_output_per_turn_of_the_model() -> None:
-    meter = Meter()
-    now = time.monotonic() + 10 * WINDOW
-    meter.spend(Usage(output=100), now=now - 3)
-    meter.spend(Usage(output=300), now=now - 2)
-    meter.spend(Usage(output=200), now=now - 1, turn=False)  # a settling up
-    assert meter.juice(now=now) == 300.0
-    assert meter.juice(over=0.5, now=now) == 0.0
 
 
 # -- a turn ----------------------------------------------------------------------------
@@ -233,10 +201,6 @@ def test_spending_lands_on_the_session_and_the_agent() -> None:
     second("z")
     assert dict(first.spent()) == {"input": 4, "output": 16}
     assert dict(agent.spent()) == {"input": 6, "output": 24}
-    assert first.juice() == 8.0
-    assert agent.juice() == 8.0
-    assert first.rate().output > 0
-    assert agent.rate().output > 0
 
 
 def test_words_waiting_for_the_agent_go_with_the_next_prompt() -> None:
@@ -414,8 +378,6 @@ def test_a_stopped_agent_takes_no_turn() -> None:
     assert agent.stopped
     with pytest.raises(Stopped, match="was stopped"):
         session("go", suppress=True)
-    with pytest.raises(Stopped):
-        agent.prompted()
 
 
 # -- shapes ----------------------------------------------------------------------------
@@ -749,7 +711,7 @@ def test_a_stand_ins_reader_and_settlement_count_without_cutting_off_a_response(
 
     with pytest.raises(Unrecoverable, match="5 output tokens"):
         session("go")
-    assert session.spent().output == session.juice() == 7
+    assert session.spent().output == 7
 
 
 @pytest.mark.parametrize("checks", [True, False], ids=["settlement", "deferred"])
@@ -778,9 +740,9 @@ def test_a_failed_stand_in_that_spent_the_budget_gets_no_more_attempts(
     two = Scripted(backend="kimi")
     places = {place.spec: place for place in (agent, one, two)}
     monkeypatch.setattr(agent, "stand_in", places.get)
-    nous.then(agent.spec, [one.spec] if retry else [one.spec, two.spec])
+    book.then(agent.spec, [one.spec] if retry else [one.spec, two.spec])
     if retry:
-        nous.retrying(one.spec, 1, "none", 0)
+        book.retrying(one.spec, 1, "none", 0)
     session = agent.new()
     session.bills(opened)
     session.budget = Budget(output=5)
@@ -803,7 +765,7 @@ def test_a_failed_attempts_deferred_spending_prevents_retry_without_a_cut() -> N
             there.reports(Usage(output=6), turn=False, checks=False)
 
     agent = Scripted(backend="codex", script=fails)
-    nous.retrying(agent.spec, 1, "none", 0)
+    book.retrying(agent.spec, 1, "none", 0)
     session = agent.new()
     session.budget = Budget(output=5, when="immediately")
 
@@ -1601,22 +1563,6 @@ def test_reconfigure_keeps_what_it_had_when_refused() -> None:
     assert agent.config is better
 
 
-def test_a_clone_is_another_agent_set_up_the_same(tmp_path: Path) -> None:
-    agent = Scripted(AgentConfig(model="m", effort=""), name="a")
-    agent.loads([Loaded("s", tmp_path)])
-    agent.allowance = Ledger(Allowance(hours=1), [agent])
-    agent("go")
-    clone = agent.clone()
-    assert type(clone) is Scripted
-    assert clone.id != agent.id
-    assert (clone.config, clone.loaded) == (agent.config, agent.loaded)
-    assert dict(clone.spent()) == {"input": 0, "output": 0}
-    assert clone.allowance is agent.allowance
-    assert clone in agent.allowance.agents()
-    other = agent.clone(config=replace(agent.config, model="m2"), name="b", skills=[])
-    assert (other.id, other.config.model, other.loaded) == ("b", "m2", ())
-
-
 def test_sessions_are_held_weakly() -> None:
     agent = Scripted()
     kept = agent.new()
@@ -1633,18 +1579,6 @@ def test_stopping_closes_every_session() -> None:
     session("go")
     agent.stop()
     assert [one.moment for one in ended] == [Moment.SESSION_END]
-
-
-def test_a_cli_keeping_sessions_below_its_home_keeps_them_there_unsupervised(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Kimi's `server/events` is no name a link of its home can stand for."""
-    monkeypatch.setattr("hmz.coganchor.providers.redirect.supervises", lambda: False)
-    setting(KEEPING, value=True)
-    agent = Scripted(backend="kimi")
-    agent.epic = _Run(tmp_path / "epic")
-
-    assert agent.kept() != tmp_path / "epic" / "kimi"
 
 
 def test_where_an_agent_keeps_its_sessions(tmp_path: Path) -> None:
@@ -1826,19 +1760,6 @@ def test_an_ask_that_fails_is_nobody_answering() -> None:
     assert agent.asked(Question("which?")) is None
 
 
-def test_prompted_is_whatever_the_person_says_next() -> None:
-    agent = Scripted()
-    assert agent.prompted() is None
-    agent.prompting = lambda: "next"
-    assert agent.prompted() == "next"
-
-    def broken() -> NoReturn:
-        raise RuntimeError
-
-    agent.prompting = broken
-    assert agent.prompted() is None
-
-
 # -- many turns at once ----------------------------------------------------------------
 
 
@@ -1849,61 +1770,7 @@ def _echo(session: Turns, prompt: str) -> Iterable[Event]:
     return [Event("result", prompt.upper())]
 
 
-def test_batch_answers_in_the_order_asked() -> None:
-    agent = Scripted(script=_echo)
-    assert agent.batch([]) == []
-    assert agent.batch(["a", "b", "c"], at_once=2) == ["A", "B", "C"]
-    assert agent.batch(["a", "fail"], suppress=True) == ["A", ""]
-    with pytest.raises(Failed):
-        agent.batch(["a", "fail"])
-
-
-def test_batch_with_a_shape() -> None:
-    agent = Scripted(script=answering('{"done": true}'))
-    assert agent.batch(["a"], schema=_Verdict) == [_Verdict(done=True)]
-
-
-def test_batch_new_opens_as_many_as_asked(tmp_path: Path) -> None:
-    agent = Scripted()
-    opened = agent.batch_new(3, tmp_path)
-    assert len(opened) == 3
-    assert {one.cwd for one in opened} == {str(tmp_path)}
-    assert agent.batch_new(-1) == []
-
-
-async def test_awaited_turns() -> None:
-    agent = Scripted(script=_echo)
-    assert await agent.aturn("a") == "A"
-    assert await agent.new().aturn("b") == "B"
-    assert await agent.abatch([]) == []
-    assert await agent.abatch(["c", "d"], at_once=1) == ["C", "D"]
-    with pytest.raises(Failed):
-        await agent.abatch(["fail"])
-    shaped = Scripted(script=answering('{"done": true}'))
-    assert await shaped.aturn("x", schema=_Verdict) == _Verdict(done=True)
-    assert await shaped.new().aturn("x", schema=_Verdict) == _Verdict(done=True)
-    assert await shaped.abatch(["x"], schema=_Verdict) == [_Verdict(done=True)]
-
-
-async def test_awaited_goals() -> None:
-    agent = Scripted(session=Steered)
-    assert await agent.apursue("x") == "pursued x"
-    assert await agent.new().apursue("y") == "pursued y"
-
-
 # -- the run's allowance ---------------------------------------------------------------
-
-
-def test_a_run_over_its_allowance_stops_every_agent() -> None:
-    agent = Scripted(script=_said(Event("result", "a", spent=Usage(output=2_000_000))))
-    other = Scripted()
-    agent.allowance = Ledger(Allowance(tokens=1), [agent, other])
-    other.allowance = agent.allowance
-    agent("go")  # the turn that ran it out lands, and the run is stopped as it does
-    assert agent.stopped
-    assert other.stopped
-    with pytest.raises(Stopped):
-        other("go")
 
 
 # -- the other two base classes, and what a config class is told -----------------------

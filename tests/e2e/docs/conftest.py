@@ -63,7 +63,7 @@ import hmz.sdk._internal.places as _hmz_places
 from hmz.sdk._internal.rpc import RpcError
 from tests.e2e.docs import disguise, shots
 from tests.e2e.web.doubles_browser import Wire, opened
-from tests.support import daemons
+from tests.support import cogs, daemons
 from tests.support.doubles_core import AGENT, CLAUDE, MODEL
 from tests.support.doubles_web import PATIENCE, Browser, served
 from tests.support.homes import QUIET, hide_agents, off_github, own
@@ -575,11 +575,6 @@ def keeps_quiet(home: Path) -> Path:
     (config / "hmz" / "settings.toml").write_text(QUIET)
     off_github(config)
     return config
-
-
-@pytest.fixture(autouse=True)
-def _asks_its_cli() -> None:
-    """Overrides `e2e`'s: `world` asks for `asking` itself."""
 
 
 @pytest.fixture(autouse=True)
@@ -1168,10 +1163,8 @@ def world(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[World]:
     """The made-up world, staged: see this module's docstring, and `World`."""
-    from hmz.coganchor import binary
-
     # Without it no agent is fenced, and every turn fails saying something else.
-    assert binary.found() is not None, (
+    assert cogs.found() is not None, (
         "no coganchor is built for this checkout: run `cargo build -p coganchor`,"
         " or name a build of another checkout in HUMANIZE_COGANCHOR"
     )

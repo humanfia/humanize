@@ -21,7 +21,6 @@ from hmz.coganchor.agents.event import Unrecoverable
 from tests.support import standing
 from tests.support.coganchor.doubles_u5 import configured, heard, line, spawning
 
-from ..support import client
 from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
@@ -35,7 +34,7 @@ if TYPE_CHECKING:
 def _alone(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 @pytest.fixture(autouse=True)

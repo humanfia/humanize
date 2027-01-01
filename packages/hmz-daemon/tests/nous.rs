@@ -158,6 +158,7 @@ fn an_invalid_nous_is_refused_and_changes_nothing() {
         json!({"start": "x", "nodes": [
             {"id": "x", "use": "one/m", "on": on}, {"id": "y", "use": "one/m"}]})
     };
+    let balance = |by: &str, among: Value| json!({"start": "x", "nodes": {"x": {"balance": by, "among": among}}});
     let shape = "say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.";
     for (asked, why) in [
         (
@@ -216,6 +217,27 @@ fn an_invalid_nous_is_refused_and_changes_nothing() {
         (
             json!({"name": "c", "graph": edge(json!({}))}),
             "c: y cannot be reached from the start",
+        ),
+        (
+            json!({"name": "c", "graph": balance("dice", json!({"one/m": 1}))}),
+            "c: node x: 'dice' is no strategy: \
+             shuffle, round-robin, least-busy, latency, usage, cost",
+        ),
+        (
+            json!({"name": "c", "graph": balance("cost", json!({"one/m": 1, "first/m": 2}))}),
+            "c: node x names one/m twice",
+        ),
+        (
+            json!({"name": "c", "graph": balance("cost", json!({}))}),
+            "c: node x balances nothing",
+        ),
+        (
+            json!({"name": "one/m", "tries": -1}),
+            "Say tries as how many more goes, 0 or more.",
+        ),
+        (
+            json!({"name": "one/m", "timeout": -1}),
+            "Say timeout in seconds, or 0 for no limit.",
         ),
     ] {
         for method in ["nous.check", "nous.set"] {

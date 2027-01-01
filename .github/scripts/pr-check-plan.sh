@@ -101,15 +101,13 @@ jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
          })]
        else [] end)
     + ( (hit("rust-coganchor")) as $rs
-      # The Python that starts it is of hmz-drivers.
+      # The unit tests of `hmz.coganchor` are of hmz-drivers.
       | (hit("unit-hmz-drivers")) as $u
-      | (hit("debug-bins") or hit("pkg-hmz-drivers")) as $i
-      | if ($rs or $u or $i) then
+      | if ($rs or $u) then
           [item("coganchor"; "coganchor"; {
             timeout: 30, needs_uv: true, needs_rust: $rs,
             rust_cache_key: "ubuntu-0-native",
-            needs_debug_bins: $i,
-            run_rust: $rs, run_unit: $u, run_int: $i
+            run_rust: $rs, run_unit: $u
           })]
         else [] end)
     + (if hit("rust-hmz-daemon") then

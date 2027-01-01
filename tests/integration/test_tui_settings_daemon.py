@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor._internal.model import machines
 from hmz.tui import Humanize
 from hmz.tui.pick.nous import NousForm
 from hmz.tui.settings import Adjusts
@@ -37,9 +36,8 @@ pytestmark = pytest.mark.usefixtures("daemon")
 
 
 @pytest.fixture
-def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` on `PATH`, really asked what it runs as the interface opens."""
-    del asking
     return stand_in(tmp_path, monkeypatch)
 
 
@@ -67,14 +65,14 @@ async def into(pilot: Pilot[None], page: str) -> Adjusts:
 async def test_an_account_the_daemon_has_is_listed_and_removed_through_it(
     workspace: Path,
 ) -> None:
-    from hmz.coganchor import providers
+    from hmz.sdk import Hmz
 
-    providers.add("claude", "work", env={"ANTHROPIC_API_KEY": "key"})
+    Hmz().accounts.make("claude", "work", "key", {"ANTHROPIC_API_KEY": "sk-unseen"})
     async with Humanize().run_test(size=SIZE) as pilot:
         await into(pilot, "accounts")
         # Its variables by name, as the daemon hands them over, and never a value.
         drawn = await shows(pilot, "work", "ANTHROPIC_API_KEY")
-        assert "key ·" not in drawn
+        assert "sk-unseen" not in drawn
 
         await opens(pilot, "claude/work")
         await pilot.click("#act-remove")
@@ -111,9 +109,9 @@ async def test_a_nous_removed_on_its_page_is_cleared_on_the_daemon(
 async def test_a_runtime_removed_on_its_page_is_gone_from_the_daemon(
     workspace: Path,
 ) -> None:
-    from hmz.coganchor.machines import store
+    from hmz.sdk import Hmz
 
-    store.add(machines.new("ssh", "box", host="box.example"))
+    Hmz().machines.add(Hmz().machines.new("ssh", "box", {"host": "box.example"}))
     async with Humanize().run_test(size=SIZE) as pilot:
         await into(pilot, "runtimes")
         await shows(pilot, "box", "box.example")

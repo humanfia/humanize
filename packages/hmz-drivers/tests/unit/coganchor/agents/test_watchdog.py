@@ -15,7 +15,7 @@ import pytest
 
 from hmz.coganchor import backends
 from hmz.coganchor.agents.event import Question
-from hmz.coganchor.agents.watchdog import WATCHDOG, Watchdog, held, silence
+from hmz.coganchor.agents.watchdog import WATCHDOG, Watchdog, held
 from tests.support.coganchor.doubles_core import Scripted
 from tests.support.homes import setting
 
@@ -26,26 +26,32 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents.event import Event
 
 
+def _silence(backend: str) -> float:
+    """How long a turn of that backend may say nothing."""
+    watch = Watchdog(Scripted(backend=backend).new())
+    return watch._silence  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+
 def test_silence_is_what_the_backend_wrote_down(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     claude = backends.named("claude")
     assert claude is not None
-    assert silence("claude") == claude.silence
-    assert silence("never-heard-of-it") == backends.UNKNOWN.silence
+    assert _silence("claude") == claude.silence
+    assert _silence("never-heard-of-it") == backends.UNKNOWN.silence
 
 
 @pytest.mark.parametrize(("said", "window"), [(12.5, 12.5), (0, 0.0), (-1, -1.0)])
 def test_the_setting_overrides_every_backend(said: float, window: float) -> None:
     setting(WATCHDOG, value=said)
-    assert silence("claude") == window
+    assert _silence("claude") == window
 
 
 def test_an_unreadable_override_is_ignored() -> None:
     setting(WATCHDOG, value="soon")
     claude = backends.named("claude")
     assert claude is not None
-    assert silence("claude") == claude.silence
+    assert _silence("claude") == claude.silence
 
 
 @pytest.mark.parametrize("window", [0.0, 3600.0])

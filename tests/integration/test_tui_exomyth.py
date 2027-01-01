@@ -36,9 +36,8 @@ pytestmark = pytest.mark.usefixtures("daemon")
 
 
 @pytest.fixture
-def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` on `PATH`, and an epic of one session Claude Code logged."""
-    del asking
     workspace = stand_in(tmp_path, monkeypatch)
     began = time.time()
     with Epic("ralph_loop", "fix the bug", workspace) as epic:

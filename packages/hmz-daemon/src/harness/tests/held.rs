@@ -179,6 +179,29 @@ async fn a_cli_never_changes_itself_where_its_driver_says_it_writes() {
     }
 }
 
+/// Nor the link that its command leads to it by, which may be one to the version that runs: that
+/// is held by its own name, as what is at the end of it is.
+#[tokio::test]
+async fn a_link_on_the_way_to_a_clis_program_is_held_by_its_name() {
+    let world = World::new(acme());
+    let state = world.at("home/.mine");
+    let program = program(&world, "home/.mine/versions/1/bin/x");
+    let (current, command) = (world.at("home/.mine/current"), world.at("home/x"));
+    symlink("versions/1", &current).unwrap();
+    symlink(format!("{current}/bin/x"), &command).unwrap();
+    let named = command.clone();
+    let is_that = move |_: &World, opened: &mut Opened| opened.program = named;
+    let one = One::over(world, acme(), written(), echoes, is_that);
+    let asked = json!({"argv": [command], "needs": {"write": [state]}});
+    let turn = one.starts(asked).await.unwrap();
+    let keep = listed(&policy(&turn), "keep");
+    let bin = state.clone() + "/versions/1/bin";
+    for kept in [&current, &program, &bin] {
+        assert!(keep.contains(kept), "{kept} is not in {keep:?}");
+    }
+    assert!(!keep.contains(&state), "{keep:?}");
+}
+
 /// Nor what it has not got yet: a directory that its driver says its programs are in is made before
 /// it starts, and is not let be written in the state around it.
 #[tokio::test]
@@ -418,6 +441,21 @@ async fn nothing_is_started_that_cannot_be_held() {
             let refused = one.pair.asks(method, asked).await;
             assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{place:?}");
         }
+        // Nor is one where the machine can fence, and not what this session is held to.
+        let why = "this session is held by nothing here";
+        let some = json!({"fs": true, "net": true, "unheld": why});
+        one.pair.far.says("fence.able", some);
+        for method in ["process.start", "process.run"] {
+            let asked = json!({"session_id": "s", "argv": ["sh"]});
+            let (kind, said) = one.pair.refuses(method, asked).await;
+            assert_eq!(kind, "HarnessSandboxed", "{place:?}");
+            assert!(said.contains(why), "{place:?}: {said}");
+        }
+        assert_eq!(turns(&one.pair.far).len(), 0, "{place:?}");
+        // Nor is one where whoever would hold it does not say whether it can.
+        let why = crate::seam::Failure::refused(500, "it does not answer");
+        one.pair.far.fails("fence.able", why);
+        one.starts(json!({})).await.unwrap_err();
         assert_eq!(turns(&one.pair.far).len(), 0, "{place:?}");
     }
 
@@ -813,6 +851,19 @@ async fn a_program_is_told_where_its_work_is_over_there() {
             _ => Value::Null,
         };
         assert_eq!(cog["target-path"], paths, "{place:?}");
+        // And where in its workspace it works.
+        let workspace = one.at("work");
+        assert_eq!(cog["workspace"], json!(workspace), "{place:?}");
+        for within in ["", "/deep/er"] {
+            let asked = json!({"cwd": format!("{workspace}{within}")});
+            let cog = one.starts(asked).await.unwrap()["cog"].take();
+            let chdir = json!(format!("{workspace}{within}"));
+            assert_eq!(cog["chdir"], chdir, "{place:?}");
+            assert_eq!(cog["workspace"], json!(workspace), "{place:?}");
+        }
+        let asked = json!({"cwd": one.at("beside")});
+        let why = one.starts(asked).await.unwrap_err();
+        assert_eq!(why, "InvalidParams", "{place:?}");
     }
 }
 
@@ -935,6 +986,39 @@ async fn a_file_of_work_elsewhere_is_read_there() {
     }
     let refused = pair.asks("work.read", asked).await;
     assert_eq!(refused.unwrap_err(), "HarnessDropped");
+}
+
+/// REQ-HRNDRV-052: a file of Humanize's own is none of a session's under another name that it has
+/// in the work or in the home of the CLI; and every other file with two names is read.
+#[tokio::test]
+async fn req_hrndrv_052_what_humanize_keeps_is_read_under_no_other_name() {
+    for permission in [written(), free()] {
+        let one = One::of(permission, |world, _| {
+            std::fs::create_dir_all(world.at("config/hmz")).unwrap();
+            for (kept, name) in [
+                ("config/hmz/settings.toml", "settings"),
+                ("data/hmz/secrets.json", "secrets"),
+                ("work/own", "other"),
+            ] {
+                std::fs::write(world.at(kept), "held").unwrap();
+                for at in ["work", "home/.x"] {
+                    std::fs::hard_link(world.at(kept), world.at(&format!("{at}/{name}"))).unwrap();
+                }
+            }
+        });
+        let reads = async |name: &str| {
+            let asked = json!({"session_id": "s", "path": name});
+            one.pair.asks("work.read", asked).await
+        };
+        for name in ["settings", "secrets"] {
+            assert_eq!(reads(name).await.unwrap_err(), "HarnessSandboxed", "{name}");
+        }
+        assert_eq!(reads("other").await.unwrap()["data"], "aGVsZA==");
+        let asked = json!({"session_id": "s", "reads": ["settings", "secrets", "other"]});
+        let home = one.pair.asks("home.open", asked).await.unwrap();
+        let files = json!({"settings": null, "secrets": null, "other": "held"});
+        assert_eq!(home["files"], files);
+    }
 }
 
 /// A program that is not there is said not to be installed, and what one names no

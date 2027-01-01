@@ -20,7 +20,6 @@ from hmz.harnessdrivers.engine import (
     Counting,
     Unrecoverable,
     Usage,
-    prices,
     run,
     work_file,
 )
@@ -296,12 +295,10 @@ class Accounting(Launching):
         """Which of one request's tokens are past a long-context line or at a dearer tier.
 
         Off the list the agent's run prices by, whose lines are the ones it counts
-        (`hmz.harnessdrivers.engine.prices.Listing.tiered`) -- or, for an agent no run drives,
-        the list as it is kept. `tier` is the service tier the request was served at, "" for the
-        standard.
+        (`hmz.harnessdrivers.engine.prices.Listing.tiered`). `tier` is the service tier the
+        request was served at, "" for the standard.
         """
-        listing = self._agent.prices
-        return (prices.tiered if listing is None else listing.tiered)(
+        return self._agent.prices.tiered(
             request, model, hour=hour, tier=tier, place=self._placed
         )
 

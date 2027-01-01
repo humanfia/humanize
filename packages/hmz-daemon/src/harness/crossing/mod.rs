@@ -296,8 +296,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-101: what is found in a file, and which cannot be read, is what the engine in
-    /// Python finds, whose tests have these cases too.
+    /// REQ-DAEMON-101: what is found in a file, and which cannot be read.
     #[test]
     fn req_daemon_101_a_file_is_read_as_every_cli_would() {
         let cases: Value = serde_json::from_str(include_str!("cases.json")).unwrap();
@@ -388,5 +387,21 @@ mod tests {
             &json!({"mcp": {"x": {"command": "sh"}}}),
             "mcpServers.*.command"
         ));
+    }
+
+    /// REQ-DAEMON-101: `*` is each item of a list too, as Claude Code's hooks are written: one with
+    /// a command is found, and an event with no handler, or a plugin turned off, is nothing.
+    #[test]
+    fn req_daemon_101_a_setting_is_found_in_the_lists_it_is_in() {
+        let hook = json!({"type": "command", "command": "sh"});
+        let asked = json!({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}});
+        assert!(holds(&asked, "hooks.*.*.hooks.*"));
+        let none = json!({"hooks": {"PreToolUse": [{"hooks": []}]}, "env": {}});
+        assert!(!holds(&none, "hooks.*.*.hooks.*"));
+        assert!(!holds(&none, "env"));
+        for on in [false, true] {
+            let said = json!({"enabledPlugins": {"a@b": on}});
+            assert_eq!(holds(&said, "enabledPlugins.*"), on);
+        }
     }
 }

@@ -44,7 +44,7 @@ uv sync --all-extras --managed-python
 cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
 clean=packages/coganchor/ci/in-container.sh
 cargo test --locked -p coganchor --config "target.'cfg(unix)'.runner = '$clean'"
-"$clean" uv run pytest packages/hmz-drivers/tests/unit/coganchor packages/hmz-drivers/tests/integration/coganchor
+"$clean" uv run pytest packages/hmz-drivers/tests/unit/coganchor
 ```
 
 What is built outside has to start inside, so your glibc may be no newer than that of the image, which

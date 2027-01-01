@@ -343,7 +343,7 @@ def test_doctor_finds_the_coganchor_that_agents_are_run_with(
     release: str,
     gives: str,
 ) -> None:
-    """The one the setting names, else this release's for this machine; not one on `PATH`."""
+    """The one the setting names, this release's, or the checkout's; not one on `PATH`."""
     installed = importlib.metadata.version
     # What `packages` asks, which keeps the one there is as it is first imported.
     monkeypatch.setattr("hmz.cli.version.pkg_version", installed)
@@ -355,7 +355,8 @@ def test_doctor_finds_the_coganchor_that_agents_are_run_with(
     monkeypatch.setattr(importlib.metadata, "version", said_of)
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
-    monkeypatch.setattr("hmz.cli._internal.coganchor._target", lambda: None)
+    target = tmp_path / "target"
+    monkeypatch.setattr("hmz.cli._internal.coganchor._target", lambda: target)
     other = tmp_path / "path" / "coganchor"
     other.parent.mkdir()
     other.write_text("#!/bin/sh\n")
@@ -375,6 +376,14 @@ def test_doctor_finds_the_coganchor_that_agents_are_run_with(
     assert "no coganchor is built for this machine" in missing["summary"]
     assert "the setting `coganchor`" in missing["hint"]
     assert gives in missing["hint"]
+
+    # What a checkout built, its release before what it debugs; and a release's before either.
+    for profile in ("debug", "release"):
+        at = target / profile / "coganchor"
+        at.parent.mkdir(parents=True)
+        at.touch()
+        said = _checks(capsys)["coganchor"]
+        assert (said["status"], said["summary"]) == ("ok", f"found at {at}")
 
     programs = tmp_path / "data" / "hmz" / "programs"
     built = programs / release / "bin" / "linux-aarch64" / "coganchor"

@@ -2,10 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
-import pytest
-
 from hmz.coganchor._internal.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.coganchor.agents.clis import Shelf
 
@@ -29,14 +25,12 @@ def test_a_shelf_nothing_was_shelved_on_names_nothing() -> None:
     shelf.close()
 
 
-def test_a_shelf_answers_a_run_of_what_it_holds() -> None:
+def test_a_shelf_names_what_any_conversation_holds_of_it_once() -> None:
     shelf = Shelf()
     shelf.shelves(1, [_tix()])
+    shelf.shelves(2, [_tix()])
     assert shelf.names() == ("tix",)
-    said = json.loads(shelf.answer('{"name": "tix", "argv": ["--help"]}'))
-    assert said["code"] == 0
-    assert "usage: tix" in said["out"]
-    gone = json.loads(shelf.answer('{"name": "nope", "argv": []}'))
-    assert gone == {"code": 127, "out": "", "err": "nope: command not found\n"}
-    with pytest.raises(ValueError, match="not a run"):
-        shelf.answer('{"argv": []}')
+    shelf.shelves(1, ())
+    assert [one.name for one in shelf.shelved()] == ["tix"]
+    shelf.shelves(2, ())
+    assert shelf.empty()

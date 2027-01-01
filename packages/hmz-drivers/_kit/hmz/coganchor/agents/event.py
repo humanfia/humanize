@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import PurePath
 from typing import IO, TYPE_CHECKING, Any
 
-from hmz.coganchor._internal.model.figures import KINDS
+from hmz.drivers._internal.model.figures import KINDS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -53,7 +53,7 @@ class Usage(Mapping[str, float]):
         it is part of `cache_write`, not a kind of its own, and only its price differs.
       tiered: Which of the tokens were spent by requests whose prompt was past the model's
         long-context line, or that were served at a dearer service tier, as
-        `hmz.coganchor.prices.tiered` names them, where the backend says what each request
+        `hmz.coganchor.prices.Listing.tiered` names them, where the backend says what each request
         cost. Beside the kinds for the same reason: they are counted in them, and only their
         price differs.
     """

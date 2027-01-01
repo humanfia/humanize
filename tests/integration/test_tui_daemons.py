@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 from textual.widgets import OptionList
 
-from hmz.coganchor._internal.model import machines
 from hmz.sdk import Hmz
 from hmz.sdk._internal import where
 from hmz.sdk._internal.places import config
@@ -88,11 +87,8 @@ pytestmark = [
 
 
 @pytest.fixture
-def host(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None
-) -> Iterator[Host]:
+def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
     """The stand-in `claude` here, and another machine `ssh` reaches, holding one epic."""
-    del asking
     stand_in(tmp_path, monkeypatch)
     far = tmp_path / "far"
     far.mkdir()
@@ -346,12 +342,12 @@ async def test_the_daemon_group_of_settings_reads_and_saves_another_daemons(
     host: Host,
 ) -> None:
     Daemons().write("box", {"routes": ["ssh://box.example"]})
-    from hmz.coganchor.machines import store
 
     with homed(host.humanize):
         Settings().back_up_to([{"name": "far", "url": "file:///far.git"}])
         Hmz().nous.write("claude/opus", tries=2)
-        store.add(machines.new("ssh", "gpu", host="gpu.example"))
+        gpu = Hmz().machines.new("ssh", "gpu", {"host": "gpu.example"})
+        Hmz().machines.add(gpu)
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
         await typed(pilot, "/settings")
@@ -589,9 +585,8 @@ class _Gated:
 
 
 async def test_what_is_asked_of_another_daemon_is_said_while_it_is_under_way(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    del asking
     stand_in(tmp_path, monkeypatch)
     held = _Gated()
     monkeypatch.setattr(calls, "remotes", lambda: held)
@@ -649,9 +644,8 @@ async def test_what_is_asked_of_another_daemon_is_said_while_it_is_under_way(
 
 
 async def test_another_daemons_epics_left_while_they_are_read_have_nothing_to_show(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    del asking
     stand_in(tmp_path, monkeypatch)
 
     class Slow(_Gated):
@@ -691,9 +685,8 @@ async def test_another_daemons_epics_left_while_they_are_read_have_nothing_to_sh
 
 
 @pytest.fixture
-def ssh_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> None:
+def ssh_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The stand-in `claude` here, and an ssh config in the test's own home naming two hosts."""
-    del asking
     stand_in(tmp_path, monkeypatch)
     at = Path.home() / ".ssh" / "config"
     at.parent.mkdir(parents=True, exist_ok=True)
@@ -899,9 +892,8 @@ def _made(n: int) -> str:
 
 
 @pytest.fixture
-def secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> _Secrets:
+def secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Secrets:
     """The stand-in `claude` here, and `secrets.*` answered by a double of the daemon's store."""
-    del asking
     stand_in(tmp_path, monkeypatch)
     held = _Secrets()
     # The one call every page of the interface makes, which the daemons page holds by name.

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 import websockets.sync.client
 
-from hmz.coganchor import models, nous
+from hmz.coganchor import models
 from hmz.coganchor.agents import (
     KEEPING,
     Failed,
@@ -43,7 +43,7 @@ from tests.support.coganchor.doubles_u5 import (
 from tests.support.homes import setting
 from tests.support.loopback import answering
 
-from ..support import client
+from ..support import book
 from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
@@ -61,7 +61,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 _SESSION = "k-1"
@@ -618,7 +618,7 @@ def test_swarm_rungs_and_goals_follow_the_live_catalogue(
         ),
     )
     daemon.defaults["kimi-k3"] = "medium"
-    nous.then("kimi/kimi-k2", ["kimi/kimi-k3"])
+    book.then("kimi/kimi-k2", ["kimi/kimi-k3"])
     agent = made(effort="")
     session = agent.new(tmp_path)
     assert session.pursue("ship", effort="swarmmax") == "done"

@@ -66,11 +66,6 @@ def _loops_installed(
 
 
 @pytest.fixture(autouse=True)
-def _asks_its_cli(asking: None) -> None:
-    """A real run may ask its CLI what models it serves."""
-
-
-@pytest.fixture(autouse=True)
 def _priced(_humanize_home: None) -> None:
     """Fetches the price list, so a run's `budget.cost` can stop what it spends."""
     setting("prices", value=True)

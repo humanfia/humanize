@@ -32,17 +32,14 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
-from .config import Unserved
 from .event import Stopped
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from types import TracebackType
 
-    from hmz.coganchor import AnchorConfig
 
 __all__ = [
-    "COMMAND",
     "EVERYWHERE",
     "SUBAGENTS",
     "Gate",
@@ -252,8 +249,8 @@ class Hooks:
         #: and None until something asks for it. Held here rather than on the agent so that
         #: it outlives a CLI process restarted mid-session, exactly as what is hung does.
         self._gate: Gate | None = None
-        #: What the CLI's own table is told to run to reach them.
-        self.relay: tuple[str, ...] = COMMAND
+        #: What the CLI's own table is told to run to reach them, as its owner says it.
+        self.relay: tuple[str, ...] = ()
         # Hung and taken down from wherever the flow happens to be, and fired from the thread
         # a turn is running on, which is not that one.
         self._lock = threading.Lock()
@@ -424,10 +421,6 @@ WAITING = 900
 #: What a hook table is told it is about, for the tables that take a matcher: every tool.
 _MATCHES = "*"
 
-#: What a CLI's own hook table is told to run: the `coganchor` a turn that takes callbacks
-#: finds first on its PATH (`coganchor(1)`, `--callbacks`).
-COMMAND = ("coganchor", "internal", "hook")
-
 #: Why a turn run in a mirror is refused a gate, and what to do instead.
 UNTABLED = (
     "a PreToolUse hook cannot gate this turn, whose CLI runs in a mirror of the machine its "
@@ -595,14 +588,11 @@ def answers(line: str, hooks: Hooks) -> str:
 class Gate:
     """One agent's moments, served where the CLI's own hook table can reach them.
 
-    A CLI takes a hook as a program to run, so there is a program -- `coganchor internal hook`,
-    the one a turn that takes callbacks finds first on its PATH (`coganchor(1)`,
-    `--callbacks`), which carries the one call to the cog, and the cog to this process
-    (:mod:`hmz.coganchor.agents.callbacks`), refusing the tool where no answer comes back --
-    and what answers is the flow's own :class:`Hooks`: the same callables a turn fires from
-    its own thread, fired from the CLI's instead (:meth:`answer`). Which is the whole of the
-    difference this makes -- the CLI is *waiting* for the answer, so a refusal stops the tool
-    rather than describing one that has already run.
+    A CLI takes a hook as a program to run, so there is a program, which the owner of the turn's
+    session names: it refuses the tool where no answer comes back. What answers is the flow's own
+    :class:`Hooks`: the same callables a turn fires from its own thread, fired from the CLI's
+    instead. Which is the whole of the difference this makes -- the CLI is *waiting* for the
+    answer, so a refusal stops the tool rather than describing one that has already run.
 
     Scoped to the run and to nothing else. Every table this is written into is one the CLI was
     told about on its own command line or through a file of ours, for the length of one run:
@@ -639,32 +629,15 @@ class Gate:
         #: other and nobody else's do.
         self._one_at_a_time = threading.Lock()
 
-    @staticmethod
-    def tabled(anchor: AnchorConfig | None) -> None:
-        """Refuses a gate to a turn whose CLI runs in a mirror of the machine its work is on.
-
-        A turn anchored to another machine and not run there natively is such a turn. It holds
-        a gate neither through a table nor over its CLI's stream.
-
-        Args:
-          anchor: Where the agent's turns land, or None for this machine.
-
-        Raises:
-          Unserved: For such a turn, saying what to do instead.
-        """
-        if anchor is not None and not anchor.native:
-            raise Unserved(UNTABLED)
-
     def command(self) -> list[str]:
         """What a CLI's own hook table is told to run to reach these moments.
 
         Returns:
-          The relay, as argv: it carries the one call its CLI writes on a program's stdin to
-          the turn's cog, so that the hook runs in this process -- or to the owner of the turn's
-          session, where that starts the turn.
+          The program the owner of the turn's session names, as argv: it is given the one call
+          its CLI writes on a program's standard input.
         """
         hooks = self._hooks()
-        return list(COMMAND if hooks is None else hooks.relay)
+        return [] if hooks is None else list(hooks.relay)
 
     def table(self, wait: int) -> dict[str, Any]:
         """These moments as the hook table a CLI's own settings hold.

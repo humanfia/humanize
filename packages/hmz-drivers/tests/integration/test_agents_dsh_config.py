@@ -11,9 +11,10 @@ import pytest
 
 from dsh_driver.agent import DshAgent, DshAgentConfig
 from hmz.coganchor.agents import Failed
-from hmz.coganchor.agents.skills import Loaded, skills
+from hmz.coganchor.agents.skills import Loaded
 from tests.support.doubles_agents import Endpoint, serving
 
+from ..support.listed import skills
 from ..support.owner_here import owning
 
 if TYPE_CHECKING:

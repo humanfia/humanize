@@ -27,11 +27,11 @@ every matched item 1-to-1, each a check of the name below:
 | `hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
 | `hmz-sdk-javascript` | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/`, `protocol/sdk-js/**` or `protocol/daemon/openrpc.json` |
 | `hmz-connector` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-connector` | `packages/hmz-connector/`, `Cargo.toml`/`Cargo.lock`, or `protocol/connector/**` |
-| `coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals, bubblewrap required), and the unit and integration tests of the Python package `hmz.coganchor` (Landlock without userns + AppArmor bubblewrap), every test in a clean container | `packages/coganchor/`, `packages/hmz-drivers/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
+| `coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals, bubblewrap required), and the unit tests of the Python package `hmz.coganchor`, every test in a clean container | `packages/coganchor/`, `packages/hmz-drivers/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
 | `hmz-daemon` | the tests of `hmz-daemon` but for those next, several test executables at once | `packages/hmz-daemon/`, `packages/hmz-flowrt/src/`, `Cargo.toml`/`Cargo.lock`, `protocol/{daemon,envdriver,flow,harnessdriver}/**`, or a double of `tests/support/` that the differential reads |
 | `hmz-daemon/differential` | the golden records and the requests by chance of `packages/hmz-daemon/tests/differential`, asked of the static musl debug `hmz-daemon` | the same as `hmz-daemon` |
 | `hmz-daemon/alone` | `cargo fmt` and `clippy` for `hmz-daemon`, and then the test executables of the daemon that are run with nothing beside them; on a runner also the golden records that want the machine changed for them, without ripgrep and on a full disk | the same as `hmz-daemon` |
-| `hmz-drivers` | `hmz-drivers` unit and package-integration tests, but for those of `hmz.coganchor` | `packages/hmz-drivers/`, its runtime dependencies, or the daemon's crates |
+| `hmz-drivers` | `hmz-drivers` unit and package-integration tests, but for the unit tests of `hmz.coganchor` | `packages/hmz-drivers/`, its runtime dependencies, or the daemon's crates |
 | `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
 `coganchor` lints and builds on the runner, and tests in Docker containers alone, by
@@ -44,8 +44,7 @@ Everything else that runs `coganchor` (`integration/*`, `hmz-drivers`, `hmz-daem
 runner itself, `runtime/linux-landlock` in QEMU, and `macos-0` on the Mac.
 
 Those that run the static musl debug `coganchor`, `hmz-connector` and `hmz-daemon` (every
-`integration/*`, `hmz-daemon/differential`, and the integration tests of `coganchor` and
-`hmz-drivers`) are in the matrix of `run-built`, which waits for the job `debug-bins`: Python/JS/docs
+`integration/*`, `hmz-daemon/differential`, and the integration tests of `hmz-drivers`) are in the matrix of `run-built`, which waits for the job `debug-bins`: Python/JS/docs
 PRs hit `main`'s cache in seconds, while Rust-touching PRs build the binaries there once, and the
 checks restore them without compiling Rust in parallel. Every other check is in the matrix of `run`
 and starts as soon as `dispatch` has ended, `hmz-daemon` and `hmz-daemon/alone` among them: their
@@ -53,8 +52,8 @@ tests run a `coganchor` they build themselves, and keep in a cache for as long a
 steps. Where no check needs the binaries, `debug-bins` and `run-built` are skipped, and `merge-ready`
 passes; it fails where they are skipped for any other reason.
 
-`pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`, `tests/support/homes.py`,
-`tests/support/{cogs,integration,suite}.py`, or `packages/hmz-drivers/tests/support/client.py` run every package and topic. A change to
+`pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`, `tests/support/homes.py`, or
+`tests/support/{cogs,integration,suite}.py` run every package and topic. A change to
 `pr-check.yml` runs every check only if `.env`, `.permissions`, `.on`, or a job between `dispatch`
 and `merge-ready` changed;
 editing filters runs only `integration/core` (where `tests/integration/test_core_ci_filters.py` verifies

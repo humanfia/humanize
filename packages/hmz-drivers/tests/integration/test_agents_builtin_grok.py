@@ -33,7 +33,6 @@ from tests.support.coganchor.doubles_u5 import (
     spawning,
 )
 
-from ..support import client
 from ..support.owner_scripted import Held
 
 if TYPE_CHECKING:
@@ -52,7 +51,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 _GATEWAY = ("GROK_GATEWAY_API_BACKEND", "GROK_XAI_API_BASE_URL", "XAI_API_KEY")
@@ -789,7 +788,6 @@ def routed(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(providers, "find", find)
     monkeypatch.setattr("hmz.coganchor.providers.swaps", _unswapped)
-    monkeypatch.setattr("hmz.coganchor.providers.store.swaps", _unswapped)
 
 
 def _opening(current: str) -> Callable[[str], Iterable[str]]:
@@ -882,7 +880,7 @@ def test_the_lock_is_what_grok_inspect_says_enforces_always_approve_off(
         return subprocess.CompletedProcess(argv, 0, said, "")
 
     monkeypatch.setattr(shutil, "which", which)
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(requirements, "run", run)
 
     assert _agent(held=_WRITES).locks() == found
     assert _agent(held=_READS).locks() == found

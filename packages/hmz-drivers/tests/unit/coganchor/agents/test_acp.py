@@ -8,9 +8,7 @@ the way, so what is checked is what the client says, serves and refuses.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
-import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -27,7 +25,7 @@ from hmz.coganchor.agents import (
     ReflectiveTool,
     Unrecoverable,
 )
-from hmz.coganchor.agents.acp import UNSAID, AcpConnection
+from hmz.coganchor.agents.acp import AcpConnection
 from hmz.coganchor.launch import Launch, popen
 from hmz.coganchor.types import Provider
 from tests.support.coganchor.doubles_u4 import Process, Spawner
@@ -44,7 +42,7 @@ type _Answer = Callable[[Process, int, dict[str, Any]], None]
 
 #: What every agent here is made with unless a test says otherwise.
 _DEFAULTS: dict[str, Any] = {
-    "model": UNSAID,
+    "model": "as configured",
     "effort": "",
     "cli": "mine",
     "command": ("my-acp", "--stdio"),
@@ -155,7 +153,9 @@ def test_the_connection_writes_one_message_a_line(
     spawner.script = lambda proc: proc.say(
         "", "not json", "[1]", {"id": 1, "result": {}}
     )
-    link = AcpConnection(argv=["agent", "--acp"], environ={"A": "1"}, cwd=str(tmp_path))
+    start = Scripted(tmp_path).session(tmp_path).start({})
+    argv = Launch(["agent", "--acp"], owned=start)
+    link = AcpConnection(argv=argv, environ={"A": "1"}, cwd=str(tmp_path))
     link.start()
     link.start()
     (proc,) = spawner.started
@@ -509,49 +509,6 @@ def test_nothing_is_read_or_written_for_the_agent_through_a_link_it_could_have_m
     assert mine["result"] == {"content": "mine\n"}
 
 
-@pytest.mark.skipif(
-    sys.platform != "darwin", reason="only a Mac's volume folds case here"
-)
-def test_a_store_named_in_another_case_is_neither_read_nor_written_for_the_agent(
-    spawner: Spawner,
-    acp: _Agent,
-    folding: Path,
-    data_store: Path,
-) -> None:
-    # The store's own file, under a name its fence does not carve out: on a volume folding case.
-    other = data_store.parent / data_store.name.upper() / "secrets.json"
-    assert os.path.samestat(other.stat(), (data_store / "secrets.json").stat())
-    (folding / "notes.txt").write_text("mine\n")
-    rules = (
-        ("/", "read"),
-        (str(data_store.parent), "write"),
-        (str(data_store), "none"),
-    )
-
-    read = _served(acp, folding, rules, "fs/read_text_file", path=str(other))
-    written = _served(
-        acp, folding, rules, "fs/write_text_file", path=str(other), content="theirs"
-    )
-    made = _served(
-        acp,
-        folding,
-        rules,
-        "fs/write_text_file",
-        path=f"{other.parent}/new/x",
-        content="x",
-    )
-    mine = _served(
-        acp, folding, rules, "fs/read_text_file", path=str(folding / "NOTES.TXT")
-    )
-
-    assert read["error"]["code"] == -32603
-    assert written["error"]["code"] == -32603
-    assert made["error"]["code"] == -32603
-    assert (data_store / "secrets.json").read_text() == "the daemon's secrets\n"
-    assert not (data_store / "new").exists()
-    assert mine["result"] == {"content": "mine\n"}
-
-
 def test_a_terminal_nobody_offered_is_refused(
     spawner: Spawner, acp: _Agent, tmp_path: Path
 ) -> None:
@@ -580,11 +537,12 @@ def test_an_agent_goes_without_a_fence_only_where_its_session_says_so(
     """Whatever was chosen, which says nothing of whether its own sandbox holds it."""
     del spawner, acp
     asked: list[Launch] = []
+    scripted = Scripted(tmp_path).session(tmp_path).start({})
 
     def starting(argv: list[str], **kwargs: Any) -> Any:
         assert isinstance(argv, Launch)
         asked.append(argv)
-        return popen(list(argv), **kwargs)
+        return popen(Launch(argv, owned=scripted), **kwargs)
 
     monkeypatch.setattr("hmz.coganchor.agents.acp.popen", starting)
     if native:
@@ -611,13 +569,14 @@ def test_a_terminal_is_a_program_of_the_session_where_the_owner_starts_the_agent
 ) -> None:
     """Fenced though the CLI's own sandbox holds the CLI, and as the agent asked for it."""
     asked: list[Launch] = []
+    scripted = Scripted(tmp_path).session(tmp_path).start({})
 
     def starting(argv: list[str], **kwargs: Any) -> Any:
         if argv[0] in ("env", "/bin/sh"):
             assert isinstance(argv, Launch)
             asked.append(argv)
             raise OSError("not run here")
-        return popen(list(argv), **kwargs)
+        return popen(Launch(argv, owned=scripted), **kwargs)
 
     monkeypatch.setattr("hmz.coganchor.agents.acp.popen", starting)
     ls = {
@@ -766,7 +725,7 @@ def test_a_command_not_given_is_looked_up_where_it_was_added(
 def test_an_mcp_server_needs_a_name_and_a_command(name: str, command: str) -> None:
     with pytest.raises(ValueError, match="needs a name and a command"):
         AcpAgentConfig(
-            model=UNSAID,
+            model="as configured",
             effort="",
             mcp_servers=(McpServer(name=name, command=command),),
         )

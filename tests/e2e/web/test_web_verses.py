@@ -97,7 +97,7 @@ def _flow(at: Path, id_: str, about: str) -> None:
 
 
 @pytest.fixture
-def index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A flowverse on this machine holding `held`, pointing at `demo`, and skipping `broken`."""
     install(tmp_path, monkeypatch)
     # The home it gives the CLI is this machine's home, whose flowverses these are.

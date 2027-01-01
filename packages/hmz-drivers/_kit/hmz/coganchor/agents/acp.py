@@ -63,9 +63,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.coganchor._internal.model.accounts import AUTO
 from hmz.coganchor.launch import Launch, popen, run
 from hmz.coganchor.owned import Refused, work_file
+from hmz.drivers._internal.model.accounts import AUTO
 
 from . import stderr
 from .background import BackgroundWait
@@ -159,8 +159,7 @@ _UNKNOWN = -32602
 _FAILED = -32603
 
 #: Writes a file of the machine of the work, `$1`, as a program of the session, and nothing but a
-#: file. Its directory has to be there: what makes one is no program that a driver may start
-#: (`protocol/harnessdriver/effects.yaml`), and the agent has its own ways to.
+#: file. Its directory has to be there, which the agent has its own ways to make.
 _WRITING = """[ ! -e "$1" ] || [ -f "$1" ] || exit 65
 exec tail -c +1 > "$1"
 """
@@ -174,10 +173,6 @@ _WRITTEN = 60.0
 #: The reasons a turn can end. The first two are a turn that answered; the rest are one that
 #: did not, and a flow told otherwise would be running on an answer nobody gave.
 _ANSWERED = ("end_turn", "max_tokens")
-
-#: What ACP says a backend runs and how hard it thinks, which is nothing at all. One of each
-#: is offered so that an agent can be configured; both are the agent's own to know.
-UNSAID = "as configured"
 
 
 class _Stopped(Exception):  # noqa: N818 -- not an error of ours: the agent went away
@@ -1443,21 +1438,6 @@ class AcpAgent(AgentBase):
         """Opens a new conversation, in the directory it is given or in this one."""
         return AcpSession(self, cwd)
 
-    def _unclaimed(self) -> tuple[str, tuple[str, ...]] | None:
-        """Its command's program, and the state it was declared to keep.
-
-        What whoever added it wrote down: nothing where they wrote nothing, which a CLI that
-        then cannot write its state fails on its own terms, narrower than a guessed directory.
-        """
-        from hmz.coganchor import backends
-
-        try:
-            command = self.command
-        except ValueError:
-            command = ()
-        _, state = backends.declared(self.backend)
-        return (command[0] if command else self.backend), state
-
     def refuses(self, fence: Fence) -> str:
         """A fence that would cut this CLI's model, wherever it would run.
 
@@ -1477,7 +1457,7 @@ class AcpAgent(AgentBase):
         if fence.online or fence.hosts:
             return ""
         from hmz.coganchor import backends
-        from hmz.coganchor._internal import settings
+        from hmz.drivers._internal import settings
 
         cli = getattr(self.config, "cli", "") or self.backend
         if backends.declared(cli)[0]:

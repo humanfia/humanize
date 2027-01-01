@@ -237,14 +237,15 @@ def test_answers_a_non_object_input_as_none() -> None:
 
 def test_a_gate_is_made_once_and_serves_only_pre_tool_use() -> None:
     hooks = _hooks()
+    hooks.relay = ("hook", "--stdio")
     gate = hooks.gate()
     assert hooks.gate() is gate
     assert Gate.moments == {Moment.PRE_TOOL_USE}
-    assert gate.command() == ["coganchor", "internal", "hook"]
+    assert gate.command() == ["hook", "--stdio"]
     (entry,) = gate.table(WAITING)["PreToolUse"]
     # The table every CLI with one is given, Qwen Code's too: nothing one CLI alone reads.
     assert entry["hooks"] == [
-        {"type": "command", "command": "coganchor internal hook", "timeout": WAITING}
+        {"type": "command", "command": "hook --stdio", "timeout": WAITING}
     ]
 
 

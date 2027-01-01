@@ -40,8 +40,6 @@ from tests.support.daemon.agents_helpers import (
     codex_servers as _servers,
 )
 
-from ..support import client
-
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
@@ -82,15 +80,14 @@ def _alone(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Driven against stand-in processes alone, every agent on the gateway or the login."""
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
     def find(cli: str, name: str) -> Provider | None:
         del cli
         return {one.name: one for one in (_GATEWAY, _LOGIN)}.get(name)
 
     monkeypatch.setattr(providers, "find", find)
-    for where in ("hmz.coganchor.providers", "hmz.coganchor.providers.store"):
-        monkeypatch.setattr(f"{where}.swaps", _unswapped)
+    monkeypatch.setattr(providers, "swaps", _unswapped)
 
 
 def _unswapped(provider: Provider) -> tuple[tuple[str, str], ...]:

@@ -7,15 +7,16 @@ import json
 import os
 import re
 import time
-import tomllib
 from pathlib import Path
 
 import pytest
 
 from hmz.coganchor import backends
-from hmz.coganchor._internal import settings
-from hmz.coganchor._internal.model.accounts import AUTO, Asked, Model, Way
 from hmz.coganchor.backends import Profile
+from hmz.drivers._internal import settings
+from hmz.drivers._internal.model.accounts import AUTO, Asked, Model, Way
+
+from ...support.settled import writes
 
 # --- the table -------------------------------------------------------------------------------
 
@@ -252,43 +253,6 @@ def test_alike(variable: str, alike: tuple[str, ...]) -> None:
 def test_alike_names_each_credential_in_one_group() -> None:
     names = [name for group in backends.ALIKE for name in group]
     assert len(names) == len(set(names))
-
-
-def test_serves_respells_an_account_for_another_backend() -> None:
-    assert backends.serves({"ANTHROPIC_API_KEY": "k"}, "claude") == {
-        "ANTHROPIC_API_KEY": "k"
-    }
-
-
-@pytest.mark.parametrize(
-    ("env", "backend"),
-    [
-        ({"ANTHROPIC_API_KEY": "k"}, "nobody"),
-        ({}, "claude"),
-        ({"NOBODY_READS_THIS": "k"}, "claude"),
-    ],
-)
-def test_serves_nothing_it_cannot_carry(env: dict[str, str], backend: str) -> None:
-    assert backends.serves(env, backend) is None
-
-
-@pytest.mark.parametrize("backend", ["opencode", "mimo"])
-@pytest.mark.parametrize("address", ["OPENAI_BASE_URL", "OPENAI_API_BASE"])
-def test_serves_no_openai_address_to_a_backend_of_openais_models_alone(
-    backend: str, address: str
-) -> None:
-    env = {"OPENAI_API_KEY": "k", address: "https://plan.example/v1"}
-
-    assert backends.serves(env, backend) is None
-    assert backends.serves(env, "codex") is not None
-    assert backends.serves({"OPENAI_API_KEY": "k"}, backend) == {"OPENAI_API_KEY": "k"}
-
-
-def test_serves_an_anthropic_address_wherever_it_is_read() -> None:
-    env = {"ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "https://gate.example"}
-
-    for backend in ("claude", "omp", "opencode", "mimo"):
-        assert backends.serves(env, backend) == env
 
 
 # --- hosts -------------------------------------------------------------------------------------
@@ -646,19 +610,6 @@ def test_nothing_added_is_the_built_in_backends_alone() -> None:
     assert backends.declared("my-agent") == ((), ())
 
 
-def test_remember_makes_a_backend_of_an_added_cli() -> None:
-    assert backends.remember("", ["/opt/bin/my-agent", "--acp", " "]) == "my-agent"
-    assert backends.speaking() == {"my-agent": ("/opt/bin/my-agent", "--acp")}
-    added = backends.named("my-agent")
-    assert added is not None
-    assert added in backends.profiles()
-    assert added.efforts == ("as configured",)
-    assert added.takes("anything")
-    assert added.resumes
-    assert added.forks
-    assert backends.read("my-agent/whatever")[1] == added
-
-
 def test_a_cli_added_under_a_name_a_harness_driver_claims_is_that_drivers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -678,7 +629,7 @@ def test_a_cli_added_under_a_name_a_harness_driver_claims_is_that_drivers(
         )
 
     added = ("mine", "aliased", "profiled", "broken", "broken-alias")
-    settings.changes(lambda held: held.update(clis={one: [one] for one in added}))
+    writes(clis={one: [one] for one in added})
     # A driver answering to `aliased`, whose profile answers to `profiled` as well, and one
     # called `broken`, answering to `broken-alias`, that will not load.
     monkeypatch.setattr(
@@ -695,50 +646,24 @@ def test_a_cli_added_under_a_name_a_harness_driver_claims_is_that_drivers(
 
     assert backends.unclaimed() == {"mine": ("mine",)}
     assert [one.name for one in backends.profiles()] == ["x", "mine"]
-    # Kept for wherever no driver claims them, and none of those names added again.
+    # Kept for wherever no driver claims them.
     assert set(backends.speaking()) == set(added)
-    for claimed in ("aliased", "profiled", "broken", "broken-alias"):
-        with pytest.raises(ValueError, match="already a backend"):
-            backends.remember("", [claimed])
 
 
-@pytest.mark.parametrize(
-    ("name", "command", "why"),
-    [
-        ("x", [], "needs a command"),
-        ("x", ["  "], "needs a command"),
-        ("", ["claude", "--acp"], "already a backend"),
-        ("", ["/usr/bin/claude-code"], "already a backend"),
-        ("other", ["my-agent"], "called what it runs"),
-    ],
-)
-def test_remember_refuses(name: str, command: list[str], why: str) -> None:
-    with pytest.raises(ValueError, match=why):
-        backends.remember(name, command)
-    assert backends.speaking() == {}
-
-
-def test_remember_again_replaces_the_command_and_keeps_what_was_declared() -> None:
-    settings.changes(
-        lambda held: held.update(
-            clis={
-                "my-agent": {
-                    "command": ["my-agent"],
-                    "hosts": ["api.mine", " "],
-                    "state": ["~/.mine"],
-                }
+def test_an_added_cli_has_the_hosts_and_the_state_declared_of_it() -> None:
+    writes(
+        clis={
+            "my-agent": {
+                "command": ["my-agent"],
+                "hosts": ["api.mine", " "],
+                "state": ["~/.mine"],
             }
-        )
+        }
     )
     assert backends.declared("my-agent") == (("api.mine",), ("~/.mine",))
     added = backends.named("my-agent")
     assert added is not None
     assert added.hosts == ("api.mine",)
-
-    backends.remember("my-agent", ["my-agent", "--v2"])
-
-    assert backends.speaking() == {"my-agent": ("my-agent", "--v2")}
-    assert backends.declared("my-agent") == (("api.mine",), ("~/.mine",))
 
 
 def test_declared_hosts_are_read_as_hosts_whether_written_as_urls_or_not(
@@ -752,36 +677,13 @@ def test_declared_hosts_are_read_as_hosts_whether_written_as_urls_or_not(
         "api.example.com",
         "https://",
     ]
-    settings.changes(
-        lambda held: held.update(
-            clis={"my-agent": {"command": ["my-agent"], "hosts": written}}
-        )
-    )
+    writes(clis={"my-agent": {"command": ["my-agent"], "hosts": written}})
     hosts = ("api.example.com", "*.example.org", "gateway:8080", "2001:db8::1")
     assert backends.declared("my-agent") == (hosts, ())
     assert "'https://' names no host" in caplog.text
 
-    settings.changes(
-        lambda held: held.update(
-            clis={"my-agent": {"command": ["my-agent"], "hosts": ["https://"]}}
-        )
-    )
+    writes(clis={"my-agent": {"command": ["my-agent"], "hosts": ["https://"]}})
     assert backends.declared("my-agent") == ((), ())
-
-    # Read as hosts, but written back as the person wrote them.
-    backends.remember("my-agent", ["my-agent", "--v2"])
-    assert settings.read()["clis"]["my-agent"]["hosts"] == ["https://"]
-
-
-def test_forget_takes_an_added_cli_away() -> None:
-    settings.changes(lambda held: held.update(other=1))
-    backends.remember("my-agent", ["my-agent"])
-    backends.remember("their-agent", ["their-agent"])
-    assert backends.forget("my-agent")
-    assert not backends.forget("my-agent")
-    assert backends.speaking() == {"their-agent": ("their-agent",)}
-    assert backends.named("my-agent") is None
-    assert settings.read()["other"] == 1
 
 
 @pytest.mark.parametrize(
@@ -792,17 +694,15 @@ def test_forget_takes_an_added_cli_away() -> None:
     ],
 )
 def test_speaking_reads_a_hand_edited_file_forgivingly(clis: object) -> None:
-    settings.changes(lambda held: held.update(clis=clis))
+    writes(clis=clis)
     assert backends.speaking() == {}
 
 
-def test_a_mistyped_key_and_a_lone_host_are_read_fixed_and_written_fixed(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+def test_a_mistyped_key_and_a_lone_host_are_read_fixed() -> None:
     at = settings.where()
+    at.parent.mkdir(parents=True, exist_ok=True)
     at.write_text(
-        at.read_text(encoding="utf-8")
-        + '\n[clis.my-agent]\ncomand = ["my-agent", "--acp"]\nhost = "api.mine"\n'
+        '[clis.my-agent]\ncomand = ["my-agent", "--acp"]\nhost = "api.mine"\n'
         'state = "~/.mine"\n',
         encoding="utf-8",
     )
@@ -813,16 +713,6 @@ def test_a_mistyped_key_and_a_lone_host_are_read_fixed_and_written_fixed(
     assert backends.broken("my-agent") is None
     # Read fixed, and the file left as it is: no read writes it.
     assert at.read_text(encoding="utf-8") == written
-
-    with caplog.at_level("INFO", logger="hmz.coganchor._internal.settings"):
-        backends.remember("their-agent", ["their-agent"])
-    assert tomllib.loads(at.read_text(encoding="utf-8"))["clis"]["my-agent"] == {
-        "command": ["my-agent", "--acp"],
-        "hosts": ["api.mine"],
-        "state": ["~/.mine"],
-    }
-    assert "'host' renamed to 'hosts'" in caplog.text
-    assert "'~/.mine' made a list" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -843,7 +733,7 @@ def test_a_mistyped_key_and_a_lone_host_are_read_fixed_and_written_fixed(
 def test_an_entry_that_cannot_be_fixed_is_ignored_and_refused_by_name(
     entry: object, why: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    settings.changes(lambda held: held.update(clis={"my-agent": entry}))
+    writes(clis={"my-agent": entry})
     assert backends.speaking() == {}
     said = backends.broken("my-agent")
     assert said is not None
@@ -857,7 +747,7 @@ def test_an_entry_that_cannot_be_fixed_is_ignored_and_refused_by_name(
 
 def test_broken_is_none_for_a_name_nothing_was_written_under() -> None:
     assert backends.broken("my-agent") is None
-    backends.remember("my-agent", ["my-agent"])
+    writes(clis={"my-agent": ["my-agent"]})
     assert backends.broken("my-agent") is None
 
 
@@ -869,7 +759,7 @@ def test_speaking_reads_an_unreadable_file_as_nothing_added() -> None:
 
 
 def test_speaking_sees_a_change_made_since_it_last_read() -> None:
-    backends.remember("my-agent", ["my-agent"])
+    writes(clis={"my-agent": ["my-agent"]})
     assert "my-agent" in backends.speaking()
     settings.where().write_text(
         'clis.their-agent = ["their-agent", "--x"]\n', encoding="utf-8"
@@ -896,3 +786,20 @@ def test_speaking_reads_another_homes_file_afresh(
 def test_a_model_is_a_name_and_its_efforts() -> None:
     assert Model("m", ("high",)) == Model("m", ("high",), swarms=False)
     assert Model("m", ()) != Model("m", (), swarms=True)
+
+
+# --- what a project has a CLI run -----------------------------------------------------------------
+
+
+def test_every_cli_s_launchers_are_files_of_a_kind_that_is_read() -> None:
+    launchers = [one for profile in backends.harnesses() for one in profile.launchers]
+
+    assert launchers, "some CLI reads a project's hooks"
+    for launcher in launchers:
+        assert not launcher.path.startswith(("/", "~")), launcher
+        kinds = (
+            (".json", ".jsonc", ".toml", ".yml")
+            if launcher.keys
+            else ("/", ".json", ".npmrc")
+        )
+        assert launcher.path.endswith(kinds), launcher

@@ -57,6 +57,10 @@ async fn the_person_writes_and_removes_lines() {
             json!({"key": " ", "value": "x"}),
             "a line of the board is named",
         ),
+        (
+            json!({"key": "", "value": "x"}),
+            "a line of the board is named",
+        ),
     ] {
         assert_eq!(alice.asks("board", said).await, no(why));
     }
@@ -88,6 +92,13 @@ fn a_line_is_changed_by_those_whose_it_is() {
     board.put("k", "4", None, None, Whose::User).unwrap();
     assert_eq!(stands(), ["k|4||user|user"]);
     assert_eq!(board.remove("k", Whose::User), Ok(true));
+    assert!(stands().is_empty());
+    // And one that is the run's alone is the run's.
+    let flow = |value| board.put("k", value, None, Some(Whose::Flow), Whose::Flow);
+    flow("5").unwrap();
+    flow("6").unwrap();
+    assert_eq!(stands(), ["k|6||flow|flow"]);
+    assert_eq!(board.remove("k", Whose::Flow), Ok(true));
     assert!(stands().is_empty());
 }
 

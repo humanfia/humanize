@@ -292,7 +292,6 @@ def _assert_touch_rooms(page: Page, selectors: tuple[str, ...], label: str) -> N
 def test_all_six_views_fit_phone_widths_without_horizontal_scroll(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    asking: None,
     engine: str,
     width: int,
     height: int,
@@ -442,7 +441,7 @@ def test_all_six_views_fit_phone_widths_without_horizontal_scroll(
 
 
 def test_soft_keyboard_raises_composer_and_send_button_via_visual_viewport(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None, engine: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine: str
 ) -> None:
     """Soft keyboard shrinking visualViewport keeps composer and send button visible."""
     install(tmp_path, monkeypatch)
@@ -674,7 +673,6 @@ def test_soft_keyboard_raises_composer_and_send_button_via_visual_viewport(
 def test_landscape_phone_renders_full_width_dialogs_without_overflow(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    asking: None,
     engine: str,
     width: int,
     height: int,

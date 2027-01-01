@@ -117,11 +117,13 @@ def owning(
 ) -> Here:
     """Has each agent of a class have an owner that starts its CLI, as its driver has one.
 
-    Held to nothing, but by :func:`~.owner_scripted.fenced`, which is all that such an owner is
-    told: nothing here puts a fence up. What `runs` says besides is `said`.
+    It starts what is of no session too. Held to nothing, but by
+    :func:`~.owner_scripted.fenced`, which is all that such an owner is told: nothing here puts a
+    fence up. What `runs` says besides is `said`.
     """
     here = Here(tmp_path, harness)
     here.programs.keeps.of_user(tmp_path / "home").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("hmz.coganchor.owned._bound", here.owner)
     names, makes = count(1), made.__init__
 
     def owned(self: AgentBase, config: AgentConfig, *rest: Any, **over: Any) -> None:

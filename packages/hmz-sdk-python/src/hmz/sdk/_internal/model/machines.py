@@ -6,8 +6,8 @@ Slurm cluster this machine submits to, or any driver found as a package. Every o
 same record (:class:`Runtime`): its driver, its name, its config -- whatever that driver's
 `Config` reads, which only the driver checks -- and what is Humanize's own beside it, the
 workdir an `-e` naming it with none works in and the runtimes it falls back to. Where it is
-written down and what it is when it is reached are :mod:`hmz.coganchor.machines.store`'s and
-the driver's, which a client asks the daemon.
+written down is the daemon's, and what it is when it is reached its driver's, which a client asks
+the daemon.
 
 Here, at the bottom, because every end reads one: the daemon keeps them, the terminal
 interface writes one on a form, and the SDK hands them out.

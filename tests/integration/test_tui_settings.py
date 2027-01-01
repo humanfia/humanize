@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from textual.widgets import Button, OptionList
 
-from hmz.sdk._internal.places import config
+from hmz.sdk._internal.places import config, data
 from hmz.sdk.client import Client
 from hmz.sdk.frontend import MachineRecord
 from hmz.tui import Humanize
@@ -57,9 +57,8 @@ pytestmark = pytest.mark.usefixtures("daemon")
 
 
 @pytest.fixture
-def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` on `PATH`, really asked what it runs as the interface opens."""
-    del asking
     return stand_in(tmp_path, monkeypatch)
 
 
@@ -275,10 +274,10 @@ async def test_the_accounts_and_runtimes_pages_start_empty(workspace: Path) -> N
 async def test_the_accounts_page_says_what_the_page_says_in_chinese(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.coganchor import providers
+    from hmz.sdk import Hmz
     from hmz.tui import words
 
-    providers.add("claude", "work", env={"ANTHROPIC_API_KEY": "key"})
+    Hmz().accounts.make("claude", "work", "key", {"ANTHROPIC_API_KEY": "key"})
     for name in ("LC_ALL", "LC_MESSAGES"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("LANG", "zh_CN.UTF-8")
@@ -317,11 +316,11 @@ async def test_the_accounts_page_says_what_the_page_says_in_chinese(
 async def test_an_account_that_cannot_be_removed_is_said_on_saving(
     workspace: Path,
 ) -> None:
-    from hmz.coganchor import providers
+    from hmz.sdk import Hmz
 
-    providers.add("claude", "work", env={"ANTHROPIC_API_KEY": "key"})
+    Hmz().accounts.make("claude", "work", "key", {"ANTHROPIC_API_KEY": "key"})
     # Its directory kept from being emptied, as one another user owns would be.
-    held = providers.where("claude", "work")
+    held = data() / "providers" / "claude" / "work"
     (held / "credentials").write_text("{}")
     held.chmod(0o500)
     try:

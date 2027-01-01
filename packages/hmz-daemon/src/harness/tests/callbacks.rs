@@ -598,6 +598,7 @@ async fn crossed_in(
         ("acme.toml", vec!["mcp.*.command"]),
         ("acme.yaml", vec!["mcp.*.command"]),
         (".acme/plugins/", vec![]),
+        (".acme/hooks.v1.json", vec![]),
     ];
     let launchers: Vec<_> = launchers
         .into_iter()
@@ -630,6 +631,8 @@ async fn req_daemon_101_each_file_and_setting_that_would_act_elsewhere_is_named(
             "b: &b {command: x}\nmcp: {a: {<<: *b}}\n",
         ),
         ("/work/repo/.acme/plugins/p", ""),
+        // One that is read for nothing else is held for being there.
+        ("/work/repo/.acme/hooks.v1.json", "{}"),
         ("/work/repo/deep/acme.toml", "[mcp"),
         (
             "/work/.mcp.json",
@@ -643,6 +646,7 @@ async fn req_daemon_101_each_file_and_setting_that_would_act_elsewhere_is_named(
     let mut named: Vec<_> = named.split("; ").collect();
     named.sort_unstable();
     let want = [
+        ".acme/hooks.v1.json",
         ".acme/plugins/",
         ".acme/settings.json: hooks",
         "acme.toml: mcp.*.command",
