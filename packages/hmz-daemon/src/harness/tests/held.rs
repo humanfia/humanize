@@ -775,6 +775,47 @@ async fn a_home_shows_nothing_that_may_not_be_read() {
     assert_eq!(turn["home"]["at"], home["at"]);
 }
 
+/// A directory that is to be there is made in the user's home where the permission lets one be
+/// written there, and one that it does not is left out with no error.
+#[tokio::test]
+async fn a_home_makes_no_directory_its_permission_keeps() {
+    let one = One::of(written(), |world, opened| {
+        let held = json!([
+            {"path": world.at("home/.x"), "access": "write"},
+            {"path": world.at("home/.x/kept"), "access": "read"},
+        ]);
+        opened.permission.granular = serde_json::from_value(held).unwrap();
+    });
+    let asked = json!({"session_id": "s"});
+    let home = one.pair.asks("home.open", asked).await.unwrap();
+    let makes = json!(["kept", "kept/deep", "open", "open/deep"]);
+    let asked = json!({"home": home["home"], "makes": makes});
+    one.pair.asks("home.write", asked).await.unwrap();
+    assert!(Path::new(&one.at("home/.x/open/deep")).is_dir());
+    assert!(!Path::new(&one.at("home/.x/kept")).exists());
+}
+
+/// What is said of the work of a CLI is where that is on its machine, which the directory it is
+/// given here may not say; and to one that runs there, where its programs are.
+#[tokio::test]
+async fn a_program_is_told_where_its_work_is_over_there() {
+    for place in [Place::Mirror, Place::There] {
+        let one = One::of(free(), |_, opened| {
+            elsewhere(opened, "ssh://box", place);
+            opened.put.far.remote_path = Some("~/work".to_owned());
+            opened.put.far.target_paths = vec!["/opt/bin".to_owned(), "/opt/b in".to_owned()];
+        });
+        let cog = one.starts(json!({})).await.unwrap()["cog"].take();
+        assert_eq!(cog["target"], "ssh://box", "{place:?}");
+        assert_eq!(cog["remote-path"], "~/work", "{place:?}");
+        let paths = match place {
+            Place::There => json!(["/opt/bin", "/opt/b in"]),
+            _ => Value::Null,
+        };
+        assert_eq!(cog["target-path"], paths, "{place:?}");
+    }
+}
+
 /// Closing a session ends its programs and takes its homes away, and those of
 /// another go on; the end of the driver's process does it for all.
 #[tokio::test]

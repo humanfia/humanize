@@ -30,6 +30,8 @@ pub(in crate::harness) struct Side {
     refuses: Mutex<Option<Failure>>,
     /// Whether nothing it is asked is ever answered.
     silent: bool,
+    /// Whether its hook answers with a fault alone.
+    fails: bool,
     gated: bool,
     /// What it was told that its fence takes away.
     pub warned: Mutex<Vec<String>>,
@@ -90,6 +92,9 @@ impl Route for Side {
         };
         let what = json!([tool, input]);
         self.is_asked(&asked.session_id, &asked.turn_id, what).await;
+        if self.fails {
+            return Err(ErrorKind::HarnessUnrecoverable.fault("the hook broke"));
+        }
         Ok(Said::PreToolUse {
             block: tool == "Bash",
             reason: "no shell here".to_owned(),
@@ -325,6 +330,60 @@ async fn req_hrndrv_059_commands_hooks_and_a_preload_are_answered() {
     assert_eq!(side.asked(), want);
 }
 
+/// What a preload tells of is done already: it is answered with nothing whatever the flow's hook
+/// says to it, and a line that tells of nothing is passed over.
+#[tokio::test]
+async fn what_a_preload_tells_of_is_never_refused() {
+    let lets = Arc::new(Side::in_turn());
+    let fails = Arc::new(Side {
+        fails: true,
+        ..Side::in_turn()
+    });
+    let pair = pair(json!({}), &[("one", &lets), ("two", &fails)], echoes);
+    for (session, side) in [("one", &lets), ("two", &fails)] {
+        let (_, to) = started(&pair, session).await;
+        let nothing = [
+            r#"{"what": "ls"}"#,
+            r#"{"did": "", "what": "ls"}"#,
+            r#"{"did": 1, "what": "ls"}"#,
+            r#"["spawn", "ls"]"#,
+            "{",
+            "",
+        ];
+        for line in nothing {
+            let said = says(&pair, &to, "said", line).await;
+            assert_eq!(said.unwrap(), Value::Null, "{line}");
+        }
+        assert_eq!(side.asked(), Vec::<Value>::new());
+        // The hook of the first refuses this tool.
+        for line in [
+            r#"{"did": "Bash", "what": "ls"}"#,
+            r#"{"did": "spawn", "what": ["ls"]}"#,
+        ] {
+            let said = says(&pair, &to, "said", line).await;
+            assert_eq!(said.unwrap(), Value::Null, "{line}");
+        }
+        let want = [
+            json!(["Bash", {"about": "ls"}]),
+            json!(["spawn", {"about": ""}]),
+        ];
+        assert_eq!(side.asked(), want);
+    }
+}
+
+/// What is called back is of a kind there is, and the flow is asked nothing of any other.
+#[tokio::test]
+async fn a_callback_of_no_kind_there_is_is_refused() {
+    let side = Arc::new(Side::in_turn());
+    let pair = pair(json!({}), &[("one", &side)], echoes);
+    let (_, to) = started(&pair, "one").await;
+    for line in [calls_note(1), reaches_for("Read")] {
+        let why = says(&pair, &to, "nope", &line).await.unwrap_err();
+        assert_eq!(why.code, Some(404), "{why:?}");
+    }
+    assert_eq!(side.asked(), Vec::<Value>::new());
+}
+
 /// A hook table asks of other moments too, which wait for nothing; and what cannot be read may be
 /// a tool all the same.
 #[tokio::test]
@@ -494,21 +553,10 @@ async fn req_daemon_101_nothing_is_started_where_settings_would_act_elsewhere() 
     assert_eq!(pair.far.called("turns.start"), 0);
 }
 
-/// What a project on another machine has, looked through for a CLI that runs so.
-async fn crossed(files: &[(&str, &str)], whither: Whither) -> Result<(), Failure> {
-    let far = crate::coganchor::fake::FakeController::new(|_| Does::ends(1, ""));
-    far.makes("/work/repo/deep");
-    for (path, text) in files {
-        far.puts(path, text.as_bytes());
-    }
-    let placement: Spot = serde_json::from_value(json!({
-        "driver": "ssh", "provider": "box", "workdir": "/work/repo/deep",
-        "anchor": {"target": "ssh://box", "workspace": "/work/repo"},
-    }))
-    .unwrap();
-    let runs = Runs {
+fn runs_at(whither: Whither, cwd: &str) -> Runs {
+    Runs {
         whither,
-        cwd: "/work/repo/deep".to_owned(),
+        cwd: cwd.to_owned(),
         home: None,
         kept: None,
         given: None,
@@ -519,7 +567,31 @@ async fn crossed(files: &[(&str, &str)], whither: Whither) -> Result<(), Failure
         native: false,
         tools: Vec::new(),
         hook: Vec::new(),
-    };
+    }
+}
+
+/// What a project on another machine has, looked through for a CLI that runs so.
+async fn crossed(files: &[(&str, &str)], whither: Whither) -> Result<(), Failure> {
+    crossed_in(files, whither, ("/work/repo", "/work/repo/deep")).await
+}
+
+/// The same of a session in a directory of a workspace.
+async fn crossed_in(
+    files: &[(&str, &str)],
+    whither: Whither,
+    (workspace, workdir): (&str, &str),
+) -> Result<(), Failure> {
+    let far = crate::coganchor::fake::FakeController::new(|_| Does::ends(1, ""));
+    far.makes(&crate::envs::paths::normal(workdir));
+    for (path, text) in files {
+        far.puts(path, text.as_bytes());
+    }
+    let placement: Spot = serde_json::from_value(json!({
+        "driver": "ssh", "provider": "box", "workdir": workdir,
+        "anchor": {"target": "ssh://box", "workspace": workspace},
+    }))
+    .unwrap();
+    let runs = runs_at(whither, workdir);
     let launchers = [
         (".acme/settings.json", vec!["hooks", "env"]),
         (".mcp.json", vec!["mcpServers.*.command"]),
@@ -579,6 +651,78 @@ async fn req_daemon_101_each_file_and_setting_that_would_act_elsewhere_is_named(
         "deep/acme.toml (unreadable)",
     ];
     assert_eq!(named, want);
+}
+
+/// REQ-DAEMON-101: a CLI on a third machine is as far from its work as one here, and who reads the
+/// refusal is told which machine the work is on.
+#[tokio::test]
+async fn req_daemon_101_a_cli_on_a_third_machine_is_as_far_from_its_work() {
+    let hooks = r#"{"hooks": {"a": [1]}}"#;
+    let files = [("/work/repo/.acme/settings.json", hooks)];
+    for whither in [Whither::Here, Whither::Apart] {
+        let why = crossed(&files, whither).await.unwrap_err();
+        assert_eq!(why.kind, "UnsupportedOperation");
+        for part in ["ssh://box", "(.acme/settings.json: hooks)"] {
+            assert!(why.message.contains(part), "{}", why.message);
+        }
+    }
+}
+
+/// REQ-DAEMON-101: the directories looked in are those of the machine, however the workspace and
+/// the directory of the session are spelled, and the root of it is one of them.
+#[tokio::test]
+async fn req_daemon_101_a_project_is_looked_through_however_it_is_spelled() {
+    let hooks = r#"{"hooks": {"a": [1]}}"#;
+    let own = ".acme/settings.json: hooks";
+    for (workspace, workdir, above, within) in [
+        ("/", "/desk", "", Some("/desk")),
+        ("/", "//desk", "", Some("/desk")),
+        ("/", "/", "", None),
+        ("//w", "//w/desk", "/w", Some("/w/desk")),
+        ("//w", "/w/desk", "/w", Some("/w/desk")),
+        ("/w", "//w//desk/", "/w", Some("/w/desk")),
+    ] {
+        let at = |one: &str| format!("{one}/.acme/settings.json");
+        let all = [Some(above), within];
+        let files: Vec<_> = all.into_iter().flatten().map(at).collect();
+        let files: Vec<_> = files.iter().map(|one| (one.as_str(), hooks)).collect();
+        let placed = (workspace, workdir);
+        let why = crossed_in(&files, Whither::Here, placed).await.unwrap_err();
+        let want = match within {
+            Some(_) => format!("(desk/{own}; {own})"),
+            None => format!("({own})"),
+        };
+        assert!(why.message.contains(&want), "{placed:?}: {}", why.message);
+    }
+}
+
+/// A CLI that reads nothing of a project starts nothing for it, and its work is not reached to
+/// find that out: a machine that cannot be reached is in the way of none of these.
+#[tokio::test]
+async fn a_cli_that_reads_no_settings_has_no_machine_asked() {
+    let far = crate::coganchor::fake::FakeController::new(|_| Does::ends(1, ""));
+    let gone = || Failure::refused(503, "gone");
+    far.fails("anchors.open", gone());
+    let placement: Spot = serde_json::from_value(json!({
+        "driver": "ssh", "provider": "box", "workdir": "/work",
+        "anchor": {"target": "ssh://box", "workspace": "/work"},
+    }))
+    .unwrap();
+    let controller: Arc<dyn crate::seam::reach::Controller> = far.clone();
+    let crosses = async |launchers: &[Launcher]| {
+        let runs = runs_at(Whither::Here, "/work");
+        let of = (&placement, &runs);
+        crate::harness::crossing::crosses(Some(&controller), "acme", launchers, of).await
+    };
+    crosses(&[]).await.unwrap();
+    assert!(far.calls().is_empty(), "{:?}", far.calls());
+    // One that reads any cannot do without.
+    let reads = Launcher {
+        path: ".mcp.json".to_owned(),
+        keys: None,
+    };
+    let why = crosses(&[reads]).await.unwrap_err();
+    assert_eq!(why.kind, "HarnessDropped");
 }
 
 #[tokio::test]

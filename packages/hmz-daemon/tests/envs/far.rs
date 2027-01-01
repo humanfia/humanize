@@ -9,14 +9,16 @@ use std::time::{Duration, Instant};
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::env::{Command, EntryKind, EnvDriver};
 use hmz_daemon::seam::reach::{Controller, Envs};
+use nix::errno::Errno;
 use nix::sys::signal::Signal;
 use percent_encoding::percent_decode_str;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
 use crate::common::pythons::script;
-use crate::controller::{Double, Over, gone};
+use crate::controller::{Double, Over, gone, refused};
 use crate::home::{Home, ends, reads, says, soon};
+use crate::local::here;
 
 /// The machine `b` is there whoever opens it, and so are `c`, which is another, and `s`, whose
 /// directories are this machine's. `m` is brought up by its driver.
@@ -195,6 +197,38 @@ async fn a_command_runs_there_with_its_variables_and_its_streams_apart() {
             why.message.starts_with("could not run 'no-such-program'"),
             "{why}"
         );
+    }
+}
+
+/// A command that is over by the time its input is ended is not failed for that, and one nobody
+/// says the end of is not taken to have succeeded.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_there_ends_as_it_says_it_did() {
+    let there = there("b").await;
+    let over = refused(Errno::ESRCH, "exec-1");
+    *there.double.denies.lock().unwrap() = Some(("exec.stdin", over));
+    there.double.asked.lock().unwrap().clear();
+    let (status, out, err) = there.runs("echo out; echo err >&2; exit 3").await.unwrap();
+    there.double.hears("exec.stdin").await;
+    assert_eq!((status, &*out, &*err), (3, "out\n", "err\n"));
+
+    *there.double.denies.lock().unwrap() = None;
+    there.double.ends_unsaid.store(true, Ordering::SeqCst);
+    let (status, out, _) = there.runs("echo out").await.unwrap();
+    assert_eq!((status, &*out), (1, "out\n"));
+}
+
+/// What a command writes that is no text is replaced, here and there, and the rest of it is read.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_command_writes_need_not_be_text() {
+    let there = there("b").await;
+    let here = here().await;
+    for env in [&there.env, &here.env] {
+        let writes = Command::Script(r"printf '\377\376 ok'; printf '\377 no' >&2".into());
+        let ran = env.exec(writes, None, &[]).await.unwrap();
+        assert_eq!(ran.status, 0);
+        assert_eq!(ran.stdout, "\u{fffd}\u{fffd} ok");
+        assert_eq!(ran.stderr, "\u{fffd} no");
     }
 }
 

@@ -333,6 +333,86 @@ async fn nothing_is_written_through_a_link() {
     assert_eq!(fs::read_dir(&mine).unwrap().count(), 1);
 }
 
+/// A copy is its user's alone to read, whatever else makes files here; and one whose user has let
+/// others read it goes on as they left it.
+#[tokio::test]
+async fn a_copy_is_its_users_alone() {
+    let far = Far::new();
+    let theirs = "sessions/b/c-1.jsonl";
+    fs::create_dir_all(far.kept().join("sessions/b")).unwrap();
+    fs::write(far.kept().join(theirs), b"one\n").unwrap();
+    let mode = fs::Permissions::from_mode(0o640);
+    fs::set_permissions(far.kept().join(theirs), mode).unwrap();
+    fs::create_dir(far.there("sessions/b")).unwrap();
+    let process = far.starts().await;
+    for log in [LOG, theirs] {
+        adds(&far.there(log), b"one\ntwo\n");
+    }
+    fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
+    far.ends(&process).await;
+    for (name, want, mode) in [
+        (LOG, &b"one\ntwo\n"[..], 0o600),
+        ("c-1.sqlite", b"whole", 0o600),
+        (theirs, b"one\ntwo\n", 0o640),
+    ] {
+        assert_eq!(far.here(name).as_deref(), Some(want), "{name}");
+        let found = fs::metadata(far.kept().join(name)).unwrap();
+        assert_eq!(found.permissions().mode() & 0o777, mode, "{name}");
+    }
+}
+
+/// A machine may say that it has more than it was asked for: what is not of the conversation, or
+/// is not in the home, is neither asked for nor written anywhere.
+#[tokio::test]
+async fn what_a_machine_says_besides_is_not_copied() {
+    let far = Far::new();
+    let process = far.starts().await;
+    let all = [
+        LOG,
+        "sessions/../../escaped/c-1.jsonl",
+        "sessions/../c-1.jsonl",
+        "../c-1.jsonl",
+        "/sessions/c-1.jsonl",
+        ".credentials.json",
+        "sessions/a/c-2.jsonl",
+    ];
+    for name in [".credentials.json", "sessions/a/c-2.jsonl", "c-1.jsonl"] {
+        fs::write(far.there(name), b"secret\n").unwrap();
+    }
+    fs::write(far.at.path().join("c-1.jsonl"), b"secret\n").unwrap();
+    fs::create_dir(far.at.path().join("escaped")).unwrap();
+    fs::write(far.at.path().join("escaped/c-1.jsonl"), b"secret\n").unwrap();
+    fs::write(far.there(LOG), b"own\n").unwrap();
+    let asked = Arc::<Mutex<Vec<String>>>::default();
+    let asks = asked.clone();
+    far.fates(move |path, _, _| {
+        lock(&asks).push(path.to_owned());
+        None
+    });
+    let said = all.map(|name| {
+        // One whose name leads to no file is said to be another's.
+        let found = fs::metadata(far.at.path().join("home").join(name));
+        let (size, dev, ino) = found.map_or((7, 1, 1), |one| (one.len(), one.dev(), one.ino()));
+        format!("{size} {dev}:{ino} {name}\n")
+    });
+    *lock(&far.lists) = Some(said.concat());
+    far.ends(&process).await;
+    assert_eq!(far.here(LOG).as_deref(), Some(&b"own\n"[..]));
+    let mut asked = lock(&asked).clone();
+    asked.dedup();
+    assert_eq!(asked, [LOG]);
+    // Of what is here, nothing but that.
+    let mut left = vec![far.kept()];
+    let mut files = Vec::new();
+    while let Some(at) = left.pop() {
+        for one in fs::read_dir(at).unwrap() {
+            let one = one.unwrap().path();
+            if one.is_dir() { &mut left } else { &mut files }.push(one);
+        }
+    }
+    assert_eq!(files, [far.kept().join(LOG)]);
+}
+
 /// A machine that does not answer fails nothing, and what was missed is copied
 /// once it does.
 #[tokio::test]
