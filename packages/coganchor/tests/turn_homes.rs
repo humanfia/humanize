@@ -340,6 +340,37 @@ fn req_coganchor_022_a_private_file_is_left_out_under_another_name() {
     assert_eq!(said.text(), "open.json\nran\n", "{said:?}");
 }
 
+/// REQ-COGANCHOR-022: nor is it by a link, however that spells the store where the case of a name
+/// says nothing, and nothing is written back there.
+#[test]
+fn req_coganchor_022_a_private_file_is_left_out_however_a_link_spells_it() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    let store = machine.user.join(".local/share/hmz");
+    fs::create_dir_all(&store).unwrap();
+    fs::write(store.join("secrets.json"), "secret").unwrap();
+    let spelled = match cfg!(target_os = "macos") {
+        true => ".LOCAL/Share/HMZ/Secrets.JSON",
+        false => ".local/share/hmz/secrets.json",
+    };
+    machine.has("open.json", "open");
+    for name in ["a.json", "b.json"] {
+        symlink(machine.user.join(spelled), machine.cli().join(name)).unwrap();
+    }
+    let said = homed(
+        &machine,
+        "cd \"$CLI\"; ls a.json 2>/dev/null; cat a.json b.json 2>/dev/null; \
+         echo changed > .t && mv .t b.json; echo ran",
+        json!({"rewrites": ["a.json", "open.json"]}),
+        json!({"fence": machine.fence(&[&machine.user], &[])}),
+    );
+    assert_eq!(said.text(), "ran\n", "{said:?}");
+    let kept = fs::read_to_string(store.join("secrets.json")).unwrap();
+    assert_eq!(kept, "secret");
+}
+
 /// A file goes back only where the program could have written it.
 #[test]
 fn nothing_is_written_back_past_the_fence() {
@@ -1640,6 +1671,47 @@ fn req_coganchor_027_a_database_that_goes_back_names_the_users_files() {
     let mut wanted = vec![is(&cli, "s/new"), is(&cli, "s/old"), is(&at, "s/none")];
     wanted.sort();
     assert_eq!(rows(&cli.join("s/of.db")), wanted);
+}
+
+/// What `kept` names and the program made is moved to the user's home within the fence, and names
+/// what is there.
+#[test]
+fn a_database_made_inside_a_fence_is_moved_to_the_users_home() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    machine.has("s/old", "a\n");
+    let cli = machine.cli();
+    for (write, goes) in [(vec![], false), (vec![&*cli], true)] {
+        let mut client = machine.client();
+        let (handle, at) = opened(&mut client);
+        let made = machine.root.join(format!("made-{goes}.db"));
+        let database = rusqlite::Connection::open(&made).unwrap();
+        database.execute("create table t (path text)", []).unwrap();
+        let path = at.join("s/old").display().to_string();
+        database
+            .execute("insert into t values (?)", [path])
+            .unwrap();
+        drop(database);
+        let keys = json!({
+            "at": at, "kept": ["state_*.db"], "records": [["state_*.db", "t", "path"]],
+        });
+        let script = format!("cp '{}' \"$CLI/state_1.db\"", made.display());
+        let more = json!({"home": home(keys), "fence": machine.fence(&write, &[])});
+        let said = client.ran(&machine, &script, more);
+        assert_eq!(said.code(), 0, "{said:?}");
+        client.ok("homes.close", json!({"home": handle}));
+        let theirs = cli.join("state_1.db");
+        assert_eq!(theirs.exists(), goes);
+        if goes {
+            let database = rusqlite::Connection::open(&theirs).unwrap();
+            let named: String = database
+                .query_row("select path from t", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(named, cli.join("s/old").display().to_string());
+        }
+    }
 }
 
 /// `turns.start`: a cog whose `home` says nothing, however it does, has none, and one in a list of

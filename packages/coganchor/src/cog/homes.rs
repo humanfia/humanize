@@ -1372,6 +1372,9 @@ mod tests {
         for one in [&left, &young, &alien] {
             std::fs::create_dir(one).unwrap();
         }
+        // With a home in it, and what its program left there.
+        std::fs::create_dir(left.join("hmz.h0m30000")).unwrap();
+        std::fs::write(left.join("hmz.h0m30000/auth.json"), "a token").unwrap();
         std::os::unix::fs::symlink(elsewhere.path(), &linked).unwrap();
         let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
         for one in [&live.dir, &left, &alien, elsewhere.path()] {

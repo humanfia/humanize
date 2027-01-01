@@ -997,6 +997,44 @@ fn a_directory_swapped_for_a_link_once_judged_is_not_written_through() {
     assert_eq!(read(&moved.join(".credentials.json")), "refreshed\n");
 }
 
+/// What the CLI rewrites is copied out of the directory that was judged, though another program of
+/// the user's puts a link in its place the moment it was.
+#[test]
+fn a_cli_home_swapped_for_a_link_once_judged_is_not_copied_through() {
+    let tmp = tmp();
+    let (user, store) = beside_a_store(&tmp.path);
+    write(&store.join("settings.json"), "stored\n");
+    let (real, moved) = (user.join(".claude"), user.join("moved"));
+    let granted = inside(&[&user]);
+    let (judged, led, to) = (real.join("settings.json"), store.clone(), moved.clone());
+    let at = real.clone();
+    let home = build_with(
+        &claude(),
+        &env(&user),
+        Options {
+            readable: Box::new(move |path| {
+                let allowed = granted(path);
+                if Path::new(path) == judged && !to.exists() {
+                    fs::rename(&at, &to).expect("moved");
+                    symlink(&led, &at).expect("linked");
+                }
+                allowed
+            }),
+            ..under(&tmp.path.join("homes"))
+        },
+    )
+    .expect("built");
+
+    assert!(is_link(&real));
+    assert_eq!(
+        read(&home.dir().join("settings.json")),
+        read(&moved.join("settings.json"))
+    );
+    assert!(!home.dir().join(".credentials.json").exists());
+    home.drop_home().expect("dropped");
+    assert_eq!(read(&store.join("settings.json")), "stored\n");
+}
+
 /// What a program saved in its home is read as it was looked at, though a link is put in its place
 /// while where it goes is judged.
 #[test]
@@ -1144,6 +1182,38 @@ fn what_the_cli_made_is_not_moved_through_a_link_planted_for_it() {
 
     home.drop_home().expect("dropped");
 
+    assert!(!target.exists());
+}
+
+/// Nor is it where the home is on another device than the user's own.
+#[cfg(target_os = "linux")]
+#[test]
+fn what_the_cli_made_on_another_device_is_not_moved_through_a_link() {
+    use std::os::unix::fs::MetadataExt as _;
+    let tmp = tmp();
+    let other = tempfile::tempdir_in("/dev/shm").expect("a directory");
+    let device = |at: &Path| fs::metadata(at).expect("there").dev();
+    if device(other.path()) == device(&tmp.path) {
+        return eprintln!("skipped: this machine has no second device to write");
+    }
+    let user = user(&tmp.path);
+    let spec = Virtual {
+        variable: s("CLAUDE_CONFIG_DIR"),
+        default: s(".claude"),
+        kept: vec![s("state_*.sqlite*")],
+        ..Virtual::default()
+    };
+    let home = built(&spec, &env(&user), other.path());
+    write(&home.dir().join("state_1.sqlite"), "payload\n");
+    write(&home.dir().join("state_2.sqlite"), "payload\n");
+    let target = tmp.path.join("authorized_keys");
+    let planted = user.join(".claude/state_2.sqlite");
+    symlink(&target, &planted).expect("linked");
+
+    home.drop_home().expect("dropped");
+
+    assert_eq!(read(&user.join(".claude/state_1.sqlite")), "payload\n");
+    assert!(is_link(&planted));
     assert!(!target.exists());
 }
 
