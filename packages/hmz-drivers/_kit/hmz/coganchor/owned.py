@@ -391,11 +391,8 @@ class Start:
             asked["cwd"] = os.fspath(cwd)
         if env is not None:
             has = {**os.environ, **self.settled}
-            asked["env"] = {
-                name: value
-                for name, value in env.items()
-                if name in self.placed or has.get(name) != value
-            }
+            over = {name: value for name, value in env.items() if name in self.placed}
+            asked["env"] = over | dict(env.items() - has.items())
             asked["unset"] = [*((has.keys() | self.placed.keys()) - env.keys())]
         if self.home:
             asked["home"] = self.home
