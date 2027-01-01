@@ -767,6 +767,7 @@ mod tests {
             "--tell=relative",
             "--target-path=relative",
             "--target-path=/a:/b",
+            "--target-path=/a\n/b",
             "--target=nonsense://x",
             "--harness=nowhere",
         ] {

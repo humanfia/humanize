@@ -127,6 +127,52 @@ auto = true
     assert_eq!(lab.refused("machines.remove", own).0, 404);
 }
 
+/// What stands where the machines go and is no table of them gives way to the first that is saved,
+/// and nothing else of the file does.
+#[test]
+fn a_machine_is_saved_over_what_is_no_table() {
+    let mut lab = lab("# Written by hand.\nlanguage = \"en\"   # and kept\nmachines = \"junk\"\n");
+    let asked = json!({ "driver": "ssh", "name": "box", "config": { "host": "h" } });
+    let set = lab.client.does("machines.set", asked);
+    assert_eq!(names(&set, "machines"), ["ssh:box"]);
+    let kept = lab.kept();
+    let was = "# Written by hand.\nlanguage = \"en\"   # and kept\n";
+    assert!(kept.starts_with(was), "{kept}");
+    assert!(!kept.contains("junk"), "{kept}");
+}
+
+/// What of the settings reads as no machine is left where it is and out of the list, and the
+/// machines beside it are in it.
+#[test]
+fn what_is_no_machine_hides_none() {
+    let hand = "\
+[machines]
+docker = \"text\"
+
+[machines.local.here]
+
+[machines.ssh]
+listed = [1]
+
+[machines.ssh.lab]
+host = \"h\"
+
+[machines.ssh.off]
+host = \"h\"
+workdir = \"relative\"
+
+[machines.ssh.-bad]
+host = \"h\"
+
+[machines.slurm.queue]
+";
+    let mut lab = lab(hand);
+    let listed = lab.client.does("machines.list", json!({}));
+    assert_eq!(names(&listed, "machines"), ["slurm:queue", "ssh:lab"]);
+    let kept = std::fs::read_to_string(lab.env.settings_toml()).unwrap();
+    assert_eq!(kept, hand);
+}
+
 /// `harness` and `affinity` are what an older Humanize kept of a machine of its own
 /// drivers, and are settings like any other of a driver somebody added.
 #[test]

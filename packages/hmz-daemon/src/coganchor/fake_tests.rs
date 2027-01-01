@@ -145,6 +145,25 @@ async fn commands_do_as_the_script_says() {
     assert!(is_gone(&why.unwrap_err()));
 }
 
+/// What a command had written by the time the connection went is read all the same, and only then
+/// is it over.
+#[tokio::test]
+async fn what_was_written_before_a_connection_went_is_read() {
+    let far = echoes();
+    let (_, anchor) = opened(&far).await;
+    let running = anchor.start(Start::new(["cat"], "/")).await.unwrap();
+    for some in [&b"one "[..], b"two ", b"three"] {
+        running.write(some).await.unwrap();
+    }
+    far.cuts();
+    assert_eq!(running.wait().await, Status::Lost);
+    let mut read = Vec::new();
+    while let Some((_, some)) = running.read().await {
+        read.extend(some);
+    }
+    assert_eq!(read, b"one two three");
+}
+
 #[tokio::test]
 async fn a_signal_ends_a_command_only_where_it_would() {
     let far = echoes();

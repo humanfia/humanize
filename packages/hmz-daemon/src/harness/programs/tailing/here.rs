@@ -343,3 +343,26 @@ impl Drop for Whole {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A copy that somebody else has written to since it was looked at is theirs, whole.
+    #[test]
+    fn a_copy_somebody_else_wrote_to_is_left_alone() {
+        let at = tempfile::tempdir().unwrap();
+        let kept = at.path().join("kept");
+        let read = || std::fs::read(kept.join("a/log")).unwrap();
+        writes(&kept, "a/log", 0, 0, b"one\n").unwrap();
+        writes(&kept, "a/log", 4, 4, b"two\n").unwrap();
+        assert_eq!(read(), b"one\ntwo\n");
+        for theirs in [&b"one\ntwo\ntheirs\n"[..], b"1\n"] {
+            std::fs::write(kept.join("a/log"), theirs).unwrap();
+            for from in [0, 4, 8] {
+                writes(&kept, "a/log", 8, from, b"three\n").unwrap();
+                assert_eq!(read(), theirs, "from {from}");
+            }
+        }
+    }
+}

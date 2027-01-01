@@ -862,6 +862,138 @@ fn an_account_is_copied_where_its_variables_are_read() {
     refused(&mut client, "accounts.copy", copy("x", "two"), 404, why);
 }
 
+/// The accounts of two CLIs with a gateway each, of which the second says so on its line.
+fn gates() -> (IsolatedEnv, DaemonGuard, RpcClient) {
+    let env = IsolatedEnv::new();
+    settings(&env, "");
+    let asks = json!([{"env": "GATE_KEY", "about": "", "secret": true},
+                      {"env": "GATE_URL", "about": ""}]);
+    let ways = json!([{"name": "gateway", "about": "", "asks": asks,
+                       "args": ["--at", "{GATE_URL}/{OTHER}"]}]);
+    Driver::install(&env, "from", 2, &[], json!({"profile": {"ways": ways}}));
+    let ways = json!([
+        {"name": "own", "about": "", "asks": [{"env": "OWN_KEY", "about": ""}],
+         "args": ["--own"]},
+        {"name": "gate", "about": "", "asks": asks, "args": ["--auth-type", "gate"]},
+    ]);
+    Driver::install(&env, "into", 1, &[], json!({"profile": {"ways": ways}}));
+    let daemon = daemon(&env);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let answers = json!({"GATE_KEY": KEY, "GATE_URL": "https://a.example"});
+    let made = json!({"cli": "from", "name": "work", "way": "gateway", "answers": answers});
+    client.does("accounts.create", made);
+    (env, daemon, client)
+}
+
+fn saved(env: &IsolatedEnv, cli: &str, name: &str) -> Value {
+    let at = env.data.join("hmz/providers").join(cli).join(name);
+    let said = std::fs::read_to_string(at.join("provider.json")).unwrap();
+    serde_json::from_str(&said).unwrap()
+}
+
+/// `accounts.copy` over an account of that name: it is the copied one alone from then on, by the
+/// way of its own CLI that is made of the same, with what that adds to the command line.
+#[test]
+fn an_account_copied_over_another_takes_its_place_whole() {
+    let (env, _daemon, mut client) = gates();
+    let own = json!({"cli": "into", "name": "work", "way": "own", "answers": {"OWN_KEY": "1"}});
+    client.does("accounts.create", own);
+    assert_eq!(saved(&env, "into", "work")["args"], json!(["--own"]));
+    let copy = json!({"cli": "from", "name": "work", "into": "into"});
+    client.does("accounts.copy", copy);
+    let copied = saved(&env, "into", "work");
+    assert_eq!(copied["way"], "gate");
+    assert_eq!(copied["args"], json!(["--auth-type", "gate"]));
+    let whole = json!({"GATE_KEY": KEY, "GATE_URL": "https://a.example"});
+    assert_eq!(copied["env"], whole);
+}
+
+/// What a way writes in braces that none of its questions answers is of the CLI's own, and is left.
+#[test]
+fn what_no_question_answers_is_written_as_it_is() {
+    let (env, _daemon, _client) = gates();
+    let args = json!(["--at", "https://a.example/{OTHER}"]);
+    assert_eq!(saved(&env, "from", "work")["args"], args);
+}
+
+/// What the sign-in of a CLI left in the account is there still once its answers are corrected, or
+/// it is signed in again with others.
+#[test]
+fn an_account_written_again_keeps_its_sign_in() {
+    let home = Home::new();
+    let mut client = home.client();
+    makes(&mut client, "work");
+    let pastes = |region: &str| {
+        let answers = json!({"ONE_PASTED": KEY, "ONE_REGION": region});
+        json!({"cli": "one", "name": "me", "way": "paste", "answers": answers})
+    };
+    client.does("accounts.login", pastes("here"));
+    let signed: Vec<_> = ["work", "me"]
+        .iter()
+        .map(|name| home.kept("one", name).join("home/auth.json"))
+        .collect();
+    for at in &signed {
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, "signed in").unwrap();
+    }
+    let answers = json!({"OPENAI_API_KEY": "sk-new"});
+    let asked = json!({"cli": "one", "name": "work", "answers": answers});
+    client.does("accounts.correct", asked);
+    client.does("accounts.login", pastes("there"));
+    assert!(home.written("one", "work").contains("sk-new"));
+    assert!(home.written("one", "me").contains("there"));
+    for at in &signed {
+        assert_eq!(std::fs::read_to_string(at).unwrap(), "signed in");
+    }
+}
+
+/// A directory with nothing readable in it is no account, nor is one of no CLI there is or of a
+/// name none may have; one that reads in part is, as far as it does; and none of them is in the way
+/// of another.
+#[test]
+fn what_is_no_account_hides_none() {
+    let home = Home::new();
+    let mut client = home.client();
+    makes(&mut client, "work");
+    let puts = |cli: &str, name: &str, said: &str| {
+        let at = home.kept(cli, name);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(at.join("provider.json"), said).unwrap();
+    };
+    for (name, said) in [
+        ("broken", "not json"),
+        ("list", r#"["env"]"#),
+        ("text", r#""env""#),
+    ] {
+        puts("one", name, said);
+    }
+    let whole = home.written("one", "work");
+    puts("nobody", "work", &whole);
+    puts("one", ".named", &whole);
+    let odd = json!({"cli": "two", "name": "other", "env": ["A"], "args": "--a", "fallback": 1});
+    puts("one", "odd", &odd.to_string());
+
+    let listed = client.does("accounts.list", json!({}));
+    let named: Vec<_> = listed["accounts"].as_array().unwrap().iter().collect();
+    let named: Vec<_> = named
+        .iter()
+        .map(|one| (one["cli"].as_str().unwrap(), one["name"].as_str().unwrap()))
+        .collect();
+    assert_eq!(named, [("one", "odd"), ("one", "work"), ("one", "")]);
+    assert_eq!(account(&listed, "one", "odd")["sets"], json!([]));
+    let models = json!([{"name": "m", "efforts": ["high"]}]);
+    home.one.says("models.json", &json!({"odd": models}));
+    client.does("accounts.models", json!({"cli": "one", "name": "odd"}));
+    let given = home.one.asked("models.list");
+    let given = &given.last().unwrap()["account"];
+    assert_eq!(
+        (&given["name"], &given["cli"]),
+        (&json!("odd"), &json!("one"))
+    );
+    assert_eq!((&given["env"], &given["args"]), (&json!({}), &json!([])));
+}
+
 /// An account no turn runs under is still listed, and one whose driver is broken too.
 #[test]
 fn an_account_that_cannot_be_used_is_still_listed() {

@@ -377,7 +377,9 @@ impl FakeSession {
     }
 
     fn opens(&self, params: &Value) -> Value {
-        let export = |one: &Value| (text(one, "virtual").into(), text(one, "real").into());
+        // A machine has one directory for however a path to it is spelled.
+        let real = |one: &Value| crate::envs::paths::pure(text(one, "real"));
+        let export = |one: &Value| (text(one, "virtual").into(), real(one));
         let exports = params["exports"].as_array().into_iter().flatten();
         let name = self.far.names("anchor");
         let mut state = lock(&self.state);

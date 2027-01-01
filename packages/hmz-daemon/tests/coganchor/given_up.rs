@@ -144,9 +144,10 @@ impl Answers for Silent {
 async fn opens(
     session: &Arc<dyn ControllerSession>,
     wire: &mut Wire,
+    answering: Arc<dyn Answers>,
 ) -> (JoinHandle<Result<String, Failure>>, Value) {
     let session = session.clone();
-    let opens = tokio::spawn(async move { session.answers(Arc::new(Silent)).await });
+    let opens = tokio::spawn(async move { session.answers(answering).await });
     let asked = wire.next().await.unwrap();
     assert_eq!(asked["method"], "callbacks.open");
     (opens, asked)
@@ -157,7 +158,7 @@ async fn opens(
 async fn a_callbacks_handle_nobody_waited_for_is_closed() {
     let far = Scripted::new();
     let (session, _worker, mut wire) = worker(&far).await;
-    let (opens, asked) = opens(&session, &mut wire).await;
+    let (opens, asked) = opens(&session, &mut wire, Arc::new(Silent)).await;
     opens.abort();
     assert!(opens.await.unwrap_err().is_cancelled());
     wire.answers(&asked, json!({ "callbacks": "callbacks-2" }))
@@ -176,7 +177,7 @@ async fn a_callbacks_handle_nobody_waited_for_is_closed() {
 async fn a_callbacks_handle_ends_with_its_connection() {
     let far = Scripted::new();
     let (session, worker, mut wire) = worker(&far).await;
-    let (opens, asked) = opens(&session, &mut wire).await;
+    let (opens, asked) = opens(&session, &mut wire, Arc::new(Silent)).await;
     wire.answers(&asked, json!({ "callbacks": "callbacks-2" }))
         .await;
     let handle = opens.await.unwrap().unwrap();
@@ -222,4 +223,42 @@ async fn an_anchor_whose_closing_is_given_up_is_closed_all_the_same() {
     tokio::spawn(async move { session.call("fence.able", json!({})).await });
     // And not that the closing is given up, which a controller may heed.
     assert_eq!(wire.next().await.unwrap()["method"], "fence.able");
+}
+
+/// Answers a line with one as long as it says.
+struct Long;
+
+#[async_trait]
+impl Answers for Long {
+    async fn answer(&self, asked: Asked) -> Result<Option<String>, Failure> {
+        let long = asked.line.trim().parse().unwrap();
+        Ok(Some("x".repeat(long)))
+    }
+}
+
+// A line of a flow's worker, and one answered to it, has the same bound: one as long as that is
+// carried whole, and one longer by a byte is refused.
+#[tokio::test]
+async fn a_flows_line_and_its_answer_are_whole_up_to_their_bound() {
+    const BOUND: usize = 65_536;
+    let far = Scripted::new();
+    let (session, _worker, mut wire) = worker(&far).await;
+    let (opens, asked) = opens(&session, &mut wire, Arc::new(Long)).await;
+    let handle = json!({ "callbacks": "callbacks-2" });
+    wire.answers(&asked, handle).await;
+    opens.await.unwrap().unwrap();
+    for (id, line, answered) in [
+        (1, format!("1{}", " ".repeat(BOUND - 1)), Some(1)),
+        (2, format!("1{}", " ".repeat(BOUND)), None),
+        (3, BOUND.to_string(), Some(BOUND)),
+        (4, (BOUND + 1).to_string(), None),
+    ] {
+        let asks = json!({ "callbacks": "callbacks-2", "flow": "flow-1", "line": line });
+        let said = wire.asks(id, "flows.callback", asks).await;
+        let line = said["result"]["line"].as_str().map(str::len);
+        assert_eq!(line, answered, "{id}");
+        if answered.is_none() {
+            assert_eq!(said["error"]["code"], 413, "{id}");
+        }
+    }
 }

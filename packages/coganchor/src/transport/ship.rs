@@ -434,6 +434,22 @@ mod tests {
         assert_eq!(build(&here().unwrap()).unwrap(), myself().unwrap());
     }
 
+    /// A build written anew at the path of another is not taken for that one.
+    #[test]
+    fn a_build_is_named_by_what_it_holds_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("coganchor");
+        for (built, seconds) in [(&b"built"[..], 1), (b"again", 2), (b"longer now", 2)] {
+            fs::write(&at, built).unwrap();
+            let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            let file = fs::File::options().write(true).open(&at).unwrap();
+            file.set_modified(when).unwrap();
+            let named = &hex::encode(Sha256::digest(built))[..DIGEST];
+            assert_eq!(digest(&at).unwrap(), named);
+            assert_eq!(digest(&at).unwrap(), named);
+        }
+    }
+
     #[test]
     fn a_program_read_as_deleted_keeps_its_path_while_that_is_still_it() {
         let dir = tempfile::tempdir().unwrap();

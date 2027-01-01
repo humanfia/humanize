@@ -214,6 +214,30 @@ async fn a_cost_once_reached_stays_spent() {
     }
 }
 
+/// Where more than one limit of a budget is spent, the flow is told of the time first, and then of
+/// the cost: those are what its user set, and what more of them it is to ask for.
+#[tokio::test(flavor = "multi_thread")]
+async fn of_several_limits_spent_the_flow_is_told_of_one() {
+    for (passes, kind) in [(61, "DurationExceeded"), (1, "CostExceeded")] {
+        let mut bench = takes([Takes::Spends(vec![usage(1.0, 10)])]);
+        bench.launch.budget.cost = limit(1.0, true);
+        bench.launch.budget.output_tokens = limit(10, true);
+        bench.launch.budget.duration = limit(60.0, true);
+        let (spec, clock) = (bench.launch.spec.clone(), bench.clock.clone());
+        let ran = bench.runs(|wire: Wire| async move {
+            let top = wire.begins(&spec).await?;
+            let worker = &top["agents"]["worker"]["agent"];
+            let session = wire.opens(worker).await?;
+            wire.turns(&top, (worker, &session), json!(null)).await?;
+            clock.passes(Duration::from_secs(passes));
+            let next = wire.turns(&top, (worker, &session), json!(null)).await;
+            assert_eq!(next.unwrap_err().kind(), kind);
+            Ok(json!({"value": null}))
+        });
+        ran.await.unwrap();
+    }
+}
+
 /// A run that could not say what a turn spent takes no further one, and keeps no progress whose
 /// cost nobody would know.
 #[tokio::test(flavor = "multi_thread")]

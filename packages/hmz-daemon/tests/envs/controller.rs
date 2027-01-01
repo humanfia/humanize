@@ -51,8 +51,10 @@ pub struct Double {
     pub is_mac: AtomicBool,
     /// Why no anchor is opened any more, where one is not.
     pub refuses: Mutex<Option<Failure>>,
-    /// A call of `fs.*` that is refused, and as what.
+    /// A call of `fs.*` or `exec.*` that is refused, and as what.
     pub denies: Mutex<Option<(&'static str, Failure)>>,
+    /// Whether nothing is said of how a command ended.
+    pub ends_unsaid: AtomicBool,
     /// How long the calls of a method take: to be done, or for a command that is started there, to
     /// be answered.
     pub late: Mutex<HashMap<&'static str, Duration>>,
@@ -467,12 +469,18 @@ impl Session {
                 Some(signal) => json!({"exit_code": null, "signal": signal}),
                 None => json!({"exit_code": status.code(), "signal": null}),
             };
+            let is_unsaid = session.double.ends_unsaid.load(Ordering::SeqCst);
+            let ended = if is_unsaid { json!({}) } else { ended };
             session.says(&named, "exec.exited", ended);
         });
         Ok(json!({"exec": exec, "sub": sub}))
     }
 
     async fn execs(&self, method: &str, params: &Value) -> Result<Value, Failure> {
+        let denies = self.double.denies.lock().unwrap().clone();
+        if let Some((_, why)) = denies.filter(|one| one.0 == method) {
+            return Err(why);
+        }
         let running = self.running.lock().unwrap()[params["exec"].as_str().unwrap()].clone();
         match method {
             "exec.stdin" => {

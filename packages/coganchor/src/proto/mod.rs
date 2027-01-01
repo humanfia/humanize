@@ -499,5 +499,15 @@ mod tests {
         assert!(hello_fences(&said, false));
         assert!(!hello_fences(&said, true));
         assert!(!hello_fences(&Meta::new(), false));
+        let able = |fence: serde_json::Value, net| hello_fences(&meta! {"fence" => fence}, net);
+        assert!(able(serde_json::json!({"fs": true, "net": true}), true));
+        for fence in [
+            serde_json::json!({"fs": false, "net": true}),
+            serde_json::json!({"fs": 1, "net": true}),
+            serde_json::json!("fs net"),
+        ] {
+            assert!(!able(fence.clone(), false), "{fence}");
+            assert!(!able(fence.clone(), true), "{fence}");
+        }
     }
 }

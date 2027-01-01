@@ -218,6 +218,41 @@ fn an_exec_prefix_is_probed_shipped_to_and_reused() {
     assert_eq!(line, expected);
 }
 
+/// A machine nothing was built for is named as such, and nothing is put there.
+#[test]
+fn a_machine_there_is_no_build_for_is_sent_nothing() {
+    let world = world();
+    let far = world.root.join("other-home");
+    fs::create_dir_all(&far).unwrap();
+    let prefix = world.root.join("other.sh");
+    let log = world.root.join("other.log");
+    let (said, platform) = [
+        ("Linux aarch64", "linux-aarch64"),
+        ("Darwin arm64", "darwin-aarch64"),
+    ]
+    .into_iter()
+    .find(|one| Some(one.1) != ship::here().as_deref())
+    .unwrap();
+    script(
+        &prefix,
+        &format!(
+            "echo asked >> '{}'\ncase \"$*\" in *uname*) echo {said}; exit;; esac\n\
+             unset XDG_CACHE_HOME\nexec env HOME='{}' \"$@\"\n",
+            log.display(),
+            far.display()
+        ),
+    );
+    let spelled = format!("exec://other?argv={}", prefix.display());
+    let road = Road::to(&Target::parse(&spelled).unwrap());
+
+    let why = ship::installed(&road).unwrap_err().to_string();
+
+    let named = format!("no coganchor built for {platform}");
+    assert!(why.contains(&named), "{why}");
+    assert_eq!(logged(&log), 1);
+    assert_eq!(fs::read_dir(&far).unwrap().count(), 0);
+}
+
 #[test]
 fn an_exec_prefix_may_quote_and_name_its_cache() {
     let world = world();
