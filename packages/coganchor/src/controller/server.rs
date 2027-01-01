@@ -806,8 +806,8 @@ impl Session {
     }
 
     /// Calls `method` of the client, answered with its result or its error; a session that
-    /// closes first is 502, and a call longer than a line may be is made of nobody, and 413. The client is told once `given_up` is cancelled before that, and
-    /// answers all the same.
+    /// closes first is 502, and a call longer than a line may be is not made, and 413. The client
+    /// is told once `given_up` is cancelled before that, and answers all the same.
     pub async fn call(
         &self,
         method: &str,
