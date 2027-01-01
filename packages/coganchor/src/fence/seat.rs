@@ -695,7 +695,7 @@ fn written(to: OwnedFd, said: &[u8]) {
 
 /// The environment and the directory a pipe handed this process ([`hand`]) on `fd`, which
 /// it holds above its standard streams: read, and the pipe closed. The environment's `PATH`
-/// is kept as every mode keeps its own ([`crate::cog::statepaths::kept_absolute`]), the
+/// is kept as every mode keeps its own ([`crate::cog::ospath::kept_absolute`]), the
 /// environment standing for the one the helper would otherwise have passed on.
 ///
 /// # Errors
@@ -771,7 +771,7 @@ fn unframed(file: &mut File) -> io::Result<(Env, PathBuf)> {
 
 /// An environment with its `PATH` kept as every mode keeps its own.
 fn kept(mut env: Env) -> Env {
-    let kept = crate::cog::statepaths::kept_absolute;
+    let kept = crate::cog::ospath::kept_absolute;
     match env.iter_mut().find(|(name, _)| name == "PATH") {
         Some(slot) => slot.1 = kept(&slot.1),
         None => env.push(("PATH".into(), kept(OsStr::new("")))),

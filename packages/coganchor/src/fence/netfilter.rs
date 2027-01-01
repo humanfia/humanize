@@ -1,9 +1,8 @@
 //! The seccomp filters of a fence. Two finish cutting the network: one refusing every socket
 //! but Unix, netlink and TCP, and one stopping `bind` and `listen` for a supervisor outside to
-//! decide; they port the socket and listen filters of `hmz.coganchor.linux.seccomp`. The third,
-//! which every Landlock wall holds, refuses what Landlock leaves open of the user's other
-//! processes: changing their resource limits, and the priority of a process group or of all of
-//! a user's processes ([`process_program`]). [Unit 4]
+//! decide. The third, which every Landlock wall holds, refuses what Landlock leaves open of the
+//! user's other processes: changing their resource limits, and the priority of a process group
+//! or of all of a user's processes ([`process_program`]).
 //!
 //! Assembled by hand rather than with `seccompiler`, which has no `SECCOMP_RET_USER_NOTIF`
 //! and cannot install with `SECCOMP_FILTER_FLAG_NEW_LISTENER`; the programs are short enough

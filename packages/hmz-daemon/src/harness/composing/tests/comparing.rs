@@ -211,8 +211,13 @@ impl Recorded {
                 harness: (place == Place::Apart).then(|| THIRD.to_owned()),
                 ..Far::default()
             },
-            found: (place == Place::There).then(|| Found {
-                home: "/home/there".to_owned(),
+            found: match place {
+                Place::There => Some("/home/there"),
+                Place::Apart => Some("/home/third"),
+                _ => None,
+            }
+            .map(|home| Found {
+                home: home.to_owned(),
                 moved: String::new(),
             }),
             is_left: false,
@@ -464,10 +469,14 @@ impl Recorded {
         json!(argv)
     }
 
-    /// Checks what is this machine's own of a session whose work is mirrored here: the state and
-    /// the programs that the driver names, all of them and nothing else. Says what is not so.
-    fn local(&self, now: &Value) -> Vec<String> {
-        let home = said(&self.root.join("home"));
+    /// Checks what is answered on the machine of the CLI, of a session whose work is on another:
+    /// the state that its driver names and the CLI's own home, and where that is this machine its
+    /// programs, all of them and nothing else. Says what is not so.
+    fn local(&self, place: Place, now: &Value) -> Vec<String> {
+        let home = match place {
+            Place::Apart => "/home/third".to_owned(),
+            _ => said(&self.root.join("home")),
+        };
         let placed = |all: &Value| -> Vec<String> {
             let all = all.as_array().into_iter().flatten();
             let all = all.map(|one| one.as_str().unwrap().to_owned());
@@ -478,10 +487,19 @@ impl Recorded {
             .collect()
         };
         let names = Names::of(vec![(said(&self.root), "{root}")]);
-        let wants = [
-            ("local-path", placed(&self.about["mirror"]["state_paths"])),
-            ("local-exec", placed(&self.about["beside"][0]["programs"])),
-        ];
+        let mut state = placed(&self.about["mirror"]["state_paths"]);
+        let mut runs = state.clone();
+        if place == Place::Apart && !self.profile.home_dir.is_empty() {
+            // What an account moves it to is not given to a CLI there.
+            let own = format!("{home}/{}", self.profile.home_dir);
+            if !state.contains(&own) {
+                state.push(own);
+            }
+            runs.clone_from(&state);
+        } else {
+            runs.extend(placed(&self.about["beside"][0]["programs"]));
+        }
+        let wants = [("local-path", state), ("local-exec", runs)];
         let mut wrong = Vec::new();
         for (name, want) in wants {
             let has: Vec<String> = read(&match &now["cog"][name] {
@@ -680,11 +698,12 @@ fn parts(said: &Value, place: Place) -> Parts {
         adds(format!("cred.{name}"), one);
     }
     let mut elsewhere = vec!["fence", "home"];
-    // Those of a mirror are what its driver names, whatever the engine said.
+    // Those of a CLI whose work is on another machine are what its driver names, whatever the
+    // engine said.
     elsewhere.extend(
         ["local-path", "local-exec"]
             .iter()
-            .filter(|_| place == Place::Mirror),
+            .filter(|_| matches!(place, Place::Mirror | Place::Apart)),
     );
     for (name, one) in named("cog").filter(|one| !elsewhere.contains(&one.0.as_str())) {
         adds(format!("cog.{name}"), one);
@@ -790,8 +809,8 @@ fn case_compared(recorded: &Recorded, case: &Case, said: &Value) -> Compared {
                 .extend(wider.map(|one| format!("reaches {one}")));
         }
     }
-    if case.place == Place::Mirror {
-        found.wrong.extend(recorded.local(&now));
+    if matches!(case.place, Place::Mirror | Place::Apart) {
+        found.wrong.extend(recorded.local(case.place, &now));
     }
     found
 }

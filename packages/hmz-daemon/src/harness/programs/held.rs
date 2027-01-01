@@ -271,8 +271,12 @@ impl Programs {
             shebang: Vec::new(),
         };
         let anywhere = self.beside(peer, none).await?;
+        let state = match composer.state_apart(&mirror.state_paths)? {
+            Some(state) => state,
+            None => placed(&mirror.state_paths, machine)?,
+        };
         Ok(Arc::new(Own {
-            state: placed(&mirror.state_paths, machine)?,
+            state,
             declared,
             programs: placed(&programs, machine)?,
             anywhere: placed(&anywhere, machine)?,

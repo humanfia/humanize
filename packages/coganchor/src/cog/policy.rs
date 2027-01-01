@@ -1,5 +1,4 @@
-//! What a redirect answers a path with, shared by the cog's router and its callers. Port of
-//! `answered`, `head` and `parents` in `hmz.coganchor.policy`. [Unit 8]
+//! What a redirect answers a path with, shared by the cog's router and its callers.
 //!
 //! A path an agent names may be answered with another one: the credentials of the provider a
 //! turn runs as, rather than whichever account this machine is signed into. An entry is
@@ -12,7 +11,7 @@
 use std::io;
 
 #[cfg(target_os = "linux")]
-use crate::cog::statepaths::dirname;
+use crate::cog::ospath::dirname;
 
 /// What makes a name a pattern rather than a name (`_WILDCARD`).
 const WILDCARD: char = '*';

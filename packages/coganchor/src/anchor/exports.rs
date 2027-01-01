@@ -1,5 +1,4 @@
-//! Translating the virtual paths a cog speaks into real paths here. Port of
-//! `hmz.coganchor.serve.exports`. [Unit 1]
+//! Translating the virtual paths a cog speaks into real paths here.
 //!
 //! A client addresses this machine with *virtual* paths, normally the very paths the agent it
 //! traces believes it is using. An export maps a virtual prefix onto a real directory here,

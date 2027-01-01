@@ -1,5 +1,5 @@
-//! The one way out of a fence that cuts the network: an HTTP proxy on loopback passing only
-//! the hosts the fence names. Port of `hmz.coganchor.fence.proxy`. [Unit 5]
+//! The one way out of a fence that cuts the network: an HTTP proxy on loopback passing only the
+//! hosts the fence names.
 //!
 //! A fenced child may open a TCP connection to this proxy's port and to nothing else, and is
 //! handed it as `HTTPS_PROXY`; every byte that leaves the machine leaves through here, which

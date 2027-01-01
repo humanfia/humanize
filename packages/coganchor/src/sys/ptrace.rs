@@ -1,5 +1,4 @@
 //! A minimal `ptrace(2)` layer over `PTRACE_GETREGSET`/`SETREGSET`, the one form aarch64 has.
-//! Port of `hmz.coganchor.linux.ptrace`. [Unit 6]
 //!
 //! The supervisor needs four things of ptrace: to stop a tracee when the trap filter fires, to
 //! read and rewrite its registers, to cancel a syscall and substitute a result, and to replace

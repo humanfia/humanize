@@ -5,7 +5,7 @@ Every item is marked with the unit of the plan that applies it: "(unit 29)". A u
 ## Compatibility
 
 - **Level:** breaking
-- **Migration:** (unit 29) A virtual home with a non-empty `merges` is refused: say with `own`, `copies` and `files` what the merger did. Paths of a CLI's own state are no longer known to the cog: name each with `--local-path`. `info.version` keeps its major version, so that a client of the same major version still gets past `session.hello`.
+- **Migration:** (unit 29) A virtual home with a non-empty `merges` is refused: say with `own`, `copies` and `files` what the merger did. `info.version` keeps its major version, so that a client of the same major version still gets past `session.hello`.
 
 ## Inbound Contract Diff
 
@@ -18,22 +18,6 @@ In the entry `--home`:
 - `*own*, *scoped*, *files*, *merges* and` becomes `*own*, *scoped*, *files* and`. (unit 29)
 - `*scoped*, *files*, *merges* and *records* may be left out,` becomes `*scoped*, *files* and *records* may be left out,`. (unit 29)
 - Appended to the entry: `A non-empty *merges*, of an earlier release, is refused, by *turns.start* with error 400, naming *merges*.` (unit 29)
-
-#### DESCRIPTION, a turn with a target (unit 29)
-
-What a CLI keeps as its state is named by `--local-path` from then on.
-
-```old
-Paths the agent names inside the workspace are
-	answered from the target through a mirror directory; paths outside it,
-	*--local-path* paths and the harness's own state are answered locally.
-```
-
-```new
-Paths the agent names inside the workspace are
-	answered from the target through a mirror directory; paths outside it and
-	*--local-path* paths are answered locally.
-```
 
 ## Outbound Effects Diff
 

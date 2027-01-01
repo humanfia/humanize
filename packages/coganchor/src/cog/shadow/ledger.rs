@@ -1,6 +1,4 @@
 //! What every turn working in one mirror knows about it, kept beside its registry entry.
-//! Port of `_Ledger` in `hmz.coganchor.shadow`, byte for byte: a Python turn and a Rust turn
-//! may share one mirror, so each reads the journal lines the other writes.
 //!
 //! Each turn is a process of its own, and a tree that knows only what its own turn did takes
 //! the others' work for something to put right: a file another turn wrote and has not pushed

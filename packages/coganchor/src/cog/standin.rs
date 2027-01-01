@@ -1,5 +1,4 @@
-//! Turning a traced process into a stand-in for a command running elsewhere. Port of
-//! `hmz.coganchor.standin`. [Unit 10]
+//! Turning a traced process into a stand-in for a command running elsewhere.
 //!
 //! The `execve` is redirected at a stub (`/bin/true`, `/usr/bin/true`, or this binary), let
 //! through to release a `vfork`/`posix_spawn` parent and close close-on-exec descriptors, and

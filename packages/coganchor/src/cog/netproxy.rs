@@ -1,5 +1,4 @@
-//! Making the agent's own outbound TCP connections come from the target. Port of
-//! `hmz.coganchor.netproxy`. [Unit 11]
+//! Making the agent's own outbound TCP connections come from the target.
 //!
 //! Commands the agent runs already use the target's network, because they run there. This
 //! covers what is left: connections the agent process opens itself, such as a built-in web

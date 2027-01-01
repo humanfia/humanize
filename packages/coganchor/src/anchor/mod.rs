@@ -1,9 +1,8 @@
 //! The anchor: on the machine the work lands on, carrying out what a cog asks for.
 //!
-//! Port of `hmz.coganchor.serve` and `hmz internal anchor serve`. A connection carries the
-//! `coganchor.v1` gRPC services of [`grpc`]: short filesystem operations run off the async
-//! threads, and long-lived work (commands, tunnels) is handed to [`Sink`]s that stream their
-//! output back through an [`Outbox`] from threads of their own.
+//! A connection carries the `coganchor.v1` gRPC services of [`grpc`]: short filesystem operations
+//! run off the async threads, and long-lived work (commands, tunnels) is handed to [`Sink`]s that
+//! stream their output back through an [`Outbox`] from threads of their own.
 
 pub mod exports;
 pub mod fsops;

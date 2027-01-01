@@ -1,5 +1,4 @@
-//! Landlock: the paths and TCP ports a process tree may use. Port of
-//! `hmz.coganchor.linux.landlock`. [Unit 4]
+//! Landlock: the paths and TCP ports a process tree may use.
 //!
 //! Spoken in raw syscalls rather than through the `landlock` crate: the crate's
 //! compatibility layer decides on its own which rights to drop on an older kernel, where this

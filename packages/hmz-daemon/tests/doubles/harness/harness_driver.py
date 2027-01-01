@@ -409,6 +409,8 @@ def described() -> dict:
         said["models"] = {"advisory": []}
     if (counts := Path(__file__).with_name("counts.json")).exists():
         said["counts"] = json.loads(counts.read_text())
+    if (keeps := Path(__file__).with_name("keeps.json")).exists():
+        said["mirror"] = {"state_paths": json.loads(keeps.read_text()), "launched": []}
     return {**dict.fromkeys(none), **said}
 
 

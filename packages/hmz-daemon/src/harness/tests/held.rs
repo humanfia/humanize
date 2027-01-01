@@ -179,6 +179,31 @@ async fn a_cli_never_changes_itself_where_its_driver_says_it_writes() {
     }
 }
 
+/// Nor what it has not got yet: a directory that its driver says its programs are in is made before
+/// it starts, and is not let be written in the state around it.
+#[tokio::test]
+async fn a_directory_of_a_clis_programs_is_made_before_it_starts() {
+    let world = World::new(acme());
+    let (state, bin) = (world.at("home/.acme"), world.at("home/.acme/bin"));
+    let program = program(&world, "home/installed/acme");
+    std::fs::create_dir_all(&state).unwrap();
+    let mut profile = acme();
+    profile["mirror"] = json!({"state_paths": [state], "launched": []});
+    profile["beside"] = json!([
+        {"program": program, "shebang": ["/bin/sh"], "programs": [bin]},
+        {"program": "", "shebang": [], "programs": [bin]},
+    ]);
+    let named = program.clone();
+    let is_that = move |_: &World, opened: &mut Opened| opened.program = named;
+    let one = One::over(world, profile, written(), echoes, is_that);
+    assert!(!Path::new(&bin).exists());
+    let turn = one.starts(json!({"argv": [program]})).await.unwrap();
+    assert!(Path::new(&bin).is_dir());
+    let policy = policy(&turn);
+    assert!(listed(&policy, "keep").contains(&bin), "{policy}");
+    assert!(listed(&policy, "write").contains(&state), "{policy}");
+}
+
 /// Nor where the rules let all of this machine be written for writing the user's home, which asks
 /// for no change of what is in neither that nor the work.
 #[tokio::test]

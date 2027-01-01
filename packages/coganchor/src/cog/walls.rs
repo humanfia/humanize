@@ -1,5 +1,5 @@
 //! The fence around a supervised agent: Landlock plus, where the network is cut, the loopback
-//! proxy. Port of `_Walls` in `hmz.coganchor.anchor` (anchor.py:792-882). [Unit 12]
+//! proxy.
 //!
 //! Here, the agent process itself: the fence as drawn on this machine, with the mirror drawn
 //! as the workspace is -- the mirror being the workspace, to a process whose every path into it

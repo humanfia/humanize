@@ -3,7 +3,7 @@
 use std::os::unix::ffi::OsStrExt;
 
 use super::{AT_FDCWD, Call, Memory, Step};
-use crate::cog::statepaths::{join, normpath};
+use crate::cog::ospath::{join, normpath};
 use crate::proto::json::{from_os, to_os};
 use crate::sys::ARCH;
 

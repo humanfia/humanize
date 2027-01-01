@@ -1,5 +1,4 @@
-//! Where mirrors are recorded, and the guard on taking a directory for one. Port of
-//! `prepare_shadow_root`, `_recorded_target` and `_registry_entry` in `hmz.coganchor.shadow`.
+//! Where mirrors are recorded, and the guard on taking a directory for one.
 //!
 //! Mirrors are recorded outside themselves, so a mirror stays byte for byte what the target
 //! has: an agent listing the workspace must not see the anchor's own bookkeeping. Each record
@@ -24,8 +23,7 @@ use crate::proto::json::{self, to_os};
 /// `$XDG_STATE_HOME` where that is an absolute path and here where it is not.
 pub const REGISTRY_DIR: &str = "~/.local/state/hmz/shadows";
 
-/// The words a mirror that cannot be kept is refused with
-/// (`UNMIRRORED` in `hmz.coganchor.anchor`, whose caller added them in Python).
+/// The words a mirror that cannot be kept is refused with.
 pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 
 /// The registry directory: `$XDG_STATE_HOME/hmz/shadows`, else [`REGISTRY_DIR`], `~` expanded.
@@ -167,8 +165,8 @@ fn expand_user(said: &std::ffi::OsStr) -> PathBuf {
     if bytes != b"~" && !bytes.starts_with(b"~/") {
         return PathBuf::from(said);
     }
-    // An empty `$HOME` is taken as it is, as Python takes it: a Python turn and a Rust one
-    // must find one registry, and so one ledger.
+    // An empty `$HOME` is taken as it is, so that every turn finds one registry, and so one
+    // ledger.
     let home = std::env::var_os("HOME").or_else(|| {
         nix::unistd::User::from_uid(nix::unistd::getuid())
             .ok()

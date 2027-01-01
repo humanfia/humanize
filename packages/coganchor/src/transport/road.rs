@@ -1,4 +1,4 @@
-//! How a command is run on a target. Port of `Road` in `hmz.coganchor.transport`. [Unit 7]
+//! How a command is run on a target.
 //!
 //! `ssh` (with a configured or private control socket for reuse), `docker exec -i` (with the
 //! endpoint, user, variables and wrapper words the target names), `container exec -i`, an

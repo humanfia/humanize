@@ -1,5 +1,4 @@
-//! A fence drawn again on the target, around a command a fenced agent runs there. Port of
-//! `hmz.coganchor.fence.abroad` and `hmz.coganchor.serve.fencing`. [Unit 4]
+//! A fence drawn again on the target, around a command a fenced agent runs there.
 //!
 //! What crosses to the target is not a fence but what it was drawn from (`abroad.told`): its
 //! rules, whether the network is cut, and for a CLI that runs there itself the hosts
@@ -232,11 +231,10 @@ pub fn drawn(
     })
 }
 
-/// The paths of a CLI's program its own state would let be written, to hold to reading
-/// (`statepaths.held` in `hmz/src/hmz/coganchor/statepaths.py`): each beneath a path of that
-/// state and holding none of it, and beneath no write the rules asked for, and each that is
-/// here: what is said of the program that this machine has not got is passed over, and
-/// nothing is made for it.
+/// The paths of a CLI's program its own state would let be written, to hold to reading: each
+/// beneath a path of that state and holding none of it, and beneath no write the rules asked for,
+/// and each that is here: what is said of the program that this machine has not got is passed
+/// over, and nothing is made for it.
 fn held(programs: &[String], own: &[String], asked: &[String]) -> Vec<String> {
     let spelled = |paths: &[String]| -> Vec<String> {
         let mut all: Vec<String> = paths.iter().map(|one| normpath(one)).collect();
