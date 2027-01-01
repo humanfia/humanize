@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 use crate::anchor::fsops::{self, Landing};
 use crate::anchor::{ExportTable, Outbox, Sink, sessions, tunnel};
 use crate::beneath::Last;
-use crate::node::control::{Context, Handed, Notify, Ops, Refusal, refuse};
+use crate::node::control::{Context, Handed, Notify, Ops, Refusal, apart, refuse};
 use crate::node::edges::{BoxFuture, Scopes, is_edge_name};
 use crate::node::queue::Queue;
 use crate::proto::{Frame, Kind, Op, ProtocolError, RemoteError, Stream};
@@ -616,8 +616,9 @@ impl Ops for Arc<AnchorOps> {
         }
         match method {
             "scope.open" => {
-                let answer = self.open(&params, &context.scopes);
-                return Box::pin(async move { answer });
+                // What is exported is looked at where it is, which takes as long as that does.
+                let (ops, scopes) = (Arc::clone(self), context.scopes);
+                return apart(move || ops.open(&params, &scopes));
             }
             "scope.close" => {
                 let answer = self.close(&params, &context.scopes);

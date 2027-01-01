@@ -233,6 +233,25 @@ impl Channel {
         );
     }
 
+    /// Waits until the turn `turn` wrote `text`.
+    fn wrote(&mut self, turn: &str, text: &str) {
+        let wrote = |heard: &[Value]| {
+            let all = heard
+                .iter()
+                .filter(|one| one["method"] == "turn.output" && one["params"]["turn"] == turn)
+                .flat_map(|one| {
+                    STANDARD
+                        .decode(one["params"]["data"].as_str().unwrap())
+                        .unwrap()
+                });
+            String::from_utf8_lossy(&all.collect::<Vec<u8>>()).contains(text)
+        };
+        while !wrote(&self.heard) {
+            let said = self.hears();
+            self.heard.push(said);
+        }
+    }
+
     /// What the `kind` (`exec`, `turn` or `flow`) called `name` said until it ended.
     fn ended(&mut self, kind: &str, name: &str) -> Said {
         let (output, exited) = (format!("{kind}.output"), format!("{kind}.exited"));
@@ -551,4 +570,176 @@ fn a_callback_too_long_for_a_line_is_refused() {
     let typed = STANDARD.encode("still there\n");
     channel.ok("turn.stdin", json!({"turn": "other", "data": typed}));
     assert_eq!(channel.ended("turn", "other").out, b"still there\n");
+}
+
+/// A node whose runtime has one thread, for whatever holds that one to hold up every channel.
+fn narrow() -> Node {
+    Node::with(&[("TOKIO_WORKER_THREADS", "1")])
+}
+
+/// The answer to the call `id` of `channel`, no call of `other` having waited for much of the
+/// time that took.
+fn answered_beside(channel: Channel, id: u64, other: &mut Channel) -> Value {
+    let mut channel = channel;
+    let (told, tells) = std::sync::mpsc::channel();
+    let began = Instant::now();
+    let waits = std::thread::spawn(move || told.send(channel.answer(id)).unwrap());
+    let mut longest = Duration::ZERO;
+    let answer = loop {
+        let asked = Instant::now();
+        other.ok("node.hello", hello());
+        longest = longest.max(asked.elapsed());
+        if let Ok(answer) = tells.try_recv() {
+            break answer;
+        }
+    };
+    let took = began.elapsed();
+    waits.join().unwrap();
+    // Else it says nothing.
+    assert!(took > Duration::from_millis(60), "{took:?}");
+    assert!(longest < took / 3, "{longest:?} of {took:?}");
+    answer
+}
+
+/// Opening what a scope or a turn's state is served from, which takes as long as the file system
+/// does, holds up no other channel.
+#[cfg(target_os = "linux")]
+#[test]
+fn opening_exports_holds_up_no_other_channel() {
+    let node = narrow();
+    // Long to reach, by how deep it is.
+    let mut deep = node.root.join("work");
+    while deep.as_os_str().len() < 3900 {
+        deep.push("d");
+    }
+    std::fs::create_dir_all(&deep).unwrap();
+    let real = deep.to_str().unwrap();
+    let many = 400;
+    let exports = (0..many).map(|nth| json!({"virtual": format!("/v{nth}"), "real": real}));
+    let projects = (0..many).map(|nth| format!("p{nth}={real}"));
+    for (capability, method, params) in [
+        (
+            "work",
+            "scope.open",
+            json!({"scope": "s", "exports": exports.collect::<Vec<_>>()}),
+        ),
+        (
+            "harness",
+            "state.offer",
+            json!({
+                "scope": "s",
+                "options": {"native": true, "project": projects.collect::<Vec<_>>()},
+            }),
+        ),
+    ] {
+        let mut other = node.channel(capability);
+        let mut channel = node.channel(capability);
+        let id = channel.ask(method, params);
+        let answer = answered_beside(channel, id, &mut other);
+        assert!(answer.get("error").is_none(), "{method}: {answer}");
+    }
+}
+
+/// Processes that take a while to look at, for the much there is in the environment of each.
+struct Crowd(Vec<std::process::Child>);
+
+impl Crowd {
+    fn new() -> Crowd {
+        let much = "x".repeat(120_000);
+        let env: Vec<(String, &String)> =
+            (0..12).map(|nth| (format!("MUCH{nth}"), &much)).collect();
+        let one = || {
+            Command::new("sleep")
+                .arg("60")
+                .envs(env.iter().cloned())
+                .spawn()
+        };
+        Crowd((0..40).map(|_| one().unwrap()).collect())
+    }
+}
+
+impl Drop for Crowd {
+    fn drop(&mut self) {
+        for one in &mut self.0 {
+            let _ = one.kill();
+            let _ = one.wait();
+        }
+    }
+}
+
+/// Looking for every process of a turn holds up neither its channel nor another.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_turn_signaled_or_stopped_whole_holds_up_no_other_call() {
+    let node = narrow();
+    let crowd = Crowd::new();
+    let mut other = node.channel("harness");
+    for (method, params) in [
+        (
+            "turn.signal",
+            json!({"turn": "one", "sig": 15, "tree": true}),
+        ),
+        ("turn.stop", json!({"turn": "one"})),
+    ] {
+        let mut channel = node.channel("harness");
+        channel.turn("one", "exec sleep 60", json!({"callbacks": true}));
+        channel.turn("beside", "read line; echo \"$line\"", json!({}));
+        let id = channel.ask(method, params);
+        // On the same channel too, and answered first.
+        let beside = channel.ask("turn.hold", json!({"turn": "beside", "held": false}));
+        let answer = channel.hears();
+        assert_eq!(answer["id"], beside, "{method}: {answer}");
+        let answer = answered_beside(channel, id, &mut other);
+        assert_eq!(answer["result"], json!({}), "{method}");
+    }
+    drop(crowd);
+}
+
+/// What a turn is told comes to it in the order it was told, one that takes a while among it.
+#[cfg(target_os = "linux")]
+#[test]
+fn what_a_turn_is_told_keeps_its_order() {
+    let node = Node::new();
+    let crowd = Crowd::new();
+    let mut channel = node.channel("harness");
+    // Says which signals came before each line did.
+    let script = "exec python3 -u -c '
+import os, signal, sys
+came, comes = os.pipe()
+os.set_blocking(came, False)
+os.set_blocking(comes, False)
+signal.set_wakeup_fd(comes)
+signal.signal(12, lambda *_: None)
+print(\"up\")
+for line in sys.stdin:
+    print(list(os.read(came, 99)), line.strip())
+'";
+    channel.turn("one", script, json!({"callbacks": true}));
+    channel.wrote("one", "up\n");
+    for round in 0..5 {
+        let line = format!("{round}\n");
+        let typed = STANDARD.encode(&line);
+        let asked = [
+            (
+                "turn.signal",
+                json!({"turn": "one", "sig": 12, "tree": true}),
+            ),
+            ("turn.stdin", json!({"turn": "one", "data": typed})),
+        ]
+        .map(|(method, params)| channel.ask(method, params));
+        channel.wrote("one", &format!("] {line}"));
+        for id in asked {
+            let heard = channel.heard.iter().find(|one| one["id"] == id).cloned();
+            let answer = heard.unwrap_or_else(|| channel.answer(id));
+            assert_eq!(answer["result"], json!({}));
+        }
+    }
+    channel.ok("turn.stdin", json!({"turn": "one", "eof": true}));
+    let said = channel.ended("turn", "one");
+    let rounds: String = (0..5).map(|round| format!("[12] {round}\n")).collect();
+    assert_eq!(
+        String::from_utf8(said.out).unwrap(),
+        format!("up\n{rounds}")
+    );
+    drop(crowd);
 }

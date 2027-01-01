@@ -142,6 +142,8 @@ pub enum Handed {
     Now(Answer),
     /// What its answer is waited for with, apart from every other call.
     Later(BoxFuture<Answer>),
+    /// The same of one that takes a while to carry out, whose answer every controller waits for.
+    Soon(BoxFuture<Answer>),
 }
 
 /// The operations served on a control channel beside the node's own methods: an anchor's
@@ -465,8 +467,8 @@ where
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clear();
-    if let Some(ops) = &node.start.ops {
-        ops.end();
+    if let Some(ops) = node.start.ops.clone() {
+        ended(ops).await;
     }
     drop(node);
     // What is answered already still goes out, for as long as the other side takes it.
@@ -474,6 +476,34 @@ where
     if timeout(Duration::from_secs(1), writing).await.is_err() {
         aborting.abort();
     }
+}
+
+/// Ends the work of `ops`, which looks at every process of this machine: on a thread of its own,
+/// so that no other channel waits for that, nor it for a thread others have.
+async fn ended(ops: Arc<dyn Ops>) {
+    let runtime = tokio::runtime::Handle::current();
+    let (done, told) = oneshot::channel::<()>();
+    let ending = Arc::clone(&ops);
+    let began = std::thread::Builder::new()
+        .name("channel-end".into())
+        .spawn(move || {
+            let _within = runtime.enter();
+            ending.end();
+            drop(done);
+        });
+    match began {
+        Ok(_) => drop(told.await),
+        Err(_) => ops.end(),
+    }
+}
+
+/// Carries out `work`, which may wait for a file system, apart from the runtime's threads.
+pub(crate) fn apart(work: impl FnOnce() -> Answer + Send + 'static) -> BoxFuture<Answer> {
+    Box::pin(async move {
+        tokio::task::spawn_blocking(work)
+            .await
+            .unwrap_or_else(|e| Err(refuse(-32603, format!("Something went wrong here: {e}"))))
+    })
 }
 
 impl Node {
@@ -591,11 +621,13 @@ impl Node {
                 {
                     match handed {
                         Handed::Now(answer) => self.answer(id, answer),
-                        Handed::Later(answer) if self.waiting.load(Ordering::SeqCst) => {
+                        Handed::Later(_) if !self.waiting.load(Ordering::SeqCst) => {
+                            self.answer(id, Ok(json!({})));
+                        }
+                        Handed::Later(answer) | Handed::Soon(answer) => {
                             let node = self.clone();
                             tokio::spawn(async move { node.answer(id, answer.await) });
                         }
-                        Handed::Later(_) => self.answer(id, Ok(json!({}))),
                     }
                     return true;
                 }
