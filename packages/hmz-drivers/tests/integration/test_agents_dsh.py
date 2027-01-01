@@ -956,7 +956,7 @@ def test_a_runtime_that_would_run_on_another_machine_is_refused_as_a_session_ope
     here: Here, where: str
 ) -> None:
     agent = _owned(here, where=where, given=None, unpacked=None)
-    with pytest.raises(NotImplementedError, match="runs on this machine"):
+    with pytest.raises(NotImplementedError, match="only where this machine starts it"):
         agent.new()
 
 

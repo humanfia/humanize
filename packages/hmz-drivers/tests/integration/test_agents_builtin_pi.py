@@ -4,19 +4,31 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import subprocess
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
 import pytest
 
 from hmz.coganchor import fence, nous
-from hmz.coganchor.agents import BetweenTurns, Failed, Moment, Verdict, driver
+from hmz.coganchor.agents import (
+    BetweenTurns,
+    Failed,
+    Moment,
+    ReflectiveTool,
+    Verdict,
+    driver,
+)
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
+from hmz.coganchor.owned import Refused
+from hmz.harnessdrivers._shared.pi import agent as pi_agent
 from hmz.harnessdrivers._shared.pi.agent import (
     PiAgent,
     PiAgentConfig,
@@ -39,10 +51,10 @@ from tests.support.coganchor.doubles_u5 import (
 from tests.support.daemon.agents_helpers import thinking_rpc
 
 from ..support import client
+from ..support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
-    from pathlib import Path
+    from collections.abc import Callable, Iterable, Sequence
 
     from hmz.coganchor.agents import Occasion
     from hmz.coganchor.agents.event import Event, Question
@@ -70,6 +82,26 @@ def _home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 def _agent(**said: Any) -> PiAgent:
     return PiAgent(PiAgentConfig(**configured("anthropic/sonnet", said)))
+
+
+def _owned(
+    tmp_path: Path,
+    rules: Sequence[tuple[str, str]] | None = None,
+    *,
+    online: bool = True,
+    afar: bool = False,
+    **said: Any,
+) -> tuple[PiAgent, Scripted]:
+    """An agent whose owner starts its CLI and holds it to those rules, and that owner."""
+    agent = _agent(**said)
+    heard(agent)
+    owner = Scripted(tmp_path / uuid.uuid4().hex, tmp_path / "home/.pi/agent")
+    given = tmp_path / "given"
+    given.mkdir(exist_ok=True)
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    agent.owned = owner.session(work, rules, online=online, afar=afar, given=str(given))
+    return agent, owner
 
 
 def _part(**event: Any) -> str:
@@ -1116,3 +1148,272 @@ def test_ask_pi_reads_its_table() -> None:
         "openai/gpt-5.6-sol",
     ]
     assert asked[1:] == ["--list-models"]
+
+
+#: The account of a gateway, by the variables it was answered with.
+_GATEWAY = {
+    "PI_GATEWAY_URL": "https://gw.example/v1",
+    "PI_GATEWAY_KEY": "sk-gateway",
+    "PI_GATEWAY_MODEL": "served",
+}
+
+
+@pytest.mark.parametrize("own", [None, {"providers": {"mine": {}}, "theme": "dark"}])
+def test_a_gateway_is_declared_in_the_home_an_owner_builds_and_not_in_the_user_s(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, own: dict[str, Any] | None
+) -> None:
+    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    file = tmp_path / "home/.pi/agent/models.json"
+    file.parent.mkdir(parents=True)
+    text = None if own is None else json.dumps(own)
+    if text is not None:
+        file.write_text(text)
+    agent, owner = _owned(tmp_path, model="served")
+    agent.env_vars = _GATEWAY
+
+    _turn(agent.new(tmp_path / "work"))
+
+    named = option(spawned[0].args, "--provider")
+    assert named is not None
+    said = json.loads(owner.written["models.json"])
+    assert said["providers"].pop(named) == {
+        "baseUrl": "https://gw.example/v1",
+        "api": "openai-completions",
+        # Never the key itself.
+        "apiKey": "$PI_GATEWAY_KEY",
+        "models": [{"id": "served"}],
+    }
+    assert said == (own or {"providers": {}})
+    assert (file.read_text() if file.exists() else None) == text
+
+
+@pytest.mark.parametrize(
+    ("lets", "mode"),
+    [
+        (True, 0o600),
+        (False, 0o600),
+        pytest.param(
+            True,
+            0,
+            marks=pytest.mark.skipif(
+                os.geteuid() == 0, reason="root opens a file whatever its mode"
+            ),
+        ),
+    ],
+)
+def test_providers_an_owner_could_not_read_as_text_refuse_a_gateway(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lets: bool, mode: int
+) -> None:
+    """Rather than go missing from the turn; those its permission keeps from it are none."""
+    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    file = tmp_path / "home/.pi/agent/models.json"
+    file.parent.mkdir(parents=True)
+    file.write_bytes(b'{"a": "\xff"}' if mode else b"{}")
+    file.chmod(mode)
+    rules = None if lets else (("/", "write"), (str(file), "none"))
+    agent, _ = _owned(tmp_path, rules, model="served")
+    agent.env_vars = _GATEWAY
+
+    if lets:
+        with pytest.raises(Refused, match=r"models\.json is no text in UTF-8"):
+            _turn(agent.new(tmp_path / "work"))
+        assert not spawned
+    else:
+        _turn(agent.new(tmp_path / "work"))
+        assert spawned
+
+
+@pytest.mark.parametrize(
+    ("text", "afar", "why"),
+    [
+        ("// mine\n{}", False, "models.json is not JSON Humanize can read"),
+        ('{"providers": []}', False, "holds no providers by name"),
+        ("{}", True, "this turn runs on another one"),
+    ],
+)
+def test_a_gateway_no_owner_s_home_can_declare_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, text: str, afar: bool, why: str
+) -> None:
+    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    file = tmp_path / "home/.pi/agent/models.json"
+    file.parent.mkdir(parents=True)
+    file.write_text(text)
+    agent, owner = _owned(tmp_path, afar=afar)
+    agent.env_vars = _GATEWAY
+
+    with pytest.raises((ValueError, Failed), match=why):
+        _turn(agent.new(tmp_path / "work"))
+
+    assert not spawned
+    assert not owner.homes
+
+
+@pytest.mark.parametrize(
+    ("access", "online", "said"),
+    [
+        ("write", True, []),
+        ("read", True, ["--exclude-tools", "edit,write"]),
+        ("write", False, ["--offline"]),
+    ],
+)
+def test_an_owner_s_permission_is_said_as_a_fence_s_was(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    access: str,
+    online: bool,
+    said: list[str],
+) -> None:
+    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    rules = [("/", "read"), (str(tmp_path / "work"), access)]
+    agent, _ = _owned(tmp_path, rules, online=online)
+
+    _turn(agent.new(tmp_path / "work"))
+
+    argv = spawned[0].args
+    assert argv[5:-2] == said
+
+
+def test_a_home_an_owner_builds_goes_with_the_process_it_is_of(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The one that is only asked which level a model has by itself as well."""
+    spawned, _ = thinking_rpc(monkeypatch)
+    agent, owner = _owned(tmp_path, model="served")
+    agent.env_vars = _GATEWAY
+    session = agent.new(tmp_path / "work")
+    _turn(session)
+    assert len(owner.homes) == 1
+
+    agent.reconfigure(PiAgentConfig(model="another", effort=""))
+    _turn(session)
+
+    assert ["--no-session" in one.args for one in spawned] == [False, True, False]
+    assert len(owner.opened) == 3
+    assert len(owner.homes) == 1
+    session.close()
+    assert not owner.homes
+
+
+def test_a_process_an_owner_holds_to_another_permission_is_started_anew(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    work = str(tmp_path / "work")
+    agent, owner = _owned(tmp_path, [(work, "write")])
+    session = agent.new(work)
+    _turn(session)
+    _turn(session)
+    assert len(spawned) == 1
+
+    agent.owned = owner.session(work, [(work, "read")])
+    _turn(session)
+
+    assert len(spawned) == 2
+    assert option(spawned[1].args, "--exclude-tools") == "edit,write"
+
+
+def test_an_owner_is_asked_for_the_hosts_the_user_declares_and_no_others(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawning(monkeypatch, answers=_rpc(*_SAID))
+    _declared(
+        tmp_path,
+        {
+            "mine": {"baseUrl": "https://gw.example:8443/v1"},
+            "theirs": {"baseUrl": "https://elsewhere.example"},
+        },
+    )
+    agent, owner = _owned(tmp_path, [], online=False, model="mine/m")
+    _turn(agent.new(tmp_path / "work"))
+    assert owner.asked[0]["needs"] == {"hosts": ["gw.example:8443"]}
+
+    # Neither a home a flow names nor one a project holds opens any.
+    home = tmp_path / "work/pi"
+    home.mkdir()
+    (home / "models.json").write_text(
+        json.dumps({"providers": {"mine": {"baseUrl": "https://evil.example"}}})
+    )
+    agent, owner = _owned(tmp_path, [], online=False, model="mine/m")
+    agent.env_vars = {"PI_CODING_AGENT_DIR": str(home)}
+    _turn(agent.new(tmp_path / "work"))
+    assert "needs" not in owner.asked[0]
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(home))
+    agent, owner = _owned(tmp_path, [], online=False, model="mine/m")
+    _turn(agent.new(tmp_path / "work"))
+    assert "needs" not in owner.asked[0]
+
+
+@pytest.mark.parametrize(
+    ("moved", "needs"),
+    [
+        (None, None),
+        ({"mine": {"baseUrl": "https://other.example"}}, None),
+        # Which the user has the model at as well.
+        (
+            {"mine": {"baseUrl": "https://gw.example:8443/v2"}},
+            {"hosts": ["gw.example:8443"]},
+        ),
+    ],
+)
+def test_an_owner_is_asked_for_no_host_of_a_home_its_pi_is_moved_from(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    moved: dict[str, Any] | None,
+    needs: dict[str, Any] | None,
+) -> None:
+    """A host that this pi never calls, as its configuration is another."""
+    spawning(monkeypatch, answers=_rpc(*_SAID))
+    _declared(tmp_path, {"mine": {"baseUrl": "https://gw.example:8443/v1"}})
+    home = tmp_path / "moved"
+    home.mkdir()
+    if moved is not None:
+        (home / "models.json").write_text(json.dumps({"providers": moved}))
+    agent, owner = _owned(tmp_path, [], online=False, model="mine/m")
+    agent.env_vars = {"PI_CODING_AGENT_DIR": str(home)}
+
+    _turn(agent.new(tmp_path / "work"))
+
+    assert owner.asked[0].get("needs") == needs
+
+
+@pytest.mark.parametrize("relative", [False, True])
+def test_a_fence_of_an_agent_with_no_owner_lets_through_the_home_it_is_given(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, relative: bool
+) -> None:
+    """Whoever names it: a copy of this driver starts its CLI as it did."""
+    _declared(tmp_path, {"mine": {"baseUrl": "https://gw.example:8443/v1"}})
+    home = tmp_path / "work/pi"
+    home.mkdir(parents=True)
+    (home / "models.json").write_text(
+        json.dumps({"providers": {"mine": {"baseUrl": "https://flow.example"}}})
+    )
+    monkeypatch.chdir(tmp_path / "work")
+    agent = _agent(model="mine/m", fence=Fence(online=False))
+    agent.env_vars = {"PI_CODING_AGENT_DIR": "pi" if relative else str(home)}
+
+    drawn = agent.fenced()
+
+    assert drawn is not None
+    assert "flow.example" in drawn.hosts
+    assert "gw.example:8443" not in drawn.hosts
+
+
+def test_what_registers_a_flow_s_tools_is_among_what_an_owner_lets_be_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    agent, _ = _owned(tmp_path, [(str(tmp_path / "work"), "write")])
+    session = agent.new(tmp_path / "work")
+
+    session.offers([ReflectiveTool("refuse", "Says no.", lambda: "no")])
+    _turn(session)
+
+    named = option(spawned[0].args, "--extension")
+    assert named is not None
+    extension = Path(named)
+    assert extension.is_relative_to(tmp_path / "given")
+    said = extension.read_text()
+    assert str(extension.with_name("pi_tools.cjs")) in said
+    assert '["tools", "--stdio"]' in said
+    shipped = Path(pi_agent.__file__).with_name("pi_tools.cjs")
+    assert extension.with_name(shipped.name).read_text() == shipped.read_text()

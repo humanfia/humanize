@@ -20,16 +20,20 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
     OpencodeSession,
 )
+from hmz.harnessdrivers._shared.placed import is_here, reads_of_home
 from hmz.harnessdrivers.engine import Failed, Unrecoverable, Unserved, named
 
 from .mimo_profile import DATABASE
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 #: What a gateway way calls the provider it configures, the variable that says where it is --
 #: which is how a turn knows its account is one -- and the one its model is named by. All three
@@ -107,14 +111,25 @@ class MimoCodeSession(OpencodeSession):
         """
         environment = dict(super()._environment())
         config = self._agent.config
-        fence = config.fence
-        if fence is not None and not fence.allows(Path.home() / ".claude.json"):
+        if not reads_of_home(self._agent, ".claude.json"):
             environment["MIMOCODE_DISABLE_CLAUDE_CODE"] = "1"
         if config.web_search:
             environment["MIMOCODE_ENABLE_EXA"] = "1"
         if served := self._gateway():
             environment[_MODEL] = served
         return environment
+
+    def _starts(self) -> Mapping[str, Any]:
+        """What opencode's asks for, and where its memory is kept apart from the user's.
+
+        Said of every process of a turn that keeps the CLI's memory out, its `debug config`
+        too (:meth:`MimoCodeAgent.apart`).
+        """
+        asked = super()._starts()
+        agent = cast("MimoCodeAgent", self._agent)
+        if agent.config.memory:
+            return asked
+        return {**asked, "answered": agent.apart()}
 
     def _permissions(self) -> dict[str, str | dict[str, str]]:
         """MiMo's notebook editor has its own permission, separate from edit."""
@@ -286,24 +301,31 @@ class MimoCodeAgent(OpencodeAgent):
             (:meth:`_forgetting`).
         """
         kept = super()._keeping_swaps()
-        if self._config.memory:
-            return kept
+        return kept if self._config.memory else (*kept, *self.apart())
+
+    def apart(self) -> tuple[tuple[str, str], ...]:
+        """Its memory's directory and Claude Code's, and where a turn finds them instead.
+
+        Returns:
+          A pair for each spelling of the home each is in.
+
+        Raises:
+          Unserved: Where the run keeps no sessions of it (:meth:`_forgetting`).
+        """
         instead = self._forgetting()
         profile = named(self.backend)
         assert profile is not None  # noqa: S101 -- mimocode's profile is always there
         environment = self._environ() or os.environ
-        theirs = Path(environment.get("HOME") or Path.home())
-        return (
-            *kept,
-            *(
-                (str(Path(spelled) / name), str(instead / name))
-                for at, name in (
-                    (profile.directory(environment), _MEMORY),
-                    (theirs, _INDEXED),
-                )
-                for spelled in sorted({str(at), os.path.realpath(at)})
-            ),
+        homes = [(profile.directory(environment), _MEMORY)]
+        if self.runs is not None and self.runs.home:
+            homes.append((Path(self.runs.home), _MEMORY))
+        homes.append((Path(environment.get("HOME") or Path.home()), _INDEXED))
+        pairs = (
+            (str(Path(spelled) / name), str(instead / name))
+            for at, name in homes
+            for spelled in sorted({str(at), os.path.realpath(at)})
         )
+        return tuple(dict.fromkeys(pairs))
 
     def _forgetting(self) -> Path:
         """Where a turn that keeps the CLI's memory out keeps what it keeps apart: its sessions'.
@@ -316,8 +338,19 @@ class MimoCodeAgent(OpencodeAgent):
             a turn, `sessions_in_epic = false`, or an agent no run drives -- or :data:`_MOVED`
             moves them, and so nothing keeps the user's memory out of the turn.
         """
-        at = self.keeps
-        if at is None or not self._keeping():
+        at, runs = self.keeps, self.runs
+        if runs is None:
+            is_kept = self._keeping()
+        else:
+            # It names the CLI's own home where the run keeps none.
+            is_kept = (
+                at is not None
+                and runs.kept is not None
+                and Path(runs.kept).is_relative_to(at)
+                and runs.answers
+                and is_here(self)
+            )
+        if at is None or not is_kept:
             msg = (
                 f"{type(self).__name__} keeps its CLI's own memory out of a turn only where "
                 "the run keeps its sessions, which it does not for this one; run the flow "
@@ -334,7 +367,7 @@ class MimoCodeAgent(OpencodeAgent):
                 f"unset {_MOVED} for the run"
             )
             raise Unserved(msg)
-        return at / self.backend
+        return at / self.backend if runs is None else Path(runs.kept or at)
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> MimoCodeSession:
         """Opens a new mimocode session, in the directory it is given or in this one."""

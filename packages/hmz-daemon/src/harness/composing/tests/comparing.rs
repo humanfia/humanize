@@ -223,8 +223,14 @@ impl Recorded {
             account.args = Some(ADDED.map(str::to_owned).to_vec());
         }
         if let (Some(account), "cloud") = (&mut account, &*case.variant) {
-            account.env =
-                read(&json!({ "CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "eu-west-1" }));
+            account.env = read(&if self.id == "omp" {
+                json!({
+                    "CLAUDE_CODE_USE_FOUNDRY": "1",
+                    "ANTHROPIC_FOUNDRY_RESOURCE": "a-resource",
+                })
+            } else {
+                json!({ "CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "eu-west-1" })
+            });
         }
         let skill = match &*case.variant {
             "linked skill" => "flow/skills/linked",

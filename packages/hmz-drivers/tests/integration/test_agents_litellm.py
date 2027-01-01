@@ -266,8 +266,11 @@ def test_a_placeholder_for_a_key_changes_no_failure(
     def fails(*_: object, **__: object) -> None:
         raise type("AuthenticationError", (Exception,), {})(said.partition(": ")[2])
 
+    def signs(*_: object) -> dict[str, object]:
+        return {"api_key": "1"}
+
     monkeypatch.setattr(litellm, "completion", fails)
-    monkeypatch.setattr(LiteLLMSession, "_credentials", lambda *_: {"api_key": "1"})
+    monkeypatch.setattr(LiteLLMSession, "_credentials", signs)
 
     with pytest.raises(Failed) as failed:
         LiteLLMAgent(CONFIG).new()("one")

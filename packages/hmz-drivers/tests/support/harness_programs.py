@@ -48,7 +48,7 @@ class Kept:
       sessions: Its conversations, in that directory.
       copied: What of it is copied into a home and not linked.
       own: A variable that is told where the user's own still is.
-      within: Where in the directory `variable` names it is.
+      within: Its directory in what the variable names, for one that others of a kind share.
     """
 
     home: str
@@ -83,6 +83,11 @@ KEPT = {
     "mcode": Kept(
         ".minimax", "MINIMAX_DATA_DIR", "v2/sessions", ("config.yaml", "mcp.json")
     ),
+    "mimo": Kept(".local/share/mimocode", "XDG_DATA_HOME", ".", within="mimocode"),
+    "omp": Kept(".omp/agent", "PI_CODING_AGENT_DIR", "sessions"),
+    "opencode": Kept(".local/share/opencode", "XDG_DATA_HOME", ".", within="opencode"),
+    "pi": Kept(".pi/agent", "PI_CODING_AGENT_DIR", "sessions"),
+    "qwen": Kept(".qwen", "QWEN_HOME", "projects"),
 }
 
 
@@ -322,9 +327,8 @@ class Programs:
         # One of no session works anywhere.
         works = self.at / "work" if (self.at / "work").is_dir() else self.at
         # What the placement says lies over the account's and under what the driver says.
-        placed = (opened.get("placement", {}).get("harness") or {}).get(
-            "env_vars"
-        ) or {}
+        harness: dict[str, Any] = opened.get("placement", {}).get("harness") or {}
+        placed: dict[str, Any] = harness.get("env_vars") or {}
         for name, value in {**account.get("env", {}), **placed}.items():
             env.pop(name, None)
             if value is not None:

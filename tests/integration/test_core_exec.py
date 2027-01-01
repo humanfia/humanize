@@ -40,8 +40,9 @@ from tests.support.doubles_core import (
     started,
     write_flow,
 )
+from tests.support.doubles_ssh import faked
 from tests.support.homes import setting
-from tests.support.records import ACCOUNTING, epics
+from tests.support.records import ACCOUNTING, epics, lines
 from tests.support.unfenced import cannot_fence
 
 #: Every epic here is held by a daemon of the test's own.
@@ -1261,19 +1262,22 @@ def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
 
 
 @pytest.mark.parametrize(
-    ("envs", "refused"),
+    ("harness", "envs", "refused"),
     [
         # Elsewhere, its harness supervised from here, which cannot wall it in.
-        ({"there": "ssh@[nowhere.invalid]/x"}, True),
+        ("grok", {"there": "ssh@[nowhere.invalid]/x"}, True),
         # There at `/`, where its fence holds nothing.
-        ({"there": "ssh@[nowhere.invalid]/"}, False),
+        ("grok", {"there": "ssh@[nowhere.invalid]/"}, False),
         # Here at `/`, whatever the other environment is.
-        ({"files": "local/", "there": "ssh@[nowhere.invalid]/x"}, False),
+        ("grok", {"files": "local/", "there": "ssh@[nowhere.invalid]/x"}, False),
+        # One whose CLI the daemon starts says that it must stay here as a session is placed.
+        ("qwen", {"there": "ssh@[nowhere.invalid]/x"}, False),
     ],
 )
 def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
     tmp_path: Path,
     project: Path,
+    harness: str,
     envs: dict[str, str],
     refused: bool,
 ) -> None:
@@ -1285,7 +1289,7 @@ def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
     run = Hmz(project).run(
         flow,
         "work",
-        agents={"worker": "qwen/qwen3-coder-plus"},
+        agents={"worker": f"{harness}/a-model"},
         envs=envs,
         budget={"cost": 1},
     )
@@ -1301,6 +1305,44 @@ def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
         assert "there is no ssh host [nowhere.invalid]" in str(run.raised)
     finally:
         run.close()
+
+
+def test_a_role_that_must_stay_here_is_refused_as_it_is_placed_where_nothing_holds_it(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One whose CLI the daemon starts, once its work is reached: nothing of it is started."""
+    far = tmp_path / "far"
+    far.mkdir()
+    faked(far, monkeypatch)
+    there = far / "work"
+    there.mkdir()
+    log = tmp_path / "qwen.log"
+    cli = tmp_path / "bin/qwen"
+    cli.write_text(f'#!/bin/sh\necho "$*" >> {log}\n')
+    cli.chmod(0o755)
+    cannot_fence()
+    flow = write_flow(tmp_path / "flows", "mixed", MIXED)
+    run = Hmz(project).run(
+        flow,
+        "work",
+        agents={"worker": "qwen/a-model"},
+        envs={"there": f"ssh@[box]{there}"},
+        budget={"cost": 1},
+    )
+
+    run.start()
+    try:
+        assert run.wait(60)
+    finally:
+        run.close()
+
+    why = "qwen cannot be held to its permission on this machine"
+    assert str(run.raised).startswith(f"HarnessSandboxed: {why}")
+    (epic,) = epics(project)
+    last = lines(epic)[-1]
+    assert (last["event"], last["how"]) == ("ended", "failed")
+    assert last["error"] == "HarnessSandboxed"
+    assert not log.exists()
 
 
 def test_a_grant_the_cli_refuses_anywhere_is_refused_by_the_check(

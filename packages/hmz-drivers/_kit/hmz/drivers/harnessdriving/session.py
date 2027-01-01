@@ -273,6 +273,8 @@ class Session:
             cancelled,
         )
         if not here and agent.stays(config):
+            if placement.harness.kind == "env":
+                raise landing.remembering(agent, placement, config)
             # Its owner opens it again where it can.
             raise unsupported(
                 f"{agent.harness} keeps its own memory as it was asked to only where it runs "
@@ -347,7 +349,11 @@ class Session:
             with contextlib.suppress(Exception):
                 engine.stop()
             if isinstance(why, NotImplementedError):
-                raise unsupported(str(why)) from why
+                said = unsupported(str(why))
+                is_afar = owned is not None and owned.runs.where != "here"
+                if is_afar and placement.harness.kind == "env":
+                    said = landing.refused(self.agent, placement, said)
+                raise said from why
             if isinstance(why, (RuntimeError, ValueError, OSError)):
                 does = "go on" if self._regains and kept is not None else "be forked"
                 raise session_error(f"the session cannot {does}: {why}") from why
