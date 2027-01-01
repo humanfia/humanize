@@ -1,8 +1,8 @@
-"""`hmz.coganchor.models`: what each backend runs, asked of it and kept per account.
+"""`hmz.coganchor.models`: what each backend runs, asked of it, and as the owner says it.
 
-Asking starts a coding agent, so every test that asks takes the `asking` fixture and answers
-in place of the agent: `hmz.coganchor.launch.run` is replaced by a fake that never starts
-anything, and an endpoint is answered by a fake opener that never reaches a socket.
+Asking starts a coding agent, so every test that asks answers in place of the agent:
+`hmz.coganchor.launch.run` is replaced by a fake that never starts anything, and an endpoint
+is answered by a fake opener that never reaches a socket.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Self
 
 import pytest
 
-from hmz.coganchor import backends, launch, models, providers
+from hmz.coganchor import backends, launch, models, owned, providers
 from hmz.drivers._internal.model.accounts import Model
 from tests.support.loopback import answering
 
@@ -66,6 +66,14 @@ def backend(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Ran]:
     return answering
 
 
+@pytest.fixture(autouse=True)
+def _no_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No endpoint that whoever runs the suite has set: a test names the one it asks."""
+    for profile in backends.profiles():
+        if profile.endpoint:
+            monkeypatch.delenv(profile.endpoint, raising=False)
+
+
 def _asked(cli: str, provider: str = "") -> tuple[Model, ...]:
     """What a backend says it runs for one account, asked now."""
     profile = backends.named(cli)
@@ -75,7 +83,8 @@ def _asked(cli: str, provider: str = "") -> tuple[Model, ...]:
     return tuple(found)
 
 
-def test_a_process_nobody_owns_asks_no_cli() -> None:
+def test_a_process_nobody_owns_asks_no_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(owned, "_bound", None)
     with pytest.raises(OSError, match="nobody started this process"):
         _asked("claude")
 
