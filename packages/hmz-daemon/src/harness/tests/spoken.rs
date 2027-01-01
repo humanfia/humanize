@@ -230,6 +230,49 @@ async fn two_machines_called_alike_are_two() {
     assert_eq!(ids("turn.start").last(), opened.last());
 }
 
+/// A conversation that was moved within its machine goes onto no other either before its CLI has
+/// named the copy it goes on in there. One that was kept, and that no turn was taken in, goes
+/// wherever its session does.
+#[tokio::test]
+async fn a_conversation_that_is_to_be_named_anew_stays_on_its_machine() {
+    let bench = Bench::new().reaching(&FakeController::new(has));
+    let agent = bench.agent("double/m").await;
+    let opening = || Opening {
+        placement: afar("/work"),
+        ..bench.opening()
+    };
+    let mut other = afar("/work");
+    other.spot.anchor.as_mut().unwrap().target = "ssh://other".into();
+    let session = agent.open(opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    assert_eq!(session.relocate(afar("/work/beside")).await, Ok(true));
+    assert_eq!(session.id(), None);
+    let opened = bench.asked("double", "session.open").len();
+    let refused = session.relocate(other.clone()).await.unwrap_err();
+    assert_eq!(refused.kind, "UnsupportedOperation");
+    assert!(
+        refused.message.contains("onto another machine"),
+        "{refused}"
+    );
+    assert_eq!(bench.asked("double", "session.open").len(), opened);
+    let at = session.placement().unwrap().spot.workdir;
+    assert_eq!(at, "/work/beside");
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+
+    let bench = Bench::new().reaching(&FakeController::new(lacks));
+    let agent = bench.agent("double/m").await;
+    let first = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&first, "echo a").await, text("a"));
+    let kept = first.keep(Path::new(&bench.at("kept"))).await.unwrap();
+    let carrying = Opening {
+        carry_on: Some(kept),
+        ..bench.opening()
+    };
+    let session = agent.open(carrying).await.unwrap();
+    assert_eq!(session.relocate(other).await, Ok(true));
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+}
+
 async fn until(is_so: impl Fn() -> bool) {
     let waits = async {
         while !is_so() {

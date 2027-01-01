@@ -649,7 +649,7 @@ def test_public_offers_bridges_mcp_tools_and_schema_is_appended_once(
 
 
 def _held(agent: DevinAgent, monkeypatch: pytest.MonkeyPatch, where: Path) -> Fence:
-    """The fence that a turn of it puts around the CLI, as a copy of the driver has it."""
+    """The fence that a turn of it puts around the CLI, as one with no owner does."""
     held: list[Fence] = []
 
     def inside(argv: Any, fence: Fence, *, sandbox: str = "") -> Any:

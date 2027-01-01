@@ -108,6 +108,8 @@ struct State {
     /// What the CLI calls the conversation, and what holds it.
     ident: Option<String>,
     holder: Option<Value>,
+    /// Whether it is a conversation that was moved, whose copy its CLI has not named yet.
+    unnamed: bool,
     /// What holds the CLI that was started last for its session.
     held_by: Option<HeldBy>,
     /// What its fence takes away, until a turn is there to say it in.
@@ -320,6 +322,7 @@ impl Seat {
             named: false,
             ident: None,
             holder: None,
+            unnamed: false,
             held_by: None,
             owed: Vec::new(),
             home: None,
@@ -486,6 +489,18 @@ impl Seat {
         self.begins(&talk, talk.placement(), false).await
     }
 
+    /// The same for a turn, which needs the directory it is to work in.
+    pub async fn opens_to_work(&self) -> Result<Live, Failure> {
+        let talk = self.talk()?;
+        if self.live().is_none()
+            && !talk.is_closed()
+            && let Some(why) = absent(&talk.placement())
+        {
+            return Err(why);
+        }
+        self.opens().await
+    }
+
     /// Has it go on from nothing where its conversation is lost, and says so.
     pub async fn restarts(&self, talk: &Talk, why: &str) {
         let harness = &self.plan.harness;
@@ -546,7 +561,10 @@ impl Seat {
         if talk.is_closed() {
             return Err(closed());
         }
-        if let Some(why) = absent(&placement) {
+        // One that only has its own conversation again may be asked for that alone, and a turn is
+        // refused before.
+        let regains = !leaves && self.ident().is_some();
+        if let Some(why) = absent(&placement).filter(|_| !regains) {
             return Err(why);
         }
         let placement = placement.spot;
@@ -767,7 +785,7 @@ impl Seat {
         let gone = || Failure::new(ErrorKind::Cancelled.as_str(), "The turn was cut off.");
         let opens = async {
             let was_open = self.live().is_some();
-            let live = self.opens().await?;
+            let live = self.opens_to_work().await?;
             // A turn before may have written what its CLI reads of its project at each.
             if was_open {
                 self.stays_whole().await?;
@@ -900,6 +918,9 @@ impl Seat {
             return Ok(true);
         }
         let placement = self.placed(placement.spot.clone());
+        let (model, effort) = self.runs_at();
+        let is_held = self.stays_held(&talk, &placement, (&model, &effort));
+        is_held.await.map_err(stays)?;
         let (was, goes) = {
             let state = lock(&self.state);
             let place = |one: &Option<Arc<Composer>>| one.as_ref().map(|one| one.place);
@@ -974,7 +995,7 @@ impl Seat {
     /// Whether it has a conversation, which goes on from the next turn on.
     fn is_had(&self) -> bool {
         let state = lock(&self.state);
-        state.ident.is_some() || matches!(state.from, From::Fork(..))
+        state.ident.is_some() || state.unnamed || matches!(state.from, From::Fork(..))
     }
 
     /// Has it work on another machine from its next turn on, in a session of its own there, as no
@@ -1035,6 +1056,7 @@ impl Seat {
             state.from = From::Kept(self.kept(talk.sessions(), home.as_deref(), was.clone()));
             state.copies.clone_from(&was);
             state.parent = was;
+            state.unnamed = true;
         }
         state.holder = None;
     }
@@ -1045,6 +1067,7 @@ impl Seat {
         state.from = From::Nothing;
         state.ident = None;
         state.holder = None;
+        state.unnamed = false;
         state.home = None;
         state.ran = None;
         state.parent.clear();
@@ -1142,6 +1165,7 @@ impl Route for Seat {
         talk.given(None);
         let mut state = lock(&self.state);
         state.ident = Some(line.ident);
+        state.unnamed = false;
         state.parent = line.parent;
         state.home = home;
         state.holder = line.holder.or(state.holder.take());

@@ -564,6 +564,33 @@ async fn a_lost_conversation_leaves_a_directory_that_is_gone() {
     }
 }
 
+/// It is kept all the same, which needs no directory. A turn of it is refused there as before, in the
+/// words that say so.
+#[tokio::test]
+async fn a_lost_conversation_is_kept_though_its_directory_is_gone() {
+    let bench = Bench::new();
+    let agent = bench.agent("double/m").await;
+    let tree = bench.at("tree");
+    let (session, had) = left(&bench, &agent, &tree).await;
+    let refused = bench.turn(&session, "echo b").await.unwrap_err();
+    assert_eq!(refused.kind, "SessionError");
+    assert!(
+        refused.message.contains("is not a directory to open"),
+        "{refused}"
+    );
+    let first = (tree.clone(), None, false);
+    assert_eq!(opened(&bench, "double"), std::slice::from_ref(&first));
+
+    let kept = session.keep(Path::new(&bench.at("kept"))).await.unwrap();
+    assert_eq!(opened(&bench, "double"), [first, (tree, had, true)]);
+    let opening = Opening {
+        carry_on: Some(kept),
+        ..bench.opening()
+    };
+    let on = agent.open(opening).await.unwrap();
+    assert_eq!(bench.turn(&on, "echo b").await, text("b"));
+}
+
 /// One of a harness that makes no copies, or none that goes on in another directory
 /// or on another machine, stays where it was, and goes on there once its directory is back.
 #[tokio::test]

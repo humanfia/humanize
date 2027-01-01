@@ -587,6 +587,43 @@ async fn a_harness_that_starts_no_program_is_held_to_what_its_driver_says() {
     }
 }
 
+/// Nor is a session of one moved to where its permission holds something and nothing would hold it to
+/// that: it stays where it holds nothing, and its driver is asked nothing.
+#[tokio::test]
+async fn a_harness_that_nothing_holds_is_not_moved_to_where_it_is_to_be_held() {
+    let none = json!({"fs": false, "net": false, "unheld": "no Landlock here", "why": ""});
+    for (says, fences, is_moved) in [
+        (false, false, false),
+        (false, true, true),
+        (true, false, true),
+    ] {
+        let far = FakeController::new(lacks);
+        if !fences {
+            far.says("fence.able", none.clone());
+        }
+        let bench = owned(if says { &[] } else { &["unsaid"] }, &far);
+        bench.installs("double", |said| said + "environment = false\n");
+        let opening = Opening {
+            placement: super::placed("/"),
+            permission: serde_json::from_value(held::written()).unwrap(),
+            ..bench.opening()
+        };
+        let session = bench.agent("double/m").await.open(opening).await.unwrap();
+        let to = bench.opening().placement;
+        let moved = session.relocate(to.clone()).await;
+        assert_eq!(moved.is_ok(), is_moved, "{moved:?}");
+        let asked = bench.asked("double", "session.move").len();
+        assert_eq!(asked, usize::from(is_moved));
+        let at = session.placement().unwrap().spot.workdir;
+        assert_eq!(at, if is_moved { &to.spot.workdir } else { "/" });
+        if let Err(why) = moved {
+            assert_eq!(why.kind, "HarnessSandboxed");
+            assert!(why.message.contains("no Landlock here"), "{why}");
+        }
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    }
+}
+
 /// Whether it can be held is asked of what is to put its fence up: its own where it
 /// says one, and else the one of the settings.
 #[tokio::test]

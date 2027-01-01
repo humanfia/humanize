@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -11,6 +13,7 @@ import pytest
 
 from tests.support import doubles_agents, doubles_core
 
+from ..support import harness_programs
 from ..support.harness_owner import BUILTIN, ROOT, Owner
 from ..support.harness_programs import TOOLS, copied, fault, runs, starting
 from ..support.harness_talk import Talk, agent, homed, opening, placement
@@ -448,6 +451,77 @@ out({"session": session, "answer": said.strip(), "tokens": 3})
         assert held.said("echo-cli") == ["one", "two"]
         # Which says nothing of who starts its CLI: its owner does, as of any.
         assert [one["argv"][0] for one in owner.of("process.start")] == ["echo-cli"] * 2
+
+
+#: The home of `echo-cli`, as its profile has it.
+ECHO_HOME = harness_programs.Kept(
+    ".echo-cli", "ECHO_CLI_HOME", "sessions", ("settings.json",)
+)
+
+
+@pytest.fixture
+def guided(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Owner]:
+    """The worked example, with what the guide shows of a home and of where it may run."""
+    monkeypatch.setitem(harness_programs.KEPT, "echo-cli", ECHO_HOME)
+    guide = (ROOT / "docs/builder/harness-drivers.md").read_text(encoding="utf-8")
+    shown = re.findall(r"^```python\n(.*?)^```$", guide, re.MULTILINE | re.DOTALL)
+    (example,) = (one for one in shown if "class Session(CommandSessionBase)" in one)
+    package = tmp_path / "packaged"
+    shutil.copytree(ROOT / "tests/e2e/harnessdrivers/echo-cli", package)
+    with (package / "echo_cli_driver.py").open("a", encoding="utf-8") as driver:
+        driver.write(f"""
+
+{example}
+
+class Session(Session, EchoCliSession):
+    pass
+
+
+class Agent(Agent, EchoCliAgent):
+    pass
+
+
+EchoCliDriver.agent = Agent
+""")
+    held = doubles_agents.standins(tmp_path, monkeypatch)
+    held.install(
+        "echo-cli",
+        """
+sys.stdin.read()
+with open(os.environ["ECHO_CLI_HOME"] + "/settings.json") as settings:
+    out({"session": "echo-0001", "answer": settings.read(), "tokens": 3})
+""",
+    )
+    (tmp_path / "project").mkdir()
+    users = tmp_path / "home" / ".echo-cli"
+    users.mkdir(parents=True)
+    (users / "settings.json").write_text('{"mine": 1, "updates": true}')
+    with starting(Owner(package), tmp_path) as owner:
+        yield owner
+
+
+def test_the_guides_example_is_given_its_files_on_this_machine(
+    guided: Owner, tmp_path: Path
+) -> None:
+    runs_ = agent(harness="echo-cli", model="echo-small")
+    talk = Talk(guided, tmp_path / "project", agent=runs_)
+    assert json.loads(talk.turn(prompt="x")["text"]) == {"mine": 1, "updates": False}
+    users = tmp_path / "home" / ".echo-cli" / "settings.json"
+    assert json.loads(users.read_text()) == {"mine": 1, "updates": True}
+
+
+def test_the_guides_example_is_refused_on_another_machine_as_it_opens(
+    guided: Owner, tmp_path: Path
+) -> None:
+    opens = opening(
+        tmp_path / "project",
+        agent=agent(harness="echo-cli", model="echo-small"),
+        runs=runs(tmp_path, where="there", given=None),
+    )
+    refused = guided.refused("session.open", **opens)
+    assert refused.kind == "UnsupportedOperation"
+    assert "my-cli is given its settings on this machine alone" in refused.message
+    assert guided.of("process.start") == guided.of("home.open") == []
 
 
 @pytest.mark.parametrize("harness", ["dsh", "litellm"])

@@ -3,9 +3,10 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+use tokio::time::Instant;
 
 use super::composing::Place;
 use super::composing::wrapping::{Far, installs};
@@ -505,9 +506,12 @@ async fn has(
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use crate::coganchor::fake::FakeController;
+    use crate::coganchor::fake::{Does, FakeController};
     use crate::harness::tests::placed::{has, lacks};
 
     /// A machine says where the CLI's home is with what every shell has, and runs
@@ -592,6 +596,17 @@ mod tests {
 
     /// Where a CLI is put, or what kind of refusal says what, over a machine that answers so.
     async fn put(far: &Arc<FakeController>, at: &Spot, wants: &Wants) -> Result<Place, String> {
+        put_by(&Machines::default(), "acme", far, at, wants).await
+    }
+
+    /// The same of a CLI of that command, by what the machines have said before.
+    async fn put_by(
+        machines: &Machines,
+        program: &str,
+        far: &Arc<FakeController>,
+        at: &Spot,
+        wants: &Wants,
+    ) -> Result<Place, String> {
         let profile = serde_json::from_value(json!({
             "name": "acme", "aliases": [], "home_var": "ACME_HOME", "home_dir": ".acme",
             "logs": [], "efforts": [],
@@ -599,7 +614,7 @@ mod tests {
         let profile: Profile = profile.unwrap();
         let asks = Asks {
             harness: "acme",
-            program: "acme",
+            program,
             profile: &profile,
             placement: at,
             is_held: wants.confined,
@@ -613,7 +628,7 @@ mod tests {
             unserved: false,
         };
         let controller: Arc<dyn Controller> = far.clone();
-        let put = asks.lands(&Machines::default(), Some(&controller)).await;
+        let put = asks.lands(machines, Some(&controller)).await;
         let put = put.map_err(|why| format!("{}: {}", why.kind, why.message))?;
         Ok(put.place)
     }
@@ -784,5 +799,153 @@ mod tests {
         }
         let kept = put(&far, &on_it(on("box"), Some(here)), &kept).await;
         assert_eq!(kept, Ok(Place::Mirror));
+    }
+
+    /// What a machine says of whether it can fence.
+    fn fences(can: bool) -> Value {
+        json!({
+            "hostname": "box", "platform": "linux", "pid": 1, "machine_id": "box", "uid": 1000,
+            "exports": [], "fence": {"fs": can, "net": can},
+        })
+    }
+
+    /// What a machine has, and that it can fence, is asked of it once. What it lacks is asked again
+    /// after a while, for it may have come since.
+    #[tokio::test(start_paused = true)]
+    async fn what_a_machine_has_holds_and_what_it_lacks_may_come() {
+        let named = on_it(on("box"), None);
+        let held = Wants {
+            confined: true,
+            ..Wants::default()
+        };
+        let installed = Arc::new(AtomicBool::new(false));
+        let script = installed.clone();
+        let far = FakeController::new(move |asks| match script.load(Ordering::Relaxed) {
+            true => has(asks),
+            false => lacks(asks),
+        });
+        let machines = Machines::default();
+        let puts = async || put_by(&machines, "acme", &far, &named, &held).await;
+        let asked = || (far.called("turns.start"), far.called("targets.check"));
+        let lacked = |said: Result<Place, String>, kind: &str| {
+            let why = said.unwrap_err();
+            assert!(why.starts_with(kind), "{why}");
+        };
+        far.says("targets.check", fences(false));
+
+        lacked(puts().await, "HarnessNotInstalled");
+        installed.store(true, Ordering::Relaxed);
+        tokio::time::advance(LACKS / 2).await;
+        lacked(puts().await, "HarnessNotInstalled");
+        assert_eq!(asked(), (1, 0));
+        tokio::time::advance(LACKS / 2).await;
+        lacked(puts().await, "HarnessSandboxed");
+        assert_eq!(asked(), (2, 1));
+
+        far.says("targets.check", fences(true));
+        tokio::time::advance(LACKS / 2).await;
+        lacked(puts().await, "HarnessSandboxed");
+        assert_eq!(asked(), (2, 1));
+        tokio::time::advance(LACKS / 2).await;
+        assert_eq!(puts().await, Ok(Place::There));
+        assert_eq!(asked(), (2, 2));
+
+        installed.store(false, Ordering::Relaxed);
+        far.says("targets.check", fences(false));
+        tokio::time::advance(LACKS * 100).await;
+        assert_eq!(puts().await, Ok(Place::There));
+        assert_eq!(asked(), (2, 2));
+    }
+
+    /// Each machine is asked for itself, of each CLI by its command and where that is looked for,
+    /// and of each kind of fence: what one said is not taken for the answer of another.
+    #[tokio::test]
+    async fn each_cli_of_each_machine_is_asked_about_apart() {
+        let far = FakeController::new(|asks| match asks.argv.get(4).map(String::as_str) {
+            Some("other") => lacks(asks),
+            _ => has(asks),
+        });
+        let mut elsewhere = on("box");
+        let paths = Some(vec!["/opt/tools".to_owned()]);
+        elsewhere.anchor.as_mut().unwrap().target_paths = paths;
+        let machines = Machines::default();
+        let wants = |offline| Wants {
+            confined: true,
+            offline,
+            ..Wants::default()
+        };
+        // Each by what it asks that none before it did: of the CLI, and of the fence.
+        for (at, program, offline, place, cli, fence) in [
+            (on("box"), "acme", false, Place::There, 1, 1),
+            (on("gpu"), "acme", false, Place::There, 1, 1),
+            (on("box"), "other", false, Place::Mirror, 1, 0),
+            (elsewhere, "acme", false, Place::There, 1, 0),
+            (on("box"), "acme", true, Place::There, 0, 1),
+        ] {
+            for again in [false, true] {
+                let asked = || (far.called("turns.start"), far.called("targets.check"));
+                let before = asked();
+                let put = put_by(&machines, program, &far, &at, &wants(offline)).await;
+                assert_eq!(put, Ok(place), "{program} {at:?}");
+                let (clis, fences) = asked();
+                let more = (clis - before.0, fences - before.1);
+                let new = if again { (0, 0) } else { (cli, fence) };
+                assert_eq!(more, new, "{program} {at:?}");
+            }
+        }
+    }
+
+    /// A machine that cannot be asked, or that answers otherwise than it is asked to, is answered
+    /// for in its own words.
+    #[tokio::test]
+    async fn a_machine_that_cannot_say_is_answered_for_in_its_own_words() {
+        let named = on_it(on("box"), None);
+        let gone = || Failure::new("EnvConnectionError", "No route to box.");
+        let whether = "ssh@box could not be asked whether acme is there: ";
+        let shell = |said: &'static str| {
+            FakeController::new(move |_| Does::Ends(126, Vec::new(), said.into()))
+        };
+        let unreached = FakeController::new(has);
+        unreached.fails("turns.start", gone());
+        for (far, says) in [
+            (unreached, "No route to box."),
+            (shell("a banner\n/bin/sh: not here\n"), "/bin/sh: not here"),
+            (shell(""), "exit status 126"),
+        ] {
+            let why = put(&far, &named, &Wants::default()).await.unwrap_err();
+            assert!(why.starts_with("HarnessUnrecoverable: "), "{why}");
+            assert!(why.ends_with(&format!("{whether}{says}")), "{why}");
+        }
+
+        let far = FakeController::new(has);
+        far.fails("targets.check", gone());
+        let held = Wants {
+            confined: true,
+            ..Wants::default()
+        };
+        let why = put(&far, &named, &held).await.unwrap_err();
+        assert!(why.starts_with("HarnessDropped: "), "{why}");
+        let says = "ssh@box could not be asked whether it can fence: No route to box.";
+        assert!(why.ends_with(says), "{why}");
+    }
+
+    /// One that never answers is waited for no longer than it is given, and what asked it is ended.
+    #[tokio::test(start_paused = true)]
+    async fn a_machine_that_does_not_say_is_given_up() {
+        let named = on_it(on("box"), None);
+        let silent = FakeController::new(has);
+        let _kept = silent.keeps("turns.start");
+        let hangs = |_: &_| Does::Late(CancellationToken::new(), 0, Vec::new());
+        // What hangs there is ended, and of what was not said to be started nothing is known.
+        for (far, ended) in [(silent, 0), (FakeController::new(hangs), 1)] {
+            let since = Instant::now();
+            let why = put(&far, &named, &Wants::default()).await.unwrap_err();
+            assert_eq!(since.elapsed().as_secs(), ASKING.as_secs());
+            assert!(why.starts_with("HarnessUnrecoverable: "), "{why}");
+            let says = "ssh@box did not say within 300s whether acme is there";
+            assert!(why.ends_with(says), "{why}");
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(far.called("turns.signal"), ended);
+        }
     }
 }

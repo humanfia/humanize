@@ -319,7 +319,7 @@ impl Talk {
             }
         };
         // A fork that comes too late is refused as one, and goes on nowhere else.
-        if let Err(why) = seat.opens().await
+        if let Err(why) = seat.opens_to_work().await
             && bars(&why)
             && !seat.is_outrun()
         {

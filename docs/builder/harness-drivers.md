@@ -60,7 +60,7 @@ order = 1000
 | `driver.aliases` | no | The other names `-a` may call it by. Default none. |
 | `driver.agent-mixins` | no | The agent mixins of `hmz.flows` its agents serve, by name. Default none. |
 | `driver.reflective` | no | The modes of a flow's `ReflectiveTool` it takes: `mcp`, handed over as MCP servers or functions; `cli`, programs on a shell it has. Default both. |
-| `driver.environment` | no | Whether its turns work in an environment. `false` for a driver that starts no program -- a model called from the driver's own process -- whose turns are given no `env`. Default `true`. |
+| `driver.environment` | no | Whether its turns work in an environment. `false` for a driver that starts no program -- a model called from the driver's own process -- whose turns are given no `env`. Under a permission that holds the agent to anything, its sessions are refused on a machine that can put up no fence. Default `true`. |
 | `driver.order` | no | Where it is offered among the harnesses, lower first; those of one order by id. hmz's own give theirs in tens below 1000. Default `1000`. |
 
 An agent mixin is named by its class's name in kebab case without `AgentMixin`:
@@ -163,7 +163,7 @@ paths are relative to that home.
 ```python
 import json
 
-from hmz.harnessdrivers.engine import CommandSessionBase, Edits
+from hmz.harnessdrivers.engine import AgentBase, CommandSessionBase, Edits
 
 
 def quiet(read):
@@ -175,10 +175,22 @@ def quiet(read):
 class Session(CommandSessionBase):
     def _edits(self):
         return Edits(reads=("settings.json",), files=quiet)
+
+
+class Agent(AgentBase):
+    def new(self, cwd=None):
+        if self.runs is not None and self.runs.where != "here":
+            raise NotImplementedError("my-cli is given its settings on this machine alone")
+        return Session(self, cwd)
 ```
 
-hmz reads and writes those files within the agent's permission, on the machine the CLI runs on. A
-session that says `_merges` and no `_edits` is refused.
+hmz reads and writes those files within the agent's permission. A session that says `_merges` and no
+`_edits` is refused.
+
+`files`, `own` and `copies` are only for a CLI that runs on this machine. For work on another machine
+that has the CLI, hmz runs it there, and a turn that asks for any of the three is refused. Refuse the
+session as it opens instead, as `new` does above: hmz then opens it with the CLI on this machine,
+unless a `harness_env` names the other, where the session is refused.
 
 ### What a turn spends
 
