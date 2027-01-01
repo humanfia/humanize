@@ -274,10 +274,7 @@ class Session:
         )
         if not here and agent.stays(config):
             # Its owner opens it again where it can.
-            raise unsupported(
-                f"{agent.harness} keeps its own memory as it was asked to only where it runs "
-                "on this machine"
-            )
+            raise landing.refused(agent, placement, landing.stayed(agent, config))
         return waited(
             lambda: self._made(
                 config, placement, owned.runs.cwd, origin, kept, owned=owned

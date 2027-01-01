@@ -85,20 +85,7 @@ def landed(
         and (on is None or on.same(placement) or there is not None)
     ):
         # Refused before anything is asked of that machine or built for it.
-        scoped = config.memory and config.memory_dir is not None
-        keeps = (
-            "scopes its own memory to this machine's run directory"
-            if scoped
-            else "keeps its own memory out of a turn"
-        )
-        raise refused(
-            agent,
-            placement,
-            unsupported(
-                f"{agent.harness} {keeps} only where this machine starts it; "
-                "pass no harness_env, or a LocalEnv"
-            ),
-        )
+        raise refused(agent, placement, stayed(agent, config))
     try:
         put = _put(
             agent,
@@ -219,6 +206,20 @@ def ungated(agent: Agent, hung: frozenset[str]) -> None:
     raise unsupported(
         f"a {' and a '.join(sorted(gating))} hook cannot gate the tools of a CLI on "
         f"another machine; {instead}"
+    )
+
+
+def stayed(agent: Agent, config: AgentConfig) -> Fault:
+    """The refusal of a harness elsewhere that does with its memory as asked only here."""
+    scoped = config.memory and config.memory_dir is not None
+    keeps = (
+        "scopes its own memory to this machine's run directory"
+        if scoped
+        else "keeps its own memory out of a turn"
+    )
+    return unsupported(
+        f"{agent.harness} {keeps} only where this machine starts it; "
+        "pass no harness_env, or a LocalEnv"
     )
 
 

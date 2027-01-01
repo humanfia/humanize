@@ -437,6 +437,31 @@ def test_codex_app_server_over_the_wire(
         assert talk.turn(prompt="again", onward=True)["text"]
 
 
+def test_grok_is_refused_elsewhere_where_its_memory_is_kept_out_only_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the words of a harness that cannot run where it was asked to."""
+    doubles_agents.standins(tmp_path, monkeypatch)
+    grok = agent(harness="grok", model="grok-4.6", effort="high", memory=False)
+    on: dict[str, Any] = {"kind": "env", "on": None, "env_vars": {}}
+    with starting(Owner(BUILTIN / "grok"), tmp_path) as owner:
+        refused = owner.refused(
+            "session.open",
+            **opening(
+                tmp_path,
+                agent=grok,
+                placement=placement(tmp_path, harness=on),
+                runs=runs(tmp_path, where="there", given=None),
+            ),
+        )
+    assert refused.kind == "UnsupportedOperation"
+    assert refused.message == (
+        "local: grok's harness cannot run where harness_env (env) says: grok keeps its own "
+        "memory out of a turn only where this machine starts it; pass no harness_env, or a "
+        "LocalEnv"
+    )
+
+
 def test_a_harness_that_starts_no_program(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
