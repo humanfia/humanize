@@ -68,10 +68,10 @@ impl Harnesses {
             },
             why: String::new(),
         });
-        // One that may be put where a machine can fence it is judged there.
-        let is_placed = asked.elsewhere && !asked.fenceless;
-        let Some(pinned) = probes.filter(|_| !(is_free || is_native || is_placed || starts_none))
-        else {
+        // One that may be put where a machine can fence it is judged there, which one that starts no
+        // program never is.
+        let is_placed = asked.elsewhere && !asked.fenceless && !starts_none;
+        let Some(pinned) = probes.filter(|_| !(is_free || is_native || is_placed)) else {
             return Ok(());
         };
         let machine = Machine::known();

@@ -131,8 +131,8 @@ Subclass one of the engine's bases, imported from `hmz.harnessdrivers.engine`:
 A session's id, once the first turn has landed, is `self._id`; the agent's config is
 `self._agent.config`. A turn yields `Event`s -- `text`, `tool`, and a `result` it ends on.
 The engine also hands you what hmz's own drivers are written with: hooks (`Moment`,
-`Occasion`, `Verdict`), starting a program as a turn of this run (`popen`, `run`), a CLI's
-home built for one run (`merged`, `merger`), and the flow's own tools served to a CLI
+`Occasion`, `Verdict`), starting a program as a turn of this run (`popen`, `run`), what a
+CLI's home holds for one run (`Edits`), and the flow's own tools served to a CLI
 (`Toolbox`, `serve`). A Node CLI whose profile's `preloads` names a variable, `NODE_OPTIONS`
 say, is watched from inside for a role's hooks. A driver imports
 `hmz.harnessdrivers`, `hmz.harnessdrivers.engine` and `hmz.coganchor.types`, and nothing else of hmz's.
@@ -144,15 +144,41 @@ machine its work asks for, and writes down what held it (see
 itself, hand the library the command `relayed` answers in place of the CLI's own; `spawnable` is
 refused. Start no CLI with `subprocess`: nothing would hold it to the agent's permission.
 
-A merger is called as `merging(home, said, readable, writable)`: the home just built, what
-`merged` was given, and the agent's two judges, each taking a path and saying, where its
-links lead, whether the agent's fence lets it be read or written. It answers None, or the
-names directly in the home it made directories of the home's own in place of links to the
-user's. It runs outside the agent's fence, so it copies the user's files only through `copied`
-(a directory copied through no link, of it what `readable` lets the agent read), and makes a
-directory among them only through `unlinked` (a directory opened through no link, a missing
-one made where the judge it is given says so; close the descriptor it answers). A merger
-written for `(home, said)` alone takes the two judges as well.
+hmz also builds the home the CLI runs in: the user's own, linked, with the files the profile's
+`rewrites` names copied. For anything else, have the session's `_edits()` answer an `Edits`. Its
+paths are relative to that home.
+
+| Field | What it asks for |
+| --- | --- |
+| `reads` | the user's files your `files` is called with |
+| `files` | the text of each file to write, or a function that makes it from what `reads` names: a mapping of path to text, None for a file that is missing or that the agent may not read |
+| `rewrites` | files copied for the CLI to rewrite, beside the profile's |
+| `without` | globs of what is left out |
+| `scoped` | pairs of a name in the home and the absolute directory it stands for |
+| `own` | pairs of a glob of directories that become the home's own, and whether what is new there goes back to the user's when the home closes |
+| `copies` | pairs of a glob of what is copied, and the globs left out of each |
+| `makes` | directories made in the user's home where they are missing |
+| `bare` | true to link nothing |
+
+```python
+import json
+
+from hmz.harnessdrivers.engine import CommandSessionBase, Edits
+
+
+def quiet(read):
+    """The user's settings, with updates turned off."""
+    said = json.loads(read["settings.json"] or "{}")
+    return {"settings.json": json.dumps({**said, "updates": False})}
+
+
+class Session(CommandSessionBase):
+    def _edits(self):
+        return Edits(reads=("settings.json",), files=quiet)
+```
+
+hmz reads and writes those files within the agent's permission, on the machine the CLI runs on. A
+session that says `_merges` and no `_edits` is refused.
 
 ### What a turn spends
 

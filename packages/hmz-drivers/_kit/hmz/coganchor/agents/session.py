@@ -3110,9 +3110,8 @@ class SessionBase(ABC):
     def _edits(self) -> Edits | None:
         """What this session's driver asks of the home each process the owner starts is in.
 
-        What :meth:`_merges` is to a CLI this process starts. A copy of such a driver's package
-        starts its CLI itself, in a home :func:`hmz.coganchor.homes.asked` says how much of
-        this is done to.
+        What :meth:`_merges` is to a CLI this process starts for an agent that has no owner, in
+        a home :func:`hmz.coganchor.homes.asked` says how much of this is done to.
 
         Returns:
           What is asked, or None, as here, for nothing beyond what its CLI's profile says of it.
@@ -3146,9 +3145,20 @@ class SessionBase(ABC):
           The command, its whole environment -- or None to inherit this process's own -- and
           its virtual home, or None for a CLI started in the user's own or in one built
           elsewhere.
+
+        Raises:
+          NotImplementedError: If its driver only says what to merge into a home built here,
+            and its CLI is started in one its owner builds, which would have none of it.
         """
         if self._agent.owned is not None:
-            housed = self._agent.housed(self._edits())
+            edits = self._edits()
+            if edits is None and self._merges():
+                raise NotImplementedError(
+                    f"{self._agent.backend}: its driver says what to merge into its CLI's home "
+                    "in `_merges`, which hmz, that builds that home, does not run: say it as "
+                    "`Edits`, answered by `_edits`"
+                )
+            housed = self._agent.housed(edits)
             try:
                 launch = self._agent.spawned(argv, home=housed, **self._starts())
                 return launch, self._environ(), housed

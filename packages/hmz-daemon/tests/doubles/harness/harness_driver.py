@@ -573,6 +573,8 @@ def serve(number: object, method: str, params: dict) -> dict:
                 "counting": host.counting,
                 "uncounted": params["agent"]["strictness"],
             }
+            if Path(__file__).with_name("unsaid").exists():
+                held = None
             if Path(__file__).with_name("refuses").exists():
                 unheld, held = "It never does that.", None
             return {**counted, "unheld": unheld, "prediction": held}

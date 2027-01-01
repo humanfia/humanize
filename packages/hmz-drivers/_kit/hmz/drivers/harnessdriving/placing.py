@@ -62,7 +62,7 @@ class Placement:
     @property
     def afar(self) -> bool:
         """Whether it is on another machine than this."""
-        return self.driver != HERE
+        return self.driver != HERE or self.provider != ""
 
     @property
     def machine(self) -> tuple[str, str, str | None]:

@@ -5,11 +5,13 @@ No machine is reached and no CLI is started.
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz.drivers._internal.model.budget import Counting
+from hmz.drivers.harnessdriving.placing import Placement
 
 from ...support.harness_owner import BUILTIN
 from ...support.harness_talk import agent, homed, steps
@@ -42,6 +44,17 @@ def package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def host(package: Path) -> Iterator[Host]:
     with serving(package) as one:
         yield one
+
+
+@pytest.mark.parametrize(
+    ("driver", "provider", "afar"),
+    [("local", "", False), ("local", "elsewhere", True), ("ssh", "box", True)],
+)
+def test_a_machine_that_has_a_name_is_another_than_this_one(
+    driver: str, provider: str, afar: bool
+) -> None:
+    """Also where the package that reaches it is called as the env driver of this one is."""
+    assert Placement(driver, provider, PurePosixPath("/work")).afar is afar
 
 
 # --------------------------------------------------------------- what it is opened with

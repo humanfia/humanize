@@ -22,9 +22,10 @@ use super::process::{Afar, Offers, Route, Turning};
 use super::programs::HeldBy;
 use super::session::Talk;
 use super::turn::{Flight, Running};
-use super::{crossing, driver, fence, hooks, keeping, said, tools};
+use super::{crossing, driver, fence, hooks, keeping, said, tools, walk};
 use crate::plugins::drivers::Using;
 use crate::seam::Failure;
+use crate::seam::agent::Admission;
 use crate::seam::env::Placement;
 use crate::seam::failure::Lost;
 use crate::seam::record::SessionLine;
@@ -158,15 +159,50 @@ struct Opens(Option<Live>);
 
 impl Drop for Opens {
     fn drop(&mut self) {
-        lets_go(self.0.take());
+        lets_go(self.0.take(), None);
     }
 }
 
-/// Closes a session nobody is left to close.
-fn lets_go(live: Option<Live>) {
+/// Closes a session nobody is left to close, and then what its programs were composed in.
+fn lets_go(live: Option<Live>, composer: Option<Arc<Composer>>) {
     // With the runtime gone, so is the driver.
     if let (Some(live), Ok(runtime)) = (live, tokio::runtime::Handle::try_current()) {
-        runtime.spawn(async move { live.closes().await });
+        runtime.spawn(async move {
+            live.closes().await;
+            if let Some(composer) = composer {
+                composer.leaves().await;
+            }
+        });
+    }
+}
+
+/// What a seat had before it was had on another machine.
+struct Was {
+    live: Option<Live>,
+    composer: Option<Arc<Composer>>,
+    held_by: Option<HeldBy>,
+    ran: Option<Ran>,
+}
+
+/// A seat that is being had on another machine. Refused or given up before it is, it is where it
+/// was, in the session it had, and one that came to be there is closed.
+struct Crossing<'a> {
+    seat: &'a Seat,
+    was: Option<Was>,
+}
+
+impl Drop for Crossing<'_> {
+    fn drop(&mut self) {
+        let Some(was) = self.was.take() else { return };
+        let (had, mut state) = (
+            was.live.as_ref().map(|one| one.id.clone()),
+            lock(&self.seat.state),
+        );
+        let live = std::mem::replace(&mut state.live, was.live);
+        let composer = std::mem::replace(&mut state.composer, was.composer);
+        (state.held_by, state.ran) = (was.held_by, was.ran);
+        drop(state);
+        lets_go(live.filter(|one| Some(&one.id) != had.as_ref()), composer);
     }
 }
 
@@ -175,7 +211,8 @@ fn lets_go(live: Option<Live>) {
 impl Drop for Seat {
     fn drop(&mut self) {
         let state = self.state.get_mut();
-        lets_go(state.unwrap_or_else(PoisonError::into_inner).live.take());
+        let live = state.unwrap_or_else(PoisonError::into_inner).live.take();
+        lets_go(live, None);
     }
 }
 
@@ -553,6 +590,7 @@ impl Seat {
             };
             state.held_by = None;
         }
+        self.stays_held(talk, &placement, (&model, &effort)).await?;
         let goes = Goes {
             carries: from.carry_on.is_some() && !from.regain,
             follows: from.follows,
@@ -614,6 +652,30 @@ impl Seat {
             return Err(closed());
         }
         Ok(live)
+    }
+
+    /// Refuses a harness that starts no program, and so none that is refused its fence as it starts,
+    /// where its driver does not say that it holds itself and this machine can fence nothing.
+    async fn stays_held(&self, talk: &Talk, at: &Spot, runs: (&str, &str)) -> Result<(), Failure> {
+        let permission = &talk.opening.permission;
+        if self.plan.needs_environment() || !fence::holds(permission, Some(&at.workdir)) {
+            return Ok(());
+        }
+        let here = at.anchor.is_none().then(|| at.workdir.clone().into());
+        let asked = Admission {
+            dirs: here.into_iter().collect(),
+            probe: true,
+            ..walk::plainly(permission.clone())
+        };
+        let said = walk::admits(&talk.who, &self.plan, runs, &asked).await;
+        let said = said.map_err(|why| by_role(talk, why))?;
+        match said.unheld.is_empty() {
+            true => Ok(()),
+            false => Err(Failure::new(
+                ErrorKind::HarnessSandboxed.as_str(),
+                said.unheld,
+            )),
+        }
     }
 
     /// What composes its programs now, None before it is opened.
@@ -924,29 +986,23 @@ impl Seat {
             return driver::reaches(&self.plan, &talk.placement(), to, how);
         }
         let _opening = self.opening.lock().await;
-        let (live, composer, held_by, ran) = {
+        let mut crossing = {
             let mut state = lock(&self.state);
             let held_by = state.held_by.take();
-            (
-                state.live.clone(),
-                state.composer.clone(),
-                held_by,
-                state.ran,
-            )
+            Crossing {
+                seat: self,
+                was: Some(Was {
+                    live: state.live.clone(),
+                    composer: state.composer.clone(),
+                    held_by,
+                    ran: state.ran,
+                }),
+            }
         };
-        if let Err(why) = self.begins(talk, to.clone(), false).await {
-            let mut state = lock(&self.state);
-            (state.held_by, state.ran) = (held_by, ran);
-            let refused = std::mem::replace(&mut state.composer, composer);
-            drop(state);
-            drop(refused);
-            return Err(why);
-        }
-        if let Some(live) = live {
-            live.closes().await;
-        }
-        if let Some(composer) = composer {
-            composer.leaves().await;
+        self.begins(talk, to.clone(), false).await?;
+        // Nothing is waited for from here on: it is there, and whoever asked for it is to know.
+        if let Some(Was { live, composer, .. }) = crossing.was.take() {
+            lets_go(live, composer);
         }
         Ok(())
     }

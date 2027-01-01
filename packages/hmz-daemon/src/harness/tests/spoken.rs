@@ -1,6 +1,8 @@
 //! What a driver is told of a session, and what of it is believed: nothing of what holds its CLI, of
 //! where that runs or of how its machine is reached, all of which is its owner's alone.
 
+use std::collections::BTreeSet;
+
 use serde_json::Value;
 
 use super::callbacks::{Side, pair};
@@ -226,4 +228,97 @@ async fn two_machines_called_alike_are_two() {
     assert_eq!(opened.len(), 3);
     assert_eq!(ids("session.close"), [opened[1].clone()]);
     assert_eq!(ids("turn.start").last(), opened.last());
+}
+
+async fn until(is_so: impl Fn() -> bool) {
+    let waits = async {
+        while !is_so() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), waits)
+        .await
+        .expect("it never is");
+}
+
+/// The sessions its driver was asked to close, in any order.
+fn closed(bench: &Bench) -> BTreeSet<String> {
+    let asked = bench.asked("double", "session.close").into_iter();
+    asked
+        .map(|one| one["session_id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// A session with no conversation, on its way to another machine, where its driver is held until
+/// the file that is answered is gone.
+async fn crossing(
+    bench: &Bench,
+) -> (
+    Arc<dyn AgentSession>,
+    tokio::task::JoinHandle<Result<bool, Failure>>,
+    PathBuf,
+) {
+    let opening = Opening {
+        placement: afar("/work"),
+        ..bench.opening()
+    };
+    let session = bench.agent("double/m").await.open(opening).await.unwrap();
+    let held = bench.package("double").join("held");
+    std::fs::write(&held, "").unwrap();
+    let mut other = afar("/work");
+    other.spot.anchor.as_mut().unwrap().target = "ssh://other".into();
+    let moves = session.clone();
+    let moving = tokio::spawn(async move { moves.relocate(other).await });
+    until(|| bench.asked("double", "session.open").len() == 2).await;
+    (session, moving, held)
+}
+
+/// A session that is given up on its way to another machine is where it was, in the session it
+/// had: what its driver has started is started there.
+#[tokio::test]
+async fn a_move_to_another_machine_that_is_given_up_leaves_it_where_it_was() {
+    let far = FakeController::new(has);
+    let bench = Bench::new().reaching(&far);
+    far.numbers();
+    let (session, moving, held) = crossing(&bench).await;
+    moving.abort();
+    assert!(moving.await.unwrap_err().is_cancelled());
+    std::fs::remove_file(held).unwrap();
+
+    let starts = json!([
+        {"owner": "process.start", "params": {"argv": ["cat"], "callbacks": false}},
+    ]);
+    bench.turn(&session, &does(starts)).await.unwrap();
+    let started = far.calls().into_iter().rev();
+    let (_, started) = started
+        .into_iter()
+        .find(|one| one.0 == "turns.start")
+        .unwrap();
+    let started = started.to_string();
+    assert!(started.contains("ssh://box"), "{started}");
+    assert!(!started.contains("ssh://other"), "{started}");
+    let opened = bench.asked("double", "session.open");
+    let turned = bench.asked("double", "turn.start").pop().unwrap();
+    assert_eq!(turned["session_id"], opened[0]["session_id"]);
+    let other = opened[1]["session_id"].as_str().unwrap().to_owned();
+    until(|| closed(&bench) == BTreeSet::from([other.clone()])).await;
+}
+
+/// One that is closed on its way there leaves no session in the process of its driver.
+#[tokio::test]
+async fn a_session_closed_on_its_way_to_another_machine_leaves_none() {
+    let bench = Bench::new().reaching(&FakeController::new(has));
+    let (session, moving, held) = crossing(&bench).await;
+    let closes = session.clone();
+    let closing = tokio::spawn(async move { closes.close().await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    std::fs::remove_file(held).unwrap();
+    closing.await.unwrap();
+    assert!(moving.await.unwrap().is_err());
+    let opened = bench.asked("double", "session.open").into_iter();
+    let opened: BTreeSet<_> = opened
+        .map(|one| one["session_id"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(opened.len(), 2);
+    until(|| closed(&bench) == opened).await;
 }

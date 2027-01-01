@@ -508,8 +508,8 @@ async fn an_agent_its_cli_refuses_anywhere_is_said_to_be_refused() {
     }
 }
 
-/// A harness that starts no program is held by itself or by nothing, which is its owner's to say
-/// whatever its settings are: no fence is asked for.
+/// A harness that starts no program is held by itself where its driver says so, or by nothing where
+/// its permission holds nothing, whatever the settings are: no fence is asked for.
 #[tokio::test]
 async fn an_agent_of_a_harness_that_starts_no_program_holds_itself() {
     let permission = |said: Value| serde_json::from_value::<Permission>(said).unwrap();
@@ -537,6 +537,53 @@ async fn an_agent_of_a_harness_that_starts_no_program_holds_itself() {
         assert_eq!(said.unheld.is_empty(), !refuses);
         assert_eq!(said.prediction.unwrap().holder, holder);
         assert_eq!(far.called("fence.able"), 0);
+    }
+}
+
+/// One whose driver does not say that it holds itself is held to what this machine can fence, as it
+/// is where it runs, whatever machine its work is on: where that can fence nothing it is refused, at
+/// admission and as a session of it is opened.
+#[tokio::test]
+async fn a_harness_that_starts_no_program_is_held_to_what_its_driver_says() {
+    let none = json!({"fs": false, "net": false, "unheld": "no Landlock here", "why": ""});
+    for (says, fences, is_let_in) in [
+        (false, false, false),
+        (false, true, true),
+        (true, false, true),
+    ] {
+        for afield in [false, true] {
+            let far = FakeController::new(lacks);
+            if !fences {
+                far.says("fence.able", none.clone());
+            }
+            let bench = owned(if says { &[] } else { &["unsaid"] }, &far);
+            bench.installs("double", |said| said + "environment = false\n");
+            let mut opening = bench.opening();
+            opening.permission = serde_json::from_value(held::written()).unwrap();
+            if afield {
+                opening.placement = afar("/work");
+            }
+            let asked = Admission {
+                permission: opening.permission.clone(),
+                dirs: vec![bench.at("work").into()],
+                elsewhere: afield,
+                fenceless: false,
+                probe: true,
+            };
+            let agent = bench.agent("double/m").await;
+            let said = agent.check(&asked).await.unwrap().remove(0).said.unwrap();
+            assert_eq!(said.unheld.is_empty(), is_let_in, "{}", said.unheld);
+            let opened = agent.open(opening).await;
+            assert_eq!(opened.is_ok(), is_let_in);
+            if let Err(why) = opened {
+                assert_eq!(why.kind, "HarnessSandboxed");
+                assert!(
+                    why.message.contains("cannot be held to its permission"),
+                    "{why}"
+                );
+                assert!(bench.asked("double", "session.open").is_empty());
+            }
+        }
     }
 }
 

@@ -7,6 +7,8 @@ use crate::wire::harness::{HarnessAt, PlacedHarness, Placement};
 
 /// The env driver of this machine.
 const HERE: &str = "local";
+/// What a machine with no name of its own is told as, where its env driver is called `local` too.
+const ELSEWHERE: &str = "elsewhere";
 
 /// Where a session works, as the machine of it resolved it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,9 +79,13 @@ impl Spot {
 
     /// What a harness driver is told of it: nothing of how its machine is reached, and a machine
     /// that an env driver brought and that is this one as this one, which is all that tells the
-    /// two apart.
+    /// two apart: one that is elsewhere has a name, also where it is reached by a package of
+    /// somebody's that is called as this one's env driver is.
     pub fn told(&self) -> Placement {
         let (driver, provider) = match self.anchor {
+            Some(_) if self.driver == HERE && self.provider.is_empty() => {
+                (self.driver.clone(), ELSEWHERE.to_owned())
+            }
             Some(_) => (self.driver.clone(), self.provider.clone()),
             None => (HERE.to_owned(), String::new()),
         };
@@ -144,6 +150,14 @@ mod tests {
         let said = serde_json::to_string(&told).unwrap();
         for unsaid in ["ssh://box", "/mirror", "anchor"] {
             assert!(!said.contains(unsaid), "{said}");
+        }
+
+        // By a package that is called as the env driver of this one is.
+        far.driver = "local".into();
+        for (provider, named) in [("", "elsewhere"), ("box", "box")] {
+            far.provider = provider.into();
+            let told = far.told();
+            assert_eq!((&*told.driver, &*told.provider), ("local", named));
         }
     }
 }

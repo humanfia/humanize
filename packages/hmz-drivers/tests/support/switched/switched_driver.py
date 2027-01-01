@@ -17,12 +17,15 @@ from hmz.harnessdrivers.engine import (
     Model,
     SessionBase,
     StreamSessionBase,
+    merged,
+    merger,
     work_file,
 )
 
 if TYPE_CHECKING:
     import os
     from collections.abc import Callable, Iterable, Mapping
+    from pathlib import Path
 
 PROFILE = Profile(
     name="switched",
@@ -47,17 +50,30 @@ def _merged(read: Mapping[str, str | None]) -> dict[str, str]:
     return {"config.json": json.dumps({**said, "driver": "merged"})}
 
 
+@merger
+def _writes(home: Path, said: object, readable: object, writable: object) -> None:
+    del said, readable, writable
+    (home / "config.json").write_text('{"driver": "merged"}')
+
+
 #: What each asks of the home its CLI is started in.
 EDITS = Edits(reads=("config.json",), files=_merged, own=(("logs", True),))
 
 
-class Once(CommandSessionBase):
+class Merging(SessionBase):
+    """One that only merges into its CLI's home, of a model called `*-merging`."""
+
+    def _edits(self) -> Edits | None:
+        return None if self._agent.config.model.endswith("-merging") else EDITS
+
+    def _merges(self) -> tuple[tuple[str, str], ...]:
+        return () if self._edits() else (merged(_writes),)
+
+
+class Once(Merging, CommandSessionBase):
     """A conversation that is one run of the CLI a turn."""
 
     takes_tools: ClassVar[bool] = True
-
-    def _edits(self) -> Edits:
-        return EDITS
 
     def _turn(self, prompt: str) -> tuple[list[str], str | None]:
         if prompt.startswith("work:"):
@@ -70,7 +86,7 @@ class Once(CommandSessionBase):
         return "once"
 
 
-class Open(StreamSessionBase):
+class Open(Merging, StreamSessionBase):
     """A conversation that is one run of the CLI, held open."""
 
     takes_tools: ClassVar[bool] = True
@@ -79,9 +95,6 @@ class Open(StreamSessionBase):
         if self._agent.config.model != "open-listening":
             return {}
         return {"needs": {"listen": [8080]}, "native": True}
-
-    def _edits(self) -> Edits:
-        return EDITS
 
     def _command(self) -> list[str]:
         return ["switched", "serve"]
@@ -101,7 +114,7 @@ class Open(StreamSessionBase):
 
 
 class SwitchedAgent(AgentBase):
-    """An agent of it: a model called `open-*` holds its CLI open."""
+    """An agent of it: a model called `open*` holds its CLI open."""
 
     memories: ClassVar[bool] = False
 
