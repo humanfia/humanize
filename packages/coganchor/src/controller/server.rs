@@ -794,7 +794,7 @@ impl Session {
     }
 
     /// Calls `method` of the client, answered with its result or its error; a session that
-    /// closes first is 502. The client is told once `given_up` is cancelled before that, and
+    /// closes first is 502, and a call longer than a line may be is made of nobody, and 413. The client is told once `given_up` is cancelled before that, and
     /// answers all the same.
     pub async fn call(
         &self,
@@ -804,6 +804,13 @@ impl Session {
     ) -> Result<Value, Fault> {
         let gone = || Fault::new(502, "The client's session ended.");
         let id = self.controller.next("call");
+        let line =
+            serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+                .to_string();
+        if line.len() > MAX_LINE {
+            tracing::warn!("refused a {method} longer than a line");
+            return Err(Fault::new(413, "That is more than a call here may carry."));
+        }
         let (told, mut answer) = tokio::sync::oneshot::channel();
         {
             let mut calls = locked(&self.calls);
@@ -812,9 +819,7 @@ impl Session {
             }
             calls.insert(id.clone(), told);
         }
-        let line =
-            serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
-        self.send(line.to_string());
+        self.send(line);
         let answered = tokio::select! {
             biased;
             answered = &mut answer => answered,

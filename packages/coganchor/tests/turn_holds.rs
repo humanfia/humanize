@@ -331,6 +331,43 @@ fn an_orphan_is_told_by_its_callback() {
     assert!(runs(pid_in(&theirs)));
 }
 
+/// A callback that fits a line of the machine its turn runs on, and no line to the client, is
+/// refused to the program that made it: its connection closes, and the session goes on.
+#[test]
+fn a_callback_too_long_for_the_client_is_refused() {
+    let machine = Machine::new();
+    let mut client = machine.client();
+    let handle = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let script = "exec python3 -u -c '
+from subprocess import PIPE, Popen
+tools = Popen([\"coganchor\", \"internal\", \"tools\"], stdin=PIPE, stdout=PIPE)
+tools.stdin.write(b\"how long\\n\")
+tools.stdin.flush()
+long = int(tools.stdout.readline())
+tools.stdin.write(b\"x\" * long + b\"\\n\")
+tools.stdin.flush()
+print(tools.stdout.read(), tools.wait())
+'";
+    let turn = client.turn(&machine, script, json!({"callbacks": handle}));
+    let called = |one: &Value| one["method"] == "callbacks.call";
+    assert!(client.hears(Duration::from_secs(60), |heard| heard.iter().any(called)));
+    let at = client.heard.iter().position(called).unwrap();
+    let asked = client.heard.remove(at);
+    assert_eq!(asked["params"]["line"], "how long");
+    // As much as makes this same call a little longer than a line.
+    let beside = asked.to_string().len() - "how long".len();
+    let long = coganchor::controller::server::MAX_LINE - beside + 2;
+    client.answers(&asked["id"], json!({"line": long.to_string()}));
+    let ended = |one: &Value| one["method"] == "turns.exited";
+    client.hears(Duration::from_secs(60), |heard| {
+        heard.iter().any(|one| called(one) || ended(one))
+    });
+    assert!(!client.heard.iter().any(called), "it was called for");
+    let said = client.ended(&turn["sub"]);
+    assert_eq!((said.text().as_str(), said.code()), ("b'' 0\n", 0));
+    client.ok("callbacks.close", json!({"callbacks": handle}));
+}
+
 /// What a turn's program starts that serves every program of the user is no
 /// process of the turn.
 #[test]

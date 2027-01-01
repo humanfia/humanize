@@ -28,7 +28,7 @@ pub struct Queue {
 
 /// A line that waits, until it is written or the channel that was to write it has ended.
 pub struct Line {
-    said: Value,
+    said: String,
     queue: Arc<Queue>,
 }
 
@@ -38,7 +38,8 @@ impl Queue {
     }
 
     /// `said`, counted for as long as it is held.
-    pub fn line(self: &Arc<Self>, said: Value) -> Line {
+    pub fn line(self: &Arc<Self>, said: &Value) -> Line {
+        let said = said.to_string();
         *self.lines() += 1;
         let queue = Arc::clone(self);
         Line { said, queue }
@@ -81,9 +82,9 @@ impl Queue {
     }
 }
 
-impl std::fmt::Display for Line {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.said.fmt(f)
+impl AsRef<str> for Line {
+    fn as_ref(&self) -> &str {
+        &self.said
     }
 }
 

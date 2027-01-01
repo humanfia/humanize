@@ -489,3 +489,66 @@ fn what_a_turn_writes_last_is_told_however_full_its_channel_is() {
     assert_eq!(channel.ended("turn", "is silent").exited["exit_code"], 0);
     assert_eq!(channel.ended("turn", "floods").exited["signal"], 9);
 }
+
+/// An answer longer than a line may be is an error instead, and the channel goes on.
+#[test]
+fn an_answer_too_long_for_a_line_is_refused() {
+    let node = Node::new();
+    let mut channel = node.working();
+    // Each byte of a name is six in an answer.
+    let many = LONGEST / (6 * 250) + 1;
+    let first = node.root.join("work/first");
+    std::fs::write(&first, "").unwrap();
+    let names = node.root.join("work/names");
+    std::fs::create_dir(&names).unwrap();
+    for nth in 0..many {
+        std::fs::File::create(names.join(format!("{}{nth:05}", "\u{1}".repeat(250)))).unwrap();
+    }
+    let said = channel.call("fs.listdir", json!({"scope": "s", "path": "/w/names"}));
+    let error = &said["error"];
+    assert_eq!(error["code"], 413, "{:.300}", said.to_string());
+    assert_eq!(
+        error["message"],
+        "That is more than an answer here may carry."
+    );
+    channel.ok("fs.stat", json!({"scope": "s", "path": "/w/first"}));
+}
+
+/// A callback that is too long for a line once it is called for is refused to the program that
+/// made it, whose connection closes; its turn goes on, as do others of the channel.
+#[test]
+fn a_callback_too_long_for_a_line_is_refused() {
+    let node = Node::new();
+    let mut channel = node.channel("harness");
+    // Each byte of it is two in the call.
+    let script = format!(
+        "{{ echo '{{\"id\":1}}'; head -c {} /dev/zero | tr '\\0' '\"'; echo; }} | \
+         coganchor internal tools; echo closed; echo '{{\"id\":2}}' | coganchor internal tools",
+        LONGEST / 2
+    );
+    channel.turn("other", "read line; echo \"$line\"", json!({}));
+    channel.turn("one", &script, json!({"callbacks": true}));
+    let mut called = Vec::new();
+    while !channel
+        .heard
+        .iter()
+        .any(|one| one["method"] == "turn.exited")
+    {
+        let said = channel.hears();
+        if said["method"] == "turn.callback" {
+            let line = said["params"]["line"].as_str().unwrap().to_owned();
+            let answer = json!({"line": format!("heard {line}")});
+            channel.says(&json!({"jsonrpc": "2.0", "id": said["id"], "result": answer}));
+            called.push(line);
+        } else {
+            channel.heard.push(said);
+        }
+    }
+    assert_eq!(called, ["{\"id\":1}", "{\"id\":2}"]);
+    let said = channel.ended("turn", "one");
+    assert_eq!(said.exited["exit_code"], 0);
+    assert_eq!(said.out, b"heard {\"id\":1}\nclosed\nheard {\"id\":2}\n");
+    let typed = STANDARD.encode("still there\n");
+    channel.ok("turn.stdin", json!({"turn": "other", "data": typed}));
+    assert_eq!(channel.ended("turn", "other").out, b"still there\n");
+}
