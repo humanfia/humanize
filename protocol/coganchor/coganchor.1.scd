@@ -529,10 +529,9 @@ against the turn's *cwd* where it has one.
 	The program's virtual config home: an object with the string keys
 	*variable*, *default*, *lodges*, *secures*, *flag*, *keeps*, *at*, the
 	string-list keys *rewrites*, *private*, *made*, *kept*, *copies*, the
-	pair-list keys *outside*, *skills*, *own*, *scoped*, *files*, *merges* and
+	pair-list keys *outside*, *skills*, *own*, *scoped*, *files* and
 	the triple-list key *records*. *flag*, *keeps*, *at*, *own*, *copies*,
-	*scoped*, *files*, *merges* and *records* may be left out, and are then
-	empty.
+	*scoped*, *files* and *records* may be left out, and are then empty.
 	*at*: a directory *homes.open* (_openrpc.json_) answered. The home is
 	built there for the first turn that names it, is the same for each later
 	one, and is taken away as *homes.close* is called or the session ends;
@@ -577,7 +576,8 @@ against the turn's *cwd* where it has one.
 	*--project* directory are, whatever their size; a relative *skills* path
 	is taken from the turn's directory. A *skills* directory that leads
 	through a symbolic link a program the *--fence* holds could have made is
-	not carried, and the turn runs without it.
+	not carried, and the turn runs without it. A home with any other
+	key is refused.
 
 *--installs* _line_
 	Under *--native*: the shell line installing what the program needs on the

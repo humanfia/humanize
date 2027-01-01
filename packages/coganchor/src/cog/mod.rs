@@ -19,7 +19,6 @@ pub mod execproxy;
 pub mod handlers;
 pub mod homes;
 pub mod lending;
-pub mod mergers;
 pub mod netproxy;
 pub mod options;
 pub mod ospath;

@@ -273,7 +273,6 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/homes/
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/**
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/**
-    - "{harness:home}/v2/sqlite/"  # for a virtual home of MiniMax Code's, where missing
     # for a virtual home, where missing
     - "{harness:home}/{home:made}/"
     - "{home:scoped}/"
@@ -362,11 +361,6 @@ filesystem:
     # staged credentials of a fenced turn, as it ends
     - "{fence:tmp}/hmz.*/"
     - "{fence:stage}/hmz.*/"
-    # in a virtual home of MiniMax Code's: a link and copied migration locks
-    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2
-    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2/migration/migration.lock*
-    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2
-    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2/migration/migration.lock*
     # in a virtual home being built: what a key of `--home` takes the place of
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/**
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/**

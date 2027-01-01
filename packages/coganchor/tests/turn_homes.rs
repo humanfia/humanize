@@ -340,6 +340,47 @@ fn req_coganchor_022_a_private_file_is_left_out_under_another_name() {
     assert_eq!(said.text(), "open.json\nran\n", "{said:?}");
 }
 
+/// A home whose user has links to a file of Humanize's own, which each name it as `spelled`: one of
+/// a name that is copied in, and one that is linked.
+#[track_caller]
+fn leaves_a_linked_store_alone(spelled: &str) {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    let store = machine.user.join(".local/share/hmz/secrets.json");
+    fs::create_dir_all(store.parent().unwrap()).unwrap();
+    fs::write(&store, "secret").unwrap();
+    machine.has("open.json", "open");
+    let named = machine.user.join(spelled);
+    assert_eq!(fs::read_to_string(&named).unwrap(), "secret");
+    for name in ["a.json", "b.json"] {
+        symlink(&named, machine.cli().join(name)).unwrap();
+    }
+    let said = homed(
+        &machine,
+        "cd \"$CLI\"; ls a.json 2>/dev/null; cat a.json b.json 2>/dev/null; \
+         echo changed > .t && mv .t b.json; echo ran",
+        json!({"rewrites": ["a.json", "open.json"]}),
+        json!({"fence": machine.fence(&[&machine.user], &[])}),
+    );
+    assert_eq!(said.text(), "ran\n", "{said:?}");
+    assert_eq!(fs::read_to_string(&store).unwrap(), "secret");
+}
+
+/// REQ-COGANCHOR-022: nor is it by a link, and nothing is written back there.
+#[test]
+fn req_coganchor_022_a_private_file_is_left_out_where_a_link_leads_to_it() {
+    leaves_a_linked_store_alone(".local/share/hmz/secrets.json");
+}
+
+/// REQ-COGANCHOR-022: nor by one that names it in another case, which a Mac's volume reads alike.
+#[cfg(target_os = "macos")]
+#[test]
+fn req_coganchor_022_a_private_file_is_left_out_whatever_case_a_link_names_it_in() {
+    leaves_a_linked_store_alone(".LOCAL/Share/HMZ/Secrets.JSON");
+}
+
 /// A file goes back only where the program could have written it.
 #[test]
 fn nothing_is_written_back_past_the_fence() {
@@ -687,6 +728,29 @@ fn a_home_that_breaks_its_rules_is_refused() {
     let more = json!({"home": "text"});
     let refused = client.refused("turns.start", session::turn(&machine, "true", more));
     assert_eq!(refused.0, -32602);
+}
+
+/// A home with any other key is refused, which is named, and nothing is started.
+#[test]
+fn a_home_with_any_other_key_is_refused_by_its_name() {
+    let machine = Machine::new();
+    let ran = machine.root.join("ran");
+    let script = format!("touch '{}'", ran.display());
+    let mut client = machine.client();
+    for (key, holds) in [
+        ("merges", json!([])),
+        ("merges", json!([["codex:rules", "[]"]])),
+        ("copy", json!(["x"])),
+        ("Own", json!([])),
+        ("note", Value::Null),
+    ] {
+        let more = json!({"home": home(json!({key: holds}))});
+        let (code, why) = client.refused("turns.start", session::turn(&machine, &script, more));
+        assert_eq!(code, 400, "{key}: {why}");
+        assert!(why.contains(&format!("{key:?}")), "{key}: {why}");
+    }
+    assert!(!ran.exists());
+    nothing_left(&machine);
 }
 
 // ---------------------------------------------------------------------------
@@ -1094,20 +1158,20 @@ fn req_coganchor_027_what_is_newer_stays() {
     assert_eq!(fs::read_to_string(&theirs).unwrap(), "c\n");
 }
 
-/// REQ-COGANCHOR-027: what a merger put below an `own` with `back`, nobody made or changed, and
-/// the user's file that a link of its name leads to is not the merger's to write.
+/// REQ-COGANCHOR-027: what `files` gives below an `own` with `back`, the program made no change
+/// to, and the user's file of that name stays as it is.
 #[test]
-fn req_coganchor_027_what_a_merger_wrote_goes_nowhere() {
+fn req_coganchor_027_what_files_gave_goes_nowhere() {
     let machine = Machine::new();
     machine.has("rules/hmz.rules", "mine\n");
     aged(&machine.cli().join("rules/hmz.rules"), 100);
     let said = homed(
         &machine,
         "cat \"$CLI/rules/hmz.rules\"; echo n > \"$CLI/rules/new\"",
-        json!({"own": [["rules", "back"]], "merges": [["codex:rules", "[\"a\"]"]]}),
+        json!({"own": [["rules", "back"]], "files": [["rules/hmz.rules", b64("given\n")]]}),
         json!({}),
     );
-    assert!(said.text().starts_with("prefix_rule"), "{said:?}");
+    assert_eq!(said.text(), "given\n", "{said:?}");
     let user = tree(&machine.cli());
     assert_eq!(user[Path::new("rules/hmz.rules")], "mine\n");
     assert_eq!(user[Path::new("rules/new")], "n\n");
@@ -1617,6 +1681,47 @@ fn req_coganchor_027_a_database_that_goes_back_names_the_users_files() {
     let mut wanted = vec![is(&cli, "s/new"), is(&cli, "s/old"), is(&at, "s/none")];
     wanted.sort();
     assert_eq!(rows(&cli.join("s/of.db")), wanted);
+}
+
+/// What `kept` names and the program made is moved to the user's home within the fence, and names
+/// what is there.
+#[test]
+fn a_database_made_inside_a_fence_is_moved_to_the_users_home() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    machine.has("s/old", "a\n");
+    let cli = machine.cli();
+    for (write, goes) in [(vec![], false), (vec![&*cli], true)] {
+        let mut client = machine.client();
+        let (handle, at) = opened(&mut client);
+        let made = machine.root.join(format!("made-{goes}.db"));
+        let database = rusqlite::Connection::open(&made).unwrap();
+        database.execute("create table t (path text)", []).unwrap();
+        let path = at.join("s/old").display().to_string();
+        database
+            .execute("insert into t values (?)", [path])
+            .unwrap();
+        drop(database);
+        let keys = json!({
+            "at": at, "kept": ["state_*.db"], "records": [["state_*.db", "t", "path"]],
+        });
+        let script = format!("cp '{}' \"$CLI/state_1.db\"", made.display());
+        let more = json!({"home": home(keys), "fence": machine.fence(&write, &[])});
+        let said = client.ran(&machine, &script, more);
+        assert_eq!(said.code(), 0, "{said:?}");
+        client.ok("homes.close", json!({"home": handle}));
+        let theirs = cli.join("state_1.db");
+        assert_eq!(theirs.exists(), goes);
+        if goes {
+            let database = rusqlite::Connection::open(&theirs).unwrap();
+            let named: String = database
+                .query_row("select path from t", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(named, cli.join("s/old").display().to_string());
+        }
+    }
 }
 
 /// `turns.start`: a cog whose `home` says nothing, however it does, has none, and one in a list of
