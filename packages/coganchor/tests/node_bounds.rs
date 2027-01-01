@@ -744,6 +744,58 @@ for line in sys.stdin:
     drop(crowd);
 }
 
+/// How many processes of this machine were started with `marked` in their environment.
+#[cfg(target_os = "linux")]
+fn started_with(marked: &str) -> Vec<nix::unistd::Pid> {
+    let all = std::fs::read_dir("/proc").unwrap().flatten();
+    all.filter_map(|one| one.file_name().to_str()?.parse().ok())
+        .filter(|pid: &i32| {
+            let block = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+            block
+                .split(|byte| *byte == 0)
+                .any(|one| one == marked.as_bytes())
+        })
+        .map(nix::unistd::Pid::from_raw)
+        .collect()
+}
+
+/// A turn that goes on starting others, each in a session of its own, leaves none of them behind
+/// as its channel ends, whatever the whole of it was sent just before.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_turn_signaled_whole_as_its_channel_ends_leaves_nothing() {
+    let node = Node::new();
+    for round in 0..4 {
+        let marked = format!("LEFT_BY_A_TURN=of-{}-{round}", node.pid);
+        let script = format!(
+            "export {marked}; exec python3 -u -c '
+import subprocess, time
+print(\"up\")
+while True:
+    subprocess.Popen([\"sleep\", \"300\"], start_new_session=True)
+    time.sleep(.01)
+'"
+        );
+        let mut channel = node.channel("harness");
+        channel.turn("one", &script, json!({"callbacks": true}));
+        channel.wrote("one", "up\n");
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(started_with(&marked).len() > 1);
+        for _ in 0..3 {
+            let params = json!({"turn": "one", "sig": libc::SIGCONT, "tree": true});
+            channel.ask("turn.signal", params);
+        }
+        drop(channel);
+        let gone = waits(Duration::from_secs(10), || started_with(&marked).is_empty());
+        // No others come of these.
+        let left = started_with(&marked);
+        for pid in &left {
+            let _ = nix::sys::signal::kill(*pid, nix::sys::signal::SIGKILL);
+        }
+        assert!(gone, "{} are left in round {round}", left.len());
+    }
+}
+
 /// A tunnel whose far side reads nothing ends at once with its scope or its channel, and what
 /// was sent to one that reads comes to it first.
 #[cfg(target_os = "linux")]

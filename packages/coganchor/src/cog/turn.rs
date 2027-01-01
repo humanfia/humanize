@@ -330,6 +330,9 @@ struct Running {
     over: Arc<AtomicBool>,
     /// What it was told and is not carried out yet.
     orders: Mutex<Orders>,
+    /// Whether it is being ended, held as its processes here are sent a signal: none is sent once
+    /// they are, as one that has them go on would undo the stop by which all of them are found.
+    ending: Mutex<bool>,
 }
 
 /// What a turn is told, one thing after another in the order it is told them.
@@ -400,9 +403,18 @@ impl Running {
             return;
         }
         if self.here {
-            self.started.signal(sig);
+            self.unless_ending(|| self.started.signal(sig));
         } else {
             self.signals.heard(sig);
+        }
+    }
+
+    /// Has `sends` send its processes here a signal, unless the turn is being ended, which waits
+    /// for that.
+    fn unless_ending(&self, sends: impl FnOnce()) {
+        let ending = locked(&self.ending);
+        if !*ending {
+            sends();
         }
     }
 
@@ -440,15 +452,20 @@ impl Running {
     fn signal_tree(&self, sig: i32) {
         match self.tree() {
             Some(_) if self.over.load(Ordering::SeqCst) => {}
-            Some(tree) => tree.signal(sig),
+            Some(tree) => {
+                // Looked for before: that may take long, and the turn's end waits for none of it.
+                let listed = tree.listed();
+                self.unless_ending(|| listed.signal(sig));
+            }
             None => self.signal(sig),
         }
     }
 
     /// Ends the turn: every process of it killed, now or as soon as its program is forked; or,
     /// where it is not this machine's, given up -- twice over, once for its CLI and once for the
-    /// turn.
+    /// turn. A signal that is sent just now is sent to all of them first, and none is after.
     fn end(&self) {
+        *locked(&self.ending) = true;
         self.output.give_up();
         if self.here {
             if let Some(tree) = self.tree()
@@ -887,6 +904,7 @@ impl CogOps {
             output: Arc::clone(&output),
             over: Arc::new(AtomicBool::new(false)),
             orders: Mutex::default(),
+            ending: Mutex::default(),
         });
         if holding {
             running.started.hold();
