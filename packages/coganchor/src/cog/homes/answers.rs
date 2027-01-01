@@ -141,7 +141,7 @@ impl Answers {
 
     /// The `--map` and `--redirect` pairs that answer the home at `dir` too, in which `layout` is
     /// and a path is `theirs` of the user's: these, and each again for every name the home has for
-    /// what it answers.
+    /// what it answers. One that names a path of the home itself is what answers it there.
     ///
     /// # Errors
     ///
@@ -198,15 +198,30 @@ impl Answers {
                 links.insert(at, roots);
             }
         }
+        let given: Vec<_> = self
+            .pairs()
+            .filter_map(|((named, instead), kept)| {
+                let below = named.strip_prefix(&dir)?;
+                below.starts_with('/').then_some((named, instead, kept))
+            })
+            .collect();
         // What is there is answered as what it leads to is, and as nothing where it is the home's
-        // own: said of each that the pairs so far answer otherwise. A link in a copy may lead to
+        // own: said of each that the pairs so far answer otherwise. But one that a pair names there,
+        // or that is beneath one so named, is as that says. A link in a copy may lead to
         // another name of the home's, and one path begin another's name: so more than once.
         for _ in 0..3 {
             let said = table.router();
             let mut more = Vec::new();
             for (name, what) in layout {
                 let at = here(name);
+                let answered = given.iter().filter_map(|(named, instead, kept)| {
+                    let below = at.strip_prefix(named.as_str())?;
+                    let is_it = below.is_empty() || below.starts_with('/');
+                    is_it.then(|| (named.len(), (format!("{instead}{below}"), *kept)))
+                });
+                let answered = answered.max_by_key(|(length, _)| *length);
                 let wanted = match what {
+                    _ if answered.is_some() => answered.map(|(_, answer)| answer),
                     Here::Own | Here::Open => None,
                     Here::Link(to) => {
                         let to = from_os(to.as_os_str());
@@ -468,6 +483,69 @@ mod tests {
         ] {
             assert_eq!(answered(pairs, path).as_deref(), wanted, "{pairs:?} {path}");
         }
+    }
+
+    /// Whoever asks for a home may have a path of it answered by itself: a link then, or a directory
+    /// with all in it, is for the program what answers it. Nothing else is answered otherwise.
+    #[test]
+    fn a_pair_for_a_path_of_the_home_wins_over_what_the_home_has_there() {
+        let layout: Layout = [
+            ("m", Here::Open),
+            ("m/note.json", Here::Link("/u/m/note.json".into())),
+            ("m/other.json", Here::Link("/u/m/other.json".into())),
+            ("s", Here::Open),
+            ("s/2026", Here::Link("/u/s/2026".into())),
+            ("s/2027", Here::Open),
+            ("s/2027/01", Here::Link("/u/s/2027/01".into())),
+            ("s/own", Here::Own),
+            ("s.json", Here::Own),
+        ]
+        .into_iter()
+        .map(|(at, what)| (at.to_owned(), what))
+        .collect();
+        let spelled = |pairs: &[(&str, &str)]| {
+            let pairs = pairs.iter().map(|(one, other)| pair(one, other)).collect();
+            let (maps, redirects) = Answers::of(Vec::new(), pairs)
+                .spelled(Path::new("/h"), &layout, &|at| Path::new("/u").join(at))
+                .unwrap();
+            assert!(maps.is_empty());
+            redirects
+        };
+        let answered = |all: &Pairs, path: &str| {
+            let found = Answers::of(Vec::new(), all.clone()).0.answer(path);
+            found.map(|(one, _)| one).filter(|one| one != path)
+        };
+        let users = [("/u/creds", "/p"), ("/u/s", "/kept")];
+        let theirs = [("/h/m/note.json", "/u/m/note.json"), ("/h/s", "/k/s")];
+        let all = spelled(&[&users[..], &theirs].concat());
+        for (path, wanted) in [
+            ("/h/m/note.json", Some("/u/m/note.json")),
+            ("/h/m/other.json", None),
+            ("/h/m/new", None),
+            ("/h/m", None),
+            ("/h/s", Some("/k/s")),
+            ("/h/s/2026", Some("/k/s/2026")),
+            ("/h/s/2026/12/1", Some("/k/s/2026/12/1")),
+            ("/h/s/2027", Some("/k/s/2027")),
+            ("/h/s/2027/01", Some("/k/s/2027/01")),
+            ("/h/s/2028", Some("/k/s/2028")),
+            ("/h/s/own", Some("/k/s/own")),
+            // Whose name only begins as that one does.
+            ("/h/s.json", None),
+            ("/h/creds", Some("/p")),
+        ] {
+            assert_eq!(answered(&all, path).as_deref(), wanted, "{path}");
+        }
+        // Of what is not in the home, nothing more is answered and nothing otherwise.
+        let of_users = |all: Pairs| {
+            let all = all.into_iter().filter(|(named, _)| !named.starts_with("/h/"));
+            all.collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(of_users(all), of_users(spelled(&users)));
+        // One beneath another says what is there and beneath it.
+        let both = spelled(&[("/h/s", "/k/s"), ("/h/s/2027", "/l")]);
+        assert_eq!(answered(&both, "/h/s/2027/01").as_deref(), Some("/l/01"));
+        assert_eq!(answered(&both, "/h/s/2026").as_deref(), Some("/k/s/2026"));
     }
 
     /// A name with a `*` is no pattern, and nothing else is answered as if it were.
