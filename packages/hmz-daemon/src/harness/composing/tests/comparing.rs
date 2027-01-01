@@ -145,7 +145,10 @@ impl Recorded {
         // Written by whoever recorded it too.
         let settings = root.join("home/.config/hmz/settings.toml");
         std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
-        std::fs::write(settings, "[sandbox]\nnative = []\n").unwrap();
+        // With what a person who added this harness's CLI would declare of it.
+        let state = said(&root.join("data/my-agent"));
+        let declared = format!("[clis.{id}]\ncommand = [\"my-agent\"]\nstate = [{state:?}]\n");
+        std::fs::write(settings, format!("[sandbox]\nnative = []\n{declared}")).unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread();
         let runtime = { runtime }.enable_all().build().unwrap();
         let echoes = |_: &_| Does::Echoes;
@@ -243,10 +246,7 @@ impl Recorded {
                 true => self.at("data/my-agent/bin/my-agent"),
                 false => self.profile.name.clone(),
             },
-            state: match is_added {
-                true => vec![self.at("data/my-agent")],
-                false => Vec::new(),
-            },
+            is_added,
             account,
             placement: read(&self.placement(case)),
             permission: read(&self.permission(case)),

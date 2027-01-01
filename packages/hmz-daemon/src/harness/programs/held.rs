@@ -281,10 +281,8 @@ impl Programs {
     ) -> Result<Arc<Own>, Fault> {
         let info = self.about(peer).await?;
         let machine = composer.machine();
-        // One that no directory was named for is in none that a fence could let be written.
-        let is_named = |one: &&String| one.starts_with('~') || Path::new(one).is_absolute();
-        let declared: Vec<_> = composer.state.iter().filter(is_named).cloned().collect();
-        let declared = placed(&declared, machine)?;
+        let of = composer.clone();
+        let declared = blocks(move || of.declared()).await?;
         let Some(mirror) = &info.mirror else {
             return Ok(Arc::new(Own {
                 declared,

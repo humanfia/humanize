@@ -46,6 +46,17 @@ impl World {
         }
     }
 
+    /// Has the settings declare where a CLI added as this harness keeps its state.
+    pub fn declares(&self, state: &[&str]) {
+        let at = self.places.settings_toml();
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(
+            at,
+            format!("[clis.x]\ncommand = [\"x\"]\nstate = {state:?}\n"),
+        )
+        .unwrap();
+    }
+
     /// A path of it.
     pub fn at(&self, name: &str) -> String {
         self.at.path().join(name).to_str().unwrap().to_owned()
@@ -67,7 +78,7 @@ impl World {
             profile: Arc::new(self.profile.clone()),
             harness: "x".to_owned(),
             program: "x".to_owned(),
-            state: Vec::new(),
+            is_added: false,
             account: None,
             placement: serde_json::from_value(placed).unwrap(),
             permission,

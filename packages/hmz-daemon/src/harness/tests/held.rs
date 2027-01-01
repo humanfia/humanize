@@ -197,7 +197,8 @@ async fn a_cli_never_changes_itself_where_its_rules_come_to_all_of_the_machine()
             opened.machine = Machine::of(false);
             opened.machine.home = Some(PathBuf::from(world.at("home")));
             if is_declared {
-                opened.state = vec![declared];
+                opened.is_added = true;
+                world.declares(&[&declared]);
             }
         };
         let one = One::over(world, acme(), permission, echoes, is_that);
@@ -221,8 +222,8 @@ async fn a_state_declared_for_a_cli_may_hold_what_humanize_keeps() {
         let world = World::new(acme());
         let (state, store) = (world.at("data"), world.at("data/hmz"));
         let (missing, beside) = (world.at("home/.mine"), world.at("beside"));
-        let declared = vec![state.clone(), missing.clone()];
-        let declares = move |_: &World, opened: &mut Opened| opened.state = declared;
+        world.declares(&[&state, &missing]);
+        let declares = |_: &World, opened: &mut Opened| opened.is_added = true;
         let is_held = permission != free();
         let one = One::over(world, acme(), permission, echoes, declares);
         let turn = one.starts(json!({})).await.unwrap();
@@ -241,6 +242,59 @@ async fn a_state_declared_for_a_cli_may_hold_what_humanize_keeps() {
         let named = json!({"needs": {"write": [state]}});
         assert_eq!(one.starts(named).await.unwrap_err(), "HarnessSandboxed");
     }
+}
+
+/// Read for each program of one session: a path that a person took out of the settings is closed
+/// to the next, and one they put in is open to it. None is open for a CLI that nobody added.
+#[tokio::test]
+async fn a_state_declared_for_a_cli_is_read_anew_for_each_program() {
+    for is_added in [true, false] {
+        let world = World::new(acme());
+        let (first, second) = (world.at("first"), world.at("second"));
+        world.declares(&[&first]);
+        let adds = |_: &World, opened: &mut Opened| opened.is_added = is_added;
+        let one = One::over(world, acme(), written(), echoes, adds);
+        for declared in [vec![&first], vec![&second], vec![&first, &second], vec![]] {
+            let said: Vec<_> = declared.iter().map(|one| one.as_str()).collect();
+            one.side.composer.get().unwrap().0.declares(&said);
+            let turn = one.starts(json!({})).await.unwrap();
+            let writes = listed(&policy(&turn), "write");
+            for state in [&first, &second] {
+                let is_open = is_added && declared.contains(&state);
+                assert_eq!(writes.contains(state), is_open, "{writes:?}");
+            }
+        }
+    }
+}
+
+/// Of a user's home as it is written, theirs by name too. What names none is left out.
+#[tokio::test]
+async fn a_state_declared_for_a_cli_may_be_in_the_home_of_a_user_named() {
+    let root = crate::users::named("root").unwrap().home;
+    let root = root.to_str().unwrap();
+    let world = World::new(acme());
+    world.declares(&[
+        "~root//",
+        "~nobody-of-this-name/.acme",
+        "named/nowhere",
+        "~/.mine",
+    ]);
+    let adds = |world: &World, opened: &mut Opened| {
+        opened.is_added = true;
+        opened.machine.home = Some(PathBuf::from(world.at("home")));
+    };
+    let one = One::over(world, acme(), written(), echoes, adds);
+    let turn = one.starts(json!({})).await.unwrap();
+    let writes = listed(&policy(&turn), "write");
+    assert!(writes.contains(&root.to_owned()), "{writes:?}");
+    assert!(!writes.contains(&"/".to_owned()), "{writes:?}");
+    assert!(writes.contains(&one.at("home/.mine")), "{writes:?}");
+    assert!(
+        !writes
+            .iter()
+            .any(|one| one.contains("nobody-of-this") || one.contains("nowhere")),
+        "{writes:?}"
+    );
 }
 
 /// What its driver says that it writes is let through in what the rules carve out of all of the

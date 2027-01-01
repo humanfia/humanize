@@ -13,7 +13,7 @@ use super::account::{environment, projects};
 use super::fence::{Fence, Machine, rules};
 use super::grants::straight;
 use super::guard::Guard;
-use super::install::{Installed, Own, found};
+use super::install::{Installed, Own, found, placed};
 use super::paths::{entries, is_of_processes, is_there, made, reached, real};
 use super::rooms::Lodging;
 use super::serving::{Served, served};
@@ -22,13 +22,16 @@ use super::{Environment, Held, Made, Place};
 use crate::accounts::profile::{credentials, directory};
 use crate::coganchor::fence as anchor;
 use crate::envs::paths;
+use crate::harness::added;
 use crate::harness::fence::{holds, runtime};
 use crate::harness::placing::{Machines, Put};
 use crate::harness::programs::OURS;
 use crate::harness::site::Site;
-use crate::places::Places;
+use crate::lifecycle::logs;
+use crate::places::{Places, rooted};
 use crate::seam::agent::Skill;
 use crate::seam::reach::Controller;
+use crate::store::settings::read;
 use crate::wire::Fault;
 use crate::wire::harness::{
     Access, Account, ErrorKind, Needs, Permission, Placement, Profile, Runs, Whither,
@@ -51,8 +54,8 @@ pub struct Opened<'a> {
     /// What its CLI is called, and the command it is.
     pub harness: String,
     pub program: String,
-    /// Where a CLI that a person added keeps its state, as they declared it.
-    pub state: Vec<String>,
+    /// Whether that is one that a person added under that name.
+    pub is_added: bool,
     pub account: Option<Account>,
     pub placement: Placement,
     pub permission: Permission,
@@ -84,8 +87,8 @@ pub struct Composer {
     pub sandbox: String,
     /// Its CLI's command.
     pub program: String,
-    /// Where that keeps its state by what a person who added it declared.
-    pub state: Vec<String>,
+    /// What that is called in the settings, where a person added it.
+    added: Option<String>,
     pub placement: Placement,
     pub rules: Vec<(String, Access)>,
     pub site: Site,
@@ -132,7 +135,7 @@ impl Composer {
             profile,
             harness,
             program,
-            state,
+            is_added,
             account,
             placement,
             permission,
@@ -286,7 +289,7 @@ impl Composer {
             memory,
             sandbox,
             program,
-            state,
+            added: is_added.then_some(harness),
             place: put.place,
             runs,
             profile,
@@ -342,6 +345,36 @@ impl Composer {
     /// The environment that each of its programs begins with.
     pub fn env(&self) -> &Environment {
         &self.env
+    }
+
+    /// Where a person who added its CLI declares that it keeps its state, as the settings say it
+    /// now: what they take out of it is closed to the next program. Waits for the machine's files.
+    pub fn declared(&self) -> Result<Vec<PathBuf>, Fault> {
+        let Some(name) = &self.added else {
+            return Ok(Vec::new());
+        };
+        let all = added::state(&read(&self.places.settings_toml()), name);
+        let at = |one: &String| {
+            let Some(from) = one.strip_prefix('~') else {
+                return Path::new(one).is_absolute().then(|| one.clone());
+            };
+            let (user, rest) = from.split_once('/').unwrap_or((from, ""));
+            if user.is_empty() {
+                // Of this one, whose home a fence is drawn by.
+                return Some(one.clone());
+            }
+            let home = rooted(crate::users::named(user)?.home);
+            Some(home.join(rest.trim_start_matches('/')).to_str()?.to_owned())
+        };
+        let mut found = Vec::new();
+        for one in &all {
+            match at(one) {
+                Some(at) => found.push(at),
+                // In none that a fence could let be written.
+                None => logs(format!("clis.{name}: {one:?} in state names no directory")),
+            }
+        }
+        placed(&found, &self.machine)
     }
 
     pub fn machine(&self) -> &Machine {
