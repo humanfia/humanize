@@ -60,6 +60,13 @@ filesystem:
     - "{rpc:kept}/**"
     - "{rpc:skill}/**"
     - "{rpc:home}/**"  # claude, codex, mcode: what the CLI wrote in the home it was started in
+    # pi and qwen: whether it is there and this user's alone, never read past that
+    - ${XDG_RUNTIME_DIR}/hmz
+    - ${TMPDIR}/hmz-{uid}
+    # Linux: dsh: who connected to its relay; engine: what an installer left running
+    - /proc/
+    - /proc/*/stat
+    - /proc/stat
     # agy, Linux: whether its own sandbox can start
     - /proc/sys/kernel/apparmor_restrict_unprivileged_userns
     - /proc/sys/kernel/unprivileged_userns_clone
@@ -409,9 +416,11 @@ env:
 subprocess:
   exec:
     - uv  # a driver's dependencies
+    - env  # dsh: its relay without the credentials its account does not name
     - "{python}"  # dsh: its relay; `pip`, where there is no `uv`
   ipc:
-    - signal://SIGKILL  # the installer driver.prepare started
+    - signal://SIGTERM  # dsh: its relay
+    - signal://SIGKILL  # the installer driver.prepare started; dsh: its relay
     - "unix://{rpc:given}/relay-*.sock"  # dsh: its relay
 
 system:
