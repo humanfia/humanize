@@ -2820,13 +2820,15 @@ def test_settings_the_permission_keeps_from_the_session_are_no_layer_of_its_clau
     assert session("go") == "done"
 
 
-def _refusing(at: Path, fence: _Permit, kind: str) -> ClaudeCodeAgent:
-    """An agent held to that, whose owner refuses its project's settings so."""
+def _refusing(
+    at: Path, fence: _Permit, kind: str, name: str = "settings.json"
+) -> ClaudeCodeAgent:
+    """An agent held to that, whose owner refuses that file of its project's settings so."""
     why = Refused(errno.EACCES, "it is not read")
     why.kind = kind
     agent = _held(at, fence)
     owner = cast("Scripted", cast("Any", agent.owned).owner)
-    owner.files = {".claude/settings.json": why}
+    owner.files = {f".claude/{name}": why}
     return agent
 
 
@@ -2842,6 +2844,7 @@ def test_settings_a_link_leads_out_of_the_permission_are_no_layer_of_its_claude_
     assert session("go") == "done"
 
 
+@pytest.mark.parametrize("name", ["settings.json", "settings.local.json"])
 @pytest.mark.parametrize(
     ("fence", "kind"),
     [
@@ -2852,14 +2855,19 @@ def test_settings_a_link_leads_out_of_the_permission_are_no_layer_of_its_claude_
     ],
 )
 def test_a_settings_file_the_owner_cannot_read_leaves_how_it_is_billed_not_known(
-    spawner: Spawner, claude: _Claude, tmp_path: Path, fence: _Permit, kind: str
+    spawner: Spawner,
+    claude: _Claude,
+    tmp_path: Path,
+    fence: _Permit,
+    kind: str,
+    name: str,
 ) -> None:
     del claude
-    agent = _refusing(tmp_path, fence, kind)
+    agent = _refusing(tmp_path, fence, kind, name)
     agent.strictness = Strictness.ACCOUNTED
     session = agent.new(tmp_path)
     session.strictly_capped = True
-    with pytest.raises(Failed, match=r"\.claude/settings\.json cannot be read"):
+    with pytest.raises(Failed, match=rf"\.claude/{re.escape(name)} cannot be read"):
         session("go")
     assert spawner.started == []
 

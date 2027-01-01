@@ -477,7 +477,10 @@ class Programs:
             if asked.get("eof"):
                 stdin.close()
         except (OSError, ValueError):
-            return {"open": False}
+            # Dropped unsaid, and no word on whether it runs: one that was killed is a moment
+            # from having ended, and one that closed its input runs on.
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                one.ran.wait(1)
         return {"open": one.ran.poll() is None}
 
     def _signal(self, asked: dict[str, Any]) -> dict[str, Any]:

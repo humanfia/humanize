@@ -9,6 +9,7 @@ import math
 import os
 import pathlib
 import sys
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -572,13 +573,20 @@ def test_settings_refuse_an_agent_once_its_owner_says_what_holds_it(
     agent.reconfigure(agent.config)
 
 
+_READS = [("/", "read")]
+_WRITES = [("/", "read"), ("/w", "write")]
+
+
 @pytest.mark.parametrize(
-    ("rules", "args", "where", "why"),
+    ("rules", "args", "where", "online", "searches", "why"),
     [
-        ([("/", "read")], (), "there", "natively"),
-        ([("/", "read")], ("--app_data_dir=other",), "here", "app_data_dir"),
-        ([("/", "read"), ("/w", "write")], (), "there", ""),
-        ([("/", "read"), ("/w", "write")], ("--app_data_dir=other",), "here", ""),
+        (_READS, (), "there", True, None, "natively"),
+        (_READS, ("--app_data_dir=other",), "here", True, None, "app_data_dir"),
+        (_WRITES, (), "there", True, None, ""),
+        (_WRITES, ("--app_data_dir=other",), "here", True, None, ""),
+        # It may write, and not look at the web: by its permission, and by its config.
+        (_WRITES, (), "there", False, None, "natively"),
+        (_WRITES, (), "there", True, False, "natively"),
     ],
 )
 def test_an_owner_is_refused_what_no_agent_of_humanize_s_would_hold(
@@ -587,6 +595,8 @@ def test_an_owner_is_refused_what_no_agent_of_humanize_s_would_hold(
     rules: list[tuple[str, str]],
     args: tuple[str, ...],
     where: str,
+    online: bool,
+    searches: bool | None,
     why: str,
 ) -> None:
     held = Provider("agy", "mine", way="login", args=args)
@@ -597,8 +607,9 @@ def test_an_owner_is_refused_what_no_agent_of_humanize_s_would_hold(
 
     monkeypatch.setattr(providers, "find", find)
     here = Here(tmp_path, "agy")
-    agent = _agent(provider="mine")
-    agent.owned = here.session(rules=rules, where=where)
+    agent = _agent(provider="mine", web_search=searches)
+    owned = here.session(rules=rules, where=where)
+    agent.owned = replace(owned, permit=replace(owned.permit, online=online))
 
     if why:
         with pytest.raises(Unserved, match=why):

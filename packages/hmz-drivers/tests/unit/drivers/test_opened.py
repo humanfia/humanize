@@ -17,6 +17,7 @@ from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.harnessdriving import configuring, params, placing
 from hmz.drivers.manifest import HarnessDriver, read
 from tests.support.doubles_agents import standins
+from tests.support.homes import setting
 
 from ...support.harness_owner import BUILTIN
 from ...support.harness_programs import runs
@@ -312,6 +313,28 @@ def test_an_added_cli_is_run_as_the_command_it_was_added_with(
             "HarnessNotInstalled",
         )
         assert gone.startswith("roofer is not installed here")
+
+
+def test_an_added_cli_whose_hosts_nobody_declared_opens_nothing_off_the_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    homed(tmp_path, monkeypatch)
+    program = tmp_path / "bin" / "roofer-acp"
+    program.write_text("#!/bin/sh\nexit 1\n")
+    program.chmod(0o755)
+    entry: dict[str, Any] = {"command": [str(program), "--acp"]}
+    setting("clis", "roofer", value=entry)
+    said = agent(harness="roofer", model="", effort="", command=entry["command"])
+    with serving(BUILTIN / "acp", "acp") as host:
+
+        def opens(grant: dict[str, Any]) -> Session:
+            return host.opens(workdir=str(tmp_path), agent=said, permission=grant)
+
+        why = refusal(lambda: opens(CLOSED), "HarnessSandboxed")
+        assert "nothing says which hosts roofer's model is at" in why
+        assert opens(OPEN).agent.program == str(program)
+        setting("clis", "roofer", value={**entry, "hosts": ["api.example.com"]})
+        assert opens(CLOSED).agent.program == str(program)
 
 
 # --------------------------------------------------------------------------- its hooks
