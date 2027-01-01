@@ -689,6 +689,29 @@ fn a_home_that_breaks_its_rules_is_refused() {
     assert_eq!(refused.0, -32602);
 }
 
+/// A home with any other key is refused, which is named, and nothing is started.
+#[test]
+fn a_home_with_any_other_key_is_refused_by_its_name() {
+    let machine = Machine::new();
+    let ran = machine.root.join("ran");
+    let script = format!("touch '{}'", ran.display());
+    let mut client = machine.client();
+    for (key, holds) in [
+        ("merges", json!([])),
+        ("merges", json!([["codex:rules", "[]"]])),
+        ("copy", json!(["x"])),
+        ("Own", json!([])),
+        ("note", Value::Null),
+    ] {
+        let more = json!({"home": home(json!({key: holds}))});
+        let (code, why) = client.refused("turns.start", session::turn(&machine, &script, more));
+        assert_eq!(code, 400, "{key}: {why}");
+        assert!(why.contains(&format!("{key:?}")), "{key}: {why}");
+    }
+    assert!(!ran.exists());
+    nothing_left(&machine);
+}
+
 // ---------------------------------------------------------------------------
 // Copies
 // ---------------------------------------------------------------------------
@@ -1094,20 +1117,20 @@ fn req_coganchor_027_what_is_newer_stays() {
     assert_eq!(fs::read_to_string(&theirs).unwrap(), "c\n");
 }
 
-/// REQ-COGANCHOR-027: what a merger put below an `own` with `back`, nobody made or changed, and
-/// the user's file that a link of its name leads to is not the merger's to write.
+/// REQ-COGANCHOR-027: what `files` gives below an `own` with `back`, the program made no change
+/// to, and the user's file of that name stays as it is.
 #[test]
-fn req_coganchor_027_what_a_merger_wrote_goes_nowhere() {
+fn req_coganchor_027_what_files_gave_goes_nowhere() {
     let machine = Machine::new();
     machine.has("rules/hmz.rules", "mine\n");
     aged(&machine.cli().join("rules/hmz.rules"), 100);
     let said = homed(
         &machine,
         "cat \"$CLI/rules/hmz.rules\"; echo n > \"$CLI/rules/new\"",
-        json!({"own": [["rules", "back"]], "merges": [["codex:rules", "[\"a\"]"]]}),
+        json!({"own": [["rules", "back"]], "files": [["rules/hmz.rules", b64("given\n")]]}),
         json!({}),
     );
-    assert!(said.text().starts_with("prefix_rule"), "{said:?}");
+    assert_eq!(said.text(), "given\n", "{said:?}");
     let user = tree(&machine.cli());
     assert_eq!(user[Path::new("rules/hmz.rules")], "mine\n");
     assert_eq!(user[Path::new("rules/new")], "n\n");

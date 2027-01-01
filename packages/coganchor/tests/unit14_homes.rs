@@ -1,6 +1,5 @@
 //! A CLI's virtual home: copies of what it rewrites, links to the rest, the flow's skills
-//! beside. Port of `hmz/tests/unit/coganchor/test_homes.py` (the cases of what this crate builds:
-//! `virtual`, `merged` and `Home.spelled` stay Python's) and of the mergers' own.
+//! beside.
 
 use std::collections::HashMap;
 use std::fs;
@@ -13,8 +12,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use coganchor::cog::homes::{Answers, BACK, Home, Options, SCRIPT, Virtual, build_with, words};
-use coganchor::cog::mergers;
-use serde_json::{Value, json};
 
 #[path = "common/alone.rs"]
 mod alone;
@@ -320,7 +317,6 @@ fn a_virtual_home_reads_back_as_itself() {
         private: vec![s("state_*.sqlite*")],
         made: vec![s("sessions")],
         skills: vec![(s("review"), s("/flow/review"))],
-        merges: vec![(s("qwen:settings"), s("{\"effort\": \"high\"}"))],
         records: vec![(s("state_*.sqlite"), s("threads"), s("rollout_path"))],
         keeps: s("/epic/sessions/codex"),
         ..Virtual::default()
@@ -337,9 +333,9 @@ fn a_virtual_home_reads_back_as_itself() {
             "record=state_*.sqlite=threads=rollout_path",
         ]
     );
-    // What an older `hmz` said, before `flag`, `merges`, `records` and `keeps` were.
-    let older = r#"{"variable":"X","default":".x","rewrites":[],"outside":[],"lodges":"","secures":"","private":[],"made":[],"kept":[],"skills":[]}"#;
-    assert_eq!(Virtual::loads(older).map(|one| one.variable), Ok(s("X")));
+    // What may be left out.
+    let least = r#"{"variable":"X","default":".x","rewrites":[],"outside":[],"lodges":"","secures":"","private":[],"made":[],"kept":[],"skills":[]}"#;
+    assert_eq!(Virtual::loads(least).map(|one| one.variable), Ok(s("X")));
 }
 
 #[test]
@@ -609,97 +605,6 @@ fn a_replaced_credential_goes_back_to_the_account_a_provider_answers_with() {
 
     assert_eq!(read(&account), "refreshed\n");
     assert_eq!(read(&user.join(".claude/.credentials.json")), "token\n");
-}
-
-#[test]
-fn what_a_driver_manages_is_merged_into_the_copies() {
-    let tmp = tmp();
-    let user = tmp.path.join("user");
-    write(&user.join(".qwen/settings.json"), "{\"theirs\": true}\n");
-    let spec = Virtual {
-        variable: s("QWEN_HOME"),
-        default: s(".qwen"),
-        rewrites: vec![s("settings.json")],
-        merges: vec![(
-            s("qwen:settings"),
-            s(r#"{"managed": {"effort": "high"}, "headless": false}"#),
-        )],
-        ..Virtual::default()
-    };
-
-    let home = built(
-        &Virtual::loads(&spec.dumps()).expect("read back"),
-        &env(&user),
-        &tmp.path,
-    );
-
-    let merged: Value =
-        serde_json::from_str(&read(&home.dir().join("settings.json"))).expect("JSON");
-    assert_eq!(merged, json!({"theirs": true, "effort": "high"}));
-    assert_eq!(
-        read(&user.join(".qwen/settings.json")),
-        "{\"theirs\": true}\n"
-    );
-}
-
-#[test]
-fn what_a_merge_made_its_own_is_never_written_back() {
-    let tmp = tmp();
-    let user = tmp.path.join("user");
-    write(&user.join(".codex/rules/mine.rules"), "the user's own\n");
-    let spec = Virtual {
-        variable: s("CODEX_HOME"),
-        default: s(".codex"),
-        merges: vec![(s("codex:rules"), s(r#"["hmz-git"]"#))],
-        ..Virtual::default()
-    };
-
-    let home = built(&spec, &env(&user), &tmp.path);
-    let mut names: Vec<String> = fs::read_dir(home.dir().join("rules"))
-        .expect("listed")
-        .map(|one| {
-            one.expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    assert_eq!(names, ["hmz.rules", "mine.rules"]);
-    assert!(!home.linked().iter().any(|one| one == "rules"));
-    home.drop_home().expect("dropped");
-
-    let theirs: Vec<_> = fs::read_dir(user.join(".codex/rules"))
-        .expect("listed")
-        .map(|one| one.expect("an entry").file_name())
-        .collect();
-    assert_eq!(theirs, ["mine.rules"]);
-}
-
-#[test]
-fn a_merge_humanize_has_no_merger_for_leaves_no_home() {
-    let tmp = tmp();
-    let user = user(&tmp.path);
-    let spec = Virtual {
-        variable: s("CLAUDE_CONFIG_DIR"),
-        default: s(".claude"),
-        merges: vec![
-            (s("hmz.nowhere:_merge"), s("null")),
-            (s("os:system"), s("\"true\"")),
-        ],
-        ..Virtual::default()
-    };
-
-    let error = build_with(&spec, &env(&user), under(&tmp.path))
-        .err()
-        .expect("refused");
-
-    assert!(error.to_string().contains("no merger"));
-    let left: Vec<_> = fs::read_dir(&tmp.path)
-        .expect("listed")
-        .map(|one| one.expect("an entry").file_name())
-        .collect();
-    assert_eq!(left, ["user"]);
 }
 
 fn threads(at: &Path) -> rusqlite::Connection {
@@ -1240,79 +1145,6 @@ fn what_the_cli_made_is_not_moved_through_a_link_planted_for_it() {
     home.drop_home().expect("dropped");
 
     assert!(!target.exists());
-}
-
-// The mergers' own refusals and what they keep of the user's, each as its Python one.
-
-#[test]
-fn a_pi_models_file_that_is_not_plain_json_is_refused() {
-    let tmp = tmp();
-    write(&tmp.path.join("models.json"), "{ // theirs\n}\n");
-    let said = json!({"named": "humanize-x", "declared": {"baseUrl": "http://gw"}});
-
-    let error =
-        mergers::merge("pi:provider", &tmp.path, &said, &|_| true, &|_| true).expect_err("refused");
-
-    assert!(
-        error
-            .to_string()
-            .contains("the gateway http://gw cannot be added")
-    );
-    assert!(
-        error
-            .to_string()
-            .contains(r#"{"humanize-x": {"baseUrl": "http://gw"}}"#)
-    );
-    write(&tmp.path.join("models.json"), "{\"providers\": []}");
-    let error =
-        mergers::merge("pi:provider", &tmp.path, &said, &|_| true, &|_| true).expect_err("refused");
-    assert!(error.to_string().contains("holds no providers by name"));
-}
-
-#[test]
-fn a_qwen_settings_file_that_is_not_an_object_is_refused() {
-    let tmp = tmp();
-    let said = json!({"managed": {}, "headless": true});
-    for (text, wanted) in [
-        ("[]", "is not a JSON object"),
-        ("{,}", "cannot be read as plain JSON"),
-    ] {
-        write(&tmp.path.join("settings.json"), text);
-        let error = mergers::merge("qwen:settings", &tmp.path, &said, &|_| true, &|_| true)
-            .expect_err("refused");
-        assert!(error.to_string().contains(wanted), "{error}");
-    }
-}
-
-#[test]
-fn codex_rules_link_the_users_own_and_write_humanizes_beside() {
-    let tmp = tmp();
-    let theirs = tmp.path.join("theirs");
-    write(&theirs.join("default.rules"), "theirs\n");
-    write(&theirs.join("hmz.rules"), "an old one\n");
-    fs::create_dir_all(tmp.path.join("home")).expect("made");
-    symlink(&theirs, tmp.path.join("home/rules")).expect("linked");
-
-    mergers::merge(
-        "codex:rules",
-        &tmp.path.join("home"),
-        &json!(["hmz-git"]),
-        &|_| true,
-        &|_| true,
-    )
-    .expect("merged");
-
-    let rules = tmp.path.join("home/rules");
-    assert!(!is_link(&rules));
-    assert_eq!(
-        read(&rules.join("hmz.rules")),
-        "prefix_rule(pattern=[\"hmz-git\"], decision=\"allow\")\n"
-    );
-    assert_eq!(
-        fs::read_link(rules.join("default.rules")).expect("a link"),
-        theirs.join("default.rules")
-    );
-    assert_eq!(read(&theirs.join("hmz.rules")), "an old one\n");
 }
 
 fn shim(root: &Path, name: &str, body: &str) {

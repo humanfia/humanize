@@ -234,7 +234,7 @@ fn run(case: &Value, expected: &Value) -> Value {
     lay(&root, case["user"].as_array().expect("user"));
     let dumps = placed(expected["dumps"].as_str().expect("dumps"), &root, None);
     let spec = Virtual::loads(&dumps).expect("a virtual home");
-    assert_eq!(spec.dumps(), dumps, "said again as Python says it");
+    assert_eq!(spec.dumps(), dumps, "said again as it was");
     let environ: HashMap<String, String> = case["env"]
         .as_object()
         .expect("env")
@@ -321,12 +321,15 @@ fn a_home_built_and_dropped_here_comes_to_what_was_recorded() {
         let got = run(case, wanted);
         if got != *wanted {
             eprintln!(
-                "=== {name}\n--- python\n{}\n--- rust\n{}",
+                "=== {name}\n--- recorded\n{}\n--- now\n{}",
                 serde_json::to_string_pretty(wanted).unwrap_or_default(),
                 serde_json::to_string_pretty(&got).unwrap_or_default()
             );
             failed.push(name.to_owned());
         }
     }
-    assert!(failed.is_empty(), "differs from Python: {failed:?}");
+    assert!(
+        failed.is_empty(),
+        "differs from what was recorded: {failed:?}"
+    );
 }
