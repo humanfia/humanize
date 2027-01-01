@@ -127,7 +127,7 @@ impl Seat {
                 asks.lands(&harnesses.machines, harnesses.controller())
                     .await?
             }
-            false => placing::Put::nowhere(),
+            false => placing::Put::nowhere(at),
         };
 
         let ran = match put.place {

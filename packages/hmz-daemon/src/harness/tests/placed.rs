@@ -126,6 +126,41 @@ async fn where_a_cli_runs_is_decided_and_recorded() {
     }
 }
 
+/// A harness that starts no program works at the directory of its work, is recorded to have run
+/// here where that is on another machine, and is held by itself where its permission holds
+/// anything: none of it is its driver's to say.
+#[tokio::test]
+async fn a_harness_that_starts_no_program_is_recorded_as_any() {
+    let free = json!({"preset": "danger-full-access", "network": true});
+    let home = tempfile::tempdir().unwrap();
+    let here = home.path().to_str().unwrap();
+    for (workdir, cwd, ran) in [
+        ("/work", "/work", "local"),
+        ("~/work", "/", "local"),
+        (here, here, ""),
+    ] {
+        for (permission, kind) in [(held::written(), "native"), (free.clone(), "none")] {
+            let far = FakeController::new(lacks);
+            let bench = owned(&[], &far);
+            bench.installs("double", |said| said + "environment = false\n");
+            let mut opening = bench.opening();
+            opening.permission = serde_json::from_value(permission).unwrap();
+            if ran.is_empty() {
+                opening.placement.wire.workdir = workdir.to_owned();
+            } else {
+                opening.placement = afar(workdir);
+            }
+            let session = bench.agent("double/m").await.open(opening).await.unwrap();
+            let asked = bench.asked("double", "session.open").pop().unwrap();
+            assert_eq!(asked["runs"]["cwd"], cwd);
+            assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+            let line = bench.record.sessions().pop().unwrap();
+            let holder = json!({"kind": kind, "limitations": []});
+            assert_eq!((line.holder, &*line.harness), (Some(holder), ran));
+        }
+    }
+}
+
 /// A program of a session runs where that was put, and once it
 /// moves, where it is by then; its driver is told so each time.
 #[tokio::test]

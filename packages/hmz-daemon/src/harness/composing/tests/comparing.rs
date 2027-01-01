@@ -192,7 +192,12 @@ impl Recorded {
     /// Where such a session is put, as its placement says.
     fn put(&self, place: Place) -> Put {
         if place == Place::Here {
-            return Put::nowhere();
+            return Put {
+                place,
+                far: Far::default(),
+                found: None,
+                is_left: false,
+            };
         }
         Put {
             place,

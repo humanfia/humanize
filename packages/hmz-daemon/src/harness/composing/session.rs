@@ -31,7 +31,8 @@ use crate::seam::agent::Skill;
 use crate::seam::reach::Controller;
 use crate::wire::Fault;
 use crate::wire::harness::{
-    Access, Account, ErrorKind, Needs, Permission, Placement, Profile, Runs, Whither,
+    Access, Account, ErrorKind, Holder, HolderKind, Needs, Permission, Placement, Profile, Runs,
+    Whither,
 };
 
 /// Where the system says what each of its processes is.
@@ -148,8 +149,15 @@ impl Composer {
             Place::Here if placement.anchor.is_none() => {
                 (PathBuf::from(&placement.workdir), placement.workdir.clone())
             }
-            // One whose CLI starts nothing works in no directory.
-            Place::Here => (PathBuf::from("/"), "/".to_owned()),
+            // One that starts nothing here opens no directory, and says where its work is.
+            Place::Here => {
+                let workdir = Some(&placement.workdir).filter(|one| one.starts_with('/'));
+                let workdir = workdir.cloned();
+                (
+                    PathBuf::from("/"),
+                    workdir.unwrap_or_else(|| "/".to_owned()),
+                )
+            }
             Place::Mirror => {
                 let workspace = placement.anchor.as_ref();
                 let workspace = workspace.and_then(|one| one.workspace.as_ref());
@@ -345,6 +353,20 @@ impl Composer {
     /// Whether nothing of its permission holds anything, on any machine.
     pub fn is_free(&self) -> bool {
         self.held().is_free()
+    }
+
+    /// What holds a session that starts no program for a fence to be put up around.
+    pub fn holder_of_none(&self) -> Holder {
+        let is_open = super::fence::holds_nothing(&self.rules, self.permission.network);
+        Holder {
+            kind: match is_open {
+                true => HolderKind::None,
+                false => HolderKind::Native,
+            },
+            backend: None,
+            there: None,
+            limitations: Vec::new(),
+        }
     }
 
     /// Refuses to start or to make anything for a CLI that was to start nothing here, as its work
