@@ -633,16 +633,18 @@ class AcpSession(SessionBase):
         return link
 
     def _starts(self) -> Mapping[str, Any]:
-        """What whoever added this CLI declared that it needs, which its owner does not know.
+        """What whoever added this CLI declared that it needs.
 
         The hosts its model is at, for where the session has no network, and the directories it
-        keeps its state in. Nothing is said for one that declared nothing, nor of a path that
-        is under no directory anybody named, which no fence could let through.
+        keeps its state in: those last for an agent without an owner alone, who knows them, and
+        which of what they hold is not the CLI's. Nothing is said for one that declared nothing,
+        nor of a path that is under no directory anybody named, which no fence could let through.
         """
         from hmz.coganchor import backends
 
         hosts, state = backends.declared(self._agent.backend)
-        written = [os.path.expanduser(one) for one in state]  # noqa: PTH111
+        said = state if self._agent.owned is None else ()
+        written = [os.path.expanduser(one) for one in said]  # noqa: PTH111
         needs = {
             "hosts": list(hosts),
             "write": [one for one in written if os.path.isabs(one)],  # noqa: PTH117

@@ -598,8 +598,12 @@ def test_an_agent_is_let_past_its_fence_what_was_declared_for_it_alone(
     finally:
         session.close()
     cli, terminal = asked.here.of("process.start")
-    assert cli["needs"] == {
-        "hosts": ["api.example.com"],
-        "write": [str(tmp_path / ".mine")],
-    }
+    # Where it keeps its state its owner reads for itself, as what it holds may be Humanize's.
+    assert cli["needs"] == {"hosts": ["api.example.com"]}
     assert "needs" not in terminal
+    # An agent of a copy has no owner that would.
+    copied = _agent().new(tmp_path)
+    asks = copied._starts()  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
+    assert asks == {
+        "needs": {"hosts": ["api.example.com"], "write": [str(tmp_path / ".mine")]}
+    }

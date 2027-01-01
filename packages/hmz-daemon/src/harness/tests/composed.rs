@@ -67,6 +67,7 @@ impl World {
             profile: Arc::new(self.profile.clone()),
             harness: "x".to_owned(),
             program: "x".to_owned(),
+            state: Vec::new(),
             account: None,
             placement: serde_json::from_value(placed).unwrap(),
             permission,

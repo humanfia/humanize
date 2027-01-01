@@ -233,12 +233,20 @@ impl Recorded {
             _ => "skills/note",
         };
         let kept = self.root.join("epic/sessions").join(&self.profile.name);
+        let is_added = case.is_added();
         Composer::new(Opened {
             places: &Places::resolve().unwrap(),
             settings: &json!({ "sandbox": { "native": native } }),
             profile: self.profile.clone(),
             harness: self.id.clone(),
-            program: self.profile.name.clone(),
+            program: match is_added {
+                true => self.at("data/my-agent/bin/my-agent"),
+                false => self.profile.name.clone(),
+            },
+            state: match is_added {
+                true => vec![self.at("data/my-agent")],
+                false => Vec::new(),
+            },
             account,
             placement: read(&self.placement(case)),
             permission: read(&self.permission(case)),
@@ -264,6 +272,11 @@ impl Recorded {
 
     /// The permission of a case: one of every driver's, or of what the CLI of this one keeps.
     fn permission(&self, case: &Case) -> Value {
+        if case.variant == "declared state, home written" {
+            let granular = json!([{"path": "~", "access": "write"}]);
+            let preset = "workspace-write";
+            return json!({"preset": preset, "network": false, "granular": granular});
+        }
         if case.variant != "state denied" {
             return case.permission.clone();
         }
@@ -339,7 +352,8 @@ impl Recorded {
         let placing = Names::of(names.clone());
         let native = recorded["needs"]["native"] == true;
         let mut asked = json!({
-            "session_id": session, "argv": self.said(case, recorded), "native": native,
+            "session_id": session, "argv": placing.placed(&self.said(case, recorded)),
+            "native": native,
             "answered": placing.placed(&json!(self.asks(recorded))),
         });
         if !native && !recorded["needs"].is_null() {
@@ -417,7 +431,8 @@ impl Recorded {
     /// The words of a program, its own as a command: which on this machine is where the CLI is.
     fn words(&self, case: &Case, argv: &Value) -> Value {
         let mut argv: Vec<String> = read(argv);
-        if case.place.is_here() {
+        // One that a person added is asked for by where it is.
+        if case.place.is_here() && !case.is_added() {
             let is = Path::new(&argv[0]).canonicalize().unwrap();
             let found = &self.about["beside"][0]["program"];
             assert_eq!(Some(said(&is).as_str()), found.as_str());
@@ -537,6 +552,11 @@ fn permission(name: &str) -> Value {
 }
 
 impl Case {
+    /// Whether its CLI is one that a person added and declared the state of.
+    fn is_added(&self) -> bool {
+        self.variant.starts_with("declared state")
+    }
+
     fn of(name: &str) -> Self {
         let words: Vec<_> = name.split(" | ").collect();
         let place = match words[1] {

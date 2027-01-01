@@ -51,6 +51,8 @@ pub struct Opened<'a> {
     /// What its CLI is called, and the command it is.
     pub harness: String,
     pub program: String,
+    /// Where a CLI that a person added keeps its state, as they declared it.
+    pub state: Vec<String>,
     pub account: Option<Account>,
     pub placement: Placement,
     pub permission: Permission,
@@ -82,6 +84,8 @@ pub struct Composer {
     pub sandbox: String,
     /// Its CLI's command.
     pub program: String,
+    /// Where that keeps its state by what a person who added it declared.
+    pub state: Vec<String>,
     pub placement: Placement,
     pub rules: Vec<(String, Access)>,
     pub site: Site,
@@ -128,6 +132,7 @@ impl Composer {
             profile,
             harness,
             program,
+            state,
             account,
             placement,
             permission,
@@ -281,6 +286,7 @@ impl Composer {
             memory,
             sandbox,
             program,
+            state,
             place: put.place,
             runs,
             profile,
@@ -583,9 +589,9 @@ impl Composer {
         };
         let home = self.runs.home.iter().map(PathBuf::from);
         let signs = credentials(&self.profile).into_iter().map(|one| one.0);
-        // Where its driver says that it writes besides, as a CLI that a person added does.
+        // Where its driver says that it writes besides.
         let needed = needs.write.iter().flatten().map(PathBuf::from);
-        let state = own.state.iter().cloned();
+        let state = own.state.iter().chain(&own.declared).cloned();
         let state = state.chain(home).chain(signs).chain(needed);
         let state: Vec<_> = state.collect();
         for one in state

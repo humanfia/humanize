@@ -12,6 +12,7 @@ use super::programs::Pair;
 use super::*;
 use crate::coganchor::fake::{Asks, Does, FakeController};
 use crate::harness::composing::Place;
+use crate::harness::composing::fence::Machine;
 use crate::harness::composing::session::Opened;
 
 pub(super) fn echoes(_: &Asks) -> Does {
@@ -142,18 +143,24 @@ async fn what_a_program_needs_to_write_is_made_first() {
     }
 }
 
+/// Makes a program of a world, and says where it is.
+fn program(world: &World, name: &str) -> String {
+    use std::os::unix::fs::PermissionsExt as _;
+    let at = world.at(name);
+    std::fs::create_dir_all(Path::new(&at).parent().unwrap()).unwrap();
+    std::fs::write(&at, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+    at
+}
+
 /// The CLI's own program is not let be changed for being where its driver says that it writes, as it
 /// is not in the state that is known of it: but where the rules themselves name it.
 #[tokio::test]
 async fn a_cli_never_changes_itself_where_its_driver_says_it_writes() {
-    use std::os::unix::fs::PermissionsExt as _;
     for by_rule in [false, true] {
         let world = World::new(acme());
         let (state, bin) = (world.at("home/.mine"), world.at("home/.mine/bin"));
-        let program = world.at("home/.mine/bin/x");
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(&program, "#!/bin/sh\n").unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let program = program(&world, "home/.mine/bin/x");
         let mut permission = written();
         if by_rule {
             permission["granular"] = json!([{"path": bin, "access": "write"}]);
@@ -169,6 +176,70 @@ async fn a_cli_never_changes_itself_where_its_driver_says_it_writes() {
             assert_eq!(keep.contains(&program), !by_rule, "{keep:?}");
             assert_eq!(keep.contains(&bin), !by_rule, "{keep:?}");
         }
+    }
+}
+
+/// Nor where the rules let all of this machine be written for writing the user's home, which asks
+/// for no change of what is in neither that nor the work.
+#[tokio::test]
+async fn a_cli_never_changes_itself_where_its_rules_come_to_all_of_the_machine() {
+    for is_declared in [false, true] {
+        let world = World::new(acme());
+        let (state, bin) = (world.at("mine"), world.at("mine/bin"));
+        let program = program(&world, "mine/bin/x");
+        let permission = json!({
+            "preset": "workspace-write", "network": false,
+            "granular": [{"path": "~", "access": "write"}],
+        });
+        let (named, declared) = (program.clone(), state.clone());
+        let is_that = move |world: &World, opened: &mut Opened| {
+            opened.program = named;
+            opened.machine = Machine::of(false);
+            opened.machine.home = Some(PathBuf::from(world.at("home")));
+            if is_declared {
+                opened.state = vec![declared];
+            }
+        };
+        let one = One::over(world, acme(), permission, echoes, is_that);
+        let mut asked = json!({"argv": [program]});
+        if !is_declared {
+            asked["needs"] = json!({"write": [state]});
+        }
+        let turn = one.starts(asked).await.unwrap();
+        assert!(listed(&policy(&turn), "write").contains(&"/".to_owned()));
+        let keep = listed(&policy(&turn), "keep");
+        assert!(keep.contains(&program) && keep.contains(&bin), "{keep:?}");
+        assert!(!keep.contains(&state), "{keep:?}");
+    }
+}
+
+/// What a person declared that the CLI they added keeps its state in is its own, though it holds
+/// what Humanize keeps: that alone is kept from it. What a driver names so is refused.
+#[tokio::test]
+async fn a_state_declared_for_a_cli_may_hold_what_humanize_keeps() {
+    for permission in [free(), written()] {
+        let world = World::new(acme());
+        let (state, store) = (world.at("data"), world.at("data/hmz"));
+        let (missing, beside) = (world.at("home/.mine"), world.at("beside"));
+        let declared = vec![state.clone(), missing.clone()];
+        let declares = move |_: &World, opened: &mut Opened| opened.state = declared;
+        let is_held = permission != free();
+        let one = One::over(world, acme(), permission, echoes, declares);
+        let turn = one.starts(json!({})).await.unwrap();
+        assert_eq!(!policy(&turn).is_null(), is_held, "{turn}");
+        if is_held {
+            let writes = listed(&policy(&turn), "write");
+            assert!(
+                writes.contains(&state) && writes.contains(&missing),
+                "{writes:?}"
+            );
+            assert!(!writes.contains(&beside), "{writes:?}");
+            let private = listed(&policy(&turn), "private");
+            assert!(private.contains(&store), "{private:?}");
+            assert!(Path::new(&missing).is_dir());
+        }
+        let named = json!({"needs": {"write": [state]}});
+        assert_eq!(one.starts(named).await.unwrap_err(), "HarnessSandboxed");
     }
 }
 

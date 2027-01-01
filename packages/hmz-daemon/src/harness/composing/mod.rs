@@ -150,7 +150,7 @@ impl Held<'_> {
     fn needed(&self, own: &Own) -> Result<(Vec<String>, Vec<String>), Fault> {
         let profile = self.profile;
         let mut writes = Vec::new();
-        for one in &own.state {
+        for one in own.state.iter().chain(&own.declared) {
             writes.push(text(one)?);
         }
         // One of no home that is known would be read as all of the user's.
@@ -221,10 +221,11 @@ impl Held<'_> {
         // its rules do not.
         let is_all = fence.write.iter().any(|one| one == "/");
         let mut writes = listed(&needs.write);
-        writes.retain(|one| !is_all || fence.level(one) != Access::Write);
-        // What the CLI is made of stays as it is there too, as in the state that is known of it.
+        // What the CLI is made of stays as it is there too, as in the state that is known of it: in
+        // all that is said, what the rules let be written already among it.
         let here = (self.place.is_here(), self.machine);
         let kept = install::kept(made.cli, made.own, &writes, fence, here)?;
+        writes.retain(|one| !is_all || fence.level(one) != Access::Write);
         fence.grants(&[], &writes);
         fence.keeps(&kept);
         fence.reaches(

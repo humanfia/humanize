@@ -151,8 +151,24 @@ VARIANTS: Final[
     ),
     # The directory of its role's memory, for a driver that takes one.
     "memory": (("workspace-write",), ("here",), ("none",)),
+    # A CLI that a person added, with its program in the state that they declared for it; and the
+    # same where what it may write comes to all of this machine.
+    "declared state": (
+        ("workspace-write offline",),
+        ("here", "mirror", "there"),
+        ("none",),
+    ),
+    "declared state, home written": (
+        ("workspace-write offline",),
+        ("here", "mirror", "there"),
+        ("none",),
+    ),
     "state denied": (("workspace-write",), ("here", "mirror", "there"), ("none",)),
 }
+
+#: What is added for those two, in neither the home nor the work, and the state declared for it.
+_ADDED: Final = "data/my-agent/bin/my-agent"
+_STATE: Final = "data/my-agent"
 
 #: The drivers whose CLI a variable switches onto a cloud, and what an account of one says.
 _CLOUDS: Final[Mapping[str, Mapping[str, str]]] = {
@@ -223,6 +239,8 @@ def _world(root: Path, id_: str, command: str) -> dict[str, str]:
     (root / "node/lib").mkdir()
     _links(root / "bin/node", root / "node/bin/node")
     _writes(root / "bin/coganchor", "\x7fELF", runs=True)
+    if id_ == "acp":
+        _writes(root / _ADDED, "\x7fELF", runs=True)
     if id_ in ("claude", "codex"):
         # Kept on another disk, as some are.
         (root / "disk" / id_).mkdir(parents=True)
@@ -428,6 +446,17 @@ def _varied(root: Path, variant: str, profile: Any) -> dict[str, Any]:
         granular = [{"path": one, "access": "none"} for one in kept]
         whole = {"preset": "workspace-write", "network": True, "granular": granular}
         return {"permission": whole}
+    if variant.startswith("declared state"):
+        command = [str(root / _ADDED), "--acp"]
+        settings = root / "home/.config/hmz/settings.toml"
+        said = {"command": command, "hosts": ["api.example.com"]}
+        said["state"] = [str(root / _STATE)]
+        entry = "".join(f"{key} = {json.dumps(one)}\n" for key, one in said.items())
+        _writes(settings, f"[sandbox]\nnative = []\n[clis.acp]\n{entry}")
+        whole = PERMISSIONS["workspace-write offline"]
+        if variant != "declared state":
+            whole = {**whole, "granular": [{"path": "~", "access": "write"}]}
+        return {"permission": whole, "command": command}
     return {}
 
 
@@ -552,6 +581,7 @@ class _Host:
         *,
         account: dict[str, Any] | None,
         memory_dir: str | None = None,
+        command: list[str] | None = None,
         **over: Any,
     ) -> Any:
         from hmz.drivers._internal.peer import Cancelled
@@ -570,7 +600,7 @@ class _Host:
             "memory_dir": memory_dir,
         }
         if id_ == "acp":
-            agent["command"] = ["acp"]
+            agent["command"] = command or ["acp"]
         asked: dict[str, Any] = {
             "session_id": "one",
             "agent": agent,
@@ -684,6 +714,8 @@ def _records(id_: str, root: Path) -> dict[str, Any]:
         if variant == "cloud" and id_ not in _CLOUDS:
             continue
         if variant == "state denied" and not info["profile"]["home_dir"]:
+            continue
+        if variant.startswith("declared state") and id_ != "acp":
             continue
         for permission in permissions:
             for where in placements:

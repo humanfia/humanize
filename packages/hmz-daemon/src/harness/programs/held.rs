@@ -280,8 +280,16 @@ impl Programs {
         composer: &Arc<Composer>,
     ) -> Result<Arc<Own>, Fault> {
         let info = self.about(peer).await?;
+        let machine = composer.machine();
+        // One that no directory was named for is in none that a fence could let be written.
+        let is_named = |one: &&String| one.starts_with('~') || Path::new(one).is_absolute();
+        let declared: Vec<_> = composer.state.iter().filter(is_named).cloned().collect();
+        let declared = placed(&declared, machine)?;
         let Some(mirror) = &info.mirror else {
-            return Ok(Arc::default());
+            return Ok(Arc::new(Own {
+                declared,
+                ..Own::default()
+            }));
         };
         let of = composer.clone();
         let cli = blocks(move || Ok(of.cli(of.env().get("PATH").map(String::as_str)))).await?;
@@ -294,9 +302,9 @@ impl Programs {
             shebang: Vec::new(),
         };
         let anywhere = self.beside(peer, none).await?;
-        let machine = composer.machine();
         Ok(Arc::new(Own {
             state: placed(&mirror.state_paths, machine)?,
+            declared,
             programs: placed(&programs, machine)?,
             anywhere: placed(&anywhere, machine)?,
         }))

@@ -11,7 +11,7 @@ use super::placing::{self, Asks};
 use super::plan::{Plan, Who};
 use super::seat::Seat;
 use super::session::Talk;
-use super::{fence, hooks, kept, said, seat};
+use super::{added, fence, hooks, kept, said, seat};
 use crate::coganchor::fence::chosen;
 use crate::seam::Failure;
 use crate::seam::agent::Opening;
@@ -141,6 +141,10 @@ impl Seat {
         let kept = kept(sessions).filter(|_| is_kept);
 
         let settings = read(&harnesses.places.settings_toml());
+        let state = match is_added {
+            true => added::state(&settings, &plan.harness),
+            false => Vec::new(),
+        };
         let sandbox = match agent.fence_backend {
             Some(one) => one.as_str().to_owned(),
             None => chosen(&settings).to_owned(),
@@ -164,6 +168,7 @@ impl Seat {
                 profile,
                 harness,
                 program,
+                state,
                 account,
                 placement,
                 permission,
