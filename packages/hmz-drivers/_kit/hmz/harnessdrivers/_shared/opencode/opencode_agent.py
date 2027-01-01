@@ -45,7 +45,6 @@ from hmz.harnessdrivers._shared.placed import (
     is_here,
     is_online,
     reach,
-    starts_in,
     users_own,
     writes,
 )
@@ -96,10 +95,7 @@ _CACHED = ("read", "write")
 #: mimocode names one more than opencode does.
 #:
 #: `ask` is never emitted: a grant is never held by asking, and a
-#: headless run answers one itself anyway. An agent with no fence has no row at all, which is
-#: the whole of what there is to say about it: an agent driven by hand is one Humanize has no
-#: business writing a permission for, and runs at whatever the person at this machine has
-#: configured, as a bare ``opencode run`` does.
+#: headless run answers one itself anyway.
 _GRANTED = {
     False: {"edit": "deny", "bash": "allow"},
     True: {"edit": "allow", "bash": "allow"},
@@ -127,26 +123,14 @@ def standalone(version: str) -> bool:
 def _tabled(agent: AgentBase) -> bool:
     """Whether the variable this backend carries a grant in is written for this turn.
 
-    Three answers go in it -- what the agent may do, whether it may read the web, and where
-    its tools may reach under a fence -- and the variable is the only place this backend has
-    to say any of them, so any of them said is a table to write. None said is nothing to put
-    in one, and a variable set to that would be Humanize answering a question nobody put to
-    it: the turn runs at whatever the person at this machine has configured, as a bare
-    ``opencode run`` does.
+    The variable is the only place this backend has to say what the agent may do, whether it
+    may read the web, and where its tools may reach under a fence. `permission_table` is the
+    answer, and a config of another backend with no such field has it written.
 
     Args:
       agent: The agent.
-
-    Returns:
-      Whether the table goes into the environment. `permission_table` is the answer where the
-      config carries one; where it does not -- left unsaid, or a config of another backend
-      with no such field -- it is whether there was anything to carry.
     """
-    config = agent.config
-    said: bool | None = getattr(config, "permission_table", None)
-    if said is not None:
-        return said
-    return config.web_search is not None or writes(agent) is not None
+    return bool(getattr(agent.config, "permission_table", True))
 
 
 #: What opencode's own `read` table says about particular names beneath everything it lets be
@@ -258,25 +242,12 @@ def _outside(roots: tuple[str, ...]) -> str | dict[str, str]:
 def _flagged(agent: AgentBase) -> bool:
     """Whether the flag that answers what the table left to be asked about goes on the line.
 
-    The fence alone, where the two decisions part company: what the flag grants is editing and
-    running commands, which is what the grant read off a fence says and what a web answer says
-    nothing about. A turn that asked only for less -- `web_search=False` beside no fence -- would
-    be granted those two on the strength of a restriction, and a restriction is not a reason to
-    grant anything. The table still goes out for such a turn, the web answer having nowhere else
-    to go; the flag does not, and what the CLI asks about is answered as that person's own
-    configuration says.
+    `unattended` is the answer, and a config of another backend with no such field carries it.
 
     Args:
       agent: The agent.
-
-    Returns:
-      Whether the flag goes on the command line. `unattended` is the answer where the config
-      carries one; where it does not, it is whether the agent runs in a fence at all.
     """
-    said: bool | None = getattr(agent.config, "unattended", None)
-    if said is not None:
-        return said
-    return writes(agent) is not None
+    return bool(getattr(agent.config, "unattended", True))
 
 
 #: How long listing what a run is configured with may take, in seconds: a run starting up,
@@ -511,7 +482,7 @@ class OpencodeSession(CommandSessionBase):
         try:
             done = run(
                 argv,
-                cwd=starts_in(self),
+                cwd=self._workspace(),
                 env=environ,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
@@ -674,9 +645,8 @@ class OpencodeSession(CommandSessionBase):
         refusals: what the agent may not do is denied, and the flag is what carries the rest.
 
         What the flag is called is all this says. Whether a turn carries it at all is the
-        agent's `unattended`, which where nobody has said comes to whether the agent runs in a
-        fence at all. A turn that does not carry it gets the CLI's own answer instead -- a
-        headless run refuses what it is asked rather than waiting to be told.
+        agent's `unattended`. A turn that does not carry it gets the CLI's own answer instead --
+        a headless run refuses what it is asked rather than waiting to be told.
 
         Nothing an admin manages forbids it, so nothing is looked for before a turn. The
         managed config -- `opencode.json` under `/etc/opencode` or
@@ -718,10 +688,6 @@ class OpencodeSession(CommandSessionBase):
         whatever that person's own configuration says. `permission_table` is where that is
         said, and the config refuses it off beside a fence or a web switch whose withholding
         this was the only way of carrying.
-
-        A table with nothing in it is not written either, and nobody has to ask for that: a
-        config that has no fence and states no web switch has nothing to put in one, and a
-        variable set to that would be Humanize answering a question nobody put to it.
 
         And, for a gateway account, which of the gateway's models its config lists: the one
         this turn names, in place of the one the account was made with.
@@ -770,8 +736,7 @@ class OpencodeSession(CommandSessionBase):
         # The grant is read off what the flow permits, not off that widened by what the CLI
         # itself needs: its own state is written whatever the grant, and is not a write the
         # agent was granted.
-        somewhere = writes(self._agent)
-        granted = _GRANTED[somewhere] if somewhere is not None else {}
+        granted = _GRANTED[writes(self._agent)]
         # The web is said by `web_search`, which a flow sets off the network its grant
         # permits; where the switch is unstated the web stays out of the table as everything
         # else does, and a fence that cuts the network takes the web tools away below
@@ -1142,38 +1107,27 @@ class OpencodeAgentConfig(AgentConfig):
         it. Off, as the CLI is, and on for a run that has to be answerable for what was in it:
         somebody else's plugin is somebody else's code inside the turn.
       unattended: Whether the turn carries the CLI's own auto-approve flag, which answers yes
-        to everything the permission table has not refused outright. Unsaid, which is the flag
-        wherever the agent runs in a fence and no flag at all where it runs in none: a grant is
-        never held by asking, and a turn waiting on an approval nobody is there to give is a
-        flow that has stopped -- but an agent nobody fenced is one driven by hand, which asked
-        for the CLI as it comes, and that does not come carrying this. The fence and not the
-        web switch beside it: what this grants is editing and running commands, and a turn
-        that asked only for less has asked for neither. On is the flag whatever the config
-        says. Off, the CLI answers its own asks by refusing them, which is a turn held to what
-        it was allowed up front.
-      permission_table: Whether the grant read off `fence` and `web_search` reach the CLI at
-        all, as a table written for this turn in the variable it reads one from. Unsaid, which
-        writes one wherever there is anything to put in it and leaves the variable alone where
-        there is not: a config with no fence and no web switch is a turn run under whatever the
-        person at this machine has configured, which is what a bare ``opencode run`` is. On
-        says as much outright and comes to the same thing, this table holding those settings
-        and nothing else -- asking for one where none was said is asking for an empty table.
-        Off is that person's table for a turn that does have something to say, with
-        `unattended` still deciding what becomes of anything that table leaves to be asked
-        about. Off leaves this backend no way of withholding anything, so a fence that writes
-        nothing, whose file-writing tools are withheld in this table and nowhere else, and web
-        search switched off are both refused beside it: a setting the CLI never hears is a
-        setting that lies. So is a fence that cuts the network, whose web tools are taken
-        away in this table and nowhere else; a fence that writes somewhere and does not cut
-        the network is still held whole from outside, and only loses the rules that let its
-        tools refuse in words.
+        to everything the permission table has not refused outright. On: a grant is never held
+        by asking, and a turn waiting on an approval nobody is there to give is a flow that has
+        stopped. Off, the CLI answers its own asks by refusing them, which is a turn held to
+        what it was allowed up front.
+      permission_table: Whether what the agent may do and `web_search` reach the CLI at all,
+        as a table written for this turn in the variable it reads one from. On. Off is the
+        table of the person at this machine, with `unattended` still deciding what becomes of
+        anything that table leaves to be asked about. Off leaves this backend no way of
+        withholding anything, so a fence that writes nothing, whose file-writing tools are
+        withheld in this table and nowhere else, and web search switched off are both refused
+        beside it: a setting the CLI never hears is a setting that lies. So is a fence that
+        cuts the network, whose web tools are taken away in this table and nowhere else; a
+        fence that writes somewhere and does not cut the network is still held whole from
+        outside, and only loses the rules that let its tools refuse in words.
     """
 
     cli_agent: str = ""
     thinking: bool = False
     pure: bool = False
-    unattended: bool | None = None
-    permission_table: bool | None = None
+    unattended: bool = True
+    permission_table: bool = True
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -1182,24 +1136,17 @@ class OpencodeAgentConfig(AgentConfig):
                 f"cli_agent must be one of the CLI's own agent names, "
                 f"not {self.cli_agent!r}"
             )
-        # Of the refusal itself rather than of anything falsy: unsaid is not off, and a
-        # config that answered neither question is the one config there is nothing here to
-        # refuse -- what it asked for is this backend saying nothing, which is the table
-        # being away.
-        if why := self.withholds(
-            nothing=self.fence is not None and not self.fence.writes,
-            offline=self.fence is not None and not self.fence.online,
-        ):
+        if why := self.withholds():
             raise Unserved(why)
 
-    def withholds(self, *, nothing: bool, offline: bool) -> str:
+    def withholds(self, *, nothing: bool = False, offline: bool = False) -> str:
         """What it leaves no way of keeping from the agent, or "" where there is nothing.
 
         Args:
           nothing: Whether the agent may write nothing.
           offline: Whether it may not reach the network.
         """
-        if self.permission_table is not False:
+        if self.permission_table:
             return ""
         said = [
             named
@@ -1256,13 +1203,6 @@ class OpencodeAgent(AgentBase):
         config = cast("OpencodeAgentConfig", self._config)
         said = config.withholds(nothing=not fence.writes, offline=not fence.online)
         return super().refuses(fence) or said
-
-    def fenced(self) -> Any:
-        """The fence of a CLI this process starts, with :meth:`hosts` let through."""
-        fence = super().fenced()
-        if fence is None:
-            return None
-        return fence.granting(hosts=self.hosts(self._environ() or os.environ))
 
     def hosts(self, environ: Mapping[str, str], work: str | None = None) -> list[str]:
         """The host of the model API that its configuration points the model at.

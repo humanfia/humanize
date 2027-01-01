@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import contextlib
-import os
 import queue
 import subprocess
 import sys
@@ -22,8 +21,7 @@ from typing import (
     ClassVar,
 )
 
-from hmz.coganchor.launch import Carried, feeds, popen
-from hmz.coganchor.owned import Housed, Process
+from hmz.coganchor.launch import feeds, popen
 
 from . import stderr
 from .background import _CUT_TEARDOWN_SECONDS, BackgroundWait
@@ -33,6 +31,7 @@ from .session import SessionBase, _ended
 from .watchdog import Watchdog
 
 if TYPE_CHECKING:
+    import os
     from collections.abc import (
         Generator,
         Iterable,
@@ -42,7 +41,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.homes import Home
+    from hmz.coganchor.owned import Housed, Process
 
     from .base import AgentBase
 
@@ -100,7 +99,7 @@ def _tee(
 
 
 def _let_go(
-    proc: subprocess.Popen[str],
+    proc: Process,
     pumps: Mapping[threading.Thread, IO[str]],
     gone: threading.Event,
 ) -> None:
@@ -143,8 +142,8 @@ def _let_go(
 
 
 @contextlib.contextmanager
-def _dropped(home: Home | Housed | None) -> Generator[None]:
-    """Drops a process's virtual home once what it is held around is over, whichever way."""
+def _dropped(home: Housed | None) -> Generator[None]:
+    """Drops a process's home once what it is held around is over, whichever way."""
     try:
         yield
     finally:
@@ -152,35 +151,10 @@ def _dropped(home: Home | Housed | None) -> Generator[None]:
             _drops(home)
 
 
-def _drops(home: Home | Housed) -> None:
-    """Drops a virtual home, one its owner will not close being the owner's to see to."""
-    if isinstance(home, Housed):
-        with contextlib.suppress(OSError):
-            home.drop()
-    else:
+def _drops(home: Housed) -> None:
+    """Drops a home, one its owner will not close being the owner's to see to."""
+    with contextlib.suppress(OSError):
         home.drop()
-
-
-def _reaped(proc: subprocess.Popen[str]) -> None:
-    """Ends a process and takes its exit status, so that neither is left behind.
-
-    Killed and then waited on, rather than killed: a process nobody waits on stays in the
-    table as a zombie until whoever started it exits, and a flow that opens a session per turn
-    would gather one per turn for as long as it runs. A process that has already ended is
-    waited on all the same, since that is what takes its status.
-
-    Args:
-      proc: The process to end, which may already have ended.
-    """
-    if isinstance(proc, Process):
-        # Called by the collector, on any thread at all: the one that reads what the owner says
-        # may be it, and is then not to wait for an answer.
-        proc.forgets()
-        return
-    with contextlib.suppress(OSError):
-        proc.kill()
-    with contextlib.suppress(OSError):
-        proc.wait()
 
 
 class CommandSessionBase(SessionBase):
@@ -249,10 +223,7 @@ class CommandSessionBase(SessionBase):
         unopened, so the next call retries the turn the same way rather than resuming a session
         that may not exist. However a turn ends -- answered, failed, cut off, or let go of by
         whoever was reading it -- its command, what that started and what was pumping it go
-        with it (:func:`_let_go`). An anchored agent is run through coganchor, which is what
-        puts the turn's files and commands on another machine while the conversation stays
-        here, and an isolated one is the same thing against a machine the agent started for
-        itself.
+        with it (:func:`_let_go`).
 
         Args:
           prompt: The input prompt for this turn.
@@ -270,14 +241,8 @@ class CommandSessionBase(SessionBase):
         with self._lock:
             self._shaping = schema
             argv, stdin = self._turn(prompt)
-            # Where the turn runs, and where it is spawned from: an anchored turn is put in
-            # the mirror by the anchor itself, so only an unanchored one is started here.
-            where = self._workspace()
-            # Spawned rather than called: a supervisor forks the agent and takes the process's
-            # signal handling with it, which a flow pumping turns from threads of its own has
-            # no way to lend it. Whether there is one to spawn -- an anchor, a provider's own
-            # paths, both -- is the agent's to say. And in a virtual home for a CLI that is
-            # started in one, which goes once the turn's process is over.
+            # In a home of its own for a CLI that is started in one, which goes once the turn's
+            # process is over.
             argv, environ, home = self._spawning(argv)
             out: list[str] = []
             err: list[str] = []
@@ -293,7 +258,7 @@ class CommandSessionBase(SessionBase):
             with _dropped(home):
                 # Not held as a `with`: what `Popen` closes on its way out is the pipes, under
                 # the pumps sitting in them, and what lets go of this one is :func:`_let_go`.
-                proc = popen(
+                started = popen(
                     argv,
                     # No prompt on stdin means no stdin at all: inheriting ours would let the agent
                     # read the terminal a flow is being watched from.
@@ -308,18 +273,9 @@ class CommandSessionBase(SessionBase):
                     # and the backend set. None rather than a copy where there is nothing to say,
                     # so that a turn inherits the environment as it always did.
                     env=environ,
-                    # The directory the session was opened at, which is this one unless it was
-                    # opened at another; an anchored turn is put there by the anchor instead.
-                    cwd=None if self._agent.anchor is not None else where,
-                    start_new_session=os.name != "nt",
+                    cwd=self._workspace(),
                 )
-                pgid = (
-                    proc.pid
-                    if (os.name != "nt" and not isinstance(proc, Carried))
-                    else 0
-                )
-                # This turn runs in it: what holds it holds the session.
-                self._runs_in(argv)
+                proc = started
                 try:
                     assert proc.stdout is not None  # noqa: S101
                     assert proc.stderr is not None  # noqa: S101
@@ -405,14 +361,6 @@ class CommandSessionBase(SessionBase):
                             raise wrong[0]
                         if (
                             status == 0
-                            and pgid
-                            and not self._cutting()
-                            and not self._agent.stopped
-                        ):
-                            BackgroundWait.await_process_group(self, pgid)
-                        if (
-                            status == 0
-                            and isinstance(proc, Process)
                             and not self._cutting()
                             and not self._agent.stopped
                         ):
@@ -422,10 +370,7 @@ class CommandSessionBase(SessionBase):
                     # nothing of it is left running, and there is nothing left to cut off.
                     self._underway = None
                     _let_go(proc, pumps | fed, gone)
-                    if pgid:
-                        BackgroundWait.cleanup_process_group(pgid)
-                    if isinstance(proc, Process):
-                        proc.cleans(_CUT_TEARDOWN_SECONDS)
+                    proc.cleans(_CUT_TEARDOWN_SECONDS)
 
             stdout = "".join(out)
             if status != 0:
@@ -496,7 +441,7 @@ class StreamSessionBase(SessionBase):
           cwd: The directory this conversation works in, as for :class:`SessionBase`.
         """
         super().__init__(agent, cwd)
-        self._proc: subprocess.Popen[str] | None = None
+        self._proc: Process | None = None
         self._writing = threading.Lock()  # a line is written whole or not at all
         #: Answers still owed to us: the agent replies to each thing said with a turn of its
         #: own, so a word put in mid-turn adds one, and the turn is over when none are left.
@@ -510,12 +455,10 @@ class StreamSessionBase(SessionBase):
         self._complaints: list[str] = []
         #: What ends the process if the session is dropped while it is still up.
         self._reaper: weakref.finalize[..., Any] | None = None
-        #: What drops the virtual home the process is in, for a CLI started in one, that home
-        #: while the process is up, and the skills it was built carrying: a process carrying
-        #: others is started again.
+        #: What drops the home the process is in, for a CLI started in one, that home while the
+        #: process is up, and the skills it was built carrying: a process carrying others is
+        #: started again.
         self._unhoming: weakref.finalize[..., Any] | None = None
-        self._housed: Home | None = None
-        #: The same, for one that the owner built.
         self._lodging: Housed | None = None
         self._lodged: tuple[str, ...] | None = None
         #: Who is reading the process's complaints, so a failed turn can wait for the last.
@@ -827,7 +770,6 @@ class StreamSessionBase(SessionBase):
             _drops(lodging)
         if self._unhoming is not None:
             self._unhoming()
-        self._housed = None
 
     def _say(self, text: str, ticket: str = "") -> None:
         """Writes one line of JSON to the agent, whole, whoever else is writing.
@@ -894,7 +836,7 @@ class StreamSessionBase(SessionBase):
                 proc.stdin.write(line)
                 proc.stdin.flush()
 
-    def _start(self, argv: list[str]) -> subprocess.Popen[str]:
+    def _start(self, argv: list[str]) -> Process:
         """Starts the process if it is not up, and returns the one to speak to.
 
         Args:
@@ -909,7 +851,6 @@ class StreamSessionBase(SessionBase):
             # One that ended by itself: what it wrote is the user's only once its home is closed,
             # and the next is built from that.
             _drops(self._lodging)
-        where = self._workspace()
         # Which account this is being started as, read before the environment is built out of
         # it rather than after the process is up: a fallback landing in between would name the
         # account this process is *not* running as, and a session that believes it is already
@@ -922,7 +863,7 @@ class StreamSessionBase(SessionBase):
         pathed = self._agent.shelf.names()
         argv, environ, home = self._spawning(argv)
         try:
-            started = popen(
+            up = popen(
                 argv,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -933,28 +874,18 @@ class StreamSessionBase(SessionBase):
                 # This process's own, less what the agent's provider hushes and plus what it and
                 # the backend set, as for a session that is one command per turn.
                 env=environ,
-                # And in the directory the session was opened at, as for one of those: a backend
-                # held open across its turns is held open where its conversation is rooted.
-                cwd=None if self._agent.anchor is not None else where,
+                cwd=self._workspace(),
             )
         except BaseException:
             if home is not None:
                 _drops(home)
             raise
-        # The session's turns run in it from here: what holds it holds the session.
-        self._runs_in(argv)
+        started = up
         # Dropped with the process: as the session lets go of it, or as it is collected.
         if self._unhoming is not None:
             self._unhoming()
-        self._unhoming = (
-            None
-            if home is None
-            else weakref.finalize(
-                self, home.forgets if isinstance(home, Housed) else home.drop
-            )
-        )
-        owned = isinstance(home, Housed)
-        self._housed, self._lodging = (None, home) if owned else (home, None)
+        self._unhoming = None if home is None else weakref.finalize(self, home.forgets)
+        self._lodging = home
         self._lodged = (
             None if home is None else tuple(one.name for one in self._carrying())
         )
@@ -982,13 +913,13 @@ class StreamSessionBase(SessionBase):
         # The one before it is let go, or a long flow keeps every process it ever started.
         if self._reaper is not None:
             self._reaper.detach()
-        self._reaper = weakref.finalize(self, _reaped, started)
+        self._reaper = weakref.finalize(self, started.forgets)
         return started
 
     def _relodged(self) -> bool:
-        """Whether the process up is in a virtual home carrying other skills than this session's.
+        """Whether the process up is in a home carrying other skills than this session's.
 
-        A virtual home is built as its process starts, so a session told to carry other skills
+        A home is built as its process starts, so a session told to carry other skills
         is answered as one asking for another shape is: by a process started again, which
         resumes the conversation in a home carrying them.
         """

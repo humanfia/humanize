@@ -14,6 +14,7 @@ from hmz.coganchor.agents import AgentBase
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.harnessdriving import params
 from hmz.drivers.harnessdriving.checking import checked
+from tests.support.homes import setting
 
 from ...support.harness_owner import BUILTIN, SCRIPTED
 from ...support.harness_talk import agent, allowed, homed
@@ -79,6 +80,24 @@ def test_what_a_machine_can_fence_is_no_word_of_a_harness(
         said = scripted(grant, **over)
         assert (said["unheld"], said["prediction"]) == ("", None)
         assert said["counting"] == "exact"
+
+
+@pytest.mark.parametrize("elsewhere", [False, True])
+def test_an_added_cli_is_cut_off_the_network_only_where_its_hosts_are_declared(
+    elsewhere: bool,
+) -> None:
+    """Nothing else says where its model is, and one that cannot reach it takes no turn."""
+    entry = {"command": ["roofer-acp", "--acp"]}
+    setting("clis", "roofer", value=entry)
+    said = {"harness": "roofer", "model": "", "command": entry["command"]}
+
+    def unheld(grant: dict[str, Any]) -> str:
+        return asks("acp", grant, said=said, elsewhere=elsewhere)["unheld"]
+
+    assert "nothing says which hosts roofer's model is at" in unheld(CLOSED)
+    assert unheld(allowed()) == ""
+    setting("clis", "roofer", value={**entry, "hosts": ["api.example.com"]})
+    assert unheld(CLOSED) == ""
 
 
 def test_a_grant_a_cli_refuses_anywhere_says_why(

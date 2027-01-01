@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.controller import Turn
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.holding import Holding
-    from hmz.coganchor.owned import Start
+    from hmz.coganchor.owned import Process, Start
 
 __all__ = [
     "Carried",
@@ -223,7 +223,7 @@ def popen(
     env: Mapping[str, str] | None = None,
     cwd: str | os.PathLike[str] | None = None,
     start_new_session: bool = False,
-) -> subprocess.Popen[Any]:
+) -> Process:
     """Starts a launch, as `subprocess.Popen` starts a command.
 
     Args:
@@ -240,7 +240,7 @@ def popen(
         controller's to put in a session of its own.
 
     Returns:
-      The process, a :class:`Carried` for a launch the controller runs.
+      The process.
 
     Raises:
       OSError: Where it could not be started, as `Popen` raises it: the controller's refusal
@@ -281,9 +281,9 @@ def popen(
                 preexec_fn=ends,  # noqa: PLW1509 -- one system call, found before the fork
             )
 
-        return starts() if ends is None else _kept_by_a_thread(starts)
+        return cast("Process", starts() if ends is None else _kept_by_a_thread(starts))
     turn = _started(launch, env, cwd)
-    return Carried(
+    held = Carried(
         turn,
         list(launch),
         stdin=stdin,
@@ -292,6 +292,7 @@ def popen(
         errors=errors,
         lines=bufsize == 1,
     )
+    return cast("Process", held)
 
 
 def _owned(launch: Launch) -> Start | None:

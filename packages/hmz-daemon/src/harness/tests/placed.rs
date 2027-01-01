@@ -35,7 +35,7 @@ pub(in crate::harness) fn lacks(asks: &Asks) -> Does {
 }
 
 /// Every program the controller was asked to start for a driver.
-fn ran(far: &FakeController) -> Vec<Value> {
+pub(super) fn ran(far: &FakeController) -> Vec<Value> {
     let started = far.calls().into_iter();
     let started = started
         .filter(|one| one.0 == "turns.start")

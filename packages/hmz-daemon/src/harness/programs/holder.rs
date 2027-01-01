@@ -243,7 +243,10 @@ mod tests {
         let both = "/a (to protect /a/y, /a/x), /b (to protect /b/x).";
         assert!(paths.contains(both), "{paths}");
         assert!(terminals.contains("pseudo-terminals"), "{terminals}");
-        assert!(apart.contains("/c (to keep /c/x)."), "{apart}");
+        // With what comes of it, and what to do.
+        for word in ["/c (to keep /c/x).", "unable to resume", "bubblewrap"] {
+            assert!(apart.contains(word), "{apart}");
+        }
         for none in [json!({}), json!({"terminals": true, "readonly": null})] {
             assert!(Withheld::of(&none).told().is_empty(), "{none}");
         }

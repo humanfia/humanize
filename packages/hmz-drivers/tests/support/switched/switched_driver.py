@@ -13,19 +13,16 @@ from hmz.harnessdrivers.engine import (
     CommandSessionBase,
     Edits,
     Event,
-    Fence,
     Model,
+    Permit,
     SessionBase,
     StreamSessionBase,
-    merged,
-    merger,
     work_file,
 )
 
 if TYPE_CHECKING:
     import os
     from collections.abc import Callable, Iterable, Mapping
-    from pathlib import Path
 
 PROFILE = Profile(
     name="switched",
@@ -50,27 +47,18 @@ def _merged(read: Mapping[str, str | None]) -> dict[str, str]:
     return {"config.json": json.dumps({**said, "driver": "merged"})}
 
 
-@merger
-def _writes(home: Path, said: object, readable: object, writable: object) -> None:
-    del said, readable, writable
-    (home / "config.json").write_text('{"driver": "merged"}')
-
-
 #: What each asks of the home its CLI is started in.
 EDITS = Edits(reads=("config.json",), files=_merged, own=(("logs", True),))
 
 
-class Merging(SessionBase):
-    """One that only merges into its CLI's home, of a model called `*-merging`."""
+class Housed(SessionBase):
+    """One whose CLI is started in a home of the owner's."""
 
-    def _edits(self) -> Edits | None:
-        return None if self._agent.config.model.endswith("-merging") else EDITS
-
-    def _merges(self) -> tuple[tuple[str, str], ...]:
-        return () if self._edits() else (merged(_writes),)
+    def _edits(self) -> Edits:
+        return EDITS
 
 
-class Once(Merging, CommandSessionBase):
+class Once(Housed, CommandSessionBase):
     """A conversation that is one run of the CLI a turn."""
 
     takes_tools: ClassVar[bool] = True
@@ -86,7 +74,7 @@ class Once(Merging, CommandSessionBase):
         return "once"
 
 
-class Open(Merging, StreamSessionBase):
+class Open(Housed, StreamSessionBase):
     """A conversation that is one run of the CLI, held open."""
 
     takes_tools: ClassVar[bool] = True
@@ -127,8 +115,8 @@ def _models(profile: Profile, run: Callable[..., str]) -> list[Model]:
     return [Model(one, profile.efforts) for one in said]
 
 
-def _unoffered(fence: Fence | None) -> str | None:
-    if fence is not None and not fence.writes:
+def _unoffered(permit: Permit | None) -> str | None:
+    if permit is not None and not permit.writes(permit.cwd):
         return "it writes nothing"
     return None
 

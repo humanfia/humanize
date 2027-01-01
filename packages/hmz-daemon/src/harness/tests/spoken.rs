@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 use super::callbacks::{Side, pair};
-use super::placed::{has, lacks, owned};
+use super::placed::{has, lacks, owned, ran};
 use super::regained::afar;
 use super::*;
 use crate::coganchor::fake::{Asks, Does};
@@ -116,6 +116,48 @@ async fn what_holds_a_cli_and_where_it_ran_is_not_its_drivers_to_say() {
             assert_eq!(said["refused"], "InvalidParams", "{lie}");
             assert_eq!((still, &*at), (held.clone(), ran), "{lie}");
         }
+    }
+}
+
+/// What holds a CLI on the machine of the work is what that machine said of it, which is nothing
+/// where its fence came to nothing. A later one of which it said nothing, having failed first,
+/// leaves that as it was written down.
+#[tokio::test]
+async fn what_holds_a_cli_on_another_machine_is_what_that_machine_said() {
+    for (is_open, kind) in [(true, "none"), (false, "fence")] {
+        let far = FakeController::new(|asks| match asks.argv.first().map(String::as_str) {
+            Some("fails") => Does::ends(1, ""),
+            _ => has(asks),
+        });
+        if is_open {
+            far.unfences();
+        }
+        let bench = owned(&[], &far);
+        let agent = bench.agent("double/m").await;
+        let opening = Opening {
+            placement: afar("/work"),
+            ..bench.opening()
+        };
+        let session = agent.open(opening).await.unwrap();
+        let starts = async |program: &str| {
+            let starts = json!({"owner": "process.start", "params": {"argv": [program]}});
+            let turn = bench.turn(&session, &does(json!([starts]))).await;
+            turn.unwrap();
+            let lines = bench.record.sessions().into_iter();
+            lines.filter_map(|one| one.holder).collect::<Vec<_>>()
+        };
+        let held = starts("cat").await;
+        let [holder] = &held[..] else {
+            panic!("{held:?}")
+        };
+        assert_eq!(holder["kind"], kind);
+        if is_open {
+            assert_eq!(holder, &json!({"kind": "none", "limitations": []}));
+        }
+        far.leaves_untold();
+        assert_eq!(starts("fails").await, held);
+        // It was started all the same.
+        assert_eq!(ran(&far).len(), 2);
     }
 }
 

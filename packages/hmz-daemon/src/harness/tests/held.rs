@@ -877,6 +877,7 @@ async fn a_file_of_the_work_is_read_as_its_cli_may() {
     std::fs::write(world.at("work/a.json"), "here").unwrap();
     std::fs::write(world.at("work/.env"), "secret").unwrap();
     symlink(".env", world.at("work/linked")).unwrap();
+    let directory = world.at("work/b.json");
     let permission = json!({
         "preset": "workspace-write", "network": true,
         "granular": [{"path": "./.env", "access": "none"}],
@@ -902,6 +903,9 @@ async fn a_file_of_the_work_is_read_as_its_cli_may() {
             "{never}"
         );
     }
+    // What is there and is no file is not as if nothing was there.
+    std::fs::create_dir(directory).unwrap();
+    assert_eq!(reads("b.json").await.unwrap_err(), "InvalidParams");
 }
 
 /// One of a project elsewhere is what that machine holds, and is refused where

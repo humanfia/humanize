@@ -130,7 +130,6 @@ def raised(error: BaseException, harness: str) -> Fault:
     import subprocess
 
     from hmz.coganchor.agents import Failed, Stopped, Unfenced
-    from hmz.coganchor.anchor import NotInstalled
     from hmz.coganchor.owned import Refused
 
     if isinstance(error, Fault):
@@ -142,8 +141,6 @@ def raised(error: BaseException, harness: str) -> Fault:
         if isinstance(cause, Fault) and cause.kind in _CODES:
             return cause
         return unrecoverable(error.strerror or said)
-    if isinstance(error, NotInstalled):
-        return told("HarnessNotInstalled", said)
     if isinstance(error, Unfenced):
         return told("HarnessSandboxed", said)
     if isinstance(error, Stopped):

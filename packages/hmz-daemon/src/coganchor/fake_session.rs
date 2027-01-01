@@ -247,7 +247,8 @@ impl FakeSession {
             self.enters(at)?;
         }
         let cog = &params["cog"];
-        if prefix == "turns" && cog["native"] == true && !cog["fence"].is_null() {
+        let is_told = !*lock(&self.far.untold);
+        if prefix == "turns" && cog["native"] == true && !cog["fence"].is_null() && is_told {
             // The machine it runs on says so once it is up.
             let backend = if *lock(&self.far.unfenced) {
                 "open"

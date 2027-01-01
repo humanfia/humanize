@@ -42,8 +42,6 @@ from hmz.harnessdrivers._shared.host import places
 from hmz.harnessdrivers._shared.placed import (
     hosts_needed,
     is_online,
-    ported,
-    starts_in,
     users_own,
     writes,
 )
@@ -156,8 +154,7 @@ module.exports = (pi) => require({tools}).registers(pi, {argv});
 #: never asked anything. pi's own security notes say why -- there is no sandbox, and project
 #: trust is "only an input-loading guard" over settings, extensions, skills and prompts that
 #: "does not restrict what the model can ask tools to do". So the grant is two agents: one
-#: with these withheld and one with every tool, the fence holding where either writes. An
-#: agent with no fence, one driven by hand, is told nothing and has every tool pi ships.
+#: with these withheld and one with every tool, the fence holding where either writes.
 #: A denylist rather than the `--tools read,grep,find,ls,bash` allowlist pi documents for the
 #: same job, because that one also switches off every extension tool and turns on three
 #: built-ins pi ships disabled -- which is a different agent, not a stricter one.
@@ -318,10 +315,6 @@ def _declare(given: Mapping[str, Any], reads: Callable[[], str | None]) -> str:
         raise ValueError(msg)
     cast("dict[str, Any]", providers)[named] = declared
     return json.dumps(held, indent=2) + "\n"
-
-
-#: The same, for an agent that starts its CLI itself.
-_MERGES = ported("pi:provider", _MODELS, _declare)
 
 
 def _about(called: dict[str, Any]) -> str:
@@ -583,7 +576,7 @@ class PiSession(StreamSessionBase):
                 raise ValueError(msg)
             argv += ["--provider", named]
         self._declaring = gateway
-        if writes(self._agent) is False:
+        if not writes(self._agent):
             # Not a mode it is put in but tools it is not given: an agent without the ones
             # that write files, its shell kept and the fence refusing whatever that writes.
             argv += ["--exclude-tools", ",".join(_WRITING)]
@@ -654,7 +647,7 @@ class PiSession(StreamSessionBase):
                     encoding="utf-8",
                     errors="replace",
                     env=env,
-                    cwd=starts_in(self),
+                    cwd=self._workspace(),
                 )
             )
             self._underway = proc
@@ -747,19 +740,14 @@ class PiSession(StreamSessionBase):
             shutil.copyfile(shipped, at)
         return at
 
-    def _merges(self) -> tuple[tuple[str, str], ...]:
+    def _edits(self) -> Edits | None:
         """The provider :meth:`_command` held the turn to, for the home's `models.json`.
 
-        The home is the user's own as :mod:`hmz.coganchor.homes` builds it -- copies of their
-        `models.json` and `settings.json`, links to everything else, the flow's skills beside
-        theirs -- and the provider is added to that copy (:func:`_declare`), which goes with
-        the process: the user's own is never written. Nothing for a turn no gateway holds.
+        The home is the user's own -- a copy of their `models.json`, links to everything else,
+        the flow's skills beside theirs -- and the provider is added to that copy
+        (:func:`_declare`), which goes with the process: the user's own is never written.
+        Nothing for a turn no gateway holds.
         """
-        given = self._gated()
-        return () if given is None else _MERGES(given)
-
-    def _edits(self) -> Edits | None:
-        """The same, of a home the owner builds."""
         given = self._gated()
         if given is None:
             return None
@@ -987,7 +975,7 @@ class PiSession(StreamSessionBase):
 
     def _held(self) -> object:
         """What holds a process started now, to be told from what holds the one that is up."""
-        return self._turn_config.fence, self._agent.permit
+        return self._agent.permit
 
     def _restarted(self) -> None:
         """Forgets the turn the last process was in the middle of, which this one is not."""
@@ -1414,14 +1402,6 @@ class PiAgent(AgentBase):
     #: What it counts, read off the same table its driver reads a usage with. Its reasoning
     #: is counted inside the output rather than beside it, so it is not a kind of its own.
     counts: ClassVar[frozenset[str]] = frozenset(_KINDS)
-
-    def fenced(self) -> Any:
-        """The fence of a CLI this process starts, with :meth:`hosts` let through."""
-        fence = super().fenced()
-        if fence is None:
-            return None
-        hosts = self.hosts(self._environ() or os.environ)
-        return fence.granting(hosts=hosts) if hosts else fence
 
     def hosts(self, environ: Mapping[str, str], work: str | None = None) -> list[str]:
         """The model APIs this machine's `models.json` points pi at.

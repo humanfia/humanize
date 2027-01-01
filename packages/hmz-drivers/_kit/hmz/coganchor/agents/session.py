@@ -47,14 +47,12 @@ if TYPE_CHECKING:
     from markdown_it import MarkdownIt
     from pydantic import BaseModel
 
-    from hmz.coganchor import AnchorConfig
     from hmz.coganchor._internal.model.reflective import (
         ReflectiveToolProtocol as ReflectiveTool,
     )
-    from hmz.coganchor.holding import Holding
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.nous import Answer, Run
-    from hmz.coganchor.owned import Edits
+    from hmz.coganchor.owned import Edits, Housed, Process
 
     from .base import AgentBase
     from .config import Budget
@@ -101,62 +99,20 @@ class _Spent(Exception):  # noqa: N818 -- not an error: a nous with no tries lef
 _CUT_SECONDS = 2.0
 
 
-def _ended(proc: subprocess.Popen[str]) -> None:
-    """Ends a process and everything it started, and takes all of their exit statuses.
+def _ended(proc: Process) -> None:
+    """Ends a process and everything it started, and waits until they have gone.
 
     The tree rather than the one process, because that is what these CLIs are: a launcher
-    that starts a runtime that starts the thing doing the work, and a provider's own wrapper
-    in front of all three. Killing only what we spawned would leave the half that is actually
-    talking to the model still talking to it -- a turn cut off that goes on spending.
-
-    Asked to stop and then made to, so that a CLI with a transcript to flush or a session file
-    to close gets the chance: whatever has not gone by then is killed. Waited on either way,
-    since a process nobody waits on stays in the table as a zombie.
+    that starts a runtime that starts the thing doing the work. Asked to stop and then made to,
+    so that a CLI with a transcript to flush or a session file to close gets the chance. It is
+    its owner that does so, all of it at once.
 
     Args:
       proc: The process the turn is running in, which may already have ended.
     """
-    import psutil
-
-    from hmz.coganchor.owned import Process
-
-    if isinstance(proc, Process):
-        # The owner's to end, all of it at once and waited for: nothing to ask this machine.
-        if proc.poll() is None:
-            with contextlib.suppress(OSError):
-                proc.stops(_CUT_SECONDS)
-        return
-    if proc.poll() is not None:
-        # Already gone and already reaped. Asking the operating system what is below that pid
-        # now is asking about whoever holds it next, and signalling that is signalling a
-        # stranger's work.
-        return
-    kin: list[psutil.Process] = []
-    with contextlib.suppress(psutil.Error, ValueError):
-        # Read before anything is signalled: the children of a process that has already gone
-        # are children nothing can name any more. A turn of the controller's has its tree
-        # taken down by the controller, and a pid this machine hands nobody.
-        kin = psutil.Process(proc.pid).children(recursive=True)
-    with contextlib.suppress(OSError):
-        proc.terminate()
-    for one in kin:
-        with contextlib.suppress(psutil.Error):
-            one.terminate()
-    try:
-        proc.wait(timeout=_CUT_SECONDS)
-    except subprocess.TimeoutExpired:
+    if proc.poll() is None:
         with contextlib.suppress(OSError):
-            proc.kill()
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            proc.wait(timeout=_CUT_SECONDS)
-    # Ours is waited on through the handle that holds it and never through psutil: psutil
-    # would reap it as a stranger, and a status taken by a stranger is a status the turn's
-    # own reader never sees -- a turn killed mid-word would then read as one that exited
-    # cleanly. The rest are nobody's children by now and are only watched for.
-    _, alive = psutil.wait_procs(kin, timeout=_CUT_SECONDS)
-    for one in alive:
-        with contextlib.suppress(psutil.Error):
-            one.kill()
+            proc.stops(_CUT_SECONDS)
 
 
 #: What a turn is told when its backend has no way of being held to a shape. The schema is the
@@ -519,8 +475,7 @@ class SessionBase(ABC):
             running in. A directory rather than a turn's argument because that is what it is
             to these backends: a session is opened at a directory and every turn of it is
             there, which is what lets a flow drive one conversation per worktree at once. For
-            an agent whose turns land on another machine it is that machine's path, and must
-            be inside the workspace the anchor names.
+            an agent whose work is on another machine it is that machine's path.
         """
         self._agent = agent
         #: Which of the flow's skills this conversation carries, by name, or None for every
@@ -566,17 +521,6 @@ class SessionBase(ABC):
         #: The backend's name for this conversation that the run was told of, once it has been:
         #: as the backend says it, which is before the turn naming it lands.
         self._recorded_as: str | None = None
-        #: What holds the process this session's turns now run in (:meth:`_runs_in`): its
-        #: own, or the server's its turns run on; None while they have run in none.
-        self._held_by: Holding | None = None
-        #: What is called as that is said (:meth:`pid_told`).
-        self._tells_pid: Callable[[], None] | None = None
-        #: What fenced the commands its processes ran on another machine, as its record says
-        #: it: each once, in the order first said, whichever of them said it.
-        self._fenced_there: list[str] = []
-        #: What the run last wrote down as holding this session (:meth:`_holder`), against
-        #: which the end of each try at a turn tells whether that has changed.
-        self._holder_said: dict[str, Any] | None = None
         #: What the attempt now opening this conversation, or the last one, goes by: the name
         #: its backend gave it. Nothing for an attempt yet to be given one -- each attempt at
         #: a conversation not opened opens one of its own.
@@ -642,7 +586,6 @@ class SessionBase(ABC):
         #: Whether a turn has been started in this session, and whether it has been closed:
         #: the two moments that bracket a conversation are each said once.
         self._started = False
-        self._checked_fence = False
         self._ended = False
         #: Every word put into a turn that the agent has not yet said it has, under whatever
         #: the backend will name it by when it does. Written by whoever is talking to the
@@ -741,7 +684,7 @@ class SessionBase(ABC):
         #: None between turns. Here rather than on `CommandSessionBase` because two backends
         #: held open across their turns borrow that transport for the turns they cannot keep
         #: warm -- and a turn cut off has to reach whichever process is actually holding it.
-        self._underway: subprocess.Popen[str] | None = None
+        self._underway: Process | None = None
         #: The clock the turn now running is kept under, while one is running. Filed here so
         #: that whatever knows this turn is waiting on a person rather than on its backend can
         #: find that clock and stop it: fifteen minutes spent answering a permission prompt is
@@ -1689,7 +1632,6 @@ class SessionBase(ABC):
                     self._at_the_boundary()
                 self._turns += 1  # what a fork of this conversation checks it against
                 self._active_effort = rung
-                self._warns_of_fence()
                 answered = Event(kind="result", text="")
                 try:
                     for event in self._classified(prompt, schema=schema, goal=goal):
@@ -1713,7 +1655,7 @@ class SessionBase(ABC):
                     # Its first turn here, which opened nothing: noted as one that did is.
                     self._tells(self.id, strictly=True)
                     self._taken_up = False
-                    self._told_of(self.id)
+                    self._agent._opens(self.id)
                 yield answered
 
     def _rung(self, effort: str | None) -> str | None:
@@ -2221,7 +2163,6 @@ class SessionBase(ABC):
         """
         from hmz.coganchor import nous
 
-        self._warns_of_fence()
         again_, deadline = step.rule, step.deadline
         self._nth_ask += 1
         self._faulted = ""
@@ -2301,41 +2242,6 @@ class SessionBase(ABC):
             raise RuntimeError("no try was taken")
         raise _Spent(last, answer, self)
 
-    def _warns_of_fence(self) -> None:
-        """Says once a session what Landlock takes away to hold this session's fence."""
-        session = self._standing_for or self
-        if not session._checked_fence and self._agent.config.fence is not None:
-            withdrawn, unseated, apart = self._agent._withheld()
-            if withdrawn:
-                paths = ", ".join(
-                    f"{root} (to protect {store})" for root, store in withdrawn.items()
-                )
-                session._narrates(
-                    f"Landlock made these paths read-only: {paths}. "
-                    "Start in a project directory, narrow the write rules or use bubblewrap."
-                )
-            if unseated:
-                session._narrates(
-                    "Landlock holds this fence without pseudo-terminals, so commands inside "
-                    "cannot open one: the machine cannot give it pseudo-terminals of its own. "
-                    "Allow unprivileged user namespaces there, or use bubblewrap, installed "
-                    "where your user can neither write nor own it."
-                )
-            if apart:
-                closed = ", ".join(
-                    f"{root} (to keep {kept})" for root, kept in apart.items()
-                )
-                session._narrates(
-                    f"Landlock closes these directories to new entries during each turn to "
-                    f"keep what is in them read-only: {closed}. A CLI that saves its sessions "
-                    "or databases there may lose them and be unable to resume, as Codex "
-                    "installed by its standalone installer records no thread. Where "
-                    "bubblewrap can hold the fence, auto uses it and keeps them open; Codex "
-                    "installed from npm keeps its program out of ~/.codex once the standalone "
-                    "install is gone: ~/.codex/packages and the codex command it left on PATH."
-                )
-            session._checked_fence = True
-
     def _once(
         self, prompt: str, *, schema: type[BaseModel] | None, goal: bool
     ) -> Iterator[Event]:
@@ -2381,9 +2287,6 @@ class SessionBase(ABC):
                 # reported settled by no end, whatever an earlier answer's end settled:
                 # what its last requests spent, nothing will say.
                 trying.inexact()
-            # What held the session as this try went, which a try in a process held
-            # otherwise, or commands fenced there by a backend not yet said, changed.
-            self._reheld()
 
     def _sits(self, seconds: float) -> bool:
         """Waits out the pause before a turn is tried again, or less.
@@ -2916,10 +2819,6 @@ class SessionBase(ABC):
             if (held := self._agent.allowance) is not None:
                 held.over()
         self._shut()
-        if self._id is not None:
-            # What the CLI logged on another machine, copied whole now that it is done --
-            # waited for, unless this is a stop arriving under a turn, which must not wait.
-            self._agent._closes(self._id, wait=not self._working)
         # And whatever this conversation was offering the agent: a callback that outlived the
         # conversation offering it would be one the flow can no longer see the point of.
         # Calling the finalizer is what takes them back, so that a session closed by hand and
@@ -3004,82 +2903,19 @@ class SessionBase(ABC):
         """The directory this conversation works in, as whoever is watching would name it.
 
         Which is the path on the machine the work lands on: the one the session was opened
-        with, or the workspace the flow is running in where it was opened with none -- or, for a
-        CLI the owner starts, wherever the owner says that is.
+        with, or wherever the owner says its CLI works where it was opened with none.
         """
-        anchor = self._agent.anchor
         if self._cwd is not None:
             return os.path.abspath(self._cwd)  # noqa: PTH100
-        if anchor is not None:
-            return os.path.abspath(anchor.workspace or os.getcwd())  # noqa: PTH100, PTH109
-        if (runs := self._agent.runs) is not None:
-            return runs.cwd
-        return os.path.abspath(os.getcwd())  # noqa: PTH100, PTH109
+        return self._agent.runs.cwd
 
     def _workspace(self) -> str:
         """The project directory a turn of this session works in, as the backend will find it.
 
-        A backend run as a command works in it directly, and coganchor puts an anchored one in
-        its mirror of the workspace instead -- which is the workspace's own path unless the
-        mirror was put somewhere else. A backend told where to work has to be told that same
-        directory, since it is the one whose files reach the target.
-
-        Returns:
-          The absolute path to open the session at.
-
-        Raises:
-          ValueError: If the session was opened at a directory that is not there, or -- for an
-            agent whose turns land elsewhere -- at one outside the workspace the anchor names.
-            Said before the first turn rather than as a backend failing to start in it.
+        Which its owner says: a mirror of the work, where that is on another machine than the
+        CLI. It is there, or the owner says that it is not.
         """
-        if (runs := self._agent.runs) is not None:
-            return runs.cwd  # Which is there, or its owner says that it is not.
-        anchor = self._agent.anchor
-        if anchor is None:
-            where = self.cwd
-            if not os.path.isdir(where):  # noqa: PTH112
-                raise ValueError(f"{where}: no directory to open a session in")
-            return where
-        return self._mirrored(anchor, self.cwd)
-
-    @staticmethod
-    def _mirrored(anchor: AnchorConfig, where: str) -> str:
-        """A directory on the machine an anchor reaches, as an agent anchored there finds it.
-
-        Which is its path in this machine's mirror of the workspace the anchor names: `where`
-        itself, unless the mirror was put somewhere else.
-
-        Args:
-          anchor: Where the agent's turns land.
-          where: The directory, absolute, as that machine names it.
-
-        Returns:
-          Its path in the mirror.
-
-        Raises:
-          ValueError: If it is outside the workspace the anchor names.
-        """
-        # The mirror's own path for the same place: what the agent reads and writes is the
-        # mirror, and coganchor is what makes that the target's copy.
-        workspace = os.path.abspath(anchor.workspace or os.getcwd())  # noqa: PTH100, PTH109
-        mirror = os.path.abspath(anchor.shadow or workspace)  # noqa: PTH100
-        if where != workspace and not where.startswith(workspace + os.sep):
-            raise ValueError(
-                f"{where} is not inside {workspace}, which is the workspace this agent's "
-                "turns land in"
-            )
-        return os.path.join(  # noqa: PTH118 -- text, as every path on this line is
-            mirror, os.path.relpath(where, workspace)
-        )
-
-    def _merges(self) -> tuple[tuple[str, str], ...]:
-        """What this session's driver merges into the virtual home each of its processes is in.
-
-        Returns:
-          Each merge, as :func:`hmz.coganchor.homes.merged` makes it: what the CLI takes at its
-          user level alone -- nothing, for most drivers.
-        """
-        return ()
+        return self._agent.runs.cwd
 
     def _carrying(self) -> tuple[Loaded, ...]:
         """The skills this session is to have down, as the flow brought them.
@@ -3110,9 +2946,6 @@ class SessionBase(ABC):
     def _edits(self) -> Edits | None:
         """What this session's driver asks of the home each process the owner starts is in.
 
-        What :meth:`_merges` is to a CLI this process starts for an agent that has no owner, in
-        a home :func:`hmz.coganchor.homes.asked` says how much of this is done to.
-
         Returns:
           What is asked, or None, as here, for nothing beyond what its CLI's profile says of it.
         """
@@ -3130,65 +2963,28 @@ class SessionBase(ABC):
         """
         return {}
 
-    def _spawning(self, argv: list[str]) -> tuple[Launch, dict[str, str] | None, Any]:
+    def _spawning(
+        self, argv: list[str]
+    ) -> tuple[Launch, dict[str, str] | None, Housed | None]:
         """One process of this session, as what to spawn, what with, and the home it is in.
-
-        The virtual home (:meth:`AgentBase.homed`) is built here for the skills this session
-        carries now, with what it merges into it (:meth:`_merges`), and is the caller's to
-        drop once the process is over -- or, for a harness on another machine, is built there
-        by the anchor supervising the CLI (:meth:`AgentBase.spawned`).
 
         Args:
           argv: The backend's own command.
 
         Returns:
           The command, its whole environment -- or None to inherit this process's own -- and
-          its virtual home, or None for a CLI started in the user's own or in one built
-          elsewhere.
-
-        Raises:
-          NotImplementedError: If its driver only says what to merge into a home built here,
-            and its CLI is started in one its owner builds, which would have none of it.
+          the home the owner built it (:meth:`AgentBase.housed`), the caller's to drop once the
+          process is over, or None for a CLI started in the user's own.
         """
-        if self._agent.owned is not None:
-            edits = self._edits()
-            if edits is None and self._merges():
-                raise NotImplementedError(
-                    f"{self._agent.backend}: its driver says what to merge into its CLI's home "
-                    "in `_merges`, which hmz, that builds that home, does not run: say it as "
-                    "`Edits`, answered by `_edits`"
-                )
-            housed = self._agent.housed(edits)
-            try:
-                launch = self._agent.spawned(argv, home=housed, **self._starts())
-                return launch, self._environ(), housed
-            except BaseException:
-                if housed is not None:
-                    with contextlib.suppress(OSError):
-                        housed.drop()
-                raise
-        from hmz.coganchor import homes
-
-        skills, merges = self._carrying(), self._merges()
-        # What it merges says all of it, for a driver that says the home it is to be given so too.
-        edits = None if merges else self._edits()
-        home = self._agent.homed(skills, merges, edits)
-        if home is None and edits is not None and (edits.files or edits.own):
-            raise NotImplementedError(
-                f"{self._agent.backend}: only an owner writes into a home on another machine"
-            )
-        if home is not None and home.argv:
-            # Named on the command line, for a CLI no variable moves: right after its name.
-            argv = [*argv[:1], *home.argv, *argv[1:]]
+        housed = self._agent.housed(self._edits())
         try:
-            spec = homes.asked(self._agent.virtual(skills, merges), edits)
-            spawned = self._agent.spawned(argv, self.cwd, home, spec, **self._starts())
+            launch = self._agent.spawned(argv, home=housed, **self._starts())
+            return launch, self._environ(), housed
         except BaseException:
-            if home is not None:
-                home.drop()
+            if housed is not None:
+                with contextlib.suppress(OSError):
+                    housed.drop()
             raise
-        environ = self._environ()
-        return spawned, (environ if home is None else home.environ(environ)), home
 
     def _environ(self) -> dict[str, str] | None:
         """The whole environment this session's processes are started with.
@@ -3235,14 +3031,7 @@ class SessionBase(ABC):
             self._tells(session_id, strictly=True)
             self._id = session_id
             self._forked_at_route = None
-            self._told_of(session_id)
-
-    def _told_of(self, session_id: str) -> None:
-        """Has the agent take note of a session a turn has landed in, and follow what it logs."""
-        self._agent._opens(session_id)
-        if self._agent._tail is not None:
-            # And let go of, for a session nobody closes, rather than copied for ever.
-            weakref.finalize(self, self._agent._closes, session_id, wait=False)
+            self._agent._opens(session_id)
 
     def _tells(self, session_id: str, *, strictly: bool = False) -> None:
         """Writes this session into the run it is one of, once, as soon as the backend names it.
@@ -3279,13 +3068,8 @@ class SessionBase(ABC):
             self._named_as = session_id
             if epic is None or session_id == self._recorded_as:
                 return
-            # What held it as the turn that named it went: that turn's process, or the
-            # server its turns run on, as coganchor said its fence went up.
-            holder = self._holder()
             try:
-                epic.opened(
-                    self._agent, session_id, self._forked_from or "", holder=holder
-                )
+                epic.opened(self._agent, session_id, self._forked_from or "")
             except OSError as why:
                 if strictly:
                     raise Unrecoverable(
@@ -3296,82 +3080,6 @@ class SessionBase(ABC):
                     ) from why
                 return
             self._recorded_as = session_id
-            self._holder_said = holder
-
-    def _reheld(self) -> None:
-        """Writes down what holds this session now, as a try at a turn of it ends, where changed.
-
-        A later try may run in a process held otherwise -- a server started again under a
-        permission hook that takes a CLI's own sandbox away, an agent configured anew -- and a
-        supervised session's commands say what fenced each as they run. Written as `held`,
-        once the session is written down at all; a write that fails is tried again as the
-        next try ends. Where what holds it cannot be said yet -- a native CLI on another
-        machine that has not said its fence there went up -- what was said last stands.
-        """
-        epic, named = self._agent.epic, self._recorded_as
-        if epic is None or named is None:
-            return
-        with self._recording:
-            holder = self._holder()
-            if holder is None or holder == self._holder_said:
-                return
-            with contextlib.suppress(OSError):
-                epic.held(self._agent, named, holder)
-                self._holder_said = holder
-
-    def _runs_in(self, launch: Sequence[str]) -> None:
-        """Takes the process `launch` started as the one this session's turns run in from now.
-
-        What holds that process -- its launch's holding, as :meth:`AgentBase.spawned` decided
-        it and the process's turn said its fence went up -- is what this session's record says
-        holds it (:meth:`_holder`). Told by whatever starts or takes a process for a turn of
-        this session, once that process is up: its own, or the server its turns run on. Never
-        of a command run once beside them, which holds no session.
-
-        Args:
-          launch: What the process was started from (:meth:`AgentBase.spawned`).
-        """
-        from hmz.coganchor.launch import Launch
-
-        if (holding := Launch.of(launch).holding) is not None:
-            self._held_by = holding
-        if self._tells_pid is not None:
-            self._tells_pid()
-
-    @property
-    def pid_here(self) -> int | None:
-        """The process of this machine this session's turns run in, where another started it.
-
-        None while its turns have run in none, or it has ended; for a child of this process;
-        and for one on another machine (:attr:`~hmz.coganchor.holding.Holding.process`).
-        """
-        return None if self._held_by is None else self._held_by.process
-
-    def pid_told(self, told: Callable[[], None]) -> None:
-        """Has `told` called each time the session is told what process its turns run in.
-
-        On whichever thread starts or takes it; :attr:`pid_here` says which it is.
-        """
-        self._tells_pid = told
-
-    def _holder(self) -> dict[str, Any] | None:
-        """What holds this session now, as its record says it.
-
-        What holds the process its turns run in (:meth:`_runs_in`), with what fenced their
-        commands there as every process it ran in said it; for a session no process was said
-        to, the agent's own where its turns run in none, and not known otherwise
-        (:meth:`AgentBase.holder`). Asked under :attr:`_recording`.
-
-        Returns:
-          `{kind, backend?, there?, limitations}`, or None where that cannot be said -- or is the
-          owner's to say, which starts it.
-        """
-        if self._held_by is None:
-            return self._agent.holder()
-        said = self._held_by.record(self._fenced_there)
-        if said is not None and "there" in said:
-            self._fenced_there = list(said["there"])
-        return said
 
     @property
     def forks(self) -> bool:
@@ -3442,9 +3150,9 @@ class SessionBase(ABC):
 
         Args:
           into: The agent the child is a conversation of, or None for this one's. It must be
-            of this backend, on the account this conversation is kept under, and working on
-            the same machine -- and it keeps its sessions where this one's agent does from
-            here on, since that is the only place this conversation can be read from.
+            of this backend and on the account this conversation is kept under -- and it keeps
+            its sessions where this one's agent does from here on, since that is the only place
+            this conversation can be read from.
           cwd: Where the child works, or None for where this conversation does.
 
         Returns:
@@ -3473,11 +3181,10 @@ class SessionBase(ABC):
             type(agent) is not type(self._agent)
             or agent.backend != self._agent.backend
             or agent.config.provider != self._agent.config.provider
-            or agent.config.machine != self._agent.config.machine
         ):
             raise ValueError(
                 f"{self._agent.backend}: a conversation is carried on only by an agent of "
-                "the same backend, signed in as the same account, on the same machine"
+                "the same backend, signed in as the same account"
             )
         where = self._cwd
         elsewhere = cwd is not None and os.path.abspath(cwd) != self.cwd  # noqa: PTH100
@@ -3684,8 +3391,7 @@ class SessionBase(ABC):
             raise RuntimeError(
                 f"{self._agent.backend}: no conversation {seed} under {source}"
             )
-        agent = self._agent
-        fence = agent.fenced() if agent.owned is None else agent.permitted()
+        fence = self._agent.permitted()
         root = os.path.abspath(into)  # noqa: PTH100
         if fence is None or os.sep in fence.write:
             # A fence that writes `/` follows every link to reach a path, and refuses one it

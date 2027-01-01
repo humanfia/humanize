@@ -31,8 +31,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol, Self, cast
 
 import yaml
 
-from hmz.harnessdrivers._shared.alone import Refused, handed
-from hmz.harnessdrivers._shared.placed import directory, is_here, stays, writes
+from hmz.harnessdrivers._shared.host import Refused
+from hmz.harnessdrivers._shared.placed import directory, is_here, stays
 from hmz.harnessdrivers.engine import (
     AgentBase,
     AgentConfig,
@@ -44,6 +44,7 @@ from hmz.harnessdrivers.engine import (
     Unrecoverable,
     Usage,
     Watchdog,
+    relayed,
     say,
 )
 
@@ -57,6 +58,9 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.harnessdrivers.engine import Process
+
+    #: What `relayed` answers: the command the library is given, its `process` and its `refused`.
+    type _Relayed = Any
 
 __all__ = ["DshAgent", "DshAgentConfig", "DshSession", "native_ready"]
 
@@ -115,16 +119,14 @@ export function apply(ctx, config) {
 _PERMISSION_ENV = "DSH_PERMISSION_MODE"
 _UNCONFINED = "danger-full-access"
 
-#: The `permission` row of `dsh-base` for an agent held to a fence: every preset that row
-#: names, each bundling `danger-full-access` with the approval policy `never`.
+#: The `permission` row of `dsh-base` for every agent: every preset that row names, each
+#: bundling `danger-full-access` with the approval policy `never`.
 #:
 #: The person's own default preset is not a patch's to outrank -- `dsh-settings` resolves
 #: its user layer above the composition, and a patch is composition -- and nothing of theirs
 #: is written to. What the patch can say is what each name means: so whichever of the three a
 #: `settings.yaml` picks, which its schema holds to these names, a fresh session is pinned at
 #: the one preset this driver can start a runtime at, and asks nothing nobody would answer.
-#: An agent no fence holds keeps the row as `dsh-base` writes it, and so the person's own
-#: default.
 _PINNED = {
     "id": "permission",
     "config": {
@@ -427,11 +429,6 @@ class DshAgent(AgentBase):
     def __init__(self, config: DshAgentConfig, *, name: str | None = None) -> None:
         super().__init__(config, name=name)
 
-    def fenced(self) -> Any:
-        """The fence one with no owner starts its runtime in, with :meth:`hosts` let through."""
-        fence = super().fenced()
-        return fence and fence.granting(hosts=self.hosts())
-
     def hosts(self) -> list[str]:
         """The model API an installed dsh's own configuration points it at, as it is let through.
 
@@ -492,8 +489,8 @@ class DshSession(SessionBase):
     ) -> None:
         super().__init__(agent, cwd)
         self._harness: _Harness | None = None
-        #: The command the SDK was given for the runtime: of an owner's, what tells its process.
-        self._launched: list[str] = []
+        #: The command the SDK was given for the runtime, which tells its process.
+        self._launched: _Relayed | None = None
         self._runtime_selection: tuple[str, str] | None = None
         #: The names of the callbacks the live runtime was offered. Its MCP client lists them
         #: once, as the runtime boots, so a flow offering others is a runtime started again.
@@ -527,7 +524,7 @@ class DshSession(SessionBase):
         try:
             self._require_key(session_id)
             harness = self._running()
-            runtime_proc = _started(self._launched) or _runtime_proc(harness)
+            runtime_proc = _started(self._launched)
             baseline = BackgroundWait.snapshot_children(runtime_proc)
             with harness.client.subscribe_session_notifications(
                 session_id
@@ -740,7 +737,6 @@ class DshSession(SessionBase):
         way = _route(self._agent.provider)
         toolbox = self._agent.toolbox
         offered = toolbox.names()
-        held = writes(self._agent) is not None
 
         def composed(skilled: tuple[dict[str, Any] | None, str | None]) -> str:
             return _composed(
@@ -748,7 +744,6 @@ class DshSession(SessionBase):
                 way,
                 toolbox.command() if offered else None,
                 *skilled,
-                fenced=held,
             )
 
         # Composed against the live runtime's own directory, which is where its skills are:
@@ -773,14 +768,6 @@ class DshSession(SessionBase):
 
         harness_type = _harness_type()
         where = self._workspace()
-        # Where the SDK starts what it is given, which is where the runtime works -- but for
-        # one an owner starts there itself, or an anchored one, which works in a mirror the
-        # anchor makes once it is running and starts it in: either is started wherever there is
-        # a directory to start it in.
-        if self._agent.runs is not None:
-            started = str(Path.cwd())
-        else:
-            started = where if self._agent.anchor is None else _nearest(where)
         # What the shelf held, read before the runtime is started.
         pathed = self._agent.shelf.names()
         # An account is the whole of what a turn under it runs on: its key, and the endpoint
@@ -799,17 +786,16 @@ class DshSession(SessionBase):
         # rather than left to the profile, whose own default is `workspace-write` behind an
         # approval nobody here could give.
         environment[_PERMISSION_ENV] = _UNCONFINED
-        # And, for an agent held to a permission, where the runtime unpacks its native modules.
+        # And where the runtime unpacks its native modules.
         # The runtime is a Node program packed into one executable, which cannot load a
         # native module out of itself: it copies each -- `node-pty`, which the shell executor
         # is built on -- to `~/.cache/pkg` first and loads the copy. Under any fence that
         # keeps the home from being written, which the default one does, that copy fails and
         # the runtime never comes up; and a cache there that the agent could write would be
-        # code every later dsh run on this machine loads. So a fenced runtime unpacks into a
+        # code every later dsh run on this machine loads. So the runtime unpacks into a
         # directory of the agent's own instead, which no other agent's fence reaches and which
         # goes with it (`AgentBase.unpacked`).
-        if held:
-            environment[_NATIVE_CACHE_ENV] = str(self._agent.unpacked())
+        environment[_NATIVE_CACHE_ENV] = str(self._agent.unpacked())
         kept = self._agent.kept()
         assert kept is not None  # noqa: S101 -- dsh's home is always known
         # The dsh home the runtime keeps its profile and its sessions under, which the SDK
@@ -833,7 +819,7 @@ class DshSession(SessionBase):
             )
         written = self._cordis(self._agent.given())
         harness: _Harness | None = None
-        launch: list[str] = []
+        launch: _Relayed | None = None
         try:
             # Read the user's settings once per launch, with the same cleanup guarantee as
             # the patch and runtime. Later edits belong to the next runtime, not this turn.
@@ -855,7 +841,7 @@ class DshSession(SessionBase):
                 patch.write_text(yaml.safe_dump([{"insert": [row]}]), encoding="utf-8")
                 reset = ["--patch", str(patch)]
             # The bundled runtime under the SDK's own profile with Humanize's patch over it,
-            # wrapped in whatever `spawned` puts in front of it and in `env -u` where
+            # wrapped in `env -u` where
             # credentials have to be dropped. Resolved here rather than by the SDK, which
             # resolves a launch only as the bare runtime -- so the profile, the patch and the
             # home it would have added are added here too.
@@ -870,10 +856,9 @@ class DshSession(SessionBase):
                     str(Path(written.name) / _PATCH),
                     *reset,
                 ],
-                self.cwd,
-                **({} if self._agent.runs is None else self._starts()),
+                **self._starts(),
             )
-            launch = handed(built)
+            launch = relayed(built)
             told = tuple(launch)
             if env is not None:
                 unset = (part for name in hushed for part in ("-u", name))
@@ -893,7 +878,9 @@ class DshSession(SessionBase):
                 # the handshake refuses a level the route has no word for.
                 reasoning_effort=(effort or None) if way not in _GATEWAYS else None,
                 cwd=where,
-                runtime_cwd=started,
+                # Where the SDK starts what it is given, which has the runtime started
+                # where it works.
+                runtime_cwd=str(Path.cwd()),
                 env=environment,
                 _launch_args=told,
                 # Humanize's, not the SDK's: `request_timeout_seconds` defaults to None there,
@@ -924,7 +911,7 @@ class DshSession(SessionBase):
                 written.cleanup()
             # Its owner's own word and kind, where that started none: the SDK has only that the
             # runtime it was given is gone.
-            refused: Refused | None = getattr(launch, "refused", None)
+            refused = None if launch is None else launch.refused
             if refused is not None:
                 raise refused from refused.__cause__
             raise
@@ -939,10 +926,7 @@ class DshSession(SessionBase):
         self._runtime_offered = offered
         self._as, self._pathed = self._agent.node().name, pathed
         # By the collector, which waits for nothing that an owner says.
-        forgets = getattr(launch, "forgets", harness.close)
-        self._reaper = weakref.finalize(self, forgets)
-        # Its turns run in this runtime from here: what holds it holds the session.
-        self._runs_in(built)
+        self._reaper = weakref.finalize(self, launch.forgets)
         return harness
 
     @staticmethod
@@ -1106,7 +1090,7 @@ class DshSession(SessionBase):
         # own by the time it has -- which is not this one's to take away.
         harness, self._harness = self._harness, None
         composition, self._composition = self._composition, None
-        launched, self._launched = self._launched, []
+        launched, self._launched = self._launched, None
         self._runtime_selection = None
         self._runtime_composition = None
         self._runtime_skilled = (None, None)
@@ -1132,12 +1116,12 @@ def _harness_type() -> Callable[..., _Harness]:
     return cast("Callable[..., _Harness]", vars(module)["DeepSeekHarness"])
 
 
-def _started(launched: list[str]) -> Process | None:
-    """The process an owner started of a command the SDK was given, or None for no owner's."""
-    return getattr(launched, "process", None)
+def _started(launched: _Relayed | None) -> Process | None:
+    """The process that the owner started of a command the SDK was given, if any."""
+    return None if launched is None else launched.process
 
 
-def _closed(harness: _Harness | None, launched: list[str]) -> None:
+def _closed(harness: _Harness | None, launched: _Relayed | None) -> None:
     """Closes a runtime, and then ends what is left of it and of what it started."""
     if harness is not None:
         with contextlib.suppress(Exception):
@@ -1145,24 +1129,8 @@ def _closed(harness: _Harness | None, launched: list[str]) -> None:
     if (process := _started(launched)) is not None:
         with contextlib.suppress(OSError):
             process.stops(_LEFT_SECONDS)
-    if (closes := getattr(launched, "close", None)) is not None:
-        closes()
-
-
-def _runtime_proc(harness: object) -> subprocess.Popen[str] | None:
-    """Returns the SDK runtime's local subprocess handle when exposed, else None."""
-    for owner in (harness, getattr(harness, "client", None)):
-        if owner is None:
-            continue
-        for attr in ("_process", "process", "_proc"):
-            candidate = getattr(owner, attr, None)
-            if (
-                candidate is not None
-                and hasattr(candidate, "pid")
-                and hasattr(candidate, "poll")
-            ):
-                return cast("subprocess.Popen[str]", candidate)
-    return None
+    if launched is not None:
+        launched.close()
 
 
 def _runtime_args() -> tuple[str, ...]:
@@ -1178,14 +1146,6 @@ def _runtime_args() -> tuple[str, ...]:
         vars(module)["resolve_bundled_launch_args"],
     )
     return resolve()
-
-
-def _nearest(path: str) -> str:
-    """The nearest directory there is at or above a path."""
-    at = Path(path)
-    while not at.is_dir() and at != at.parent:
-        at = at.parent
-    return str(at)
 
 
 def _dsh_home() -> Path:
@@ -1282,16 +1242,14 @@ def _composed(
     bridge: list[str] | None = None,
     stock: dict[str, Any] | None = None,
     lodged: str | None = None,
-    *,
-    fenced: bool = False,
 ) -> str:
     """What one agent's runtime is told over the SDK's own profile, as a patch.
 
     Only what Humanize has to say: a row of `dsh-base` addressed by its id, either switched
     off or given the whole of a `config` of its own -- a patch replaces a row's config rather
-    than merging into it, so each one here restates every key it keeps. An agent whose
-    settings are all the SDK's own is told nothing, and runs on exactly the profile a bare
-    SDK session does.
+    than merging into it, so each one here restates every key it keeps. Of an agent whose
+    settings are all the SDK's own, that its sessions are pinned at `danger-full-access`,
+    whatever preset its home's settings pick (:data:`_PINNED`).
 
     Args:
       config: The agent's settings, whose `goals`, `compaction`, `session_compression`,
@@ -1304,15 +1262,11 @@ def _composed(
       lodged: The directory the flow's skills are put beside the patch in, for the
         provider and the plugin that read them (:data:`_SKILLS`, :data:`_BRIDGE`), or None
         for an agent the flow gave none.
-      fenced: Whether the agent is held to a fence, whose sessions are pinned at
-        `danger-full-access` whatever preset its home's settings pick (:data:`_PINNED`).
 
     Returns:
       The patch to write out and hand the runtime with `--patch`, as YAML.
     """
-    rows: list[dict[str, Any]] = []
-    if fenced:
-        rows.append(_PINNED)
+    rows: list[dict[str, Any]] = [_PINNED]
 
     def off(*ids: str) -> None:
         rows.extend({"id": one, "disabled": True} for one in ids)

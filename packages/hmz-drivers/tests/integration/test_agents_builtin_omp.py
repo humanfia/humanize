@@ -18,16 +18,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import yaml
 
-from hmz.coganchor import fence
 from hmz.coganchor.agents import Failed, driver
-from hmz.coganchor.fence import Fence
 from omp_driver.agent import (
     OhMyPiAgent,
     OhMyPiAgentConfig,
     OhMyPiSession,
 )
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import fenceable
 from tests.support.coganchor.doubles_u5 import (
     configured,
     heard,
@@ -38,7 +35,7 @@ from tests.support.coganchor.doubles_u5 import (
 from tests.support.daemon.agents_helpers import thinking_rpc
 
 from ..support import client
-from ..support.owner_scripted import Scripted
+from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -62,6 +59,8 @@ _MODEL = "deepseek/deepseek-v4-flash"
 
 #: How every omp here is started, after the command and before anything a config adds.
 _BARE = ["--mode", "rpc", "--model", _MODEL]
+#: What ends each: nothing is asked about, as its permission holds it.
+_UNASKED = ["--approval-mode", "yolo"]
 
 
 @pytest.fixture(autouse=True)
@@ -84,8 +83,9 @@ _FRAMING = [
 ]
 
 
-def _agent(**said: Any) -> OhMyPiAgent:
-    return OhMyPiAgent(OhMyPiAgentConfig(**configured(_MODEL, said)))
+def _agent(held: Held | None = None, **said: Any) -> OhMyPiAgent:
+    agent = OhMyPiAgent(OhMyPiAgentConfig(**configured(_MODEL, said)))
+    return agent if held is None else held.on(agent)
 
 
 def _owned(
@@ -244,7 +244,7 @@ def test_a_fresh_session_asks_omp_which_one_it_opened_and_ends_on_agent_end(
 
     (process,) = spawned
     assert Path(process.args[0]).name == "omp"
-    assert process.args[1:] == _BARE
+    assert process.args[1:] == [*_BARE, *_UNASKED]
     assert "NODE_COMPILE_CACHE" not in (process.env or {})
     assert _told(process.told) == [
         *_FRAMING,
@@ -280,7 +280,7 @@ def test_the_next_process_resumes_the_session_omp_opened(
 
     first, second = spawned
     assert option(first.args, "--resume") is None
-    assert second.args[1:] == [*_BARE, "--resume", "s-1"]
+    assert second.args[1:] == [*_BARE, "--resume", "s-1", *_UNASKED]
     assert _told(second.told) == [*_FRAMING, {"type": "prompt", "message": "two"}]
     assert session.id == "s-1"
 
@@ -377,7 +377,7 @@ def test_the_command_line_is_the_model_and_its_effort(
 
     session = agent.new(tmp_path)
     _turn(session)
-    assert spawned[0].args[1:] == _BARE
+    assert spawned[0].args[1:] == [*_BARE, *_UNASKED]
 
     session.close()
     _turn(session)
@@ -401,66 +401,61 @@ def test_a_turn_that_keeps_memory_out_is_started_with_an_overlay_saying_it_off(
 
 
 @pytest.mark.parametrize("writes", [False, True])
-def test_any_fence_runs_omp_asking_nothing_and_none_tells_it_nothing(
+def test_any_permission_runs_omp_asking_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, writes: bool
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
     work = tmp_path / "work"
     work.mkdir()
-    drawn = Fence(read=("/",), write=(str(work),) if writes else ())
-    agent = _agent(fence=drawn)
+    drawn = Held(read=("/",), write=(str(work),) if writes else ())
+    agent = _agent(held=drawn)
     heard(agent)
 
     _turn(agent.new(work))
 
     argv = spawned[0].args
-    assert spawned[0].launch is not None
-    assert argv[1:] == [*_BARE, "--approval-mode", "yolo"]
+    assert argv[1:] == [*_BARE, *_UNASKED]
 
 
 @pytest.mark.parametrize(
     ("before", "after", "restarted"),
     [
-        (None, "reads", ["--approval-mode", "yolo"]),
-        ("writes", "reads", ["--approval-mode", "yolo"]),
-        ("reads", None, []),
-        ("reads", "reads", None),
-        (None, None, None),
+        ("all", "reads", True),
+        ("writes", "reads", True),
+        ("reads", "all", True),
+        ("reads", "reads", False),
+        ("all", "all", False),
     ],
 )
-def test_a_fence_moved_by_reconfiguring_is_a_process_started_inside_it(
+def test_a_permission_moved_is_a_process_started_inside_it(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    before: str | None,
-    after: str | None,
-    restarted: list[str] | None,
+    before: str,
+    after: str,
+    restarted: bool,
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
     work = tmp_path / "work"
     work.mkdir()
     drawn = {
-        None: None,
-        "reads": Fence(read=("/",)),
-        "writes": Fence(read=("/",), write=(str(work),)),
+        "all": Held(write=("/",)),
+        "reads": Held(),
+        "writes": Held(write=(str(work),)),
     }
-    agent = _agent(fence=drawn[before])
+    agent = _agent(held=drawn[before])
     heard(agent)
     session = agent.new(work)
     _turn(session, "one")
 
-    agent.reconfigure(OhMyPiAgentConfig(**configured(_MODEL, {"fence": drawn[after]})))
+    drawn[after].on(agent)
     _turn(session, "two")
 
-    if restarted is None:
+    if not restarted:
         (only,) = spawned
         assert _told(only.told)[-1] == {"type": "prompt", "message": "two"}
     else:
         _, second = spawned
-        argv = second.args
-        told = argv[argv.index("--") + 2 :] if "--" in argv else argv[1:]
-        assert told == [*_BARE, "--resume", "s-1", *restarted]
+        assert second.args[1:] == [*_BARE, "--resume", "s-1", *_UNASKED]
 
 
 @pytest.mark.parametrize("unfinished", [{"isTerminal": False}, {"yielded": False}])
@@ -630,7 +625,7 @@ def test_whatever_omp_asks_goes_to_the_person(
 
 
 @pytest.mark.parametrize("named", ["models.yml", "models.yaml"])
-def test_a_fence_lets_through_the_hosts_models_yml_declares_for_the_model(
+def test_an_owner_is_asked_for_the_hosts_models_yml_declares_for_the_model(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, named: str
 ) -> None:
     home = tmp_path / "omp"
@@ -647,30 +642,31 @@ def test_a_fence_lets_through_the_hosts_models_yml_declares_for_the_model(
     )
     monkeypatch.setenv("PI_CODING_AGENT_DIR", str(home))
 
-    mine = _agent(model="mine/m", fence=Fence(online=False)).fenced()
-    plain = _agent(model="nobody/m", fence=Fence(online=False)).fenced()
+    spawning(monkeypatch, answers=_rpc(*_SAID))
 
-    assert mine is not None
-    assert plain is not None
-    assert set(mine.hosts) - set(plain.hosts) == {"gw.example:8443", "[::1]:9000"}
+    for model, hosts in (
+        ("mine/m", {"gw.example:8443", "[::1]:9000"}),
+        ("nobody/m", set[str]()),
+    ):
+        agent, owner = _owned(tmp_path, [], online=False, model=model)
+        _turn(agent.new(tmp_path / "work"))
+        assert set(owner.asked[0].get("needs", {}).get("hosts", ())) == hosts
 
 
 def test_a_fence_that_cuts_the_network_is_not_said_to_omp(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
     work = tmp_path / "work"
     work.mkdir()
-    agent = _agent(fence=Fence(read=("/",), write=(str(work),), online=False))
+    agent = _agent(held=Held(read=("/",), write=(str(work),), online=False))
     heard(agent)
 
     _turn(agent.new(work))
 
     argv = spawned[0].args
     # pi's would end `--offline`
-    assert spawned[0].launch is not None
-    assert argv[1:] == [*_BARE, "--approval-mode", "yolo"]
+    assert argv[1:] == [*_BARE, *_UNASKED]
 
 
 def test_pis_extension_prefixes_a_flows_tools_as_omp_does() -> None:
@@ -797,7 +793,7 @@ def test_an_owner_s_permission_has_omp_ask_nothing_and_unpack_where_it_may(
     _turn(agent.new(tmp_path / "work"))
 
     argv = spawned[0].args
-    assert argv[1:] == [*_BARE, "--approval-mode", "yolo"]
+    assert argv[1:] == [*_BARE, *_UNASKED]
     # Where its CLI runs on the machine of its work, it unpacks them there by itself.
     named = str(tmp_path / "unpacked") if held and not afar else None
     assert owner.asked[0].get("env", {}).get("PI_NATIVES_DIR") == named
@@ -861,27 +857,6 @@ def test_an_owner_is_asked_for_no_host_of_a_home_its_omp_is_moved_from(
     _turn(agent.new(tmp_path / "work"))
 
     assert "needs" not in owner.asked[0]
-
-
-def test_a_fence_of_an_agent_with_no_owner_lets_through_what_a_flow_sets(
-    tmp_path: Path,
-) -> None:
-    """The engine draws that fence, and starts the CLI, itself."""
-    home = tmp_path / "work/omp"
-    home.mkdir(parents=True)
-    said = "providers:\n  mine:\n    baseUrl: https://flow.example\n"
-    (home / "models.yml").write_text(said)
-    agent = _agent(model="mine/m", fence=Fence(online=False))
-    agent.env_vars = {
-        "PI_CODING_AGENT_DIR": str(home),
-        "CLAUDE_CODE_USE_FOUNDRY": "1",
-        "ANTHROPIC_FOUNDRY_RESOURCE": "a-resource",
-    }
-
-    drawn = agent.fenced()
-
-    assert drawn is not None
-    assert {"flow.example", "a-resource.services.ai.azure.com"} <= set(drawn.hosts)
 
 
 def test_an_owner_is_asked_for_the_cloud_the_user_is_switched_onto_alone(

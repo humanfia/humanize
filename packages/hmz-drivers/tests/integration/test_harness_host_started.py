@@ -19,7 +19,7 @@ import psutil
 import pytest
 
 from ..support import harness_programs as programs_
-from ..support.harness_owner import Owner, Refused
+from ..support.harness_owner import Owner
 from ..support.harness_programs import SWITCHED, Programs, runs
 from ..support.harness_talk import Talk, agent, homed, opening, placement
 
@@ -281,20 +281,6 @@ def test_the_home_is_the_owners_with_what_the_driver_merges(
     users = tmp_path / "home" / ".switched"
     assert (users / "logs" / "one").read_text() == "said"
     assert json.loads((users / "config.json").read_text()) == {"mine": 1}
-
-
-@SHAPES
-def test_a_driver_that_only_merges_is_told_what_to_say_instead(
-    owner: Owner, programs: Programs, tmp_path: Path, model: str
-) -> None:
-    """Its CLI is not started in a home that has none of what it merges."""
-    del programs
-    talk = talks(owner, tmp_path, f"{model}-merging")
-    with pytest.raises(Refused, match="answered by `_edits`") as refused:
-        talk.turn(["print", "x"])
-    assert refused.value.kind == "UnsupportedOperation"
-    assert not owner.of("home.open")
-    assert not owner.of("process.start")
 
 
 def test_each_turn_of_a_command_has_a_home_of_its_own_closed_before_the_next(

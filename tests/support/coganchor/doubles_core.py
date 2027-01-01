@@ -14,7 +14,7 @@ from hmz.harnessdrivers.engine import AgentBase, AgentConfig, Event, SessionBase
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping
     from pathlib import Path
 
     from pydantic import BaseModel
@@ -61,10 +61,6 @@ class Turns(SessionBase):
     def tells(self, session: str) -> None:
         """Has the backend say this conversation's name as a turn goes, before it lands."""
         self._tells(session)
-
-    def runs_in(self, launch: Sequence[str]) -> None:
-        """Has the backend say which process this conversation's turns now run in."""
-        self._runs_in(launch)
 
     def reports(self, usage: Usage, *, turn: bool = True, checks: bool = True) -> None:
         """Reports a request or a settlement as a driver would."""

@@ -25,9 +25,10 @@ from typing import TYPE_CHECKING, Any
 
 import psutil
 import pytest
+from pydantic import BaseModel
 
 from dsh_driver.agent import DshAgent, DshAgentConfig
-from hmz.coganchor.agents import Failed
+from hmz.coganchor.agents import Failed, ReflectiveTool
 from hmz.coganchor.agents.skills import Loaded, skills
 from tests.support.doubles_agents import (
     Endpoint,
@@ -38,11 +39,12 @@ from tests.support.doubles_agents import (
 )
 from tests.support.homes import setting
 
-from ..support.harness_owner import BUILTIN, Owner, Refused
+from ..support.harness_owner import BUILTIN, ROOT, Owner, Refused
 from ..support.harness_programs import TOOLS, fault, starting
 from ..support.harness_talk import Talk, placement
 from ..support.harness_talk import agent as agent_
-from ..support.owner_here import Here
+from ..support.owner_here import Here, owning
+from ..support.owner_scripted import serving as offering
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -62,6 +64,18 @@ def endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Endpoi
         monkeypatch.setenv("DEEPSEEK_BASE_URL", held.url)
         monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-stand-in")
         yield held
+
+
+@pytest.fixture(autouse=True)
+def _ran(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Here]:
+    """Has the runtime of every agent be one that its owner really starts."""
+    kept = str(tmp_path / "dsh")
+    yield owning(
+        DshAgent, "dsh", tmp_path, monkeypatch, cwd=str(tmp_path), home=kept, kept=kept
+    )
+    # Some 100 MB of each: the runtime unpacks itself where its owner says.
+    for unpacked in tmp_path.glob("*/unpacked"):
+        shutil.rmtree(unpacked, ignore_errors=True)
 
 
 def _conversation(asked: dict[str, Any]) -> list[tuple[str, str]]:
@@ -133,7 +147,9 @@ def test_a_saved_key_is_never_sent_to_an_address_of_a_project_env_file(
 #: One turn of each of the two drivers in one process, as the agents of a run have theirs. A
 #: file, since `dotenv` looks elsewhere for a process that was started from none.
 _BOTH = """
+import importlib
 import sys
+from pathlib import Path
 
 from dsh_driver.agent import DshAgent, DshAgentConfig
 from litellm_driver.litellm_agent import (
@@ -141,9 +157,15 @@ from litellm_driver.litellm_agent import (
     LiteLLMAgentConfig,
 )
 
-asked = LiteLLMAgentConfig(model="openai/stand-in", effort="")
-LiteLLMAgent(asked).new()("one")
-DshAgent(DshAgentConfig(model="deepseek-stand-in", effort="high")).new()("two")
+# What starts the runtime, as the owner of a run does.
+support = "packages.hmz-drivers.tests.support.owner_here"
+here = importlib.import_module(support).Here(Path(sys.argv[1]), "dsh")
+one = LiteLLMAgent(LiteLLMAgentConfig(model="openai/stand-in", effort=""))
+two = DshAgent(DshAgentConfig(model="deepseek-stand-in", effort="high"))
+for name, agent in (("one", one), ("dsh", two)):
+    at = str(Path(sys.argv[1]) / name)
+    agent.owned = here.session(name, cwd=str(Path.cwd()), home=at, kept=at)
+    agent.new()(name)
 print(sys.modules["litellm"].__file__)
 """
 
@@ -169,7 +191,7 @@ def test_a_litellm_turn_before_it_changes_nothing_of_where_a_saved_key_is_sent(
     packages.mkdir(parents=True)
     (packages / "litellm").symlink_to(Path(found.origin).parent)
     # On this Python's own path, before its own: the litellm of the project is the one found.
-    paths = [packages, BUILTIN / "dsh", BUILTIN / "litellm"]
+    paths = [packages, BUILTIN / "dsh", BUILTIN / "litellm", ROOT]
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(map(str, paths)))
     both = tmp_path / "both.py"
     both.write_text(_BOTH)
@@ -179,7 +201,7 @@ def test_a_litellm_turn_before_it_changes_nothing_of_where_a_saved_key_is_sent(
     for elsewhere in serving():
         (project / ".env").write_text(f"DEEPSEEK_BASE_URL={elsewhere.url}\n")
         ran = subprocess.run(
-            [sys.executable, str(both)],
+            [sys.executable, str(both), str(tmp_path)],
             cwd=worked,
             capture_output=True,
             text=True,
@@ -189,7 +211,7 @@ def test_a_litellm_turn_before_it_changes_nothing_of_where_a_saved_key_is_sent(
 
         assert ran.stdout.splitlines() == [
             "one",
-            "two",
+            "dsh",
             str(packages / "litellm" / "__init__.py"),
         ], ran.stderr
         # The first is litellm's own, which sends its key in another header.
@@ -231,29 +253,24 @@ def test_a_model_gone_silent_is_given_up_on_by_the_watchdog(
         DshAgent(CONFIG).new()("hang")
 
 
-def test_a_callback_offered_is_run_here_when_the_model_reaches_for_it(
+class _Asked(BaseModel):
+    word: str
+
+
+def _shout() -> ReflectiveTool:
+    """A flow's tool, which its owner serves."""
+    return ReflectiveTool("shout", "Says a word louder.", str, _Asked)
+
+
+def test_a_flow_s_tool_is_offered_and_reached_for_through_its_owner(
     endpoint: Endpoint,
 ) -> None:
-    from pydantic import BaseModel
-
-    from hmz.coganchor.agents import ReflectiveTool
-
-    class Asked(BaseModel):
-        word: str
-
-    heard: list[str] = []
-
-    def shout(asked: Asked) -> str:
-        heard.append(asked.word)
-        return asked.word.upper()
-
-    session = DshAgent(CONFIG).new()
-    session.offers([ReflectiveTool("shout", "Says a word louder.", shout, Asked)])
+    session = offering(DshAgent(CONFIG), "shout").new()
+    session.offers([_shout()])
 
     said = session('use shout {"word": "hi"}')
 
-    assert heard == ["hi"]
-    assert said == "the tool said HI"
+    assert said == 'the tool said {"word": "hi"}'
     offered = [one["name"] for one in endpoint.asked[0]["tools"]]
     assert "mcp__humanize__shout" in offered
 
@@ -336,22 +353,12 @@ def test_auto_uses_the_new_models_own_default_without_a_gateway(
 def test_other_tools_after_a_turn_carry_the_conversation_into_a_new_runtime(
     endpoint: Endpoint,
 ) -> None:
-    from pydantic import BaseModel
-
-    from hmz.coganchor.agents import ReflectiveTool
-
-    class Asked(BaseModel):
-        word: str
-
-    def shout(asked: Asked) -> str:
-        return asked.word.upper()
-
-    session = DshAgent(CONFIG).new()
+    session = offering(DshAgent(CONFIG), "shout").new()
     assert session("one") == "one"
 
-    session.offers([ReflectiveTool("shout", "Says a word louder.", shout, Asked)])
+    session.offers([_shout()])
 
-    assert session('use shout {"word": "hi"}') == "the tool said HI"
+    assert session('use shout {"word": "hi"}') == 'the tool said {"word": "hi"}'
     assert ("user", "one") in _conversation(endpoint.asked[-1])
 
 
@@ -454,15 +461,13 @@ def test_an_equals_sign_description_is_a_yaml_core_string(
 
 
 @pytest.mark.timeout(240)
-@pytest.mark.parametrize("kept", [False, True])
 def test_a_session_loads_the_users_the_projects_and_the_flows_skills(
-    endpoint: Endpoint, tmp_path: Path, kept: bool
+    endpoint: Endpoint, tmp_path: Path
 ) -> None:
     """Of one name, the project's before the flow's, and the flow's before the user's.
 
-    The same whether its sessions are kept in the epic -- its runtime handed the epic's home
-    -- or not: the user's home read as the harness reads it, passing over `.system`, and
-    before `$DSH_AGENTS_HOME`.
+    The user's home is read as the harness reads it, passing over `.system`, and before
+    `$DSH_AGENTS_HOME`.
     """
     work = tmp_path / "repo" / "nested"
     work.mkdir(parents=True)
@@ -491,8 +496,7 @@ def test_a_session_loads_the_users_the_projects_and_the_flows_skills(
     ]
     before = {one: _tree(one) for one in (user, shared, tmp_path / "repo")}
     agent = DshAgent(CONFIG)
-    if kept:
-        agent.keeps = tmp_path / "epic" / "sessions"
+    agent.owned = replace(agent.owned, runs=replace(agent.owned.runs, cwd=str(work)))
     agent.loads(brought)
     session = agent.new(work)
     try:
@@ -527,7 +531,6 @@ def test_a_session_loads_the_users_the_projects_and_the_flows_skills(
     assert "unknown or no longer available" in said["nowhere"]
     assert not based.exists()
     assert not based.is_relative_to(tmp_path / "repo")
-    assert (tmp_path / "epic" / "sessions" / "dsh").is_dir() is kept
     assert {one: _tree(one) for one in before} == before
 
 
@@ -892,7 +895,7 @@ def test_what_its_owner_refuses_to_start_is_said_in_its_own_words_and_once(
     endpoint: Endpoint, tmp_path: Path
 ) -> None:
     """And not as what the SDK makes of a runtime that is gone, which another try might mend."""
-    (tmp_path / "work").mkdir()
+    (tmp_path / "work").mkdir(exist_ok=True)
     owner = starting(Owner(BUILTIN / "dsh"), tmp_path)
     refusal = fault("HarnessSandboxed", "nothing here can hold it", 403)
     owner.on["process.start"] = lambda _asked: refusal
@@ -964,7 +967,7 @@ def test_a_driver_that_is_killed_in_a_turn_leaves_no_runtime(
     endpoint: Endpoint, tmp_path: Path
 ) -> None:
     """Whose owner ends what it started; the relay of it goes with the driver."""
-    (tmp_path / "work").mkdir()
+    (tmp_path / "work").mkdir(exist_ok=True)
     of = agent_(harness="dsh", model=CONFIG.model, effort="high")
     owner = starting(Owner(BUILTIN / "dsh"), tmp_path)
     talk = Talk(owner, tmp_path / "work", agent=of)
@@ -999,7 +1002,7 @@ def test_a_key_of_this_machine_s_is_sent_to_no_address_of_a_flow_s(
     It says a value for either, or None to take it away, or "" here for nothing of it. And the
     address of this machine is none where it has none: then dsh has one by itself.
     """
-    (tmp_path / "work").mkdir()
+    (tmp_path / "work").mkdir(exist_ok=True)
     if not address:
         monkeypatch.delenv("DEEPSEEK_BASE_URL")
         # Nothing listens there, so that dsh reaches none off this machine.

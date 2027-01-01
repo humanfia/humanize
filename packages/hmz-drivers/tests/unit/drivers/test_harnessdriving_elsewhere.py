@@ -322,10 +322,10 @@ def test_a_conversation_had_here_goes_on_here_once_its_session_works_elsewhere(
 def test_where_a_harness_runs_and_what_holds_it_is_its_owner_s_to_record(
     host: Host, tmp_path: Path
 ) -> None:
-    """Whatever its engine has to say of it."""
+    """Its engine has nothing to say of it."""
     for at in (ON_IT, THERE, MIRRORED, APART, LOCAL):
         session = host.opens(at, workdir=str(tmp_path) if at is LOCAL else "/w/desk")
-        host.turn(session, json.dumps([["held", "fence"]]))
+        host.turn(session, json.dumps([["say", "hi"]]))
 
     told = [said for method, said in host.peer.told if method == "session.record"]
     assert [set(one) for one in told] == [{"session_id", "conversation"}] * 5

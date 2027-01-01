@@ -20,11 +20,10 @@ import pytest
 from hmz.coganchor import binary, controller
 from hmz.coganchor._internal.reach import ssh
 from hmz.coganchor._internal.rpc import RpcError
-from hmz.coganchor.agents import AgentBase, AgentConfig, Event, StreamSessionBase
 from tests.support.homes import setting
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -513,86 +512,6 @@ def test_what_cannot_be_written_is_said_and_ends_the_input() -> None:
         )
         with pytest.raises(TypeError):
             process.communicate(text, timeout=20)
-
-
-class _Session(StreamSessionBase):
-    def _command(self) -> list[str]:
-        raise NotImplementedError
-
-    def _write(self, text: str, ticket: str = "") -> str:
-        del ticket
-        return text
-
-    def _read(self, line: str) -> Iterable[Event]:
-        raise NotImplementedError
-
-
-class _Agent(AgentBase):
-    @property
-    def backend(self) -> str:
-        return "pi"
-
-    def new(self, cwd: str | os.PathLike[str] | None = None) -> _Session:
-        return _Session(self, cwd)
-
-
-def ends(stops: Callable[[], None]) -> bool:
-    """Whether `stops` comes to its end though the machine of what it stops answers nothing."""
-    stopping = threading.Thread(target=stops, daemon=True)
-    stopping.start()
-    stopping.join(40)
-    return not stopping.is_alive()
-
-
-def silent(
-    monkeypatch: pytest.MonkeyPatch,
-) -> tuple[subprocess.Popen[str], Dialer]:
-    """A process of a cog whose machine stopped answering: its input is never said taken."""
-    from hmz.coganchor.launch import Launch, popen
-
-    never: Future[Any] = Future()
-    held, dial = opened(turns_start=started, turns_stdin=never)
-    monkeypatch.setattr(controller, "shared", lambda: held)
-    process = popen(
-        Launch(["a"], cog={"harness": "ssh://elsewhere"}),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        encoding="utf-8",
-    )
-    return process, dial
-
-
-def signals(dial: Dialer) -> list[int]:
-    return [p["sig"] for m, p in dial.peer.calls if m == "turns.signal"]
-
-
-def test_an_idle_agent_is_stopped_though_its_machine_answers_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from hmz.coganchor.agents.acp import AcpConnection
-
-    process, dial = silent(monkeypatch)
-    link = AcpConnection(["a"])
-    link.proc = process
-    assert ends(link.stop)
-    assert ("turns.stdin", {"turn": "t1", "data": "", "eof": True}) in dial.peer.calls
-    assert signals(dial) == [signal.SIGTERM, signal.SIGKILL]
-
-
-@pytest.mark.parametrize("writing", [False, True])
-def test_a_session_is_closed_though_its_machine_answers_nothing(
-    monkeypatch: pytest.MonkeyPatch,
-    writing: bool,
-) -> None:
-    process, dial = silent(monkeypatch)
-    session = _Agent(AgentConfig(model="m", effort="")).new()
-    session._proc = process  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    if writing:
-        threading.Thread(target=session._say, args=("on\n",), daemon=True).start()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        while not any(method == "turns.stdin" for method, _ in dial.peer.calls):
-            time.sleep(0.01)
-    assert ends(session.close)
-    assert signals(dial) == [signal.SIGTERM, signal.SIGKILL]
 
 
 def test_a_tunnel_reads_until_its_far_end_closes() -> None:

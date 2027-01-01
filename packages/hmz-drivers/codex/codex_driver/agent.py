@@ -29,11 +29,10 @@ declared so a flow can ask beforehand: ``-c web_search=`` in both directions, wh
 :attr:`~hmz.harnessdrivers.engine.AgentConfig.service_tier` is ``fast``, which `tier:fast`
 names; and a sandbox and approval policy read off the permission it is held to
 (:func:`sandboxing`): `read-only` for one that writes nothing, `danger-full-access` for one that
-writes somewhere, and approval `never` at both, the fence holding where the writes land. Two of
-those have a third answer that is neither on nor off: a `web_search` nobody said writes no ``-c``
-at all, and an agent held to nothing -- one driven by hand -- opens the thread with no sandbox and
-no approval policy, which is this driver saying nothing, and the app server left wherever it
-leaves itself. Codex's own settings that none of those already answer are
+writes somewhere, and approval `never` at both, the fence holding where the writes land. One of
+those has a third answer that is neither on nor off: a `web_search` nobody said writes no ``-c``
+at all, which is this driver saying nothing, and the app server left wherever it leaves itself.
+Codex's own settings that none of those already answer are
 :class:`~.config.CodexAgentConfig`'s, and every one of them
 defaults to whatever the bare CLI does: an install that sets nothing runs the command line
 Codex would have run for itself.
@@ -86,17 +85,18 @@ import re
 import sys
 import threading
 import weakref
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.host import NotOpenError, rules_merged
+from hmz.harnessdrivers._shared.host import NotOpenError
 from hmz.harnessdrivers._shared.placed import (
     grant,
     granted,
     is_local,
     is_online,
     is_there,
+    names_own_sandbox,
     trusts_own_sandbox,
 )
 from hmz.harnessdrivers.engine import (
@@ -153,7 +153,6 @@ if TYPE_CHECKING:
     from collections.abc import (
         Callable,
         Generator,
-        Iterable,
         Iterator,
         Mapping,
     )
@@ -161,7 +160,6 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
     from hmz.harnessdrivers._shared.placed import Grant
-    from hmz.harnessdrivers.engine import Loaded
 
 #: The feature that offers the agent the ChatGPT apps its account has connected, as tools
 #: `chatgpt.com` serves and runs: a connector reaches whatever service it connects to from
@@ -637,8 +635,6 @@ class CodexSession(SessionBase):
                 served = _Served("turn/start", line=prompt, native=True)
             try:
                 self._on = server
-                # This turn runs on it: what holds the server holds the session.
-                self._runs_in(server._argv)
                 # Cleared first, so that a thread kept from a failed go that cannot be picked
                 # back up is let go of like one whose turn was never taken.
                 self._running.answered = False
@@ -951,12 +947,8 @@ class CodexSession(SessionBase):
         said = turning(settings)
         agent = self._agent
         held = grant(agent)
-        if held is None:
-            return said
         if agent.holds(server):
-            runs = agent.runs
-            cwd = self.cwd if runs is None else runs.cwd
-            said["sandboxPolicy"] = held_policy(held, cwd, server.tmpdir)
+            said["sandboxPolicy"] = held_policy(held, agent.runs.cwd, server.tmpdir)
             if self._agent._stepped(_NATIVE):
                 self._narrates(
                     "codex: held to its permission by Codex's own sandbox, as sandbox.native "
@@ -1226,7 +1218,6 @@ class CodexSession(SessionBase):
         server = self._agent._taken(self._on)
         try:
             self._on = server
-            self._runs_in(server._argv)  # as for a turn
             thread = self._thread(server)
             self._steps(server)
             if self._id is None:
@@ -1538,28 +1529,6 @@ class CodexAgent(AgentBase):
             without=() if memory is None else (_REMEMBERED,),
         )
 
-    def virtual(
-        self,
-        skills: Iterable[Loaded] | None = None,
-        merges: Iterable[tuple[str, str]] = (),
-    ) -> Any:
-        """What :meth:`_edits` asks, for a server this process starts itself.
-
-        Which is one that has no owner.
-        """
-        if names := self._unsandboxed():
-            merges = (*merges, rules_merged(names))
-        spec = super().virtual(skills, merges)
-        memory = self.config.memory_dir if self.config.memory else None
-        if spec is None or memory is None:
-            return spec
-        return replace(
-            spec,
-            kept=tuple(one for one in spec.kept if one != _REMEMBERED),
-            private=(*spec.private, _REMEMBERED),
-            scoped=(*spec.scoped, ("memories", str(memory / "memories"))),
-        )
-
     def _knowing(self) -> tuple[_Knows, list[_AppServer]]:
         """What a server started now would know, dropping this agent's that know otherwise.
 
@@ -1610,7 +1579,7 @@ class CodexAgent(AgentBase):
             held.name,
             offering,
             tuple(self._argv(offering, route, alone=alone)),
-            self.config.fence if self.permit is None else self.permit,
+            self.permit,
             self.shelf.names(),
             tuple(one.name for one in self.loaded),
             alone,
@@ -1659,12 +1628,12 @@ class CodexAgent(AgentBase):
         # In a virtual home of its own, carrying every skill this agent was given: what the
         # server writes of its `config.toml` -- the trust of each workspace it opens a thread
         # in -- lands in the copy there, and goes with the server.
-        home = self.homed() if self.owned is None else self.housed(self._edits())
+        home = self.housed(self._edits())
         try:
             environ = self._environ()
             # With no fence around it where its own sandbox was found to hold it as this was
             # read, which is what its turns are then told.
-            native = {"native": True} if self.owned is not None and knows[6] else {}
+            native = {"native": True} if knows[6] else {}
             argv = self.spawned(list(knows[2]), home=home, **native)
             with self._serving:
                 server = None
@@ -1714,19 +1683,19 @@ class CodexAgent(AgentBase):
         return server
 
     def natively(self, fence: Any) -> Any:
-        """None of a fence, but where Codex's own sandbox holds this agent (:meth:`holds`).
+        """None of a fence, but where Codex's own sandbox would hold this agent (:meth:`holds`).
 
-        What an agent held by the engine's fence says of it, which one whose owner starts its CLI
-        says as that is started.
+        What is told of an agent that has no session yet, as though its CLI were to run here,
+        with its work: of one that has, its owner is told as it is started.
 
         Args:
-          fence: The fence this agent is held to.
+          fence: The fence this agent is to be held to.
 
         Returns:
-          A fence that holds nothing from outside, where Codex's sandbox holds it; `fence`
+          A fence that holds nothing from outside, where Codex's sandbox would hold it; `fence`
           itself otherwise.
         """
-        if self._alone(granted(fence)):
+        if names_own_sandbox("codex") and self._alone(granted(fence)):
             return fence.without(filesystem=True, network=True)
         return fence
 
@@ -1753,17 +1722,12 @@ class CodexAgent(AgentBase):
         """
         if server is not None:
             return server.native
-        held = grant(self)
-        return held is not None and self._alone(held)
+        return trusts_own_sandbox(self, "codex") and self._alone(grant(self))
 
     def _alone(self, held: Grant) -> bool:
-        """Whether Codex's own sandbox would hold this agent to a permission (:meth:`holds`)."""
+        """Whether Codex's own sandbox, once trusted, would hold this agent to a permission."""
         return (
-            trusts_own_sandbox(self, "codex")
-            and held.plain
-            and not held.open
-            and not self._asks()
-            and self._finds(_starts)
+            held.plain and not held.open and not self._asks() and self._finds(_starts)
         )
 
     def _finds[**P](
@@ -1811,7 +1775,7 @@ class CodexAgent(AgentBase):
         if self.holds(server):
             if settings.get("sandbox") == _FULL:
                 settings |= _HOLDING
-        elif self._asks() and "approvalPolicy" in settings:
+        elif self._asks():
             settings["approvalPolicy"] = str(getattr(config, "approvals", ""))
         return settings
 
@@ -1831,7 +1795,7 @@ class CodexAgent(AgentBase):
           Whether it is held so.
         """
         held = grant(self)
-        if held is None or held.open or self.holds(server):
+        if held.open or self.holds(server):
             return False
         local = is_local(self)
         if sandbox in _SANDBOXED:
@@ -1848,14 +1812,12 @@ class CodexAgent(AgentBase):
         Args:
           server: The server of what runs in it, as :meth:`holds` takes it.
         """
-        return grant(self) is not None and not self.outside(
-            str(self.wants(server).get("sandbox")), server
-        )
+        return not self.outside(str(self.wants(server).get("sandbox")), server)
 
     def grants(self, server: _AppServer | None = None) -> bool:
         """Whether what this agent asks for is granted, unless a hook refuses it.
 
-        Where it is held to something, which holds what is granted -- but not where Codex's own
+        What it is held to holds what is granted -- but not where Codex's own
         sandbox is the only thing holding it (:meth:`confines`) and Humanize asked only because
         the requirements forbid `never`: there a yes is a command run outside everything that
         holds it. A policy the config asks for is the flow's, whose hook decides, but on a server
@@ -1864,7 +1826,7 @@ class CodexAgent(AgentBase):
         Args:
           server: The server that asks, as :meth:`holds` takes it.
         """
-        if grant(self) is None or self.holds(server):
+        if self.holds(server):
             return False
         return self._asks() or not self.confines(server)
 
@@ -1941,7 +1903,7 @@ class CodexAgent(AgentBase):
             is_local(self)
             and _LANDLOCK not in dict(features)
             and (
-                (held is not None and not held.open and not alone)
+                (not held.open and not alone)
                 or (sandboxed in _SANDBOXED and self._finds(_landlocked))
             )
         ):

@@ -10,14 +10,13 @@ import pytest
 
 from hmz.coganchor.agents import Unserved
 from hmz.coganchor.agents.hooks import UNTABLED
-from hmz.coganchor.anchor import AnchorConfig
 from hmz.coganchor.fence import Fence
-from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.owned import Permit
 from hmz.harnessdrivers._shared.placed import (
     Grant,
     goes_back,
     grant,
+    granted,
     is_here,
     is_local,
     is_mirrored,
@@ -34,19 +33,13 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _agent(where: str | None, *, afar: bool = False) -> Any:
-    runs = None if where is None else SimpleNamespace(where=where)
-    return cast("Any", SimpleNamespace(runs=runs, works_afar=afar, anchor=None))
+def _agent(where: str, *, afar: bool = False) -> Any:
+    runs = SimpleNamespace(where=where)
+    return cast("Any", SimpleNamespace(runs=runs, works_afar=afar))
 
 
-def _by_itself(anchor: AnchorConfig) -> Any:
-    """An agent that has no owner, which starts its CLI itself."""
-    return cast("Any", SimpleNamespace(runs=None, works_afar=True, anchor=anchor))
-
-
-def _held(permit: Permit | None, fence: Fence | None = None) -> Any:
-    config = SimpleNamespace(fence=fence)
-    return cast("Any", SimpleNamespace(permit=permit, config=config))
+def _held(permit: Permit) -> Any:
+    return cast("Any", SimpleNamespace(permit=permit))
 
 
 def _names(monkeypatch: pytest.MonkeyPatch, *harnesses: str) -> None:
@@ -67,7 +60,6 @@ def _permit(
 @pytest.mark.parametrize(
     ("where", "afar", "here", "mirrored"),
     [
-        (None, False, True, False),
         ("here", False, True, False),
         ("here", True, True, True),
         ("there", True, False, False),
@@ -76,9 +68,7 @@ def _permit(
         ("apart", False, False, False),
     ],
 )
-def test_where_a_cli_runs(
-    where: str | None, afar: bool, here: bool, mirrored: bool
-) -> None:
+def test_where_a_cli_runs(where: str, afar: bool, here: bool, mirrored: bool) -> None:
     agent = _agent(where, afar=afar)
     assert (is_here(agent), is_mirrored(agent)) == (here, mirrored)
 
@@ -87,38 +77,13 @@ def test_a_turn_in_a_mirror_is_refused_a_gate_and_no_other_is() -> None:
     with pytest.raises(Unserved) as refused:
         refuses_gate(_agent("here", afar=True))
     assert str(refused.value) == UNTABLED
-    for agent in (_agent(None), _agent("here"), _agent("there", afar=True)):
+    for agent in (_agent("here"), _agent("there", afar=True)):
         refuses_gate(agent)
 
 
-@pytest.mark.parametrize(
-    ("said", "here"),
-    [
-        ({}, True),
-        ({"native": True}, False),
-        ({"harness": "ssh://gpu"}, False),
-    ],
-)
-def test_a_cli_its_driver_starts_runs_where_its_anchor_has_it(
-    said: dict[str, Any], here: bool
-) -> None:
-    anchor = AnchorConfig(target="ssh://box", workspace="/w", **said)
-    assert is_here(_by_itself(anchor)) is here
-    assert is_mirrored(_by_itself(anchor)) is here
-
-
 def test_what_holds_a_cli_cuts_the_network_or_does_not() -> None:
-    assert is_online(_held(None))
     assert is_online(_held(_permit()))
     assert not is_online(_held(_permit(online=False)))
-    assert is_online(_held(None, Fence(write=("/w",), online=True)))
-    assert not is_online(_held(None, Fence(write=("/w",), online=False)))
-
-
-def test_what_holds_a_cli_its_driver_starts_is_its_fence() -> None:
-    assert writes(_held(None)) is None
-    assert writes(_held(None, Fence(write=("/w",)))) is True
-    assert writes(_held(None, Fence(read=("/w",)))) is False
 
 
 @pytest.mark.parametrize(
@@ -170,35 +135,13 @@ def test_the_own_sandbox_of_a_cli_is_trusted_for_work_of_this_machine_alone(
             assert trusted is (local and native and bool(named))
 
 
-@pytest.mark.parametrize("native", [False, True])
-@pytest.mark.parametrize("up", [False, True])
-def test_where_a_cli_its_driver_starts_works_is_said_before_its_machine_is_up(
-    up: bool, native: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    anchor = AnchorConfig(target="ssh://box", workspace="/w", native=native)
-    agent = cast(
-        "Any",
-        SimpleNamespace(
-            runs=None,
-            backend="codex",
-            config=SimpleNamespace(machine=AnchoredConfig(anchor=anchor)),
-            _anchor=anchor if up else None,
-        ),
-    )
-    assert (is_local(agent), is_there(agent)) == (False, native)
-    _names(monkeypatch, "codex")
-    assert not trusts_own_sandbox(agent, "codex")
-
-
 @pytest.mark.parametrize("backend", ["codex", "mycodex"])
-@pytest.mark.parametrize("starts", [False, True])
 def test_a_sandbox_is_trusted_by_the_name_of_its_cli_and_not_by_a_driver_s_own(
-    monkeypatch: pytest.MonkeyPatch, backend: str, *, starts: bool
+    monkeypatch: pytest.MonkeyPatch, backend: str
 ) -> None:
     """A copy of a package is no name of its own for it: the settings have the one."""
-    runs = None if starts else SimpleNamespace(where="here", native=True)
-    said = {"runs": runs, "backend": backend, "works_afar": False, "_anchor": None}
-    agent = cast("Any", SimpleNamespace(**said, config=SimpleNamespace(machine=None)))
+    runs = SimpleNamespace(where="here", native=True)
+    agent = cast("Any", SimpleNamespace(runs=runs, backend=backend, works_afar=False))
     assert is_local(agent)
     assert not is_there(agent)
     for named, trusted in (("codex", True), ("mycodex", False), ("claude", False)):
@@ -208,78 +151,107 @@ def test_a_sandbox_is_trusted_by_the_name_of_its_cli_and_not_by_a_driver_s_own(
 
 #: What stands for whether it is open, writes, writes outward and is said in full by its roots.
 _SAID = ("open", "writes", "outward", "plain")
-_CASES: list[tuple[tuple[tuple[str, str], ...], tuple[bool, bool, bool, bool]]] = [
-    ((("/", "read"),), (False, False, False, True)),
-    ((("/", "read"), (".", "write")), (False, True, False, True)),
-    ((("/", "write"),), (True, True, True, True)),
-    ((("/", "write"), ("./keep", "read")), (False, True, True, False)),
-    ((("/", "write"), ("/srv", "none")), (False, True, True, False)),
-    ((("/", "read"), (".", "write"), ("./keep", "read")), (False, True, False, False)),
-    ((("/", "read"), (".", "write"), ("./none", "none")), (False, True, False, False)),
-    ((("/", "read"), ("/srv/kept", "none")), (False, False, False, False)),
-    ((("/", "read"), ("/srv", "write")), (False, True, True, True)),
-    ((("/", "read"), (".", "write"), (".", "read")), (False, False, False, True)),
+#: What a permission that writes where it works writes besides.
+_OWN = ("/work/it", "/tmp", "/var/tmp", "/scratch/mine")
+#: Each with what it comes to, and the directories it writes: as the fence grants that the
+#: controller puts up of the same rules.
+_CASES: list[
+    tuple[tuple[tuple[str, str], ...], tuple[bool, bool, bool, bool], tuple[str, ...]]
+] = [
+    ((("/", "read"),), (False, False, False, True), ()),
+    ((("/", "read"), (".", "write")), (False, True, False, True), _OWN),
+    ((("/", "write"),), (True, True, True, True), (*_OWN, "/")),
+    ((("/", "write"), ("./keep", "read")), (False, True, True, False), (*_OWN, "/")),
+    ((("/", "write"), ("/srv", "none")), (False, True, True, False), (*_OWN, "/")),
+    (
+        (("/", "read"), (".", "write"), ("./keep", "read")),
+        (False, True, False, False),
+        _OWN,
+    ),
+    (
+        (("/", "read"), (".", "write"), ("./none", "none")),
+        (False, True, False, False),
+        _OWN,
+    ),
+    ((("/", "read"), ("/srv/kept", "none")), (False, False, False, False), ()),
+    ((("/", "read"), ("/srv", "write")), (False, True, True, True), ("/srv",)),
+    ((("/", "read"), (".", "write"), (".", "read")), (False, False, False, True), ()),
     # It reads less than all, which no list of directories to write says.
-    ((("/", "none"),), (False, False, False, False)),
-    ((("/", "none"), (".", "write")), (False, True, False, False)),
-    ((("/", "none"), ("/srv", "read"), (".", "write")), (False, True, False, False)),
+    ((("/", "none"),), (False, False, False, False), ()),
+    ((("/", "none"), (".", "write")), (False, True, False, False), _OWN),
+    (
+        (("/", "none"), ("/srv", "read"), (".", "write")),
+        (False, True, False, False),
+        _OWN,
+    ),
     # A temporary directory is written wherever the work is, whatever is said of it.
-    ((("/", "read"), (".", "write"), ("/tmp", "none")), (False, True, False, True)),
-    ((("/", "read"), (".", "write"), ("/tmp/x", "none")), (False, True, False, False)),
-    ((("/", "read"), ("./a", "write"), ("./a/b", "write")), (False, True, False, True)),
+    (
+        (("/", "read"), (".", "write"), ("/tmp", "none")),
+        (False, True, False, True),
+        _OWN,
+    ),
+    (
+        (("/", "read"), (".", "write"), ("/tmp/x", "none")),
+        (False, True, False, False),
+        _OWN,
+    ),
+    (
+        (("/", "read"), ("./a", "write"), ("./a/b", "write")),
+        (False, True, False, True),
+        ("/work/it/a", "/work/it/a/b"),
+    ),
     # A home written writes whatever its user may.
-    ((("/", "read"), ("~", "write")), (True, True, True, True)),
-    ((("/", "read"), ("/home", "write")), (True, True, True, True)),
-    ((("/", "none"), ("~", "write")), (True, True, True, True)),
-    ((("/", "read"), ("~", "write"), ("~/x", "none")), (False, True, True, False)),
-    ((("/", "read"), ("~", "write"), ("/srv", "read")), (False, True, True, False)),
-    ((("/", "read"), ("~/x", "write")), (False, True, True, True)),
+    ((("/", "read"), ("~", "write")), (True, True, True, True), ("/", "/home/me")),
+    ((("/", "read"), ("/home", "write")), (True, True, True, True), ("/", "/home")),
+    ((("/", "none"), ("~", "write")), (True, True, True, True), ("/", "/home/me")),
+    (
+        (("/", "read"), ("~", "write"), ("~/x", "none")),
+        (False, True, True, False),
+        ("/", "/home/me"),
+    ),
+    (
+        (("/", "read"), ("~", "write"), ("/srv", "read")),
+        (False, True, True, False),
+        ("/", "/home/me"),
+    ),
+    ((("/", "read"), ("~/x", "write")), (False, True, True, True), ("/home/me/x",)),
 ]
 
 
 @pytest.mark.parametrize("online", [True, False])
-@pytest.mark.parametrize(("rules", "said"), _CASES)
-def test_a_permit_and_the_fence_of_its_rules_grant_the_same(
+@pytest.mark.parametrize(("rules", "said", "roots"), _CASES)
+def test_what_a_permit_grants_is_what_the_fence_of_its_rules_does(
     rules: tuple[tuple[str, str], ...],
     said: tuple[bool, bool, bool, bool],
+    roots: tuple[str, ...],
     online: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """So that a CLI is told the same whether its owner starts it or its driver does."""
     monkeypatch.setenv("TMPDIR", "/scratch/mine")
     monkeypatch.setattr("os.geteuid", lambda: 1000)
     cwd = "/work/it"
-    absolute = [
+    absolute = tuple(
         (path.replace(".", cwd, 1).replace("~", "/home/me", 1), access)
         for path, access in rules
-    ]
-    fence = Fence.of(rules=rules, online=online, workdir=cwd, home="/home/me")
-    permit = Permit(
-        rules=tuple(absolute),
-        cwd=cwd,
-        online=online,
-        fenced=True,
-        whole="/" in fence.write,
     )
-    by_permit, by_fence = grant(_held(permit)), grant(_held(None, fence))
-    assert by_permit is not None
-    assert by_fence is not None
-    for one in (by_permit, by_fence):
+    whole = "/" in roots
+    permitted = grant(
+        _held(Permit(rules=absolute, cwd=cwd, online=online, fenced=True, whole=whole))
+    )
+    drawn = Fence.of(rules=rules, online=online, workdir=cwd, home="/home/me")
+    for one in (permitted, granted(drawn)):
         assert tuple(getattr(one, name) for name in _SAID) == (
             said[0] and online,
             *said[1:],
         )
         assert one.online is online
-    devices = ("/dev", "/proc")
-    assert by_permit.roots == tuple(
-        one for one in by_fence.roots if not one.startswith(devices)
-    )
+    assert permitted.roots == roots
     for path in (cwd, f"{cwd}/a/new", "/srv/x", "/tmp/y", "/etc", "/scratch/mine/z"):
-        assert by_permit.may_write(path) == by_fence.may_write(path)
+        within = any(path == one or path.startswith(f"{one}/") for one in roots)
+        assert permitted.may_write(path) is (whole or within)
 
 
-def test_what_is_held_to_nothing_and_what_nobody_holds_are_told_apart() -> None:
-    assert grant(_held(None)) is None
+def test_what_is_held_to_nothing_is_granted_everything() -> None:
     assert grant(_held(_permit(fenced=False))) == Grant(
         online=True, open=True, writes=True, outward=True, plain=True, roots=("/",)
     )

@@ -38,7 +38,6 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.agents.session_process import StreamSessionBase
-from hmz.coganchor.fence import Fence
 from hmz.coganchor.types import Graph, Node, Nous
 from hmz.drivers._internal.model.accounts import Model
 from hmz.harnessdrivers._shared.opencode.opencode_agent import (
@@ -62,6 +61,8 @@ from tests.support.doubles_agents import (
     standins,
 )
 from tests.support.homes import setting
+
+from ..support.owner_scripted import fenced, refusing
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -218,35 +219,17 @@ def test_a_hook_gates_the_tool_a_stand_in_of_the_same_harness_reaches_for(
         ),
     )
     nous.then("claude/claude-stand-in", ["claude/claude-elsewhere"])
-    agent = ClaudeCodeAgent(CLAUDE)
-    seen: list[Occasion] = []
-
-    def refuse(occasion: Occasion) -> Verdict:
-        seen.append(occasion)
-        return Verdict(refused=True, because="never that")
-
-    agent.hooks.on(Moment.PRE_TOOL_USE, refuse, tool="Bash")
+    agent = refusing(ClaudeCodeAgent(CLAUDE))
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda _: None, tool="Bash")
 
     decided = json.loads(agent.new()("gate"))["hookSpecificOutput"]
 
-    assert decided["permissionDecisionReason"] == "never that"
-    assert [(one.agent, one.about) for one in seen] == [(agent.id, "rm -rf /")]
+    assert decided["permissionDecisionReason"] == 'never Bash {"command": "rm -rf /"}'
 
 
 def test_a_permission_a_stand_in_asks_for_is_put_to_the_hook_as_its_agents(
-    places: Standins, monkeypatch: pytest.MonkeyPatch
+    places: Standins,
 ) -> None:
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return True
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del fence, sandbox
-        return argv
-
-    # A fence is what routes requests over the stream; the wall itself is not put up.
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     places.install(
         "claude",
         CLAUDE_RUN.replace(
@@ -256,9 +239,8 @@ def test_a_permission_a_stand_in_asks_for_is_put_to_the_hook_as_its_agents(
         ),
     )
     nous.then("claude/claude-stand-in", ["claude/claude-elsewhere"])
-    agent = ClaudeCodeAgent(
-        dataclasses.replace(CLAUDE, fence=Fence(write=("/w",), online=True))
-    )
+    # A permission is what routes requests over the stream.
+    agent = fenced(ClaudeCodeAgent(CLAUDE), ("/w", "write"))
     seen: list[Occasion] = []
 
     def refuse(occasion: Occasion) -> Verdict:

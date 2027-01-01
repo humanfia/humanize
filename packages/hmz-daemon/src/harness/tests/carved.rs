@@ -74,6 +74,30 @@ async fn a_fence_is_told_what_humanize_keeps() {
     }
 }
 
+/// Whether a CLI can be held here is asked of what is to hold it. One at work here is held by what
+/// was chosen to put up its fence; one in a mirror of its work by who answers it, whatever that is.
+#[tokio::test]
+async fn whether_a_cli_can_be_held_is_asked_of_what_is_to_hold_it() {
+    for sandbox in ["auto", "bwrap"] {
+        for (place, is_answered) in [(Place::Here, false), (Place::Mirror, true)] {
+            let one = One::of(written(), |world, opened| {
+                opened.sandbox = sandbox.to_owned();
+                if is_answered {
+                    mirrored(world, opened);
+                }
+            });
+            let turn = one.starts(json!({})).await.unwrap();
+            if !is_answered {
+                assert_eq!(turn["fence"]["sandbox"], sandbox);
+            }
+            let calls = one.pair.far.calls();
+            let able = calls.iter().find(|one| one.0 == "fence.able").unwrap();
+            let asked = (&able.1["sandbox"], able.1["supervised"] == true);
+            assert_eq!(asked, (&json!(sandbox), is_answered), "{place:?}");
+        }
+    }
+}
+
 /// REQ-HRNDRV-052: a skill of a flow in the workspace is read by its name. In the
 /// place of one that led to an account or to what the permission keeps, whenever that was put
 /// there, none is started; and no file of the work is read through it.

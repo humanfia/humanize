@@ -25,7 +25,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.placed import in_mirror, is_here, refuses_gate
+from hmz.harnessdrivers._shared.placed import is_here, refuses_gate
 from hmz.harnessdrivers.engine import (
     DRAIN_SECONDS,
     EVERYWHERE,
@@ -55,6 +55,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pydantic import BaseModel
+
+    from hmz.harnessdrivers.engine import Process
 
 
 #: Noninteractive orchestration tools that can move work beyond the ordinary turn HMZ owns.
@@ -315,8 +317,7 @@ class ClaudeCodeAgentConfig(AgentConfig):
         Humanize to answer: yes, unless a hook hung on `PERMISSION_REQUEST` says no. Off, it
         runs at Claude's `bypassPermissions`, which asks nothing, so such a hook would have
         nothing to refuse. None, the default, is on while such a hook is hung on the agent; a
-        flow says which, since it hangs one on every agent it drives. Nothing for an agent
-        with no fence, which Humanize tells nothing.
+        flow says which, since it hangs one on every agent it drives.
     """
 
     allowed_tools: tuple[str, ...] = ()
@@ -525,7 +526,7 @@ class ClaudeCodeSession(Reading):
 
     def _spelled(self, where: str) -> tuple[str, ...]:
         """The directory Claude is run in for work in `where`, as either spelling of it."""
-        at = in_mirror(self, os.path.abspath(where))  # noqa: PTH100
+        at = os.path.abspath(where)  # noqa: PTH100
         return tuple(dict.fromkeys((at, os.path.realpath(at))))
 
     def _command(self) -> list[str]:
@@ -584,56 +585,43 @@ class ClaudeCodeSession(Reading):
                 else []
             ),
             *self._holding(),
-            *(
-                # The mode the fence means, where there is a fence (:data:`BYPASS`), said
-                # the way the effort below is. An agent with no fence at all is one Humanize
-                # says nothing to Claude about, which leaves it at whatever mode `claude
-                # --print` would have run at on this account. The flag carrying "" would not
-                # be that -- it would be a mode named badly -- and Claude has no mode of its
-                # own meaning "whatever you were going to do", so the two words go onto the
-                # line together or neither of them does.
-                ["--permission-mode", self._launching] if self._launching else []
-            ),
+            # The mode a permission means (:data:`BYPASS`).
+            "--permission-mode",
+            self._launching,
             *(
                 # A fence that writes nothing holds its agent by the tools it is given: its
                 # file-writing ones taken off the default set (:data:`_WRITING_TOOLS`, where
                 # the `--disallowedTools` half of it is said), its shell kept.
-                ["--tools", "default"] if self._grant() is False else []
+                ["--tools", "default"] if not self._grant() else []
             ),
-            *(
-                # A fenced agent runs where nothing is asked, so nobody is at a prompt to
-                # answer for it -- and what is still asked, Humanize answers: whatever Claude
-                # asks at `bypassPermissions` regardless (a question for its user, which an
-                # `ASK_USER` hook is hung for), everything the account's own mode asks where
-                # it forbids that one, and everything while a hook is hung on
-                # `PERMISSION_REQUEST`. An agent with no fence is not that agent: what it
-                # stops to ask about is between it and the account it runs on, and taking
-                # the deciding for one would be Humanize answering a question nobody put to
-                # it.
-                #
-                # `stdio` routes every request to us: each one is read as a
-                # `control_request` and answered -- `allow`, unless a `PERMISSION_REQUEST`
-                # hook says no, with the account's own hard `deny` list still the CLI's to
-                # enforce.
-                #
-                # Not in `claude --help` any more. What 2.1.272 documents is
-                # `--permission-prompts <host|none>`, "who answers permission prompts with
-                # --print", defaulting to `host` -- "the SDK host or --permission-prompt-tool"
-                # -- which reads as though the routing were already the default and this the
-                # legacy spelling of it. Tried, it is not: a 2.1.272 run at `--permission-mode
-                # manual` without this flag sends no `control_request` at all, with or without
-                # `--permission-prompts host` said outright. It denies the tool by itself and
-                # names it in the result's `permission_denials`, and the turn ends having
-                # asked for something and changed nothing. The host it means is one that
-                # announced itself over the control protocol, and a reader of the stream is
-                # not that. So the flag stays: without it a fenced agent would decide
-                # nothing, a flow's `PERMISSION_REQUEST` hooks would see none of what they
-                # are hung for, and a question for its user would be declined before any
-                # `ASK_USER` hook heard it.
-                ["--permission-prompt-tool", "stdio"]
-                if self._grant() is not None
-                else []
-            ),
+            # A fenced agent runs where nothing is asked, so nobody is at a prompt to
+            # answer for it -- and what is still asked, Humanize answers: whatever Claude
+            # asks at `bypassPermissions` regardless (a question for its user, which an
+            # `ASK_USER` hook is hung for), everything the account's own mode asks where
+            # it forbids that one, and everything while a hook is hung on
+            # `PERMISSION_REQUEST`.
+            #
+            # `stdio` routes every request to us: each one is read as a
+            # `control_request` and answered -- `allow`, unless a `PERMISSION_REQUEST`
+            # hook says no, with the account's own hard `deny` list still the CLI's to
+            # enforce.
+            #
+            # Not in `claude --help` any more. What 2.1.272 documents is
+            # `--permission-prompts <host|none>`, "who answers permission prompts with
+            # --print", defaulting to `host` -- "the SDK host or --permission-prompt-tool"
+            # -- which reads as though the routing were already the default and this the
+            # legacy spelling of it. Tried, it is not: a 2.1.272 run at `--permission-mode
+            # manual` without this flag sends no `control_request` at all, with or without
+            # `--permission-prompts host` said outright. It denies the tool by itself and
+            # names it in the result's `permission_denials`, and the turn ends having
+            # asked for something and changed nothing. The host it means is one that
+            # announced itself over the control protocol, and a reader of the stream is
+            # not that. So the flag stays: without it a fenced agent would decide
+            # nothing, a flow's `PERMISSION_REQUEST` hooks would see none of what they
+            # are hung for, and a question for its user would be declined before any
+            # `ASK_USER` hook heard it.
+            "--permission-prompt-tool",
+            "stdio",
             "--settings",
             told := json.dumps(self._settings(), separators=(",", ":")),
             "--model",
@@ -657,7 +645,7 @@ class ClaudeCodeSession(Reading):
         # one whose fence writes nothing the three it writes files with. Everything else it
         # may reach for is what its fence lets it reach.
         denied: list[str] = []
-        if self._grant() is False:
+        if not self._grant():
             denied += _WRITING_TOOLS
         if not self._agent.goals_enabled:
             denied += _CONTINUATION_TOOLS
@@ -694,7 +682,7 @@ class ClaudeCodeSession(Reading):
             self._classifies(told)
         return argv
 
-    def _start(self, argv: list[str]) -> subprocess.Popen[str]:
+    def _start(self, argv: list[str]) -> Process:
         """Starts the process if it is not up, the one decision of whether one starts.
 
         The process up, still up, goes on taking turns under the classification its launch
@@ -1092,18 +1080,15 @@ class ClaudeCodeSession(Reading):
         )
 
     def _mode(self) -> str:
-        """The permission mode a Claude started now is told, or "" for none.
+        """The permission mode a Claude started now is told.
 
-        None for an agent with no fence. A fenced one runs at :data:`BYPASS`, whatever its
-        fence writes, except :data:`ASKING` while the config asks for every request to be put
-        to Humanize, and :data:`DECLINED` where this machine's managed settings forbid
-        `bypassPermissions` or the account was already found to.
+        :data:`BYPASS`, whatever its permission writes, except :data:`ASKING` while the config
+        asks for every request to be put to Humanize, and :data:`DECLINED` where this machine's
+        managed settings forbid `bypassPermissions` or the account was already found to.
 
         Returns:
           The mode, in Claude's own spelling.
         """
-        if self._grant() is None:
-            return ""
         if self._asks():
             return ASKING
         if BYPASS_OFF in self._forbidding or (

@@ -4,14 +4,13 @@
 
 from __future__ import annotations
 
-import dataclasses
-import itertools
 import json
 import math
 import os
 import pathlib
 import sys
-from typing import TYPE_CHECKING, Any
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -20,20 +19,16 @@ from agy_driver.agy_agent import (
     AntigravityCLIAgentConfig,
     AntigravityCLISession,
 )
-from hmz.coganchor import fence, providers
+from hmz.coganchor import providers
 from hmz.coganchor.agents import (
     Failed,
     ReflectiveTool,
-    Toolbox,
     driver,
 )
 from hmz.coganchor.agents.config import Unserved
-from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Provider
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import fenceable
 from tests.support.coganchor.doubles_u5 import (
-    afar,
     configured,
     heard,
     line,
@@ -44,12 +39,15 @@ from tests.support.coganchor.doubles_u5 import (
 from ..support import client
 from ..support.harness_programs import fault
 from ..support.owner_here import Here
+from ..support.owner_scripted import Held
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from pathlib import Path
 
     from hmz.coganchor.agents.event import Event
+
+    from ..support.owner_scripted import Scripted
 
 
 @pytest.fixture(autouse=True)
@@ -78,10 +76,11 @@ def admin(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return where
 
 
-def _agent(**said: Any) -> AntigravityCLIAgent:
-    return AntigravityCLIAgent(
+def _agent(held: Held | None = None, **said: Any) -> AntigravityCLIAgent:
+    agent = AntigravityCLIAgent(
         AntigravityCLIAgentConfig(**configured("gemini-3-pro", said))
     )
+    return agent if held is None else held.on(agent)
 
 
 def _step(**told: Any) -> str:
@@ -135,32 +134,20 @@ def test_a_print_timeout_that_is_no_number_of_seconds_is_refused(
         AntigravityCLIAgentConfig(model="m", effort="", print_timeout=seconds)
 
 
-def _held(*, writes: bool = False, online: bool = True) -> Fence:
-    """A fence drawn from one rule over the working directory, which writes it or reads it."""
-    return Fence.of(
-        rules=[(".", "write" if writes else "read")],
-        online=online,
-        workdir="/work",
-        home="/home/someone",
-    )
+def _held(*, writes: bool = False, online: bool = True) -> Held:
+    """Held to reading, or to writing where it works as well."""
+    return Held(write=("/work",) if writes else (), online=online)
 
 
-@pytest.fixture(autouse=True)
-def _fenceable(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A machine that can put up any fence."""
-    monkeypatch.setattr(fence, "enforceable", fenceable)
+def _served(agent: AntigravityCLIAgent) -> AntigravityCLIAgent:
+    """An agent asked whether it serves what it is held to, as it is once its owner says that."""
+    agent.reconfigure(agent.config)
+    return agent
 
 
 def test_a_fence_writing_nothing_is_served_without_slash_commands() -> None:
-    config = AntigravityCLIAgentConfig(
-        **configured("gemini-3-pro", {"fence": _held(), "disable_slash_commands": True})
-    )
-    assert AntigravityCLIAgent(config).config is config
-
-
-def test_a_fence_is_held_from_outside_whatever_it_is() -> None:
-    fence = Fence(online=False)
-    assert _agent().natively(fence) is fence
+    agent = _served(_agent(held=_held(), disable_slash_commands=True))
+    assert cast("AntigravityCLIAgentConfig", agent.config).disable_slash_commands
 
 
 def test_a_turn_is_a_user_line_and_the_steps_it_answers_with(
@@ -185,6 +172,7 @@ def test_a_turn_is_a_user_line_and_the_steps_it_answers_with(
         "gemini-3-pro",
         "--print-timeout",
         "86400.000s",
+        "--dangerously-skip-permissions",
         "--add-dir",
         str(tmp_path),
         "--input-format",
@@ -230,8 +218,8 @@ def test_what_a_turn_cost_is_what_the_running_total_rose_by(
 @pytest.mark.parametrize(
     ("said", "flags"),
     [
-        ({"fence": _held()}, ["--dangerously-skip-permissions"]),
-        ({"fence": _held(writes=True)}, ["--dangerously-skip-permissions"]),
+        ({"held": _held()}, ["--dangerously-skip-permissions"]),
+        ({"held": _held(writes=True)}, ["--dangerously-skip-permissions"]),
         ({"effort": "high"}, ["--effort", "high"]),
         ({"effort": "xhigh"}, ["--effort", "xhigh"]),
         ({"effort": "none"}, ["--effort", "none"]),
@@ -289,22 +277,22 @@ def test_without_the_workspace_added_no_directory_is(
     ("said", "named", "tools"),
     [
         (
-            {"fence": _held()},
+            {"held": _held()},
             "hmz-read-only",
             "view_file, grep_search, find_by_name, list_dir, run_command]",
         ),
         (
-            {"fence": _held(), "web_search": True},
+            {"held": _held(), "web_search": True},
             "hmz-read-only-web",
             "run_command, read_url_content, search_web]",
         ),
         (
-            {"fence": _held(online=False), "web_search": True},
+            {"held": _held(online=False), "web_search": True},
             "hmz-read-only",
             "run_command]",
         ),
         ({"web_search": False}, "hmz-offline", "run_command"),
-        ({"fence": _held(writes=True, online=False)}, "hmz-offline", "write_to_file"),
+        ({"held": _held(writes=True, online=False)}, "hmz-offline", "write_to_file"),
     ],
 )
 def test_what_it_may_reach_is_an_agent_of_humanize_written_into_its_virtual_home(
@@ -324,7 +312,6 @@ def test_what_it_may_reach_is_an_agent_of_humanize_written_into_its_virtual_home
     _turn(session)
 
     argv = spawned[0].args
-    argv = argv[argv.index("agy") :]  # past the fence it is started in, if any
     assert option(argv, "--agent") == named
     home = (tmp_path / "home/.gemini" / argv[1].partition("=")[2]).resolve()
     defined = home / "agents" / f"{named}.md"
@@ -366,61 +353,6 @@ def test_a_harness_on_another_machine_has_humanize_s_agents_written_there(
     ]
 
 
-def test_a_copy_starts_none_on_another_machine_without_humanize_s_agents(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Nothing would hold it there: agy runs its default agent for one that it cannot find."""
-    spawned = spawning(monkeypatch, answers=_answering(*_SAID))
-    agent = _agent(machine=afar(monkeypatch, tmp_path), web_search=False)
-
-    with pytest.raises(NotImplementedError, match="only an owner"):
-        _turn(agent.new(tmp_path))
-
-    assert not spawned
-
-
-def test_a_copy_takes_its_turns_on_another_machine_as_no_agent_of_humanize_s(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    spawned = spawning(monkeypatch, answers=_answering(*_SAID))
-    agent = _agent(machine=afar(monkeypatch, tmp_path))
-    heard(agent)
-
-    assert _turn(agent.new(tmp_path))[-1].text == "done"
-
-    assert "--agent" not in spawned[0].args
-
-
-def test_humanize_s_agents_hold_it_on_another_machine_whose_home_carries_them(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    from hmz.coganchor.anchor import AnchorConfig
-    from hmz.coganchor.machines import AnchoredConfig
-
-    for machine in (
-        afar(monkeypatch, tmp_path),
-        AnchoredConfig(
-            anchor=AnchorConfig(target="ssh://box", workspace=str(tmp_path))
-        ),
-    ):
-        assert _agent(machine=machine, web_search=False).config.machine is machine
-
-
-@pytest.mark.parametrize("said", [{"fence": _held()}, {"web_search": False}])
-def test_a_native_turn_cannot_be_held_by_humanize_s_agents(
-    tmp_path: Path, said: dict[str, Any]
-) -> None:
-    from hmz.coganchor.anchor import AnchorConfig
-    from hmz.coganchor.machines import AnchoredConfig
-
-    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
-    _agent(
-        machine=AnchoredConfig(anchor=anchor)
-    )  # unfenced, on the web: nothing to hold it
-    with pytest.raises(Unserved, match="natively"):
-        _agent(machine=AnchoredConfig(anchor=anchor), **said)
-
-
 def _card(at: Path, text: str) -> None:
     at.parent.mkdir(parents=True, exist_ok=True)
     at.write_text(text, encoding="utf-8")
@@ -442,22 +374,25 @@ def test_an_account_naming_its_own_home_runs_there(
 
     _turn(agent.new(tmp_path))
 
-    assert agent.homed() is None
-    named = [one for one in spawned[0].args if one.startswith("--app_data_dir")]
-    assert named == ["--app_data_dir=other"]  # the account's, and no other
+    assert len(spawned) == 1
+    # It is the account's own, whose flag the owner adds: one of Humanize's would be another.
+    assert cast("Scripted", agent.owned.owner).opened == []
+    assert not [one for one in spawned[0].args if one.startswith("--app_data_dir")]
 
 
 def test_an_account_naming_its_own_home_cannot_be_held_to_reading(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    agent = _agent(fence=_held())
+    spawned = spawning(monkeypatch, answers=_answering(*_SAID))
+    agent = _agent(held=_held())
     _own(agent, monkeypatch)
 
     with pytest.raises(Unserved, match="app_data_dir"):
-        agent.homed()
+        _turn(agent.new(tmp_path))
+    assert not spawned
 
 
-@pytest.mark.parametrize("said", [{"fence": _held()}, {"web_search": False}])
+@pytest.mark.parametrize("said", [{"held": _held()}, {"web_search": False}])
 def test_an_account_naming_its_own_home_is_refused_before_its_first_turn(
     monkeypatch: pytest.MonkeyPatch, said: dict[str, Any]
 ) -> None:
@@ -469,46 +404,13 @@ def test_an_account_naming_its_own_home_is_refused_before_its_first_turn(
 
     monkeypatch.setattr(providers, "find", find)
 
-    assert _agent(provider="mine").config.provider == "mine"
+    assert _served(_agent(provider="mine")).config.provider == "mine"
     with pytest.raises(Unserved, match="app_data_dir"):
-        _agent(provider="mine", **said)
+        _served(_agent(provider="mine", **said))
 
 
-def test_the_plugin_carrying_the_flow_s_callbacks_is_let_through_its_fence(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    def config(_box: Toolbox, named: str = "humanize") -> dict[str, Any]:
-        del named
-        return {}
-
-    monkeypatch.setattr(Toolbox, "config", config)
-    spawned = spawning(monkeypatch, answers=_answering(*_SAID))
-    (tmp_path / "a").mkdir()
-    (tmp_path / "t").mkdir()
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "t"))
-    agent = _agent()
-    heard(agent)
-    session = agent.new(tmp_path / "a")
-    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
-
-    _turn(session)
-
-    argv = spawned[0].args
-    plugin = [b for a, b in itertools.pairwise(argv) if a == "--add-dir"][-1]
-    held = Fence(online=False)
-    agent.reconfigure(dataclasses.replace(agent.config, fence=held))
-    fenced = agent.fenced()
-    assert fenced is not None
-    assert fenced.allows(plugin)
-    assert not fenced.allows(plugin, write=True)
-    unplugged = _agent(fence=held).fenced()
-    assert unplugged is not None
-    assert not unplugged.allows(plugin)  # nothing of another agent's
-    session.close()
-
-
-@pytest.mark.parametrize("said", [{}, {"fence": _held(writes=True)}])
-def test_an_agent_on_the_web_that_writes_or_is_unfenced_is_held_to_no_agent(
+@pytest.mark.parametrize("said", [{}, {"held": _held(writes=True)}])
+def test_an_agent_on_the_web_that_writes_is_held_to_no_agent(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, said: dict[str, Any]
 ) -> None:
     spawned = spawning(monkeypatch, answers=_answering(*_SAID))
@@ -520,7 +422,7 @@ def test_an_agent_on_the_web_that_writes_or_is_unfenced_is_held_to_no_agent(
     argv = spawned[0].args
     assert "--agent" not in argv
     assert "--mode" not in argv
-    assert ("--dangerously-skip-permissions" in argv) == bool(said)
+    assert "--dangerously-skip-permissions" in argv
 
 
 def test_a_slash_command_is_a_print_of_its_own(
@@ -649,10 +551,9 @@ def test_settings_holding_every_command_for_review_refuse_a_fenced_agent_at_once
     _administered(admin, adminControls={"terminalCommandAutoExecutionPolicy": policy})
 
     with pytest.raises(Unserved, match="REQUIRE_REVIEW") as refused:
-        _agent(fence=_held(writes=True))
+        _served(_agent(held=_held(writes=True)))
 
     assert str(admin) in str(refused.value)
-    assert _agent().config.fence is None  # one nobody fenced runs at agy's own defaults
 
 
 def test_settings_refuse_an_agent_once_its_owner_says_what_holds_it(
@@ -672,13 +573,20 @@ def test_settings_refuse_an_agent_once_its_owner_says_what_holds_it(
     agent.reconfigure(agent.config)
 
 
+_READS = [("/", "read")]
+_WRITES = [("/", "read"), ("/w", "write")]
+
+
 @pytest.mark.parametrize(
-    ("rules", "args", "where", "why"),
+    ("rules", "args", "where", "online", "searches", "why"),
     [
-        ([("/", "read")], (), "there", "natively"),
-        ([("/", "read")], ("--app_data_dir=other",), "here", "app_data_dir"),
-        ([("/", "read"), ("/w", "write")], (), "there", ""),
-        ([("/", "read"), ("/w", "write")], ("--app_data_dir=other",), "here", ""),
+        (_READS, (), "there", True, None, "natively"),
+        (_READS, ("--app_data_dir=other",), "here", True, None, "app_data_dir"),
+        (_WRITES, (), "there", True, None, ""),
+        (_WRITES, ("--app_data_dir=other",), "here", True, None, ""),
+        # It may write, and not look at the web: by its permission, and by its config.
+        (_WRITES, (), "there", False, None, "natively"),
+        (_WRITES, (), "there", True, False, "natively"),
     ],
 )
 def test_an_owner_is_refused_what_no_agent_of_humanize_s_would_hold(
@@ -687,6 +595,8 @@ def test_an_owner_is_refused_what_no_agent_of_humanize_s_would_hold(
     rules: list[tuple[str, str]],
     args: tuple[str, ...],
     where: str,
+    online: bool,
+    searches: bool | None,
     why: str,
 ) -> None:
     held = Provider("agy", "mine", way="login", args=args)
@@ -697,8 +607,9 @@ def test_an_owner_is_refused_what_no_agent_of_humanize_s_would_hold(
 
     monkeypatch.setattr(providers, "find", find)
     here = Here(tmp_path, "agy")
-    agent = _agent(provider="mine")
-    agent.owned = here.session(rules=rules, where=where)
+    agent = _agent(provider="mine", web_search=searches)
+    owned = here.session(rules=rules, where=where)
+    agent.owned = replace(owned, permit=replace(owned.permit, online=online))
 
     if why:
         with pytest.raises(Unserved, match=why):
@@ -731,9 +642,9 @@ def test_settings_holding_less_are_run_under_and_said_once(
     if instead == "terminal sandbox" and _withheld():
         # Where agy's own sandbox cannot start, every command would be held: refused instead.
         with pytest.raises(Unserved, match="user namespaces"):
-            _agent(fence=_held(writes=True))
+            _served(_agent(held=_held(writes=True)))
         return
-    agent = _agent(fence=_held(writes=True))
+    agent = _agent(held=_held(writes=True))
     told = heard(agent)
     session = agent.new(tmp_path)
 
@@ -782,7 +693,7 @@ def test_what_agy_still_refuses_a_fenced_turn_is_said(
 ) -> None:
     denied = [{"tool_name": "run_command", "reason": "held for review"}]
     spawning(monkeypatch, answers=_answering(_result(_USAGE, denied_actions=denied)))
-    agent = _agent(fence=_held(writes=True))
+    agent = _agent(held=_held(writes=True))
     told = heard(agent)
 
     _turn(agent.new(tmp_path))
@@ -798,7 +709,7 @@ def test_settings_that_are_no_json_hold_it_to_nothing(
 ) -> None:
     admin.write_text("{not json", encoding="utf-8")
     spawning(monkeypatch, answers=_answering(*_SAID))
-    agent = _agent(fence=_held(writes=True))
+    agent = _agent(held=_held(writes=True))
     told = heard(agent)
 
     _turn(agent.new(tmp_path))
@@ -808,7 +719,7 @@ def test_settings_that_are_no_json_hold_it_to_nothing(
 
 def test_settings_changed_while_running_are_read_again(admin: Path) -> None:
     _administered(admin, adminControls={})
-    _agent(fence=_held(writes=True))
+    _served(_agent(held=_held(writes=True)))
 
     _administered(
         admin, adminControls={"terminalCommandAutoExecutionPolicy": "REQUIRE_REVIEW"}
@@ -816,7 +727,7 @@ def test_settings_changed_while_running_are_read_again(admin: Path) -> None:
     os.utime(admin, ns=(1, 1))
 
     with pytest.raises(Unserved, match="REQUIRE_REVIEW"):
-        _agent(fence=_held(writes=True))
+        _served(_agent(held=_held(writes=True)))
 
 
 def test_effort_flag_is_removed_when_returning_to_the_default(

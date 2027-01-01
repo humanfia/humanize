@@ -647,7 +647,7 @@ class Gate:
         a gate neither through a table nor over its CLI's stream.
 
         Args:
-          anchor: Where the agent's turns land (`AgentBase.anchor`), or None for this machine.
+          anchor: Where the agent's turns land, or None for this machine.
 
         Raises:
           Unserved: For such a turn, saying what to do instead.

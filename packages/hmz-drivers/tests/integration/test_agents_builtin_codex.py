@@ -25,7 +25,7 @@ from codex_driver.agent import (
     turning,
 )
 from codex_driver.config import CodexAgentConfig
-from hmz.coganchor import AnchorConfig, fence, models, nous, prices, providers
+from hmz.coganchor import models, nous, prices, providers
 from hmz.coganchor.agents import (
     Failed,
     Moment,
@@ -34,15 +34,14 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.agents.base import KEEPING
-from hmz.coganchor.fence import READ, WRITE, Fence
-from hmz.coganchor.machines import AnchoredConfig
+from hmz.coganchor.fence import READ, WRITE
 from hmz.coganchor.types import Graph, Node, Nous
 from hmz.drivers._internal.model.accounts import Model
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
 from hmz.drivers._internal.steering import NotOpenError
 from hmz.harnessdrivers._shared.placed import grant
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import Process, Spawner, fenceable, offering
+from tests.support.coganchor.doubles_u4 import Process, Spawner, offering
 from tests.support.daemon.agents_helpers import (
     CodexServer as _Server,
 )
@@ -64,7 +63,6 @@ from tests.support.daemon.agents_helpers import (
 from tests.support.homes import setting
 
 from ..support import client
-from ..support.doubles_controller import controlled
 from ..support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
@@ -115,7 +113,7 @@ def _held(
 ) -> CodexAgent:
     """An agent whose owner starts its Codex, in `at`, reading everything and `at` as `local`.
 
-    Or, for None, one driven by hand. `native` is what the machine's settings say of it.
+    Or, for None, held to nothing. `native` is what the machine's settings say of it.
     """
     agent = _agent(**given)
     if native:
@@ -152,14 +150,18 @@ class _Shape(BaseModel):
             "fast",
             {"approvalPolicy": "never", "sandbox": "danger-full-access"},
         ),
-        (None, "default", {}),
-        (None, "fast", {}),
+        (
+            None,
+            "default",
+            {"approvalPolicy": "never", "sandbox": "danger-full-access"},
+        ),
+        (None, "fast", {"approvalPolicy": "never", "sandbox": "danger-full-access"}),
     ],
 )
 def test_sandboxing_is_read_off_the_permission_beside_the_tier(
     tmp_path: Path, local: str | None, tier: str, expected: dict[str, str]
 ) -> None:
-    """One writing nothing is `read-only`, one that writes is full access, none silence."""
+    """One writing nothing is `read-only`, one that writes or is held to nothing is full access."""
     service = "priority" if tier == "fast" else "default"
     held = sandboxing(grant(_held(tmp_path, local)), tier)
     assert held == {"serviceTier": service} | expected
@@ -928,21 +930,11 @@ def test_the_sandbox_goes_with_the_thread_and_the_policy_with_each_turn(
     assert turned["serviceTier"] == "priority"
 
 
-def test_an_agent_with_no_fence_is_told_nothing_of_what_it_may_do(
-    spawner: Spawner, server: _Server, tmp_path: Path
-) -> None:
-    """Driven by hand: Codex is left at its own defaults, an approval policy said or not."""
-    _agent(approvals="untrusted").new(tmp_path)("hi")
-    (opened,) = server.called("thread/start")
-    (turned,) = server.called("turn/start")
-    for said in (opened, turned):
-        assert not {"sandbox", "sandboxPolicy", "approvalPolicy"} & set(said)
-
-
+@pytest.mark.parametrize("local", [WRITE, None])
 def test_an_approval_policy_of_its_own_replaces_never(
-    spawner: Spawner, server: _Server, tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path, local: str | None
 ) -> None:
-    _held(tmp_path, approvals="untrusted").new(tmp_path)("hi")
+    _held(tmp_path, local, approvals="untrusted").new(tmp_path)("hi")
     (opened,) = server.called("thread/start")
     assert opened["approvalPolicy"] == "untrusted"
     assert opened["sandbox"] == "danger-full-access"
@@ -1491,23 +1483,18 @@ def test_a_step_down_is_told_once_to_each_agent_watching(
 
 
 def test_a_native_codex_cut_off_the_network_is_not_configured_from_this_machines(
-    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    spawner: Spawner, tmp_path: Path
 ) -> None:
     """The target's Codex runs the command, so this machine's features say nothing of it."""
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    # The target is asked only whether it can fence: what was started on the way matters.
-    far = controlled(monkeypatch)
-    far.info["fence"] = {"fs": True, "net": True}
-    far.dirs.add(str(tmp_path))
     spawner.script = lambda proc: proc.exit(255)
-    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
-    offline = Fence.of(
-        rules=[("/", READ), (".", WRITE)],
+    agent = _agent()
+    agent.owned = Scripted(tmp_path / "owner").session(
+        tmp_path,
+        [("/", READ), (str(tmp_path), WRITE)],
         online=False,
-        workdir=tmp_path,
-        home=tmp_path / "home",
+        afar=True,
+        where="there",
     )
-    agent = _agent(machine=AnchoredConfig(anchor=anchor), fence=offline)
     with contextlib.suppress(Exception):
         agent.new(tmp_path)("hi")
     assert spawner.started
@@ -2008,8 +1995,8 @@ def test_a_recalled_thread_is_forked_by_a_codex_run_here_for_another_machine(
 ) -> None:
     """Brought in where this Codex keeps its threads, which it finds by id: no copy per place.
 
-    Its work is on another machine, at `/far/desk` as that machine names it, and it runs here
-    in this machine's mirror of that work -- where the fork is cut.
+    Its work is on another machine, and it runs here in this machine's mirror of that work --
+    where the fork is cut.
     """
     home = tmp_path / "home"
     monkeypatch.setenv("CODEX_HOME", str(home))
@@ -2020,10 +2007,10 @@ def test_a_recalled_thread_is_forked_by_a_codex_run_here_for_another_machine(
     kept = tmp_path / "snapshot"
     (kept / rollout).parent.mkdir(parents=True)
     (kept / rollout).write_text('{"payload": {"id": "told"}}\n')
-    anchor = AnchorConfig(target="ssh://box", workspace="/far", shadow=str(mirror))
-    agent = _agent(machine=AnchoredConfig(anchor=anchor))
+    agent = _agent()
+    agent.owned = Scripted(tmp_path / "owner", home).session(mirror / "desk", afar=True)
 
-    agent.recall("told", kept, "/far/desk").fork()("go on")
+    agent.recall("told", kept, mirror / "desk").fork()("go on")
 
     (forked,) = server.called("thread/fork")
     assert (forked["threadId"], forked["cwd"]) == ("told", str(mirror / "desk"))

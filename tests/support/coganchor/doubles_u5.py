@@ -16,12 +16,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
+from .doubles_u4 import Looked
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
     import pytest
 
-    from hmz.harnessdrivers.engine import AgentBase, AnchoredConfig, Event, Virtual
+    from hmz.harnessdrivers.engine import AgentBase, Event
 
 #: A process id no kernel hands out, so that a signal sent to one of these reaches nobody.
 UNREAL_PID = 1 << 30
@@ -112,15 +114,16 @@ class Process:
         stdin: object = None,
         env: dict[str, str] | None = None,
         cwd: str | None = None,
-        launch: dict[str, Any] | None = None,
         **_: object,
     ) -> None:
         self.args = list(argv)
-        #: What the controller was to hold it under, or None for a plain process.
-        self.launch = launch
         self.env = env
         self.cwd = cwd
         self.pid = UNREAL_PID
+        self.pid_here: int | None = None
+        self.kin: frozenset[Any] = frozenset()
+        #: Whether its owner was asked to end it.
+        self.stopped = False
         self.told: list[str] = []
         self.returncode: int | None = None
         self._status = script.status
@@ -166,6 +169,44 @@ class Process:
         self.ends()
 
     def kill(self) -> None:
+        self.ends()
+
+    def communicate(
+        self,
+        input: str | None = None,  # noqa: A002 -- `Popen.communicate`'s own name
+        timeout: float | None = None,
+    ) -> tuple[str, str]:
+        del input, timeout
+        self.ends()
+        return "".join(self.stdout), self.stderr.read()
+
+    # ------------------------------ what a driver asks its owner of one, as `owned.Process` has it
+
+    @property
+    def over(self) -> bool:
+        return self.returncode is not None
+
+    def stops(self, grace: float) -> int:
+        self.stopped = True
+        return self.wait(grace)
+
+    def cleans(self, grace: float) -> None:
+        """Nothing: one that has ended left nothing running."""
+        del grace
+
+    def signals(self, sig: int, pids: Iterable[int] | None = None) -> None:
+        """Ends it, unless only some of what it started are meant."""
+        del sig
+        if pids is None:
+            self.stopped = True
+            self.ends()
+
+    def looks(self) -> Looked:
+        """Itself alone, which waits for nothing."""
+        return Looked(self.returncode is None, 0, ())
+
+    def forgets(self) -> None:
+        self.stopped = True
         self.ends()
 
 
@@ -250,28 +291,3 @@ def heard(agent: AgentBase) -> list[Event]:
 def option(argv: list[str], flag: str) -> str | None:
     """The value a command line gives one of its flags, or None where it has no such flag."""
     return argv[argv.index(flag) + 1] if flag in argv else None
-
-
-def afar(monkeypatch: pytest.MonkeyPatch, workspace: Path) -> AnchoredConfig:
-    """A machine the work lands on whose harness is put there too, reached by nothing.
-
-    The controller puts the harness there, and the home built around its CLI there links the
-    flow's skills where this machine has them, so the turn's home options name those paths.
-    """
-    del monkeypatch
-    from hmz.harnessdrivers.engine import AnchorConfig, AnchoredConfig
-
-    anchor = AnchorConfig(target="ssh://box", harness="same", workspace=str(workspace))
-    return AnchoredConfig(anchor=anchor)
-
-
-def carried(said: Any) -> Virtual:
-    """The virtual home a harness's machine is told to build, read out of the cog it runs under.
-
-    Args:
-      said: What `spawned` answered, or a process the controller was asked to start.
-    """
-    from hmz.harnessdrivers.engine import Virtual
-
-    held: Any = said.launch if isinstance(said, Process) else {"cog": said.cog}
-    return Virtual.loads(str(held["cog"]["home"]))

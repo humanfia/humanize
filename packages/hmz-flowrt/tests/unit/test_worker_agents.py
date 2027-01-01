@@ -81,6 +81,8 @@ class Slow(pydantic.BaseModel):
         time.sleep(0.5)
         return value
 async def slowly(slow: Slow): print("called")
+class Helpless(pydantic.BaseModel):
+    help: str
 
 class Coder(Agent, SteeringAgentMixin, ForkAgentMixin, GoalCommandAgentMixin,
             PermissionRequestHookAgentMixin, AskUserHookAgentMixin,
@@ -98,6 +100,9 @@ class Coder(Agent, SteeringAgentMixin, ForkAgentMixin, GoalCommandAgentMixin,
         ReflectiveTool("raises", "Fails somehow.", raises, Nth),
         ReflectiveTool("leaves", "Leaves.", leaves),
         ReflectiveTool("waits", "Waits.", waits),
+        # One no parser can be built for: `--help` is taken.
+        ReflectiveTool("odd", "Odd.", mode="cli", commands=(
+            ReflectiveCommand("go", "Goes.", lambda one: None, Helpless),)),
         ReflectiveTool("tix", "Files tickets.", mode="cli", commands=(
             ReflectiveCommand("file", "Files one.", file, Ticket),
             ReflectiveCommand("rows", "Rows.", rows),
@@ -1242,6 +1247,10 @@ def test_an_agent_runs_a_program_of_the_flow(tmp_path: Path) -> None:
         assert "usage: tix" in refused["err"]
         assert "--tilte" in refused["err"] or "--title" in refused["err"]
         assert "Files tickets." in ran("--help")["out"]
+        odd = {"session": session, "tool": "odd", "argv": ["go", "--help"]}
+        broken = daemon.call("cli.run", **odd).result()
+        assert broken["code"] == 1
+        assert broken["err"].startswith("odd: ArgumentError: ")
         waiting = daemon.call("cli.run", session=session, tool="tix", argv=["waits"])
         waited(lambda: daemon.taken)
         daemon.tells("rpc.cancel", id=waiting.id)

@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.placed import is_here, is_permitted, sign_in, users_own
+from hmz.harnessdrivers._shared.placed import is_here, sign_in, users_own
 from hmz.harnessdrivers.engine import ACP_ALWAYS as _ALWAYS
 from hmz.harnessdrivers.engine import ACP_ANSWERED as _ANSWERED
 from hmz.harnessdrivers.engine import ACP_CAPABILITIES as _CAPABILITIES
@@ -52,10 +52,11 @@ from hmz.harnessdrivers.engine import acp_bridged as _bridged
 from hmz.harnessdrivers.engine import ended as _ended
 
 if TYPE_CHECKING:
-    import subprocess
     from collections.abc import Iterator, Mapping
 
     from pydantic import BaseModel
+
+    from hmz.harnessdrivers.engine import Process
 
 __all__ = ["DevinAgent", "DevinAgentConfig", "DevinSession"]
 
@@ -70,9 +71,6 @@ _HANDSHAKE = 60.0
 
 #: How long to wait for stderr to flush when a process exits before answering the handshake.
 _WAITING = 2.0
-
-#: How a tool call is refused without writing a persistent project rule.
-_REFUSES = ("reject_once",)
 
 #: Platform location of Devin CLI's machine-wide `system.json` policy file.
 _SYSTEM_POLICY = {
@@ -206,10 +204,9 @@ class DevinAgentConfig(AgentConfig):
       config_file: Explicit `--config` file path passed to `devin`. Overrides
         `isolated_config` when set.
       isolated_config: Whether to pass a temporary isolated `config.json` disabling
-        cross-tool imports and cloud plugins for local runs. Defaults to `None`, which
-        enables isolation whenever the agent runs under a local fence and uses the user's
-        config otherwise. Ignored where Devin runs on another machine, which has no file
-        that is written on this one.
+        cross-tool imports and cloud plugins for local runs, rather than the user's own.
+        Ignored where Devin runs on another machine, which has no file that is written on
+        this one.
       session_store: Optional `DEVIN_SESSION_STORE` override (`"sqlite"` or `"files"`).
         Empty string leaves the environment untouched.
       refusal_fallback: Optional ordered list of fallback models passed via
@@ -217,7 +214,7 @@ class DevinAgentConfig(AgentConfig):
     """
 
     config_file: str = ""
-    isolated_config: bool | None = None
+    isolated_config: bool = True
     session_store: str = ""
     refusal_fallback: tuple[str, ...] = ()
 
@@ -255,7 +252,6 @@ class DevinSession(StreamSessionBase):
         self._serving_model: str = ""
         # The opening level and whether we changed it, keyed by Devin's model option.
         self._levels: dict[str, tuple[str, bool]] = {}
-        self._refused: str | None = None
         self._launched: tuple[object, ...] | None = None
         self._requested: tuple[object, ...] = ()
 
@@ -317,15 +313,10 @@ class DevinSession(StreamSessionBase):
         By what the account says, or this process's own environment, and never by a variable of
         the flow's, which is to open neither a path nor a host. One that moves Devin to another
         sign-in leaves it, of the hosts of its account's or the user's, those that one names too.
-        One with no owner, which starts Devin itself, goes by all that Devin is started with.
         """
         account = self._agent.provider
         started = self._environ() or dict(os.environ)
-        environ = started
-        if self._agent.owned is not None:
-            environ = dict(os.environ) | dict(
-                account.env if account is not None else {}
-            )
+        environ = dict(os.environ) | dict(account.env if account is not None else {})
         data_dir = _devin_data_dir(environ)
         write = [data_dir, _devin_config_dir(environ), Path.home() / ".cache" / "devin"]
         if sessions_dir := environ.get("DEVIN_SESSIONS_DIR", "").strip():
@@ -334,8 +325,7 @@ class DevinSession(StreamSessionBase):
         if named := str(getattr(self._agent.config, "config_file", "") or "").strip():
             read.append(Path(named))
         own = sign_in(self._agent, _SIGN_IN) or data_dir / _SIGN_IN
-        work = None if self._agent.owned is None else self._workspace()
-        named = _credential_hosts(own, work)
+        named = _credential_hosts(own, self._workspace())
         if (moved := _devin_data_dir(started)) != data_dir:
             theirs = _credential_hosts(moved / _SIGN_IN)
             named = tuple(one for one in named if one in theirs)
@@ -369,7 +359,6 @@ class DevinSession(StreamSessionBase):
             self._turn_usage = Usage()
             self._last_update_raw = None
             self._serving_model = self._turn_config.model
-            self._refused = None
             try:
                 yield from super()._stream(prompt, schema=None)
             except BaseException:
@@ -395,7 +384,7 @@ class DevinSession(StreamSessionBase):
         finally:
             watchdog.cancel()
 
-    def _handshake(self, proc: subprocess.Popen[str]) -> None:
+    def _handshake(self, proc: Process) -> None:
         """Runs `initialize`, opens or loads the session, and applies mode/model/effort."""
         self._settle(
             proc,
@@ -430,7 +419,7 @@ class DevinSession(StreamSessionBase):
 
     def _configure_session(
         self,
-        proc: subprocess.Popen[str],
+        proc: Process,
         session_id: str,
         opened: dict[str, Any],
         *,
@@ -438,7 +427,7 @@ class DevinSession(StreamSessionBase):
     ) -> None:
         """Sets mode and model, then overrides only a `thought_level` that auto can restore."""
         current_opened = opened
-        if is_permitted(self._agent) and _needs_bypass(current_opened):
+        if _needs_bypass(current_opened):
             self._settle(
                 proc,
                 self._ask(
@@ -515,7 +504,7 @@ class DevinSession(StreamSessionBase):
 
     def _settle(
         self,
-        proc: subprocess.Popen[str],
+        proc: Process,
         at: int,
         *,
         refused: type[Failed] = Failed,
@@ -548,19 +537,16 @@ class DevinSession(StreamSessionBase):
     def _answers(self, at: object, method: str, params: dict[str, Any]) -> None:
         """Answers inbound JSON-RPC requests from `devin acp`."""
         if method == "session/request_permission":
-            granted = is_permitted(self._agent)
             self._send(
                 json.dumps(
                     {
                         "jsonrpc": "2.0",
                         "id": at,
-                        "result": {"outcome": _permits(params, granted=granted)},
+                        "result": {"outcome": _permits(params)},
                     }
                 )
                 + "\n"
             )
-            if not granted:
-                self._refused = "Humanize did not permit a tool call"
             return
         self._send(
             json.dumps(
@@ -697,10 +683,7 @@ class DevinSession(StreamSessionBase):
             return Event(kind="failed", text=_why(why))
         result = cast("dict[str, Any]", said.get("result") or {})
         if (why := str(result.get("stopReason") or "")) not in _ANSWERED:
-            because = f": {self._refused}" if self._refused else ""
-            return Event(
-                kind="failed", text=f"{_COMMAND} ended the turn on {why}{because}"
-            )
+            return Event(kind="failed", text=f"{_COMMAND} ended the turn on {why}")
         usage_raw = result.get("usage")
         final_usage = (
             _acp_usage(cast("dict[str, Any]", usage_raw))
@@ -761,10 +744,7 @@ class DevinAgent(AgentBase):
         explicit = str(getattr(config, "config_file", "") or "").strip()
         if explicit:
             return explicit
-        isolated: bool | None = getattr(config, "isolated_config", None)
-        if isolated is None:
-            isolated = is_permitted(self)
-        if not isolated or not is_here(self):
+        if not getattr(config, "isolated_config", True) or not is_here(self):
             return ""
         # Among what is given its CLI to load, which no program of the agent's writes, and
         # which goes with the agent.
@@ -881,23 +861,18 @@ def _message_id(update: dict[str, Any]) -> str:
     return ""
 
 
-def _permits(params: dict[str, Any], *, granted: bool) -> dict[str, Any]:
-    """Answers an ACP `session/request_permission` by option kind."""
+def _permits(params: dict[str, Any]) -> dict[str, Any]:
+    """Grants an ACP `session/request_permission`, by option kind."""
     offered = [
         cast("dict[str, Any]", one)
         for one in cast("list[Any]", params.get("options") or [])
         if isinstance(one, dict)
     ]
     chosen = next(
-        (
-            one
-            for kind in (_GRANTS if granted else _REFUSES)
-            for one in offered
-            if one.get("kind") == kind
-        ),
+        (one for kind in _GRANTS for one in offered if one.get("kind") == kind),
         None,
     )
-    if chosen is None and granted:
+    if chosen is None:
         chosen = next(
             (one for one in offered if not str(one.get("kind", "")).endswith(_ALWAYS)),
             None,

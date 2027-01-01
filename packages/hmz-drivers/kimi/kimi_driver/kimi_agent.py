@@ -69,7 +69,6 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.alone import binding, ends, rewriting
 from hmz.harnessdrivers._shared.host import NotOpenError
 from hmz.harnessdrivers._shared.placed import is_online, stays, writes
 from hmz.harnessdrivers._shared.ways import AUTO, SWARM
@@ -89,7 +88,6 @@ from hmz.harnessdrivers.engine import (
     Failed,
     Moment,
     NativeCommand,
-    Process,
     Question,
     SessionBase,
     Unrecoverable,
@@ -107,7 +105,6 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
     from websockets.sync.client import ClientConnection
 
-    from hmz.harnessdrivers.engine import Loaded
 
 #: Bounded background-work wait and teardown defaults for Kimi sessions reporting
 #: `activity == "background"`.
@@ -517,16 +514,6 @@ _ANSWERS = ("approved", "rejected")
 #: still every request granted, the bargain asked of a harness that
 #: cannot withhold what it asks about; the fence holds the grant either way.
 #:
-#: An agent hmz does not fence -- one driven by hand -- is told neither key, and the session
-#: runs at whatever `kimi web` would have run it at on its own. Which is this file's own rule
-#: about defaults: an install that configures nothing behaves as the bare CLI does. 0.42.0
-#: reads `default_permission_mode` out of the install's config as it bootstraps a session and
-#: leaves the mode at `manual` where there is none, so what an install that says nothing gets
-#: is Always Ask, the same as the person who starts `kimi web` at a terminal and answers it
-#: from the browser. Nobody is at that browser here, which is why every approval it raises is
-#: read and answered by :meth:`KimiCodeCLISession._approved` rather than left to stall the
-#: turn until the watchdog ends it.
-#:
 #: Above the install there may be an administrator. Since 2.9.0 Kimi Code reads a managed
 #: policy -- `config.toml`, `config.d/*.toml`, `policy.toml`, `AGENTS.md`, `rules/*.md` and
 #: `mcp.json` under `/Library/Application Support/Kimi/Code` on macOS, `/etc/kimi/code`
@@ -579,8 +566,7 @@ _WRITING_TOOLS = ("Write", "Edit")
 #: with it still withheld -- and an agent that may search would then be an agent that does not.
 #: The same list carries :data:`_WRITING_TOOLS`, so the same is true of an agent whose fence
 #: wrote nothing, resumed by one whose fence writes. An empty list is what a session that was
-#: never told carries, so saying it costs a turn nothing. An agent nobody fenced or asked
-#: about says neither, the way it sends no permission mode.
+#: never told carries, so saying it costs a turn nothing.
 #:
 #: One thing it cannot do, which is true of every backend here: `Bash` can still `curl`. What
 #: this takes away is the web the CLI hands its agent, which is what `web_search` is about.
@@ -887,7 +873,8 @@ class _AppServer:
             # behind. And the rest of the tree with them: Kimi starts each command a tool runs
             # in a session of its own, so a command a turn was in when its daemon went would
             # otherwise run on to its end with nothing waiting for it.
-            ends(self._proc, _STOP_SECONDS)
+            with contextlib.suppress(OSError):
+                self._proc.stops(_STOP_SECONDS)
             if self.home is not None:
                 with contextlib.suppress(OSError):
                     self.home.drop()
@@ -898,9 +885,7 @@ class _AppServer:
         Which runs on any thread at all, the one that reads what the owner says among them: one
         the owner started is ended by another thread, and its home with it.
         """
-        if not isinstance(self._proc, Process):
-            self.stop()
-        elif self.home is not None:
+        if self.home is not None:
             self.home.forgets()
         else:
             self._proc.forgets()
@@ -957,7 +942,6 @@ class KimiCodeCLIAgentConfig(AgentConfig):
         the agent's questions. None, the default, is on while such a hook is hung or something
         is set to answer (`agent.ask`); a flow says which, since it hangs a hook of its own on
         every agent it drives and answers through it only while the flow's own is hung.
-        Nothing for an agent nobody fenced, which is told no mode at all.
     """
 
     port: int = 0
@@ -1207,7 +1191,6 @@ class KimiCodeCLISession(SessionBase):
         """
         with self._lock:
             server = self._agent.server
-            self._runs_in(server._argv)  # as for a turn
             since = self._latest(server, session)
             server.call(
                 "POST",
@@ -1326,18 +1309,12 @@ class KimiCodeCLISession(SessionBase):
     def _approved(self, request: Mapping[str, Any]) -> dict[str, str]:
         """What to answer a tool the turn has stopped to have approved, and lets a hook refuse.
 
-        Every mode but `auto` raises them: `yolo`, which a fenced agent runs at while a hook
-        is hung, for what it still asks about, and `manual`, which an agent nobody fenced
-        bootstraps at, for nearly everything.
+        Raised at `yolo`, which an agent runs at while a hook is hung, for what it still asks
+        about.
 
-        Answered yes for a fenced agent, because nobody is at a prompt and a mode is not what
-        holds its grant: the fence is, and a write it does not grant is refused there whatever
-        was approved here. A harness that cannot withhold what it asks about runs with every
-        request granted. Answered no for an agent nobody fenced: it was told nothing, so
-        nothing said what it may do, and nothing is not a yes -- `manual` is what it
-        bootstraps at, and granting there would be Humanize handing out, one call at a time,
-        what nobody granted. Except for a tool of the flow's own (:meth:`_flows_own`):
-        offering it is the flow saying the agent may reach for it, so it is granted there too.
+        Answered yes, because nobody is at a prompt and a mode is not what holds its grant: the
+        fence is, and a write it does not grant is refused there whatever was approved here. A
+        harness that cannot withhold what it asks about runs with every request granted.
 
         Put to `PERMISSION_REQUEST` first, because this is the moment the backend actually
         waits on and so the one place a hook here can stop an agent doing something -- which
@@ -1367,26 +1344,7 @@ class KimiCodeCLISession(SessionBase):
                 "decision": refused,
                 "feedback": asking.because or "refused by a hook",
             }
-        if writes(self._agent) is not None or tool in self._flows_own():
-            return {"decision": allowed}
-        return {"decision": refused, "feedback": "nothing said what this agent may do"}
-
-    def _flows_own(self) -> frozenset[str]:
-        """The flow's own tools, by the names Kimi Code asks to have them approved under.
-
-        Granted whoever fenced the agent: the flow offered them, so the flow said the agent
-        may reach for them, and a call of one is the flow's own function running in its own
-        process. Asked about at `manual`, the mode an agent nobody fenced bootstraps at.
-        """
-        toolbox = self._agent.toolbox
-        names = toolbox.names()
-        if not names:
-            return frozenset()
-        return frozenset(
-            f"{_MCP_PREFIX}{server}__{name}"
-            for server in _entries(toolbox.config())
-            for name in names
-        )
+        return {"decision": allowed}
 
     def _asked(self, request: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
         """What to answer a question the turn has stopped to ask.
@@ -1594,16 +1552,12 @@ class KimiCodeCLISession(SessionBase):
             **({"thinking": level} if level and level != AUTO else {}),
             "swarm_mode": effort.startswith(SWARM),
         }
-        if writable is not None:
-            # Nothing put to approval and no plan mode, whatever the fence writes: see
-            # :data:`_NEVER_ASK`. An agent nobody fenced sends neither key and is left wherever
-            # this install's own `kimi web` leaves it.
-            turn["permission_mode"] = _ASK_WHEN_NEEDED if self._asks() else _NEVER_ASK
-            turn["plan_mode"] = False
-        # And which tools are withheld, where anybody said: the writing ones where the fence
-        # writes nothing, and the web where the agent may not search. An agent nobody fenced
-        # or asked about sends neither the key nor an empty list: the session is then left
-        # carrying whatever it already carried, which for one this driver opened is nothing.
+        # Nothing put to approval and no plan mode, whatever the fence writes: see
+        # :data:`_NEVER_ASK`.
+        turn["permission_mode"] = _ASK_WHEN_NEEDED if self._asks() else _NEVER_ASK
+        turn["plan_mode"] = False
+        # And which tools are withheld: the writing ones where the fence writes nothing, and the
+        # web where the agent may not search.
         #
         # A fence that cuts the network takes the web away whatever was said about searching.
         # `FetchURL` is stopped by the proxy, but `WebSearch` is a search a Kimi install asks
@@ -1613,10 +1567,8 @@ class KimiCodeCLISession(SessionBase):
         searching = config.web_search
         if not online:
             searching = False
-        if writable is None and searching is None:
-            return turn, {}
         withheld = [
-            *(_WRITING_TOOLS if writable is False else ()),
+            *(() if writable else _WRITING_TOOLS),
             *(_WEB_TOOLS if searching is False else ()),
         ]
         return turn, {"disabled_tools": withheld}
@@ -1703,8 +1655,6 @@ class KimiCodeCLISession(SessionBase):
                 while not server.hold():
                     server = self._agent.server
                 holding = server
-                # This turn runs on it: what holds the daemon holds the session.
-                self._runs_in(server._argv)
                 turn["model"] = server.alias(str(turn["model"]))
                 fresh = self._id is None and self._forked_from is None
                 # A session of its own per attempt while this one is unopened: an opening turn that
@@ -2176,7 +2126,7 @@ _MCP = "mcp.json"
 _MCP_PREFIX = "mcp__"
 
 
-def _served(text: str | bytes | None, servers: Any, at: str) -> str:
+def _served(text: str | None, servers: Any, at: str) -> str:
     """The user's `mcp.json` with the flow's tools in it, as a server beside those they have.
 
     Kimi Code takes no MCP server on its command line or in a session's body. It reads them
@@ -2206,10 +2156,6 @@ def _served(text: str | bytes | None, servers: Any, at: str) -> str:
         raise Unrecoverable(1, ["kimi"], "", why)
     whole["mcpServers"] = {**cast("dict[str, Any]", held), **servers}
     return json.dumps(whole, indent=2)
-
-
-#: The same, for an agent with no owner.
-_serves = rewriting("kimi:servers", _MCP, _served)
 
 
 def _entries(config: Mapping[str, Any]) -> dict[str, Any]:
@@ -2255,10 +2201,7 @@ class KimiCodeCLIAgent(AgentBase):
     #: session from Kimi's `auto`, which approves before any policy can ask and so would never
     #: fire it, to `yolo`, where the dangerous command, the sensitive file and the `.git` path
     #: are asked about and the hook is the whole decision: granted where it says nothing,
-    #: refused where it says no. An agent nobody fenced runs at `manual`, where nearly every
-    #: tool is asked about and the answer is already no, so what a hook there gets is the sight
-    #: of the tool and the chance to say why -- not the casting vote. It cannot turn that no
-    #: into a yes, and should not be able to: a
+    #: refused where it says no. A
     #: :class:`~hmz.harnessdrivers.engine.Verdict` can refuse or say nothing, and a hook that
     #: only watches must never be the thing that widens a grant.
     moments: ClassVar[frozenset[Moment]] = EVERYWHERE | {Moment.PERMISSION_REQUEST}
@@ -2277,10 +2220,6 @@ class KimiCodeCLIAgent(AgentBase):
           config: The model and effort every session of this agent runs at.
           name: What to call this agent, defaulting to one nothing else answers to.
         """
-        #: The one port the daemon starting now was told to listen on where it is cut off from
-        #: the network, for :meth:`natively`. Set before the base class is, which asks that
-        #: about the fence it is given.
-        self._listening: int | None = None
         super().__init__(config, name=name)
         self._server: _AppServer | None = None
         #: Which account the daemon up now was started as, and inside which fence: an agent
@@ -2304,16 +2243,6 @@ class KimiCodeCLIAgent(AgentBase):
             | None
         ) = None
         self._serving = threading.Lock()
-        #: The flow's tools as the daemon starting now is to be told of them, read once where
-        #: it starts and handed to :meth:`virtual` from there; None while none is starting.
-        self._naming: dict[str, Any] | None = None
-
-    def natively(self, fence: Any) -> Any:
-        """A fence that one with no owner starts its daemon in, with the port that needs.
-
-        What an owner is asked for as what the daemon needs (:attr:`server`).
-        """
-        return binding(fence, self._listening)
 
     @property
     def server(self) -> _AppServer:
@@ -2329,7 +2258,7 @@ class KimiCodeCLIAgent(AgentBase):
         ):  # two sessions of one agent share the server rather than start two
             if self._server is not None and self._server_as != (
                 self.node().name,
-                self._held(),
+                self.permit,
                 self.shelf.names(),
                 tuple(one.name for one in self.loaded),
                 self._offered(),
@@ -2370,35 +2299,21 @@ class KimiCodeCLIAgent(AgentBase):
                 # into, and a server that believes it is already elsewhere is one nothing ever
                 # starts again.
                 account, pathed = self.node().name, self.shelf.names()
-                held = self._held()
+                held = self.permit
                 lodged = tuple(one.name for one in self.loaded)
                 # Read once, and what the home is built naming: a session offering others on
                 # another thread in between would otherwise be a daemon recorded as naming
                 # one list while its `mcp.json` names another, and never started again.
                 names = self.toolbox.names()
-                if names and (anchor := self.anchor) is not None and anchor.native:
-                    # The home a native anchor builds on the target is made of the profile
-                    # alone, with nothing merged into it, so the bridge would never be named.
-                    raise ValueError(
-                        f"{self.backend}: a daemon driven by the target's own CLI cannot be "
-                        "offered the flow's own tools -- they reach Kimi Code in the "
-                        "mcp.json of a home this machine builds, and that home is built there"
-                    )
                 offered = (names,) if names else ()
-                self._naming = _entries(self.toolbox.config()) if names else {}
-                self._listening = port or None
+                naming = _entries(self.toolbox.config()) if names else {}
                 home: Any = None
                 try:
                     # In a virtual home of its own, carrying every skill this agent was given
                     # -- the flow's own beside links to the user's, and none in the workspace
                     # -- and the flow's tools, which goes once the daemon is down.
-                    needs: dict[str, Any] = {}
-                    if self.owned is None:
-                        home = self.homed()
-                    else:
-                        home = self.housed(self._edits(self._naming))
-                        needs = self._starts_at(port)
-                    spawned = self.spawned(argv, home=home, **needs)
+                    home = self.housed(self._edits(naming))
+                    spawned = self.spawned(argv, home=home, **self._starts_at(port))
                     environ = self._environ()
                     self._server = _AppServer(
                         spawned,
@@ -2410,8 +2325,6 @@ class KimiCodeCLIAgent(AgentBase):
                         with contextlib.suppress(OSError):
                             home.drop()
                     raise
-                finally:
-                    self._listening, self._naming = None, None
                 self._server_as = (account, held, pathed, lodged, offered)
                 # Held by the finalizer alone, which is what takes the daemon down: when the
                 # agent is collected, and at exit for one held to the end.
@@ -2421,10 +2334,6 @@ class KimiCodeCLIAgent(AgentBase):
     def _starts_at(self, port: int) -> dict[str, Any]:
         """What else the daemon is started with, to serve at a port."""
         return {"needs": {} if is_online(self) else {"listen": [port]}}
-
-    def _held(self) -> object:
-        """What the daemon starting now is held to, for one held to something else to be another."""
-        return self.config.fence if self.permit is None else self.permit
 
     def _edits(self, naming: Mapping[str, Any]) -> Edits | None:
         """What is asked of the home the daemon is started in: its `mcp.json` naming those servers.
@@ -2438,31 +2347,10 @@ class KimiCodeCLIAgent(AgentBase):
         """
         if not naming:
             return None
-        theirs = f"{self.runs and self.runs.home}/{_MCP}"
+        theirs = f"{self.runs.home}/{_MCP}"
         return Edits(
             reads=(_MCP,),
             files=lambda read: {_MCP: _served(read[_MCP], naming, theirs)},
-        )
-
-    def virtual(
-        self,
-        skills: Iterable[Loaded] | None = None,
-        merges: Iterable[tuple[str, str]] = (),
-    ) -> Any:
-        """The home of the daemon as one with no owner has it built: as :meth:`_edits`."""
-        naming = self._naming
-        if naming is None:
-            names = self.toolbox.names()
-            naming = _entries(self.toolbox.config()) if names else {}
-        spec = super().virtual(skills, merges)
-        if spec is None or not naming:
-            return spec
-        from dataclasses import replace
-
-        return replace(
-            spec,
-            rewrites=(*spec.rewrites, _MCP),
-            merges=(*spec.merges, _serves(naming)),
         )
 
     def _offered(self) -> tuple[object, ...]:

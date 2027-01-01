@@ -833,6 +833,7 @@ pub fn compared(fixture: &Path, root: &Path, listed: &[Difference]) -> Value {
         if said["refused"]["by"] == "driver" {
             continue;
         }
+        let mut sides = BTreeMap::<usize, BTreeSet<bool>>::new();
         let found = case_compared(&recorded, &case, &said);
         let found_wrong = found.wrong.into_iter();
         wrong.extend(found_wrong.map(|one| format!("{}: {one}", case.name)));
@@ -849,11 +850,21 @@ pub fn compared(fixture: &Path, root: &Path, listed: &[Difference]) -> Value {
                     && is_of(&known.variants, &case.variant)
             };
             match listed.iter().position(is_it) {
-                Some(at) => drop(met.insert(at)),
+                Some(at) => {
+                    met.insert(at);
+                    sides.entry(at).or_default().insert(is_with);
+                }
                 None => {
                     let how = if is_with { "with" } else { "without" };
                     wrong.push(format!("{}: {of} {how} {one}", case.name));
                 }
+            }
+        }
+        // Of one thing in the place of another, neither is there alone.
+        for (at, sides) in sides {
+            let known = &listed[at];
+            if sides.len() < 2 && !known.with.is_empty() && !known.without.is_empty() {
+                wrong.push(format!("{}: {} is listed of both", case.name, known.of));
             }
         }
     }

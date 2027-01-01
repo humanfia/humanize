@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import errno
 from concurrent.futures import Future
-from dataclasses import replace
 from itertools import count
 from typing import TYPE_CHECKING, Any, cast
 
@@ -110,24 +109,27 @@ class Here:
 
 
 def owning(
-    made: type[AgentBase], harness: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    made: type[AgentBase],
+    harness: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    **said: Any,
 ) -> Here:
     """Has each agent of a class have an owner that starts its CLI, as its driver has one.
 
-    One made with a fence is held to a permission that writes where it works, which is all that
-    such an owner is told: nothing here puts a fence up.
+    Held to nothing, but by :func:`~.owner_scripted.fenced`, which is all that such an owner is
+    told: nothing here puts a fence up. What `runs` says besides is `said`.
     """
     here = Here(tmp_path, harness)
     here.programs.keeps.of_user(tmp_path / "home").mkdir(parents=True, exist_ok=True)
     names, makes = count(1), made.__init__
 
     def owned(self: AgentBase, config: AgentConfig, *rest: Any, **over: Any) -> None:
-        makes(self, replace(config, fence=None), *rest, **over)
+        makes(self, config, *rest, **over)
         name = f"s{next(names)}"
-        work = str(here.at / "work")
-        rules = () if config.fence is None else (("/", "read"), (work, "write"))
         home = here.programs.keeps.of_user(tmp_path / "home")
-        self.owned = here.session(name, rules, home=str(home), kept=str(home))
+        at: dict[str, Any] = {"home": str(home), "kept": str(home), **said}
+        self.owned = here.session(name, **at)
 
     monkeypatch.setattr(made, "__init__", owned)
     return here

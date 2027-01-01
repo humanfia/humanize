@@ -8,7 +8,7 @@ is already up, so a turn no longer pays for a CLI starting.
 
 Not every turn can go that way. The protocol's process is configured by its command line, and
 what `grok agent` carries of an agent is a short list: a model, an effort, an approval, a
-profile, a plugin directory and the leader, beside the debugging and the endpoints. It has no
+profile and a plugin directory, beside the debugging and the endpoints. It has no
 `--tools`, no `--disable-web-search`, no `--json-schema`, no `--sandbox`, no `--max-turns`, no
 `--no-subagents` and no `--rules` -- each of those seven refused outright, `error: unexpected
 argument` -- so a fence that writes nothing, whose tools are an allowlist, an agent told not to
@@ -58,12 +58,11 @@ in the directory worked in, which are theirs, not Humanize's, to write. And on a
 kernel gives unprivileged users no user namespace, 1.0.24 does not start under any profile at
 all, built-ins included: `bwrap: setting up uid map: Permission denied`.
 
-What a fence does change here is the leader. Grok Build hands a conversation to a shared
-leader process where it is told to, and that process is whoever started it -- outside the
-fence, reached over a Unix socket the fence does not govern -- so a fenced conversation that
-joined it would run its tools unfenced. Grok Build's own sandbox refuses the leader for the
-same reason; a fenced conversation here is always started with `--no-leader`, and one told to
-join the leader is refused (:meth:`GrokBuildAgent._serves`).
+Grok Build may hand a conversation to a shared leader process, and that process is whoever
+started it -- outside the fence, reached over a Unix socket the fence does not govern -- so a
+conversation that joined it would run its tools unfenced. Grok Build's own sandbox refuses the
+leader for the same reason; a conversation here is always started with `--no-leader`
+(:data:`_ALONE`).
 
 In a chat every line is said as text, there being no catalog of native input: Grok Build is
 driven over the Agent Client Protocol, a turn being a text block of `session/prompt` (or the
@@ -86,9 +85,9 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.harnessdrivers._shared.placed import (
     is_here,
+    is_local,
     is_mirrored,
     is_online,
-    is_permitted,
     writes,
 )
 from hmz.harnessdrivers.engine import ACP_ALWAYS as _ALWAYS
@@ -108,7 +107,6 @@ from hmz.harnessdrivers.engine import (
     Saying,
     SessionBase,
     StreamSessionBase,
-    Unfenced,
     Unrecoverable,
     Unserved,
     Usage,
@@ -123,10 +121,11 @@ from hmz.harnessdrivers.engine import ended as _ended
 from . import requirements
 
 if TYPE_CHECKING:
-    import subprocess
     from collections.abc import Callable, Iterator, Mapping
 
     from pydantic import BaseModel
+
+    from hmz.harnessdrivers.engine import Process
 
 #: What the CLI is installed as.
 _COMMAND = "grok"
@@ -236,10 +235,7 @@ def _granted(
     Read off what holds the agent and nothing else. A fence that writes nothing is approved its
     tools and started with :data:`_READERS` only, and :data:`_SEARCHERS` beside them where the
     agent may search the web; one that writes somewhere is approved every tool, the fence
-    deciding where its writes land. And an agent with no fence -- one driven by hand --
-    is told nothing whatever: no approval, no allowlist. It is one `grok` decides for itself
-    -- its own prompting, the permission rules this machine carries, the tools it starts with
-    -- which is exactly what `grok -p` does when nobody hands it a flag.
+    deciding where its writes land.
 
     Where always-approve is locked off (:data:`.requirements.LOCK`), nothing either: the
     conversation is held open on the protocol, every tool comes to the client to be granted, and
@@ -258,49 +254,19 @@ def _granted(
     Returns:
       The flags, to go on the command line as they are.
     """
-    may_write = writes(agent)
-    if may_write is None or locked:
+    if locked:
         return ()
-    if may_write or bridged:
+    if writes(agent) or bridged:
         return (_APPROVAL,)
     allowed = _READERS + (_SEARCHERS if _searches(agent) else ())
     return (_APPROVAL, "--tools", ",".join(allowed))
 
 
-#: How a tool call is refused, as `_GRANTS` is how one is permitted: the kind rather than the
-#: id, for the reason ACP gives that field. One kind rather than the two the protocol has,
-#: because the other one is not the same refusal. Run against 1.0.24, `reject_always` writes
-#: the refusal into that project's own configuration -- `User rejected the execution and
-#: excluded 'echo hello-from-grok' from future runs in this project` -- which is one refused
-#: turn leaving a rule behind it on somebody's machine -- where a refusal is reached for an
-#: agent driven by hand, whose whole meaning is that Humanize settles nothing about this
-#: machine. So a request
-#: offering no `reject_once` falls through to `cancelled` instead of to that: refusing without
-#: writing anything down is worth more than refusing in the agent's preferred words.
-#:
-#: What either comes to is the same turn anyway: 1.0.24 fails the tool call with `User
-#: rejected the execution for tool run_terminal_command` and answers `session/prompt` with
-#: `stopReason: cancelled`, which :meth:`_answered` reads as a turn that did not answer. So a
-#: refusal here is a failed turn a flow can read, not a turn left hanging on a client that
-#: said nothing.
-_REFUSES = ("reject_once",)
-
-#: What each answer to the leader question is said with, and why there are three of them.
-#: A leader is one backend process shared by every client that asks for it, and which a
-#: `grok agent` joins is not its own choice: it follows `[cli] use_leader` in the
-#: `~/.grok/config.toml` of whoever is at this machine. So `--no-leader` is the answer
-#: Humanize has always given, and goes on giving unless it is told otherwise -- a flow whose
-#: sessions all landed on one backend because of a line in somebody's config file would be
-#: running something other than what it was measured as. `--leader` is the opposite answer
-#: said out loud, and None is the question left to that config file, which is the bare CLI's
-#: own behaviour. The two flags refuse each other -- `the argument '--leader' cannot be used
-#: with '--no-leader'` -- which is why this is one setting with three answers rather than two
-#: settings that could contradict.
-_LEADING: dict[bool | None, tuple[str, ...]] = {
-    False: ("--no-leader",),
-    True: ("--leader",),
-    None: (),
-}
+#: What keeps a conversation on a process of its own. A leader is one backend process shared by
+#: every client that asks for it, and which a `grok agent` joins is not its own choice: it
+#: follows `[cli] use_leader` in the `~/.grok/config.toml` of whoever is at this machine. It is a
+#: process of whoever came first, started outside the fence and as that one's account.
+_ALONE = "--no-leader"
 
 #: What each kind of line reads as. A tool call that is only being updated is not shown
 #: again: it was shown when it started, and a row per status is a transcript of statuses.
@@ -446,7 +412,6 @@ class GrokBuildSession(StreamSessionBase):
         #: refused none. Kept because Grok Build answers a refused prompt with `stopReason:
         #: cancelled` and says nothing about who cancelled it, and a turn that reads as the
         #: CLI giving up is a turn whose flow cannot tell a refusal from a fault.
-        self._refused: str | None = None
         #: What a run of `grok -p` said of an always-approve lock it found, which no probe
         #: here saw: a fenced turn under it is one whose tool calls nobody approved.
         self._locked_out = ""
@@ -539,7 +504,7 @@ class GrokBuildSession(StreamSessionBase):
         with self._lock:
             self._requested = self._settings()
             self._said, self._failed, self._shown = [], None, set()
-            self._costing, self._saying, self._refused = Usage(), Saying(), None
+            self._costing, self._saying = Usage(), Saying()
             try:
                 yield from super()._stream(prompt)
             except BaseException:
@@ -679,7 +644,7 @@ class GrokBuildSession(StreamSessionBase):
         # shorter test would send every turn of every such conversation to the command line
         # for a flag it was never going to write.
         return bool(
-            (writes(self._agent) is False and not self._held_open())
+            (not writes(self._agent) and not self._held_open())
             or not _searches(self._agent)
             or _extras(config)
         )
@@ -776,7 +741,7 @@ class GrokBuildSession(StreamSessionBase):
         Returns:
           The command, carrying what the protocol's process is configured by: the model, how
           hard to think, the approval a flow watching its agent gives once rather than per
-          tool call, and what it was told about the leader.
+          tool call, and that it joins no leader.
         """
         return [
             _COMMAND,
@@ -792,7 +757,7 @@ class GrokBuildSession(StreamSessionBase):
                 locked=bool(_locks(self._agent)),
                 bridged=bool(self._agent.toolbox.offered()),
             ),
-            *_LEADING.get(_leads(self._agent), ()),
+            _ALONE,
             "stdio",
         ]
 
@@ -860,9 +825,7 @@ class GrokBuildSession(StreamSessionBase):
         finally:
             watchdog.cancel()
 
-    def _chooses(
-        self, proc: subprocess.Popen[str], session: str, opened: dict[str, Any]
-    ) -> None:
+    def _chooses(self, proc: Process, session: str, opened: dict[str, Any]) -> None:
         """Puts the session on a gateway's entry, where it opened on another model.
 
         `grok agent` 1.0.50 takes `--model` only for a model in the catalogue it fetched from
@@ -911,7 +874,7 @@ class GrokBuildSession(StreamSessionBase):
 
     def _settle(
         self,
-        proc: subprocess.Popen[str],
+        proc: Process,
         at: int,
         *,
         refused: type[Failed] = Failed,
@@ -954,16 +917,11 @@ class GrokBuildSession(StreamSessionBase):
     def _answers(self, at: object, method: str, params: dict[str, Any]) -> None:
         """Answers something the agent asked us, rather than leaving it waiting on us.
 
-        A tool call it asks permission for is answered by whether there is a fence. Under one
-        the answer is yes, whatever the fence lets it write: `--always-approve` has already
-        approved every tool the process was started with, a request arriving anyway is one a
-        hook of Grok Build's own put in front of the client, and the fence is what holds the
-        grant. With no fence the flag is not sent, so
-        the asking is `grok`'s own and the answer is no -- Humanize, told nothing about this
-        agent, does not grant on its behalf: a machine whose `[ui] permission_mode` is left at
-        `default` asks tool call by tool call, and answering yes there would be Humanize
-        settling what it exists not to settle. Answered either way by the *kind* of the option
-        rather than by its id, which is the agent's own word for it.
+        A tool call it asks permission for is granted, whatever the fence lets it write:
+        `--always-approve` has already approved every tool the process was started with, a
+        request arriving anyway is one a hook of Grok Build's own put in front of the client, and
+        the fence is what holds the grant. Answered by the *kind* of the option rather than by
+        its id, which is the agent's own word for it.
 
         No hook is told. The asking is not a moment a flow could be written against: under a
         fence `--always-approve` has settled every tool before one is asked about -- or, where an
@@ -977,22 +935,16 @@ class GrokBuildSession(StreamSessionBase):
           params: What it asked with, which carries the options for a permission.
         """
         if method == "session/request_permission":
-            granted = is_permitted(self._agent)
             self._send(
                 json.dumps(
                     {
                         "jsonrpc": "2.0",
                         "id": at,
-                        "result": {"outcome": _permits(params, granted=granted)},
+                        "result": {"outcome": _permits(params)},
                     }
                 )
                 + "\n"
             )
-            if not granted:
-                # Remembered so that the turn this ends says who ended it. Grok answers a
-                # refused prompt with `stopReason: cancelled` and nothing about why, and a
-                # flow told only that is a flow reading a refusal as the CLI misbehaving.
-                self._refused = "Humanize did not permit a tool call"
             return
         # Everything else is something this client said it could not do, and an agent asking
         # anyway is told so in the protocol's own words rather than left waiting.
@@ -1155,14 +1107,7 @@ class GrokBuildSession(StreamSessionBase):
             return Event(kind="failed", text=_why(why))
         result = cast("dict[str, Any]", said.get("result") or {})
         if (why := str(result.get("stopReason") or "")) not in _ANSWERED:
-            # Whose refusal it was, where it was this client's. 1.0.24 ends a turn whose tool
-            # call was refused on `cancelled` and says nothing about who refused it, which
-            # reads exactly like the CLI giving up -- so what this client said no to and why
-            # is put back into the diagnostic the flow actually sees.
-            because = f": {self._refused}" if self._refused else ""
-            return Event(
-                kind="failed", text=f"{_COMMAND} ended the turn on {why}{because}"
-            )
+            return Event(kind="failed", text=f"{_COMMAND} ended the turn on {why}")
         spent = int(self._costing.total)
         return Event(
             kind="result",
@@ -1190,7 +1135,7 @@ class GrokBuildSession(StreamSessionBase):
           piped stdin as the prompt.
         """
         self._said, self._failed, self._shown = [], None, set()
-        self._costing, self._saying, self._refused = Usage(), Saying(), None
+        self._costing, self._saying = Usage(), Saying()
         self._locked_out = ""
         config = self._agent.config
         argv = [
@@ -1240,7 +1185,7 @@ class GrokBuildSession(StreamSessionBase):
           What it said, which is nothing for a line saying nothing worth showing.
         """
         if error:
-            if _LOCKED in line and is_permitted(self._agent):
+            if _LOCKED in line:
                 self._locked_out = line.strip()
             return
         said = _parsed(line)
@@ -1366,13 +1311,11 @@ class GrokBuildSession(StreamSessionBase):
         raise ValueError(f"{_COMMAND} named no session")
 
 
-def _permits(params: dict[str, Any], *, granted: bool) -> dict[str, Any]:
-    """Answers a tool call, by the kind of the option rather than by its name.
+def _permits(params: dict[str, Any]) -> dict[str, Any]:
+    """Grants a tool call, by the kind of the option rather than by its name.
 
     Args:
       params: What was asked, which carries the options the agent offers.
-      granted: Whether Humanize says yes: under a fence. Where it does not, the asking is
-        the CLI's own, and so is the tool that does not run.
 
     Returns:
       The outcome to answer with: the best option of the kind called for, and a
@@ -1387,20 +1330,13 @@ def _permits(params: dict[str, Any], *, granted: bool) -> dict[str, Any]:
         if isinstance(one, dict)
     ]
     chosen = next(
-        (
-            one
-            for kind in (_GRANTS if granted else _REFUSES)
-            for one in offered
-            if one.get("kind") == kind
-        ),
+        (one for kind in _GRANTS for one in offered if one.get("kind") == kind),
         None,
     )
-    if chosen is None and granted:
+    if chosen is None:
         # Whatever was offered, an agent that named no kind this client knows being better
-        # answered with one of its own options than with none. Only where it is granted:
-        # the first option of a list is the agent's own best answer, which every 1.0.24
-        # request starts with an `allow_always`, and a refusal that fell through to it would
-        # be a no said as a yes. Never an `always` either way, which is a rule written down.
+        # answered with one of its own options than with none. Never an `always`, which is a
+        # rule written down.
         chosen = next(
             (one for one in offered if not str(one.get("kind", "")).endswith(_ALWAYS)),
             None,
@@ -1501,25 +1437,6 @@ def _searches(agent: AgentBase) -> bool:
       Whether nothing says to disable its web tools.
     """
     return agent.config.web_search is not False and is_online(agent)
-
-
-def _leads(agent: AgentBase) -> bool | None:
-    """What the held-open process is told about the leader.
-
-    What the agent was set up with, except that one held to a permission is never left to the
-    person's `[cli] use_leader`: a leader is a process of whoever came first, started outside
-    the fence and as that one's account, and a conversation that joined it would run its tools
-    there. So each such conversation has a process of its own, whatever its permission. One set
-    up to join it outright never gets this far, :meth:`GrokBuildAgent._serves` having refused it.
-
-    Args:
-      agent: The agent whose conversation this is.
-
-    Returns:
-      The key into :data:`_LEADING`.
-    """
-    leader: bool | None = getattr(agent.config, "leader", False)
-    return leader if not is_permitted(agent) else False
 
 
 #: The flags :func:`_extras` writes, without what each is given.
@@ -1700,14 +1617,6 @@ class GrokBuildAgentConfig(AgentConfig):
     was never offered.
 
     Attributes:
-      leader: Whether this conversation's held-open process joins the leader -- one backend
-        shared by every client that asks for it -- or starts one of its own. False starts its
-        own, which is what Humanize has always done and what keeps a run reproducible: a
-        `use_leader = true` in the `~/.grok/config.toml` of whoever is at this machine would
-        otherwise put every session of a flow on one backend. True joins it, and None leaves
-        the question to that config file, which is the bare CLI's own answer. It is a setting
-        of the process the protocol is held open on, so a conversation every turn of which
-        falls to the command line never reaches it.
       sandbox: The sandbox profile a turn's filesystem and network access is confined by, by
         the name `--sandbox` takes, or "" for the CLI's own -- which is none. Grok Build has
         no built-in ladder of profiles to pick from: `workspace` is a base to extend, and a
@@ -1729,7 +1638,6 @@ class GrokBuildAgentConfig(AgentConfig):
         override` is the other flag and is not this one.
     """
 
-    leader: bool | None = False
     sandbox: str = ""
     max_turns: int = 0
     subagents: bool = True
@@ -1814,8 +1722,7 @@ class GrokBuildAgent(AgentBase):
         said = {k: v for k, v in os.environ.items() if k not in hushed} | added
         key = said.get(_KEY, "")
         speaks = said.get(_SPEAKS, "").strip()
-        here = is_here(self) and not self.works_afar
-        if here and speaks in _APIS and said.get(_AT) and key:
+        if is_local(self) and speaks in _APIS and said.get(_AT) and key:
             headers = (
                 {"x-api-key": key, "anthropic-version": _DATED}
                 if speaks == "messages"
@@ -1829,46 +1736,33 @@ class GrokBuildAgent(AgentBase):
         return added
 
     def _serves(self, config: AgentConfig) -> None:
-        """Refuses what the base class refuses, and a fenced agent set up to join the leader.
-
-        The leader is one backend process shared by every client that joins it, started by
-        whichever came first and reached over a Unix socket, which the fence does not govern.
-        A conversation that joined it would be a fenced client handing its tools to a process
-        outside the fence. Left unsaid, the question is answered `--no-leader` for a fenced
-        agent (:func:`_leads`); said outright, it is refused rather than overruled.
-
-        Args:
-          config: What the agent is to run at.
+        """Refuses what the base class refuses.
 
         And an agent that keeps the CLI's memory out where a requirement pins it on
         (:func:`.requirements.pinned`), which `GROK_MEMORY` cannot turn off. Its `grok` is this
         machine's (:attr:`forgets_afar`), so these are the requirements read.
 
+        Args:
+          config: What the agent is to run at.
+
         Raises:
           Unserved: For whatever the base class refuses, and a requirement pinning on the
             memory the agent keeps out.
-          Unfenced: If the agent is fenced and set up to join the leader.
         """
         super()._serves(config)
-        if getattr(config, "leader", False) is True and config.fence is not None:
-            raise Unfenced(
-                f"{type(self).__name__}: a fenced conversation cannot join the leader, "
-                "which runs its tools outside the fence; set leader to False or None"
-            )
         if why := _remembers(type(self).__name__, config):
             raise Unserved(why)
 
     def locks(self) -> str:
         """Where always-approve is locked off for this agent, if anything locks it.
 
-        Asked only for an agent hmz fences, which is the one it would approve, and only on this
-        machine, whose `grok` is the one asked (:func:`.requirements.locked`); a `grok` on
-        another machine says so on the run instead (:data:`_LOCKED`).
+        Asked only on this machine, whose `grok` is the one asked (:func:`.requirements.locked`);
+        a `grok` on another machine says so on the run instead (:data:`_LOCKED`).
 
         Returns:
           The source of the lock, or "" where there is none.
         """
-        if not is_permitted(self) or not is_here(self) or self.works_afar:
+        if not is_local(self):
             return ""
         if self._probed is None:
             self._probed = requirements.locked(_COMMAND)
