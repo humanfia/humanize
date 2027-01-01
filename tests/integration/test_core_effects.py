@@ -10,6 +10,7 @@ where each unit runs.
 from __future__ import annotations
 
 import ast
+import json
 import re
 from functools import cache
 from pathlib import Path
@@ -590,6 +591,18 @@ def test_a_program_names_no_variable_its_manifest_does_not(package: str) -> None
         f"{', protocol/'.join(PACKAGES[package])}) reads or sets what none of their "
         f"effects.yaml declares, or by a key its source does not tell:\n{said}"
     )
+
+
+def test_what_is_kept_from_every_agent_is_one_list() -> None:
+    """The crate keeps an agent from it, and the drivers hand none of it over."""
+    crate, drivers = (
+        json.loads((ROOT / at / "fence/private.json").read_text())
+        for at in (
+            "packages/coganchor/src",
+            "packages/hmz-drivers/_kit/hmz/drivers/_internal",
+        )
+    )
+    assert crate == drivers
 
 
 def test_what_a_program_is_let_off_is_still_so() -> None:
