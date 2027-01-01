@@ -1046,11 +1046,12 @@ fn a_directory_planted_as_a_link_is_not_written_through() {
     assert!(!outside.join(".bashrc").exists());
 }
 
-/// Claude's home in `user`, with a sign-in that is a while old, and another's files in `store`.
+/// Claude's home in `user`, with a sign-in that is a while old, and another's files in `store`,
+/// which are newer.
 fn beside_a_store(tmp: &Path) -> (PathBuf, PathBuf) {
     let (user, store) = (user(tmp), tmp.join("store"));
     write(&store.join(".credentials.json"), "stored\n");
-    timed(&store.join(".credentials.json"), 1_000_000);
+    timed(&store.join(".credentials.json"), 2_000_000);
     timed(&user.join(".claude/.credentials.json"), 1_000_000);
     fs::create_dir(tmp.join("homes")).expect("made");
     (user, store)
@@ -1127,7 +1128,7 @@ fn a_saved_file_swapped_for_a_link_once_looked_at_is_not_read_through() {
     home.drop_home().expect("dropped");
 
     assert!(swapped.load(Ordering::Relaxed));
-    assert_ne!(read(&real), "stored\n");
+    assert_eq!(read(&real), "refreshed\n");
     assert_eq!(read(&store.join(".credentials.json")), "stored\n");
 }
 
