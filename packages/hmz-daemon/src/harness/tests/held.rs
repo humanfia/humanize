@@ -937,6 +937,39 @@ async fn a_file_of_work_elsewhere_is_read_there() {
     assert_eq!(refused.unwrap_err(), "HarnessDropped");
 }
 
+/// REQ-HRNDRV-052: a file of Humanize's own is none of a session's under another name that it has
+/// in the work or in the home of the CLI; and every other file with two names is read.
+#[tokio::test]
+async fn req_hrndrv_052_what_humanize_keeps_is_read_under_no_other_name() {
+    for permission in [written(), free()] {
+        let one = One::of(permission, |world, _| {
+            std::fs::create_dir_all(world.at("config/hmz")).unwrap();
+            for (kept, name) in [
+                ("config/hmz/settings.toml", "settings"),
+                ("data/hmz/secrets.json", "secrets"),
+                ("work/own", "other"),
+            ] {
+                std::fs::write(world.at(kept), "held").unwrap();
+                for at in ["work", "home/.x"] {
+                    std::fs::hard_link(world.at(kept), world.at(&format!("{at}/{name}"))).unwrap();
+                }
+            }
+        });
+        let reads = async |name: &str| {
+            let asked = json!({"session_id": "s", "path": name});
+            one.pair.asks("work.read", asked).await
+        };
+        for name in ["settings", "secrets"] {
+            assert_eq!(reads(name).await.unwrap_err(), "HarnessSandboxed", "{name}");
+        }
+        assert_eq!(reads("other").await.unwrap()["data"], "aGVsZA==");
+        let asked = json!({"session_id": "s", "reads": ["settings", "secrets", "other"]});
+        let home = one.pair.asks("home.open", asked).await.unwrap();
+        let files = json!({"settings": null, "secrets": null, "other": "held"});
+        assert_eq!(home["files"], files);
+    }
+}
+
 /// A program that is not there is said not to be installed, and what one names no
 /// session for runs on this machine.
 #[tokio::test]

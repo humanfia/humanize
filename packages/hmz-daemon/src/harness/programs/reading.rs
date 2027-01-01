@@ -309,7 +309,7 @@ fn reads_here(of: &Of, at: &str) -> Result<Found, Fault> {
     if !reads_opened(sees.as_ref(), &file, &leads) {
         return Ok(Found::Denied);
     }
-    composer.refuses("path", &leads.to_string_lossy(), &[])?;
+    composer.refuses_opened("path", &file, &leads)?;
     if !file.metadata().map_err(failed)?.is_file() {
         return Ok(Found::Odd);
     }

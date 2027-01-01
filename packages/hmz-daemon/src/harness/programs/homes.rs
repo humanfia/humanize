@@ -412,7 +412,7 @@ pub(super) fn read_for(
     let own = PathBuf::from(composer.runs.home.as_deref().unwrap_or("/"));
     let sees = composer.sees(&of.own)?;
     let may = |file: &File, leads: &Path| {
-        let is_own = composer.refuses("reads", &leads.to_string_lossy(), &[]);
+        let is_own = composer.refuses_opened("reads", file, leads);
         is_own.is_ok() && reads_opened(sees.as_ref(), file, leads)
     };
     let mut files = BTreeMap::new();

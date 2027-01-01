@@ -559,6 +559,11 @@ impl Composer {
         self.guard.refuses(what, Path::new(path), also)
     }
 
+    /// Refuses a file that was opened where it is one of Humanize's own, under whatever name.
+    pub fn refuses_opened(&self, what: &str, file: &File, at: &Path) -> Result<(), Fault> {
+        self.guard.refuses_opened(what, file, at)
+    }
+
     /// Refuses a skill that by now leads out of the flow, or the repository, it was found in, or to
     /// what Humanize keeps besides those: each was looked at once, as its epic began, and may be
     /// where a session writes.
