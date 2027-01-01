@@ -69,15 +69,27 @@ def _touch_point(target: Locator) -> dict[str, float]:
     return {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2}
 
 
-_TOUCH = """(el, [kind, point, buttons]) => el.dispatchEvent(new PointerEvent(kind, {
-    bubbles: true, cancelable: true, composed: true, pointerType: 'touch',
-    pointerId: 1, isPrimary: true, button: 0, buttons,
-    clientX: point.x, clientY: point.y}))"""
-
-
 def _touch(target: Locator, kind: str, point: dict[str, float], buttons: int) -> None:
-    """Sends one pointer event of a finger's, at a point."""
-    target.evaluate(_TOUCH, [kind, point, buttons])
+    """Sends one pointer event of a finger's, at a point.
+
+    To the target as it stands at that moment, as a finger's is: found and sent to in one step,
+    since the list may be drawn anew at any time, and one found a step before may be gone.
+    """
+    target.dispatch_event(  # pyright: ignore[reportUnknownMemberType]
+        kind,
+        {
+            "bubbles": True,
+            "cancelable": True,
+            "composed": True,
+            "pointerType": "touch",
+            "pointerId": 1,
+            "isPrimary": True,
+            "button": 0,
+            "buttons": buttons,
+            "clientX": point["x"],
+            "clientY": point["y"],
+        },
+    )
 
 
 def _long_press(page: Page, target: Locator, hold: int = 550) -> None:
@@ -117,9 +129,11 @@ def test_a_long_press_counts_though_the_page_was_busy(
     with served() as site, opened(site, engine=engine, touch=True) as page:
         folder = _folder(page, project)
         point = _touch_point(folder)
-        # In one task, so that no timer of the page is heard between the press and the lift.
-        folder.evaluate(
-            """(el, point) => {
+        # In one task, so that no timer of the page is heard between the press and the lift, on
+        # what stands at the point as it begins.
+        page.evaluate(
+            """(point) => {
+                const el = document.elementFromPoint(point.x, point.y)
                 const sends = (kind, buttons) => el.dispatchEvent(new PointerEvent(kind, {
                     bubbles: true, cancelable: true, composed: true, pointerType: 'touch',
                     pointerId: 1, isPrimary: true, button: 0, buttons,
