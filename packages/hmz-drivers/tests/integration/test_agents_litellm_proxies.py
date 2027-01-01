@@ -35,13 +35,15 @@ said = json.loads(sys.argv[1])
 before = dict(os.environ)
 
 from hmz.coganchor import providers
+from hmz.coganchor.types import Provider
 from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )
 
 if said["way"]:
-    providers.add("litellm", "mine", said["way"], said["env"])
+    mine = Provider("litellm", "mine", way=said["way"], env=said["env"])
+    providers.lend(mine, None)
 config = LiteLLMAgentConfig(
     model=said["model"], effort="", provider="mine" if said["way"] else ""
 )

@@ -199,13 +199,12 @@ ignore = [
 # crosses to the target, so `pathlib` would only convert them twice. Named rather than the
 # whole of `coganchor`, which also holds the drivers and the facts about the CLIs they drive
 # -- and those write a path the way everything else here does.
-"packages/hmz-drivers/_kit/hmz/coganchor/{anchor,argv,policy,proto,remote,statepaths,transport}.py" = ["PTH"]
+"packages/hmz-drivers/_kit/hmz/coganchor/statepaths.py" = ["PTH"]
 "packages/hmz-drivers/codex/codex_driver/runtime.py" = ["PTH"]
 # A handle and the client it came off, a session and its agent: each pair is two
 # halves of one object, declared in one file or, for an agent and its sessions, in one
 # package, and the underscore keeps the halves out of the package's public surface
 # rather than out of each other's.
-"packages/hmz-drivers/_kit/hmz/coganchor/remote.py" = ["SLF001"]
 "packages/hmz-drivers/_kit/hmz/coganchor/agents/base.py" = ["SLF001"]
 "packages/hmz-drivers/_kit/hmz/coganchor/agents/session.py" = ["SLF001"]
 "packages/hmz-drivers/_kit/hmz/coganchor/agents/session_process.py" = ["SLF001"]

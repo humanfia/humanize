@@ -1,32 +1,24 @@
-"""A fence's paths, rules, carve-outs and wire form, and whether this host can hold one.
+"""A fence's paths, rules and carve-outs.
 
-Read off objects in this process: nothing is spawned and no wall is put up. Whether the host
-can fence is asked of the controller (`fence.able`), which a stand-in answers.
+Read off objects in this process: nothing is spawned and no wall is put up.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import itertools
-import json
 import os
 import stat
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import binary, controller
 from hmz.coganchor import fence as fencing
-from hmz.coganchor._internal.places import config
 from hmz.coganchor.fence import (
-    AUTO,
-    BWRAP,
     DARWIN_DEVICES,
     DARWIN_SYSTEM,
     DEVICES,
-    LANDLOCK,
     LEVELS,
     LINUX_DEVICES,
     LINUX_SYSTEM,
@@ -36,20 +28,10 @@ from hmz.coganchor.fence import (
     TEMPORARY,
     WRITE,
     Fence,
-    able,
-    chosen,
-    confined,
-    enforceable,
-    inside,
-    landlocked,
     natives,
-    needs,
     unconfined,
-    unheld,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
+from hmz.drivers._internal.places import config
 
 HOME = "/home/someone"
 WORK = "/home/someone/work"
@@ -61,18 +43,6 @@ NESTED = [
     for levels in itertools.product(LEVELS, repeat=3)
     if LEVELS.index(levels[0]) >= LEVELS.index(levels[1]) >= LEVELS.index(levels[2])
 ]
-
-#: What this machine can fence as `coganchor` is asked it: `hmz/tests/unit/conftest.py` answers it
-#: for every other unit test, and the tests here are about the asking.
-_ABLE = fencing.able
-_UNHELD = fencing.unheld
-
-
-@pytest.fixture(autouse=True)
-def _asked(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`fence.able` and `fence.unheld` as they are, asking `coganchor`, for the tests of that."""
-    monkeypatch.setattr(fencing, "able", _ABLE)
-    monkeypatch.setattr(fencing, "unheld", _UNHELD)
 
 
 def scoped(local: str, user: str, system: str) -> list[tuple[str, str]]:
@@ -122,7 +92,7 @@ def test_a_home_that_may_be_written_writes_whatever_the_user_may_change(
 
 @pytest.mark.parametrize("uid", [1000, 0])
 @pytest.mark.parametrize("tmpdir", ["", "/", "/srv/tmp"])
-def test_rules_said_confined_or_unconfined_are_so_at_every_workdir(
+def test_rules_said_unconfined_are_so_at_every_workdir(
     monkeypatch: pytest.MonkeyPatch, uid: int, tmpdir: str
 ) -> None:
     monkeypatch.setattr("os.geteuid", lambda: uid)
@@ -138,41 +108,15 @@ def test_rules_said_confined_or_unconfined_are_so_at_every_workdir(
         (".", WRITE),
         ("/tmp", NONE),
     ]
-    workdirs = [home, "/u/sub", "/tmp/x", "/opt/y"]
 
+    seen = 0
     for rules in (r for n in (1, 2, 3) for r in itertools.product(said, repeat=n)):
-        if confined(rules, online=True, home=home):
-            for workdir in workdirs:
-                fence = Fence.of(rules=rules, online=True, workdir=workdir, home=home)
-                assert not fence.open, (rules, workdir)
         if unconfined(rules, online=True, home=home):
-            for workdir in ("/", *workdirs):
+            seen += 1
+            for workdir in ("/", home, "/u/sub", "/tmp/x", "/opt/y"):
                 fence = Fence.of(rules=rules, online=True, workdir=workdir, home=home)
                 assert fence.open, (rules, workdir)
-
-
-def test_rules_that_may_come_to_no_fence_at_some_workdir_are_not_confined(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr("os.geteuid", lambda: 1000)
-    monkeypatch.delenv("TMPDIR", raising=False)
-    # Fenced where the workdir is the home, whose `.` rule takes the home's write away, and
-    # held to nothing beneath it, where the home written writes the whole filesystem.
-    home = "/u"
-    rules = [("/", READ), ("~", WRITE), (".", READ), ("~/sub", WRITE)]
-
-    assert not Fence.of(rules=rules, online=True, workdir=home, home=home).open
-    assert Fence.of(rules=rules, online=True, workdir="/u/sub", home=home).open
-    assert not confined(rules, online=True, home=home)
-    # Rules of `.` alone write no more than their workdir, and the temporary directories
-    # with it -- all of it, where `TMPDIR` is `/`; and a cut network is a fence.
-    workspace = [("/", READ), (".", WRITE)]
-    assert confined(workspace, online=True, home=home)
-    monkeypatch.setenv("TMPDIR", "/")
-    assert Fence.of(rules=workspace, online=True, workdir="/tmp/x", home=home).open
-    assert not confined(workspace, online=True, home=home)
-    assert confined([("/", WRITE)], online=False, home=home)
-    assert not confined([("/", WRITE)], online=True, home="")
+    assert seen
 
 
 def test_a_home_that_may_be_written_leaves_root_the_system_at_its_level(
@@ -488,11 +432,10 @@ def test_a_path_both_kept_and_denied_is_denied() -> None:
     assert fence.deny == ("/a",)
 
 
-def test_hosts_and_ports_are_held_once_in_order() -> None:
-    fence = Fence(hosts=("b", "a", "b"), listen=(9, 8, 9))
+def test_hosts_are_held_once_in_order() -> None:
+    fence = Fence(hosts=("b", "a", "b"))
 
     assert fence.hosts == ("b", "a")
-    assert fence.listen == (9, 8)
 
 
 @pytest.mark.parametrize(
@@ -565,7 +508,6 @@ def test_a_carve_out_holds_against_a_grant_above_it_however_wide() -> None:
 
 def test_only_the_whole_filesystem_online_with_nothing_carved_is_open() -> None:
     assert Fence(write=("/",)).open
-    assert Fence(write=("/",)).everything
     assert not Fence(write=("/",), online=False).open
     assert not Fence(write=("/home",)).open
     assert not Fence(write=("/",), deny=("/x",)).open
@@ -576,15 +518,14 @@ def test_only_the_whole_filesystem_online_with_nothing_carved_is_open() -> None:
 
 
 def test_granting_widens_and_leaves_the_original_alone() -> None:
-    fence = Fence(read=("/r",), write=("/w",), hosts=("a",), listen=(1,))
+    fence = Fence(read=("/r",), write=("/w",), hosts=("a",))
 
-    wider = fence.granting(read=["/r2"], write=["/w2/"], hosts=["b"], listen=[2])
+    wider = fence.granting(read=["/r2"], write=["/w2/"], hosts=["b"])
 
     assert wider.read == ("/r", "/r2")
     assert wider.write == ("/w", "/w2")
     assert wider.hosts == ("a", "b")
-    assert wider.listen == (1, 2)
-    assert fence == Fence(read=("/r",), write=("/w",), hosts=("a",), listen=(1,))
+    assert fence == Fence(read=("/r",), write=("/w",), hosts=("a",))
     assert fence.granting() == fence
 
 
@@ -593,32 +534,6 @@ def test_granting_beneath_a_carve_out_grants_it_and_nothing_else() -> None:
 
     assert fence.allows(f"{HOME}/.cli/state", write=True)
     assert not fence.allows(f"{HOME}/.bashrc")
-
-
-def test_beside_draws_another_directory_as_the_workdir() -> None:
-    fence = drawn(("/", READ), (".", WRITE), ("./secret", NONE), ("./ro", READ))
-
-    mirrored = fence.beside("/mirror", home=HOME)
-
-    assert mirrored.level("/mirror/src") == WRITE
-    assert mirrored.level("/mirror/secret/key") == NONE
-    assert mirrored.level("/mirror/ro/x") == READ
-    assert mirrored.level(f"{WORK}/secret") == NONE
-
-
-def test_beside_narrows_a_directory_under_a_wider_grant() -> None:
-    fence = drawn(("/", READ), ("~", WRITE), (".", READ))
-
-    mirrored = fence.beside(f"{HOME}/.cache/mirror", home=HOME)
-
-    assert mirrored.level(f"{HOME}/.cache/mirror/x") == READ
-    assert mirrored.level(f"{HOME}/.cache/other") == WRITE
-
-
-def test_beside_a_fence_drawn_path_by_path_is_that_fence() -> None:
-    fence = Fence(write=("/w",))
-
-    assert fence.beside("/mirror", home=HOME) == fence
 
 
 def test_outward_is_whether_a_rule_writes_past_the_workdir() -> None:
@@ -652,30 +567,6 @@ def test_writes_is_whether_a_standing_rule_writes_anywhere() -> None:
     # Drawn path by path: written beyond the devices every program writes.
     assert not Fence(read=("/",), write=DEVICES).writes
     assert Fence(read=("/",), write=(*DEVICES, WORK)).writes
-
-
-def test_reading_is_the_fence_with_nothing_written_but_the_minimum() -> None:
-    fence = drawn(
-        ("/", READ), ("~/.ssh", NONE), (".", WRITE), ("./docs", READ), online=False
-    ).granting(hosts=("example.com",), listen=(8080,))
-
-    twin = fence.reading()
-
-    assert fence.writes
-    assert not twin.writes
-    assert twin.drawn == (("/", READ), ("~/.ssh", NONE), (".", READ), ("./docs", READ))
-    assert twin.level(f"{WORK}/src/main.py") == READ
-    assert twin.level("/tmp/scratch") == READ
-    assert twin.level(f"{HOME}/.ssh/id") == NONE
-    assert twin.level(ELSEWHERE) == READ
-    assert all(twin.level(one) == WRITE for one in DEVICES)
-    assert (twin.online, twin.hosts, twin.listen) == (False, ("example.com",), (8080,))
-
-
-def test_reading_a_fence_that_writes_nothing_changes_nothing() -> None:
-    fence = drawn(("/", READ), ("./secret", NONE))
-
-    assert fence.reading() == fence
 
 
 def test_standing_is_what_no_later_rule_takes_away() -> None:
@@ -723,85 +614,11 @@ def test_without_the_filesystem_keeps_a_path_by_path_fence_ruleless() -> None:
     assert Fence(read=("/r",)).without(filesystem=True).drawn == ()
 
 
-def test_dumps_reads_back_as_the_same_fence() -> None:
-    fence = dataclasses.replace(
-        drawn(
-            ("/", READ), (".", WRITE), ("./ro", READ), ("~/.ssh", NONE), online=False
-        ).granting(hosts=["h"], listen=[8080]),
-        tmp="/tmp/scratch",
-    )
-
-    assert fence.keep
-    assert fence.deny
-    assert Fence.loads(fence.dumps()) == fence
-
-
-def test_loads_fills_what_was_left_unsaid() -> None:
-    assert Fence.loads("{}") == Fence()
-
-
-@pytest.mark.parametrize(
-    "said",
-    [
-        "not json",
-        "[]",
-        '{"bogus": 1}',
-        '{"read": "/a"}',
-        '{"write": [1]}',
-        '{"keep": "/k"}',
-        '{"deny": [null]}',
-        '{"hosts": [null]}',
-        '{"drawn": "all"}',
-        '{"drawn": [["/"]]}',
-        '{"drawn": [["/", 1]]}',
-        '{"drawn": [["/", "all"]]}',
-        '{"drawn": [["x", "read"]]}',
-        '{"listen": [true]}',
-        '{"listen": ["80"]}',
-        '{"listen": 80}',
-        '{"online": "yes"}',
-        '{"tmp": 3}',
-        '{"stage": 3}',
-        '{"stage": "relative/staged"}',
-    ],
-)
-def test_loads_refuses_what_is_not_a_fence(said: str) -> None:
-    with pytest.raises(ValueError):  # noqa: PT011 -- every refusal is one
-        Fence.loads(said)
-
-
-def test_a_program_inside_a_fence_is_held_to_it_by_the_controller() -> None:
-    fence = drawn(*scoped(READ, NONE, NONE))
-
-    launch = inside(["claude", "-p"], fence)
-
-    assert launch == ["claude", "-p"]
-    assert launch.fence is not None
-    assert Fence.loads(json.dumps(launch.fence["policy"])) == fence
-
-
 def _settings(said: str) -> None:
     """This machine's settings file, holding what is said."""
     where = config() / "settings.toml"
     where.parent.mkdir(parents=True, exist_ok=True)
     where.write_text(said, encoding="utf-8")
-
-
-@pytest.mark.parametrize(
-    ("said", "chose"),
-    [
-        ("", AUTO),
-        ('sandbox = "bwrap"', AUTO),
-        ("sandbox = {backend = 3}", AUTO),
-        ('sandbox = {backend = "firejail"}', AUTO),
-        ('sandbox = {backend = "landlock"}', LANDLOCK),
-        ('sandbox = {backend = "bwrap"}', BWRAP),
-    ],
-)
-def test_chosen_reads_anything_else_as_auto(said: str, chose: str) -> None:
-    _settings(said)
-
-    assert chosen() == chose
 
 
 @pytest.mark.parametrize(
@@ -816,250 +633,6 @@ def test_natives_are_the_kinds_the_settings_name(said: str, named: set[str]) -> 
     _settings(said)
 
     assert natives() == named
-
-
-@pytest.mark.parametrize(
-    ("said", "net", "wanted", "unwanted"),
-    [
-        (
-            "",
-            False,
-            ("Landlock ABI 3 (Linux 6.2", "bubblewrap", "PID namespace", "/proc"),
-            (),
-        ),
-        (
-            "",
-            True,
-            ("Landlock ABI 4", "PID namespace", "/proc", "network namespace"),
-            (),
-        ),
-        (
-            'sandbox = {backend = "landlock"}',
-            True,
-            ("Landlock ABI 4",),
-            ("bubblewrap",),
-        ),
-        (
-            'sandbox = {backend = "bwrap"}',
-            False,
-            ("bubblewrap", "PID namespace", "fresh /proc"),
-            ("Landlock", "network namespace"),
-        ),
-    ],
-)
-def test_needs_names_what_the_chosen_backend_needs(
-    monkeypatch: pytest.MonkeyPatch,
-    asked: list[list[str]],
-    said: str,
-    net: bool,
-    wanted: tuple[str, ...],
-    unwanted: tuple[str, ...],
-) -> None:
-    monkeypatch.setattr("sys.platform", "linux")
-    _settings(said)
-    # A controller from before it said what each backend lacks.
-    answering(monkeypatch, asked, b'{"fs":false,"net":false}')
-
-    told = needs(net=net)
-
-    assert all(one in told for one in wanted)
-    assert not any(one in told for one in unwanted)
-
-
-def test_needs_adds_what_the_controller_says_is_missing(
-    monkeypatch: pytest.MonkeyPatch, asked: list[list[str]]
-) -> None:
-    monkeypatch.setattr("sys.platform", "linux")
-    _settings('sandbox = {backend = "landlock"}')
-    why = (
-        "Landlock ABI 4 (Linux 6.7 or later) and seccomp to cut the network "
-        "(this kernel has Landlock ABI 3, and cutting the network needs 4)"
-    )
-    answering(
-        monkeypatch,
-        asked,
-        json.dumps(
-            {"fs": True, "net": False, "missing": {"fs": None, "net": why}}
-        ).encode(),
-    )
-
-    assert needs(net=True) == why
-    assert asked == [["able", "--sandbox=landlock"]]
-
-
-@pytest.mark.parametrize("platform", ["darwin", "linux"])
-def test_needs_names_coganchor_where_none_is_built_here(
-    monkeypatch: pytest.MonkeyPatch, platform: str
-) -> None:
-    monkeypatch.setattr("sys.platform", platform)
-    monkeypatch.setattr(binary, "found", lambda: None)
-
-    told = needs(net=False)
-
-    # Not a sandbox this process is in, nor a kernel's lack: the program is not here.
-    assert "a coganchor built for this machine" in told
-    assert "the setting coganchor" in told
-    assert "Seatbelt" not in told
-    assert "Landlock" not in told
-
-
-@pytest.fixture
-def asked(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[list[str]]]:
-    """The controller asked `fence.able` afresh, with a build at `/opt/coganchor`."""
-    held: list[list[str]] = []
-    monkeypatch.setattr(binary, "found", lambda: Path("/opt/coganchor"))
-    able.cache_clear()
-    yield held
-    able.cache_clear()
-
-
-def answering(
-    monkeypatch: pytest.MonkeyPatch,
-    asked: list[list[str]],
-    said: bytes,
-    status: int = 0,
-) -> None:
-    """Has the controller answer `fence.able` with `said`, or fail to where `status` is not 0.
-
-    What it was asked is kept as `able`, then `--policy=` and `--sandbox=` as it was said them.
-    """
-
-    def able(**held: Any) -> dict[str, Any]:
-        policy, sandbox = held.get("policy"), held.get("sandbox")
-        asked.append(
-            [
-                "able",
-                *([f"--policy={json.dumps(policy)}"] if policy is not None else []),
-                f"--sandbox={sandbox}",
-            ]
-        )
-        try:
-            told: Any = json.loads(said)
-        except ValueError:
-            told = None
-        if status or not isinstance(told, dict):
-            raise OSError("the controller did not answer fence.able")
-        return cast("dict[str, Any]", told)
-
-    monkeypatch.setattr(controller.shared(), "fence_able", able)
-
-
-@pytest.mark.parametrize(
-    ("said", "held"),
-    [
-        (b'{"fs":true,"net":true}', (True, True)),
-        (b'{"fs":true,"net":false}', (True, False)),
-        (b'{"fs":false,"net":false}', (False, False)),
-    ],
-)
-def test_what_this_machine_can_fence_is_what_coganchor_says(
-    monkeypatch: pytest.MonkeyPatch,
-    asked: list[list[str]],
-    said: bytes,
-    held: tuple[bool, bool],
-) -> None:
-    answering(monkeypatch, asked, said)
-
-    assert able(AUTO)[:2] == held
-    assert enforceable(net=False) is held[0]
-    assert enforceable(net=True) is held[1]
-    assert asked == [["able", "--sandbox=auto"]]
-
-
-def test_enforceable_asks_of_the_backend_the_settings_choose_and_landlocked_of_landlock(
-    monkeypatch: pytest.MonkeyPatch, asked: list[list[str]]
-) -> None:
-    monkeypatch.setattr("sys.platform", "linux")
-    _settings('sandbox = {backend = "bwrap"}')
-    answering(monkeypatch, asked, b'{"fs":true,"net":true}')
-
-    assert enforceable(net=True)
-    assert landlocked(net=True)
-    assert [one[-1] for one in asked] == ["--sandbox=bwrap", "--sandbox=landlock"]
-
-
-@pytest.mark.parametrize(
-    ("said", "status"),
-    [(b'{"fs":true,"net":true}', 1), (b"not json", 0), (b"[true]", 0)],
-)
-def test_a_coganchor_that_cannot_say_is_a_machine_that_cannot_fence_until_it_can(
-    monkeypatch: pytest.MonkeyPatch, asked: list[list[str]], said: bytes, status: int
-) -> None:
-    monkeypatch.setattr("sys.platform", "linux")
-    answering(monkeypatch, asked, said, status)
-
-    with pytest.raises(OSError, match=r"fence\.able"):
-        able()
-    assert not enforceable(net=False)
-    # Said as the controller that did not answer, and why, not as anything a kernel lacks.
-    assert needs(net=False) == (
-        "a coganchor controller that answers (the controller did not answer fence.able)"
-    )
-    answering(monkeypatch, asked, b'{"fs":true,"net":false}')
-    assert enforceable(net=False)
-    assert len(asked) == 4
-
-
-def test_what_a_fence_carves_out_is_held_where_coganchor_says_it_is(
-    monkeypatch: pytest.MonkeyPatch, asked: list[list[str]]
-) -> None:
-    monkeypatch.setattr("sys.platform", "linux")
-    carved = Fence(write=("/w",), deny=("/w/secret",))
-    why = "[Errno 13] Permission denied: '/w'"
-    answering(
-        monkeypatch, asked, b'{"fs":true,"net":true,"unheld":"%s"}' % why.encode()
-    )
-
-    assert unheld(carved) == why
-    ((verb, said, sandbox),) = asked
-    policy = json.loads(said.removeprefix("--policy="))
-    # Every store of this caller's, whatever the fence names: coganchor judges each one where
-    # the fence's links lead.
-    assert str(config() / "settings.toml") in policy.pop("private")
-    assert (verb, policy, sandbox) == (
-        "able",
-        json.loads(carved.dumps()),
-        "--sandbox=auto",
-    )
-    answering(monkeypatch, asked, b'{"fs":true,"net":true,"unheld":null}')
-    assert unheld(carved) is None
-    # Nothing carved out, or a Mac, which carves out with Seatbelt: nothing is asked.
-    assert unheld(Fence(write=("/w",))) is None
-    monkeypatch.setattr("sys.platform", "darwin")
-    assert unheld(carved) is None
-    assert len(asked) == 2
-
-
-def test_a_coganchor_that_cannot_say_holds_no_carve_out(
-    monkeypatch: pytest.MonkeyPatch, asked: list[list[str]]
-) -> None:
-    monkeypatch.setattr("sys.platform", "linux")
-    answering(monkeypatch, asked, b"not json")
-
-    assert "fence.able" in str(unheld(Fence(write=("/w",), keep=("/w/ro",))))
-
-
-def test_a_machine_with_no_coganchor_cannot_fence(
-    monkeypatch: pytest.MonkeyPatch, asked: list[list[str]]
-) -> None:
-    answering(monkeypatch, asked, b'{"fs":true,"net":true}')
-    monkeypatch.setattr(binary, "found", lambda: None)
-
-    assert not enforceable(net=False)
-    with pytest.raises(FileNotFoundError, match="no coganchor is built"):
-        able()
-    assert asked == []
-
-
-@pytest.mark.parametrize("platform", ["linux", "darwin"])
-def test_landlocked_is_what_linux_can_fence(
-    monkeypatch: pytest.MonkeyPatch, asked: list[list[str]], platform: str
-) -> None:
-    answering(monkeypatch, asked, b'{"fs":true,"net":false}')
-    monkeypatch.setattr(sys, "platform", platform)
-
-    assert landlocked(net=False) is (platform == "linux")
-    assert not landlocked(net=True)
 
 
 @pytest.fixture

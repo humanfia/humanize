@@ -1,6 +1,6 @@
 """A CLI of somebody's own, added to Humanize and driven over the Agent Client Protocol.
 
-The stand-in is `my-agent --acp`, written down with `backends.remember` as any CLI a person
+The stand-in is `my-agent --acp`, written down in the settings as any CLI a person
 adds: it answers the handshake, opens a session, and plays a `session/prompt` as
 `session/update` notifications -- asking the client for permission, a file or a terminal where
 the prompt says to -- ending on the stop reason the prompt chooses.
@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import backends, models, nous
+from hmz.coganchor import backends, models
 from hmz.coganchor.agents import (
     AcpAgent,
     AcpAgentConfig,
@@ -34,9 +34,11 @@ from hmz.coganchor.beneath import Resolved
 from tests.support.doubles_agents import MCP, Standins, kinds, standins
 from tests.support.homes import setting
 
+from ..support import book
 from ..support.harness_programs import fault
 from ..support.owner_here import Here
 from ..support.owner_scripted import Scripted, serving
+from ..support.settled import writes
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -162,7 +164,7 @@ for line in sys.stdin:
 def acp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     held = standins(tmp_path, monkeypatch)
     held.install("my-agent", MCP + ACP)
-    backends.remember("my-agent", ["my-agent", "--acp"])
+    writes(clis={"my-agent": ["my-agent", "--acp"]})
     return held
 
 
@@ -231,11 +233,11 @@ out({"type": "step_finish", "sessionID": session,
         return offered
 
     monkeypatch.setattr(models, "offered", _offered)
-    nous.then("claude/first", ["my-agent/m", "opencode/last"])
+    book.then("claude/first", ["my-agent/m", "opencode/last"])
     session = ClaudeCodeAgent(ClaudeCodeAgentConfig(model="first", effort="")).new()
     assert list(session.stream("go", effort="high"))[-1].text == "from opencode: go"
     assert acp.calls("opencode")[0].flag("--variant") == "high"
-    nous.then("claude/first", ["my-agent/m"])
+    book.then("claude/first", ["my-agent/m"])
     with pytest.raises(Failed) as refused:
         list(session.stream("no route", effort="high"))
     assert refused.value.fault == "missing"

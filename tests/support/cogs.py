@@ -11,7 +11,15 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-__all__ = ["VARIABLE", "able", "found", "here", "protocol", "supervises"]
+__all__ = [
+    "VARIABLE",
+    "able",
+    "found",
+    "here",
+    "named",
+    "protocol",
+    "supervises",
+]
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -43,6 +51,23 @@ def here() -> Path:
             f"no {VARIABLE} is built: run `cargo build -p {VARIABLE}`"
         )
     return path
+
+
+def named(system: str, machine: str) -> str | None:
+    """The directory a build for a machine is kept in beside the daemon's, `<os>-<arch>`.
+
+    Args:
+      system: `uname -s`, or `platform.system()`.
+      machine: `uname -m`, or `platform.machine()`.
+
+    Returns:
+      It, or None for a machine nothing is built for.
+    """
+    archs = {"amd64": "x86_64", "arm64": "aarch64"}
+    where, arch = system.lower(), archs.get(machine.lower(), machine.lower())
+    if where not in ("linux", "darwin") or arch not in ("x86_64", "aarch64"):
+        return None
+    return f"{where}-{arch}"
 
 
 @functools.cache

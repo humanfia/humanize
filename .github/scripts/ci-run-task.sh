@@ -184,7 +184,6 @@ task_pkg_connector() {
 task_pkg_coganchor() {
   local run_rust="${RUN_RUST:-true}"
   local run_unit="${RUN_UNIT:-true}"
-  local run_int="${RUN_INT:-true}"
   local run_musl_release="${RUN_MUSL_RELEASE:-false}"
   # Every test runs in a container of its executable's own, or of its run of pytest's. What AppArmor
   # allows there is the runner's to say: it is one kernel.
@@ -243,9 +242,6 @@ task_pkg_coganchor() {
       cargo build --locked --release -p coganchor --target x86_64-unknown-linux-musl
       grep -Eq 'static(ally|-pie) linked' < <(file target/x86_64-unknown-linux-musl/release/coganchor)
     fi
-
-    # Put static musl debug binaries back before Python integration tests run.
-    restore_musl_debug_bins
   fi
 
   export PYTEST_XDIST_AUTO_NUM_WORKERS
@@ -253,25 +249,6 @@ task_pkg_coganchor() {
 
   if [[ "$run_unit" == true ]]; then
     "$clean" --unfenced uv run --frozen --all-extras pytest packages/hmz-drivers/tests/unit/coganchor --durations=10
-  fi
-
-  if [[ "$run_int" == true ]]; then
-    test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
-
-    # Landlock fences once while AppArmor still holds unprivileged user namespaces back.
-    if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
-      sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_COGANCHOR_ORIG_USERNS" >/dev/null 2>&1 || true
-    fi
-    "$clean" uv run --frozen --all-extras pytest packages/hmz-drivers/tests/integration/coganchor/test_fence_landlock.py
-
-    # Bubblewrap fences under Ubuntu's AppArmor profile for bubblewrap.
-    HMZ_BUBBLEWRAP_REQUIRED=1 "$clean" uv run --frozen --all-extras pytest \
-      packages/hmz-drivers/tests/integration/coganchor/test_fence_bubblewrap.py \
-      --timeout-method=thread
-
-    ensure_linux_userns_open
-    "$clean" uv run --frozen --all-extras pytest packages/hmz-drivers/tests/integration/coganchor \
-      --durations=25 --timeout-method=thread -o faulthandler_timeout=240
   fi
 }
 
@@ -418,7 +395,7 @@ goes_on_with_a_full_disk() {
   fi
 }
 
-# Every test but those of `hmz.coganchor`, which `coganchor` runs, on clean machines.
+# Every test but the unit tests of `hmz.coganchor`, which `coganchor` runs, on clean machines.
 task_pkg_drivers() {
   local run_unit="${RUN_UNIT:-true}"
   local run_int="${RUN_INT:-true}"
@@ -433,7 +410,6 @@ task_pkg_drivers() {
     test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
     ensure_linux_userns_open
     uv run --frozen --all-extras pytest packages/hmz-drivers/tests/integration \
-      --ignore=packages/hmz-drivers/tests/integration/coganchor \
       --durations=25 --timeout-method=thread -o faulthandler_timeout=240
   fi
 }
@@ -668,7 +644,7 @@ dispatch_task() {
     hmz-sdk-javascript) task_pkg_sdk_javascript ;;
     hmz-connector) task_pkg_connector ;;
     coganchor) task_pkg_coganchor ;;
-    coganchor-py) RUN_RUST=false RUN_UNIT=true RUN_INT=true task_pkg_coganchor ;;
+    coganchor-py) RUN_RUST=false RUN_UNIT=true task_pkg_coganchor ;;
     hmz-daemon) task_pkg_daemon ;;
     hmz-daemon/alone) task_daemon_alone ;;
     hmz-daemon/differential) task_daemon_differential ;;

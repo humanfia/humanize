@@ -365,11 +365,8 @@ def test_an_owner_reaches_the_hosts_of_the_account_and_none_that_a_flow_names(
     )
     account = Provider("devin", "work", way="login")
 
-    def finds(_cli: str, _name: str) -> Provider:
-        return account
-
-    monkeypatch.setattr(providers, "find", finds)
-    signed = providers.at(account) / "home/credentials.toml"
+    providers.lend(account, tmp_path / "account")
+    signed = tmp_path / "account/home/credentials.toml"
     signed.parent.mkdir(parents=True)
     signed.write_text('devin_api_url = "https://work.example"', encoding="utf-8")
     here = Here(tmp_path, "devin")

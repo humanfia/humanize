@@ -33,12 +33,10 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Any, NamedTuple, Protocol, cast
 
-from hmz.coganchor.launch import NOWHERE, Carried
-
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-    from hmz.coganchor._internal.model.accounts import Provider
+    from hmz.drivers._internal.model.accounts import Provider
 
 __all__ = [
     "Edits",
@@ -55,7 +53,6 @@ __all__ = [
     "Runs",
     "Start",
     "bind",
-    "bound",
     "unsessioned",
     "work_file",
 ]
@@ -68,6 +65,13 @@ _KEPT = 1 << 20
 
 #: How much of a stream nobody has read is kept of a program being ended, which nothing holds up.
 _LEFT = 64 << 20
+
+#: The pid every program is said to have: one no system hands out, so that whatever asks the system
+#: about it hears there is no such process.
+_NOWHERE = 2**31 - 1
+
+#: How long what a program wrote is given to be read once it has been ended, in seconds.
+_DRAINING = 5.0
 
 #: How much of its input a program is written at once.
 _PIECE = 1 << 20
@@ -418,8 +422,7 @@ class Start:
 class Housed:
     """A home the owner built for one process of a CLI.
 
-    What it has of a :class:`~hmz.coganchor.homes.Home` is what starts a process in one: the owner
-    names it to the CLI itself.
+    The owner names it to the CLI itself.
 
     Attributes:
       id: What the owner calls it.
@@ -649,7 +652,7 @@ class _Input(io.RawIOBase):
         super().close()
 
 
-class Process(Carried):
+class Process(subprocess.Popen[Any]):
     """A program the owner started, read and written as a `Popen` is.
 
     Its `pid` is one nothing has, so that whatever asks this machine about it hears that there is
@@ -679,6 +682,7 @@ class Process(Carried):
         errors: str | None = None,
         lines: bool = False,
     ) -> None:
+        # Not `Popen.__init__`, which would start a process.
         self.id = id_
         self.session = session
         self.pid_here = pid
@@ -693,7 +697,7 @@ class Process(Carried):
             "stdout": out,
             "stderr": out if stderr == subprocess.STDOUT else _Said(),
         }
-        self._dressed(args, NOWHERE, encoding=encoding, errors=errors)
+        self._dressed(args, encoding=encoding, errors=errors)
         self.stdin = (
             self._texted(
                 io.BufferedWriter(_Input(self), _PIECE), writing=True, lines=lines
@@ -706,6 +710,40 @@ class Process(Carried):
             None
             if stderr == subprocess.STDOUT
             else self._read(self._streams["stderr"], stderr, 2)
+        )
+
+    def _dressed(
+        self, args: list[str], *, encoding: str | None, errors: str | None
+    ) -> None:
+        """Sets what the rest of `Popen` reads, which has started nothing."""
+        self.args = args
+        self.pid = _NOWHERE
+        self.returncode = None
+        self._child_created = False
+        self.text_mode = encoding is not None or errors is not None
+        self.encoding = encoding
+        self.errors = errors
+        self._closed_child_pipe_fds = True
+        self._waitpid_lock = threading.Lock()
+        self._input = None
+        self._communication_started = False
+        self.universal_newlines = self.text_mode
+
+    def __del__(self) -> None:
+        return
+
+    def _texted(
+        self, stream: Any, *, writing: bool = False, lines: bool = False
+    ) -> Any:
+        """One of its streams, as text where it was asked for in text."""
+        if not self.text_mode:
+            return stream
+        return io.TextIOWrapper(
+            stream,
+            encoding=self.encoding or "utf-8",
+            errors=self.errors or "strict",
+            line_buffering=lines and writing,
+            write_through=writing,
         )
 
     def _read(self, said: _Said, to: int | IO[Any] | None, own: int) -> Any:
@@ -867,19 +905,70 @@ class Process(Carried):
         input: Any = None,  # noqa: A002 -- as `Popen` names it
         timeout: float | None = None,
     ) -> tuple[Any, Any]:
-        """As `Popen` has it. Its input is written beside the wait, which that may outlast."""
+        """As `Popen` has it. Its input is written beside the wait, which that may outlast.
+
+        Raises:
+          TypeError: Its input is text for a program started for bytes, or bytes for text. It is
+            ended, as where it has none.
+          subprocess.TimeoutExpired: It was killed, not having ended by then.
+        """
         stdin, self.stdin = self.stdin, None
+        mistaken: list[TypeError] = []
         if stdin is not None:
 
             def feeds() -> None:
-                with contextlib.suppress(OSError, ValueError):
+                try:
                     if input:
                         stdin.write(input)
-                with contextlib.suppress(OSError, ValueError):
-                    stdin.close()
+                except (OSError, ValueError):  # It reads no more.
+                    pass
+                except TypeError as why:
+                    mistaken.append(why)
+                finally:
+                    with contextlib.suppress(OSError, ValueError):
+                        stdin.close()
 
             threading.Thread(target=feeds, name="hmz-input", daemon=True).start()
-        return super().communicate(None, timeout)
+        said: dict[str, list[Any]] = {}
+
+        def read(name: str, stream: IO[Any] | None) -> None:
+            if stream is None:
+                return
+            said[name] = []
+            with contextlib.suppress(OSError, ValueError):
+                reading = getattr(stream, "read1", None) or stream.read
+                while chunk := reading(1 << 16):
+                    said[name].append(chunk)
+            # Read to its end, and so done with, as `Popen.communicate` leaves its pipes.
+            with contextlib.suppress(OSError, ValueError):
+                stream.close()
+
+        def whole(name: str) -> Any:
+            if name not in said:
+                return None
+            return ("" if self.text_mode else b"").join(said[name])
+
+        readers = [
+            threading.Thread(target=read, args=(name, stream), daemon=True)
+            for name, stream in (("out", self.stdout), ("err", self.stderr))
+        ]
+        for reader in readers:
+            reader.start()
+        try:
+            self.wait(timeout)
+        except subprocess.TimeoutExpired:
+            # Taken down, and what it had said by then said with it, as `subprocess.run` does.
+            self.kill()
+            for reader in readers:
+                reader.join(_DRAINING)
+            raise subprocess.TimeoutExpired(
+                self.args, timeout or 0.0, whole("out"), whole("err")
+            ) from None
+        for reader in readers:
+            reader.join(timeout)
+        if mistaken:
+            raise mistaken[0]
+        return whole("out"), whole("err")
 
 
 class Owner:
@@ -1157,7 +1246,7 @@ _bound: Owner | None = None
 
 
 def bind(owner: Owner | None) -> Owner | None:
-    """Has every program this process starts started by an owner from now on, or by itself again.
+    """Has every program this process starts started by an owner from now on, or by nobody.
 
     Returns:
       Whom it had before.
@@ -1167,13 +1256,8 @@ def bind(owner: Owner | None) -> Owner | None:
     return was
 
 
-def bound() -> Owner | None:
-    """Who starts the programs of this process, or None where it does itself."""
-    return _bound
-
-
 def unsessioned(account: Provider | None = None) -> Start | None:
-    """What a program of no session is started with, or None where this process starts its own.
+    """What a program of no session is started with, or None where no owner is bound.
 
     Args:
       account: The account it runs under, or None for none of Humanize's.
@@ -1182,7 +1266,7 @@ def unsessioned(account: Provider | None = None) -> Start | None:
         return None
     if account is None or not account.name:
         return Start(owner=_bound)
-    from hmz.coganchor.providers import lent
+    from hmz.coganchor import providers
 
     said: dict[str, Any] = {
         "cli": account.cli,
@@ -1192,7 +1276,7 @@ def unsessioned(account: Provider | None = None) -> Start | None:
         "args": list(account.args),
         "made": account.made,
     }
-    at = lent.directory(account.cli, account.name)
+    at = providers.directory(account.cli, account.name)
     if at is not None:
         said["directory"] = str(at)
     return Start(owner=_bound, account=said, settled=dict(account.env))

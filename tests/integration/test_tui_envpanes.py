@@ -50,9 +50,8 @@ def _git(workspace: Path, *argv: str) -> str:
 
 
 @pytest.fixture
-def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A git repository with one commit, and the stand-in `claude` to chat with in it."""
-    del asking
     workspace = stand_in(tmp_path, monkeypatch)
     for name in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
         monkeypatch.setenv(name, "t")

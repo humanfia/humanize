@@ -1,7 +1,6 @@
-"""Where the `coganchor` that agents are run with is, as :mod:`hmz.coganchor.binary` finds it.
+"""Where the `coganchor` that agents are run with is, as the daemon finds it.
 
-Said here again rather than asked of that package, which no command imports: only looked for,
-never run. In order:
+Only looked for, never run. In order:
 
 1. The ``coganchor`` setting in ``settings.toml``, when it names an existing file.
 2. The build this release has for this machine, ``bin/<os>-<arch>/coganchor`` among its

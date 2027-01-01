@@ -217,7 +217,7 @@ class Agent:
         self,
         config: AgentConfig,
         *,
-        prices: Listing | None,
+        prices: Listing,
         env_vars: Mapping[str, str | None] | None = None,
         owned: Owned,
     ) -> AgentBase:

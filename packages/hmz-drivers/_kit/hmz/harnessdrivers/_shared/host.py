@@ -2,7 +2,7 @@
 
 All of it, so that a driver itself imports nothing of Humanize's that is not public or shared
 between drivers: the machine directory a compile cache or a relay is kept in
-(:func:`~hmz.drivers._internal.places.machine`), how a length of time is said, the refusal of a
+(:func:`~hmz.drivers._internal.places.machine_path`), how a length of time is said, the refusal of a
 word for a turn that is not open, what a tool of a flow's is to a session, and what an owner
 refuses to do.
 """

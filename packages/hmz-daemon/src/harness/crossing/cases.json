@@ -58,6 +58,7 @@
     {"path": "a.toml", "content": "[hooks]\n", "expected": []},
     {"path": "a.json", "content": "{\"env\": {\"A\": \"\"}}", "expected": ["a.json: env"]},
     {"path": "a.json", "content": "{\"formatter\": false, \"lsp\": null}", "expected": []},
-    {"path": "a.json", "content": "{\"formatter\": true, \"lsp\": {\"x\": {}}}", "expected": ["a.json: formatter", "a.json: lsp"]}
+    {"path": "a.json", "content": "{\"formatter\": true, \"lsp\": {\"x\": {}}}", "expected": ["a.json: formatter", "a.json: lsp"]},
+    {"path": "a.json", "content": "{\"hooks\": []}", "expected": []}
   ]
 }

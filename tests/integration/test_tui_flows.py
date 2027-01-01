@@ -48,9 +48,8 @@ pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
 
 @pytest.fixture
-def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` on `PATH`, and a flow of the workspace's own beside the built-ins."""
-    del asking
     workspace = stand_in(tmp_path, monkeypatch)
     own_flow(workspace)
     return workspace

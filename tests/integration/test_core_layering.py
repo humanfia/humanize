@@ -60,8 +60,8 @@ BOTTOM: tuple[str, ...] = ()
 #: What each layer may import besides its own subtree. The longest layer a module is under is
 #: its layer, and naming a layer covers every module inside it.
 ALLOWED: dict[str, set[str]] = {
-    # CogAnchor: self-contained; owns its own `_internal` helpers.
-    "hmz.coganchor": set(),
+    # What a harness driver drives its CLI with, on the helpers under every driver.
+    "hmz.coganchor": {"hmz.drivers._internal"},
     # What is true of one coding agent CLI: re-exported from coganchor for harness drivers.
     "hmz.harnessdrivers.profile": {"hmz.coganchor", "hmz.drivers._internal"},
     # The harness driver interface, declared in coganchor and handed out here with the engine
@@ -90,7 +90,7 @@ ALLOWED: dict[str, set[str]] = {
     },
     # The process drivers run in: finding, loading and calling them.
     "hmz.drivers": {"hmz.coganchor", "hmz.envdrivers"},
-    "hmz.drivers._internal": {"hmz.coganchor.types"},
+    "hmz.drivers._internal": set(),
     # What a flow imports (`hmz-flowrt`): nothing outside `hmz.flows`.
     "hmz.flows": set(),
     # The terminal interface: a client of the daemon through the public `hmz.sdk` API, plus its
@@ -109,11 +109,10 @@ ALLOWED: dict[str, set[str]] = {
 #: The independent distributions `hmz` is split into, each owning disjoint layers.
 #: Each imports ONLY its own layers and any public distribution in `DEPENDS` (never another
 #: package's `_internal` subtree).
-#: But `coganchor`, which ships in `hmz-drivers` and is held apart from it as if it did not.
 SPLIT: dict[str, tuple[str, ...]] = {
     "flowrt": ("hmz.flows",),
-    "coganchor": ("hmz.coganchor",),
     "drivers": (
+        "hmz.coganchor",
         "hmz.drivers",
         "hmz.envdrivers",
         "hmz.harnessdrivers",
@@ -127,19 +126,13 @@ SPLIT: dict[str, tuple[str, ...]] = {
 
 #: Direct distribution dependencies permitted between packages in `SPLIT`.
 DEPENDS: dict[str, frozenset[str]] = {
-    "drivers": frozenset({"coganchor"}),
     "hmz": frozenset({"sdk"}),
     "web": frozenset({"sdk"}),
 }
 
 #: The hand-offs across the split: each the module that makes it and the module it reaches, by
-#: `import_module` of a name written out, the first time what it reaches is needed.
-HANDOFFS: frozenset[tuple[str, str]] = frozenset(
-    {
-        # Harness driver registry lazily loaded by coganchor when needed.
-        ("hmz.coganchor.harnessed", "hmz.drivers.harnessdriving"),
-    }
-)
+#: `import_module` of a name written out, the first time what it reaches is needed. None is made.
+HANDOFFS: frozenset[tuple[str, str]] = frozenset()
 
 #: The modules each layer names outside its row of `ALLOWED`: empty now that every edge is gone.
 EDGES: dict[str, set[str]] = {}
@@ -770,21 +763,21 @@ def test_every_hand_off_across_the_split_is_one_handoffs_lists() -> None:
     assert made == HANDOFFS
 
 
-_HANDOFF_TARGET = "hmz.drivers.harnessdriving"
+_HANDOFF_TARGET = "hmz.web.site"
 
 
 @pytest.mark.parametrize(
     ("module", "source", "beyond"),
     [
-        # The hand-off `HANDOFFS` lists, which is all it excuses.
+        # The hand-off `HANDOFFS` is given here, which is all it excuses.
         (
-            "hmz.coganchor.harnessed",
+            "hmz.cli.programs",
             f"import importlib\nimportlib.import_module('{_HANDOFF_TARGET}')",
             set[str](),
         ),
         # An import statement of the same module beside it.
         (
-            "hmz.coganchor.harnessed",
+            "hmz.cli.programs",
             (
                 f"import importlib\nimport {_HANDOFF_TARGET}\n"
                 f"importlib.import_module('{_HANDOFF_TARGET}')"
@@ -793,12 +786,12 @@ _HANDOFF_TARGET = "hmz.drivers.harnessdriving"
         ),
         # `__import__`, which is no hand-off, alone and beside one.
         (
-            "hmz.coganchor.harnessed",
+            "hmz.cli.programs",
             f"__import__('{_HANDOFF_TARGET}')",
             {_HANDOFF_TARGET},
         ),
         (
-            "hmz.coganchor.harnessed",
+            "hmz.cli.programs",
             (
                 f"import importlib\nimportlib.import_module('{_HANDOFF_TARGET}')\n"
                 f"__import__('{_HANDOFF_TARGET}')"
@@ -807,15 +800,17 @@ _HANDOFF_TARGET = "hmz.drivers.harnessdriving"
         ),
         # Another module of the same layer.
         (
-            "hmz.coganchor.homes",
+            "hmz.cli.commands",
             f"import importlib\nimportlib.import_module('{_HANDOFF_TARGET}')",
             {_HANDOFF_TARGET},
         ),
     ],
 )
 def test_a_hand_off_excuses_only_itself(
-    module: str, source: str, beyond: set[str]
+    monkeypatch: pytest.MonkeyPatch, module: str, source: str, beyond: set[str]
 ) -> None:
+    listed = frozenset({("hmz.cli.programs", _HANDOFF_TARGET)})
+    monkeypatch.setattr(sys.modules[__name__], "HANDOFFS", listed)
     tree = ast.parse(source)
     package = module.rpartition(".")[0]
     named = frozenset(one for node, _ in _within(tree) for one in _named(node, package))

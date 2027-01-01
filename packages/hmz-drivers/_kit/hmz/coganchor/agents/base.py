@@ -12,25 +12,24 @@ import os
 import threading
 import weakref
 from abc import ABC, abstractmethod
-from concurrent.futures import ThreadPoolExecutor
 from typing import (
     IO,
     TYPE_CHECKING,
     Any,
     ClassVar,
     Protocol,
-    Self,
     overload,
 )
 
-from hmz.coganchor._internal.model.accounts import AUTO, Provider
-from hmz.coganchor._internal.model.budget import Counting, Strictness
+from hmz.coganchor.prices import NOTHING, Listing
+from hmz.drivers._internal.model.accounts import AUTO, Provider
+from hmz.drivers._internal.model.budget import Counting, Strictness
 
 from . import stderr
 from .clis import Shelf
 from .codenames import codename
 from .config import Unserved, checked_effort
-from .event import Event, Question, Stopped, Usage
+from .event import Event, Question, Usage
 from .hooks import EVERYWHERE, Hooks, Moment, Occasion
 from .session import (
     KEPT,
@@ -50,7 +49,6 @@ if TYPE_CHECKING:
         Iterable,
         Iterator,
         Mapping,
-        Sequence,
     )
     from pathlib import Path
 
@@ -60,9 +58,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.launch import Launch
     from hmz.coganchor.owned import Edits, Housed, Owned, Permit, Runs
-    from hmz.coganchor.prices import Listing
 
-    from .allowance import Ledger
     from .config import AgentConfig
     from .skills import Loaded
 
@@ -374,21 +370,6 @@ def _within(fence: Fence | None, *, write: bool) -> Callable[[str], bool]:
     return lambda path: seen.allows(os.path.realpath(path), write=write)
 
 
-def _at_once(asked: int, of: int) -> int:
-    """How many of a batch run at once: what it asked for, or all of them where it said none.
-
-    Args:
-      asked: What the caller said, or 0 for as many as there are -- a flow that asks for a
-        thousand answers has asked for a thousand turns, and pacing them behind a number
-        nobody chose would be this library deciding how wide a fan-out may be.
-      of: How many there are.
-
-    Returns:
-      A count of at least one, since a pool of no threads runs nothing.
-    """
-    return max(min(asked, of) if asked > 0 else of, 1)
-
-
 class AgentBase(ABC):
     """A coding agent behind a uniform interface: structure only, and no history.
 
@@ -429,16 +410,6 @@ class AgentBase(ABC):
     #: off for the whole of what was spent: a column quietly short of one agent's tokens is
     #: worse than a column marked as short of them.
     counts: ClassVar[frozenset[str]] = frozenset()
-
-    #: Whether this agent spends anything a run's allowance is reckoned in. False for the
-    #: person at the prompt, who runs no model: they cost no tokens, no money and no clock of
-    #: anybody's, so an allowance neither counts them nor stops them.
-    #:
-    #: Which is not a nicety. A run that stopped its person would be a run with nobody left to
-    #: tell that it had stopped -- a flow that is a conversation would raise on the line where
-    #: it tried to say so, and one that asks a question before giving up would never ask it.
-    #: The one agent that cannot be the reason the money ran out is the one agent worth keeping.
-    spends: ClassVar[bool] = True
 
     #: Whether the flow's callbacks reach this backend's CLI over the pipe it is driven
     #: through rather than over the bridge (:meth:`Toolbox.command`). One that does is asked
@@ -536,12 +507,6 @@ class AgentBase(ABC):
         #: them -- and whether anybody has: nobody having said is wherever its run keeps them.
         self._keeps: Path | None = None
         self._said = False
-        #: What the whole run this agent is part of may spend, and what it has spent so far,
-        #: set by whatever is driving the flow. Every agent of one run holds the same ledger:
-        #: an allowance is the run's money and not any one agent's, so two agents under one
-        #: allowance spend one allowance. Left unset by an agent driven by hand, which is not
-        #: a run of anything and so is nobody's budget.
-        self.allowance: Ledger | None = None
         #: The nous book this agent's turns are walked through, as the run it is part of read
         #: it once as it began (`hmz.coganchor.nous.book`): a nous written while the run goes
         #: is the next run's. Set by whatever is driving the flow; left unset by an agent
@@ -549,10 +514,8 @@ class AgentBase(ABC):
         self.nous_rules: Mapping[str, Nous] | None = None
         #: The price list this agent's turns are priced by -- the cheapest member of a
         #: balance, the long-context lines its requests are marked past, what they came to --
-        #: as the run it is part of read it when it started, set by whatever drives the flow,
-        #: so that a refresh landing while the run goes changes nothing in it. Left unset by
-        #: an agent driven by hand, which reads the list as it is kept each time.
-        self.prices: Listing | None = None
+        #: as the owner said it with the session; one that prices nothing until it did.
+        self.prices: Listing = NOTHING
         #: How strictly the run it is part of holds its finite cost limits, as it read it as
         #: it began, set by whatever drives the flow: what a driver whose turns can be
         #: accounted configures them for (:attr:`counting`). Off for an agent driven by hand.
@@ -867,8 +830,8 @@ class AgentBase(ABC):
     def _check_model(self, model: str, effort: str) -> None:
         """Check a turn against the account's current catalogue, where known."""
         from hmz.coganchor import backends, models
-        from hmz.coganchor._internal.model.accounts import SWARM
         from hmz.coganchor.profile import UNSAID
+        from hmz.drivers._internal.model.accounts import SWARM
 
         profile = backends.named(self.backend)
         if profile is not None and profile.efforts == (UNSAID,):
@@ -905,87 +868,6 @@ class AgentBase(ABC):
 
         profile = named(self.backend)
         return profile is not None and profile.searches
-
-    def clone(
-        self,
-        *,
-        config: AgentConfig | None = None,
-        name: str | None = None,
-        skills: Iterable[Loaded] | None = None,
-    ) -> Self:
-        """Another agent of this one's backend, differing in what this call names and nothing.
-
-        Which is what an agent set up differently is: not this agent changed, but a second one
-        beside it. An agent is what it was made as -- a flow is handed one and drives it, and
-        a flow that could set it up as something else would be a flow rewriting what the
-        person who started the run chose -- so the way to have one that is not quite this one
-        is to make one, and this is that written down::
-
-            careful = agent.clone(config=replace(agent.config, effort="max"))
-
-        Everything that is not named is this agent's. Everything that a run puts on an agent
-        rather than sets it up with is not: the clone has opened no conversation, has spent
-        nothing, is watched by nobody, has no hook hung on it, and is being written down
-        nowhere. Two agents, which is what they are.
-
-        With one exception, and it is the run's allowance. Tracing is about identity, so two
-        agents are two lines and a clone is written down as itself; an allowance is about the
-        run's money, and a clone spends the run's. A flow that does all of its work through
-        clones -- which is how a flow that recurses is written -- would otherwise read as
-        having spent nothing at all, and run under an allowance that could never bite.
-
-        And nothing about it can be said afterwards. That is the whole of the point: what an
-        agent is, is settled where it is made, and this is where a second one is made.
-
-        Not :meth:`SessionBase.fork`, which is the opposite half of it and is deliberately
-        not called this. An agent is structure, so cloning one copies the structure and none
-        of the history: the clone has held no conversation. A session is history, so forking
-        one copies the history and none of the structure: the child is another conversation
-        of this same agent, which knows everything the first one knows.
-
-        Args:
-          config: What every session of it runs at, or None for this agent's own.
-          name: What to call it, or None for one nothing else answers to -- since two agents
-            are two agents, and a trace that read them as one would read a comparison of two
-            efforts as one agent that changed its mind. Given a name, it is that agent.
-          skills: The flow's skills it carries, or None for the ones this agent carries.
-
-        Returns:
-          The new agent.
-        """
-        made = self._remade(self._config if config is None else config, name)
-        made.loads(self._loads if skills is None else skills)
-        self._also_allowed(made)
-        return made
-
-    def _remade(self, config: AgentConfig, name: str | None) -> Self:
-        """Builds one of this class, for a backend whose making is the ordinary one.
-
-        Overridden by an agent that is not made from a config -- the person at the prompt is
-        made from nothing at all -- so that :meth:`clone` is one thing wherever it is called.
-
-        Args:
-          config: What it runs at.
-          name: What to call it, or None for one nothing else answers to.
-
-        Returns:
-          The new agent.
-        """
-        return type(self)(config, name=name)
-
-    def _also_allowed(self, made: AgentBase) -> None:
-        """Has another agent of this run spend out of this run's allowance.
-
-        The one place a second agent joins the reckoning, so that a clone and a stand-in are
-        counted the same way: a turn that moved is still this run's turn, and money spent
-        under a name the run chose for itself is still money the run spent.
-
-        Args:
-          made: The agent that is to spend out of it.
-        """
-        if (held := self.allowance) is not None:
-            made.allowance = held
-            held.enrol(made)
 
     def loads(self, skills: Iterable[Loaded]) -> None:
         """Says which skills every session this agent opens is to be given.
@@ -1108,31 +990,6 @@ class AgentBase(ABC):
           Every kind its backend counts, `input` and `output` among them.
         """
         return self._meter.spent()
-
-    def rate(self, over: float = WINDOW) -> Usage:
-        """How fast this agent is spending, by kind, over the last stretch of it.
-
-        Args:
-          over: How far back to measure, in seconds.
-
-        Returns:
-          Tokens a second, by kind.
-        """
-        return self._meter.rate(over)
-
-    def juice(self, over: float = WINDOW) -> float:
-        """What an average turn of this agent's model came out with, over the last stretch.
-
-        Every session it has opened, the ones nobody holds any more included, as for
-        :meth:`spent`.
-
-        Args:
-          over: How far back to measure, in seconds.
-
-        Returns:
-          Output tokens per turn, and 0.0 where no turn has landed in the window.
-        """
-        return self._meter.juice(over)
 
     @property
     def attributes(self) -> bool:
@@ -1329,10 +1186,6 @@ class AgentBase(ABC):
                 # terminal itself as well, and the run would say everything twice.
                 if self.watched:
                     made.watch(_unheard)
-                # And this run's allowance, because a turn taken by a stand-in is this run's
-                # turn: an account that went down is not a reason for the money to stop being
-                # counted.
-                self._also_allowed(made)
             return made
 
     def _owns(self, at: str) -> bool:
@@ -1403,30 +1256,6 @@ class AgentBase(ABC):
             except Unserved:
                 return None
         return agent, level
-
-    def check_effort(
-        self,
-        effort: str,
-        *,
-        session: SessionBase | None,
-        goal: bool,
-        allow: Callable[[AgentBase], bool],
-        forking: bool,
-    ) -> None:
-        """Check a named turn against the owner's grant and the conversation it continues."""
-        from hmz.coganchor import nous
-
-        start = session._route_start(forking=forking) if session else self.nous
-        for at in nous.candidates(start, self.nous_rules):
-            selected = self._for_step(
-                at, effort, session=session, goal=goal, probe=True
-            )
-            if selected and allow(selected[0]):
-                return
-        raise Unserved(
-            f'{start} has no model for effort {effort!r}. Use "Refresh models" under '
-            "the account's models to refresh its catalogue."
-        )
 
     def at(self, nous: str) -> AgentBase | None:
         """The agent that takes this one's turns at a concrete nous, to be asked about them.
@@ -1507,8 +1336,8 @@ class AgentBase(ABC):
         """Whether a process of its CLI is started in a home of its own, whoever asks nothing of it.
 
         One that rewrites its own configuration as it runs, or takes the flow's skills at its user
-        level (:attr:`~hmz.coganchor.backends.Profile.rewrites`,
-        :attr:`~hmz.coganchor.backends.Profile.lodges`), and can be told of a home outright: not
+        level (:attr:`~hmz.coganchor.profile.Profile.rewrites`,
+        :attr:`~hmz.coganchor.profile.Profile.lodges`), and can be told of a home outright: not
         one whose variable names a parent of it.
         """
         from hmz.coganchor.backends import named
@@ -1847,32 +1676,6 @@ class AgentBase(ABC):
         except Exception:  # noqa: BLE001 -- whatever was asked failed, and the turn goes on
             return None
 
-    def prompted(self) -> str | None:
-        """Waits for the next thing to say to this agent, for a flow that is a conversation.
-
-        Called between turns, from the thread the flow runs on -- which waits here, there
-        being nothing for a flow to do until it has been told something.
-
-        Returns:
-          What was said, or None once there will be nothing more: a flow driven from the
-          command line, where nobody is at a prompt, or an interface that has gone. A flow
-          that is a conversation then has had its conversation, and returns.
-
-        Raises:
-          Stopped: If the agent was told to take no further turn while this was waiting. A
-            run ended by hand is written down as ended by hand, and answering with None here
-            would write it down as one that finished.
-        """
-        said = None
-        if self.prompting is not None:
-            try:
-                said = self.prompting()
-            except Exception:  # noqa: BLE001 -- whoever was asked failed, and the flow ends
-                said = None
-        if self._stopped:
-            raise Stopped(f"{self._id} was stopped")
-        return said
-
     @overload
     def __call__(
         self,
@@ -1944,243 +1747,6 @@ class AgentBase(ABC):
           What the agent answered once it stopped, stripped.
         """
         return self.new(cwd).pursue(objective, suppress=suppress)
-
-    @overload
-    async def aturn(
-        self,
-        prompt: str,
-        *,
-        suppress: bool = False,
-        cwd: str | os.PathLike[str] | None = None,
-    ) -> str: ...
-
-    @overload
-    async def aturn[T: BaseModel](
-        self,
-        prompt: str,
-        *,
-        suppress: bool = False,
-        schema: type[T],
-        cwd: str | os.PathLike[str] | None = None,
-    ) -> T | None: ...
-
-    async def aturn[T: BaseModel](
-        self,
-        prompt: str,
-        *,
-        suppress: bool = False,
-        schema: type[T] | None = None,
-        cwd: str | os.PathLike[str] | None = None,
-    ) -> str | T | None:
-        """The same turn as :meth:`__call__`, awaited: `await agent.aturn(prompt)`.
-
-        A session of its own and nothing kept, as calling the agent is -- run on a thread of
-        its own, so that a flow written as `async def run` can have as many of these going as
-        it likes without any one of them holding up the rest.
-
-        Args:
-          prompt: The input prompt for the turn.
-          suppress: Whether a turn that fails answers with nothing, as for :meth:`__call__`.
-          schema: The shape to answer in, as for :meth:`__call__`.
-          cwd: Where the turn works, as for :meth:`__call__` -- which is what makes many at
-            once many places at once.
-
-        Returns:
-          What :meth:`__call__` would have answered with.
-        """
-        opened = self.new(cwd)
-        if schema is None:
-            return await opened.aturn(prompt, suppress=suppress)
-        return await opened.aturn(prompt, suppress=suppress, schema=schema)
-
-    async def apursue(
-        self,
-        objective: str,
-        *,
-        suppress: bool = False,
-        cwd: str | os.PathLike[str] | None = None,
-    ) -> str:
-        """The same goal as :meth:`pursue`, awaited: `await agent.apursue(objective)`.
-
-        Args:
-          objective: What the agent is to have achieved before it stops.
-          suppress: Whether a goal that fails answers with nothing, as for :meth:`pursue`.
-          cwd: Where it works, as for :meth:`__call__`.
-
-        Returns:
-          What :meth:`pursue` would have answered with.
-        """
-        return await self.new(cwd).apursue(objective, suppress=suppress)
-
-    def batch_new(
-        self, count: int, cwd: str | os.PathLike[str] | None = None
-    ) -> list[SessionBase]:
-        """Opens as many sessions as it is asked for, at once.
-
-        Sessions cost nothing until a turn lands in one -- a session is a conversation that
-        has not started, and the backend has not been told it exists -- so this is a list to
-        hand to whatever runs the turns, however long a list it is. Which is the shape a
-        fan-out has: ten thousand conversations, each of which will remember its own.
-
-        Args:
-          count: How many to open. None at all for a count of nothing or less.
-          cwd: The directory they all work in, or None for the one the flow is running in. A
-            session per directory is `[agent.new(one) for one in directories]` instead.
-
-        Returns:
-          The sessions, in the order they were opened, which is the order the agent has them.
-        """
-        return [self.new(cwd) for _ in range(max(count, 0))]
-
-    @overload
-    def batch(
-        self,
-        prompts: Sequence[str],
-        *,
-        suppress: bool = False,
-        at_once: int = 0,
-        cwd: str | os.PathLike[str] | None = None,
-    ) -> list[str]: ...
-
-    @overload
-    def batch[T: BaseModel](
-        self,
-        prompts: Sequence[str],
-        *,
-        suppress: bool = False,
-        schema: type[T],
-        at_once: int = 0,
-        cwd: str | os.PathLike[str] | None = None,
-    ) -> list[T | None]: ...
-
-    def batch[T: BaseModel](
-        self,
-        prompts: Sequence[str],
-        *,
-        suppress: bool = False,
-        schema: type[T] | None = None,
-        at_once: int = 0,
-        cwd: str | os.PathLike[str] | None = None,
-    ) -> list[Any]:
-        """Runs many turns at once, each in a session of its own, and keeps none of them.
-
-        :meth:`__call__` as many times over as there are prompts, all of them going at the
-        same time: a fan-out where each turn starts from the task and the repository with none
-        of the others in context. What comes back is in the order it was asked for, whichever
-        turn landed first.
-
-        A turn is a coding agent and everything it starts, so how many to have going at once
-        is a question about the machine rather than about this library: `at_once` is where a
-        flow says, and a flow that says nothing gets the fan-out it asked for.
-
-        Args:
-          prompts: What to ask, one turn apiece.
-          suppress: Whether a turn that fails answers with nothing, as for :meth:`__call__`.
-            A batch that does not suppress raises the first failure once every turn of it has
-            landed: a turn already running cannot be taken back.
-          schema: The shape to answer in, as for :meth:`__call__`.
-          at_once: How many turns to have running at a time, or 0 for all of them.
-          cwd: Where every turn of it works, or None for wherever the flow is. A batch across
-            directories is a session apiece -- `agent.new(one)` -- gathered.
-
-        Returns:
-          One answer per prompt, in the order the prompts were given.
-
-        Raises:
-          subprocess.CalledProcessError: If a turn failed and `suppress` is not set.
-          Stopped: If the agent has been told to take no further turn.
-        """
-        asked = list(prompts)
-        if not asked:
-            return []
-
-        def one(prompt: str) -> Any:
-            if schema is None:
-                return self(prompt, suppress=suppress, cwd=cwd)
-            return self(prompt, suppress=suppress, schema=schema, cwd=cwd)
-
-        # Sized to the batch rather than kept between them: a fan-out is over when its
-        # answers are in, and the threads it took go with it. Submitted and waited on whole
-        # rather than mapped: a map that meets a failure cancels every turn no thread has
-        # picked up yet, which on a loaded machine is a turn of the batch that never ran.
-        with ThreadPoolExecutor(
-            max_workers=_at_once(at_once, len(asked)),
-            thread_name_prefix=f"{self.id}-at",
-        ) as crowd:
-            landing = [crowd.submit(one, prompt) for prompt in asked]
-        return [turn.result() for turn in landing]
-
-    @overload
-    async def abatch(
-        self,
-        prompts: Sequence[str],
-        *,
-        suppress: bool = False,
-        at_once: int = 0,
-        cwd: str | os.PathLike[str] | None = None,
-    ) -> list[str]: ...
-
-    @overload
-    async def abatch[T: BaseModel](
-        self,
-        prompts: Sequence[str],
-        *,
-        suppress: bool = False,
-        schema: type[T],
-        at_once: int = 0,
-        cwd: str | os.PathLike[str] | None = None,
-    ) -> list[T | None]: ...
-
-    async def abatch[T: BaseModel](
-        self,
-        prompts: Sequence[str],
-        *,
-        suppress: bool = False,
-        schema: type[T] | None = None,
-        at_once: int = 0,
-        cwd: str | os.PathLike[str] | None = None,
-    ) -> list[Any]:
-        """The same batch as :meth:`batch`, awaited: `await agent.abatch(prompts)`.
-
-        Args:
-          prompts: What to ask, one turn apiece.
-          suppress: Whether a turn that fails answers with nothing, as for :meth:`batch`.
-          schema: The shape to answer in, as for :meth:`__call__`.
-          at_once: How many turns to have running at a time, or 0 for all of them.
-          cwd: Where every turn of it works, as for :meth:`batch`.
-
-        Returns:
-          One answer per prompt, in the order the prompts were given.
-
-        Raises:
-          subprocess.CalledProcessError: If a turn failed and `suppress` is not set, once
-            every turn of the batch has landed, as for :meth:`batch`.
-        """
-        import asyncio
-
-        asked = list(prompts)
-        if not asked:
-            return []
-        gate = asyncio.Semaphore(_at_once(at_once, len(asked)))
-
-        async def one(prompt: str) -> Any:
-            async with gate:
-                if schema is None:
-                    return await self.aturn(prompt, suppress=suppress, cwd=cwd)
-                return await self.aturn(
-                    prompt, suppress=suppress, schema=schema, cwd=cwd
-                )
-
-        # Gathered whatever any of them did, and only then raised: a batch that let the first
-        # failure out from under the others would leave those others running with nobody
-        # waiting for them, which is a turn nothing will ever read and a thread nothing joins.
-        answered = await asyncio.gather(
-            *(one(prompt) for prompt in asked), return_exceptions=True
-        )
-        for said in answered:
-            if isinstance(said, BaseException):
-                raise said
-        return list(answered)
 
     def recall(
         self,

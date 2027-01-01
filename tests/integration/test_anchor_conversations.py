@@ -17,8 +17,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor._internal.model import machines
-from hmz.coganchor.machines import store
+from hmz.sdk import Hmz
 from tests.support.doubles_anchor import fakes
 from tests.support.doubles_core import (
     AGENT,
@@ -106,11 +105,11 @@ def test_a_session_kept_on_another_machines_work_is_carried_on_by_a_cli_run_here
     install(tmp_path, monkeypatch)
     # What the first run spent known, for the run picking it up to hold to the flow's dollar.
     priced()
-    store.write(machines.new(machines.DOCKER, "here"))
     far = fakes(tmp_path, monkeypatch)
     far.answer(
         "info", json.dumps({"ServerVersion": "27.0", "NCPU": 8, "MemTotal": 16 << 30})
     )
+    Hmz().machines.write(Hmz().machines.new("docker", "here"))
     write_flow(tmp_path / "flows", "remembers", REMEMBERS)
     work = tmp_path / "work"
     work.mkdir()

@@ -108,6 +108,25 @@ fn refused(client: &mut RpcClient, method: &str, params: Value, code: i64, why: 
     assert_eq!(said["error"]["message"], why);
 }
 
+/// The session a driver is asked to open for a turn of this agent.
+fn opened(home: &Home, client: &mut RpcClient, agent: &str) -> Value {
+    let before = home.one.asked("session.open").len();
+    let workspace = json!({"workspace": home.env.workspace});
+    let mut given = workspace.clone();
+    (given["agent"], given["task"]) = (json!(agent), json!("go"));
+    client.does("chat.start", given);
+    let until = Instant::now() + Duration::from_secs(30);
+    let opened = loop {
+        if let Some(one) = home.one.asked("session.open").get(before) {
+            break one.clone();
+        }
+        assert!(Instant::now() < until, "no session was opened");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    client.call("hosts.stop", workspace);
+    opened
+}
+
 /// REQ-DAEMON-040: kept in a directory only its owner reads, for every later daemon, and named by
 /// its variables alone.
 #[test]
@@ -147,19 +166,7 @@ fn an_account_is_kept_for_every_later_daemon() {
     );
 
     // And a turn is had as it.
-    let workspace = json!({"workspace": home.env.workspace});
-    let mut given = workspace.clone();
-    (given["agent"], given["task"]) = (json!("one@work/m"), json!("go"));
-    client.does("chat.start", given);
-    let until = Instant::now() + Duration::from_secs(30);
-    let opened = loop {
-        if let Some(one) = home.one.asked("session.open").first() {
-            break one.clone();
-        }
-        assert!(Instant::now() < until, "no session was opened");
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    client.call("hosts.stop", workspace);
+    let opened = opened(&home, &mut client, "one@work/m");
     let as_whom = &opened["agent"]["account"];
     assert_eq!(as_whom["name"], "work", "{opened}");
     assert_eq!(as_whom["env"]["OPENAI_API_KEY"], KEY);
@@ -320,6 +327,12 @@ fn an_account_of_any_variables_keeps_those_it_had() {
         let env = json!({"OPENAI_API_BASE": "1", "OPENAI_API_KEY": "4", "NOBODY_ASKS": "3"});
         assert_eq!((&written["env"], &written["args"]), (&env, &json!([])));
     }
+    // One left empty is not one of them.
+    let some = json!({"OPENAI_API_KEY": "1", "OPENAI_API_BASE": ""});
+    let asked = json!({"cli": "one", "name": "some", "way": "env", "answers": some});
+    let listed = client.does("accounts.create", asked);
+    let sets = json!(["OPENAI_API_KEY"]);
+    assert_eq!(account(&listed, "one", "some")["sets"], sets);
 }
 
 /// Accounts are not kept in the settings, and need none that can be read.
@@ -418,6 +431,11 @@ fn an_account_holds_what_its_way_says() {
     let written: Value = serde_json::from_str(&home.written("one", "g")).unwrap();
     assert_eq!(written["args"], json!(["--at", "https://two.example"]));
     assert_eq!(written["env"]["OPENAI_API_KEY"], KEY);
+    // A turn as it is given what is written.
+    let session = opened(&home, &mut client, "one@g/m");
+    let as_whom = &session["agent"]["account"];
+    assert_eq!(as_whom["args"], json!(["--at", "https://two.example"]));
+    assert_eq!(as_whom["env"]["ONE_GATEWAY"], "1");
     let asked = json!({"cli": "one", "name": "g", "answers": {"Z": "1", "A": "1"}});
     let why = "gateway asks nothing called A, Z.";
     refused(&mut client, "accounts.correct", asked, 400, why);
@@ -639,6 +657,54 @@ fn not_written_through_a_link(data: &str) {
         std::fs::read_to_string(theirs.join("auth.json")).unwrap(),
         "theirs"
     );
+}
+
+/// An account is found by its name, which leads to no other place; and that of this machine only
+/// where its CLI is.
+#[test]
+fn an_account_is_found_by_its_name_alone() {
+    let home = Home::new();
+    let mut client = home.client();
+    makes(&mut client, "work");
+    let elsewhere = home.env.data.join("hmz/providers/x");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let kept = home.written("one", "work");
+    std::fs::write(elsewhere.join("provider.json"), &kept).unwrap();
+    for name in ["../x", "./work", "work/", "../one/work"] {
+        for (method, more) in [
+            ("accounts.copy", json!({"into": "two"})),
+            (
+                "accounts.correct",
+                json!({"answers": {"OPENAI_API_KEY": "k"}}),
+            ),
+            ("accounts.models", json!({})),
+            ("accounts.remove", json!({})),
+        ] {
+            let mut asked = json!({"cli": "one", "name": name});
+            let asked_of = asked.as_object_mut().unwrap();
+            asked_of.extend(more.as_object().unwrap().clone());
+            let said = client.call(method, asked);
+            let code = said["error"]["code"].as_i64();
+            assert!(matches!(code, Some(400 | 404)), "{method} {name}: {said}");
+        }
+    }
+    // Of an agent an account ends at the first slash, and the rest is its model.
+    for name in ["../x", "./work", "../one/work", ".."] {
+        let asked = json!({
+            "agent": format!("one@{name}/m"), "task": "go", "workspace": home.env.workspace,
+        });
+        let said = client.call("chat.start", asked);
+        assert!(said.get("error").is_some(), "{name}: {said}");
+    }
+    assert_eq!(home.written("one", "work"), kept);
+    let beside = std::fs::read_to_string(elsewhere.join("provider.json"));
+    assert_eq!(beside.unwrap(), kept);
+    assert!(!home.env.data.join("hmz/providers/two").exists());
+    assert!(home.one.asked("session.open").is_empty());
+
+    let asked = json!({"cli": "nobody", "name": ""});
+    let said = client.call("accounts.models", asked);
+    assert!(said.get("error").is_some(), "{said}");
 }
 
 /// `accounts.remove`: gone with its credentials and what it was said to run.

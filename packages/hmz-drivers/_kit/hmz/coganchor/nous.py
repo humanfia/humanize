@@ -38,37 +38,30 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor import backends
-from hmz.coganchor._internal import settings
-from hmz.coganchor._internal.model.accounts import AUTO, SWARM
 from hmz.coganchor._internal.model.agents import parted
 from hmz.coganchor._internal.model.nous import (
     ANY,
     DEFAULT,
-    POLICIES,
     STRATEGIES,
     Graph,
     Member,
     Node,
     Nous,
-    Strategy,
-    bare,
-    chain,
     comes_round,
     counted,
     graph_of,
-    loops,
     named,
-    names_of,
     ruled,
     spec,
-    written,
 )
+from hmz.coganchor.prices import NOTHING, Listing
+from hmz.drivers._internal import settings
+from hmz.drivers._internal.model.accounts import AUTO, SWARM
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 
     from hmz.coganchor.backends import Profile
-    from hmz.coganchor.prices import Listing
 
 __all__ = [
     "ANSWERS",
@@ -81,25 +74,14 @@ __all__ = [
     "Walk",
     "answers",
     "book",
-    "candidates",
-    "check",
-    "checked",
-    "clear",
     "entry",
     "every",
     "finished",
-    "put",
-    "reachable",
     "reads",
-    "renamed",
-    "retrying",
     "routed",
     "rule",
     "rung",
     "started",
-    "strategies",
-    "strategy",
-    "then",
     "virtual",
     "waits",
     "walk",
@@ -107,10 +89,6 @@ __all__ = [
 
 #: Where in Humanize's settings every nous is written down, by name.
 _HELD = "nous"
-
-#: Where versions before nous wrote the chains a failed turn fell back along, read once and
-#: carried over as `then` at the next write.
-_WAS = "fallbacks"
 
 #: The first wait, which every policy is written in terms of.
 BASE = 1.0
@@ -248,40 +226,7 @@ def answers(fault: str) -> Answer:
     return next((one for one in ANSWERS if one.fault == fault), Answer(fault, "failed"))
 
 
-#: Strategies a program added, by name: `(members) -> the name of the one to pick`.
-_ADDED: dict[str, tuple[Strategy, Callable[[Sequence[Member]], str]]] = {}
-
-
-def strategy(
-    name: str, about: str, picks: Callable[[Sequence[Member]], str]
-) -> Strategy:
-    """Adds a strategy of one's own, for every balance node in this process that names it.
-
-    Args:
-      name: What a balance node names it by; not one of :data:`STRATEGIES`.
-      about: One line saying what it picks.
-      picks: Given the members still to try, the name of the one to try next. A name that is
-        none of them is the first of them.
-
-    Returns:
-      The strategy.
-
-    Raises:
-      ValueError: For a name already built in, or one that is not a word.
-    """
-    if not _WORD.fullmatch(name) or any(one.name == name for one in STRATEGIES):
-        raise ValueError(f"{name!r} cannot name a strategy of your own")
-    made = Strategy(name, about)
-    _ADDED[name] = (made, picks)
-    return made
-
-
-def strategies() -> tuple[Strategy, ...]:
-    """Every strategy, built in and added, built in first."""
-    return STRATEGIES + tuple(made for made, _ in _ADDED.values())
-
-
-#: How a virtual nous, a node and an added strategy may be called.
+#: How a virtual nous and a node may be called.
 _WORD = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
 
 
@@ -339,206 +284,6 @@ def rule(said: str) -> Nous:
       Its entry, or one that says nothing.
     """
     return ruled(book(), reads(said) or said.strip())
-
-
-def check(nous: Nous, among: Iterable[Nous] | None = None) -> Nous:
-    """One nous as :func:`put` would write it, without writing it.
-
-    Args:
-      nous: The nous, whole.
-      among: Every other nous it is to be written beside, or None for those written down.
-
-    Returns:
-      It, as it would be written: its name and the nous of its graphs canonical.
-
-    Raises:
-      ValueError: As :func:`put` does.
-    """
-    name = reads(nous.name)
-    if not name:
-        raise ValueError(
-            f"{nous.name!r} is not a nous: expected HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name"
-        )
-    if "/" in name and nous.graph is not None:
-        raise ValueError(f"{name} is a concrete nous, and has no graph")
-    if "/" not in name and nous.graph is None:
-        raise ValueError(f"{name} is a virtual nous, and needs a graph")
-    if named(nous.policy) is None:
-        raise ValueError(
-            f"{nous.policy!r} is not a retry policy: "
-            f"{', '.join(one.name for one in POLICIES)}"
-        )
-    if (
-        nous.tries < 0
-        or not math.isfinite(nous.tries)
-        or not math.isfinite(nous.timeout)
-        or nous.timeout < 0
-    ):
-        raise ValueError("tries and seconds are counts, not debts or infinities")
-    made = replace(
-        nous,
-        name=name,
-        timeout=float(nous.timeout),
-        graph=_checked(name, nous.graph),
-        then=_checked(name, nous.then),
-    )
-
-    others = {one.name: one for one in (every() if among is None else among)}
-    others.pop(name, None)
-    loops(others | ({name: made} if made.says() else {}))
-    return made
-
-
-def checked(name: str, graph: Graph) -> Graph:
-    """One graph of a nous as it would be written, without writing it.
-
-    Raises:
-      ValueError: For a graph that does not hold together, naming `name` in why.
-    """
-    return cast("Graph", _checked(name, graph))
-
-
-def put(nous: Nous) -> Nous:
-    """Writes one nous down in place of whatever was written under its name.
-
-    Args:
-      nous: The nous, whole.
-
-    Returns:
-      It, as written: its name canonical.
-
-    Raises:
-      ValueError: For a nous that cannot be: a name that is no nous, a concrete one with a
-        graph or a virtual one without one, a policy or a number nothing waits by, a graph
-        that does not hold together, or one that comes round to a nous on its way.
-      OSError: If the settings cannot be read, or written.
-    """
-    made = check(nous)
-    name = made.name
-
-    def change(held: dict[str, Any]) -> None:
-        kept = {one.name: one for one in _read(held)}
-        kept.pop(name, None)
-        if made.says():
-            kept[name] = made
-        loops(kept)
-        _write(held, kept.values())
-
-    settings.changes(change)
-    return made
-
-
-def retrying(said: str, tries: int, policy: str, timeout: float) -> Nous:
-    """Says how many times over a failed turn at one nous is taken again, and how.
-
-    Raises:
-      ValueError: As :func:`put` does.
-      OSError: If the settings cannot be read, or written.
-    """
-    was = rule(said)
-    return put(replace(was, tries=tries, policy=policy, timeout=timeout))
-
-
-def then(said: str, to: Graph | Sequence[str] | None) -> Nous:
-    """Says where one nous's turns go once its tries are spent.
-
-    Args:
-      said: The nous.
-      to: A graph, the nous tried one after another, or None or nothing for nowhere. A
-        single string is one nous rather than a list of its letters.
-
-    Raises:
-      ValueError: As :func:`put` does.
-      OSError: If the settings cannot be read, or written.
-    """
-    if isinstance(to, str):
-        to = [to] if to.strip() else []
-    graph = to if isinstance(to, Graph) or to is None else chain(to)
-    return put(replace(rule(said), then=graph))
-
-
-def clear(said: str) -> bool:
-    """Takes one nous away, envelope, graph and `then` alike.
-
-    Returns:
-      Whether there was one to take away.
-
-    Raises:
-      ValueError: For a nous another nous's graph still names.
-      OSError: If the settings cannot be read, or written.
-    """
-    name = reads(said) or said.strip()
-    if all(one.name != name for one in every()):
-        return False
-
-    def change(held: dict[str, Any]) -> None:
-        kept = {one.name: one for one in _read(held)}
-        kept.pop(name, None)
-        if "/" not in name:
-            for one in kept.values():
-                if name in names_of(one):
-                    raise ValueError(f"{one.name} still names {name}")
-        _write(held, kept.values())
-
-    settings.changes(change)
-    return True
-
-
-def renamed(said: str, name: str) -> Nous:
-    """Gives a virtual nous another name, every graph that names it following.
-
-    Returns:
-      The nous under its new name.
-
-    Raises:
-      ValueError: For a name that is no virtual nous written down, a new name that cannot
-        name one, or one already taken.
-      OSError: If the settings cannot be read, or written.
-    """
-    was, name = said.strip(), name.strip()
-    if not virtual(name):
-        raise ValueError(f"{name!r} cannot name a virtual nous")
-    found: list[Nous] = []
-
-    def change(held: dict[str, Any]) -> None:
-        kept = {one.name: one for one in _read(held)}
-        if was not in kept or "/" in was:
-            raise ValueError(f"{was!r} is no virtual nous written down")
-        if name in kept and name != was:
-            raise ValueError(f"{name} is already a nous")
-
-        def moved(graph: Graph | None) -> Graph | None:
-            if graph is None:
-                return None
-            return replace(
-                graph,
-                nodes=tuple(
-                    replace(
-                        one,
-                        use=name if one.use == was else one.use,
-                        among=tuple(
-                            (name if member == was else member, weight)
-                            for member, weight in one.among
-                        ),
-                    )
-                    for one in graph.nodes
-                ),
-            )
-
-        made = {
-            (name if one.name == was else one.name): replace(
-                one,
-                name=name if one.name == was else one.name,
-                graph=moved(one.graph),
-                then=moved(one.then),
-            )
-            for one in kept.values()
-        }
-        found.append(made[name])
-        _write(held, made.values())
-
-    settings.changes(change)
-    return found[0]
 
 
 def entry(name: str, rules: Mapping[str, Nous] | None = None) -> str:
@@ -700,7 +445,7 @@ def finished(
             _SEEN.cooling[names[-1]] = now + _LATELY
 
 
-def _members(among: Sequence[tuple[str, int]], listing: Listing | None) -> list[Member]:
+def _members(among: Sequence[tuple[str, int]], listing: Listing) -> list[Member]:
     """The members as a strategy is shown them, each priced off `listing` (:func:`_price`)."""
     now = time.monotonic()
     found: list[Member] = []
@@ -723,21 +468,15 @@ def _members(among: Sequence[tuple[str, int]], listing: Listing | None) -> list[
     return found
 
 
-def _price(name: str, listing: Listing | None) -> float | None:
+def _price(name: str, listing: Listing) -> float | None:
     """What a concrete nous's model costs per million tokens in and out, or None.
 
-    Off `listing`, the list the turn's run read as it started, or the list as it is kept for
-    None. None for a model it does not price both in and out: what it costs is not known.
+    None for a model `listing` does not price both in and out: what it costs is not known.
     """
     if "/" not in name:
         return None
-    from hmz.coganchor import prices
-
     model, _ = parted(name.partition("/")[2])
-    try:
-        found = prices.price(model) if listing is None else listing.price(model)
-    except Exception:  # noqa: BLE001 -- a list that cannot be read prices nothing
-        return None
+    found = listing.price(model)
     if found is None:
         return None
     per = found.per_million
@@ -748,9 +487,6 @@ def _price(name: str, listing: Listing | None) -> float | None:
 
 def _pick(how: str, key: str, members: list[Member]) -> str:
     """The member a strategy picks, out of those still to try."""
-    if how in _ADDED:
-        said = _ADDED[how][1](tuple(members))
-        return said if any(one.name == said for one in members) else members[0].name
     weights = [max(one.weight, 1) for one in members]
     if how == "round-robin":
         # Smooth weighted round robin, as nginx does it: every member gains its weight, the
@@ -790,8 +526,7 @@ class Walk:
         memo: dict[str, str] | None = None,
         clock: Callable[[], float] = time.monotonic,
         rules: Mapping[str, Nous] | None = None,
-        prices: Listing | None = None,
-        checking: bool = False,
+        prices: Listing = NOTHING,
     ) -> None:
         """Begins a walk of one nous.
 
@@ -803,14 +538,11 @@ class Walk:
           rules: The reading of the nous book (:func:`book`) the walk goes by, its graphs and
             the tries of every concrete nous it comes to alike; None to read the book once,
             now.
-          prices: The price list a balance picking the cheapest member reads, as the run the
-            turn is of read it as it started; None for the list as it is kept.
-          checking: Visit possible candidates without retrying or making balance picks.
+          prices: The price list a balance picking the cheapest member reads.
         """
         self._memo = memo if memo is not None else {}
         self._clock = clock
         self._prices = prices
-        self._checking = checking
         self._attempts = 0
         self._last: Run | Wait | None = None
         self._picks: list[tuple[str, str]] = []
@@ -885,7 +617,7 @@ class Walk:
                 attempt += 1
                 if attempt > 1:
                     answer = answers(fault)
-                    if self._checking or answer.held or attempt - 1 > own.tries:
+                    if answer.held or attempt - 1 > own.tries:
                         break
                     waiting = max(waits(own.policy, attempt), answer.least)
                     ends = self._clock() + waiting
@@ -923,10 +655,6 @@ class Walk:
         self, node: Node, above: tuple[str, ...], deadline: float | None, before: str
     ) -> Generator[Run | Wait, str, tuple[str, bool]]:
         """Tries the members of a balance node, picked by its strategy, until one answers."""
-        if self._checking:
-            for name in node.names():
-                yield from self._nous(name, above, deadline, before)
-            return "missing", False
         key = ">".join((*above, node.id))
         left: list[tuple[str, int]] = list(node.among)
         fault = before
@@ -976,156 +704,15 @@ class Walk:
         return "missing", False
 
 
-def candidates(root: str, rules: Mapping[str, Nous] | None) -> Iterable[str]:
-    """Follow missing edges without spending retries, deadlines or balance picks."""
-    checking = Walk(root, rules=rules, checking=True, clock=lambda: 0.0)
-    while (step := checking.next("missing", skipped=True)) is not None:
-        if isinstance(step, Run):
-            yield step.nous
-
-
 def walk(
     root: str,
     *,
     memo: dict[str, str] | None = None,
     rules: Mapping[str, Nous] | None = None,
-    prices: Listing | None = None,
+    prices: Listing = NOTHING,
 ) -> Walk:
     """A walk of one nous, for one turn; see :class:`Walk`."""
     return Walk(root, memo=memo, rules=rules, prices=prices)
-
-
-#: Every fault a turn may fail with, as the edges of a node name them: each class there is, and
-#: "" for one nobody classified.
-_FAILINGS = frozenset({*backends.FAULTS, ""})
-
-#: What a walk fails with where it takes no turn at all.
-_NOWHERE = frozenset({"missing"})
-
-
-def reachable(root: str, rules: Mapping[str, Nous]) -> tuple[str, ...]:
-    """Every concrete nous a turn of an agent configured at `root` can be taken at.
-
-    Read off one reading of the nous book as a :class:`Walk` reads it, whatever has been
-    seen so far: every nous a `use` names, every member of a balance node whatever its
-    strategy, weights, spread, cooling or remembered pick, and every `then`, through virtual
-    nous as deep as a walk goes. A node is left by every edge its failures can take. A turn
-    may fail with whatever its CLI says; a nous under which a walk takes no turn at all -- on
-    its own way round, deeper than a walk goes, or virtual and written down nowhere -- fails
-    `missing`; and a nous with a `then` fails as its `then` does. A virtual nous with a timeout
-    of its own is taken to fail with any fault where anything in it looks at the clock -- a
-    concrete nous, a balance node -- since its deadline may fall first, and that hands on the
-    fault before it. Past a deadline a walk takes no turn, so no edge a deadline alone leads
-    down comes to a route.
-
-    Each is named as the agent taking the turn there is configured
-    (`hmz.coganchor.agents.base.AgentBase.stand_in`): the agent itself at its own nous and
-    at that nous without its effort; elsewhere one at the harness, account and model the nous
-    names. Only a concrete root carries its effort down the ladder. A virtual root's
-    entry pin belongs to that node alone. An unknown harness or an unsupported
-    effort is no route; a turn is carried past it with the
-    fault of the try that failed last, which is taken here to be any fault, so every edge out
-    of it is followed. Two routes alike in harness, account, model and effort are one.
-
-    Args:
-      root: What the agent was configured at: a virtual nous's name, or its concrete nous.
-      rules: One reading of the nous book (:func:`book`).
-
-    Returns:
-      Each route once, in its canonical spelling, in the order a walk first comes to it:
-      depth first, a graph from its start along each node's edges as they are written, a
-      node's own nous as they are written, and a nous's own graph before its `then`.
-
-    Raises:
-      ValueError: For a root that is no nous, or a virtual one with no concrete nous in it to
-        start at, which no agent is configured at (:func:`entry`).
-    """
-    own = entry(root, rules)
-    if "/" not in root:
-        own = bare(own) or own
-    routes: dict[str, None] = {}
-    # What a walk of a nous may fail with, and whether it looks at the clock anywhere, by how
-    # deep it is walked: worked out once so, unless a nous on its own way round was cut short
-    # under it, where the way it was come to has a say.
-    known: dict[tuple[str, int], tuple[frozenset[str], bool]] = {}
-    cut = 0
-
-    def fails(name: str, above: tuple[str, ...]) -> tuple[frozenset[str], bool]:
-        nonlocal cut
-        if name in above:
-            cut += 1
-            return _NOWHERE, False
-        key = (name, len(above))
-        if key in known:
-            return known[key]
-        was = cut
-        held = ruled(rules, name)
-        if len(above) >= _DEEPEST or ("/" not in name and held.graph is None):
-            found, clocked = _NOWHERE, False
-        else:
-            inside = (*above, name)
-            if held.graph is None:
-                if route := _stood(name, own):
-                    routes.setdefault(route)
-                found, clocked = _FAILINGS, True
-            else:
-                found, clocked = ends(held.graph, inside)
-                if clocked and held.timeout:
-                    found = _FAILINGS
-            if held.then is not None:
-                found, later = ends(held.then, inside)
-                clocked = clocked or later
-        if cut == was:
-            known[key] = found, clocked
-        return found, clocked
-
-    def ends(graph: Graph, above: tuple[str, ...]) -> tuple[frozenset[str], bool]:
-        ended: set[str] = set()
-        been: set[str] = set()
-        clocked = False
-        # Depth first, the first edge as written taken first.
-        stack = [graph.start]
-        while stack:
-            at = stack.pop()
-            node = graph.node(at)
-            if node is None or at in been:
-                continue
-            been.add(at)
-            clocked = clocked or bool(node.balance)
-            faults: set[str] = set()
-            for one in node.names():
-                failed, looks = fails(one, above)
-                faults |= failed
-                clocked = clocked or looks
-            onward = {node.after(fault) for fault in faults}
-            ended.update(fault for fault in faults if not node.after(fault))
-            stack.extend(to for _, to in reversed(node.on) if to in onward)
-        # A graph whose walk comes to no end of its own fails as what came before it did.
-        return frozenset(ended) or _FAILINGS, clocked
-
-    fails(reads(root) or root, ())
-    return tuple(routes)
-
-
-def _stood(place: str, own: str) -> str:
-    """The concrete nous an agent configured at `own` takes a turn at `place` as, or "".
-
-    Args:
-      place: Where the turn goes, a concrete nous.
-      own: The concrete nous the agent is configured at, in its canonical spelling.
-
-    Returns:
-      What :func:`reachable` names the route, or "" for a place no agent can be configured at.
-    """
-    backend, _, rest = (reads(place) or place).partition("/")
-    model, effort = parted(rest)
-    backend, _, account = backend.partition("@")
-    now = backends.named(backend)
-    if now is None:
-        return ""
-    was, _, held = own.partition("/")
-    level = routed(backends.named(was.partition("@")[0]), now, effort, parted(held)[1])
-    return spec(now.name, model, account, level) if now.takes(level) else ""
 
 
 def routed(
@@ -1224,10 +811,10 @@ def _checked(name: str, graph: Graph | None) -> Graph | None:
                 raise ValueError(f"{name}: node {one.id}: {one.use!r} is not a nous")
             nodes.append(replace(one, use=use))
             continue
-        if one.balance not in {made.name for made in strategies()}:
+        if one.balance not in {made.name for made in STRATEGIES}:
             raise ValueError(
                 f"{name}: node {one.id}: {one.balance!r} is no strategy: "
-                f"{', '.join(made.name for made in strategies())}"
+                f"{', '.join(made.name for made in STRATEGIES)}"
             )
         among: list[tuple[str, int]] = []
         for member, weight in one.among:
@@ -1278,26 +865,13 @@ def _holds(found: dict[str, Nous], one: Nous | None) -> None:
 
 
 def _read(held: Mapping[str, Any]) -> list[Nous]:
-    """Every nous one reading of the settings holds, and the old chains carried over."""
+    """Every nous one reading of the settings holds."""
     found: dict[str, Nous] = {}
     said = held.get(_HELD)
     for name, row in cast(
         "dict[object, object]", said if isinstance(said, dict) else {}
     ).items():
         _holds(found, _readone(str(name), row))
-    was = held.get(_WAS)
-    for row in cast("list[object]", was if isinstance(was, list) else []):
-        if not isinstance(row, dict):
-            continue
-        row = cast("dict[str, Any]", row)
-        to: object = row.get("to")
-        old: dict[str, object] = {
-            "tries": row.get("tries"),
-            "policy": row.get("policy"),
-            "timeout": row.get("timeout"),
-            "then": cast("list[object]", to) if isinstance(to, list) else [],
-        }
-        _holds(found, _readone(str(row.get("spec") or ""), old))
     return list(found.values())
 
 
@@ -1322,24 +896,6 @@ def _readone(name: str, row: object) -> Nous | None:
     if ("/" in said) == one.virtual or not one.says():
         return None
     return one
-
-
-def _write(held: dict[str, Any], every: Iterable[Nous]) -> None:
-    """Every nous into one reading of the settings, the old chains gone."""
-    rows: dict[str, Any] = {}
-    for one in every:
-        row: dict[str, Any] = {
-            "tries": one.tries,
-            "policy": one.policy,
-            "timeout": one.timeout,
-        }
-        if one.graph is not None:
-            row["graph"] = written(one.graph)
-        if one.then is not None:
-            row["then"] = written(one.then)
-        rows[one.name] = row
-    held[_HELD] = rows
-    held.pop(_WAS, None)
 
 
 def _seconds(said: object) -> float:

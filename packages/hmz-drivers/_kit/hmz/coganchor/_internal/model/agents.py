@@ -19,18 +19,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
 __all__ = [
     "Found",
     "How",
     "NativeCommand",
-    "Runs",
     "Sigil",
     "parted",
-    "read_back",
-    "written",
 ]
 
 #: What an effort is spelled as, in every CLI's own words: words of letters joined by `-` or a
@@ -39,9 +35,6 @@ __all__ = [
 #: one off the ladder rather than run as part of a model nobody has. What follows a model's
 #: own `:` is something else -- `gateway/mock/first-model`, `8b` -- and stays the model's.
 _EFFORT = re.compile(r"[A-Za-z]+(?:[-_ ][A-Za-z]+)*")
-
-#: How a virtual nous may be called.
-_WORD = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
 
 
 def parted(said: str) -> tuple[str, str]:
@@ -64,70 +57,6 @@ def parted(said: str) -> tuple[str, str]:
     if colon and (not effort.strip() or _EFFORT.fullmatch(effort.strip())):
         return model, effort
     return said, ""
-
-
-class Runs(NamedTuple):
-    """What one agent of a flow was set up to run.
-
-    Attributes:
-      spec: The agent itself, as `cli/model:effort`, or the name of a virtual nous.
-      provider: The account its turns run as, by the name a provider of its CLI was made
-        under, or "" to run as this machine is already signed in.
-    """
-
-    spec: str
-    provider: str = ""
-
-
-def written(runs: Runs) -> str:
-    """One agent as it goes into a file: the word `-a` takes after `<role>=`.
-
-    Args:
-      runs: What the agent is.
-
-    Returns:
-      `cli@provider/model:effort`, or `cli/model:effort` for one that runs as this machine
-      is signed in; a virtual nous is its name alone.
-    """
-    cli, slash, rest = runs.spec.partition("/")
-    if not slash:
-        return runs.spec
-    account = f"@{runs.provider}" if runs.provider else ""
-    return f"{cli}{account}/{rest}"
-
-
-def read_back(
-    said: object, *, harness: Callable[[str], object] | None = None
-) -> Runs | None:
-    """One agent as it comes back off a file, or None where what is there is not one.
-
-    Read from both ends, as a command line reads one: see :func:`parted`.
-
-    Args:
-      said: What the file holds for it.
-      harness: What says whether a word is a harness's name, which no virtual nous may be;
-        without it, any word a virtual nous could be called is one.
-
-    Returns:
-      The agent, or None for an entry written by hand and not the way these are written.
-    """
-    if not isinstance(said, str) or said.splitlines() != [said]:
-        # One line: the settings file's schema has an agent on one.
-        return None
-    if "/" not in said:
-        # A word with no `/` is a virtual nous by name.
-        named = bool(_WORD.fullmatch(said)) and not (harness and harness(said))
-        return Runs(said) if named else None
-    head, slash, rest = said.partition("/")
-    cli, at, provider = head.partition("@")
-    model, effort = parted(rest)
-    if not (slash and cli and model.strip()) or (at and not provider):
-        return None
-    if any(one.isspace() for one in head):
-        # `<harness>[@<account>]` is one word each, as the settings file's schema has it.
-        return None
-    # No effort is written `auto`, as a line writes it: see `hmz.model.accounts.AUTO`.
-    return Runs(f"{cli}/{model}:{effort.strip() or 'auto'}", provider)
 
 
 #: The characters a native entry is typed after.

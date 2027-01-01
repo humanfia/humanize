@@ -216,6 +216,52 @@ affinity = \"y\"
     }
 }
 
+/// What an older Humanize wrote of a machine reads as it stands, lists and all, and whoever saves
+/// that machine again writes no more of where a harness of it ran.
+#[test]
+fn a_machine_written_before_reads_as_it_stands() {
+    let hand = "\
+[machines.docker.box]
+image = \"ubuntu:24.04\"
+gpus = [\"0\"]
+made = \"imported\"
+
+[machines.ssh.lab]
+host = \"h\"
+harness = \"auto\"
+affinity = [\"self\", \"local\"]
+
+[machines.ssh.none]
+host = \"n\"
+affinity = []
+";
+    let mut lab = lab(hand);
+    let listed = lab.client.does("machines.list", json!({}));
+    let configs = listed["machines"].as_array().unwrap().iter();
+    let configs: Vec<_> = configs.map(|one| one["config"].clone()).collect();
+    let docker = json!({ "image": "ubuntu:24.04", "gpus": ["0"], "made": "imported" });
+    assert_eq!(
+        configs,
+        [docker, json!({ "host": "h" }), json!({ "host": "n" })]
+    );
+    // Looking at it writes nothing.
+    assert_eq!(lab.kept(), hand);
+
+    for (name, host) in [("lab", "h"), ("none", "n")] {
+        let config = json!({ "host": host });
+        let sent = json!({ "driver": "ssh", "name": name, "config": config, "replace": true });
+        lab.client.does("machines.set", sent);
+    }
+    let kept = lab.kept();
+    for gone in ["harness", "affinity"] {
+        assert!(!kept.contains(gone), "{kept}");
+    }
+    assert!(
+        kept.contains("gpus = [\"0\"]\nmade = \"imported\"\n"),
+        "{kept}"
+    );
+}
+
 /// `python` and `via` say nothing any more to Humanize's own slurm driver, and a machine holding
 /// them is shown without them; they are settings like any other of a driver somebody added in its
 /// place.

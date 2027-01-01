@@ -68,9 +68,8 @@ async def writes(task, *, agents, envs, params, ctx):
 
 
 @pytest.fixture
-def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` on `PATH`, and the flow that asks behind a face as its own."""
-    del asking
     workspace = stand_in(tmp_path, monkeypatch)
     own_flow(workspace, FACED)
     return workspace

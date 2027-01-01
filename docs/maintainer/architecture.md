@@ -18,7 +18,7 @@ have the rest.
 | `packages/` | All 10 packages, flat under `packages/`. Python, sharing the PEP 420 namespace `hmz`: `hmz`, `hmz-web`, `hmz-sdk-python` (PyPI `hmz-sdk`), `hmz-flowrt` and `hmz-drivers`. Rust: `coganchor`, `hmz-daemon` and `hmz-connector`. And `hmz-sdk-javascript` (`@humanfia/hmz-sdk`) and `hmz-desktop` |
 | `packages/hmz-daemon/` | The daemon and its runner, as the one program `hmz-daemon` (`run`, `daemon`, `runner`). It serves every method of `protocol/daemon/openrpc.json`, which it embeds as it is built, on Unix sockets alone, and runs each flow and driver in a process of its own. The lines it speaks with its clients, its runners, flows and drivers are in `src/wire/`: JSON-RPC over NDJSON, and the messages of `protocol/{flow,envdriver,harnessdriver}`. A release has it on GitHub alone |
 | `packages/hmz-flowrt/` | What a Python flow imports, `hmz.flows`, and the worker that runs one, `python -m hmz.flows.worker` |
-| `packages/hmz-drivers/` | What a Python driver imports, `hmz.envdrivers` and `hmz.harnessdrivers`; every driver Humanize ships; the process that runs one, apart from the daemon, `python -EPm hmz.drivers`; and `hmz.coganchor`, which drivers are written with and which starts the program `coganchor` and speaks to it. What a driver imports and what runs one are in `_kit/`, with the lock file of the Python they run on |
+| `packages/hmz-drivers/` | What a Python driver imports, `hmz.envdrivers` and `hmz.harnessdrivers`; every driver Humanize ships; the process that runs one, apart from the daemon, `python -EPm hmz.drivers`; and `hmz.coganchor`, which drivers are written with. What a driver imports and what runs one are in `_kit/`, with the lock file of the Python they run on |
 | `packages/hmz-connector/` | The program `hmz-connector` (`stdio`, `tcp`, `p2p`), which carries clients to the daemon from outside its machine |
 | `packages/coganchor/` | The program `coganchor` (`controller`, `node`, `cog`, `anchor`), which `hmz-daemon` reaches over `coganchor.sock` |
 | `packages/hmz-web/` | The web interface, the program `hmz-web` (`command.py`): Python HTTP/WS bridge (`site.py`, `bridge.py`), its static frontend in `packages/hmz-web/src/hmz/web/static/` (also embedded by the desktop app), its JS tests in `packages/hmz-web/tests/`, and its third-party bundle build in `packages/hmz-web/vendor/` |
@@ -29,7 +29,7 @@ have the rest.
 | `docs/` | The documentation site. pnpm installs what it, `packages/hmz-web/` and `packages/hmz-desktop/` need, each from a `pnpm-lock.yaml` of its own; the `package.json` of each names the pnpm, the same in all three |
 | `packages/*/scripts/` | What is run by hand or by a release for the package it is in, which does not ship it: `cli_reference.py` of `hmz`, the CLI reference's writer; `wire_shapes.py` of `hmz-flowrt`, which writes what stands where in a contract's messages into the Python that speaks it, and the codec of `hmz.flows` into `hmz-drivers`; and those that build the installers of `hmz-desktop` |
 | `.github/scripts/` | What CI and a release run, and `protocol_versions.py`, protocol version sync, whose protocols are of no one package |
-| `pyproject.toml`, `uv.lock` | The uv workspace of the 5 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree. Its `addopts` load `tests/support/suite.py`, and so `tests/support/{daemons,homes,unit,integration}.py` and `packages/hmz-drivers/tests/support/client.py`, for `packages/*/tests/` and `tests/` |
+| `pyproject.toml`, `uv.lock` | The uv workspace of the 5 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree. Its `addopts` load `tests/support/suite.py`, and so `tests/support/{daemons,homes,unit,integration}.py`, for `packages/*/tests/` and `tests/` |
 
 Humanize ships no flow. Every flow lives in a repository of its own, listed in
 [humanfia/flowverse](https://github.com/humanfia/flowverse); the stand-ins the integration
@@ -187,11 +187,11 @@ edit `ALLOWED` and this table together.
 | Layer | Holds | May import |
 | --- | --- | --- |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports, and the worker that runs a flow in a process of its own | nothing |
-| `coganchor` | what a harness driver drives its CLI with: agents, accounts, machines, starting and calling the `coganchor` controller; the harness driver interface, and the seam its registry registers with (`coganchor.harnessed`) | nothing |
+| `coganchor` | what a harness driver drives its CLI with: agents and sessions, what each CLI's owner answers for it, accounts and models as the owner says them; the harness driver interface, and the seam its registry registers with (`coganchor.harnessed`) | `drivers._internal` |
 | `drivers` | the process a Python driver runs in: finding a driver by its `hmz.toml`, loading it, and answering `protocol/envdriver` or `protocol/harnessdriver` with it | `coganchor`, `envdrivers` |
-| `drivers._internal` | the process's helpers: places, settings, and its end of the conversation with the daemon | `coganchor.types` |
+| `drivers._internal` | the process's helpers: places, settings, and its end of the conversation with the daemon; what an account, a model and a budget are | nothing |
 | `envdrivers` | the env driver API: the interface a driver implements, sharing a runtime's machines between runs, and the bridge an `exec://` target runs commands through | `drivers._internal` |
-| env drivers | hmz's own, each a package under `packages/hmz-drivers/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `envdrivers` |
+| env drivers | hmz's own, each a package under `packages/hmz-drivers/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `envdrivers` |
 | `harnessdrivers.profile` | what is true of one coding agent CLI: `Profile` and the shapes of its fields | `coganchor`, `drivers._internal` |
 | `harnessdrivers` | the harness driver API: the interface a driver implements, and `harnessdrivers.engine`, what a driver is written with and the session readers a trace is made of | `coganchor`, `drivers._internal`, `drivers.tracing` |
 | harness drivers | hmz's own, each a package under `packages/hmz-drivers/<module>/` found and loaded as any other is: `acp`, `agy`, `claude`, `codex`, `cursor_agent`, `devin`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | `coganchor.types`, `harnessdrivers` |
@@ -223,7 +223,7 @@ daemon, or finds one, is `sdk`'s alone: `cli`, `tui` and `web` take it from `hmz
   written out. A lookup in a name the reader cannot follow is refused.
 - **A hand-off reaches a distribution that may not be installed, and only where `HANDOFFS`
   lists it**: it is reached the first time it is needed, through `import_module` of a name
-  written out, and where it is not installed the error says what to install.
+  written out, and where it is not installed the error says what to install. None is made.
 - **`EDGES` stays empty**: it names what a layer imports beyond its row, so an import a layer
   may not make is taken out where it is written.
 - **What a package's import imports is imported through the package** from outside it. A module
@@ -250,9 +250,7 @@ installing it installs `hmz-sdk` and what the daemon's flows and drivers run on,
 `tests/integration/test_core_layering.py` hold which distribution may import which:
 `hmz` and `hmz-web` import `hmz-sdk`, and no other imports any. What a flow
 worker and a driver's process both speak, `hmz-drivers` ships its own copy of: `wire_shapes.py`
-writes it, and `tests/integration/test_core_wire_shapes.py` holds it to the original. They hold
-`hmz.coganchor`, which is in `hmz-drivers`, apart from the rest of it: it imports nothing else of
-`hmz`.
+writes it, and `tests/integration/test_core_wire_shapes.py` holds it to the original.
 
 A command of `hmz` is one that `packages/hmz/src/hmz/cli` has: `COMMANDS` of `cli/__init__.py` holds
 those that read their own line, and `cli/commands/` those that are declared. No other package adds

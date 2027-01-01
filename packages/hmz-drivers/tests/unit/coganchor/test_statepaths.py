@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.coganchor import statepaths
-from hmz.coganchor.fence import NONE, WRITE, Fence
+from hmz.coganchor.fence import Fence
 from hmz.coganchor.statepaths import profile_for, resolve
 
 if TYPE_CHECKING:
@@ -257,32 +257,3 @@ def test_what_the_agent_puts_where_its_fence_writes_is_never_read_for_its_cli(
 
     assert str(program) in read
     assert not [one for one in read if one.startswith((str(state), str(secret)))]
-    # Kept instead, so that no fenced turn changes it again.
-    assert str(state / "packages") in statepaths.made("codex")
-
-
-def test_a_link_on_the_way_to_a_clis_program_in_its_state_is_kept_by_its_name(
-    root: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A CLI whose installer keeps every version in the CLI's state, with a link to the one that
-    # runs, which its command on `PATH` leads through and which no driver names.
-    state = root / "home" / ".opencode"
-    program = _program(state / "versions" / "1.0.0" / "bin" / "opencode")
-    (state / "current").symlink_to(state / "versions" / "1.0.0")
-    command = root / "bin" / "opencode"
-    command.parent.mkdir()
-    command.symlink_to(state / "current" / "bin" / "opencode")
-    monkeypatch.setenv("PATH", str(command.parent))
-    fence = Fence.of(
-        rules=[("/", NONE), (".", WRITE)],
-        online=True,
-        workdir=root / "work",
-        home=root / "home",
-    )
-
-    kept = statepaths.held(statepaths.made("opencode"), [state], fence, here=True)
-
-    assert str(state / "current") in kept
-    assert str(program) in kept
-    assert str(program.parent) in kept
-    assert str(state) not in kept

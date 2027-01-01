@@ -305,6 +305,45 @@ async fn nothing_is_read_through_a_link() {
     }
 }
 
+/// Nor through one that the CLI puts there once its log was listed.
+#[tokio::test]
+async fn a_log_swapped_for_a_link_once_listed_is_not_read() {
+    let far = Far::new();
+    let secrets = far.at.path().join("secrets");
+    fs::create_dir(&secrets).unwrap();
+    fs::write(secrets.join("c-1.jsonl"), b"secret\n").unwrap();
+    fs::create_dir(far.there("sessions/b")).unwrap();
+    for log in [LOG, "sessions/b/c-1.jsonl"] {
+        adds(&far.there(log), b"own\n");
+    }
+    // A log is now a link to another file, and the directory of another one to that one's.
+    let (log, beside) = (far.there(LOG), far.there("sessions/b"));
+    let (secret, at, was) = (
+        secrets.join("c-1.jsonl"),
+        secrets.display(),
+        far.there("was"),
+    );
+    let swaps = format!(
+        "#!/bin/sh\nlisted=$(PATH=${{PATH#*:}} && find \"$@\")\n\
+         ln -sfn '{}' '{}'\n\
+         [ -h '{beside}' ] || {{ mv '{beside}' '{}' && ln -s '{at}' '{beside}'; }}\n\
+         printf '%s\\n' \"$listed\"\n",
+        secret.display(),
+        log.display(),
+        was.display(),
+        beside = beside.display(),
+    );
+    let find = far.at.path().join("bin/find");
+    fs::write(&find, swaps).unwrap();
+    fs::set_permissions(&find, fs::Permissions::from_mode(0o755)).unwrap();
+    let process = far.starts().await;
+    far.ends(&process).await;
+    assert!(log.is_symlink() && beside.is_symlink());
+    for name in [LOG, "sessions/b/c-1.jsonl"] {
+        assert_ne!(far.here(name).as_deref(), Some(&b"secret\n"[..]), "{name}");
+    }
+}
+
 /// A copy is written neither through a link nor to a file that has another name, whoever put it
 /// there: an agent of this machine may write where the copies are.
 #[tokio::test]

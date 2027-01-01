@@ -67,15 +67,9 @@ def scripted(grant: dict[str, Any], **over: Any) -> dict[str, Any]:
     [{}, {"elsewhere": True}, {"elsewhere": True, "fenceless": True}],
 )
 def test_what_a_machine_can_fence_is_no_word_of_a_harness(
-    monkeypatch: pytest.MonkeyPatch, over: dict[str, bool]
+    over: dict[str, bool],
 ) -> None:
-    """It is asked of none, and nothing is said of it: its owner knows, which puts the fence up."""
-
-    def asked(**_: object) -> bool:
-        raise AssertionError("a machine was asked what it can fence")
-
-    monkeypatch.setattr(fence, "enforceable", asked)
-    monkeypatch.setattr(fence, "landlocked", asked)
+    """Nothing is said of it: its owner knows, which puts the fence up."""
     for grant in (CLOSED, allowed()):
         said = scripted(grant, **over)
         assert (said["unheld"], said["prediction"]) == ("", None)

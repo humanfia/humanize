@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import backends
 from hmz.sdk import Hmz
 from tests.support import daemons
 from tests.support.doubles_agents import standins
+from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -24,7 +24,7 @@ def acp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     held = standins(tmp_path, monkeypatch)
     monkeypatch.setenv("PATH", daemons.path(held.bin, "/usr/bin", "/bin"))
     held.install("my-agent", "")
-    backends.remember("my-agent", ["my-agent", "--acp"])
+    setting("clis", "my-agent", value=["my-agent", "--acp"])
 
 
 @pytest.mark.usefixtures("daemon", "acp")

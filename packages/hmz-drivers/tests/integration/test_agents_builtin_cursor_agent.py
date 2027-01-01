@@ -29,7 +29,7 @@ from cursor_agent_driver.agent import (
     grok_backed,
     spelled,
 )
-from hmz.coganchor import models, nous
+from hmz.coganchor import models
 from hmz.coganchor.agents import (
     KEEPING,
     Failed,
@@ -45,7 +45,7 @@ from tests.support.coganchor.doubles_core import Run
 from tests.support.coganchor.doubles_u4 import Spawner, offering
 from tests.support.homes import setting
 
-from ..support import client
+from ..support import book
 from ..support.owner_scripted import Held
 
 if TYPE_CHECKING:
@@ -63,7 +63,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 #: What `cursor-agent --list-models` last said this account runs.
@@ -864,7 +864,7 @@ def test_a_cursor_stand_in_only_needs_the_variant_the_turn_will_use(
     monkeypatch.setattr(
         models, "offered", offering(Model("other", ()), Model("other-low", ()))
     )
-    nous.then("cursor-agent/gpt-5.2", ["cursor-agent/other"])
+    book.then("cursor-agent/gpt-5.2", ["cursor-agent/other"])
     agent = _cursor(effort="high")
     notices: list[str] = []
     agent.watch(

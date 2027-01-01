@@ -34,7 +34,6 @@ from tests.support.coganchor.doubles_u5 import (
 )
 from tests.support.daemon.agents_helpers import thinking_rpc
 
-from ..support import client
 from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
@@ -52,7 +51,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 _MODEL = "deepseek/deepseek-v4-flash"

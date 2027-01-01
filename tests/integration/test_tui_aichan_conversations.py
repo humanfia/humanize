@@ -46,11 +46,9 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def workspace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None, daemon: None
-) -> Path:
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, daemon: None) -> Path:
     """The stand-in `claude` on `PATH`, and the `ai_chan` setting naming it."""
-    del asking, daemon
+    del daemon
     here = stand_in(tmp_path, monkeypatch)
     Settings().ai_chan = RUNS
     return here

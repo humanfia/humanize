@@ -14,8 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor._internal.model.accounts import AUTO
 from hmz.coganchor._internal.model.agents import parted
+from hmz.drivers._internal.model.accounts import AUTO
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -36,13 +36,10 @@ __all__ = [
     "comes_round",
     "counted",
     "graph_of",
-    "loops",
     "named",
     "names_of",
     "ruled",
-    "shown",
     "spec",
-    "written",
 ]
 
 
@@ -177,17 +174,6 @@ class Graph:
     def names(self) -> tuple[str, ...]:
         """Every nous any node names, each once, in the order written."""
         return tuple(dict.fromkeys(name for one in self.nodes for name in one.names()))
-
-    def chained(self) -> tuple[str, ...] | None:
-        """The nous in order, for a graph that is one chain of use nodes, or None."""
-        found: list[str] = []
-        at = self.node(self.start)
-        while at is not None:
-            if not at.use or [fault for fault, _ in at.on] not in ([], [ANY]):
-                return None
-            found.append(at.use)
-            at = self.node(at.after(""))
-        return tuple(found) if len(found) == len(self.nodes) else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,50 +324,6 @@ def graph_of(said: object) -> Graph | None:
     return Graph(str(said.get("start") or (made[0].id if made else "")), tuple(made))
 
 
-def shown(graph: Graph | None) -> dict[str, Any] | None:
-    """A graph as the daemon's methods carry it: whole, its nodes a list, or None."""
-    if graph is None:
-        return None
-    return {
-        "start": graph.start,
-        "nodes": [
-            {
-                "id": one.id,
-                "use": one.use,
-                "balance": one.balance,
-                "among": [
-                    {"nous": name, "weight": weight} for name, weight in one.among
-                ],
-                "spread": one.spread,
-                "on": dict(one.on),
-            }
-            for one in graph.nodes
-        ],
-    }
-
-
-def written(graph: Graph) -> object:
-    """A graph as the settings hold it: a chain as a list, anything else whole."""
-    chained = graph.chained()
-    if chained is not None:
-        return chained[0] if len(chained) == 1 else list(chained)
-    nodes: dict[str, Any] = {}
-    for one in graph.nodes:
-        row: dict[str, Any] = (
-            {"use": one.use}
-            if one.use
-            else {"balance": one.balance, "among": dict(one.among)}
-            | ({"spread": one.spread} if one.spread else {})
-        )
-        edges = dict(one.on)
-        if list(edges) == [ANY]:
-            row["next"] = edges[ANY]
-        elif edges:
-            row["on"] = edges
-        nodes[one.id] = row
-    return {"start": graph.start, "nodes": nodes}
-
-
 def bare(name: str) -> str:
     """A concrete nous without its effort, or "" for one that has none to drop."""
     if "/" not in name:
@@ -395,18 +337,6 @@ def names_of(one: Nous) -> set[str]:
     """Every nous one nous names, in its graph and its `then`."""
     graphs = [graph for graph in (one.graph, one.then) if graph is not None]
     return {name for graph in graphs for name in graph.names()}
-
-
-def loops(held: Mapping[str, Nous]) -> None:
-    """Refuses nous that name one another round, and virtual ones nobody wrote down."""
-    for one in held.values():
-        for name in names_of(one):
-            if "/" not in name and name not in held:
-                raise ValueError(
-                    f"{one.name} names {name}, which is no nous written down"
-                )
-    for one in held.values():
-        comes_round(held, one.name)
 
 
 def comes_round(

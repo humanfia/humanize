@@ -3,6 +3,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use serde_json::Value;
+
 use super::anchor::{Anchor, Start};
 use super::failure::{errno, is_gone};
 use super::fake::{Does, FakeController};
@@ -334,6 +336,26 @@ async fn a_turn_says_what_calls_back_and_a_worker_what_holds_it() {
         (turns[1].get("clis"), turns[1].get("preload")),
         (None, None)
     );
+
+    // What is not given is not said, rather than said to be null.
+    super::anchor::check(&session, "local:", &[], None, None)
+        .await
+        .unwrap();
+    super::fence::able(&session, None, "auto", false)
+        .await
+        .unwrap();
+    let bare = serde_json::json!({ "target": "local:", "exports": [] });
+    let calls = far.calls();
+    let asked = |method: &str| calls.iter().rfind(|one| one.0 == method).unwrap().1.clone();
+    assert_eq!(asked("targets.check"), bare);
+    assert_eq!(
+        asked("fence.able"),
+        serde_json::json!({ "sandbox": "auto" })
+    );
+    let names = [("virtual", "/"), ("real", "/")].map(|(name, at)| (name.to_owned(), at.into()));
+    let root = Value::Object(names.into_iter().collect());
+    assert_eq!(asked("anchors.open")["exports"][0], root);
+    assert_eq!(asked("anchors.open").as_object().unwrap().len(), 2);
 
     let worker = Worker::start(&session, starting(&callbacks)).await.unwrap();
     assert_eq!((worker.pid, worker.backend.as_str()), (Some(1), "open"));

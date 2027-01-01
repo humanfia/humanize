@@ -134,6 +134,8 @@ async fn files_are_written_read_listed_moved_and_removed_there() {
         (link.name.as_str(), link.target.as_deref()),
         ("link", Some("a"))
     );
+    env.mkdir("b/c").await.unwrap();
+    assert_eq!(env.stat("b/c").await.unwrap().kind, EntryKind::Dir);
     env.rename("a/big", "a/small").await.unwrap();
     let why = env.rename("a/empty", "a/small").await.unwrap_err();
     assert!(why.message.ends_with("a/small is already there"), "{why}");
@@ -161,6 +163,10 @@ async fn a_relative_path_never_leads_out_of_the_workspace() {
     let read = there.env.read(whole.to_str().unwrap()).await.unwrap();
 
     assert_eq!(read, b"secret");
+    let aside = work.with_file_name("aside");
+    let written = there.env.write(aside.to_str().unwrap(), b"x").await;
+    written.unwrap();
+    assert_eq!(std::fs::read(aside).unwrap(), b"x");
     let exports = there.double.asked("anchors.open");
     let exports: Vec<_> = exports
         .iter()
@@ -172,7 +178,10 @@ async fn a_relative_path_never_leads_out_of_the_workspace() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_runs_there_with_its_variables_and_its_streams_apart() {
     let there = there("b").await;
+    there.double.asked.lock().unwrap().clear();
     let (status, out, err) = there.runs("pwd; echo no >&2; cat; exit 3").await.unwrap();
+    // It is given none of the daemon's own.
+    assert_eq!(there.double.asked("exec.start")[0]["env"], json!({}));
     assert_eq!((status, err.as_str()), (3, "no\n"));
     assert_eq!(out.trim_end(), there.home.work().to_str().unwrap());
 
@@ -260,6 +269,16 @@ async fn a_lost_connection_is_said_and_made_again() {
     assert_eq!(there_is.size, 4);
     assert_eq!(there.double.asked("anchors.open").len(), opened + 1);
     assert_eq!(there.env.read("file").await.unwrap(), b"held");
+
+    // Nor is it lost for good where making it again failed once.
+    there.double.breaks();
+    *there.double.refuses.lock().unwrap() = Some(gone("no route to host"));
+    for _ in 0..2 {
+        let why = there.env.stat("file").await.unwrap_err();
+        assert_eq!(why.kind, "EnvConnectionError");
+    }
+    *there.double.refuses.lock().unwrap() = None;
+    assert_eq!(there.env.stat("file").await.unwrap().size, 4);
 }
 
 /// What was running over a connection that went is heard to have ended with it after another was
@@ -427,6 +446,8 @@ async fn closing_kills_what_runs_there_and_lets_go_of_every_anchor() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(closed(), opened);
+    there.env.close().await;
+    assert_eq!(closed(), opened);
     assert!(there.env.read("file").await.is_err());
     assert!(!there.env.available());
 }
@@ -493,6 +514,8 @@ async fn what_is_derived_there_is_worked_in_and_removed() {
     scratch.write("file", b"x").await.unwrap();
     let sub = env.subdir("sub").await.unwrap();
     assert_eq!(sub.read("../file").await.unwrap(), b"one");
+    let ran = sub.exec(Command::Script("pwd".into()), None, &[]).await;
+    assert!(ran.unwrap().stdout.ends_with("/sub\n"));
     env.destroy_scratch("id").await.unwrap();
     env.destroy_temp_clone("id").await.unwrap();
 

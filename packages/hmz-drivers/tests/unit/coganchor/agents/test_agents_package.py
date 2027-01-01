@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 
 from hmz.coganchor import agents, backends, harnessed
-from hmz.coganchor._internal.model.accounts import SWARM
 from hmz.coganchor.agents import (
     AcpAgent,
     AcpAgentConfig,
@@ -15,6 +14,7 @@ from hmz.coganchor.agents import (
     AgentConfig,
     driver,
 )
+from hmz.drivers._internal.model.accounts import SWARM
 
 
 @pytest.fixture(autouse=True)

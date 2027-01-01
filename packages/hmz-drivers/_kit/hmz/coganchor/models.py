@@ -1,10 +1,10 @@
-"""What each backend runs, asked of the backend itself and kept until it is asked again.
+"""What each backend runs, asked of the backend itself.
 
 A model id is not a fact anybody can write down. It is whatever that CLI shipped this week,
 and which of them a turn may name depends on the account it runs as: a subscription, a key and
 somebody's gateway are three catalogues under one command. So there is no list here. Each
 backend is asked, in whatever way that backend offers being asked -- a control request, a debug
-command, a provider dump, a table -- and what it says is kept per account.
+command, a provider dump, a table -- and what it says is the owner's to keep, per account.
 
 Except that a CLI pointed at somebody's endpoint answers with the models *it* ships. It has no
 way not to: nothing it enumerates ever went and looked at the other end of the base URL it was
@@ -15,22 +15,11 @@ under that account's own credentials -- and the CLI is asked only where there is
 where it will not answer, or where what came back is not a list of models.
 
 Asking means starting a coding agent, or reaching somebody's endpoint, and both cost seconds a
-prompt has not got. So nothing is asked at a prompt: an account is asked the moment it is made,
-`ask` is what asks again -- the `Refresh models` button on the sheet that lists what a backend
-runs, where somebody chose something and is waiting on the answer -- and everything else
-reads what was kept. A catalogue that has never been asked for is empty rather than guessed
-at: a model nobody can run is worse than a list somebody has to fill.
-
-What is kept is a cache, and a cache is this machine's: it lives in Humanize's directory for
-this machine, one file per backend and account, and is never kept in Humanize's home. Taking an
-account away takes its catalogue with it, being the same fact. The account nobody chose -- the CLI
-as whoever is at this machine already runs it -- keeps its own beside them under a name no account
-can be made under.
+turn has not got: a turn goes by what the owner last said an account runs (:func:`offered`).
 """
 
 from __future__ import annotations
 
-import datetime
 import http.client
 import ipaddress
 import json
@@ -43,34 +32,22 @@ import urllib.request
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from hmz.coganchor import launch, providers
-from hmz.coganchor._internal.model.accounts import Model, overdue
-from hmz.coganchor._internal.places import machine
-from hmz.coganchor.backends import elsewhere, named, unclaimed
-from hmz.coganchor.providers import lent
+from hmz.coganchor.backends import named
+from hmz.drivers._internal.model.accounts import Model
 
 if TYPE_CHECKING:
     import subprocess
     from collections.abc import Callable, Mapping
-    from pathlib import Path
     from typing import IO
 
     from hmz.coganchor.backends import Profile
 
-__all__ = ["ask", "asked", "listed", "offered", "on_this_machine", "stale", "where"]
+__all__ = ["listed", "offered", "on_this_machine"]
 
 #: How long a backend is given to say what it runs. Generous, because this is a coding agent
 #: starting up and some of them take the better part of a minute over it. Nothing waits on
 #: this at a prompt, so the cost of waiting too long is a spinner rather than a lost answer.
 WAITING = 180.0
-
-#: Where every catalogue is kept, under Humanize's directory for this machine: one directory
-#: per backend, and one file in it per account.
-_UNDER = "models"
-
-#: What the catalogue of the account nobody chose is called. An account's name starts with a
-#: letter or a digit, so one starting with anything else is never somebody's account.
-_LOCAL = "_local"
-
 
 #: How long an endpoint is given to say what it serves. Short beside `WAITING`, which is a
 #: coding agent starting up: this is one request, and one that does not answer promptly is
@@ -98,133 +75,18 @@ _KEYED = "x-api-key"
 _DATED = "2023-06-01"
 
 
-def where(cli: str, provider: str = "") -> Path:
-    """Where what this backend said it runs is kept, for one account.
-
-    Args:
-      cli: The backend, by any name it answers to.
-      provider: The account, by the name the provider was made under, or "" for the CLI as
-        whoever is at this machine already runs it.
-
-    Returns:
-      The path, whether or not anything has been asked yet.
-
-    Raises:
-      ValueError: If the backend is not one there is, or the name is not one a provider could
-        have been made under.
-      PermissionError: If Humanize's directory for this machine is not this user's alone.
-    """
-    profile = named(cli)
-    if profile is None:
-        raise ValueError(f"{cli}: no such coding agent")
-    if provider:
-        # Asked for its refusal alone: a name no provider could be made under is not a file.
-        providers.where(profile.name, provider)
-    return machine() / _UNDER / profile.name / f"{provider or _LOCAL}.json"
-
-
 def offered(cli: str, provider: str = "") -> tuple[Model, ...]:
-    """What this backend last said it runs for one account, which is what a prompt reads.
-
-    One file read, so it can be asked for between keystrokes.
+    """What this backend last said it runs for one account, as the owner said it.
 
     Args:
       cli: The backend, by any name it answers to.
       provider: The account, or "" for the CLI as it already runs.
 
     Returns:
-      The models, in the order the backend gave them. Nothing at all where it has never been
-      asked, where what was written cannot be read back, or where the name is not one of a
-      backend there is -- each of which is a catalogue to fill rather than a reason to raise
-      at whoever only wanted to see a list.
+      The models, in the order the backend gave them, and nothing where the owner knows of none.
     """
     profile = named(cli)
-    if lent.lent():
-        # Its owner keeps the catalogue, and has said what is in it.
-        return lent.catalogue(profile.name if profile is not None else cli, provider)
-    found = _written(cli, provider)
-    if not found and profile is not None and profile.name in unclaimed():
-        # The protocol says nothing about which models an agent runs: that is the agent's own
-        # to know, and it runs as whoever installed it configured it. One row so that an
-        # agent can be configured at all.
-        return (Model(profile.efforts[0], profile.efforts, profile.swarms),)
-    advisory = _asked_how(profile.name).advisory if profile is not None else ()
-    if not found and profile is not None and advisory:
-        return tuple(Model(name, profile.efforts, profile.swarms) for name in advisory)
-    return found
-
-
-def asked(cli: str, provider: str = "") -> str:
-    """When this backend was last asked what it runs, for one account.
-
-    Args:
-      cli: The backend, by any name it answers to.
-      provider: The account, or "" for the CLI as it already runs.
-
-    Returns:
-      The moment, as it was written down, and "" for an account that has never been asked.
-    """
-    held = {} if lent.lent() else _kept(cli, provider)
-    said = held.get("asked")
-    return said if isinstance(said, str) else ""
-
-
-def stale(cli: str, provider: str = "") -> bool:
-    """Whether what this account last said it runs is too old to go on offering unasked.
-
-    Args:
-      cli: The backend, by any name it answers to.
-      provider: The account, or "" for the CLI as it already runs.
-
-    Returns:
-      True for one never asked, or asked longer than :data:`hmz.model.accounts.STALE` ago.
-    """
-    return overdue(asked(cli, provider))
-
-
-def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, ...]:
-    """Asks what this account runs, writes it down, and answers.
-
-    Asked of the endpoint the account points its backend at, where it names one, and of the
-    backend itself where it does not. Either way as a turn of that account is taken: under the
-    provider's own paths, with the variables that account sets and without the ones its
-    backend would take another account from. What comes back is what a turn could actually
-    name -- which is why the endpoint goes first where there is one, a CLI having no way of
-    answering with anything but the models it shipped with, and why what a CLI said about an
-    account that names an endpoint is never written over what that endpoint once served.
-
-    Args:
-      cli: The backend, by any name it answers to.
-      provider: The account, or "" for the CLI as whoever is at this machine already runs it.
-      seconds: How long the backend is given to answer, for the times it is the one asked.
-
-    Returns:
-      What was said, in its own order and with each model named once. What was already kept,
-      untouched, where the account names an endpoint that would not answer this time: the
-      CLI's own list stands in for an account that has no catalogue yet and never goes over
-      one the endpoint itself answered, being a catalogue from somewhere else rather than an
-      older version of this one.
-
-    Raises:
-      ValueError: If the backend is not one there is, has no way of being asked, is not that
-        account's, or said something this cannot read.
-      OSError: If it is not installed here.
-      subprocess.TimeoutExpired: If it did not answer in time.
-    """
-    profile = named(cli)
-    if profile is None:
-        raise ValueError(f"{cli}: no such coding agent")
-    if _asked_how(profile.name).read is None:
-        raise ValueError(f"{profile.name} has no way of being asked what it runs")
-    # Where it is written, settled before anybody is asked: an answer that takes its time
-    # is kept where it was asked for, wherever this machine's directory is by then.
-    at = where(profile.name, provider)
-    kept = _written(profile.name, provider)
-    found = listed(profile, provider, kept=bool(kept), seconds=seconds)
-    if found is None:
-        return kept
-    _write(at, found)
-    return tuple(found)
+    return providers.catalogue(profile.name if profile is not None else cli, provider)
 
 
 def listed(
@@ -235,7 +97,7 @@ def listed(
     seconds: float = WAITING,
     runs: Callable[..., subprocess.CompletedProcess[Any]] | None = None,
 ) -> list[Model] | None:
-    """Asks what an account runs, as :func:`ask` does, and writes nothing down.
+    """Asks what an account runs, whatever is known of it already.
 
     Args:
       profile: The backend.
@@ -317,20 +179,11 @@ def _asking(
     environ |= dict(held.env) if held is not None else {}
 
     def run(args: list[str], said: str = "") -> str:
-        # Started as a turn of it is started, which is by name where PATH names one and by
-        # the path it is installed at where it does not: a backend found somewhere this
-        # machine's PATH does not name is still a backend to ask.
-        command = profile.name
-        argv = [elsewhere(command) or command, *args]
-        if (start := unsessioned(held)) is not None:
-            # By name, for whoever starts it here to find, under the account it is told of.
-            argv = launch.Launch([command, *args], owned=start)
-        elif held is not None:
-            argv = providers.command(held, argv)
-        # Under the provider's own credential paths, which is the whole of what makes the
-        # answer that account's rather than this machine's.
+        # By name, for whoever starts it here to find, under the account it is told of: that
+        # account's credential paths are the whole of what makes the answer that account's
+        # rather than this machine's.
         done = (runs or launch.run)(
-            argv,
+            launch.Launch([profile.name, *args], owned=unsessioned(held)),
             input=said,
             capture_output=True,
             text=True,
@@ -545,89 +398,6 @@ def _secret(profile: Profile, environ: Mapping[str, str]) -> str:
             if one.secret and said:
                 return said
     return ""
-
-
-def _kept(cli: str, provider: str) -> dict[str, Any]:
-    """What was written down for one account, or nothing where nothing readable was."""
-    try:
-        held = json.loads(where(cli, provider).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return cast("dict[str, Any]", held) if isinstance(held, dict) else {}
-
-
-def _read(held: dict[str, Any]) -> list[tuple[str, list[str], bool]]:
-    """The models out of what was written down, less anything that is not one."""
-    found: list[tuple[str, list[str], bool]] = []
-    for one in cast("list[Any]", held.get("models") or []):
-        if not isinstance(one, dict):
-            continue
-        model = cast("dict[str, Any]", one)
-        name, efforts = model.get("name"), model.get("efforts")
-        if isinstance(name, str) and name and isinstance(efforts, list):
-            found.append(
-                (
-                    name,
-                    [str(rung) for rung in cast("list[Any]", efforts)],
-                    bool(model.get("swarms")),
-                )
-            )
-    return found
-
-
-def _written(cli: str, provider: str) -> tuple[Model, ...]:
-    """What is actually written down for one account, with nothing stood in for it.
-
-    Args:
-      cli: The backend, by any name it answers to.
-      provider: The account, or "" for the CLI as it already runs.
-
-    Returns:
-      The models kept for it, in the order they were kept, and nothing at all where nothing
-      readable has been kept -- which is a different answer from :func:`offered`, whose job is
-      to have something to show and which stands a written-down list in for a backend that
-      cannot be asked. Told apart because what may be overwritten is what was kept: a list
-      this package holds an opinion about is not an answer anything asked for.
-    """
-    return tuple(
-        Model(name, tuple(efforts), swarms)
-        for name, efforts, swarms in _read(_kept(cli, provider))
-    )
-
-
-def _write(at: Path, models: list[Model]) -> None:
-    """Writes a catalogue down, whole, beside the moment it was asked for.
-
-    Whole and then moved into place, so that a catalogue read while it is being written is
-    either the old one or the new one and never half of each.
-
-    Args:
-      at: Where it goes.
-      models: What the backend said it runs.
-    """
-    from hmz.coganchor._internal import atomic
-
-    at.parent.mkdir(parents=True, exist_ok=True)
-    atomic.writes(
-        at,
-        json.dumps(
-            {
-                "asked": datetime.datetime.now(datetime.UTC).strftime(
-                    "%Y-%m-%dT%H:%M:%SZ"
-                ),
-                "models": [
-                    {
-                        "name": model.name,
-                        "efforts": list(model.efforts),
-                        "swarms": model.swarms,
-                    }
-                    for model in models
-                ],
-            },
-            indent=2,
-        )
-        + "\n",
-    )
 
 
 class _Asking(NamedTuple):

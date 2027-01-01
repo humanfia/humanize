@@ -422,6 +422,7 @@ mod tests {
     fn platforms_are_named_as_binary_named_names_them() {
         assert_eq!(named("Linux", "x86_64").as_deref(), Some("linux-x86_64"));
         assert_eq!(named("Darwin", "arm64").as_deref(), Some("darwin-aarch64"));
+        assert_eq!(named("Darwin", "x86_64").as_deref(), Some("darwin-x86_64"));
         assert_eq!(named(" linux ", "AMD64").as_deref(), Some("linux-x86_64"));
         assert_eq!(named("Linux", "aarch64").as_deref(), Some("linux-aarch64"));
         assert_eq!(named("FreeBSD", "amd64"), None);

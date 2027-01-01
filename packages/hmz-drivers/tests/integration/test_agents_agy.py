@@ -39,6 +39,7 @@ from tests.support.doubles_agents import (
 )
 from tests.support.homes import setting
 
+from ..support import book
 from ..support.harness_programs import TOOLS
 from ..support.owner_here import Here, owning
 from ..support.owner_scripted import serving
@@ -191,7 +192,7 @@ def test_a_model_whose_name_carries_its_rung_is_given_no_effort(agy: Standins) -
 def test_a_gateway_model_with_no_rungs_skips_to_an_eligible_fallback(
     agy: Standins, monkeypatch: pytest.MonkeyPatch, gateway: str
 ) -> None:
-    from hmz.coganchor import models, nous
+    from hmz.coganchor import models
     from hmz.drivers._internal.model.accounts import Model
 
     def _offered(_backend: str, _provider: str | None = None) -> tuple[Model, ...]:
@@ -202,7 +203,7 @@ def test_a_gateway_model_with_no_rungs_skips_to_an_eligible_fallback(
         )
 
     monkeypatch.setattr(models, "offered", _offered)
-    nous.then(f"agy/{gateway}", ["agy/gemini-stand-in"])
+    book.then(f"agy/{gateway}", ["agy/gemini-stand-in"])
     session = AntigravityCLIAgent(
         AntigravityCLIAgentConfig(model=gateway, effort="")
     ).new()

@@ -1,7 +1,6 @@
 """Paths Humanize acts on for an agent outside its fence, reached through no link.
 
-What Humanize reads or writes for an agent outside its fence -- the copies a virtual home is
-built with and what is written back from it (:mod:`hmz.coganchor.homes`), a file a client
+What Humanize reads or writes for an agent outside its fence -- a file a client
 reads or writes for the agent (:mod:`hmz.coganchor.agents.acp`), a directory copied for its CLI
 to load (:func:`copied`), a file of a conversation copied for it (:func:`brought`) -- is judged
 where its links lead, as the agent's fence reaches it.

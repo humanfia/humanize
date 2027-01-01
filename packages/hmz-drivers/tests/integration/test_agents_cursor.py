@@ -8,6 +8,7 @@ on a `result`. A turn resumes its chat with `--resume=<id>`.
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ from cursor_agent_driver.agent import (
     CursorAgent,
     CursorAgentConfig,
 )
-from hmz.coganchor import models
+from hmz.coganchor import backends, models
 from hmz.coganchor.agents import (
     SUBAGENTS,
     Failed,
@@ -323,15 +324,16 @@ print("Tip: use --model to choose one")
 """
 
 
-@pytest.mark.usefixtures("asking")
 def test_its_models_are_asked_through_its_builtin_driver(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     held = standins(tmp_path, monkeypatch)
     held.install("cursor-agent", LISTS)
-    assert models.ask("cursor-agent") == (
+    cursor = backends.named("cursor-agent")
+    assert cursor is not None
+    assert models.listed(cursor, runs=subprocess.run) == [
         Model("auto", ()),
         Model("gpt-5.2", ("low",)),
         Model("gpt-5.2-low", ("low",)),
         Model("composer-2.5", ()),
-    )
+    ]

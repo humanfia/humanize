@@ -291,8 +291,8 @@ class _AppServer:
         #: the stream reads the answer (:meth:`_route`).
         self._accepting: dict[int, tuple[str, str]] = {}
         #: The price list the long-context lines of its requests are read off: its agent's
-        #: (`AgentBase.prices`), set by whoever started it, or None for the list as it is kept.
-        self.prices: prices.Listing | None = None
+        #: (`AgentBase.prices`), set by whoever started it.
+        self.prices: prices.Listing = prices.NOTHING
         #: What each thread this server has open was opened or picked back up under, so that
         #: a turn asking for exactly that does not ask the server to read the thread again.
         self._holding: dict[str, dict[str, Any]] = {}
@@ -1318,11 +1318,8 @@ class _AppServer:
           The usage, with every long-context line, tier and place it is past or served at
           beside its kinds (:meth:`~hmz.harnessdrivers.engine.prices.Listing.tiered`).
         """
-        listing = self.prices
         place = "" if self.route is None else self.route.place
-        tiered = (prices.tiered if listing is None else listing.tiered)(
-            kinds, model, tier=tier, place=place
-        )
+        tiered = self.prices.tiered(kinds, model, tier=tier, place=place)
         return Usage(dict(kinds), tiered=tiered)
 
     def _completed(
@@ -1381,8 +1378,7 @@ class _AppServer:
             kind: float(tokens)
             for kind, tokens in kinds(counted.get("last") or {}).items()
         }
-        listing = self.prices
-        tiered = (prices.tiered if listing is None else listing.tiered)(last, model)
+        tiered = self.prices.tiered(last, model)
         usage: dict[str, Any] = counted.get("total") or {}
         held = Counter(kinds(usage))
         if not sum(held.values()):
@@ -1412,10 +1408,7 @@ class _AppServer:
             marked: min(tokens, rose.get(marked.partition(">")[0], 0.0))
             for marked, tokens in tiered.items()
         }
-        try:
-            listed = (prices.price if listing is None else listing.price)(model)
-        except prices.PriceError:
-            listed = None
+        listed = self.prices.price(model)
         if listed is not None and listed.tiers:
             # Requests no `last` said, whose prompts nothing here shows.
             tiered |= {

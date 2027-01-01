@@ -226,7 +226,7 @@ def test_a_driver_names_nothing_that_starts_its_cli_itself(package: str) -> None
         "import subprocess\nstarts = subprocess.Popen",
         "from hmz.harnessdrivers import engine\nengine.merged('x')",
         "from hmz.harnessdrivers.engine import anchored",
-        "import hmz.coganchor.homes",
+        "import hmz.coganchor.providers",
     ],
 )
 def test_each_way_around_the_owner_is_seen(said: str) -> None:

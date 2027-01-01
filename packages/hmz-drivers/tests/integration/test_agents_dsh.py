@@ -29,7 +29,7 @@ from pydantic import BaseModel
 
 from dsh_driver.agent import DshAgent, DshAgentConfig
 from hmz.coganchor.agents import Failed, ReflectiveTool
-from hmz.coganchor.agents.skills import Loaded, skills
+from hmz.coganchor.agents.skills import Loaded
 from tests.support.doubles_agents import (
     Endpoint,
     harnessed,
@@ -43,6 +43,7 @@ from ..support.harness_owner import BUILTIN, ROOT, Owner, Refused
 from ..support.harness_programs import TOOLS, fault, starting
 from ..support.harness_talk import Talk, placement
 from ..support.harness_talk import agent as agent_
+from ..support.listed import skills
 from ..support.owner_here import Here, owning
 from ..support.owner_scripted import serving as offering
 

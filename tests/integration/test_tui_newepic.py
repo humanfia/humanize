@@ -81,14 +81,12 @@ CODER, ROUNDS = "\x1eagent\x1ecoder", "\x1eparam\x1erounds"
 
 
 @pytest.fixture
-def workspace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None, daemon: object
-) -> Path:
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, daemon: object) -> Path:
     """The stand-in `claude` on `PATH`, and a flow of the workspace's own to start.
 
     Over a daemon of this process, so that the side question's session outlives no test.
     """
-    del asking, daemon
+    del daemon
     at = stand_in(tmp_path, monkeypatch)
     own_flow(at, ASKS)
     return at

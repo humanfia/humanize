@@ -15,7 +15,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from hmz.coganchor import nous
 from hmz.coganchor.agents import (
     BetweenTurns,
     Failed,
@@ -46,7 +45,7 @@ from tests.support.coganchor.doubles_u5 import (
 )
 from tests.support.daemon.agents_helpers import thinking_rpc
 
-from ..support import client
+from ..support import book
 from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
@@ -65,7 +64,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 @pytest.fixture(autouse=True)
@@ -437,8 +436,8 @@ def test_a_fallback_fork_keeps_the_stand_ins_default(
         return launch(argv, **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", fail_primary)
-    nous.retrying("pi/anthropic/sonnet", 0, "constant", 0)
-    nous.then("pi/anthropic/sonnet", ["pi/anthropic/other"])
+    book.retrying("pi/anthropic/sonnet", 0, "constant", 0)
+    book.then("pi/anthropic/sonnet", ["pi/anthropic/other"])
     agent = _agent(model="anthropic/sonnet")
     heard(agent)
 
@@ -593,6 +592,31 @@ def test_a_bare_agent_adds_nothing_to_the_command_line(
     assert "NODE_COMPILE_CACHE" not in (process.env or {})
 
 
+@pytest.mark.parametrize(
+    ("mode", "kept"), [(None, False), (0o700, True), (0o770, False)]
+)
+def test_what_node_compiles_is_kept_in_the_machine_directory_where_it_is_the_users_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: int | None, kept: bool
+) -> None:
+    run = tmp_path / "run"
+    run.mkdir(mode=0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
+    machine = run / "hmz"
+    if mode is not None:
+        machine.mkdir()
+        machine.chmod(mode)
+    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    agent = _agent()
+    heard(agent)
+
+    _turn(agent.new(tmp_path))
+
+    told = (spawned[0].env or {}).get("NODE_COMPILE_CACHE")
+    assert told == (str(machine / "compiled/pi") if kept else None)
+    # Nobody but the daemon makes that directory, and the cache is for Node to make.
+    assert [one.name for one in run.rglob("*")] == ([] if mode is None else ["hmz"])
+
+
 @pytest.mark.parametrize("command", ["prompt", "set_thinking_level", "lookup"])
 def test_a_command_pi_refuses_fails_the_turn_before_any_more_is_sent(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str
@@ -605,7 +629,7 @@ def test_a_command_pi_refuses_fails_the_turn_before_any_more_is_sent(
         _turn(session, "one")
         agent.reconfigure(PiAgentConfig(model="anthropic/other", effort=""))
     else:
-        nous.retrying(agent.spec, 1, "constant", 0)
+        book.retrying(agent.spec, 1, "constant", 0)
 
     with pytest.raises(Failed) as failed:
         _turn(session, "two")

@@ -363,9 +363,14 @@ mod tests {
         for name in ["first/in/a/c", "second/in/a/c", "third/in/a/c"] {
             fs::create_dir_all(at.path().join(name)).unwrap();
         }
+        // What a turn put a link in place of is not followed.
+        std::os::unix::fs::symlink(text("third"), text("linked")).unwrap();
         fs::write(text("first/in/a/c/log.jsonl"), "one\n").unwrap();
         fs::write(text("second/in/a/c/more.jsonl"), "{}\n").unwrap();
-        fs::write(text("third/in/a/c/log.jsonl"), "nobody told of it\n").unwrap();
+        for name in ["log", "linked"] {
+            let at = text(&format!("third/in/a/c/{name}.jsonl"));
+            fs::write(at, "nobody told of it\n").unwrap();
+        }
         let asked = Arc::<Mutex<Vec<Vec<String>>>>::default();
         let asks = asked.clone();
         let far = crate::coganchor::fake::FakeController::new(move |one| {
@@ -378,8 +383,8 @@ mod tests {
             crate::coganchor::fake::Does::Ends(code, ran.stdout, ran.stderr)
         });
         let mut of = (*profile("in")).clone();
-        let more = "a/{ident}/more.jsonl";
-        of.logs.push(more.to_owned());
+        let more = ["a/{ident}/more.jsonl", "a/{ident}/linked.jsonl"];
+        of.logs.extend(more.map(str::to_owned));
         let tails = async |told: Told, kept: &Path| {
             let session = crate::seam::reach::Controller::open(&*far).await.unwrap();
             let copies = Copies::of(Arc::new(of.clone()));
@@ -392,7 +397,7 @@ mod tests {
 
         let kept = at.path().join("kept");
         let told = Told::at_all(at.path().join("told"));
-        for (turn, home) in [("1", "first"), ("2", "second")] {
+        for (turn, home) in [("1", "first"), ("2", "linked"), ("3", "second")] {
             let said = format!("OTHER={}\nX_HOME={}\n", text("third"), text(home));
             fs::write(told.at().join(turn), said).unwrap();
         }
@@ -409,7 +414,8 @@ mod tests {
         tail.ends(tail.leaves(), std::future::pending()).await;
         assert_eq!(has("log.jsonl").as_deref(), Some("one\n"));
         assert_eq!(has("more.jsonl").as_deref(), Some("{}\n"));
-        let homes = [text("first"), text("second")];
+        assert_eq!(has("linked.jsonl"), None);
+        let homes = [text("first"), text("linked"), text("second")];
         for one in &*lock(&asked) {
             assert!(homes.iter().any(|home| one.contains(home)), "{one:?}");
         }

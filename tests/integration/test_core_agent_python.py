@@ -19,12 +19,11 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 
-from hmz.coganchor import binary
 from hmz.sdk._internal import where
 from hmz.sdk._internal.reach import connector as connector_bin
 from hmz.sdk._internal.reach import daemon as daemon_bin
 from hmz.sdk._internal.reach import local
-from tests.support import daemons
+from tests.support import cogs, daemons
 from tests.support.doubles_core import AGENT, install
 from tests.support.doubles_daemon import Heard, hosting, until
 
@@ -99,7 +98,7 @@ def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Insta
     program.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built, program)
     # As a release has it beside the daemon: the program that starts a CLI on this machine.
-    starts, here = binary.found(), binary.named(platform.system(), platform.machine())
+    starts, here = cogs.found(), cogs.named(platform.system(), platform.machine())
     assert starts is not None
     assert here is not None
     (program.parent / "bin" / here).mkdir(parents=True, exist_ok=True)

@@ -29,7 +29,7 @@ pytestmark = [
 
 
 @pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` alone on PATH, a home of its own with folders in it, a project."""
     at = install(tmp_path, monkeypatch)
     home = tmp_path / "home"

@@ -1,7 +1,6 @@
 """DeepSeek Harness's skills, listed as its runtime finds them: its driver's `CanListSkills`.
 
-`hmz.coganchor.agents.skills.skills` asks the dsh harness driver, which reads the stock skill
-provider's configuration and the roots it names.
+It reads the stock skill provider's configuration and the roots it names.
 """
 
 from __future__ import annotations
@@ -10,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor.agents.skills import CARD, skills
+from ..support.listed import skills
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -18,7 +17,7 @@ if TYPE_CHECKING:
 
 def _card(at: Path, text: str) -> Path:
     at.mkdir(parents=True, exist_ok=True)
-    (at / CARD).write_text(text, encoding="utf-8")
+    (at / "SKILL.md").write_text(text, encoding="utf-8")
     return at
 
 
@@ -55,7 +54,7 @@ def test_dsh_skills_are_found_where_its_runtime_finds_them(
     _card(home / "skills" / "undescribed", "---\nname: undescribed\n---\n")
     _dsh_card(home / "skills" / "Upper", "Upper")
 
-    found = skills("deepseek-harness", nested)
+    found = skills("dsh", nested)
 
     assert [(one.name, one.whose) for one in found] == [
         ("both", "this project"),

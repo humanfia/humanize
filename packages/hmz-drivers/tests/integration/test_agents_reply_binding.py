@@ -13,7 +13,6 @@ from claude_driver.claude_agent import (
 )
 from codex_driver.agent import CodexAgent
 from codex_driver.config import CodexAgentConfig
-from hmz.coganchor import nous
 from hmz.coganchor.agents import (
     Budget,
     Failed,
@@ -22,6 +21,8 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from tests.support.doubles_agents import standins
+
+from ..support import book
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -204,7 +205,7 @@ def test_a_rejected_codex_start_fails_rather_than_answering_with_another_turn(
 ) -> None:
     cli = standins(tmp_path, monkeypatch)
     cli.install("codex", CODEX)
-    nous.retrying("codex/test", 0, "constant", 0.0)
+    book.retrying("codex/test", 0, "constant", 0.0)
     agent = CodexAgent(CodexAgentConfig(model="test", effort=""))
     session = agent.new()
     try:

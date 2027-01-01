@@ -19,8 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.transport import Road, Target
-
+from ..support.exec_target import behind
 from .envdriver_process import (
     Asked,
     Owner,
@@ -1571,7 +1570,7 @@ def test_sandboxes_are_the_owners_and_not_this_processs(toy: Toy) -> None:
 
 
 def _bridged(box: dict[str, Any], argv: list[str], read: bytes) -> Any:
-    line = Road.to(Target.parse(box["target"])).line(argv)
+    line = behind(box["target"], argv)
     return subprocess.run(
         line, input=read, capture_output=True, timeout=60, check=False
     )

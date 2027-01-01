@@ -10,14 +10,42 @@ import os
 from dataclasses import replace
 from itertools import count
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import backends
+from hmz.coganchor import backends, providers
 from hmz.coganchor.agents.base import AgentBase, SessionBase
+from tests.support import homes
 
 from .support.owner_scripted import Scripted
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+@pytest.fixture(autouse=True)
+def _finds_no_installed_agent(
+    _no_real_agents: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hides every coding agent installed here, where the test is one they are hidden from.
+
+    A driver looks for a CLI on `PATH`, which :func:`tests.support.homes.hide_agents` narrows,
+    then where an installer puts one: here to those places under the home, the test's own.
+    """
+    if not homes.hides_agents():
+        return
+    installed = backends._INSTALLED_AT  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    under_home = tuple(one for one in installed if one.startswith("~"))
+    monkeypatch.setattr(backends, "_INSTALLED_AT", under_home)
+
+
+@pytest.fixture(autouse=True)
+def _accounts_lent_end_with_their_test() -> Iterator[None]:
+    """Has no test find the accounts, or the catalogues, that another's owner lent."""
+    providers.begins()
+    yield
+    providers.begins()
 
 
 @pytest.fixture(autouse=True)

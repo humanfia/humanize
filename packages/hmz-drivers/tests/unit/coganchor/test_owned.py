@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import owned
+from hmz.coganchor import owned, providers
 from hmz.coganchor.agents.skills import Loaded
-from hmz.coganchor.fence import Fence, inside, stores
-from hmz.coganchor.launch import Launch, popen, run, signalled, spawnable
+from hmz.coganchor.fence import stores
+from hmz.coganchor.launch import Launch, popen, run, signalled
 from hmz.coganchor.owned import (
     Edits,
     Missing,
@@ -29,8 +29,8 @@ from hmz.coganchor.owned import (
     Refused,
     Start,
 )
-from hmz.coganchor.providers import lent
 from hmz.coganchor.types import Provider
+from hmz.drivers._internal.places import data
 from tests.support.coganchor.doubles_core import Scripted
 
 from ...support.owner_here import Here
@@ -132,6 +132,20 @@ def test_what_a_cli_of_another_machine_touches_is_judged_by_its_names(
     assert not writes("/srv/work/keep/a.py")
     assert not writes("/srv/other")
     assert held.permits(write=False)("/srv/other")
+
+
+def test_a_store_inside_what_is_copied_for_a_cli_is_left_out(here: Here) -> None:
+    store = data()
+    (store / "providers").mkdir(parents=True, exist_ok=True)
+    (store / "providers" / "key").write_text("key\n")
+    skill = store.parent
+    (skill / "SKILL.md").write_text("---\nname: shared\n---\n")
+    held = agent(here, (str(here.at / "work"), "write"))
+
+    held.give(skill, here.at / "given")
+
+    assert (here.at / "given" / "SKILL.md").is_file()
+    assert not (here.at / "given" / store.name).exists()
 
 
 def test_nothing_of_humanizes_own_is_read_in_a_clis_place(here: Here) -> None:
@@ -304,12 +318,8 @@ def test_a_program_of_no_session_is_started_under_its_account(
     account = Provider(
         cli="cli", name="work", way="env", env={"KEY": "x"}, args=("-a",), made="then"
     )
-    lent.lends(on=True)
-    try:
-        lent.lend(account, tmp_path)
-        start = owned.unsessioned(account)
-    finally:
-        lent.lends(on=False)
+    providers.lend(account, tmp_path)
+    start = owned.unsessioned(account)
     assert start is not None
     assert start.owner is bound.owner
     assert start.account == {
@@ -343,11 +353,43 @@ def test_a_program_is_started_read_and_written_as_one_of_ones_own(here: Here) ->
         bufsize=1,
     ) as started:
         assert isinstance(started, Process)
-        assert not started.local
         out, err = started.communicate("wörd\n", timeout=30)
     assert (out, err, started.returncode) == ("got wörd\n", "bad\n", 3)
     (asked,) = here.of("process.start")
     assert asked["session_id"] == "s1"
+
+
+def test_communicating_runs_out_though_nothing_reads_what_it_is_told(
+    here: Here,
+) -> None:
+    started = popen(
+        shell(here, "printf 'so far'; exec sleep 30"),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    # More than any pipe holds.
+    with pytest.raises(subprocess.TimeoutExpired) as expired:
+        started.communicate(b"x" * (4 * KEPT), timeout=1)
+    assert expired.value.output == b"so far"
+    started.kill()
+    started.wait(30)
+
+
+def test_communicating_with_a_program_that_ended_returns_its_output(here: Here) -> None:
+    started = popen(
+        shell(here, "echo done"), stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    )
+    assert started.wait(30) == 0
+    assert started.communicate(b"ignored", timeout=30)[0] == b"done\n"
+
+
+def test_input_it_cannot_be_given_is_said_and_ends_it(here: Here) -> None:
+    started = popen(
+        shell(here, "cat; echo over"), stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    )
+    with pytest.raises(TypeError):
+        started.communicate("text for bytes", timeout=30)
+    assert started.returncode == 0
 
 
 def test_input_that_is_not_given_is_at_its_end(here: Here) -> None:
@@ -405,20 +447,6 @@ def test_every_program_goes_to_an_owner_that_is_bound(bound: Here) -> None:
     started = popen(["true"])
     assert isinstance(started, Process)
     assert started.wait(30) == 0
-
-
-def test_a_program_to_be_held_is_not_started_held_to_nothing(bound: Here) -> None:
-    fence = Fence(read=("/",), write=())
-    with pytest.raises(ValueError, match="held to nothing"):
-        popen(inside(["true"], fence))
-    with pytest.raises(ValueError, match="held to nothing"):
-        run(inside(["true"], fence))
-    assert bound.asked == []
-
-
-def test_no_library_is_handed_a_program_its_owner_starts(here: Here) -> None:
-    with pytest.raises(ValueError, match="relayed"):
-        spawnable(shell(here, "true"))
 
 
 # ---------------------------------------------------------------------------- what they say
