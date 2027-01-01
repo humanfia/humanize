@@ -14,12 +14,6 @@ from hmz.coganchor._internal.model.accounts import AUTO
 if TYPE_CHECKING:
     from pathlib import Path
 
-    # Named for the type only: a flow that runs its agents here is the common one, and it
-    # should not pay to import the half of coganchor that runs a session, nor the docker
-    # client behind a container.
-    from hmz.coganchor.fence import Fence
-    from hmz.coganchor.machines import MachineConfig
-
 __all__ = [
     "CUTOFFS",
     "OUTCOMES",
@@ -28,7 +22,6 @@ __all__ = [
     "Budget",
     "Unfenced",
     "Unserved",
-    "anchored",
     "checked_effort",
 ]
 
@@ -63,13 +56,11 @@ def checked_effort(backend: str, effort: object) -> str | None:
 
 
 class Unfenced(Unserved):
-    """Raised for a fence that neither the CLI nor this machine can hold an agent to.
+    """Raised for a permission that the CLI cannot be held to, whoever holds it.
 
     Its own kind of refusal rather than any other setting's, because what it means to a flow
-    is different: not a CLI that has no word for something, but a sandbox that cannot be put up
-    here -- no Landlock, a kernel too old to cut the network, an agent whose work lands on
-    another machine, a path carved out of a grant that no sandbox here can keep it from --
-    which a flow reads as `HarnessSandboxed`.
+    is different: not a CLI that has no word for something, but one that cannot be kept to what
+    the flow allows it, which a flow reads as `HarnessSandboxed`.
     """
 
 
@@ -218,11 +209,6 @@ class AgentConfig:
       effort: The reasoning effort the backend is asked for, in the backend's own wording.
       service_tier: How quickly the provider is asked to serve the same model and effort, as
         one of :data:`SERVICE_TIERS`. ``fast`` buys lower latency rather than less reasoning.
-      machine: The machine the agent's work lands on, or None to work on this one. One that is
-        already running is named by the anchor onto it; one started for the agent is started on
-        the first turn and says where it is itself. The agent runs here either way, so its
-        credentials and its trajectory stay where a flow can reach them; what moves is the
-        project it reads and the commands it runs.
       provider: Which account this agent's turns run as, by the name a provider of its CLI was
         made under, or "" for the CLI as whoever is at this machine already runs it. It is a
         setting of the agent rather than of the flow because it is the agent that signs in:
@@ -246,23 +232,6 @@ class AgentConfig:
         to send refuses `fast` -- an agent that quietly went on searching would be a setting
         that lies -- and refuses nothing where nothing was said, there being nothing then to
         lie about.
-      fence: What this agent's processes may reach -- the paths they may read and write,
-        those beneath them they may only read or not reach at all, and whether they may go
-        online -- or None, which is what it comes at, for an agent
-        nobody has said anything about: it reaches whatever the CLI and the user running it
-        let it, as it always has, and its CLI is told nothing about what it may do. A flow
-        says one for every session, read off the :class:`~hmz.flows.Permission` it runs
-        under beside `web_search`, as the rules it was drawn from
-        (:meth:`~hmz.coganchor.fence.Fence.of`). Where one is said it is held to, never run
-        wider: the part of it the CLI can enforce itself it is told natively
-        (:meth:`~hmz.coganchor.agents.AgentBase.natively`), and the rest is put around it
-        from outside by the plain cog it runs under. A fence neither can hold here refuses the
-        agent with :class:`Unfenced`. It is also the one grant the
-        CLI's own controls are told, each driver in its CLI's words: a fence that writes nothing
-        withholds the file-writing tools and
-        keeps the shell, one that writes somewhere asks about nothing. That and web search
-        are what the CLI's own tools are told; the fence is what its process, and every
-        command it runs, cannot get past whatever it was told.
       budget: What each turn of each session of this agent may spend before it is cut off, or
         None for a turn that runs until it is done -- which is what an agent nobody has been
         asked about runs at, because a cap nobody chose is a cap that would truncate the one
@@ -280,16 +249,8 @@ class AgentConfig:
         shares nothing with another but the work, and a store kept in the user's home is
         shared with every run and with their own sessions besides. A turn it cannot be kept
         out of refuses rather than taking it with that memory on: a setting that outranks
-        whatever a turn is started with, pinning its memory on, which the refusal names; or
-        a CLI that keeps it out only where this machine starts it, landing elsewhere
-        (:attr:`~hmz.coganchor.agents.base.AgentBase.forgets_afar`). True tells the CLI
-        nothing, and Claude Code's auto-memory is off either way, as it always was.
-      fence_backend: What puts up on Linux the part of :attr:`fence` held from outside here:
-        `landlock` or `bwrap`, in place of what this machine's settings choose
-        (`sandbox.backend`); "" for that. For an agent whose fence one backend alone holds in
-        full, as bubblewrap alone keeps Ai-chan's harness from the daemon's socket. Read by
-        Humanize's fence alone, never by a driver: named apart from every driver's own
-        options, a CLI's `sandbox` among them.
+        whatever a turn is started with, pinning its memory on, which the refusal names. True
+        tells the CLI nothing, and Claude Code's auto-memory is off either way, as it always was.
     """
 
     #: Which of this class's own settings are properties of the model rather than of the CLI,
@@ -315,16 +276,13 @@ class AgentConfig:
     model: str
     effort: str
     service_tier: str = "default"
-    machine: MachineConfig | None = None
     provider: str = ""
     goals: bool = True
     web_search: bool | None = None
-    fence: Fence | None = None
     budget: Budget | None = None
     nous: str = ""
     memory: bool = True
     memory_dir: Path | None = None
-    fence_backend: str = ""
 
     def __post_init__(self) -> None:
         # `auto` is the word a line uses for no rung at all, and this is where it stops being
@@ -339,30 +297,3 @@ class AgentConfig:
                 "service_tier must be one of "
                 f"{', '.join(SERVICE_TIERS)}, not {self.service_tier!r}"
             )
-
-
-def anchored(target: str) -> MachineConfig | None:
-    """The machine an agent's turns land on, named the way a target is written.
-
-    A machine that is already running is the answer whoever is at a prompt has: they name
-    where the work goes -- a container, a host, this machine -- and nothing is brought up or
-    taken down for them. Here rather than beside the machines themselves so that a caller
-    which may not name that layer can still say where an agent works.
-
-    Args:
-      target: Where the work lands, as `ssh://HOST`, `docker://CONTAINER`, `tcp://HOST:PORT`
-        or `local[:DIR]`, or "" for this machine.
-
-    Returns:
-      The machine to configure an agent with, or None to run its turns here.
-
-    Raises:
-      ValueError: If the target cannot be read, said where it is written rather than hours
-        into the flow that was configured with it.
-    """
-    if not target:
-        return None
-    from hmz.coganchor import AnchorConfig
-    from hmz.coganchor.machines import AnchoredConfig
-
-    return AnchoredConfig(anchor=AnchorConfig(target=target))

@@ -40,7 +40,6 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.base import KEEPING, AgentBase
 from hmz.coganchor.agents.hooks import UNTABLED, WAITING
-from hmz.coganchor.fence import Fence
 from hmz.coganchor.owned import Refused
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
 from tests.support import standing
@@ -105,6 +104,7 @@ class _Claude:
     def __init__(self, spawner: Spawner) -> None:
         self.answers: list[Callable[[Process, str], None]] = []
         self.model = "claude-x"
+        #: The mode its `system/init` says, where that is not the one it was started at.
         self.mode = ""
         #: What its `system/init` lists as slash commands and as skills.
         self.commands: list[str] = []
@@ -181,6 +181,8 @@ class _Claude:
         if "--fork-session" in proc.args:
             session = f"{session}-forked"
         if self.inits:
+            asked = "--permission-mode"
+            told = _flag(proc.args, asked) if asked in proc.args else "default"
             proc.say(
                 {
                     "type": "system",
@@ -189,7 +191,7 @@ class _Claude:
                     "apiKeySource": "none",
                     "session_id": session,
                     "model": self.model,
-                    "permissionMode": self.mode or "default",
+                    "permissionMode": self.mode or told,
                     "slash_commands": self.commands,
                     "skills": self.skills,
                 }
@@ -259,15 +261,14 @@ def _agent(**given: Any) -> ClaudeCodeAgent:
     return ClaudeCodeAgent(ClaudeCodeAgentConfig(**_DEFAULTS | given))
 
 
-def _held(at: Path, fence: _Permit | None, **given: Any) -> ClaudeCodeAgent:
-    """An agent whose owner starts its Claude, in `at`, held to that; or, for None, by hand.
+def _held(at: Path, fence: _Permit, **given: Any) -> ClaudeCodeAgent:
+    """An agent whose owner starts its Claude, in `at`, held to that.
 
     Its account's own home is `home` in `at`, as :func:`managed` has it.
     """
     agent = _agent(**given)
-    if fence is not None:
-        owner = Scripted(at, at / "home")
-        agent.owned = owner.session(at, fence.rules, online=fence.online)
+    owner = Scripted(at, at / "home")
+    agent.owned = owner.session(at, fence.rules, online=fence.online)
     return agent
 
 
@@ -307,9 +308,9 @@ def test_a_session_is_one_process_started_as_print_over_stream_json(
     assert "--include-partial-messages" in argv
     assert _flag(argv, "--model") == "claude-x"
     assert json.loads(_flag(argv, "--settings")) == {}
+    assert _flag(argv, "--permission-mode") == "bypassPermissions"
     for absent in (
         "--effort",
-        "--permission-mode",
         "--disallowedTools",
         "--allowedTools",
     ):
@@ -350,29 +351,11 @@ def test_a_fresh_session_reads_no_memory_an_earlier_one_saved(
     assert spawner.last.environ["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
 
 
-def test_an_agent_with_no_fence_is_told_nothing_of_a_grant(
+def test_a_fence_that_writes_nothing_withholds_the_writing_tools_and_keeps_the_shell(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
-    _agent().new(tmp_path)("go")
-    argv = spawner.last.args
-    for absent in (
-        "--permission-mode",
-        "--tools",
-        "--permission-prompt-tool",
-        "--disallowedTools",
-    ):
-        assert absent not in argv
-
-
-@pytest.mark.parametrize("starts", ["its owner", "itself"])
-def test_a_fence_that_writes_nothing_withholds_the_writing_tools_and_keeps_the_shell(
-    spawner: Spawner, claude: _Claude, tmp_path: Path, starts: str
-) -> None:
-    """Whoever starts it: an agent that has no owner does it itself."""
     claude.mode = "bypassPermissions"
-    by_owner = starts == "its owner"
-    agent = _held(tmp_path, _READS) if by_owner else _agent(fence=Fence(online=True))
-    agent.new(tmp_path)("go")
+    _held(tmp_path, _READS).new(tmp_path)("go")
     argv = spawner.last.args
     assert _flag(argv, "--permission-mode") == "bypassPermissions"
     assert _flag(argv, "--tools") == "default"
@@ -382,11 +365,12 @@ def test_a_fence_that_writes_nothing_withholds_the_writing_tools_and_keeps_the_s
     assert "plan" not in argv
 
 
-def test_a_fence_that_writes_somewhere_gives_every_tool(
-    spawner: Spawner, claude: _Claude, tmp_path: Path
+@pytest.mark.parametrize("fence", [_WRITES, _FREE])
+def test_a_permission_that_writes_somewhere_gives_every_tool(
+    spawner: Spawner, claude: _Claude, tmp_path: Path, fence: _Permit
 ) -> None:
     claude.mode = "bypassPermissions"
-    _held(tmp_path, _WRITES).new(tmp_path)("go")
+    _held(tmp_path, fence).new(tmp_path)("go")
     argv = spawner.last.args
     assert _flag(argv, "--permission-mode") == "bypassPermissions"
     assert _flag(argv, "--permission-prompt-tool") == "stdio"
@@ -1002,7 +986,7 @@ def test_a_hook_on_permission_request_asks_and_may_refuse(
     assert [(one.tool, one.about) for one in seen] == [("Bash", "rm")]
 
 
-@pytest.mark.parametrize("fence", [_READS, _WRITES])
+@pytest.mark.parametrize("fence", [_READS, _WRITES, _FREE])
 @pytest.mark.parametrize(("answer", "behavior"), [("blue", "allow"), (None, "deny")])
 def test_a_question_for_its_user_is_put_to_whoever_is_driving(
     spawner: Spawner,
@@ -1039,32 +1023,6 @@ def test_a_question_for_its_user_is_put_to_whoever_is_driving(
         assert replied["updatedInput"]["answers"] == {"Which?": "blue"}
 
 
-def test_an_agent_with_no_fence_routes_nothing(
-    spawner: Spawner, claude: _Claude, tmp_path: Path
-) -> None:
-    asked: list[Question] = []
-
-    def ask(question: Question) -> str | None:
-        asked.append(question)
-        return "blue"
-
-    agent = _agent()
-    agent.ask = ask
-    question = {"question": "Which?", "options": [{"label": "blue"}]}
-    claude.answers = [
-        _asking(
-            {
-                "subtype": "can_use_tool",
-                "tool_name": "AskUserQuestion",
-                "input": {"questions": [question]},
-            }
-        )
-    ]
-    agent.new(tmp_path)("go")
-    assert "--permission-prompt-tool" not in spawner.last.args
-    assert asked == []
-
-
 @pytest.mark.parametrize("web_search", [True, None])
 def test_web_search_not_switched_off_leaves_the_web_tools_alone(
     spawner: Spawner, claude: _Claude, tmp_path: Path, web_search: bool | None
@@ -1079,6 +1037,7 @@ def test_web_search_not_switched_off_leaves_the_web_tools_alone(
 def test_an_account_that_forbids_bypass_is_moved_and_remembered(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
+    claude.mode = "default"
     agent = _held(tmp_path, _WRITES)
     assert not agent.declines()
     events = list(agent.new(tmp_path).stream("go"))
@@ -1385,26 +1344,19 @@ def test_callbacks_the_policy_drops_are_refused_before_anything_starts(
     assert spawner.started == []
 
 
-@pytest.mark.parametrize(("fence", "refused"), [(None, True), (_WRITES, False)])
-def test_allow_rules_the_policy_drops_are_refused_only_where_they_are_the_grant(
+@pytest.mark.parametrize("fence", [_FREE, _WRITES])
+def test_allow_rules_the_policy_drops_refuse_no_turn_as_they_are_no_grant(
     spawner: Spawner,
     claude: _Claude,
     managed: Path,
     tmp_path: Path,
-    fence: _Permit | None,
-    refused: bool,
+    fence: _Permit,
 ) -> None:
     _forbid(
         managed / "managed-settings.json", {"allowManagedPermissionRulesOnly": True}
     )
-    agent = _held(tmp_path, fence, allowed_tools=("Read",))
-    if refused:
-        with pytest.raises(Unserved, match="allowManagedPermissionRulesOnly"):
-            agent.new(tmp_path)("go")
-        assert spawner.started == []
-    else:
-        agent.new(tmp_path)("go")
-        assert len(spawner.started) == 1
+    _held(tmp_path, fence, allowed_tools=("Read",)).new(tmp_path)("go")
+    assert len(spawner.started) == 1
 
 
 def test_a_word_put_in_mid_turn_is_heard_and_answered_with_the_turn(
@@ -2782,21 +2734,6 @@ def test_a_process_that_goes_away_as_its_billing_is_read_is_started_and_read_afr
         json.loads(_flag(second.args, "--settings"))["env"]["CLAUDE_CODE_EXTRA_BODY"]
         == us
     )
-
-
-def test_a_settings_file_that_cannot_be_read_holds_nothing(
-    spawner: Spawner, claude: _Claude, tmp_path: Path
-) -> None:
-    del claude
-    # There, and not a file Claude Code could read: never read as a layer saying nothing.
-    (tmp_path / ".claude" / "settings.local.json").mkdir(parents=True)
-    agent = _agent()
-    agent.strictness = Strictness.ACCOUNTED
-    session = agent.new(tmp_path)
-    session.strictly_capped = True
-    with pytest.raises(Failed, match=r"settings\.local\.json cannot be read"):
-        session("go")
-    assert spawner.started == []
 
 
 def _reached(agent: ClaudeCodeAgent) -> list[Any]:

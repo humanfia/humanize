@@ -37,7 +37,6 @@ OLD = frozenset(
         "inside",
         "merged",
         "merger",
-        "named_merger",
         "natives",
         "open_everywhere",
         "providers",
@@ -67,7 +66,7 @@ OWN = {
 }
 #: Where the modules are that drivers share, and those of them that serve an agent of either kind.
 SHARED = "hmz.harnessdrivers._shared"
-BOTH = frozenset({"alone", "placed", "ways", "hooks", "host"})
+BOTH = frozenset({"placed", "ways", "hooks", "host"})
 _SHARED = BUILTIN / "_kit" / "hmz" / "harnessdrivers" / "_shared"
 
 
@@ -225,8 +224,7 @@ def test_a_driver_names_nothing_that_starts_its_cli_itself(package: str) -> None
         "import subprocess\nsubprocess.getstatusoutput('claude')",
         "import subprocess\nhanded(subprocess.Popen)",
         "import subprocess\nstarts = subprocess.Popen",
-        "from hmz.harnessdrivers._shared.host import named_merger",
-        "from hmz.harnessdrivers import engine\nengine.named_merger('x')",
+        "from hmz.harnessdrivers import engine\nengine.merged('x')",
         "from hmz.harnessdrivers.engine import anchored",
         "import hmz.coganchor.homes",
     ],

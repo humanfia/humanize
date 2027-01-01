@@ -21,7 +21,6 @@ from .faults import unknown
 from .reading import unread
 
 if TYPE_CHECKING:
-    from hmz.coganchor.fence import Fence
     from hmz.coganchor.owned import Asks
     from hmz.coganchor.profile import Profile
     from hmz.drivers._internal.peer import Cancelled, Peer
@@ -29,7 +28,7 @@ if TYPE_CHECKING:
     from . import params
     from .placing import Placement
 
-__all__ = ["fence", "held", "owner", "takes_exited", "takes_output"]
+__all__ = ["held", "owner", "takes_exited", "takes_output"]
 
 #: The most of a program's output that one call brings.
 _PIECE: Final = 262_144
@@ -162,18 +161,6 @@ def held(
         runs=runs,
         permit=permit,
         afar=placement.afar,
-    )
-
-
-def fence(owned: Owned) -> Fence | None:
-    """What a session of the owner's is held to, as `unoffered` of a driver is given it, or None."""
-    from hmz.coganchor.fence import Fence
-
-    permit = owned.permit
-    if not permit.fenced:
-        return None
-    return Fence.of(
-        rules=permit.rules, online=permit.online, workdir=owned.runs.cwd, home=""
     )
 
 

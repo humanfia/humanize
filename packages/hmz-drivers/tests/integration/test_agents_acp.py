@@ -9,6 +9,7 @@ the prompt says to -- ending on the stop reason the prompt chooses.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -35,6 +36,7 @@ from tests.support.homes import setting
 
 from ..support.harness_programs import fault
 from ..support.owner_here import Here
+from ..support.owner_scripted import Scripted, serving
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -295,8 +297,11 @@ def test_a_moment_the_protocol_does_not_run_is_refused_where_it_is_hung(
 def test_a_client_that_was_asked_to_serves_files_and_terminals(
     acp: Standins, tmp_path: Path
 ) -> None:
-    (tmp_path / "notes.txt").write_text("hello from the file")
-    session = _agent(reads_files=True, terminals=True).new()
+    agent = _agent(reads_files=True, terminals=True)
+    owner = agent.owned.owner
+    assert isinstance(owner, Scripted)
+    owner.files[str(tmp_path / "notes.txt")] = b"hello from the file"
+    session = agent.new()
     try:
         read = json.loads(session(f"read {tmp_path / 'notes.txt'}"))
         ran = session("run echo ran; exit 4")
@@ -356,37 +361,25 @@ class _Word(BaseModel):
 
 
 def test_a_flow_s_callback_is_a_tool_the_agent_reaches_over_mcp(acp: Standins) -> None:
-    seen: list[str] = []
+    """Which its owner serves, answering with what it was called with."""
 
-    def looks_up(said: _Word) -> str:
-        seen.append(said.word)
-        return f"found {said.word}"
+    def tool(name: str) -> ReflectiveTool:
+        return ReflectiveTool(name=name, about="Looks up.", call=str, takes=_Word)
 
-    session = _agent().new()
+    agent = serving(_agent(), "lookup")
+    session = agent.new()
     try:
-        session.offers(
-            [
-                ReflectiveTool(
-                    name="lookup", about="Looks up.", call=looks_up, takes=_Word
-                )
-            ]
-        )
+        session.offers([tool("lookup")])
         answered = session('tool lookup {"word": "kiwi"}')
-        session.offers(
-            [
-                ReflectiveTool(
-                    name="define", about="Defines.", call=looks_up, takes=_Word
-                )
-            ]
-        )
+        session.offers([tool("define")])
+        serving(agent, "define")
         again = session('tool define {"word": "fig"}')
     finally:
         session.close()
 
-    assert seen == ["kiwi", "fig"]
-    assert answered == "lookup: found kiwi"
+    assert answered == 'lookup: {"word": "kiwi"}'
     # Told of another list, the agent was started again and the conversation loaded onto it.
-    assert again == "define: found fig"
+    assert again == 'define: {"word": "fig"}'
     assert len({one.pid for one in acp.calls()}) == 2
     (opened,) = _told(acp, "session/new")
     (loaded,) = _told(acp, "session/load")
@@ -560,8 +553,11 @@ def test_what_keeps_an_agent_from_a_file_is_said_in_the_same_words(
         assert not asked.written()
         assert says("write /usr/beside mine").endswith("may write")
 
-        for prompt in (f"read {work}", f"write {work} mine"):
-            assert says(prompt).endswith("not a regular file")
+        os.mkfifo(work / "pipe")
+        for named in (work, work / "pipe"):
+            for prompt in (f"read {named}", f"write {named} mine"):
+                assert says(prompt).endswith("not a regular file")
+        assert says("read /dev/null").endswith("not a regular file")
         assert "No such file" in says(f"read {work}/missing")
         # Made by no program of the driver's, which may start none that makes one.
         assert "missing/in" in says(f"write {work}/missing/in mine")
@@ -601,9 +597,3 @@ def test_an_agent_is_let_past_its_fence_what_was_declared_for_it_alone(
     # Where it keeps its state its owner reads for itself, as what it holds may be Humanize's.
     assert cli["needs"] == {"hosts": ["api.example.com"]}
     assert "needs" not in terminal
-    # An agent of a copy has no owner that would.
-    copied = _agent().new(tmp_path)
-    asks = copied._starts()  # noqa: SLF001 # pyright: ignore[reportPrivateUsage]
-    assert asks == {
-        "needs": {"hosts": ["api.example.com"], "write": [str(tmp_path / ".mine")]}
-    }

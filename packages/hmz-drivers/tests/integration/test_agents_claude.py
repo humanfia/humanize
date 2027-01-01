@@ -32,7 +32,6 @@ from hmz.coganchor.agents import (
     Moment,
     Occasion,
     Unrecoverable,
-    Unserved,
     Verdict,
 )
 from hmz.coganchor.agents.allowance import MILLION, Allowance, Ledger
@@ -42,6 +41,7 @@ from tests.support.doubles_agents import Standins, kinds, standins
 from tests.support.homes import setting
 
 from ..support.owner_here import Here
+from ..support.owner_scripted import refusing
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -1427,27 +1427,19 @@ def test_a_permission_nobody_refused_is_allowed(
 def test_a_pre_tool_use_hook_is_served_to_claude_s_own_hook_table(
     claude: Standins,
 ) -> None:
-    agent = ClaudeCodeAgent(CONFIG)
-    seen: list[str] = []
-
-    def refuse(occasion: Occasion) -> Verdict:
-        seen.append(occasion.about)
-        return Verdict(refused=True, because="never that")
-
-    agent.hooks.on(Moment.PRE_TOOL_USE, refuse, tool="Bash")
+    """By the command its owner has for that."""
+    agent = refusing(ClaudeCodeAgent(CONFIG))
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda _: None, tool="Bash")
 
     answered = json.loads(agent.new()("gate"))
 
     decided = answered["hookSpecificOutput"]
     assert decided["permissionDecision"] == "deny"
-    assert decided["permissionDecisionReason"] == "never that"
-    assert seen == ["rm -rf /"]
+    assert decided["permissionDecisionReason"] == 'never Bash {"command": "rm -rf /"}'
     settings = json.loads(claude.calls()[0].flag("--settings") or "{}")
-    assert shlex.split(settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]) == [
-        "coganchor",
-        "internal",
-        "hook",
-    ]
+    (table,) = settings["hooks"]["PreToolUse"]
+    (served,) = table["hooks"]
+    assert tuple(shlex.split(served["command"])) == agent.owned.runs.hook
 
 
 @pytest.fixture
@@ -1500,18 +1492,6 @@ def test_a_pre_tool_use_hook_the_managed_settings_keep_off_a_table_still_refuses
     assert seen == ["rm -rf /"]
     settings = json.loads(claude.calls()[0].flag("--settings") or "{}")
     assert "hooks" not in settings
-
-
-def test_allow_rules_the_managed_settings_drop_are_refused_before_claude_starts(
-    claude: Standins, managed: Path
-) -> None:
-    managed.write_text(json.dumps({"allowManagedPermissionRulesOnly": True}))
-    agent = ClaudeCodeAgent(dataclasses.replace(CONFIG, allowed_tools=("Read",)))
-
-    with pytest.raises(Unserved, match="allowManagedPermissionRulesOnly"):
-        agent.new()("hello")
-
-    assert claude.calls("claude") == []
 
 
 def test_a_word_put_in_mid_turn_reaches_the_running_turn(claude: Standins) -> None:

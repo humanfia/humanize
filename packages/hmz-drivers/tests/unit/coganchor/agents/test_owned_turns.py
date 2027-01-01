@@ -267,6 +267,26 @@ def test_what_ran_before_the_turn_is_not_the_turns(here: Here) -> None:
     proc.stops(0)
 
 
+@pytest.mark.parametrize("writing", [False, True])
+def test_a_session_is_closed_though_its_cli_reads_nothing(
+    here: Here, *, writing: bool
+) -> None:
+    agent = Scripted(session=cast("Any", _Refusing))
+    agent.owned = here.session()
+    closed = cast("Any", agent.new())
+    closed._proc = started(here, "exec sleep 600")  # noqa: SLF001
+    if writing:
+        # More than any pipe holds.
+        said = ("x" * (1 << 20),)
+        threading.Thread(target=closed._say, args=said, daemon=True).start()  # noqa: SLF001
+        until(closed._writing.locked)  # noqa: SLF001
+    closing = threading.Thread(target=closed.close, daemon=True)
+    closing.start()
+    closing.join(30)
+    assert not closing.is_alive()
+    assert here.of("process.stop")
+
+
 def test_what_runs_past_what_is_allowed_is_ended(here: Here) -> None:
     proc = started(here, "sleep 60 & read -r x")
     until(lambda: BackgroundWait.snapshot_children(proc))

@@ -179,13 +179,12 @@ class Session(CommandSessionBase):
 
 class Agent(AgentBase):
     def new(self, cwd=None):
-        if self.runs is not None and self.runs.where != "here":
+        if self.runs.where != "here":
             raise NotImplementedError("my-cli is given its settings on this machine alone")
         return Session(self, cwd)
 ```
 
-hmz reads and writes those files within the agent's permission. A session that says `_merges` and no
-`_edits` is refused.
+hmz reads and writes those files within the agent's permission.
 
 `files`, `own` and `copies` are only for a CLI that runs on this machine. For work on another machine
 that has the CLI, hmz runs it there, and a turn that asks for any of the three is refused. Refuse the

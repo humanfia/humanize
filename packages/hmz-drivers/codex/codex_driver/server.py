@@ -18,7 +18,6 @@ import itertools
 import json
 import os
 import queue
-import signal
 import subprocess
 import threading
 import time
@@ -40,14 +39,12 @@ from hmz.harnessdrivers.engine import (
     Failed,
     Moment,
     Occasion,
-    Process,
     Question,
     SessionBase,
     Unrecoverable,
     Usage,
     popen,
     prices,
-    signalled,
 )
 
 from . import accounted
@@ -1488,63 +1485,23 @@ class _AppServer:
         with self._stopping:
             if self._stopped:
                 return
-            if isinstance(self._proc, Process):
-                # The owner's to end, all of it at once and waited for, and to see to where it
-                # will not: its home too.
-                try:
-                    with contextlib.suppress(OSError):
-                        self._proc.stops(_STOP_SECONDS)
-                    if self.home is not None:
-                        with contextlib.suppress(OSError):
-                            self.home.drop()
-                finally:
-                    self._stopped = True
-                return
-            if os.name == "nt":
-                if self._proc.poll() is None:
-                    self._proc.terminate()
-                    try:
-                        self._proc.wait(timeout=_STOP_SECONDS)
-                    except subprocess.TimeoutExpired:
-                        self._proc.kill()
-            else:
-                # Provider wrappers and Codex share this dedicated group. Taking down the group
-                # prevents a stopped flow from leaving either wrapper or server behind. A group
-                # already gone is refused on macOS as EPERM rather than ESRCH.
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    signalled(self._proc, signal.SIGTERM)
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    self._proc.wait(timeout=_STOP_SECONDS)
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    signalled(self._proc, signal.SIGKILL)
-                # And the server itself, in case its group refused the signal.
-                with contextlib.suppress(OSError):
-                    self._proc.kill()
+            # The owner's to end, all of it at once and waited for, and to see to where it will
+            # not: its home too.
             try:
-                # Reaped rather than left: a flow that runs agent after agent would otherwise
-                # gather a zombie for each one it let go of. Waited on for a while rather than
-                # for ever: a server no signal reaches must not hold its agent's stop, and the
-                # flow's process with it, past the end of the flow.
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    self._proc.wait(timeout=_STOP_SECONDS)
-            finally:
-                try:
-                    if self.home is not None:
+                with contextlib.suppress(OSError):
+                    self._proc.stops(_STOP_SECONDS)
+                if self.home is not None:
+                    with contextlib.suppress(OSError):
                         self.home.drop()
-                finally:
-                    # Down whether or not its home would go: a group signalled again once
-                    # reaped could be somebody else's by then.
-                    self._stopped = True
+            finally:
+                self._stopped = True
 
     def forgets(self) -> None:
         """Has it taken down by another thread, where whoever says so may be the collector.
 
         Which may be the thread that reads what the owner says, and is then not to wait for an
-        answer of it. One this process started is taken down here.
+        answer of it.
         """
-        if not isinstance(self._proc, Process):
-            self.stop()
-            return
         self._proc.forgets()
         if self.home is not None:
             self.home.forgets()
@@ -2032,14 +1989,6 @@ class _AppServer:
         waits on, which is this one, so a hook hung on `PERMISSION_REQUEST` gets it first and
         may say no.
 
-        For an agent with no fence the answer is no. Codex opened that thread at its own
-        defaults and asks over them, and Humanize -- told nothing about this agent -- has
-        nothing to say yes with. The hook is still fired there, so a flow watching its agent
-        sees the moment and can put its own words on the refusal; what it cannot do is turn
-        one round, `Verdict` carrying a refusal and no yes at all. So the answer there is no
-        either way, in the hook's words where it gave any, which Codex ends as a turn that ran
-        and did not do the thing.
-
         The three requests take two shapes of answer: a decision for a command and for a file
         change, and the permissions themselves for a request to widen the sandbox -- where
         granting is handing back the profile it asked for, and refusing is handing back none.
@@ -2071,9 +2020,8 @@ class _AppServer:
             if self._agents
             else None
         )
-        # A hook's no, or an agent with no fence -- and where there are no agents left to
-        # ask, the grant is unreadable too, which is a request nothing here is driving and so
-        # one more thing not to grant.
+        # A hook's no -- and where there are no agents left to ask, the grant is unreadable
+        # too, which is a request nothing here is driving and so one more thing not to grant.
         granted = bool(self._agents) and cast("CodexAgent", self._agents[0]).grants(
             self
         )

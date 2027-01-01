@@ -23,7 +23,6 @@ import sys
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.harnessdrivers._shared.placed import program
 from hmz.harnessdrivers.engine import run
 
 if TYPE_CHECKING:
@@ -110,7 +109,7 @@ def _said(*asked: str) -> subprocess.CompletedProcess[str] | None:
     """
     try:
         return run(
-            [program("codex"), *asked],
+            ["codex", *asked],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             encoding="utf-8",
@@ -290,28 +289,23 @@ def held_policy(grant: Grant, cwd: str, tmpdir: str) -> dict[str, Any]:
     }
 
 
-def sandboxing(grant: Grant | None, service_tier: str = "default") -> dict[str, Any]:
+def sandboxing(grant: Grant, service_tier: str = "default") -> dict[str, Any]:
     """What a thread is opened with, read off the permission the agent is held to.
 
-    :data:`_READING` for one that writes nothing, :data:`_WRITING` for one that writes
-    somewhere, and no sandbox and no approval policy at all for an agent held to none -- one
-    driven by hand, which is Codex left at its own defaults, exactly as it would be for somebody
-    running the CLI themselves.
+    :data:`_READING` for one that writes nothing, :data:`_WRITING` for one that writes somewhere.
 
     ``priority`` is Codex's own word for the common ``fast`` tier and is the only other thing
     said here that a bare app server would not have said for itself; ``default`` is what it
     runs at when nobody asks, and is what an agent nobody configured a tier for asks for.
 
     Args:
-      grant: What the agent is held to, or None for one nothing holds.
+      grant: What the agent is held to.
       service_tier: The common provider service tier requested for this agent.
 
     Returns:
       The settings to send with the thread. :func:`turning` is what a turn of it takes.
     """
     service = _PRIORITY if service_tier == _FAST else "default"
-    if grant is None:
-        return {"serviceTier": service}
     return {"serviceTier": service} | (_WRITING if grant.writes else _READING)
 
 

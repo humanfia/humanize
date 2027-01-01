@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from hmz.coganchor import providers
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.engine import litellm_params, providers
+from hmz.harnessdrivers.engine import litellm_params
 from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,

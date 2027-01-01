@@ -300,15 +300,17 @@ def _placed(home: Path, ident: str, log: Path) -> str:
     return urllib.parse.unquote(log.parent.parent.name)
 
 
-def _unoffered(fence: Any) -> str | None:
-    """Why a turn under a fence may not be offered the flow's own tools, or None where it may.
+def _unoffered(permit: Any) -> str | None:
+    """Why a turn held to a permission may not be offered the flow's own tools, or None.
 
     Grok Build takes the flow's tools only over the conversation it holds open, and holds
-    open only a fence that writes somewhere: one that writes nothing is an allowlist of tools,
-    which only `grok -p` carries, and `grok -p` takes no MCP server. Refused before the turn,
-    so that whether the flow's tools reach grok turns on the fence alone.
+    open only a turn that may write somewhere: one that may write nothing is an allowlist of
+    tools, which only `grok -p` carries, and `grok -p` takes no MCP server. Refused before the
+    turn, so that whether the flow's tools reach grok turns on the permission alone.
     """
-    if fence is not None and not fence.writes:
+    from hmz.harnessdrivers._shared.placed import permit_writes
+
+    if permit is not None and not permit_writes(permit):
         return "a turn whose fence writes nothing cannot be offered the flow's own callbacks"
     return None
 

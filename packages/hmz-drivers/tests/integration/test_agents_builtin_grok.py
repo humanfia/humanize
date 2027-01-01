@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import tomllib
@@ -20,11 +19,9 @@ from grok_driver.agent import (
 )
 from hmz.coganchor import providers
 from hmz.coganchor.agents import Failed, ReflectiveTool, driver
-from hmz.coganchor.agents.config import Unfenced, Unserved
+from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.agents.hooks import Moment
-from hmz.coganchor.agents.skills import Loaded
-from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Provider
 from tests.support import standing
 from tests.support.coganchor.doubles_u5 import (
@@ -37,6 +34,7 @@ from tests.support.coganchor.doubles_u5 import (
 )
 
 from ..support import client
+from ..support.owner_scripted import Held
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -60,8 +58,8 @@ def _alone(
 _GATEWAY = ("GROK_GATEWAY_API_BACKEND", "GROK_XAI_API_BASE_URL", "XAI_API_KEY")
 
 #: A fence that writes nothing, and one that writes somewhere.
-_READS = Fence(online=True)
-_WRITES = Fence(write=("/somewhere",), online=True)
+_READS = Held(online=True)
+_WRITES = Held(write=("/somewhere",), online=True)
 
 
 @pytest.fixture(autouse=True)
@@ -88,16 +86,18 @@ def _unlocked(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _locked(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Always-approve locked off for every fenced agent, as the probe finds it."""
+    """Always-approve locked off for every agent, as the probe finds it."""
 
     def locks(agent: GrokBuildAgent) -> str:
-        return _POLICY if agent.config.fence is not None else ""
+        del agent
+        return _POLICY
 
     monkeypatch.setattr(GrokBuildAgent, "locks", locks)
 
 
-def _agent(**said: Any) -> GrokBuildAgent:
-    return GrokBuildAgent(GrokBuildAgentConfig(**configured("grok-4", said)))
+def _agent(held: Held | None = None, **said: Any) -> GrokBuildAgent:
+    agent = GrokBuildAgent(GrokBuildAgentConfig(**configured("grok-4", said)))
+    return agent if held is None else held.on(agent)
 
 
 def _update(**update: Any) -> str:
@@ -178,27 +178,6 @@ def test_a_negative_turn_cap_is_refused() -> None:
         GrokBuildAgentConfig(model="m", effort="", max_turns=-1)
 
 
-def test_a_fenced_agent_cannot_join_the_leader(tmp_path: Path) -> None:
-    from hmz.coganchor.anchor import AnchorConfig
-    from hmz.coganchor.fence import WRITE
-    from hmz.coganchor.machines import AnchoredConfig
-
-    with pytest.raises(Unfenced, match="leader"):
-        _agent(leader=True, fence=Fence(online=False))
-    if os.geteuid() == 0:
-        return
-    # Nor one held on another machine to a fence open here only through the home, which that
-    # machine draws again as its own user.
-    walls = Fence.of(
-        rules=[("~", WRITE)], online=True, workdir=tmp_path, home=tmp_path / "h"
-    )
-    afar = AnchoredConfig(
-        anchor=AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
-    )
-    with pytest.raises(Unfenced, match="leader"):
-        _agent(leader=True, fence=walls, machine=afar)
-
-
 def test_a_turn_over_acp_is_a_handshake_a_session_and_a_prompt(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -217,6 +196,7 @@ def test_a_turn_over_acp_is_a_handshake_a_session_and_a_prompt(
         "grok-4",
         "--effort",
         "high",
+        "--always-approve",
         "--no-leader",
         "stdio",
     ]
@@ -258,33 +238,17 @@ def test_the_process_is_held_open_across_turns(
     assert [one["params"]["prompt"][0]["text"] for one in prompts] == ["do it", "again"]
 
 
-@pytest.mark.parametrize("leader", [True, None])
-def test_the_leader_is_joined_only_where_the_config_says(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, leader: bool | None
-) -> None:
-    spawned = spawning(monkeypatch, answers=_acp())
-    agent = _agent(leader=leader)
-    heard(agent)
-
-    _turn(agent.new(tmp_path))
-
-    argv = spawned[0].args
-    assert "--no-leader" not in argv
-    assert ("--leader" in argv) == bool(leader)
-
-
 @pytest.mark.parametrize(
-    ("said", "approved"),
+    "said",
     [
-        ({"fence": _WRITES}, True),
-        ({}, False),
+        {"held": _WRITES},
+        {},
     ],
 )
-def test_a_fence_that_writes_is_held_open_with_the_approval(
+def test_an_agent_that_writes_is_held_open_with_the_approval(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     said: dict[str, Any],
-    approved: bool,
 ) -> None:
     spawned = spawning(monkeypatch, answers=_acp())
     agent = _agent(**said)
@@ -295,7 +259,7 @@ def test_a_fence_that_writes_is_held_open_with_the_approval(
     (process,) = spawned
     at = process.args.index("grok")
     assert process.args[at : at + 2] == ["grok", "agent"]
-    assert ("--always-approve" in process.args) == approved
+    assert "--always-approve" in process.args
     assert "--tools" not in process.args
     assert process.args[-1] == "stdio"
 
@@ -311,19 +275,19 @@ _EVERY = [
 @pytest.mark.parametrize(
     ("said", "options", "chosen"),
     [
-        ({"fence": _WRITES}, _EVERY, "allow"),
-        ({}, _EVERY, "reject"),
-        ({"fence": _WRITES}, _EVERY[:1], "always"),
+        ({"held": _WRITES}, _EVERY, "allow"),
+        ({}, _EVERY, "allow"),
+        ({"held": _WRITES}, _EVERY[:1], "always"),
         (
-            {"fence": _WRITES},
+            {"held": _WRITES},
             [_EVERY[2], {"kind": "other", "optionId": "other"}],
             "other",
         ),
-        ({"fence": _WRITES}, _EVERY[2:3], None),
-        ({}, _EVERY[:3], None),
+        ({"held": _WRITES}, _EVERY[2:3], None),
+        ({}, _EVERY[:3], "allow"),
     ],
 )
-def test_a_permission_asked_mid_turn_is_granted_under_a_fence(
+def test_a_permission_asked_mid_turn_is_granted(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     said: dict[str, Any],
@@ -409,24 +373,24 @@ _SINGLE = (
     ("said", "flags"),
     [
         (
-            {"fence": _READS},
+            {"held": _READS},
             ["--always-approve", "--tools", _SEARCHERS],
         ),
         (
-            {"fence": _READS, "web_search": True},
+            {"held": _READS, "web_search": True},
             ["--always-approve", "--tools", _SEARCHERS],
         ),
         (
-            {"fence": Fence(online=False)},
+            {"held": Held(online=False)},
             ["--always-approve", "--tools", _READERS, "--disable-web-search"],
         ),
         (
-            {"fence": Fence(write=("/somewhere",), online=False)},
+            {"held": Held(write=("/somewhere",), online=False)},
             ["--always-approve", "--disable-web-search"],
         ),
         ({"web_search": False}, ["--disable-web-search"]),
         (
-            {"fence": _READS, "web_search": False},
+            {"held": _READS, "web_search": False},
             ["--always-approve", "--tools", _READERS, "--disable-web-search"],
         ),
         ({"sandbox": "strict"}, ["--sandbox", "strict"]),
@@ -477,7 +441,7 @@ def test_a_single_run_resumes_the_session_the_first_one_opened(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     spawned = spawning(monkeypatch, opening=_SINGLE)
-    agent = _agent(fence=_READS)
+    agent = _agent(held=_READS)
     heard(agent)
     session = agent.new(tmp_path)
 
@@ -520,7 +484,7 @@ def test_a_single_run_is_charged_what_its_end_says_it_spent(
         monkeypatch,
         opening=[*lines, line({"type": "text", "data": "ok"}), line(ended)],
     )
-    agent = _agent(fence=_READS)
+    agent = _agent(held=_READS)
     heard(agent)
 
     events = _turn(agent.new(tmp_path))
@@ -588,7 +552,7 @@ def test_an_error_line_fails_a_single_run(
         monkeypatch,
         opening=[line({"type": "error", "message": "it went sideways"})],
     )
-    agent = _agent(fence=_READS)
+    agent = _agent(held=_READS)
     heard(agent)
 
     with pytest.raises(Failed) as failed:
@@ -781,28 +745,6 @@ def test_a_gateway_model_is_declared_in_a_copy_of_grok_config_and_run_by_its_nam
     assert theirs.read_bytes() == before
 
 
-def test_the_flow_s_skills_are_lodged_in_the_virtual_home_not_the_workspace(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    skill = tmp_path / "flow/greet"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: greet\n---\n")
-    spawning(monkeypatch, answers=_acp())
-    homes = housed(monkeypatch, "GROK_HOME")
-    agent = _agent()
-    agent.loads([Loaded("greet", skill)])
-    heard(agent)
-    work = tmp_path / "work"
-    work.mkdir()
-
-    _turn(agent.new(work))
-
-    (home,) = homes
-    assert "skills/greet/SKILL.md" in home
-    assert list(work.iterdir()) == []
-    assert not (tmp_path / "home/.grok/skills").exists()
-
-
 def test_a_gateway_speaking_no_api_grok_knows_is_unrecoverable(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -942,11 +884,11 @@ def test_the_lock_is_what_grok_inspect_says_enforces_always_approve_off(
     monkeypatch.setattr(shutil, "which", which)
     monkeypatch.setattr(subprocess, "run", run)
 
-    assert _agent(fence=_WRITES).locks() == found
-    assert _agent(fence=_READS).locks() == found
-    assert _agent().locks() == ""
+    assert _agent(held=_WRITES).locks() == found
+    assert _agent(held=_READS).locks() == found
+    assert _agent().locks() == found
 
-    # Asked once for the machine, and never for an agent hmz does not fence.
+    # Asked once for the machine.
     assert asked == [[grok, "inspect", "--json"]]
 
 
@@ -967,11 +909,11 @@ def _asking(options: list[dict[str, str]]) -> str:
 
 @pytest.mark.parametrize("fence", [_WRITES, _READS])
 def test_under_the_lock_a_fenced_agent_runs_asking_on_acp_and_is_granted(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fence: Fence
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fence: Held
 ) -> None:
     _locked(monkeypatch)
     spawned = spawning(monkeypatch, answers=_acp([_asking(_EVERY), *_SAID]))
-    agent = _agent(fence=fence)
+    agent = _agent(held=fence)
     heard(agent)
 
     first = _turn(agent.new(tmp_path))
@@ -999,7 +941,7 @@ def test_under_the_lock_a_shaped_turn_is_asked_for_its_shape_on_acp(
     _locked(monkeypatch)
     answered = _chunk("agent_message_chunk", '{"word": "kiwi"}')
     spawned = spawning(monkeypatch, answers=_acp([answered]))
-    agent = _agent(fence=_WRITES)
+    agent = _agent(held=_WRITES)
     heard(agent)
 
     said = agent.new(tmp_path)("hello", schema=_Word)
@@ -1016,10 +958,10 @@ def test_under_the_lock_a_shaped_turn_is_asked_for_its_shape_on_acp(
 @pytest.mark.parametrize(
     ("said", "flag"),
     [
-        ({"fence": _WRITES, "web_search": False}, "--disable-web-search"),
-        ({"fence": Fence(online=False)}, "--disable-web-search"),
-        ({"fence": _WRITES, "max_turns": 3}, "--max-turns"),
-        ({"fence": _READS, "rules": "be brief"}, "--rules"),
+        ({"held": _WRITES, "web_search": False}, "--disable-web-search"),
+        ({"held": Held(online=False)}, "--disable-web-search"),
+        ({"held": _WRITES, "max_turns": 3}, "--max-turns"),
+        ({"held": _READS, "rules": "be brief"}, "--rules"),
     ],
 )
 def test_under_the_lock_what_only_grok_p_says_is_refused_as_a_session_opens(
@@ -1042,7 +984,7 @@ def test_under_the_lock_a_conversation_is_not_forked(
 ) -> None:
     _locked(monkeypatch)
     spawning(monkeypatch, answers=_acp())
-    agent = _agent(fence=_WRITES)
+    agent = _agent(held=_WRITES)
     heard(agent)
     session = agent.new(tmp_path)
     _turn(session)
@@ -1062,7 +1004,7 @@ def test_a_tool_call_a_single_run_could_not_have_approved_fails_the_fenced_turn(
         "for approval\n"
     )
     spawning(monkeypatch, opening=_SINGLE, stderr=said)
-    agent = _agent(fence=_READS)
+    agent = _agent(held=_READS)
     heard(agent)
 
     with pytest.raises(Unrecoverable, match=r"Edit calc\.py was not run"):
@@ -1088,11 +1030,11 @@ def _offering(monkeypatch: pytest.MonkeyPatch, agent: GrokBuildAgent) -> None:
 
 @pytest.mark.parametrize("fence", [None, _READS, _WRITES])
 def test_with_tools_offered_a_shaped_turn_is_asked_for_its_shape_on_acp(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fence: Fence | None
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fence: Held | None
 ) -> None:
     answered = _chunk("agent_message_chunk", '{"word": "kiwi"}')
     spawned = spawning(monkeypatch, answers=_acp([answered]))
-    agent = _agent(fence=fence)
+    agent = _agent(held=fence)
     heard(agent)
     _offering(monkeypatch, agent)
 
@@ -1106,7 +1048,7 @@ def test_with_tools_offered_a_shaped_turn_is_asked_for_its_shape_on_acp(
     # A fence that writes nothing is approved its tools and held by confinement: the
     # allowlist is `grok -p`'s, and `grok agent` refuses it.
     assert "--tools" not in argv
-    assert ("--always-approve" in argv) == (fence is not None)
+    assert "--always-approve" in argv
     told = _told(process.told)
     (opened,) = [one for one in told if one.get("method") == "session/new"]
     (server,) = opened["params"]["mcpServers"]
@@ -1119,7 +1061,7 @@ def test_with_tools_offered_a_fence_that_writes_nothing_stays_on_acp(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     spawned = spawning(monkeypatch, answers=_acp())
-    agent = _agent(fence=_READS)
+    agent = _agent(held=_READS)
     heard(agent)
     _offering(monkeypatch, agent)
 
@@ -1136,13 +1078,13 @@ def test_with_tools_offered_a_fence_that_writes_nothing_stays_on_acp(
 @pytest.mark.parametrize(
     ("said", "why"),
     [
-        ({"fence": _WRITES, "web_search": False}, "web search switched off"),
+        ({"held": _WRITES, "web_search": False}, "web search switched off"),
         ({"web_search": False}, "web search switched off"),
-        ({"fence": Fence(online=False)}, "a fence cut off the network"),
-        ({"fence": Fence(write=("/w",), online=False)}, "a fence cut off the network"),
+        ({"held": Held(online=False)}, "a fence cut off the network"),
+        ({"held": Held(write=("/w",), online=False)}, "a fence cut off the network"),
         ({"max_turns": 3}, "`--max-turns`"),
         (
-            {"fence": _READS, "rules": "be brief", "subagents": False},
+            {"held": _READS, "rules": "be brief", "subagents": False},
             "`--no-subagents`",
         ),
     ],
@@ -1168,7 +1110,7 @@ def test_with_tools_offered_a_fork_s_first_turn_is_refused_naming_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     spawned = spawning(monkeypatch, answers=_acp())
-    agent = _agent(fence=_WRITES)
+    agent = _agent(held=_WRITES)
     heard(agent)
     _offering(monkeypatch, agent)
     session = agent.new(tmp_path)

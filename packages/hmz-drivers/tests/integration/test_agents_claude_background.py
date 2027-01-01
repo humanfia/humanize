@@ -521,31 +521,23 @@ def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
 def test_only_an_explicit_false_opts_in(
     claude: Standins,
     monkeypatch: pytest.MonkeyPatch,
-    request: pytest.FixtureRequest,
     daemon: str | None,
     account: str | None,
     expected: str,
 ) -> None:
-    if account is not None:
-        # A turn under a named account is supervised, on linux alone: asked here, in the
-        # test's own places, and not as the module is imported.
-        request.getfixturevalue("supervised")
     if daemon is None:
         monkeypatch.delenv(SWITCH)
     else:
         monkeypatch.setenv(SWITCH, daemon)
     agent = driver.ClaudeCodeAgent(CONFIG)
     if account is not None:
-        held = Provider(
-            "claude", "work", way="env", env={SWITCH: account}, args=("--wrapped",)
-        )
+        held = Provider("claude", "work", way="env", env={SWITCH: account})
         monkeypatch.setattr(agent, "node", lambda: held)
     enabled = expected != "1"
     assert agent.new()("monitor") == ("late" if enabled else "early")
     assert claude.said() == (["version", "monitor"] if enabled else ["monitor"])
     for call in claude.calls():
         assert call.env[SWITCH] == expected
-        assert ("--wrapped" in call.argv) == (account is not None)
     launch = claude.calls()[-1]
     assert ("--replay-user-messages" in launch.argv) == enabled
 

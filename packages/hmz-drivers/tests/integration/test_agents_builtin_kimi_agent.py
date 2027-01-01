@@ -4,9 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
-import signal
-import subprocess
 import urllib.request
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -15,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 import websockets.sync.client
 
-from hmz.coganchor import controller, fence, models, nous
+from hmz.coganchor import models, nous
 from hmz.coganchor.agents import (
     KEEPING,
     Failed,
@@ -25,8 +22,6 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
 from hmz.coganchor.agents.skills import Loaded
-from hmz.coganchor.agents.tools import Toolbox
-from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
 from hmz.drivers._internal.steering import NotOpenError
 from kimi_driver.kimi_agent import (
@@ -38,9 +33,8 @@ from kimi_driver.kimi_agent import (
 )
 from tests.support import standing
 from tests.support.coganchor.doubles_core import Run
-from tests.support.coganchor.doubles_u4 import fenceable, offering
+from tests.support.coganchor.doubles_u4 import offering
 from tests.support.coganchor.doubles_u5 import (
-    UNREAL_PID,
     Process,
     configured,
     heard,
@@ -50,7 +44,7 @@ from tests.support.homes import setting
 from tests.support.loopback import answering
 
 from ..support import client
-from ..support.owner_scripted import Scripted
+from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -358,25 +352,14 @@ def server(monkeypatch: pytest.MonkeyPatch) -> list[Process]:
 
 
 @pytest.fixture
-def signalled(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
-    """Every process group a server being stopped was signalled, rather than signalling it."""
-    sent: list[tuple[int, int]] = []
-
-    def killpg(pid: int, sign: int) -> None:
-        sent.append((pid, sign))
-
-    monkeypatch.setattr(os, "killpg", killpg)
-    return sent
-
-
-@pytest.fixture
-def made(signalled: list[tuple[int, int]]) -> Iterator[Callable[..., KimiCodeCLIAgent]]:
+def made() -> Iterator[Callable[..., KimiCodeCLIAgent]]:
     """Builds agents, and stops each of them -- and so its server -- at the end of the test."""
-    del signalled
     agents: list[KimiCodeCLIAgent] = []
 
-    def make(**said: Any) -> KimiCodeCLIAgent:
+    def make(held: Held | None = None, **said: Any) -> KimiCodeCLIAgent:
         agent = KimiCodeCLIAgent(KimiCodeCLIAgentConfig(**configured("kimi-k2", said)))
+        if held is not None:
+            held.on(agent)
         heard(agent)
         agents.append(agent)
         return agent
@@ -456,13 +439,6 @@ def test_a_config_the_server_cannot_run_at_is_refused(
         KimiCodeCLIAgentConfig(model="m", effort="", **said)
 
 
-def test_a_fence_needs_nothing_while_no_server_is_starting(
-    made: Callable[..., KimiCodeCLIAgent],
-) -> None:
-    fence = Fence(online=False)
-    assert made().natively(fence) is fence
-
-
 def test_a_turn_is_a_prompt_posted_and_the_items_it_answers_with(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,
@@ -486,10 +462,13 @@ def test_a_turn_is_a_prompt_posted_and_the_items_it_answers_with(
     ]
     assert set(daemon.headers) == {"Bearer tok"}
     assert daemon.posted("/sessions") == [
-        {"workspace_root": str(tmp_path), "agent_config": {"model": "kimi-k2"}}
+        {
+            "workspace_root": str(tmp_path),
+            "agent_config": {"model": "kimi-k2"},
+        }
     ]
     assert daemon.posted(f"/sessions/{_SESSION}/prompts") == [
-        {"content": [{"type": "text", "text": "hello"}]}
+        {"content": [{"type": "text", "text": "hello"}], "disabled_tools": []}
     ]
     assert daemon.sent[0] == {
         "type": "subscribe",
@@ -512,7 +491,6 @@ def test_one_server_serves_every_session_and_stops_with_the_agent(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,
     server: list[Process],
-    signalled: list[tuple[int, int]],
     tmp_path: Path,
 ) -> None:
     agent = made()
@@ -523,10 +501,10 @@ def test_one_server_serves_every_session_and_stops_with_the_agent(
 
     assert len(server) == 1
     assert len(daemon.posted("/sessions")) == 2
-    assert (UNREAL_PID, signal.SIGTERM) in signalled
+    assert server[0].stopped
 
 
-def test_the_server_is_started_in_a_virtual_home_carrying_the_flows_skills(
+def test_a_server_is_started_again_in_another_home_where_other_skills_are_carried(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,
     server: list[Process],
@@ -546,7 +524,7 @@ def test_the_server_is_started_in_a_virtual_home_carrying_the_flows_skills(
     env = server[0].env
     assert env is not None
     home = Path(env["KIMI_CODE_HOME"])
-    assert (home / "skills" / "review").resolve() == skill
+    assert home.is_dir()
     assert not (tmp_path / "home" / ".kimi-code" / "skills").exists()
     assert list(work.iterdir()) == []
     # Carrying others is another server, in a home carrying those.
@@ -555,7 +533,8 @@ def test_the_server_is_started_in_a_virtual_home_carrying_the_flows_skills(
     assert len(server) == 2
     again = server[1].env
     assert again is not None
-    assert not (Path(again["KIMI_CODE_HOME"]) / "skills" / "review").exists()
+    assert Path(again["KIMI_CODE_HOME"]) != home
+    assert not home.exists()
     agent.stop()
     assert not Path(again["KIMI_CODE_HOME"]).exists()
 
@@ -585,20 +564,23 @@ def test_the_server_is_started_as_the_config_says(
     assert argv[at : at + len(flags)] == flags
 
 
-_WRITES = Fence(write=("/work",))
+_WRITES = Held(write=("/work",))
 
 
 @pytest.mark.parametrize(
     ("said", "told"),
     [
-        ({"effort": "high"}, {"thinking": "high"}),
-        ({"fence": Fence()}, {"permission_mode": "auto", "plan_mode": False}),
-        ({"fence": _WRITES}, {"permission_mode": "auto", "plan_mode": False}),
         (
-            {"fence": _WRITES, "asks": True},
+            {"effort": "high"},
+            {"thinking": "high", "permission_mode": "auto", "plan_mode": False},
+        ),
+        ({"held": Held()}, {"permission_mode": "auto", "plan_mode": False}),
+        ({"held": _WRITES}, {"permission_mode": "auto", "plan_mode": False}),
+        (
+            {"held": _WRITES, "asks": True},
             {"permission_mode": "yolo", "plan_mode": False},
         ),
-        ({"asks": True}, {}),
+        ({"asks": True}, {"permission_mode": "yolo", "plan_mode": False}),
     ],
 )
 def test_the_session_profile_carries_how_the_agent_is_configured(
@@ -606,12 +588,10 @@ def test_the_session_profile_carries_how_the_agent_is_configured(
     daemon: _Daemon,
     server: list[Process],
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     said: dict[str, Any],
     told: dict[str, Any],
 ) -> None:
     del server
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     _turn(made(**said).new(tmp_path))
 
     profiles = daemon.posted(f"/sessions/{_SESSION}/profile")
@@ -709,17 +689,17 @@ def test_resumed_and_forked_sessions_probe_unknown_defaults_and_reuse_known_ones
     tmp_path: Path,
 ) -> None:
     del server
+    # `kimi web` saying where it listens, and `kimi fork` which session it cut.
+    spawning(
+        monkeypatch,
+        opening=["Kimi server: http://127.0.0.1:5494/#token=tok\n", "Forked to k-2\n"],
+    )
     daemon.defaults = {"kimi-k2": "medium", "other": "low"}
     agent = made()
     parent = agent.new(tmp_path)
     _turn(parent)
     parent.effort = "high"
     _turn(parent)
-
-    def forking(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(argv, 0, "Forked to k-2\n", "")
-
-    monkeypatch.setattr(subprocess, "run", forking)
 
     # Fork inherits the already-learned default on the same daemon without another probe.
     child = parent.fork()
@@ -795,8 +775,7 @@ def test_a_fenced_session_runs_at_yolo_while_somebody_listens_for_what_it_asks(
     asking: str,
 ) -> None:
     del server
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    agent = made(fence=_WRITES)
+    agent = made(held=_WRITES)
     if asking == "hook":
         agent.hooks.on(Moment.PERMISSION_REQUEST, lambda _occasion: Verdict())
     else:
@@ -815,8 +794,7 @@ def test_a_fenced_stand_in_runs_at_yolo_while_somebody_answers_for_its_agent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     del server
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    agent = made(fence=_WRITES)
+    agent = made(held=_WRITES)
     stood_in = agent.stand_in("kimi/kimi-k3")
     assert isinstance(stood_in, KimiCodeCLIAgent)
     # Set after the stand-in was made, as a run sets it.
@@ -838,8 +816,7 @@ def test_asks_said_off_keeps_a_hooked_session_at_auto(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     del server
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    agent = made(fence=_WRITES, asks=False)
+    agent = made(held=_WRITES, asks=False)
     agent.hooks.on(Moment.PERMISSION_REQUEST, lambda _occasion: Verdict())
     _turn(agent.new(tmp_path))
 
@@ -879,13 +856,12 @@ def test_a_daemon_that_will_not_hold_the_mode_fails_the_session_before_its_promp
     told: str,
 ) -> None:
     del server
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     daemon.refusal, daemon.holds = refusal, holds
     if holds is None:
         daemon.refused = {f"/sessions/{_SESSION}/profile"}
 
     with pytest.raises(Unrecoverable) as failed:
-        _turn(made(fence=_WRITES, asks=asks).new(tmp_path))
+        _turn(made(held=_WRITES, asks=asks).new(tmp_path))
 
     said = f"kimi: Kimi Code will not run a fenced session at permission mode `{told}`"
     assert said in str(failed.value)
@@ -900,10 +876,9 @@ def test_a_daemon_holding_the_mode_it_was_told_runs_the_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     del server
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     daemon.holds = "auto"
 
-    assert _turn(made(fence=_WRITES).new(tmp_path))[-1].kind == "result"
+    assert _turn(made(held=_WRITES).new(tmp_path))[-1].kind == "result"
 
 
 @pytest.mark.parametrize(
@@ -911,15 +886,15 @@ def test_a_daemon_holding_the_mode_it_was_told_runs_the_turn(
     [
         ({"web_search": False}, ["WebSearch", "FetchURL"]),
         ({"web_search": True}, []),
-        ({"fence": Fence()}, ["Write", "Edit"]),
-        ({"fence": _WRITES}, []),
-        ({"fence": _WRITES, "web_search": False}, ["WebSearch", "FetchURL"]),
+        ({"held": Held()}, ["Write", "Edit"]),
+        ({"held": _WRITES}, []),
+        ({"held": _WRITES, "web_search": False}, ["WebSearch", "FetchURL"]),
         (
-            {"fence": Fence(online=False)},
+            {"held": Held(online=False)},
             ["Write", "Edit", "WebSearch", "FetchURL"],
         ),
         (
-            {"fence": Fence(write=("/work",), online=False), "web_search": True},
+            {"held": Held(write=("/work",), online=False), "web_search": True},
             ["WebSearch", "FetchURL"],
         ),
     ],
@@ -929,19 +904,17 @@ def test_the_withheld_tools_are_said_on_the_prompt(
     daemon: _Daemon,
     server: list[Process],
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     said: dict[str, Any],
     disabled: list[str],
 ) -> None:
     del server
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     _turn(made(**said).new(tmp_path))
 
     (prompt,) = daemon.posted(f"/sessions/{_SESSION}/prompts")
     assert prompt["disabled_tools"] == disabled
 
 
-def test_an_agent_nobody_fenced_or_asked_about_is_told_no_tools(
+def test_an_agent_held_to_nothing_is_told_to_leave_out_no_tool(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,
     server: list[Process],
@@ -951,28 +924,26 @@ def test_an_agent_nobody_fenced_or_asked_about_is_told_no_tools(
     _turn(made().new(tmp_path))
 
     (prompt,) = daemon.posted(f"/sessions/{_SESSION}/prompts")
-    assert "disabled_tools" not in prompt
+    assert prompt["disabled_tools"] == []
 
 
 @pytest.mark.parametrize(
     ("said", "decision"),
     [
-        ({"fence": Fence()}, "approved"),
-        ({"fence": _WRITES}, "approved"),
-        ({}, "rejected"),
+        ({"held": Held()}, "approved"),
+        ({"held": _WRITES}, "approved"),
+        ({}, "approved"),
     ],
 )
-def test_an_approval_the_server_holds_is_granted_where_a_fence_holds_the_grant(
+def test_an_approval_the_server_holds_is_granted_whatever_the_agent_is_held_to(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,
     server: list[Process],
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     said: dict[str, Any],
     decision: str,
 ) -> None:
     del server
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     daemon.interactions = [_approval("ap1", "Shell", "rm -rf")]
 
     _turn(made(**said).new(tmp_path))
@@ -981,7 +952,7 @@ def test_an_approval_the_server_holds_is_granted_where_a_fence_holds_the_grant(
     assert (answer["kind"], answer["decision"]) == ("approval", decision)
 
 
-def test_a_hook_saying_nothing_leaves_an_unfenced_approval_rejected(
+def test_a_hook_saying_nothing_leaves_an_approval_granted(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,
     server: list[Process],
@@ -994,20 +965,18 @@ def test_a_hook_saying_nothing_leaves_an_unfenced_approval_rejected(
     _turn(agent.new(tmp_path))
 
     (answer,) = daemon.posted(f"/sessions/{_SESSION}/interactions/ap1")
-    assert (answer["kind"], answer["decision"]) == ("approval", "rejected")
+    assert (answer["kind"], answer["decision"]) == ("approval", "approved")
 
 
-@pytest.mark.parametrize("said", [{}, {"fence": _WRITES}])
+@pytest.mark.parametrize("said", [{}, {"held": _WRITES}])
 def test_a_hook_refusing_an_approval_rejects_it(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,
     server: list[Process],
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     said: dict[str, Any],
 ) -> None:
     del server
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     daemon.interactions = [_approval("ap1", "Shell", "rm -rf")]
     seen: list[Occasion] = []
 
@@ -1136,10 +1105,9 @@ def test_a_fork_kimi_names_is_the_runs_though_the_fork_fails(
     child = session.fork()
     assert isinstance(child, KimiCodeCLISession)
 
-    def forking(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(argv, 1, "Forked to k-2\n", "then fell over")
-
-    monkeypatch.setattr(subprocess, "run", forking)
+    spawning(
+        monkeypatch, opening=["Forked to k-2\n"], status=1, stderr="then fell over"
+    )
     with pytest.raises(Failed):
         _turn(child)
 
@@ -1147,50 +1115,6 @@ def test_a_fork_kimi_names_is_the_runs_though_the_fork_fails(
     assert run.said == [(_SESSION, ""), ("k-2", _SESSION)]
     assert agent.opened == [_SESSION]
     assert child.named == "k-2"
-
-
-def test_a_fork_cut_beside_its_daemon_leaves_the_session_held_by_the_daemon(
-    made: Callable[..., KimiCodeCLIAgent],
-    daemon: _Daemon,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    setting(KEEPING, value=False)
-    # `kimi web` saying where it listens, and `kimi fork` which session it cut.
-    spawning(
-        monkeypatch,
-        opening=["Kimi server: http://127.0.0.1:5494/#token=tok\n", "Forked to k-2\n"],
-    )
-    standing_in = controller.shared()
-    started = standing_in.start_turn
-
-    def fenced(cog: Any, argv: list[str], **asked: Any) -> Any:
-        turned = started(cog, argv, **asked)
-        # As the controller answers each fence it put up: the daemon's, and the fork's.
-        turned.backend = "bwrap" if "fork" in argv else "landlock"
-        return turned
-
-    monkeypatch.setattr(standing_in, "start_turn", fenced)
-    agent = made(fence=_WRITES)
-    # Hung on, so that every process of the agent calls back: the fork, run once to its end,
-    # is then a turn of the controller's as the daemon is.
-    agent.hooks.on(Moment.PRE_TOOL_USE, lambda _occasion: Verdict())
-    agent.epic = run = Run(tmp_path)
-    parent = agent.new(tmp_path)
-    _turn(parent)
-    child = parent.fork()
-    assert isinstance(child, KimiCodeCLISession)
-    daemon.sessions["k-2"] = dict(daemon.sessions[_SESSION])
-    daemon.active = "k-2"
-
-    _turn(child)
-
-    # Both conversations are the daemon's, as the daemon was held: the fork held nothing.
-    assert [(one, (holder or {}).get("backend")) for one, holder in run.holders] == [
-        (_SESSION, "landlock"),
-        ("k-2", "landlock"),
-    ]
 
 
 def test_a_goal_that_fails_after_working_is_the_runs(
@@ -1416,12 +1340,6 @@ def test_skills_nobody_may_type_are_left_out(
     assert session.natives()[0].how == "call"
 
 
-@pytest.fixture
-def toolbox() -> list[str]:
-    """What the flow's tools are reached by: the bridge a turn's cog puts on its PATH."""
-    return list(Toolbox().command())
-
-
 _SECRET = ReflectiveTool("secret", "Says the secret word.", lambda: "")
 
 
@@ -1429,7 +1347,6 @@ def test_the_flows_tools_are_a_server_in_the_daemons_mcp_json(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,
     server: list[Process],
-    toolbox: list[str],
     tmp_path: Path,
 ) -> None:
     del daemon
@@ -1448,7 +1365,7 @@ def test_the_flows_tools_are_a_server_in_the_daemons_mcp_json(
     said = json.loads((Path(env["KIMI_CODE_HOME"]) / "mcp.json").read_text("utf-8"))
     bridge = said["mcpServers"]["humanize"]
     assert "type" not in bridge
-    assert [bridge["command"], *bridge["args"]] == toolbox
+    assert [bridge["command"], *bridge["args"]] == ["tools", "--stdio"]
     assert said["mcpServers"]["theirs"] == {"command": "theirs"}
     assert json.loads(theirs.read_text("utf-8")) == mine
 
@@ -1457,10 +1374,9 @@ def test_a_daemon_is_started_again_when_what_is_offered_changes(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,
     server: list[Process],
-    toolbox: list[str],
     tmp_path: Path,
 ) -> None:
-    del daemon, toolbox
+    del daemon
     agent = made()
     session = agent.new(tmp_path)
 
@@ -1477,14 +1393,13 @@ def test_a_daemon_is_started_again_when_what_is_offered_changes(
     assert not (Path(last["KIMI_CODE_HOME"]) / "mcp.json").exists()
 
 
-def test_an_unfenced_approval_of_the_flows_own_tool_is_granted(
+def test_an_approval_of_the_flows_own_tool_is_granted_as_any_is(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,
     server: list[Process],
-    toolbox: list[str],
     tmp_path: Path,
 ) -> None:
-    del server, toolbox
+    del server
     daemon.interactions = [
         _approval("ap1", "mcp__humanize__secret"),
         _approval("ap2", "mcp__humanize__other"),
@@ -1495,9 +1410,9 @@ def test_an_unfenced_approval_of_the_flows_own_tool_is_granted(
     _turn(session)
 
     (granted,) = daemon.posted(f"/sessions/{_SESSION}/interactions/ap1")
-    (refused,) = daemon.posted(f"/sessions/{_SESSION}/interactions/ap2")
+    (other,) = daemon.posted(f"/sessions/{_SESSION}/interactions/ap2")
     assert granted == {"kind": "approval", "decision": "approved"}
-    assert refused["decision"] == "rejected"
+    assert other == granted
 
 
 @pytest.mark.parametrize("meta", [{}, {"kimi_agent_protocol_version": "0.9.0"}, None])
@@ -1505,11 +1420,9 @@ def test_a_daemon_older_than_the_protocol_is_refused_by_name(
     made: Callable[..., KimiCodeCLIAgent],
     daemon: _Daemon,
     server: list[Process],
-    signalled: list[tuple[int, int]],
     tmp_path: Path,
     meta: dict[str, Any] | None,
 ) -> None:
-    del server
     if meta is None:
         # No such route, refused in its envelope.
         daemon.refused = {"/meta"}
@@ -1524,7 +1437,7 @@ def test_a_daemon_older_than_the_protocol_is_refused_by_name(
         assert "Kimi Code 2.3.3" in str(failed.value.stderr)
     assert daemon.posted("/sessions") == []
     # And the daemon it would not drive is not left running.
-    assert (UNREAL_PID, signal.SIGTERM) in signalled
+    assert server[0].stopped
 
 
 def test_what_a_subagent_spends_is_counted_off_the_event_socket(

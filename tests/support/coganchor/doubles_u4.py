@@ -16,7 +16,7 @@ import json
 import os
 import queue
 import subprocess
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, NamedTuple, Self
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -44,6 +44,19 @@ def _line(said: Line) -> str:
     return text if text.endswith("\n") else text + "\n"
 
 
+class Looked(NamedTuple):
+    """A program as its owner looked at it, which answers as an `owned.Look` does."""
+
+    running: bool
+    waiting: int
+    tree: tuple[Any, ...] | None
+
+    def under(self, pid: int | None) -> frozenset[Any]:
+        """Nothing: it started nothing."""
+        del pid
+        return frozenset()
+
+
 class Outlet:
     """A process's stdout or stderr: lines the test put there, then the end of them."""
 
@@ -58,6 +71,12 @@ class Outlet:
     def end(self) -> None:
         """Ends the stream: whoever reads it reads everything put before, and then the end."""
         self._lines.put(None)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.closed = True
 
     def __iter__(self) -> Outlet:
         return self
@@ -161,6 +180,8 @@ class Process:
         self.stdout = Outlet()
         self.stderr = Outlet()
         self.returncode: int | None = None
+        self.pid_here: int | None = None
+        self.kin: frozenset[Any] = frozenset()
         self._code = 0
         self._heard = heard
         self.stdin: Inlet | None = (
@@ -168,6 +189,11 @@ class Process:
             if kwargs.get("stdin") == subprocess.PIPE
             else None
         )
+
+    @property
+    def over(self) -> bool:
+        """Whether all its output has come, which is as it ends."""
+        return self.returncode is not None
 
     @property
     def environ(self) -> dict[str, str]:
@@ -234,6 +260,32 @@ class Process:
     def send_signal(self, signal: int) -> None:
         """Stops it, whatever the signal."""
         self._signalled(-int(signal))
+
+    # ------------------------------ what a driver asks its owner of one, as `owned.Process` has it
+
+    def stops(self, grace: float) -> int:
+        """Ends it and all it started, as its owner does: one that runs, by a term signal."""
+        del grace
+        self._signalled(-15)
+        assert self.returncode is not None
+        return self.returncode
+
+    def cleans(self, grace: float) -> None:
+        """Nothing: one that has ended left nothing running."""
+        del grace
+
+    def signals(self, sig: int, pids: Iterable[int] | None = None) -> None:
+        """Stops it, unless only some of what it started are meant."""
+        if pids is None:
+            self._signalled(-int(sig))
+
+    def looks(self) -> Looked:
+        """Itself alone, which waits for nothing."""
+        return Looked(self.returncode is None, 0, ())
+
+    def forgets(self) -> None:
+        """Stops it, as its owner does on a thread of its own."""
+        self._signalled(-15)
 
     def _signalled(self, code: int) -> None:
         if self.returncode is None:

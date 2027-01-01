@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
 
 from hmz.drivers._internal.peer import LostError
 from hmz.drivers._internal.wire import Fault
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from pathlib import Path
 
     from hmz.coganchor.agents import AgentBase
@@ -34,24 +33,12 @@ class Record:
         """Where the run keeps its sessions; None where it keeps none, and each CLI its own."""
         return cast("Path", self._sessions)
 
-    def opened(
-        self,
-        agent: AgentBase,
-        session: str,
-        parent: str = "",
-        *,
-        holder: Mapping[str, Any] | None = None,
-    ) -> None:
+    def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
         """Writes down what the CLI calls the conversation."""
-        # What holds it, its owner knows, which started it.
-        del agent, parent, holder
+        del agent, parent
         try:
             self._peer.call(
                 "session.record", session_id=self._session, conversation=session
             )
         except (Fault, LostError) as why:
             raise OSError(str(why)) from why
-
-    def held(self, agent: AgentBase, session: str, holder: Mapping[str, Any]) -> None:
-        """Writes nothing down: what holds it, its owner knows, which started it."""
-        del agent, session, holder

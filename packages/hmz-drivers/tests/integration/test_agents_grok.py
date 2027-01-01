@@ -32,7 +32,6 @@ from hmz.coganchor.agents import (
     Unserved,
     Verdict,
 )
-from hmz.coganchor.fence import Fence
 from tests.support.doubles_agents import (
     MCP,
     Standins,
@@ -43,16 +42,13 @@ from tests.support.homes import setting
 
 from ..support.harness_programs import TOOLS
 from ..support.owner_here import Here, owning
+from ..support.owner_scripted import fenced, serving
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
 CONFIG = GrokBuildAgentConfig(model="grok-stand-in", effort="high")
-
-#: A fence that fences nothing, so the stand-in is spawned as it is rather than inside one:
-#: what the driver reads off it is a fence that writes, whose requests are granted.
-OPEN = Fence(write=("/",), online=True)
 
 GROK = r"""
 import time
@@ -170,16 +166,14 @@ def standin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     return held
 
 
-@pytest.fixture(params=["its owner", "itself"])
+@pytest.fixture
 def grok(
-    request: pytest.FixtureRequest,
     standin: Standins,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Standins:
-    """The CLI, started by the owner, or by the engine for an agent that has none."""
-    if request.param == "its owner":
-        owning(GrokBuildAgent, "grok", tmp_path, monkeypatch)
+    """The CLI, started by the owner of each agent."""
+    owning(GrokBuildAgent, "grok", tmp_path, monkeypatch)
     return standin
 
 
@@ -224,28 +218,16 @@ def test_a_session_whose_process_exited_is_loaded_by_the_next(grok: Standins) ->
 def test_a_permission_request_is_no_moment_a_hook_can_be_hung_on(
     grok: Standins,
 ) -> None:
-    agent = GrokBuildAgent(
-        GrokBuildAgentConfig(model="grok-stand-in", effort="high", fence=OPEN)
-    )
+    agent = fenced(GrokBuildAgent(CONFIG))
 
     with pytest.raises(Unhooked):
         agent.hooks.on(Moment.PERMISSION_REQUEST, lambda _: Verdict(refused=True))
 
 
-@pytest.mark.parametrize("grok", ["itself"], indirect=True)
-def test_a_permission_asked_of_an_agent_told_nothing_is_denied(grok: Standins) -> None:
-    del grok
-    agent = GrokBuildAgent(GrokBuildAgentConfig(model="grok-stand-in", effort="high"))
-
-    assert agent.new()("ask") == "no"
-
-
 def test_a_permission_asked_under_a_fence_is_allowed_by_its_kind(
     grok: Standins,
 ) -> None:
-    agent = GrokBuildAgent(
-        GrokBuildAgentConfig(model="grok-stand-in", effort="high", fence=OPEN)
-    )
+    agent = fenced(GrokBuildAgent(CONFIG))
 
     assert agent.new()("ask") == "yes"
 
@@ -254,9 +236,7 @@ def test_under_a_lock_on_always_approve_a_fenced_agent_runs_asking_and_is_grante
     grok: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("GROK_STAND_IN_LOCK", "/etc/grok/requirements.toml")
-    agent = GrokBuildAgent(
-        GrokBuildAgentConfig(model="grok-stand-in", effort="high", fence=OPEN)
-    )
+    agent = fenced(GrokBuildAgent(CONFIG))
 
     assert agent.new()("ask") == "yes"
 
@@ -269,11 +249,7 @@ def test_under_a_lock_on_always_approve_what_only_grok_p_says_is_refused(
     grok: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("GROK_STAND_IN_LOCK", "/etc/grok/requirements.toml")
-    agent = GrokBuildAgent(
-        GrokBuildAgentConfig(
-            model="grok-stand-in", effort="high", fence=OPEN, web_search=False
-        )
-    )
+    agent = fenced(GrokBuildAgent(replace(CONFIG, web_search=False)))
 
     with pytest.raises(Unserved, match="locked off by /etc/grok/"):
         agent.new()
@@ -306,78 +282,36 @@ class _Word(BaseModel):
     word: str
 
 
-@pytest.mark.parametrize("grok", ["itself"], indirect=True)
 def test_a_flow_s_callback_is_a_tool_grok_reaches_over_mcp(grok: Standins) -> None:
-    seen: list[str] = []
-
-    def looks_up(said: _Word) -> str:
-        seen.append(said.word)
-        return f"found {said.word}"
-
-    session = GrokBuildAgent(CONFIG).new()
+    agent = serving(GrokBuildAgent(CONFIG), "lookup")
+    lookup = ReflectiveTool(name="lookup", about="Looks up.", call=_finds, takes=_Word)
+    session = agent.new()
     try:
-        session.offers(
-            [
-                ReflectiveTool(
-                    name="lookup", about="Looks up.", call=looks_up, takes=_Word
-                )
-            ]
-        )
+        session.offers([lookup])
         answered = session('tool lookup {"word": "kiwi"}')
-        session.offers(
-            [
-                ReflectiveTool(
-                    name="define", about="Defines.", call=looks_up, takes=_Word
-                )
-            ]
-        )
-        again = session('tool define {"word": "fig"}')
+        session.offers([replace(lookup, name="define")])
+        again = session('tool lookup {"word": "fig"}')
     finally:
         session.close()
 
-    assert seen == ["kiwi", "fig"]
-    assert answered == "lookup: found kiwi"
+    assert answered == 'lookup: {"word": "kiwi"}'
     # Told of another list, grok was started again and the conversation loaded onto it.
-    assert again == "define: found fig"
+    assert again == 'lookup: {"word": "fig"}'
     assert "load ses-grok" in grok.said()
 
 
-def test_a_fence_pinned_for_a_conversation_is_no_flag_of_grok_s(grok: Standins) -> None:
-    """Which way its fence is put up is Humanize's own, with a flow's tools offered too."""
-    session = GrokBuildAgent(replace(CONFIG, fence_backend="bwrap")).new()
-    try:
-        session.offers(
-            [ReflectiveTool(name="note", about="Notes.", call=lambda: "noted")]
-        )
-        answered = session("hello")
-    finally:
-        session.close()
-
-    assert answered == "hello"
-    # Held open on the protocol, as a turn with tools offered must be.
-    assert {call.argv[0] for call in grok.calls()} == {"agent"}
-    assert not [one for call in grok.calls() for one in call.argv if "bwrap" in one]
-
-
-@pytest.mark.parametrize("grok", ["itself"], indirect=True)
 def test_a_shaped_turn_reaches_the_flow_s_callback_over_acp(grok: Standins) -> None:
-    def looks_up(said: _Word) -> str:
-        return f"found {said.word}"
-
-    session = GrokBuildAgent(CONFIG).new()
+    agent = serving(GrokBuildAgent(CONFIG), "lookup")
+    session = agent.new()
     try:
         session.offers(
-            [
-                ReflectiveTool(
-                    name="lookup", about="Looks up.", call=looks_up, takes=_Word
-                )
-            ]
+            [ReflectiveTool(name="lookup", about="Up.", call=_finds, takes=_Word)]
         )
         answered = session("shaped kiwi", schema=_Word)
     finally:
         session.close()
 
-    assert answered == _Word(word="found kiwi")
+    assert answered == _Word(word='{"word": "kiwi"}')
     assert {call.argv[0] for call in grok.calls()} == {"agent"}
 
 
@@ -414,7 +348,7 @@ def test_an_owner_starts_it_apart_from_any_leader_and_with_its_tools(
         ("s2", (("/", "read"), (str(tmp_path / "work"), "write"))),
         ("s3", (("/", "read"),)),
     ):
-        agent = GrokBuildAgent(replace(CONFIG, leader=None))
+        agent = GrokBuildAgent(CONFIG)
         agent.owned = here.session(name, rules, tools=serves)
         session = agent.new()
         session.offers(

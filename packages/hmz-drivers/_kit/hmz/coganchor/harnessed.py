@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents.base import AgentBase
     from hmz.coganchor.agents.config import AgentConfig
     from hmz.coganchor.agents.skills import Skill
-    from hmz.coganchor.fence import Fence
+    from hmz.coganchor.owned import Permit
     from hmz.coganchor.profile import Profile
 
 __all__ = [
@@ -269,14 +269,14 @@ class Flowing:
         Claude Code or Kimi Code is started so that it asks. None for nothing.
       reasonless: Whether a refusal of a permission request reaches the CLI with no reason,
         which is then put into the turn instead.
-      unoffered: Why a turn under a fence may not be offered the flow's own tools, as
-        `unoffered(fence)`, or None where it may: grok's refusal of a fence writing nothing.
-        None for a harness offered them under any fence.
+      unoffered: Why a turn held to a permission may not be offered the flow's own tools, as
+        `unoffered(permit)`, or None where it may: grok's refusal of one that writes nothing.
+        None for a harness offered them under any permission.
     """
 
     configure: Callable[[AgentConfig, frozenset[str]], Mapping[str, Any]] | None = None
     reasonless: bool = False
-    unoffered: Callable[[Fence | None], str | None] | None = None
+    unoffered: Callable[[Permit | None], str | None] | None = None
 
 
 @runtime_checkable

@@ -8,7 +8,6 @@ again with the new prompt on the end.
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import threading
 import traceback
@@ -21,13 +20,11 @@ from pydantic import BaseModel
 from hmz.coganchor.agents import Failed, ReflectiveTool
 from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.backends import trouble
-from hmz.coganchor.fence import Fence
 from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
     LiteLLMSession,
 )
-from tests.support.coganchor.doubles_core import Run
 from tests.support.doubles_agents import Endpoint, kinds, serving
 from tests.support.homes import setting
 
@@ -86,28 +83,6 @@ def test_a_second_turn_sends_the_conversation_so_far(endpoint: Endpoint) -> None
         {"role": "user", "content": "two"},
     ]
     assert agent.opened == [session.id]
-
-
-def test_a_session_of_a_restricted_agent_is_held_by_the_agent_itself(
-    endpoint: Endpoint, tmp_path: Path
-) -> None:
-    del endpoint
-    fence = Fence.of(
-        rules=[("/", "read"), (".", "write")],
-        online=False,
-        workdir=str(tmp_path),
-        home=str(tmp_path),
-    )
-    agent = LiteLLMAgent(dataclasses.replace(CONFIG, fence=fence))
-    agent.epic = run = Run(tmp_path)
-    session = agent.new()
-
-    session("one")
-    session("two")
-
-    # Its turns run nothing a fence could hold, and leave nothing within anything's reach:
-    # said once, as it was opened, and never again.
-    assert run.holders == [(session.id, {"kind": "native", "limitations": []})]
 
 
 def test_a_fork_carries_the_conversation_and_goes_its_own_way(

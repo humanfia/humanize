@@ -13,12 +13,11 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import backends, fence
+from hmz.coganchor import backends
 from hmz.coganchor.agents import (
     AcpAgent,
     AcpAgentConfig,
@@ -26,20 +25,19 @@ from hmz.coganchor.agents import (
     Failed,
     McpServer,
     ReflectiveTool,
-    Unfenced,
     Unrecoverable,
 )
 from hmz.coganchor.agents.acp import UNSAID, AcpConnection
-from hmz.coganchor.beneath import Resolved
-from hmz.coganchor.fence import Fence
 from hmz.coganchor.launch import Launch, popen
 from hmz.coganchor.types import Provider
-from tests.support.coganchor.doubles_u4 import Process, Spawner, fenceable
+from tests.support.coganchor.doubles_u4 import Process, Spawner
 
 from ....support.owner_here import Here
+from ....support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
+    from pathlib import Path
 
 type _Answer = Callable[[Process, int, dict[str, Any]], None]
 
@@ -410,7 +408,6 @@ _EVERY = [
     ],
 )
 def test_a_call_reaching_past_the_fence_is_refused_writing_nothing_down(
-    monkeypatch: pytest.MonkeyPatch,
     spawner: Spawner,
     acp: _Agent,
     tmp_path: Path,
@@ -421,13 +418,6 @@ def test_a_call_reaching_past_the_fence_is_refused_writing_nothing_down(
     work, held = tmp_path / "work", tmp_path / "held"
     work.mkdir()
     held.mkdir()
-    walled = Fence(read=(str(work), str(held)), write=(str(work),))
-
-    def fenced(self: AcpAgent) -> Fence:
-        del self
-        return walled
-
-    monkeypatch.setattr(AcpAgent, "fenced", fenced)
     spelled = json.loads(
         json.dumps(call).replace("{work}", str(work)).replace("{held}", str(held))
     )
@@ -437,7 +427,10 @@ def test_a_call_reaching_past_the_fence_is_refused_writing_nothing_down(
             {"toolCall": spelled, "options": options},
         )
     ]
-    _agent().new(work)("hi")
+    agent = _agent()
+    rules = ((str(held), "read"), (str(work), "write"))
+    agent.owned = Scripted(tmp_path).session(work, rules)
+    agent.new(work)("hi")
     assert acp.replied(50)["result"] == {"outcome": outcome}
 
 
@@ -445,14 +438,17 @@ def test_a_file_read_is_served_only_where_offered(
     spawner: Spawner, acp: _Agent, tmp_path: Path
 ) -> None:
     held = tmp_path / "notes.txt"
-    held.write_text("one\ntwo\nthree\nfour\n")
+    owner = Scripted(tmp_path)
+    owner.files[str(held)] = b"one\ntwo\nthree\nfour\n"
     asked = {"path": str(held), "line": 2, "limit": 2}
     acp.turns = [_asks("fs/read_text_file", asked)]
     _agent().new(tmp_path)("hi")
     assert acp.replied(50)["error"]["code"] == -32601
     acp.replies.clear()
     acp.turns = [_asks("fs/read_text_file", asked)]
-    _agent(reads_files=True).new(tmp_path)("hi")
+    agent = _agent(reads_files=True)
+    agent.owned = owner.session(tmp_path)
+    agent.new(tmp_path)("hi")
     assert acp.replied(50)["result"] == {"content": "two\nthree\n"}
 
 
@@ -464,168 +460,52 @@ def test_a_file_that_cannot_be_read_is_an_error_not_a_failed_turn(
     assert acp.replied(50)["error"]["code"] == -32603
 
 
-def test_a_file_write_makes_its_directories(
-    spawner: Spawner, acp: _Agent, tmp_path: Path
-) -> None:
-    target = tmp_path / "deep" / "er" / "out.txt"
-    acp.turns = [
-        _asks("fs/write_text_file", {"path": str(target), "content": "written"})
-    ]
-    _agent(writes_files=True).new(tmp_path)("hi")
-    assert target.read_text() == "written"
-    assert acp.replied(50) == {"jsonrpc": "2.0", "id": 50, "result": None}
+def _served(
+    acp: _Agent, at: Path, rules: Sequence[tuple[str, str]], method: str, **params: str
+) -> dict[str, Any]:
+    """What an agent offered both is answered as it asks to read or write a file.
 
-
-def test_nothing_on_procfs_is_read_or_written_for_the_agent(
-    spawner: Spawner, acp: _Agent, tmp_path: Path
-) -> None:
-    named = Path("/proc/self/comm")
-    if not named.is_file():
-        pytest.skip("this machine has no procfs")
-    was = named.read_text()
-    acp.turns = [_asks("fs/read_text_file", {"path": "/proc/self/status"})]
-    _agent(reads_files=True).new(tmp_path)("hi")
-    assert acp.replied(50)["error"]["code"] == -32603
-    acp.replies.clear()
-    acp.turns = [
-        _asks("fs/write_text_file", {"path": str(named), "content": "written"})
-    ]
-    _agent(writes_files=True).new(tmp_path)("hi")
-    assert acp.replied(50)["error"]["code"] == -32603
-    assert named.read_text() == was
-
-
-def test_only_a_regular_file_is_read_or_written_for_the_agent(
-    spawner: Spawner, acp: _Agent, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    piped = tmp_path / "piped"
-    os.mkfifo(piped)
-    targets = ("/dev/null", str(piped))
-
-    def asked(method: str, params: dict[str, Any], **offered: bool) -> int:
-        acp.replies.clear()
-        acp.turns = [_asks(method, params)]
-        _agent(**offered).new(tmp_path)("hi")
-        return acp.replied(50)["error"]["code"]
-
-    for named in targets:
-        assert asked("fs/read_text_file", {"path": named}, reads_files=True) == -32603
-        written = {"path": named, "content": "written"}
-        assert asked("fs/write_text_file", written, writes_files=True) == -32603
-    # Nor where a pipe or a device was put since it was looked at, as a regular file: opened
-    # without waiting for a reader, then refused. Were it waited on, a reader opened some
-    # seconds on would let that open through, and say so.
-    (tmp_path / "regular").write_text("")
-    regular = (tmp_path / "regular").stat()
-    swapped = {os.path.realpath(one) for one in targets}
-    looked = Resolved.entry
-
-    def entry(found: Resolved) -> os.stat_result | None:
-        return regular if found.at in swapped else looked(found)
-
-    monkeypatch.setattr(Resolved, "entry", entry)
-    answered = threading.Event()
-    opened: list[bool] = []
-
-    def reader() -> None:
-        if not answered.wait(5):
-            opened.append(True)
-            held = os.open(piped, os.O_RDONLY | os.O_NONBLOCK)
-            answered.wait(5)
-            os.close(held)
-
-    later = threading.Thread(target=reader)
-    later.start()
-    try:
-        for named in targets:
-            written = {"path": named, "content": "written"}
-            assert asked("fs/write_text_file", written, writes_files=True) == -32603
-    finally:
-        answered.set()
-        later.join()
-    assert opened == []
-
-
-def _carving(monkeypatch: pytest.MonkeyPatch, store: Path, *, write: Path) -> None:
-    """Holds every agent to a fence reading everything and writing `write`, `store` carved out.
-
-    As the controller carves one of Humanize's stores out of a fence's grants: by its name.
+    Its owner would do whatever it is asked: what is refused here, its driver refuses.
     """
-    walled = Fence(read=("/",), write=(str(write),), deny=(str(store),))
-
-    def fenced(self: AcpAgent) -> Fence:
-        del self
-        return walled
-
-    monkeypatch.setattr(AcpAgent, "fenced", fenced)
-
-
-def _served(acp: _Agent, at: Path, method: str, **params: str) -> dict[str, Any]:
-    """What an agent offered both is answered as it asks to read or write a file."""
     acp.replies.clear()
     acp.turns = [_asks(method, params)]
-    _agent(reads_files=True, writes_files=True).new(at)("hi")
+    agent = _agent(reads_files=True, writes_files=True)
+    owner = Scripted(at)
+    owner.files[params["path"]] = b"mine\n"
+    agent.owned = owner.session(at, rules)
+    agent.new(at)("hi")
     return acp.replied(50)
 
 
 def test_nothing_is_read_or_written_for_the_agent_through_a_link_it_could_have_made(
-    spawner: Spawner, acp: _Agent, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    spawner: Spawner, acp: _Agent, tmp_path: Path
 ) -> None:
     work, kept = tmp_path / "work", tmp_path / "kept"
     (work / "flow" / "skills").mkdir(parents=True)
     kept.mkdir()
     (kept / "key").write_text("not the agent's\n")
-    (work / "notes.txt").write_text("mine\n")
-    # A skill its fence reads, and the scratch it writes: each a link the agent put in place of
-    # the directory that was there, to what its fence keeps it from -- both where it writes.
+    # A skill it is let read, and a directory it writes: each a link the agent put in place of
+    # the directory that was there, to what it is kept from -- both where it writes.
     skill = work / "flow" / "skills" / "notes"
     skill.symlink_to(kept)
     scratch = work / "scratch"
     scratch.symlink_to(kept)
-    walled = Fence(
-        read=(str(skill),), write=(str(work),), deny=(str(kept),), tmp=str(scratch)
+    rules = (
+        (str(kept), "none"),
+        (str(work), "write"),
+        (str(skill), "read"),
+        (str(scratch), "write"),
     )
 
-    def fenced(self: AcpAgent) -> Fence:
-        del self
-        return walled
-
-    monkeypatch.setattr(AcpAgent, "fenced", fenced)
-
-    read = _served(acp, work, "fs/read_text_file", path=str(kept / "key"))
+    read = _served(acp, work, rules, "fs/read_text_file", path=str(kept / "key"))
     written = _served(
-        acp, work, "fs/write_text_file", path=str(kept / "new"), content="theirs"
+        acp, work, rules, "fs/write_text_file", path=str(kept / "new"), content="theirs"
     )
-    mine = _served(acp, work, "fs/read_text_file", path=str(work / "notes.txt"))
+    mine = _served(acp, work, rules, "fs/read_text_file", path=str(work / "notes.txt"))
 
     assert read["error"]["code"] == -32603
     assert written["error"]["code"] == -32603
     assert not (kept / "new").exists()
-    assert mine["result"] == {"content": "mine\n"}
-
-
-def test_a_store_is_neither_read_nor_written_for_the_agent_through_a_hard_link(
-    spawner: Spawner,
-    acp: _Agent,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    data_store: Path,
-) -> None:
-    secrets = data_store / "secrets.json"
-    linked = tmp_path / "auth.json"
-    os.link(secrets, linked)
-    (tmp_path / "notes.txt").write_text("mine\n")
-    _carving(monkeypatch, data_store, write=tmp_path)
-
-    read = _served(acp, tmp_path, "fs/read_text_file", path=str(linked))
-    written = _served(
-        acp, tmp_path, "fs/write_text_file", path=str(linked), content="theirs"
-    )
-    mine = _served(acp, tmp_path, "fs/read_text_file", path=str(tmp_path / "notes.txt"))
-
-    assert read["error"]["code"] == -32603
-    assert written["error"]["code"] == -32603
-    assert secrets.read_text() == "the daemon's secrets\n"
     assert mine["result"] == {"content": "mine\n"}
 
 
@@ -636,23 +516,33 @@ def test_a_store_named_in_another_case_is_neither_read_nor_written_for_the_agent
     spawner: Spawner,
     acp: _Agent,
     folding: Path,
-    monkeypatch: pytest.MonkeyPatch,
     data_store: Path,
 ) -> None:
     # The store's own file, under a name its fence does not carve out: on a volume folding case.
     other = data_store.parent / data_store.name.upper() / "secrets.json"
     assert os.path.samestat(other.stat(), (data_store / "secrets.json").stat())
     (folding / "notes.txt").write_text("mine\n")
-    _carving(monkeypatch, data_store, write=data_store.parent)
+    rules = (
+        ("/", "read"),
+        (str(data_store.parent), "write"),
+        (str(data_store), "none"),
+    )
 
-    read = _served(acp, folding, "fs/read_text_file", path=str(other))
+    read = _served(acp, folding, rules, "fs/read_text_file", path=str(other))
     written = _served(
-        acp, folding, "fs/write_text_file", path=str(other), content="theirs"
+        acp, folding, rules, "fs/write_text_file", path=str(other), content="theirs"
     )
     made = _served(
-        acp, folding, "fs/write_text_file", path=f"{other.parent}/new/x", content="x"
+        acp,
+        folding,
+        rules,
+        "fs/write_text_file",
+        path=f"{other.parent}/new/x",
+        content="x",
     )
-    mine = _served(acp, folding, "fs/read_text_file", path=str(folding / "NOTES.TXT"))
+    mine = _served(
+        acp, folding, rules, "fs/read_text_file", path=str(folding / "NOTES.TXT")
+    )
 
     assert read["error"]["code"] == -32603
     assert written["error"]["code"] == -32603
@@ -676,39 +566,6 @@ def test_a_terminal_it_is_not_holding_is_refused(
     acp.turns = [_asks("terminal/output", {"terminalId": "term-9"})]
     _agent(terminals=True).new(tmp_path)("hi")
     assert acp.replied(50)["error"]["code"] == -32602
-
-
-def test_a_terminal_is_held_to_the_agents_fence_by_the_backend_it_names(
-    monkeypatch: pytest.MonkeyPatch, spawner: Spawner, acp: _Agent, tmp_path: Path
-) -> None:
-    walled = Fence(read=("/",), write=(str(tmp_path),))
-
-    def fenced(self: AcpAgent) -> Fence:
-        del self
-        return walled
-
-    held: list[tuple[list[str], str]] = []
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del fence
-        held.append((list(argv), sandbox))
-        return list(argv)
-
-    def starting(argv: list[str], **kwargs: Any) -> Any:
-        # The command is not run: what matters is what it was put inside.
-        if argv[:1] == ["env"]:
-            raise OSError("not run here")
-        return popen(argv, **kwargs)
-
-    monkeypatch.setattr(AcpAgent, "fenced", fenced)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    monkeypatch.setattr("hmz.coganchor.agents.acp.popen", starting)
-    acp.turns = [_asks("terminal/create", {"command": "ls", "args": ["-l"]})]
-
-    _agent(terminals=True, fence_backend="bwrap").new(tmp_path)("hi")
-
-    assert (["env", "ls", "-l"], "bwrap") in held
-    assert all(sandbox == "bwrap" for _, sandbox in held)
 
 
 @pytest.mark.parametrize("native", [False, True])
@@ -915,32 +772,11 @@ def test_an_mcp_server_needs_a_name_and_a_command(name: str, command: str) -> No
         )
 
 
-def test_a_cut_network_needs_the_hosts_the_cli_was_declared_with(
-    monkeypatch: pytest.MonkeyPatch,
+def test_an_agent_that_reads_nothing_is_stopped_under_whoever_writes_to_it(
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    offline = Fence(read=("/",), write=("/tmp",), online=False)
-    monkeypatch.setattr(backends, "declared", _declaring((), ()))
-    with pytest.raises(Unfenced, match="nothing says which hosts mine's model is at"):
-        _agent(fence=offline)
-    monkeypatch.setattr(backends, "declared", _declaring(("api.example.com",), ()))
-    assert isinstance(_agent(fence=offline), AcpAgent)
-
-
-def test_fenced_lets_the_declared_state_be_written(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    state = tmp_path / "state"
-    monkeypatch.setattr(backends, "declared", _declaring((), (str(state),)))
-    held = _agent(fence=Fence(read=("/",), write=(str(tmp_path / "work"),))).fenced()
-    assert held is not None
-    assert str(state) in held.write
-    assert _agent().fenced() is None
-
-
-def test_an_agent_that_reads_nothing_is_stopped_under_whoever_writes_to_it() -> None:
-    link = AcpConnection([sys.executable, "-c", "import time; time.sleep(60)"])
+    here = Here(tmp_path)
+    link = AcpConnection(Launch(["sleep", "60"], owned=here.session().start({})))
     link.start()
     told: list[BaseException] = []
 

@@ -44,6 +44,7 @@ from tests.support.doubles_agents import (
 from tests.support.homes import setting
 
 from ..support.owner_here import Here
+from ..support.owner_scripted import serving
 
 if TYPE_CHECKING:
     from hmz.coganchor.agents import Event
@@ -83,17 +84,13 @@ def test_a_tool_the_flow_offers_is_called_through_the_home_s_mcp_json(
     theirs.parent.mkdir(parents=True, exist_ok=True)
     said = {"mcpServers": {"mine": {"url": "http://127.0.0.1:9/mcp"}}, "other": 1}
     theirs.write_text(json.dumps(said))
-    asked: list[str] = []
-    session = MiniMaxCodeAgent(CONFIG).new()
+    session = serving(MiniMaxCodeAgent(CONFIG), "secret").new()
+    secret = ReflectiveTool("secret", "Says the secret word.", lambda: "")
 
-    def secret() -> str:
-        asked.append("secret")
-        return "zanzibar-417"
+    session.offers([secret])
 
-    session.offers([ReflectiveTool("secret", "Says the secret word.", secret)])
-
-    assert session("call secret") == "zanzibar-417"
-    assert asked == ["secret"]
+    # Its owner's server answers with what the tool was called with.
+    assert session("call secret") == "{}"
     # Each turn is a run of its own, reading what the flow offers as it starts.
     session.offers(None)
     assert session("call secret") == "no tool secret"

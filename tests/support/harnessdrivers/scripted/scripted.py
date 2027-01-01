@@ -10,7 +10,7 @@ Each step is a list, its name first:
 - `["gate", tool, input]` and `["permit", tool, input]` ask before a tool, and say what became
   of it; `["ask", question, options]` says what was answered
 - `["call", tool, arguments]` and `["run", program, argv]` reach for the flow's own
-- `["name", id]` as the CLI says it, `["held", kind]` what holds it from now on
+- `["name", id]` as the CLI says it
 - `["sleep", seconds]`, `["wait"]` until the turn is cut, `["deaf", seconds]`,
   which no cut ends, `["word"]` until a word is put in
 - `["spawn", argv]` runs a program to its end, which no cut ends either
@@ -82,7 +82,6 @@ class Conversation(SessionBase):
         super().__init__(agent, cwd)
         self.said: list[str] = []
         self.called = ""
-        self.held: dict[str, Any] = {}
         self.gone = threading.Event()
         self.words: list[str] = []
         self.stirred = threading.Event()
@@ -128,9 +127,6 @@ class Conversation(SessionBase):
             self._attempting().spends(Usage(output=1), "goal-model")
         self._lands()
         yield Event(kind="result", text=f"goal met: {objective}")
-
-    def _holder(self) -> dict[str, Any] | None:
-        return self.held or super()._holder()
 
     def recalls(self, name: str, said: list[str]) -> None:
         """Stands for a conversation that was kept."""
@@ -211,8 +207,6 @@ class Conversation(SessionBase):
                 trying.subscribed()
             case ["inexact"]:
                 trying.inexact()
-            case ["held", kind]:
-                self.held = {"kind": kind, "limitations": []}
             case ["late", seconds, model, kinds]:
                 threading.Timer(seconds, trying.spends, (Usage(kinds), model)).start()
             case ["sleep", seconds]:
@@ -315,7 +309,7 @@ class ScriptedAgent(AgentBase):
         held = super().resume(session_id, cwd)
         assert isinstance(held, Conversation)
         # Only the machine its CLI runs on has it.
-        if self.owned is None or self.owned.runs.where == "here":
+        if self.owned.runs.where == "here":
             at = pathlib.Path(self.keeps or "", "scripted", session_id)
             own = self.kept()
             if not at.exists() and own is not None:

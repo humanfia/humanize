@@ -15,9 +15,7 @@ from hmz.coganchor.agents.config import (
     Budget,
     Unfenced,
     Unserved,
-    anchored,
 )
-from hmz.coganchor.machines import AnchoredConfig
 
 
 def test_the_vocabularies() -> None:
@@ -75,7 +73,7 @@ def test_a_config_defaults_to_saying_nothing() -> None:
     assert not hasattr(config, "permission")
     assert config.goals
     assert config.web_search is None
-    assert (config.machine, config.fence, config.budget) == (None, None, None)
+    assert config.budget is None
     assert AgentConfig.of_model == ()
 
 
@@ -103,18 +101,3 @@ def test_a_config_no_backend_could_carry_is_refused(
 ) -> None:
     with pytest.raises(ValueError, match=match):
         AgentConfig(model="m", effort="", **kwargs)
-
-
-def test_anchored_nothing_is_this_machine() -> None:
-    assert anchored("") is None
-
-
-def test_anchored_names_a_running_machine() -> None:
-    machine = anchored("ssh://host")
-    assert isinstance(machine, AnchoredConfig)
-    assert machine.anchor.target == "ssh://host"
-
-
-def test_anchored_refuses_a_target_it_cannot_read() -> None:
-    with pytest.raises(ValueError, match="unsupported target"):
-        anchored("bogus://x")

@@ -41,6 +41,7 @@ from ..support.harness_programs import TOOLS, fault, starting
 from ..support.harness_talk import Talk
 from ..support.harness_talk import agent as agent_
 from ..support.owner_here import Here
+from ..support.owner_scripted import serving
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -238,34 +239,22 @@ class _Word(BaseModel):
 def test_a_flow_s_callback_is_a_tool_kimi_reaches_over_mcp(
     kimi: Standins, tmp_path: Path
 ) -> None:
-    seen: list[str] = []
-
-    def looks_up(said: _Word) -> str:
-        seen.append(said.word)
-        return f"found {said.word}"
-
+    """Which its owner serves, answering with what it was called with."""
     theirs = tmp_path / "home" / ".kimi-code" / "mcp.json"
     theirs.parent.mkdir(parents=True)
     mine = '{"mcpServers": {"theirs": {"command": "theirs"}}}'
     theirs.write_text(mine, encoding="utf-8")
-    agent = KimiCodeCLIAgent(CONFIG)
+    agent = serving(KimiCodeCLIAgent(CONFIG), "lookup")
     session = agent.new()
+
+    def tool(name: str) -> ReflectiveTool:
+        return ReflectiveTool(name=name, about="Looks up.", call=str, takes=_Word)
+
     try:
-        session.offers(
-            [
-                ReflectiveTool(
-                    name="lookup", about="Looks up.", call=looks_up, takes=_Word
-                )
-            ]
-        )
+        session.offers([tool("lookup")])
         answered = session('tool lookup {"word": "kiwi"}')
-        session.offers(
-            [
-                ReflectiveTool(
-                    name="define", about="Defines.", call=looks_up, takes=_Word
-                )
-            ]
-        )
+        session.offers([tool("define")])
+        serving(agent, "define")
         again = session('tool define {"word": "fig"}')
         # And the daemon it replaced goes, once no turn is running on it.
         with contextlib.suppress(psutil.NoSuchProcess):
@@ -273,10 +262,9 @@ def test_a_flow_s_callback_is_a_tool_kimi_reaches_over_mcp(
     finally:
         agent.stop()
 
-    assert seen == ["kiwi", "fig"]
-    assert answered == "lookup: found kiwi"
+    assert answered == 'lookup: {"word": "kiwi"}'
     # Told of another list, the daemon was started again in a home naming that one.
-    assert again == "define: found fig"
+    assert again == 'define: {"word": "fig"}'
     assert len({one.pid for one in kimi.calls()}) == 2
     # And the server was in a copy of the user's `mcp.json`, never in theirs.
     assert theirs.read_text(encoding="utf-8") == mine

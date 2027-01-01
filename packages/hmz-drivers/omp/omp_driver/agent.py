@@ -41,7 +41,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.harnessdrivers._shared.clouds import FOUNDRY, hosts
 from hmz.harnessdrivers._shared.pi.agent import PiAgent, PiSession, listed
-from hmz.harnessdrivers._shared.placed import is_permitted
 from hmz.harnessdrivers.engine import AgentConfig, Event, serve
 
 if TYPE_CHECKING:
@@ -112,11 +111,7 @@ _FORGETTING = Path(__file__).with_name("forgetting.yml")
 
 def _unpacked(agent: AgentBase) -> str:
     """Where a turn held away from its work unpacks its native addons, or ""."""
-    if agent.runs is None:
-        fence, anchor = agent.config.fence, agent.anchor
-        if fence is None or fence.open or (anchor is not None and anchor.native):
-            return ""
-    elif agent.runs.where == "there" or not agent.runs.fenced:
+    if agent.runs.where == "there" or not agent.runs.fenced:
         return ""
     return str(agent.unpacked())
 
@@ -172,9 +167,7 @@ class OhMyPiSession(PiSession):
             self._named = None
             if self._forked_from is not None:
                 argv += ["--fork", self._forked_from]
-        if is_permitted(self._agent):
-            argv += ["--approval-mode", _UNATTENDED]
-        return argv
+        return [*argv, "--approval-mode", _UNATTENDED]
 
     def _state_query(self) -> str:
         if self._id is None:

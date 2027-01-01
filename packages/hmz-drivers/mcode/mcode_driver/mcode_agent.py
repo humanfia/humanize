@@ -29,8 +29,7 @@ nothing is asked; and `off`, where nothing is even reviewed. It has no sandbox o
 holds a turn to a directory, and no way of being started without its writing tools. So a fenced
 agent is run at `full` whatever its fence says, every request granted and the fence holding the
 grant -- one that writes nothing is held to that from
-outside, which is the one read-only it can honestly be held to -- and an agent nobody fenced is told
-nothing at all, and runs wherever `mcode exec` by itself would have put it.
+outside, which is the one read-only it can honestly be held to.
 
 Nor can it be told to leave the web alone. Its `web_search` is not run here: the model asks for
 it and MiniMax's own service answers, on the very hosts a turn cannot be taken without -- so a
@@ -57,19 +56,13 @@ import json
 import os
 import re
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import yaml
 
-from hmz.harnessdrivers._shared.alone import (
-    answers,
-    explicit,
-    migrating,
-    rewriting,
-)
-from hmz.harnessdrivers._shared.placed import goes_back, stays, straight, writes
+from hmz.harnessdrivers._shared.placed import goes_back, stays, straight
 from hmz.harnessdrivers._shared.ways import AUTO
 from hmz.harnessdrivers._shared.yamlcore import CoreLoader
 from hmz.harnessdrivers.engine import (
@@ -94,16 +87,14 @@ from hmz.harnessdrivers.engine import (
 from .mcode_profile import PROFILE
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
-
-    from hmz.harnessdrivers.engine import Loaded
+    from collections.abc import Iterator, Mapping
 
 #: What the CLI is installed as.
 _COMMAND = "mcode"
 
-#: What a fenced turn is run at, as `--permission`: `full`, which asks nothing and leaves the
+#: What every turn is run at, as `--permission`: `full`, which asks nothing and leaves the
 #: fence to hold the grant, rather than failing a turn on a question nobody is there to answer.
-#: An agent with no fence is given no flag at all. See the module.
+#: See the module.
 #:
 #: Nothing can forbid it, so nothing is read for it first: `--permission` outranks the
 #: `permissionMode` of a `config.yaml`, and MiniMax Code reads no managed or system one.
@@ -299,7 +290,7 @@ def _refused(said: str) -> Unrecoverable:
     return Unrecoverable(1, [_COMMAND], "", f"{_COMMAND}: {said}")
 
 
-def _plugged(theirs: str | bytes | None, servers: Mapping[str, Any]) -> str:
+def _plugged(theirs: str | None, servers: Mapping[str, Any]) -> str:
     """The user's `mcp.json` with the flow's callbacks in it, as a home has it.
 
     The server wins for its own name and nothing of the user's is dropped: their servers stay
@@ -358,7 +349,7 @@ _Settings.yaml_implicit_resolvers.setdefault("<", []).append(
 _Settings.add_constructor("tag:yaml.org,2002:map", _mapping)
 
 
-def _forgotten(theirs: str | bytes | None) -> str:
+def _forgotten(theirs: str | None) -> str:
     """The user's `config.yaml` with its memory said off, as a home has it.
 
     Over what their file says of memory rather than in place of it: only :data:`_FORGETTING`'s
@@ -374,10 +365,9 @@ def _forgotten(theirs: str | bytes | None) -> str:
         copy could not say off -- refused rather than written over.
     """
     try:
-        said = theirs.decode() if isinstance(theirs, bytes) else theirs or ""
-        loaded: object = yaml.load(said, Loader=_Settings)  # noqa: S506 -- SafeLoader with YAML 1.2's scalars
+        loaded: object = yaml.load(theirs or "", Loader=_Settings)  # noqa: S506 -- SafeLoader with YAML 1.2's scalars
         raw: object = {} if loaded is None else loaded
-    except (UnicodeError, yaml.YAMLError):
+    except yaml.YAMLError:
         raw = None
     if not isinstance(raw, dict):
         raise _refused(
@@ -391,15 +381,6 @@ def _forgotten(theirs: str | bytes | None) -> str:
     nested = cast("dict[str, Any]", v2) if isinstance(v2, dict) else {}
     held["memory"] = memory | _FORGETTING | {"v2": nested | _FORGETTING["v2"]}
     return yaml.safe_dump(held, sort_keys=False)
-
-
-#: The same of an agent with no owner, which has the engine build its CLI's home.
-_plugs = rewriting(
-    "mcode:servers", _SERVERS, lambda text, given, _at: _plugged(text, given["servers"])
-)
-_forgets = rewriting(
-    "mcode:memory", _SETTINGS, lambda text, _given, _at: _forgotten(text)
-)
 
 
 def _registration() -> Path | None:
@@ -513,7 +494,7 @@ class MiniMaxCodeSession(CommandSessionBase):
             # path is one this machine may not have at all.
             "--cwd",
             self._workspace(),
-            *(_GRANTED if writes(self._agent) is not None else ()),
+            *_GRANTED,
         ]
         if configured.model:
             argv += ["--model", configured.model]
@@ -546,8 +527,6 @@ class MiniMaxCodeSession(CommandSessionBase):
                 "a local macOS sign-in cannot isolate flow tools or skills; "
                 "use an API-key account in a separate data directory"
             )
-        if self._agent.owned is None:
-            return self._spawns(argv, auth)
         home = self._agent.housed(self._edits() if auth is None else self._configured())
         assert home is not None  # noqa: S101 -- something is asked of it
         try:
@@ -569,26 +548,6 @@ class MiniMaxCodeSession(CommandSessionBase):
             raise
         return launch, environ, home
 
-    def _spawns(
-        self, argv: list[str], auth: Path | None
-    ) -> tuple[Any, dict[str, str] | None, Any]:
-        """The same of one with no owner, which starts its CLI itself."""
-        if auth is None:
-            return super()._spawning(argv)
-        merges = [explicit()]
-        if not self._agent.config.memory:
-            merges.append(_forgets(None))
-        home: Any = self._agent.homed((), merges)
-        assert home is not None  # noqa: S101 -- local, with an explicit config
-        try:
-            home = replace(home, sets=((PROFILE.home_var, str(home.real)),))
-            command = [*argv, "--config", str(home.at / _SETTINGS)]
-            launch = self._agent.spawned(command, self.cwd, home)
-            return launch, home.environ(self._environ()), home
-        except BaseException:
-            home.drop()
-            raise
-
     def _signed(self) -> Path | None:
         """The directory of a sign-in that is to stay where it is, or None where none is.
 
@@ -608,20 +567,17 @@ class MiniMaxCodeSession(CommandSessionBase):
 
     def _home(self) -> str:
         """The user's own data directory, or the account's where that has one."""
-        runs = self._agent.runs
-        if runs is None or runs.home is None:
-            return str(PROFILE.directory(self._environ()))
-        return runs.home
+        home = self._agent.runs.home
+        return str(PROFILE.directory(self._environ())) if home is None else home
 
     def _is_kept(self) -> bool:
         """Whether the run keeps its sessions, whose paths are then answered from there."""
         runs = self._agent.runs
-        return runs is not None and runs.answers and runs.kept != runs.home
+        return runs.answers and runs.kept != runs.home
 
     def _answers(self) -> bool:
         """Whether a path that its CLI opens can be answered with another."""
-        runs = self._agent.runs
-        return runs is not None and runs.answers
+        return self._agent.runs.answers
 
     def _copies(self) -> tuple[str, ...]:
         """What a home has a copy of where nothing is answered: what no link may lead to.
@@ -727,8 +683,6 @@ class MiniMaxCodeSession(CommandSessionBase):
         installation that its fence lets be written.
         """
         agent, runs, permit = self._agent, self._agent.runs, self._agent.permit
-        assert runs is not None  # noqa: S101 -- an owner says both
-        assert permit is not None  # noqa: S101
         over: dict[str, Any] = {}
         answered: list[tuple[str, str]] = []
         if runs.answers and runs.home is not None:
@@ -751,16 +705,6 @@ class MiniMaxCodeSession(CommandSessionBase):
             if (active := _registration()) is not None:
                 over["needs"] = {"write": [str(active)]}
         return over
-
-    def _merges(self) -> tuple[tuple[str, str], ...]:
-        """What one with no owner merges into the home of each turn: as :meth:`_edits`."""
-        merges = [migrating({"session": self._id})]
-        box = self._agent.toolbox
-        if box.offered():
-            merges.append(_plugs({"servers": box.config()["mcpServers"]}))
-        if not self._agent.config.memory:
-            merges.append(_forgets(None))
-        return tuple(merges)
 
     def _reads(self, line: str, *, error: bool) -> Iterator[Event]:
         """Reads one line `mcode exec` wrote, as the things it says the agent did.
@@ -1009,81 +953,6 @@ class MiniMaxCodeAgent(AgentBase):
             "nothing here can take it away; grant it network=True to use "
             f"{_COMMAND}"
         )
-
-    def virtual(
-        self,
-        skills: Iterable[Loaded] | None = None,
-        merges: Iterable[tuple[str, str]] = (),
-    ) -> Any:
-        """A config-only home has no credential links, session copies or writeback."""
-        spec: Any = super().virtual(skills, merges)
-        if spec is None or explicit() not in spec.merges:
-            return spec
-        return replace(spec, private=("*",), made=(), lodges="", rewrites=(_SETTINGS,))
-
-    def _locks(self) -> Path:
-        """Where a fenced turn takes the lock beside its home instead, which its fence writes.
-
-        Beside where this agent's sessions are kept, and for one no run drives -- which keeps
-        none of its own -- in this machine's own directory: a lock is held only while a turn
-        runs, and nothing of it outlives the machine it was taken on.
-        """
-        keeps = self.keeps
-        if keeps is None:
-            from hmz.harnessdrivers._shared.host import places
-
-            return places.machine() / _COMMAND
-        return keeps / _COMMAND
-
-    def fenced(self) -> Any:
-        """The fence, with the directory a fenced turn takes its lock in to write.
-
-        Returns:
-          The fence, or None for an agent nobody said one for.
-        """
-        fence: Any = super().fenced()
-        if fence is None:
-            return fence
-        if self.keeps is None:
-            fence = fence.granting(write=[self._locks()])
-        if sys.platform == "darwin" and self.config.machine is None and not fence.open:
-            if (active := _registration()) is not None:
-                fence = fence.granting(write=[active])
-        return fence
-
-    def _keeping_swaps(self) -> tuple[tuple[str, str], ...]:
-        """Where its sessions are kept, and where a fenced turn takes the lock beside its home.
-
-        MiniMax Code locks its whole data directory as it starts, by making a directory of the
-        same name with `.lock` on the end -- beside the home rather than inside it, which is a
-        directory of the user's home and not one a fence lets be written unless the whole home
-        may be. Landlock cannot grant one name inside a directory without granting the
-        directory, so the lock is answered by a supervisor from :meth:`_locks`, which every
-        fence of it lets be written: every fenced turn of it takes the same lock. So too where
-        no session is kept -- `sessions_in_epic = false`, or an agent no run drives -- since the
-        directory is made before a fenced turn is spawned whether or not a session is kept in
-        it, and the lock is then all that is ever in it, the CLI taking it away again as it
-        exits.
-
-        Returns:
-          The kept sessions' pairs, and for a fenced turn the lock's under both spellings of
-          the home where it is reached through a link -- unless the turn is run here, keeps
-          no session, and this machine cannot supervise one, where it is left to the CLI.
-        """
-        kept = super()._keeping_swaps()
-        fence = self._config.fence
-        if fence is None or fence.open:
-            return kept
-        from hmz.harnessdrivers.engine import named
-
-        if not kept and self._config.machine is None and not answers():
-            return kept
-        profile = named(self.backend)
-        assert profile is not None  # noqa: S101 -- mcode's profile is always there
-        home = profile.directory(self._environ())
-        instead = str(self._locks() / f"{home.name}.lock")
-        spellings = {str(home), os.path.realpath(home)}
-        return (*kept, *((f"{one}.lock", instead) for one in sorted(spellings)))
 
     @classmethod
     def has(cls, at: Path, session_id: str) -> bool:

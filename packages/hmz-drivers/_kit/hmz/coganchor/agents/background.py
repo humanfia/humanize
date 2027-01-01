@@ -23,23 +23,19 @@ orphaned background processes outlive the turn.
 from __future__ import annotations
 
 import contextlib
-import os
 import signal
 import threading
 import time
 from typing import TYPE_CHECKING
 
-import psutil
-
 from hmz.coganchor._internal.model.figures import lasting
-from hmz.coganchor.launch import Carried
-from hmz.coganchor.owned import Process
 
 from .event import Unrecoverable
 
 if TYPE_CHECKING:
-    import subprocess
     from collections.abc import Callable
+
+    from hmz.coganchor.owned import Process
 
     from .session import SessionBase
 
@@ -69,25 +65,6 @@ _CUT_TEARDOWN_SECONDS: float = 2.0
 
 #: Identity of a live OS process, resilient to PID reuse.
 type _ProcKey = tuple[int, float]
-
-
-def _proc_key(proc: psutil.Process) -> _ProcKey | None:
-    """Returns ``(pid, create_time)`` for a live, non-zombie process, or None."""
-    with contextlib.suppress(psutil.Error, OSError):
-        if proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE:
-            return (proc.pid, proc.create_time())
-    return None
-
-
-def _descendants(proc: subprocess.Popen[str] | None) -> list[psutil.Process]:
-    """Returns live recursive descendants of ``proc``, or ``[]`` when unavailable."""
-    if proc is None or proc.poll() is not None:
-        return []
-    if isinstance(proc, Carried) and not proc.local:
-        return []
-    with contextlib.suppress(psutil.Error, OSError):
-        return psutil.Process(proc.pid).children(recursive=True)
-    return []
 
 
 def _offspring(
@@ -133,51 +110,6 @@ def _terminate_offspring(
             time.sleep(min(_LOOKS_SECONDS, rest))
 
 
-def _group_alive(pgid: int) -> bool:
-    """Whether any process in POSIX process group ``pgid`` still exists."""
-    if os.name == "nt" or pgid <= 0:
-        return False
-    try:
-        os.killpg(pgid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
-
-
-def _terminate_group(pgid: int, grace: float) -> None:
-    """Sends SIGTERM, waits up to ``grace`` seconds, then SIGKILLs POSIX process group ``pgid``."""
-    if os.name == "nt" or pgid <= 0 or not _group_alive(pgid):
-        return
-    with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-        os.killpg(pgid, signal.SIGTERM)
-    deadline = time.monotonic() + max(0.0, grace)
-    while _group_alive(pgid) and time.monotonic() < deadline:
-        time.sleep(min(_POLL_SECONDS, max(0.0, deadline - time.monotonic())))
-    if _group_alive(pgid):
-        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-            os.killpg(pgid, signal.SIGKILL)
-
-
-def _terminate_processes(procs: list[psutil.Process], grace: float) -> None:
-    """Sends SIGTERM, waits up to ``grace`` seconds, then SIGKILLs any surviving processes."""
-    live = [one for one in procs if _proc_key(one) is not None]
-    if not live:
-        return
-    for one in live:
-        with contextlib.suppress(psutil.Error, OSError):
-            one.terminate()
-    _, survivors = psutil.wait_procs(live, timeout=max(0.0, grace))
-    for one in survivors:
-        with contextlib.suppress(psutil.Error, OSError):
-            one.kill()
-    if survivors:
-        psutil.wait_procs(survivors, timeout=0.5)
-
-
 class BackgroundWait:
     """Reusable bounded wait and teardown controller for turn-owned background work.
 
@@ -191,8 +123,8 @@ class BackgroundWait:
     2. **Subprocess child-process / process-group waits** (for CLI harnesses that can leave
        background child jobs running after turn output completes): call
        :meth:`snapshot_children` before the turn starts and :meth:`await_children` (for
-       long-lived processes) or :meth:`await_process_group` (for command-per-turn
-       subprocesses) after the turn completes.
+       long-lived processes) or :meth:`await_tree` (for command-per-turn subprocesses) after
+       the turn completes.
     """
 
     def __init__(
@@ -355,24 +287,19 @@ class BackgroundWait:
             callback()
 
     @staticmethod
-    def snapshot_children(proc: subprocess.Popen[str] | None) -> frozenset[_ProcKey]:
+    def snapshot_children(proc: Process | None) -> frozenset[_ProcKey]:
         """Captures baseline live descendant process identities before a turn starts."""
-        if isinstance(proc, Process):
-            return _offspring(proc)
-        return frozenset(
-            key for child in _descendants(proc) if (key := _proc_key(child)) is not None
-        )
+        return frozenset() if proc is None else _offspring(proc)
 
     @classmethod
     def await_children(
         cls,
         session: SessionBase,
-        proc: subprocess.Popen[str] | None,
+        proc: Process | None,
         baseline: frozenset[_ProcKey],
         *,
         limit: float | None = None,
         cleanup: float | None = None,
-        poll: float = _POLL_SECONDS,
     ) -> None:
         """Waits for any turn-owned descendant processes of ``proc`` to exit, bounded.
 
@@ -384,67 +311,16 @@ class BackgroundWait:
           Unrecoverable: If turn-owned background processes are still running when the
             bounded wait deadline expires (after tearing them down).
         """
-        if isinstance(proc, Process):
-            cls._awaits(
-                session,
-                lambda seen: _offspring(proc, seen) - baseline,
-                lambda those, grace: _terminate_offspring(proc, those, grace),
-                lambda pids: f"background child process(es) still running ({pids})",
-                limit=limit,
-                cleanup=cleanup,
-            )
+        if proc is None:
             return
-        tracked: dict[_ProcKey, psutil.Process] = {}
-        for child in _descendants(proc):
-            key = _proc_key(child)
-            if key is not None and key not in baseline:
-                tracked[key] = child
-        if not tracked:
-            return
-
-        wait = cls(session, limit=limit, cleanup=cleanup)
-        wait.arm(waiting=True)
-        expired = False
-        remaining_pids: list[int] = []
-        try:
-            while True:
-                # Refresh descendants in case a running background child spawned another.
-                for child in _descendants(proc):
-                    key = _proc_key(child)
-                    if key is not None and key not in baseline:
-                        tracked.setdefault(key, child)
-                alive = {key: p for key, p in tracked.items() if _proc_key(p) == key}
-                tracked = alive
-                if not tracked:
-                    wait.settle(outstanding=False)
-                    return
-                if session._cutting() or session._agent.stopped:
-                    _terminate_processes(list(tracked.values()), _CUT_TEARDOWN_SECONDS)
-                    return
-                if wait.cleaning or wait.overdue:
-                    expired = True
-                    remaining_pids = sorted(pid for pid, _ in tracked)
-                    _terminate_processes(list(tracked.values()), wait.cleanup_limit)
-                    return
-                wait.wait_tick(poll)
-        finally:
-            # Always clean up any tracked survivors on exception / generator close.
-            survivors = [p for key, p in tracked.items() if _proc_key(p) == key]
-            if survivors:
-                _terminate_processes(survivors, _CUT_TEARDOWN_SECONDS)
-            wait.finish()
-            if expired and not session._cutting() and not session._agent.stopped:
-                pids = ", ".join(str(pid) for pid in remaining_pids)
-                backend = session._agent.backend
-                raise Unrecoverable(
-                    1,
-                    [backend],
-                    "",
-                    wait.timeout_message(
-                        backend,
-                        f"background child process(es) still running ({pids})",
-                    ),
-                )
+        cls._awaits(
+            session,
+            lambda seen: _offspring(proc, seen) - baseline,
+            lambda those, grace: _terminate_offspring(proc, those, grace),
+            lambda pids: f"background child process(es) still running ({pids})",
+            limit=limit,
+            cleanup=cleanup,
+        )
 
     @classmethod
     def await_tree(
@@ -455,11 +331,10 @@ class BackgroundWait:
         limit: float | None = None,
         cleanup: float | None = None,
     ) -> None:
-        """Waits for what a program the owner started has left running, bounded.
+        """Waits for what a command that is over has left running, bounded.
 
-        What :meth:`await_process_group` is to a command this process started; and of that only
-        what descended from it as it was last seen to run (:attr:`Process.kin`), so that what
-        left it to go on is not waited for.
+        Of that only what descended from it as it was last seen to run (:attr:`Process.kin`), so
+        that what left it to go on is not waited for.
 
         Raises:
           Unrecoverable: If some of it still runs when the bounded wait deadline expires (after
@@ -525,62 +400,3 @@ class BackgroundWait:
             raise Unrecoverable(
                 1, [backend], "", wait.timeout_message(backend, says(expired))
             )
-
-    @classmethod
-    def await_process_group(
-        cls,
-        session: SessionBase,
-        pgid: int,
-        *,
-        limit: float | None = None,
-        cleanup: float | None = None,
-        poll: float = _POLL_SECONDS,
-    ) -> None:
-        """Waits for surviving background processes in POSIX process group ``pgid``.
-
-        Used by command-per-turn harnesses (``CommandSessionBase``) after the main CLI
-        subprocess exits cleanly: if the CLI left background child processes in its
-        process group, this waits for them under the shared bounded deadline and tears
-        them down on interruption, cancellation, hard budget, session close, or expiry.
-
-        Raises:
-          Unrecoverable: If background processes in ``pgid`` are still running when the
-            bounded wait deadline expires (after tearing down the process group).
-        """
-        if not _group_alive(pgid):
-            return
-
-        wait = cls(session, limit=limit, cleanup=cleanup)
-        wait.arm(waiting=True)
-        expired = False
-        try:
-            while _group_alive(pgid):
-                if session._cutting() or session._agent.stopped:
-                    _terminate_group(pgid, _CUT_TEARDOWN_SECONDS)
-                    return
-                if wait.cleaning or wait.overdue:
-                    expired = True
-                    _terminate_group(pgid, wait.cleanup_limit)
-                    return
-                wait.wait_tick(poll)
-            wait.settle(outstanding=False)
-        finally:
-            if _group_alive(pgid):
-                _terminate_group(pgid, _CUT_TEARDOWN_SECONDS)
-            wait.finish()
-            if expired and not session._cutting() and not session._agent.stopped:
-                backend = session._agent.backend
-                raise Unrecoverable(
-                    1,
-                    [backend],
-                    "",
-                    wait.timeout_message(
-                        backend,
-                        f"background process group {pgid} still running",
-                    ),
-                )
-
-    @staticmethod
-    def cleanup_process_group(pgid: int) -> None:
-        """Terminates any surviving background processes in POSIX process group ``pgid``."""
-        _terminate_group(pgid, _CUT_TEARDOWN_SECONDS)
