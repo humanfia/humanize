@@ -1,6 +1,6 @@
 ---
 title: Agents and harnesses
-description: Look up how an agent is written, which harnesses Humanize drives, what each one can do, its effort ladder, its sign-in ways, the fault classes of a failed turn and the agent layer's config in Python.
+description: Look up how an agent is written, which harnesses Humanize drives, what each one can do, its effort ladder, its sign-in ways and the fault classes of a failed turn.
 ---
 
 # Agents and harnesses

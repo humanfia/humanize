@@ -141,8 +141,8 @@ hmz starts the CLI, not your driver: the session bases, `popen` and `run` each a
 and hmz puts the agent's fence around it, gives it the agent's account and home, starts it on the
 machine its work asks for, and writes down what held it (see
 [Keys of `holder`](../reference/events.md#keys-of-holder)). For a library that starts its CLI
-itself, hand the library the command `relayed` answers in place of the CLI's own; `spawnable` is
-refused. Start no CLI with `subprocess`: nothing would hold it to the agent's permission.
+itself, hand the library the command `relayed` answers in place of the CLI's own. Start no CLI with
+`subprocess`: nothing would hold it to the agent's permission.
 
 hmz also builds the home the CLI runs in: the user's own, linked, with the files the profile's
 `rewrites` names copied. For anything else, have the session's `_edits()` answer an `Edits`. Its
