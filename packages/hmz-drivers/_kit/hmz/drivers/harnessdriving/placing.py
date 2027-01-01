@@ -16,6 +16,9 @@ __all__ = ["HERE", "Placement", "placed", "spelled"]
 #: The env driver of this machine, which no other machine is placed by.
 HERE: Final = "local"
 
+#: The drivers whose machines are named by more than what is saved here.
+_NAMED: Final = ("ssh", "docker", "swarm", "apple-container", "slurm")
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Runtime:
@@ -96,8 +99,22 @@ def placed(said: params.Placement) -> Placement:
 
 
 def spelled(driver: str, provider: str) -> str:
-    """A machine as `-e` spells it, which turns on what is saved here."""
-    from hmz.coganchor.machines.store import respelled
-    from hmz.drivers._internal.model.kinds import where
+    """A machine as `-e` spells it, which turns on what is saved here.
 
-    return respelled(where(driver, provider))
+    A host that `ssh` was handed stands in brackets, where a saved runtime's name stands bare; and
+    the default of each other driver, `local` in its own words, has no name at all.
+    """
+    from hmz.drivers._internal.model.kinds import where
+    from hmz.drivers._internal.settings import machines_in
+
+    if (
+        driver in _NAMED
+        and provider
+        and not provider.startswith("[")
+        and provider not in machines_in().get(driver, {})
+    ):
+        if driver == "ssh":
+            return where(driver, f"[{provider}]")
+        if provider == "local":
+            return driver
+    return where(driver, provider)

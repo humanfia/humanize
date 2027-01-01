@@ -121,11 +121,13 @@ def test_what_codex_says_of_a_turn_late_is_charged_to_it_at_its_model(
     held.install("codex", CODEX)
     tiered: list[tuple[dict[str, float], str]] = []
 
-    def tiers(request: Mapping[str, float], model: str) -> dict[str, float]:
+    def tiers(
+        request: Mapping[str, float], model: str, **_: object
+    ) -> dict[str, float]:
         tiered.append((dict(request), model))
         return {}
 
-    monkeypatch.setattr(prices, "tiered", tiers)
+    monkeypatch.setattr(prices.Listing, "tiered", staticmethod(tiers))
     agent = CodexAgent(CodexAgentConfig(model="gpt-a", effort=""))
     session = agent.new()
     charged: list[dict[str, float]] = []

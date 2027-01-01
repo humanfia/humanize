@@ -7,12 +7,10 @@ anything, and an endpoint is answered by a fake opener that never reaches a sock
 
 from __future__ import annotations
 
-import datetime
 import importlib.util
 import io
 import json
 import subprocess
-import tempfile
 import types
 import urllib.error
 import urllib.request
@@ -20,11 +18,11 @@ from typing import TYPE_CHECKING, Any, Self
 
 import pytest
 
-from hmz.coganchor import backends, launch, models
-from hmz.coganchor._internal.model.accounts import STALE, Model
-from hmz.coganchor._internal.places import machine
-from hmz.coganchor.providers import lent
+from hmz.coganchor import backends, launch, models, providers
+from hmz.drivers._internal.model.accounts import Model
 from tests.support.loopback import answering
+
+from ...support.settled import writes
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -54,8 +52,8 @@ class Ran:
 
 
 @pytest.fixture
-def backend(asking: None, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Ran]:
-    """Answers for the backend `ask` would start, with every endpoint it could ask unset."""
+def backend(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Ran]:
+    """Answers for the backend that is started, with every endpoint it could ask unset."""
     for profile in backends.harnesses():
         if profile.endpoint:
             monkeypatch.delenv(profile.endpoint, raising=False)
@@ -68,140 +66,37 @@ def backend(asking: None, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Ran]
     return answering
 
 
-def _kept(cli: str, said: dict[str, Any], provider: str = "") -> Path:
-    at = models.where(cli, provider)
-    at.parent.mkdir(parents=True, exist_ok=True)
-    at.write_text(json.dumps(said), encoding="utf-8")
-    return at
+def _asked(cli: str, provider: str = "") -> tuple[Model, ...]:
+    """What a backend says it runs for one account, asked now."""
+    profile = backends.named(cli)
+    assert profile is not None
+    found = models.listed(profile, provider)
+    assert found is not None
+    return tuple(found)
 
 
-def _stamp(when: datetime.datetime) -> str:
-    return when.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def test_the_suite_never_asks_unless_a_test_says_so() -> None:
-    with pytest.raises(AssertionError, match="does not start"):
-        models.ask("claude")
-
-
-@pytest.mark.parametrize(
-    ("cli", "provider", "under"),
-    [
-        ("claude", "", "claude/_local.json"),
-        ("claude-code", "", "claude/_local.json"),
-        ("codex", "work", "codex/work.json"),
-    ],
-)
-def test_where_is_per_backend_and_account(cli: str, provider: str, under: str) -> None:
-    assert models.where(cli, provider) == machine() / "models" / under
-
-
-@pytest.mark.parametrize(
-    ("cli", "provider", "why"),
-    [
-        ("nobody", "", "no such coding agent"),
-        ("claude", "../up", "not a valid account"),
-    ],
-)
-def test_where_refuses_what_is_not_a_backend_or_an_account(
-    cli: str, provider: str, why: str
-) -> None:
-    with pytest.raises(ValueError, match=why):
-        models.where(cli, provider)
-
-
-def test_a_backend_never_asked_offers_nothing_and_is_stale() -> None:
-    assert models.offered("claude") == ()
-    assert models.asked("claude") == ""
-    assert models.stale("claude")
+def test_a_process_nobody_owns_asks_no_cli() -> None:
+    with pytest.raises(OSError, match="nobody started this process"):
+        _asked("claude")
 
 
 def test_offered_for_an_unknown_backend_is_nothing() -> None:
     assert models.offered("nobody") == ()
 
 
-@pytest.mark.parametrize("cli", ["dsh", "qwen"])
-def test_a_backend_with_an_advisory_list_offers_it_unasked(cli: str) -> None:
-    profile = backends.named(cli)
-    assert profile is not None
-    offered = models.offered(cli)
-    assert offered
-    assert all(one.efforts == profile.efforts for one in offered)
-
-
-def test_an_added_cli_offers_one_row_to_be_configured_by() -> None:
-    backends.remember("my-agent", ["my-agent", "--acp"])
-    assert models.offered("my-agent") == (Model("as configured", ("as configured",)),)
-
-
-def test_offered_reads_back_what_was_kept() -> None:
-    _kept(
-        "claude",
-        {
-            "asked": _stamp(datetime.datetime.now(datetime.UTC)),
-            "models": [
-                {"name": "claude-opus-5", "efforts": ["max", "high"], "swarms": True},
-                {"name": "claude-haiku-5", "efforts": list[str]()},
-                {"name": "", "efforts": list[str]()},
-                {"name": "no-efforts"},
-                "junk",
-            ],
-        },
-    )
-    assert models.offered("claude-code") == (
-        Model("claude-opus-5", ("max", "high"), swarms=True),
-        Model("claude-haiku-5", ()),
-    )
-    assert not models.stale("claude")
-
-
-@pytest.mark.parametrize("said", ["not json", "[1, 2]", '{"models": "nope"}'])
-def test_a_kept_list_that_cannot_be_read_offers_nothing(said: str) -> None:
-    at = models.where("codex")
-    at.parent.mkdir(parents=True)
-    at.write_text(said, encoding="utf-8")
-    assert models.offered("codex") == ()
-    assert models.asked("codex") == ""
-
-
-@pytest.mark.parametrize(
-    ("asked", "stale"),
-    [
-        (datetime.timedelta(days=1), False),
-        (STALE + datetime.timedelta(minutes=1), True),
-    ],
-)
-def test_stale_after_a_week(asked: datetime.timedelta, stale: bool) -> None:
-    when = _stamp(datetime.datetime.now(datetime.UTC) - asked)
-    _kept("codex", {"asked": when, "models": []})
-    assert models.asked("codex") == when
-    assert models.stale("codex") is stale
-
-
-@pytest.mark.parametrize("asked", ["yesterday", 12345])
-def test_an_unreadable_moment_is_stale(asked: object) -> None:
-    _kept("codex", {"asked": asked, "models": []})
-    assert models.stale("codex")
-
-
-def test_ask_refuses_a_backend_there_is_not(backend: Callable[..., Ran]) -> None:
-    with pytest.raises(ValueError, match="no such coding agent"):
-        models.ask("nobody")
-
-
-def test_ask_refuses_an_added_cli_that_cannot_be_asked(
+def test_refuses_an_added_cli_that_cannot_be_asked(
     backend: Callable[..., Ran],
 ) -> None:
-    backends.remember("my-agent", ["my-agent"])
+    writes(clis={"my-agent": ["my-agent"]})
     with pytest.raises(ValueError, match="no way of being asked"):
-        models.ask("my-agent")
+        _asked("my-agent")
 
 
-def test_ask_refuses_an_account_the_backend_does_not_have(
+def test_refuses_an_account_the_backend_does_not_have(
     backend: Callable[..., Ran],
 ) -> None:
     with pytest.raises(ValueError, match="no account called"):
-        models.ask("codex", "nobody-made-me")
+        _asked("codex", "nobody-made-me")
 
 
 def _claude_says(*answers: dict[str, Any]) -> str:
@@ -212,7 +107,7 @@ def _claude_says(*answers: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def test_ask_claude_reads_its_control_response(backend: Callable[..., Ran]) -> None:
+def test_claude_reads_its_control_response(backend: Callable[..., Ran]) -> None:
     ran = backend(
         _claude_says(
             {"request_id": "someone-else", "subtype": "error"},
@@ -242,7 +137,7 @@ def test_ask_claude_reads_its_control_response(backend: Callable[..., Ran]) -> N
     profile = backends.named("claude")
     assert profile is not None
 
-    found = models.ask("claude")
+    found = _asked("claude")
 
     # The rung it takes but never lists is kept on a ladder that was narrowed.
     assert found == (
@@ -259,40 +154,6 @@ def test_ask_claude_reads_its_control_response(backend: Callable[..., Ran]) -> N
         "--verbose",
     ]
     assert json.loads(ran.input)["request"] == {"subtype": "list_models"}
-    assert models.offered("claude") == found
-    assert not models.stale("claude")
-
-
-def test_an_answer_is_kept_where_it_was_asked_for_wherever_the_machine_keeps_it_by_then(
-    backend: Callable[..., Ran], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ran = backend(
-        _claude_says(
-            {
-                "request_id": "models",
-                "subtype": "success",
-                "response": {"models": [{"value": "haiku"}]},
-            }
-        )
-    )
-    # The machine directory in the temporary directory, which the test then moves.
-    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    asked_at = models.where("claude")
-    moved = tmp_path / "moved"
-    moved.mkdir()
-
-    def answers_late(argv: list[str], **given: Any) -> subprocess.CompletedProcess[str]:
-        # The machine's directory is another by the time the backend answers.
-        monkeypatch.setattr(tempfile, "tempdir", str(moved))
-        return ran(argv, **given)
-
-    monkeypatch.setattr(launch, "run", answers_late)
-
-    models.ask("claude")
-
-    assert models.where("claude") != asked_at
-    assert json.loads(asked_at.read_text())["asked"]
-    assert models.asked("claude") == ""
 
 
 @pytest.mark.parametrize(
@@ -306,16 +167,15 @@ def test_an_answer_is_kept_where_it_was_asked_for_wherever_the_machine_keeps_it_
         ("nothing at all\n", "said nothing"),
     ],
 )
-def test_ask_claude_refused_says_why(
+def test_claude_refused_says_why(
     backend: Callable[..., Ran], said: str, why: str
 ) -> None:
     backend(said)
     with pytest.raises(ValueError, match=why):
-        models.ask("claude")
-    assert models.offered("claude") == ()
+        _asked("claude")
 
 
-def test_ask_kimi_reads_its_providers(backend: Callable[..., Ran]) -> None:
+def test_kimi_reads_its_providers(backend: Callable[..., Ran]) -> None:
     backend(
         json.dumps(
             {
@@ -328,13 +188,13 @@ def test_ask_kimi_reads_its_providers(backend: Callable[..., Ran]) -> None:
     )
     profile = backends.named("kimi")
     assert profile is not None
-    assert models.ask("kimi-code") == (
+    assert _asked("kimi-code") == (
         Model("kimi-k3", ("max", "low"), swarms=True),
         Model("moonshot/other", profile.efforts, swarms=True),
     )
 
 
-def test_ask_agy_reads_the_effort_off_the_name(backend: Callable[..., Ran]) -> None:
+def test_agy_reads_the_effort_off_the_name(backend: Callable[..., Ran]) -> None:
     backend(
         "gemini-3.7-flash-high  Gemini 3.7 Flash (High)\n"
         "gemini-4-neon-xhigh    Gemini 4 Neon (Extra High)\n"
@@ -346,7 +206,7 @@ def test_ask_agy_reads_the_effort_off_the_name(backend: Callable[..., Ran]) -> N
         "Unauthenticated\n"
         "\n"
     )
-    assert models.ask("antigravity") == (
+    assert _asked("antigravity") == (
         Model("gemini-3.7-flash-high", ("high",)),
         Model("gemini-4-neon-xhigh", ("xhigh",)),
         Model("gemini-4-neon-low", ("low",)),
@@ -361,27 +221,30 @@ def test_ask_agy_reads_the_effort_off_the_name(backend: Callable[..., Ran]) -> N
 
 
 @pytest.mark.parametrize("cli", ["opencode", "mimo"])
-def test_ask_opencode_and_mimo_read_provider_ids(
+def test_opencode_and_mimo_read_provider_ids(
     backend: Callable[..., Ran], cli: str
 ) -> None:
     backend("Some banner\nanthropic/claude-opus-5 — 1M\nopenai/gpt-5\n\nwarning\n")
-    assert [one.name for one in models.ask(cli)] == [
+    assert [one.name for one in _asked(cli)] == [
         "anthropic/claude-opus-5",
         "openai/gpt-5",
     ]
 
 
 @pytest.mark.parametrize("cli", ["dsh", "qwen"])
-def test_ask_an_advisory_backend_starts_nothing(
+def test_an_advisory_backend_starts_nothing(
     backend: Callable[..., Ran], cli: str
 ) -> None:
     ran = backend()
-    assert models.ask(cli) == models.offered(cli)
+    profile = backends.named(cli)
+    assert profile is not None
+    found = _asked(cli)
+    assert found
+    assert all(one.efforts == profile.efforts for one in found)
     assert ran.calls == 0
-    assert models.where(cli).exists()
 
 
-def test_ask_litellm_reads_its_shipped_catalogue(
+def test_litellm_reads_its_shipped_catalogue(
     backend: Callable[..., Ran], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     package = tmp_path / "litellm"
@@ -416,14 +279,14 @@ def test_ask_litellm_reads_its_shipped_catalogue(
     monkeypatch.setattr(importlib.util, "find_spec", found)
     profile = backends.named("litellm")
     assert profile is not None
-    assert models.ask("litellm") == (
+    assert _asked("litellm") == (
         Model("openai/gpt-5", profile.efforts),
         Model("anthropic/claude-opus-5", ()),
         Model("vertex_ai/gemini-3-pro", ()),
     )
 
 
-def test_ask_litellm_not_installed(
+def test_litellm_not_installed(
     backend: Callable[..., Ran], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def nowhere(name: str) -> None:
@@ -431,26 +294,26 @@ def test_ask_litellm_not_installed(
 
     monkeypatch.setattr(importlib.util, "find_spec", nowhere)
     with pytest.raises(ValueError, match="not installed"):
-        models.ask("litellm")
+        _asked("litellm")
 
 
-def test_ask_a_backend_that_fails_says_its_last_line(
+def test_a_backend_that_fails_says_its_last_line(
     backend: Callable[..., Ran],
 ) -> None:
     backend(returncode=3, stderr="starting\n  not signed in  \n")
     with pytest.raises(ValueError, match=r"codex exited 3: not signed in$"):
-        models.ask("codex")
+        _asked("codex")
 
 
-def test_ask_a_backend_that_fails_silently(backend: Callable[..., Ran]) -> None:
+def test_a_backend_that_fails_silently(backend: Callable[..., Ran]) -> None:
     backend(returncode=1)
     with pytest.raises(ValueError, match=r"grok exited 1$"):
-        models.ask("grok")
+        _asked("grok")
 
 
-def test_ask_names_each_model_once(backend: Callable[..., Ran]) -> None:
+def test_names_each_model_once(backend: Callable[..., Ran]) -> None:
     backend("- grok-5\n- grok-5\n- grok-5-mini\n")
-    assert [one.name for one in models.ask("grok")] == ["grok-5", "grok-5-mini"]
+    assert [one.name for one in _asked("grok")] == ["grok-5", "grok-5-mini"]
 
 
 class _Answer(io.BytesIO):
@@ -500,7 +363,7 @@ def test_an_account_naming_an_endpoint_is_answered_by_it(
     profile = backends.named("claude")
     assert profile is not None
 
-    assert models.ask("claude") == (
+    assert _asked("claude") == (
         Model("gw-one", profile.efforts),
         Model("gw-two", profile.efforts),
     )
@@ -527,12 +390,12 @@ def test_an_endpoint_of_this_machine_is_asked_past_any_proxy(
         monkeypatch.setenv(
             "ANTHROPIC_BASE_URL", served.address.replace("127.0.0.1", host)
         )
-        assert [one.name for one in models.ask("claude")] == ["one"]
+        assert [one.name for one in _asked("claude")] == ["one"]
         assert served.heard == [("/v1/models", "Bearer sk-test")]
         assert proxy.heard == []
 
         monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://gw.example")
-        assert [one.name for one in models.ask("claude")] == ["one"]
+        assert [one.name for one in _asked("claude")] == ["one"]
         assert proxy.heard == [("http://gw.example/v1/models", "Bearer sk-test")]
 
 
@@ -544,7 +407,7 @@ def test_an_endpoint_with_its_version_is_asked_under_it(
     backend()
     monkeypatch.setenv("OPENAI_BASE_URL", "http://gw.example/api/v1")
     endpoint.answer = {"data": [{"id": "q"}]}
-    assert [one.name for one in models.ask("qwen")] == ["q"]
+    assert [one.name for one in _asked("qwen")] == ["q"]
     assert endpoint.sent[0].full_url == "http://gw.example/api/v1/models"
     assert endpoint.sent[0].get_header("Authorization") is None
 
@@ -553,26 +416,20 @@ def test_an_endpoint_with_its_version_is_asked_under_it(
     "answer",
     [urllib.error.URLError("down"), {"data": "nope"}, ["a list"], {"data": []}],
 )
-def test_an_endpoint_that_will_not_say_leaves_what_it_said_before(
+def test_an_endpoint_that_will_not_say_is_no_list_over_one_there_is(
     backend: Callable[..., Ran],
     endpoint: Endpoint,
     monkeypatch: pytest.MonkeyPatch,
     answer: object,
 ) -> None:
     ran = backend("- grok-shipped\n")
-    _kept(
-        "grok",
-        {
-            "asked": "2020-01-01T00:00:00Z",
-            "models": [{"name": "kept", "efforts": list[str]()}],
-        },
-    )
+    grok = backends.named("grok")
+    assert grok is not None
     monkeypatch.setenv("GROK_XAI_API_BASE_URL", "https://gw.example")
     endpoint.answer = answer
 
-    assert models.ask("grok") == (Model("kept", ()),)
+    assert models.listed(grok, kept=True) is None
     assert ran.calls == 0
-    assert models.asked("grok") == "2020-01-01T00:00:00Z"
 
 
 def test_an_endpoint_that_will_not_say_asks_the_cli_for_a_new_account(
@@ -583,7 +440,7 @@ def test_an_endpoint_that_will_not_say_asks_the_cli_for_a_new_account(
     backend("- grok-shipped\n")
     monkeypatch.setenv("GROK_XAI_API_BASE_URL", "https://gw.example")
     endpoint.answer = urllib.error.URLError("down")
-    assert [one.name for one in models.ask("grok")] == ["grok-shipped"]
+    assert [one.name for one in _asked("grok")] == ["grok-shipped"]
 
 
 def test_an_endpoint_that_is_not_http_asks_the_cli(
@@ -593,7 +450,7 @@ def test_an_endpoint_that_is_not_http_asks_the_cli(
 ) -> None:
     backend("- grok-shipped\n")
     monkeypatch.setenv("GROK_XAI_API_BASE_URL", "file:///etc")
-    assert [one.name for one in models.ask("grok")] == ["grok-shipped"]
+    assert [one.name for one in _asked("grok")] == ["grok-shipped"]
     assert endpoint.sent == []
 
 
@@ -628,39 +485,22 @@ def test_a_host_of_this_machine_is_known_however_it_is_spelled(
     assert models.on_this_machine(host) is here
 
 
-def test_listed_writes_nothing_down_and_says_where_what_is_kept_stands(
-    backend: Callable[..., Ran], monkeypatch: pytest.MonkeyPatch
+def test_a_backend_is_asked_by_what_the_caller_runs_it_with(
+    backend: Callable[..., Ran],
 ) -> None:
     kimi = backends.named("kimi")
-    claude = backends.named("claude")
     assert kimi is not None
-    assert claude is not None
     ran = backend("")
     own = Ran(json.dumps({"providers": {}, "models": {"kimi-k2": {"efforts": []}}}))
     found = models.listed(kimi, runs=own)
     assert found is not None
     assert (own.calls, ran.calls) == (1, 0)
-    assert not models.where("kimi").exists()
-    # An endpoint that does not answer leaves what there is as it was.
-    monkeypatch.setenv(claude.endpoint, "http://127.0.0.1:9")
-    assert models.listed(claude, kept=True, runs=own) is None
-    assert own.calls == 1
 
 
-def test_a_process_lent_a_catalogue_offers_that_one() -> None:
-    _kept(
-        "claude",
-        {
-            "asked": "2026-01-01T00:00:00Z",
-            "models": [{"name": "kept", "efforts": ["low"]}],
-        },
-    )
-    lent.lends(on=True)
-    try:
-        assert models.offered("claude") == ()
-        assert models.asked("claude") == ""
-        lent.offers("claude", "work", [Model("ours", ("high",))])
-        assert models.offered("claude-code", "work") == (Model("ours", ("high",)),)
-    finally:
-        lent.lends(on=False)
-    assert [one.name for one in models.offered("claude")] == ["kept"]
+def test_a_backend_offers_what_the_owner_said_of_an_account() -> None:
+    assert models.offered("claude") == ()
+    providers.offers("claude", "work", [Model("ours", ("high",))])
+    assert models.offered("claude-code", "work") == (Model("ours", ("high",)),)
+    assert models.offered("claude") == ()
+    providers.begins()
+    assert models.offered("claude", "work") == ()

@@ -164,7 +164,7 @@ async def scribed(task, *, agents, envs, params, ctx):
 REPRICED = """
 import json
 
-from hmz.coganchor import prices
+from hmz.sdk._internal.places import machine
 from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, flow
 
 
@@ -177,7 +177,7 @@ async def repriced(task, *, agents, envs, params, ctx):
     worker = agents["worker"]
     session = await worker.spawn()
     first = await worker.run(task, session=session)
-    kept = prices.where()
+    kept = machine() / "prices.json"
     listed = json.loads(kept.read_text())
     for one in listed["models"].values():
         one["per_million"] = {kind: 100 * rate for kind, rate in one["per_million"].items()}
@@ -846,13 +846,12 @@ def test_strict_cost_caps_refuse_a_route_nobody_prices_before_any_agent_starts(
 def test_a_virtual_entry_pin_does_not_hide_an_unpriced_fallback(
     tmp_path: Path, project: Path
 ) -> None:
-    from hmz.coganchor import nous
-    from hmz.coganchor._internal.model.nous import Nous, chain
+    from hmz.sdk._internal.model.nous import Nous, chain
 
     priced(MODEL)
     primary = f"{AGENT}:high"
     fallback = "mcode/plain"
-    nous.put(Nous("smart", graph=chain([primary, fallback])))
+    Hmz(project).nous.put(Nous("smart", graph=chain([primary, fallback])))
     agents = {"worker": "smart"}
     checked = Hmz(project).run("goal", "go", agents=agents, budget={"cost": 1})
     assert checked.holders == {
@@ -874,11 +873,11 @@ def test_a_virtual_entry_pin_does_not_hide_an_unpriced_fallback(
 def test_strict_cost_caps_refuse_a_fallback_nobody_prices_and_a_harness_that_cannot_count(
     project: Path,
 ) -> None:
-    from hmz.coganchor import nous, prices
-    from hmz.coganchor._internal.model.nous import Nous, chain
+    from hmz.sdk._internal.model.nous import Nous, chain
+    from hmz.sdk._internal.places import machine
 
     priced(MODEL, "gpt-5.4")
-    kept = prices.where()
+    kept = machine() / "prices.json"
     listed = json.loads(kept.read_text())
     # Listed, but for what it reads alone: what it writes has no price.
     listed["models"]["claude-opus-4-1"] = {
@@ -887,7 +886,9 @@ def test_strict_cost_caps_refuse_a_fallback_nobody_prices_and_a_harness_that_can
         "per_million": {"input": RATES["input"]},
     }
     kept.write_text(json.dumps(listed))
-    nous.put(Nous(AGENT, then=chain(["claude/claude-opus-4-1", "codex/gpt-5.4"])))
+    Hmz(project).nous.put(
+        Nous(AGENT, then=chain(["claude/claude-opus-4-1", "codex/gpt-5.4"]))
+    )
     setting("strict_cost_caps", value=True)
 
     with pytest.raises(Refused) as refused:
@@ -1381,12 +1382,11 @@ def test_the_check_says_what_would_hold_each_role(
 def test_the_check_says_what_would_hold_each_route_of_a_balance(
     tmp_path: Path, project: Path
 ) -> None:
-    from hmz.coganchor import nous
-    from hmz.coganchor._internal.model.nous import Graph, Node, Nous
+    from hmz.sdk._internal.model.nous import Graph, Node, Nous
 
     balanced = (("qwen/qwen3-coder-plus", 1), ("litellm/openai/gpt-5", 2))
     pool = Node("pool", balance="least-busy", among=balanced)
-    nous.put(Nous("mix", tries=1, graph=Graph("pool", (pool,))))
+    Hmz(project).nous.put(Nous("mix", tries=1, graph=Graph("pool", (pool,))))
     flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
 
     def holders(**envs: str) -> dict[str, tuple[Predicted, ...]] | None:

@@ -36,7 +36,6 @@ from tests.support.coganchor.doubles_u5 import (
     spawning,
 )
 
-from ..support import client
 from ..support.harness_programs import fault
 from ..support.owner_here import Here
 from ..support.owner_scripted import Held
@@ -59,7 +58,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 @pytest.fixture(autouse=True)

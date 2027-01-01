@@ -47,7 +47,7 @@ if TYPE_CHECKING:
 
     from .base import AgentBase, SessionBase
 
-__all__ = ["Watchdog", "held", "silence"]
+__all__ = ["Watchdog", "held"]
 
 #: What every backend's own window can be overridden with, in seconds, for a machine where
 #: the defaults are wrong -- a container that suspends, a gateway that queues for an hour, a
@@ -108,19 +108,6 @@ class _Rung(enum.IntEnum):
     SPENT = 4
 
 
-def silence(backend: str) -> float:
-    """How long a turn of one backend may say nothing before it is looked at.
-
-    Args:
-      backend: What the CLI is called.
-
-    Returns:
-      The window, in seconds: what the setting `watchdog` says if it says anything, and otherwise
-      what is written down about that backend. Zero or less for a watchdog turned off.
-    """
-    return _window(_profiled(backend))
-
-
 def _window(profile: backends.Profile) -> float:
     """The same, off a profile already in hand.
 
@@ -134,7 +121,7 @@ def _window(profile: backends.Profile) -> float:
     Returns:
       The window, in seconds. Zero or less for a watchdog turned off.
     """
-    from hmz.coganchor._internal import settings
+    from hmz.drivers._internal import settings
 
     said = settings.number(WATCHDOG)
     return profile.silence if said is None else said

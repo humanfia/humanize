@@ -24,7 +24,7 @@ from claude_driver.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
-from hmz.coganchor import nous, prices
+from hmz.coganchor import prices
 from hmz.coganchor.agents import (
     Budget,
     Event,
@@ -34,12 +34,12 @@ from hmz.coganchor.agents import (
     Unrecoverable,
     Verdict,
 )
-from hmz.coganchor.agents.allowance import MILLION, Allowance, Ledger
 from hmz.drivers._internal.model.budget import Billing, Counting
 from tests.support.daemon.agents_helpers import CLAUDE
 from tests.support.doubles_agents import Standins, kinds, standins
 from tests.support.homes import setting
 
+from ..support import book
 from ..support.owner_here import Here
 from ..support.owner_scripted import refusing
 
@@ -200,7 +200,7 @@ def test_a_request_moved_to_the_model_it_names_is_read_against_that_models_line(
         past = request.get("input", 0.0)
         return {f"input>{line}": past} if line is not None and past > line else {}
 
-    monkeypatch.setattr(prices, "tiered", tiered)
+    monkeypatch.setattr(prices.Listing, "tiered", staticmethod(tiered))
     session = ClaudeCodeAgent(CONFIG).new()
     charged = _billing(session)
 
@@ -749,7 +749,7 @@ def test_an_answer_is_charged_exactly_or_said_not_to_be(
 ) -> None:
     script, model, bill, exact = _SCRIPTS[case]
     (claude.bin / "script.json").write_text(json.dumps(script))
-    monkeypatch.setattr(prices, "tiered", _lines)
+    monkeypatch.setattr(prices.Listing, "tiered", staticmethod(_lines))
     session = ClaudeCodeAgent(ClaudeCodeAgentConfig(model=model, effort="high")).new()
     charged = _billing(session)
 
@@ -771,7 +771,7 @@ def test_a_request_asked_to_be_fast_is_exact_only_where_it_says_how_fast_it_was(
 ) -> None:
     script = {"p": [[_say("m1", _B, 10, 3, usage=said), {"totals": {_B: [10, 3, 0]}}]]}
     (claude.bin / "script.json").write_text(json.dumps(script))
-    monkeypatch.setattr(prices, "tiered", _lines)
+    monkeypatch.setattr(prices.Listing, "tiered", staticmethod(_lines))
     config = ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")
     session = ClaudeCodeAgent(dataclasses.replace(config, service_tier="fast")).new()
     charged = _billing(session)
@@ -1132,7 +1132,7 @@ def test_an_opening_turn_the_api_refused_is_tried_again_in_a_conversation_of_its
     claude: Standins,
 ) -> None:
     agent = ClaudeCodeAgent(CONFIG)
-    nous.retrying(agent.spec, 1, "constant", 0)
+    book.retrying(agent.spec, 1, "constant", 0)
     _dropping(claude, 1)
     (claude.bin / "rejects").write_text("")
     session = agent.new()
@@ -1165,7 +1165,7 @@ def test_a_conversation_claude_will_not_resume_is_started_over(
     claude: Standins,
 ) -> None:
     agent = ClaudeCodeAgent(CONFIG)
-    nous.retrying(agent.spec, 2, "constant", 0)
+    book.retrying(agent.spec, 2, "constant", 0)
     _dropping(claude, 1)
     (claude.bin / "refuses").write_text("")
     session = agent.new()
@@ -1200,7 +1200,7 @@ def test_what_failed_tries_saved_is_counted_in_their_own_turn(
     claude: Standins,
 ) -> None:
     agent = ClaudeCodeAgent(CONFIG)
-    nous.retrying(agent.spec, 1, "constant", 0)
+    book.retrying(agent.spec, 1, "constant", 0)
     session = agent.new()
     session("drop")
     _dropping(claude, 2)
@@ -1229,20 +1229,11 @@ def test_what_a_lost_try_saved_is_charged_at_the_model_that_spent_it(
     assert charged() == {"claude-other": Counter(input=20, output=10)}
 
 
-def test_a_claude_turn_that_runs_the_run_over_its_allowance_stops_it(
-    claude: Standins,
-) -> None:
-    agent = ClaudeCodeAgent(CONFIG)
-    agent.allowance = Ledger(Allowance(tokens=3 / MILLION), [agent])
-    agent.new()("drop")  # 5 output tokens
-    assert agent.stopped
-
-
 def test_an_opening_turn_cut_off_as_its_retry_comes_up_lands_in_its_conversation(
     claude: Standins,
 ) -> None:
     agent = ClaudeCodeAgent(CONFIG)
-    nous.retrying(agent.spec, 1, "constant", 0)
+    book.retrying(agent.spec, 1, "constant", 0)
     _dropping(claude, 1)
     (claude.bin / "slow").write_text("")
     session = agent.new()

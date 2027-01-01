@@ -47,7 +47,6 @@ from tests.support.coganchor.doubles_u4 import Process, Spawner, offering
 from tests.support.doubles_agents import unbilled
 from tests.support.homes import setting
 
-from ..support import client
 from ..support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
@@ -67,7 +66,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 #: What every agent here is made with unless a test says otherwise.

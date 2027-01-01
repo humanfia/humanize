@@ -32,12 +32,12 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from hmz.coganchor._internal.model.accounts import Model, Provider
     from hmz.coganchor.agents.base import AgentBase
     from hmz.coganchor.agents.config import AgentConfig
     from hmz.coganchor.agents.skills import Skill
     from hmz.coganchor.owned import Permit
     from hmz.coganchor.profile import Profile
+    from hmz.drivers._internal.model.accounts import Model, Provider
 
 __all__ = [
     "DEFAULT",
@@ -326,7 +326,7 @@ class Accounting:
 
     Attributes:
       ways: Which ways an account of it may be made by: `own` for its own ways alone, as
-        litellm's and dsh's (`providers.store`), `any` for those and an environment of any
+        litellm's and dsh's, `any` for those and an environment of any
         variables too.
       local: What the account nobody made is, in words, where it is not one signed in
         outside Humanize: where its CLI reads its credentials from. "" for that.

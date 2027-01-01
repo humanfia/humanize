@@ -18,7 +18,7 @@ from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from hmz.coganchor.providers import lent
+from hmz.coganchor import providers
 from hmz.drivers import _internal
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers._internal.wire import METHOD_NOT_FOUND, Fault, Shapes, named
@@ -105,7 +105,7 @@ class Harness:
         self._served = Served(hello.plugin)
         self._served.registers()
         # What the owner sends is all this process knows of accounts and catalogues.
-        lent.lends(on=True)
+        providers.begins()
         self._listing = Listing(self._served)
         self._lock = threading.Lock()
         self._sessions: dict[str, _Held] = {}

@@ -84,6 +84,22 @@ def test_the_program_has_the_environment_and_directory_of_the_relay(
     assert asked["env"] == {"ADDED": "é"}
 
 
+def test_nothing_is_imported_from_where_the_program_works(
+    here: Here, tmp_path: Path
+) -> None:
+    work = tmp_path / "work"
+    (work / "hmz").mkdir(parents=True)
+    planted = "import sys; sys.exit('imported from where the program works')"
+    for name in ("json", "socket", "hmz/__init__", "site", "sitecustomize"):
+        (work / f"{name}.py").write_text(planted)
+    for path in (None, str(work)):
+        env = {**os.environ, **({} if path is None else {"PYTHONPATH": path})}
+        ran = subprocess.run(
+            shell(here, "echo ran"), cwd=work, env=env, capture_output=True, check=False
+        )
+        assert (ran.returncode, ran.stdout) == (0, b"ran\n"), ran.stderr
+
+
 def test_a_signal_is_passed_on(here: Here) -> None:
     command = shell(
         here, "trap 'echo told; exit 5' TERM; echo up; while :; do sleep 0.05; done"

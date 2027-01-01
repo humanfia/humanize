@@ -44,11 +44,11 @@ PACKAGES = {
     "hmz-web": ("web",),
 }
 
-#: The parts of a package held to other units than the rest of it: `hmz.coganchor` starts the
-#: program `coganchor` and speaks to it, `hmz.harnessdrivers` is what harness drivers are made
-#: with, and `hmz.tui` is what `hmz tui` opens.
+#: The parts of a package held to other units than the rest of it: `hmz.coganchor` and
+#: `hmz.harnessdrivers` are what harness drivers are made with, and `hmz.tui` is what `hmz tui`
+#: opens.
 PARTS = {
-    "packages/hmz-drivers/_kit/hmz/coganchor/": ("coganchor",),
+    "packages/hmz-drivers/_kit/hmz/coganchor/": ("harnessdriver",),
     "packages/hmz-drivers/_kit/hmz/harnessdrivers/": ("harnessdriver",),
     "packages/hmz/src/hmz/tui/": ("tui",),
 }
@@ -59,7 +59,6 @@ PARTS = {
 HANDED = {
     "packages/hmz-drivers/_kit/hmz/harnessdrivers/_shared/clouds.py": ("hosts",),
     "packages/hmz-drivers/_kit/hmz/coganchor/backends.py": ("reachable",),
-    "packages/hmz-drivers/_kit/hmz/coganchor/homes.py": ("real",),
     "packages/hmz-drivers/_kit/hmz/coganchor/models.py": ("_pointed", "_secret"),
 }
 

@@ -19,6 +19,7 @@ purpose does: driving in :mod:`hmz.coganchor.agents`, reading back in :mod:`hmz.
 from __future__ import annotations
 
 import contextlib
+import difflib
 import ipaddress
 import logging
 import os
@@ -27,11 +28,9 @@ import shlex
 import shutil
 import time
 import urllib.parse
-from pathlib import Path, PurePath
-from typing import TYPE_CHECKING, Any, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
-from hmz.coganchor._internal import settings
-from hmz.coganchor._internal.model.accounts import AUTO
 from hmz.coganchor.profile import (
     ALIKE,
     UNSAID,
@@ -42,9 +41,11 @@ from hmz.coganchor.profile import (
     Sign,
     alike,
 )
+from hmz.drivers._internal import settings
+from hmz.drivers._internal.model.accounts import AUTO
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
 
 log = logging.getLogger(__name__)
 
@@ -62,7 +63,6 @@ __all__ = [
     "broken",
     "declared",
     "elsewhere",
-    "forget",
     "harnesses",
     "installing",
     "journalled",
@@ -71,8 +71,6 @@ __all__ = [
     "program",
     "reachable",
     "read",
-    "remember",
-    "serves",
     "speaking",
     "trouble",
     "unclaimed",
@@ -157,9 +155,9 @@ FAULTS = (
 #: quota and the busy store, whose signatures are nobody else's, and before the 401.
 SIGNS: tuple[Sign, ...] = (
     # This machine rather than anything a turn reached for, and first because the words
-    # underneath it are a credential's: the anchor could not make the copy of the target's
-    # workspace a harness here works in, and says so in these words
-    # (`hmz.coganchor.anchor.UNMIRRORED`) ahead of why -- often `Permission denied`.
+    # underneath it are a credential's: the cog could not make the copy of the target's
+    # workspace a harness here works in, and says so in these words ahead of why -- often
+    # `Permission denied`.
     Sign("unmirrored", r"cannot keep the local copy of the work at"),
     # The run's own fence rather than the provider, and in front of the credentials for the
     # same reason: the proxy that holds a fenced turn to the hosts its role may reach refuses
@@ -302,13 +300,11 @@ SIGNS: tuple[Sign, ...] = (
 )
 
 
-#: What a gateway is asked for, whichever backend is being pointed at one: where it is and
-#: what it takes. Written once because it is one question -- an endpoint speaking a vendor's
-#: protocol is the same arrangement whoever is dialling it.
-_GATEWAY = (
-    "an endpoint speaking this CLI's own protocol -- a proxy, a router, another vendor"
-)
+#: Where the settings keep the CLIs somebody added, by name.
+_CLIS = "clis"
 
+#: What one of them may say of itself.
+CLI_KEYS = ("command", "hosts", "state")
 
 #: What was read out of the settings last time, the file it was read from and the moment that
 #: file carried then. Held because this is asked far more often than it changes: every turn
@@ -359,7 +355,7 @@ def _fault(entry: object) -> str | None:
         said = cast("dict[object, object]", entry)
     else:
         return "expected a command as a list, such as [my-agent, --acp], or a mapping"
-    unknown = [str(one) for one in said if one not in settings.CLI_KEYS]
+    unknown = [str(one) for one in said if one not in CLI_KEYS]
     if unknown:
         return f"unknown key {unknown[0]!r}; expected command, hosts and state"
     argv = said.get("command")
@@ -392,6 +388,36 @@ def broken(name: str) -> str | None:
     return None if why is None else f"clis.{name} in {settings.where()}: {why}"
 
 
+def _mended(name: str, entry: object) -> object:
+    """An added CLI, with what has one obvious fix fixed.
+
+    A key one typo away from one of :data:`CLI_KEYS`, such as `host`, and a `hosts` or `state`
+    written as one string rather than a list of them. A command is never mended, and nothing
+    is written back.
+
+    Args:
+      name: What it was written down under.
+      entry: The entry, as the file holds it.
+
+    Returns:
+      The entry to read, which is the one given where nothing was to fix.
+    """
+    if not isinstance(entry, dict):
+        return entry
+    said = dict(cast("dict[object, object]", entry))
+    for key in [one for one in said if one not in CLI_KEYS]:
+        close = difflib.get_close_matches(str(key), CLI_KEYS, n=1, cutoff=0.6)
+        if close and close[0] not in said:
+            said[close[0]] = said.pop(key)
+            log.warning("clis.%s: %r read as %r", name, key, close[0])
+    for key in ("hosts", "state"):
+        one = said.get(key)
+        if isinstance(one, str):
+            said[key] = [one]
+            log.warning("clis.%s.%s: %r read as a list", name, key, one)
+    return said
+
+
 def speaking() -> dict[str, tuple[str, ...]]:
     """Every CLI somebody has added, and the command that starts each one.
 
@@ -418,16 +444,15 @@ def speaking() -> dict[str, tuple[str, ...]]:
         return {}
     if _added is not None and stamp == _added_at:
         return _added
-    # Read fixed: what a hand-written entry has one obvious fix for is the settings file's
-    # own to fix, as each read reads it and the next write writes it.
-    held = settings.read().get(settings.CLIS)
+    held = settings.read().get(_CLIS)
     if not isinstance(held, dict):
         _added, _added_at, _declared, _broken = {}, stamp, {}, {}
         return {}
     found: dict[str, tuple[str, ...]] = {}
     declared: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {}
     faults: dict[str, str] = {}
-    for name, entry in cast("dict[str, object]", held).items():
+    for name, written in cast("dict[str, object]", held).items():
+        entry = _mended(str(name), written)
         fault = _fault(entry)
         if fault is not None:
             # Ignored, and said why: wherever it is named it is
@@ -469,110 +494,6 @@ def declared(name: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """
     speaking()
     return _declared.get(name, ((), ()))
-
-
-def _write(name: str, argv: Sequence[str] | None) -> bool:
-    """Writes one added CLI down, or takes it away, and every other as the file has it now.
-
-    Args:
-      name: What it was added under.
-      argv: The command that starts it, keeping what it was declared to need; None to take
-        it away.
-
-    Returns:
-      Whether it was there already.
-    """
-    found: list[bool] = []
-
-    def change(settled: dict[str, Any]) -> None:
-        held = settled.get(settings.CLIS)
-        entries = (
-            dict(cast("dict[str, object]", held)) if isinstance(held, dict) else {}
-        )
-        found.append(name in entries)
-        was = entries.pop(name, None)
-        said = cast("dict[str, object]", was) if isinstance(was, dict) else {}
-        hosts, state = _strings(said.get("hosts")), _strings(said.get("state"))
-        if argv is None:
-            pass
-        elif hosts or state:
-            entries[name] = {
-                "command": list(argv),
-                "hosts": list(hosts),
-                "state": list(state),
-            }
-        else:
-            entries[name] = list(argv)
-        settled[settings.CLIS] = entries
-
-    settings.changes(change)
-    return any(found)
-
-
-def remember(name: str, command: Sequence[str]) -> str:
-    """Writes down a CLI that speaks the protocol, so that it is a backend from now on.
-
-    Args:
-      name: What to call it, which is what an `-a` will name and what the prompt will show.
-        The command it is installed as, and only that: every backend Humanize drives answers
-        to the command that CLI registers -- `claude` is `claude`, `codex` is `codex` -- and
-        an added one that answered to something else would be a name that says nothing about
-        what is running. Blank to be called what the command is called, which is the answer
-        this would refuse anything else in favour of anyway.
-      command: What to run to start it, as argv -- `["my-agent", "--acp"]`. There is no
-        discovery in the protocol and no flag every agent agrees on, so this is asked for.
-        What it is called comes off the first word of it, so a CLI started through something
-        else -- `npx @someone/agent`, `python -m agent` -- is called after the launcher, and
-        a second one started the same way is the same name and replaces it. Which is the
-        cost of a name that says what will actually run, and is paid by anything installed
-        as a command of its own.
-
-    Returns:
-      What it was written down as, which is the command's own name.
-
-    Raises:
-      ValueError: If it has no command, if it was called something the command is not, or if
-        it would shadow a backend Humanize already drives -- two backends answering to one
-        name is a name nobody can resolve.
-      OSError: If the settings cannot be read, or written.
-    """
-    named_as = name.strip()
-    argv = [str(one) for one in command if str(one).strip()]
-    if not argv:
-        raise ValueError("an added CLI needs a command to start it with")
-    # The command's own name, so that one written as a path is still called what it is: a CLI
-    # installed where PATH does not name it is the same CLI, and `/opt/mimo/bin/mimo` is mimo.
-    runs = PurePath(argv[0]).name
-    # Against what it runs rather than against what it was called, and before the name is: a
-    # CLI Humanize already drives is one this cannot add under any name, and saying which name
-    # to use instead would be sending somebody round to the same refusal.
-    if runs in _claimed():
-        raise ValueError(f"{runs} is already a backend Humanize drives")
-    named_as = named_as or runs
-    if named_as != runs:
-        raise ValueError(
-            f"an added CLI is called what it runs, so {argv[0]} is added as {runs} "
-            f"rather than as {named_as}"
-        )
-    _write(named_as, argv)
-    return named_as
-
-
-def forget(name: str) -> bool:
-    """Takes an added CLI away again.
-
-    Args:
-      name: What it was added under.
-
-    Returns:
-      Whether there was one to take away.
-
-    Raises:
-      OSError: If the settings cannot be read, or written.
-    """
-    if name not in speaking():
-        return False
-    return _write(name, None)
 
 
 #: What is assumed about a backend nothing at all is written down about -- a stand-in written
@@ -730,46 +651,6 @@ def _speaks(name: str) -> Profile:
         # is all that can be known of its model API: see :func:`declared`.
         hosts=declared(name)[0],
     )
-
-
-#: The address an account may hold that a backend reads and yet cannot be run at: these two go
-#: to it for OpenAI's own models and no other, over an API that few besides OpenAI speak.
-_UNSERVED: Mapping[str, str] = {
-    "opencode": "OPENAI_BASE_URL",
-    "mimo": "OPENAI_BASE_URL",
-}
-
-
-def serves(env: Mapping[str, str], backend: str) -> dict[str, str] | None:
-    """What one account would be, spelled as another backend reads it.
-
-    A vendor's key is the vendor's: an account made as an Anthropic key is an account pi,
-    opencode and mimocode could each be run as, under whatever each of them calls it. What
-    cannot travel is an account that is not variables at all -- a subscription signed into
-    writes the CLI's own credential store, in that CLI's own format, and nothing else reads
-    it.
-
-    Args:
-      env: What a turn under the account is run with.
-      backend: The backend it would be copied to, by any name it answers to.
-
-    Returns:
-      The same account under the names that backend reads, or None where it could not be run
-      as that backend at all -- because the backend is not one Humanize drives, because the
-      account holds nothing but files, or because one of the things it holds is a credential
-      that backend has no name for, or an address it could not be run at.
-    """
-    profile = named(backend)
-    if profile is None or not env:
-        return None
-    reads = profile.accounts()
-    held: dict[str, str] = {}
-    for variable, value in env.items():
-        under = next((one for one in alike(variable) if one in reads), "")
-        if not under or under == _UNSERVED.get(profile.name):
-            return None
-        held[under] = value
-    return held
 
 
 def named(backend: str) -> Profile | None:

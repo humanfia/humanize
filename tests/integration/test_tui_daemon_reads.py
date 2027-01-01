@@ -35,9 +35,8 @@ pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
 
 @pytest.fixture
-def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` on `PATH`, really asked what it runs as the interface opens."""
-    del asking
     return stand_in(tmp_path, monkeypatch)
 
 

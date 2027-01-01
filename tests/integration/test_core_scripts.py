@@ -424,7 +424,6 @@ _REACH = {
     'eval "$(printf %b "$@")"': "",
     '$(printf %b "$0")': "",
 }
-_COGANCHOR = "packages/hmz-drivers/_kit/hmz/coganchor"
 _ENVS = "packages/hmz-daemon/src/envs"
 _DESK = "packages/hmz-daemon/src/desk"
 _DRIVERS = "packages/hmz-drivers/_kit/hmz"
@@ -503,27 +502,11 @@ UNITS = {
         # What a host is told to run over ssh, which is read where it is written.
         {'$(printf %b "$0")': ""},
     ),
-    "harnessdriver": Unit(
-        (
-            *_own("harness-driver"),
-            f"{_DRIVERS}/harnessdrivers/**/*.py",
-            f"{_DRIVERS}/drivers/harnessdriving/**/*.py",
-            f"{_COGANCHOR}/agents/acp.py",
-            f"{_COGANCHOR}/tailing.py",
-            f"{_COGANCHOR}/transport.py",
-        ),
-        {"env pwd": "env", "{said}": "env"},
-    ),
 }
 
-#: The files that start a shell in the packages of the drivers, and are of no driver.
-OTHERS = {
-    # What signs an account in, whose shell pipes a key to the program it was given.
-    f"{_COGANCHOR}/providers/login.py",
-    # The carrier of a route, which the units above have a copy of each.
-    f"{_COGANCHOR}/_internal/reach/dialing.py",
-    f"{_COGANCHOR}/_internal/reach/ssh.py",
-}
+#: What a harness driver has a shell do, which the owner of its session starts as it does the CLI:
+#: `{client:argv}` of `protocol/coganchor/effects.yaml`. No driver starts a shell of its own.
+OWNED = Unit((f"{_DRIVERS}/coganchor/agents/acp.py",), {"{said}": "env"})
 
 
 def programs(
@@ -647,10 +630,9 @@ def test_what_carries_a_route_starts_no_program_the_connector_does_not_declare()
 
 
 def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
-    for name in ("envdriver", "harnessdriver"):
-        # A place that has nothing in it is one that was moved: nothing would say so else.
-        empty = [one for one in UNITS[name].files if not any(ROOT.glob(one))]
-        assert empty == [], name
+    # A place that has nothing in it is one that was moved: nothing would say so else.
+    empty = [one for one in UNITS["envdriver"].files if not any(ROOT.glob(one))]
+    assert empty == []
     given = {
         str(path.relative_to(ROOT))
         for unit in UNITS.values()
@@ -659,13 +641,19 @@ def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
     }
     starting = {
         str(path.relative_to(ROOT))
-        for package in (_COGANCHOR, _DRIVERS, "packages/hmz-drivers/*/*_driver")
+        for package in (_DRIVERS, "packages/hmz-drivers/*/*_driver")
         for path in ROOT.glob(f"{package}/**/*.py")
         if _starts_a_shell(path)
     }
 
-    assert starting >= OTHERS
-    assert starting - given == OTHERS
+    assert starting - given == {*OWNED.files}
+
+
+def test_a_shell_of_a_harness_driver_is_started_by_the_owner_of_its_session() -> None:
+    """Nothing of it is the driver's to start, and it is no more than this."""
+    assert {*_started(OWNED)} == {"/bin/sh", "env", "tail"}
+    assert "{client:argv}" in _declared("coganchor")[0]
+    assert not {*_started(OWNED)} & _declared("harnessdriver")[0]
 
 
 @pytest.mark.parametrize(

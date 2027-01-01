@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import nous
 from hmz.sdk import Ask, Hmz
 from tests.support.doubles_acp import PLAIN, install_plain, plainly
 from tests.support.doubles_core import AGENT, heard, install, started, write_flow
@@ -260,7 +259,7 @@ def test_effort_is_checked_before_open_or_advancing_a_fork(
 def test_no_eligible_model_does_not_open_fire_hooks_or_advance(
     tmp_path: Path, project: Path
 ) -> None:
-    nous.then(AGENT, [f"claude/{OTHER}"])
+    Hmz(project).nous.then(AGENT, [f"claude/{OTHER}"])
 
     placed, first, before, forked, again, fired = _ran(
         project, "ineligible", INELIGIBLE
@@ -313,7 +312,7 @@ def test_a_role_with_no_effort_of_its_own_accepts_empty_and_auto(
 def test_preflight_checks_the_tools_the_fallback_would_have_to_serve(
     tmp_path: Path, project: Path
 ) -> None:
-    nous.then(AGENT, ["litellm/plain"])
+    Hmz(project).nous.then(AGENT, ["litellm/plain"])
 
     goal, plain = _ran(project, "tooled", TOOLED)
 
@@ -327,13 +326,13 @@ def test_preflight_checks_the_tools_the_fallback_would_have_to_serve(
 def test_first_turn_preflight_uses_the_nous_the_run_began_with(
     tmp_path: Path, project: Path
 ) -> None:
-    nous.then(AGENT, [f"claude/{OTHER}"])
+    Hmz(project).nous.then(AGENT, [f"claude/{OTHER}"])
     flow = write_flow(tmp_path / "flows", "snapshot", SNAPSHOT)
     run = Hmz(project).run(flow, "go", agents={"coder": AGENT}, budget={"cost": 1})
     run.start()
     try:
         assert _until((project / "begun").exists)
-        nous.then(AGENT, [])
+        Hmz(project).nous.then(AGENT, [])
         (project / "cleared").touch()
         assert run.wait(60)
     finally:
@@ -350,7 +349,7 @@ def test_preflight_uses_the_owner_grant_even_for_a_pending_fork(
     mcode = tmp_path / "bin" / "mcode"
     mcode.write_text(f"#!{sys.executable}\n{MCODE}")
     mcode.chmod(0o755)
-    nous.then(AGENT, ["mcode/plain"])
+    Hmz(project).nous.then(AGENT, ["mcode/plain"])
 
     offline, before, child, answered, fired = _ran(project, "granted", GRANTED)
 

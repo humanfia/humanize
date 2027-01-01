@@ -35,8 +35,7 @@ def _offline(
     """A unit test reaches nothing outside its own process: :func:`tests.support.standing.offline`.
 
     No build of `coganchor` it depends on, and no env driver loaded, every machine opened as
-    this one. What the Python client of `coganchor` reaches stands in beside these
-    (`packages/hmz-drivers/tests/support/client.py`).
+    this one.
     """
     if not is_unit_test(request.path):
         return

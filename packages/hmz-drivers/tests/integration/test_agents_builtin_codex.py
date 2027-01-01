@@ -25,7 +25,8 @@ from codex_driver.agent import (
     turning,
 )
 from codex_driver.config import CodexAgentConfig
-from hmz.coganchor import models, nous, prices, providers
+from hmz.coganchor import models, prices, providers
+from hmz.coganchor._internal.model.nous import Graph, Node, Nous
 from hmz.coganchor.agents import (
     Failed,
     Moment,
@@ -35,8 +36,7 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.base import KEEPING
 from hmz.coganchor.fence import READ, WRITE
-from hmz.coganchor.types import Graph, Node, Nous
-from hmz.drivers._internal.model.accounts import Model
+from hmz.drivers._internal.model.accounts import Model, Provider
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
 from hmz.drivers._internal.steering import NotOpenError
 from hmz.harnessdrivers._shared.placed import grant
@@ -62,7 +62,7 @@ from tests.support.daemon.agents_helpers import (
 )
 from tests.support.homes import setting
 
-from ..support import client
+from ..support import book
 from ..support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
@@ -80,7 +80,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 #: What every agent here is made with unless a test says otherwise.
@@ -2304,8 +2304,8 @@ def test_goal_turn_effort_follows_role_precedence(
 def test_pinned_goal_stream_and_fork_use_one_thread(
     server: _Server, tmp_path: Path
 ) -> None:
-    nous.put(Nous("pinned", graph=Graph("p", (Node("p", use="codex/gpt-x:low"),))))
-    nous.put(Nous("nested", graph=Graph("p", (Node("p", use="pinned"),))))
+    book.put(Nous("pinned", graph=Graph("p", (Node("p", use="codex/gpt-x:low"),))))
+    book.put(Nous("nested", graph=Graph("p", (Node("p", use="pinned"),))))
     agent = _agent(effort="low", nous="nested")
     session = agent.new(tmp_path)
     list(session.stream("plan", effort="high"))
@@ -2324,7 +2324,7 @@ def test_pinned_goal_stream_and_fork_use_one_thread(
 def test_balanced_goals_use_the_selected_accounts_pin(
     server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, other: str
 ) -> None:
-    providers.add("codex", "beta")
+    providers.lend(Provider("codex", "beta", way="login"), None)
 
     def listed(_cli: str, provider: str = "") -> tuple[Model, ...]:
         return (
@@ -2334,7 +2334,7 @@ def test_balanced_goals_use_the_selected_accounts_pin(
 
     monkeypatch.setattr(models, "offered", listed)
     node = Node("p", balance="round-robin", among=(("codex/gpt-x:low", 1), (other, 1)))
-    nous.put(Nous("mix", graph=Graph("p", (node,))))
+    book.put(Nous("mix", graph=Graph("p", (node,))))
     agent = _agent(nous="mix", effort="low")
     server.turns = [_met, _met, _met]
     first, second = agent.new(tmp_path), agent.new(tmp_path)
@@ -2355,7 +2355,7 @@ def test_skipping_an_ineligible_model_does_not_spend_the_balance_attempt(
         among=(("codex/gpt-x", 1), ("codex/gpt-y", 1)),
         spread=1,
     )
-    nous.put(Nous("pool", graph=Graph("p", (node,))))
+    book.put(Nous("pool", graph=Graph("p", (node,))))
     session = _agent(nous="pool").new(tmp_path)
     server.turns = [_met]
     assert session.pursue("ship", effort="high") == "met it"
@@ -2366,7 +2366,7 @@ def test_invalid_goal_pin_never_starts_a_server(
     spawner: Spawner, tmp_path: Path
 ) -> None:
     node = Node("p", balance="round-robin", among=(("codex/gpt-x:ultracode", 1),))
-    nous.put(Nous("bad", graph=Graph("p", (node,))))
+    book.put(Nous("bad", graph=Graph("p", (node,))))
     with pytest.raises(Failed) as raised:
         _agent(nous="bad").new(tmp_path).pursue("ship", effort="high")
     assert raised.value.fault == "missing"
@@ -2377,7 +2377,7 @@ def test_goal_fallback_keeps_watchers_usage_and_turn_ownership(
     server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
-    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    book.then("codex/gpt-x", ["codex/gpt-y"])
     server.turns = [_met]
     agent = _agent()
     session = agent.new(tmp_path)
@@ -2407,7 +2407,7 @@ def test_interrupted_goal_on_a_fallback_leaves_the_next_turn_alone(
     server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
-    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    book.then("codex/gpt-x", ["codex/gpt-y"])
     server.turns = [_met]
     agent = _agent()
     session = agent.new(tmp_path)
@@ -2495,7 +2495,7 @@ def test_native_file_and_skill_inputs_survive_effort_fallback(
     server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
-    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    book.then("codex/gpt-x", ["codex/gpt-y"])
     server.skills = [{"name": "lint", "path": "/s/lint/SKILL.md"}]
     (tmp_path / "README.md").write_text("hello")
     session = _agent().new(tmp_path)
@@ -2517,7 +2517,7 @@ def test_stand_in_rechecks_permissions_and_stops_every_server(
     spawner: Spawner, server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
-    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    book.then("codex/gpt-x", ["codex/gpt-y"])
     agent = _agent(web_search=True)
     session = agent.new(tmp_path)
     list(session.stream("allowed", effort="high"))
@@ -2584,7 +2584,7 @@ def test_goal_fallback_skips_accounted_codex(
 
     monkeypatch.setattr(providers, "find", find)
     monkeypatch.setattr(models, "offered", offering(Model("claude-stand-in", ("low",))))
-    nous.then("claude/claude-stand-in", ["codex@gw/gpt-y"])
+    book.then("claude/claude-stand-in", ["codex@gw/gpt-y"])
     agent = ClaudeCodeAgent(
         ClaudeCodeAgentConfig(model="claude-stand-in", effort="", memory=False)
     )
@@ -2605,7 +2605,7 @@ def test_same_model_downstream_pin_beats_inherited_effort(
     inherited: str,
 ) -> None:
     monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
-    nous.put(
+    book.put(
         Nous(
             "same-pin",
             graph=Graph(
@@ -2632,7 +2632,7 @@ def test_fork_after_effort_fallback_continues_parent_thread(
         "offered",
         offering(Model("gpt-x", ("low",)), Model("gpt-y", ("low", "high"))),
     )
-    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    book.then("codex/gpt-x", ["codex/gpt-y"])
     session = _agent().new(tmp_path)
     list(session.stream("plan", effort="high"))
     child = session.fork()

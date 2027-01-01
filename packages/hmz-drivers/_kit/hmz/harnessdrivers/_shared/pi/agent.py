@@ -700,10 +700,11 @@ class PiSession(StreamSessionBase):
             and not self._agent.works_afar
             and getattr(self._turn_config, "compiled", True)
         ):
-            # A machine directory that is not this user's alone is a cache unmade, not a turn
-            # refused: the compile it would have saved is all that is lost.
+            # A machine directory that is not there, or not this user's alone, is a cache unmade
+            # and not a turn refused: the compile it would have saved is all that is lost.
             with contextlib.suppress(OSError):
-                added[_COMPILED] = str(places.machine().joinpath(*_CACHE))
+                if places.private_directory(at := places.machine_path()):
+                    added[_COMPILED] = str(at.joinpath(*_CACHE))
         return added
 
     def _extension(self) -> Path:

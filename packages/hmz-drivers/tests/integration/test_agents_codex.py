@@ -11,7 +11,6 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
-import sys
 import threading
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +18,6 @@ import psutil
 import pytest
 
 from codex_driver.agent import CodexAgent
-from hmz.coganchor import nous
 from hmz.coganchor.agents import (
     Event,
     Failed,
@@ -40,6 +38,7 @@ from tests.support.doubles_agents import (
 )
 from tests.support.homes import setting
 
+from ..support import book
 from ..support.owner_scripted import fenced
 
 if TYPE_CHECKING:
@@ -55,10 +54,6 @@ def codex(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
 
 def _on(monkeypatch: pytest.MonkeyPatch, platform: str) -> None:
     """Has Humanize take this machine for one of another system."""
-    if sys.platform != "linux":
-        # Which has no `prctl` to end what Humanize starts with it.
-        ends = "hmz.coganchor.machines.asking.ends_with_us"
-        monkeypatch.setattr(ends, lambda: None)
     monkeypatch.setattr("sys.platform", platform)
 
 
@@ -205,7 +200,7 @@ def test_an_opening_turn_the_server_never_answered_is_taken_on_a_new_thread(
     codex: Standins,
 ) -> None:
     agent = CodexAgent(CONFIG)
-    nous.retrying(agent.spec, 1, "constant", 0)
+    book.retrying(agent.spec, 1, "constant", 0)
     (codex.bin / "vanishes").write_text("1")
 
     assert agent.new()("vanish") == "vanish"

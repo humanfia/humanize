@@ -8,8 +8,7 @@ directory of whoever runs it, which `tests/integration/test_core_suite.py` holds
 home, temp dir and sign-ins its own;
 `tests/support/unit.py` applies offline stand-ins to every `tests/unit/` tree; and
 `tests/support/integration.py` provides integration fixtures and process cleanup for every
-`tests/integration/` tree. `packages/hmz-drivers/tests/support/client.py` keeps the Python client
-of `coganchor`, which every package starts agents through, from what is outside a test.
+`tests/integration/` tree.
 """
 
 import os
@@ -25,5 +24,4 @@ pytest_plugins = [
     "tests.support.homes",
     "tests.support.unit",
     "tests.support.integration",
-    "packages.hmz-drivers.tests.support.client",
 ]

@@ -14,7 +14,7 @@ from hmz.drivers._internal.places import config
 if TYPE_CHECKING:
     from pathlib import Path
 
-__all__ = ["MACHINES", "machines_in", "read", "switch", "where"]
+__all__ = ["MACHINES", "machines_in", "number", "read", "switch", "where"]
 
 #: Where the machines are kept, by driver and then by name.
 MACHINES = "machines"
@@ -67,3 +67,11 @@ def switch(key: str, *, otherwise: bool) -> bool:
     """
     said = read().get(key)
     return said if isinstance(said, bool) else otherwise
+
+
+def number(key: str) -> float | None:
+    """A setting that is a number, or None where the file says none."""
+    said = read().get(key)
+    if isinstance(said, bool) or not isinstance(said, int | float):
+        return None
+    return float(said)

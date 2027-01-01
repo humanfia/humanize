@@ -12,7 +12,6 @@ import pytest
 from claude_driver import claude_agent as driver
 from claude_driver import claude_reading
 from claude_driver.background import Background
-from hmz.coganchor import nous
 from hmz.coganchor.agents import Budget, Failed, Moment, Unrecoverable, Verdict
 from hmz.coganchor.agents.session_process import StreamSessionBase
 from hmz.drivers._internal.model.accounts import Provider
@@ -20,6 +19,7 @@ from hmz.drivers._internal.model.budget import Counting
 from tests.support.doubles_agents import Standins, standins
 from tests.support.homes import setting
 
+from ..support import book
 from ..support.harness_owner import BUILTIN, Owner
 from ..support.harness_programs import starting
 from ..support.harness_talk import Talk, agent
@@ -1041,7 +1041,7 @@ def test_a_stand_in_keeps_the_turns_deadline(
     claude: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.15)
-    nous.then("claude/claude-gone", ["claude/claude-stand-in"])
+    book.then("claude/claude-gone", ["claude/claude-stand-in"])
     agent = driver.ClaudeCodeAgent(
         driver.ClaudeCodeAgentConfig(model="claude-gone", effort="high")
     )
@@ -1059,7 +1059,7 @@ def test_a_stand_in_keeps_the_turns_deadline(
 
 def test_a_failed_turn_or_a_ceiling_abandons_its_work(claude: Standins) -> None:
     agent = driver.ClaudeCodeAgent(CONFIG)
-    nous.retrying(agent.spec, 2, "constant", 0)
+    book.retrying(agent.spec, 2, "constant", 0)
     session = agent.new()
     with pytest.raises(Unrecoverable, match="failed turn"):
         session("failure")

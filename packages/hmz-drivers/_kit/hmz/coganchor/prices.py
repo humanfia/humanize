@@ -2,9 +2,9 @@
 
 A token count says how much work was done and nothing about what it came to. The unit prices
 are somebody else's to keep -- they change on the vendors' own schedule, and a list written
-down in here would be wrong the week after it was written -- so they are fetched from
-OpenLLMPrices, which is one JSON file of them, and kept in Humanize's directory for this
-machine.
+down in here would be wrong the week after it was written -- so they are OpenLLMPrices', one JSON
+file of them, which the owner fetches, keeps and hands over as a session is opened
+(:func:`published`).
 
 Save two things that list does not say. What a request costs at a service tier dearer than the
 standard one -- Claude's fast mode, and OpenAI's, twice every standard rate on the models they
@@ -17,103 +17,51 @@ its provider charges more for -- OpenAI's data-residency hosts, Anthropic's US-o
 and the clouds' regional and data-zone endpoints (:data:`_PLACED`): a multiple of everything
 the request comes to.
 
-Two rules hold this whole module up. **Nothing here may cost a prompt its responsiveness**:
-`price` and `cost` read what was already kept and never reach for the network, and fetching
-is asked for by whoever has time for it: on a thread of its own, or -- by a run that a cost
-cap is to hold, before its first turn -- held to the fetch's own timeout. And **a model
-nobody lists reads as tokens alone**: the list covers a few dozen models and Humanize drives
+One rule holds this whole module up: **a model nobody
+lists reads as tokens alone**: the list covers a few dozen models and Humanize drives
 whatever CLI you have, so answering nothing is the ordinary case rather than the broken one.
 A `$0.00` against a model nobody priced would be a lie about a bill -- and so would a total
 that left out what it could not price without saying so: a :class:`Quote` says whether every
 token it counts was priced as itself, and what was not.
 
-A run reads the list once, as it starts (:func:`read`), and prices everything of its own off
-that one reading for its whole life: a refresh landing while it goes changes nothing in it.
-
 And one rule turns the other way: **a price that is not a number stops everything**. A list
 with a `NaN` or an infinity in it -- a malformed snapshot, a file the setting `prices`
 names -- is not a list to price some models from and shrug at the rest: one such figure added
 to a run's spend makes it a spend no cost cap can hold, and the turns after it would run on
-the person's money with nothing counting. So `price` and `cost` raise :class:`PriceError`
-for as long as the list is like that, and a run is refused before its first turn rather than
-started on a bill nobody can read.
+the person's money with nothing counting. So reading such a list raises :class:`PriceError`.
 """
 
 from __future__ import annotations
 
-import contextlib
-import http.client
-import json
 import math
-import os
-import pathlib
 import re
-import threading
-import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor._internal import atomic
-from hmz.coganchor._internal.places import machine
-
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
 
 __all__ = [
     "ANTHROPIC_US",
     "CLOUD_REGIONAL",
     "FOUNDRY_ZONE",
+    "NOTHING",
     "OPENAI_RESIDENCY",
-    "SOURCE",
     "Listing",
     "Placed",
     "Price",
     "PriceError",
     "Quote",
     "Served",
-    "cost",
-    "due",
     "placed",
-    "price",
     "published",
-    "read",
-    "ready",
-    "refresh",
-    "tiered",
-    "where",
 ]
-
-#: The one JSON file OpenLLMPrices is over. There is no API beside it: the site itself reads
-#: this and nothing else, so this is the whole of the source rather than a scrape of a page.
-SOURCE = "https://openllmprices.com/data/prices.json"
 
 #: What names another file or another URL to read instead, and what turns the fetching off
 #: altogether -- which is what an air-gapped install wants, and what this suite is run under
 #: so that no test ever reaches the network.
 WHENCE = "prices"
-
-#: How old what is kept may get before a refresh is worth making. A vendor's price moves a
-#: few times a year, so a day is far oftener than it needs to be and cheap besides: the fetch
-#: is conditional, and an unchanged file comes back as three hundred and four bytes of nothing.
-STALE = 24 * 60 * 60.0
-
-#: How long the fetch is given before it is left for another day -- and how long a run held
-#: to a cost waits for it before its first turn, which is the only time anybody waits on it.
-_WAITING = 20.0
-
-#: How often a run waiting on the fetch looks up to see whether it has been stopped.
-_GLANCE = 0.1
-
-#: How old a half-written copy beside the list must be before it is taken for one a process
-#: died writing rather than one being written now. Writing one takes milliseconds.
-_ABANDONED = 10 * 60.0
-
-#: The most that will be read from the source. It is two and a half megabytes today; this is
-#: the cap that says a redirect onto something else is not a file to parse.
-_MOST = 64 * 1024 * 1024
 
 #: A price is per this many tokens, which is what the file's own `unit` says.
 _MILLION = 1_000_000
@@ -330,36 +278,12 @@ _ROUTED = re.compile(r"^(?:bedrock|vertex|azure|aws|gcp)-")
 #: A list with nothing on it, which is what nothing kept reads as.
 _NOTHING: Mapping[str, Price] = MappingProxyType({})
 
-_lock = threading.Lock()
-#: What was last read off the disk, and the modification time it was read at -- so that a
-#: refresh landing is picked up without the file being parsed again on every draw. Never
-#: changed once read: a refresh puts another in its place, and a reading taken before it
-#: (:class:`Listing`) goes on holding this one.
-_listing: Mapping[str, Price] | PriceError | None = None
-_read_from: tuple[str, float] | None = None
-#: Why the list last fetched was refused, by where it would have been kept and where it was
-#: fetched from: a list that is not kept is still one that was wrong, and serving what was
-#: kept before it as though nothing had happened would hide that. Another home, or another
-#: source -- `prices = false` among them -- is another list, which this says nothing of.
-_refused: dict[tuple[str, str], str] = {}
-#: Whether a fetch is already running, and when one was last attempted, by where it would be
-#: kept and where it is fetched from: a source that is down must not be asked again on every
-#: redraw of a screen, and another source -- one the setting was changed to -- is another
-#: list, asked the next time anybody asks.
-_fetching = False
-_tried: dict[tuple[str, str], float] = {}
-#: Set whenever no fetch is running, so that a caller who needs what one brings can wait on
-#: one somebody else already started rather than starting a second.
-_idle = threading.Event()
-_idle.set()
-
 
 class PriceError(ValueError):
     """The price list gives some model a price that is not a finite number of dollars.
 
-    Raised by :func:`price` and :func:`cost` for as long as it does, whichever model is asked
-    about: what the list is wrong about is not known to stop at the one model it was caught
-    on. The message says which list, which model, and what to do about it.
+    Raised of the whole list: what it is wrong about is not known to stop at the one model it
+    was caught on. The message says which list, which model, and what to do about it.
     """
 
 
@@ -390,18 +314,6 @@ class Price:
     tiers: Mapping[int, Mapping[str, float]] = field(
         default_factory=dict[int, "Mapping[str, float]"]
     )
-
-
-def where() -> pathlib.Path:
-    """Where what was fetched is kept.
-
-    Returns:
-      The file, under Humanize's directory for this machine: it is a copy of what anybody can
-      fetch again, not anything of yours for machines sharing a home to share. It holds the
-      newest version of the list and nothing else: the source carries three years of dated
-      snapshots, and what a run costs is what it costs today.
-    """
-    return machine() / "prices.json"
 
 
 @dataclass(frozen=True, slots=True)
@@ -798,6 +710,10 @@ def _dollars(tokens: float, rate: float) -> float:
     return tokens * (rate / _MILLION)
 
 
+#: The list that prices nothing, before the owner handed one over.
+NOTHING = Listing(_NOTHING)
+
+
 def published(document: Mapping[str, Any]) -> Listing:
     """The prices of a list in the form its source publishes it, read from no file.
 
@@ -808,52 +724,7 @@ def published(document: Mapping[str, Any]) -> Listing:
     Raises:
       PriceError: If it prices a model at something not a finite number.
     """
-    return Listing(_index_of(_trim(dict(document), "", "") or {}))
-
-
-def read() -> Listing:
-    """The price list as it is kept now, read once: what a run prices by for its whole life.
-
-    Reads what was already kept and never reaches for the network: a run that a cost cap is
-    to hold asks for a stale or missing list first (:func:`ready`).
-
-    Returns:
-      The reading, which a refresh landing later changes nothing in. Empty where nothing is
-      kept, or nothing of this user's alone can be.
-
-    Raises:
-      PriceError: If the list gives any model a price that is not a finite number.
-    """
-    return Listing(_index())
-
-
-def price(model: str) -> Price | None:
-    """What one model costs, if anybody lists it, as the list is kept now (:meth:`Listing.price`).
-
-    Raises:
-      PriceError: If the list gives any model a price that is not a finite number.
-    """
-    return read().price(model)
-
-
-def tiered(
-    request: Mapping[str, float],
-    model: str,
-    *,
-    hour: float = 0.0,
-    tier: str = "",
-    place: str = "",
-) -> dict[str, float]:
-    """Which of one request's tokens the list kept now prices at a tier not the standard one.
-
-    As :meth:`Listing.tiered` says, and empty for a list that cannot be read -- which
-    :func:`cost` is the one to say.
-    """
-    try:
-        listing = read()
-    except PriceError:
-        return {}
-    return listing.tiered(request, model, hour=hour, tier=tier, place=place)
+    return Listing(_index_of(_trim(dict(document)) or {}))
 
 
 def placed(base_url: str) -> str:
@@ -870,31 +741,6 @@ def placed(base_url: str) -> str:
 
     host = (urlsplit(base_url).hostname or "").lower()
     return OPENAI_RESIDENCY if _RESIDENT.fullmatch(host) else ""
-
-
-def cost(
-    usage: Mapping[str, float],
-    model: str,
-    *,
-    hour: float = 0.0,
-    tiered: Mapping[str, float] | None = None,
-) -> float | None:
-    """What some tokens came to, in US dollars, as the list is kept now: a floor.
-
-    As :meth:`Listing.quote` reckons it, for a figure that is only ever shown as one -- what
-    a run is held to is quoted whole, its completeness with it.
-
-    Returns:
-      The money, or None both for a model nobody lists and for a reckoning none of whose
-      kinds this model is priced for -- a caller MUST show either as tokens alone rather than
-      as nothing spent. A kind that is not priced adds nothing, so what comes back is what the
-      priced kinds came to: a floor, and never more than the truth.
-
-    Raises:
-      PriceError: If the list gives any model a price that is not a finite number.
-    """
-    quote, priced = _reckoned(read().price(model), usage, hour, tiered)
-    return quote.dollars if priced else None
 
 
 def _surcharge(per: Mapping[str, float]) -> float | None:
@@ -951,234 +797,7 @@ def _named(per: Mapping[str, float], kind: str) -> str:
     return named if named in per else _INSTEAD.get(named, "")
 
 
-def refresh(*, wait: bool = False) -> bool:
-    """Fetches the list again, if what is kept has got old.
-
-    Asked for by whoever has the time for it -- the interface as it opens, a run as it
-    starts -- and never by the drawing of a figure. It runs on a thread of its own, it is
-    conditional on the etag of what is already here, and every way it can go wrong ends with
-    what was kept still being served: a price list that could stop a run would be worth less
-    than no price list. Save one: a list that gives a price that is not a finite number is
-    not kept, and :func:`price` and :func:`cost` raise :class:`PriceError` until a fetch
-    brings one that does not.
-
-    Args:
-      wait: Whether to fetch on this thread instead of on one of its own. For a caller that
-        has somewhere to report the answer, and for a test.
-
-    Returns:
-      Whether the list was fetched and kept, which is only ever answered for a caller that
-      waited: one left running answers False because it has not happened yet.
-    """
-    global _fetching  # noqa: PLW0603 -- one list per process, held beside it
-    whence = _whence()
-    if not whence:
-        return False  # somebody has said not to reach for it at all
-    now = time.monotonic()
-    asked = _asked(whence)
-    with _lock:
-        if _fetching or _waiting(asked, now):
-            return False
-        if not wait and _fresh():
-            return False  # what is kept is new enough to go on serving
-        _fetching = True
-        _tried[asked] = now
-        _idle.clear()
-    if wait:
-        try:
-            return _fetch(whence)
-        finally:
-            _release()
-    threading.Thread(target=_fetching_now, args=(whence,), daemon=True).start()
-    return False
-
-
-def _fetching_now(whence: str) -> None:
-    """Fetches on the thread this was started on, and lets go however it goes."""
-    try:
-        _fetch(whence)
-    finally:
-        _release()
-
-
-def _release() -> None:
-    """Marks the fetch as over, so that the next stale read may make another."""
-    global _fetching  # noqa: PLW0603 -- one list per process, held beside it
-    with _lock:
-        _fetching = False
-        _idle.set()
-
-
-def ready(*, stopped: Callable[[], bool] | None = None) -> bool:
-    """Brings what is kept up to date before a run that a cost cap is to hold.
-
-    A cap in dollars can only stop what can be priced, and a machine that has only ever run
-    `hmz run` has never opened the interface that fetches the list in the background -- so a
-    run that is about to be held to one asks for it here, before its first turn. Only where
-    what is kept is stale or missing, and on the rules :func:`refresh` keeps: refusable, and
-    tried at most once an hour in a process. The fetch is on a thread of its own, a fetch
-    already in the air is waited on rather than doubled, and the wait is held to the fetch's
-    own timeout by the clock -- one that outlasts it lands for the turns after the first.
-    Every way it goes wrong leaves what was kept serving, and none of them stops the run but
-    the one :class:`PriceError` is for.
-
-    Args:
-      stopped: Asked as it waits, so that a run stopped in the meantime is not held up.
-
-    Returns:
-      Whether there is a list kept to price with now, however old.
-
-    Raises:
-      PriceError: If the list fetched, or the one kept, gives a price that is not a finite
-        number.
-    """
-    if due():
-        refresh()
-        until = time.monotonic() + _WAITING
-        while not _idle.wait(_GLANCE):
-            if time.monotonic() >= until or (stopped is not None and stopped()):
-                break
-    return bool(_index())
-
-
-def due() -> bool:
-    """Whether a run held to a cost cap asks for the list before its first turn (:func:`ready`).
-
-    It does where what is kept is stale or missing and fetching is not turned off: what a
-    check that fetches nothing can answer of the kept list is then not what the run is
-    priced by. Whether the fetch is made is :func:`refresh`'s to say, a source asked at most
-    once an hour in a process -- the run's own, which may not be the one asking this.
-    """
-    return not _fresh() and bool(_whence())
-
-
-def _asked(whence: str) -> tuple[str, str]:
-    """What a fetch is held to the hour by: where it would be kept, and where it is from."""
-    try:
-        return (str(where()), whence)
-    except OSError:
-        return ("", whence)
-
-
-def _waiting(asked: tuple[str, str], now: float) -> bool:
-    """Whether a fetch of what `asked` names was tried within the hour, and must wait.
-
-    Not while the source is refused: what is to be done about that is to fix it, and a source
-    fixed is to be read the next time anybody asks. Under the lock.
-    """
-    tried = _tried.get(asked)
-    return tried is not None and now - tried < STALE / 24 and asked not in _refused
-
-
-def _whence() -> str:
-    """The source, which the setting `prices` may point elsewhere or turn off entirely."""
-    from hmz.coganchor._internal import settings
-
-    return settings.source(WHENCE, otherwise=SOURCE)
-
-
-def _fresh() -> bool:
-    """Whether what is kept is new enough that fetching it again would buy nothing."""
-    try:
-        return time.time() - where().stat().st_mtime < STALE
-    except OSError:
-        return False
-
-
-def _fetch(whence: str) -> bool:
-    """Reads the source and keeps what it says, or leaves what is kept exactly as it was.
-
-    Args:
-      whence: The URL, or a path for a caller pointing this at a file.
-
-    Returns:
-      Whether what is kept is now the source's.
-    """
-    try:
-        kept = where()
-    except OSError:
-        # Nowhere of this user's alone to keep it on this machine: nothing kept, nothing failed.
-        return False
-    _sweeps(kept)
-    asked = (str(kept), whence)
-    held = _held(kept)
-    # The etag only where it belongs to the source being asked. Replayed at another, a 304
-    # would date the first source's prices forward and go on serving them as this one's.
-    was = str(held.get("etag") or "") if held.get("source") == whence else ""
-    try:
-        if "://" not in whence:
-            body, etag = _from_file(whence)
-        else:
-            body, etag = _over_http(whence, was)
-    except _Unchanged:
-        # The etag matched, so what is here is the source's: dated forward rather than
-        # written again, which is what stops the next read fetching it all over.
-        with contextlib.suppress(OSError):
-            os.utime(kept)
-        _refused.pop(asked, None)
-        return True
-    except (OSError, http.client.HTTPException, urllib.error.URLError, ValueError):
-        # The network is gone, the file is, or the answer stopped half way through. Every
-        # one of them leaves what was kept still serving: nothing here may fail a run.
-        return False
-    try:
-        loaded: object = json.loads(body)
-    except ValueError:
-        return False
-    try:
-        trimmed = _trim(loaded, whence, etag)
-    except PriceError as why:
-        # Not kept, so that the list kept before it goes on being a list of numbers -- and
-        # not dropped either: it is what the source says now, and every price is refused
-        # until it says something else.
-        _refused[asked] = f"the price list at {whence} {why}"
-        return False
-    if trimmed is None:
-        return False  # not the shape this reads, or not priced in dollars a token
-    _refused.pop(asked, None)
-    return _keep(kept, trimmed)
-
-
-class _Unchanged(Exception):  # noqa: N818 -- an answer rather than a failure
-    """The source says what is already kept here is what it has."""
-
-
-def _over_http(whence: str, etag: str) -> tuple[bytes, str]:
-    """Fetches the list, asking for it only if it has changed.
-
-    Args:
-      whence: The URL.
-      etag: What the copy already here came back with, or nothing.
-
-    Returns:
-      The body and the etag to keep beside it.
-
-    Raises:
-      _Unchanged: If the source says what is kept is current.
-    """
-    asked = urllib.request.Request(  # noqa: S310 -- the scheme is checked below
-        whence, headers={"Accept": "application/json", "User-Agent": "humanize"}
-    )
-    if asked.type not in {"http", "https"}:
-        msg = f"prices come over http, not {asked.type}"
-        raise ValueError(msg)
-    if etag:
-        asked.add_header("If-None-Match", etag)
-    try:
-        with urllib.request.urlopen(asked, timeout=_WAITING) as answer:  # noqa: S310
-            return answer.read(_MOST), str(answer.headers.get("ETag") or "")
-    except urllib.error.HTTPError as why:
-        if why.code == 304:  # noqa: PLR2004 -- not modified, which is the good answer
-            raise _Unchanged from why
-        raise
-
-
-def _from_file(whence: str) -> tuple[bytes, str]:
-    """Reads the list off the disk, for whoever pointed this at a copy of it."""
-    return pathlib.Path(whence).read_bytes(), ""
-
-
-def _trim(loaded: object, whence: str, etag: str) -> dict[str, Any] | None:
+def _trim(loaded: object) -> dict[str, Any] | None:
     """Cuts the source down to the prices, and refuses anything it cannot read as money.
 
     The file is three years of dated snapshots and every modality each model takes, of which
@@ -1187,8 +806,6 @@ def _trim(loaded: object, whence: str, etag: str) -> dict[str, Any] | None:
 
     Args:
       loaded: The whole document.
-      whence: Where it came from, kept so that a cache filled from a copy says so.
-      etag: What to send back next time.
 
     Returns:
       What to keep, or None for a document this cannot read -- which includes one priced in
@@ -1245,13 +862,7 @@ def _trim(loaded: object, whence: str, etag: str) -> dict[str, Any] | None:
             }
     if not models:
         return None
-    return {
-        "source": whence,
-        "etag": etag,
-        "fetched": time.time(),
-        "date": str(listed.get("date") or ""),
-        "models": models,
-    }
+    return {"models": models}
 
 
 def _rates(said: object) -> dict[str, float]:
@@ -1386,120 +997,6 @@ def _finite(named: str, kind: str, rate: float) -> float:
         )
         raise PriceError(msg)
     return dollars
-
-
-def _keep(kept: pathlib.Path, trimmed: dict[str, Any]) -> bool:
-    """Writes what was fetched, whole or not at all.
-
-    Through :func:`hmz.atomic.writes`: two Humanize processes refresh this on their
-    own clocks, and a reader must never see half a file -- nor a writer find its copy beside
-    it already moved away by the other's.
-
-    Args:
-      kept: Where it goes.
-      trimmed: What to write.
-
-    Returns:
-      Whether it landed.
-    """
-    try:
-        kept.parent.mkdir(parents=True, exist_ok=True)
-        atomic.writes(kept, json.dumps(trimmed))
-    except OSError:
-        return False
-    with _lock:
-        global _read_from  # noqa: PLW0603 -- one list per process, held beside it
-        _read_from = None  # so the next read picks this up rather than what it holds
-    return True
-
-
-def _sweeps(kept: pathlib.Path) -> None:
-    """Takes away the copies a process died half way through writing beside the list.
-
-    A fetch runs on a thread nothing waits for, so a process that exits mid-write leaves its
-    copy behind: `.prices.json.<random>.new` as written now, and `prices.json.<pid>` as it
-    was written before. Only ones left long enough that nobody can still be writing them, and
-    only here, on the fetch's own thread -- reading a price stays one file read.
-    """
-    now = time.time()
-    for left in (
-        *kept.parent.glob(f".{kept.name}.*.new"),
-        *kept.parent.glob(f"{kept.name}.*"),
-    ):
-        with contextlib.suppress(OSError):
-            if now - left.stat().st_mtime > _ABANDONED:
-                left.unlink()
-
-
-def _held(kept: pathlib.Path) -> dict[str, Any]:
-    """What is on the disk now, as it was written -- or nothing, for every way that fails."""
-    try:
-        loaded: object = json.loads(kept.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return cast("dict[str, Any]", loaded) if isinstance(loaded, dict) else {}
-
-
-def _index() -> Mapping[str, Price]:
-    """The prices as they were last kept, read once and then held.
-
-    Re-read when the file under it has moved, which is how a refresh landing on a thread of
-    its own reaches a screen that is already drawing figures.
-
-    Returns:
-      One entry per way of spelling a model that is listed, which is what `price` looks in:
-      never changed once read, so that a reading of it is one for good.
-
-    Raises:
-      PriceError: If the list last fetched, or the one kept, gives a price that is not a
-        finite number.
-    """
-    global _listing, _read_from  # noqa: PLW0603 -- one list per process, held beside it
-    try:
-        kept = where()
-    except OSError:
-        # The machine's directory is not this user's alone, so nothing in it is read as theirs.
-        return _NOTHING
-    try:
-        stamp = kept.stat().st_mtime
-    except OSError:
-        stamp = 0.0
-    # The path as well as the time it was written: a home moved out from under this -- which
-    # is what a suite does to every test -- is another list, however old either of them is.
-    at = (str(kept), stamp)
-    with _lock:
-        if refused := _refused.get((str(kept), _whence())):
-            raise PriceError(refused)
-        if _listing is None or at != _read_from:
-            _read_from = at
-            try:
-                _listing = _read(kept)
-            except PriceError as why:
-                _listing = why
-        if isinstance(_listing, PriceError):
-            raise PriceError(*_listing.args)
-        return _listing
-
-
-def _read(kept: pathlib.Path) -> Mapping[str, Price]:
-    """Builds the lookup out of what was kept, as nothing can change it.
-
-    Args:
-      kept: The file.
-
-    Returns:
-      Every listed model under every spelling of it this can recognise. An id wins over a
-      name, two models never being one because their display names squash the same.
-
-    Raises:
-      PriceError: If it prices a model at something not a finite number, which a list kept
-        before such a list was refused may.
-    """
-    try:
-        return _index_of(_held(kept))
-    except PriceError as why:
-        msg = f"the price list kept at {kept} {why}, or delete it"
-        raise PriceError(msg) from None
 
 
 def _index_of(held: Mapping[str, Any]) -> Mapping[str, Price]:

@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor.transport import Road, Target
 from hmz.sdk._internal import where
 from hmz.sdk._internal.reach import (
     ProcessPipe,
@@ -214,29 +213,7 @@ def test_ssh_that_cannot_reach_the_host_fails_with_what_ssh_said(
     pipe.close()
 
 
-@pytest.mark.parametrize("account", ["sh", "bash", "ksh", "zsh", "csh", "tcsh"])
-def test_ssh_preserves_arguments_read_by_the_account_shell(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, account: str
-) -> None:
-    doubles_ssh.faked(tmp_path, monkeypatch, shell=account)
-    road = Road.to(Target.parse("ssh://box"))
-    for words in (
-        ["=sh", "=missing-program"],
-        [
-            "",
-            "v1!2",
-            "!7",
-            "a!0b",
-            "it's $HOME!history",
-            "literal \\041\nand a trailing newline\n",
-        ],
-    ):
-        said = road.run(["/bin/sh", "-c", r'printf "%s\0" "$@"', "sh", *words])
-        assert said.returncode == 0, said.stderr
-        assert said.stdout == b"".join(os.fsencode(word) + b"\0" for word in words)
-
-
-@pytest.mark.parametrize("package", ["coganchor", *copies("reach/ssh")])
+@pytest.mark.parametrize("package", copies("reach/ssh"))
 @pytest.mark.parametrize(
     ("key", "value", "read"),
     [

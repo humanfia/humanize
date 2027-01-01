@@ -410,12 +410,15 @@ def test_a_host_is_imported_by_its_alias_too(machines: mock.Mock) -> None:
     )
 
 
-def test_an_import_never_writes_over_a_machine_typed_in(
-    machines: mock.Mock, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("made", [{"made": "typed"}, {}])
+def test_an_import_never_writes_over_a_machine_not_said_to_be_imported(
+    machines: mock.Mock, capsys: pytest.CaptureFixture[str], made: dict[str, str]
 ) -> None:
     machines.discover.return_value = FOUND
+    typed = MachineRecord("ssh", "box", {"host": "h", **made})
+    machines.list.return_value = _listed(typed)
 
-    # `box` is typed in: named, refused; not named, passed over.
+    # `box` is typed in, as is one that does not say: named, refused; not named, passed over.
     assert main(["machine", "import", "ssh", "box", "--update"]) == 1
     assert "box was typed in" in capsys.readouterr().err
     machines.set.assert_not_called()

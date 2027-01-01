@@ -14,12 +14,10 @@ of these CLIs already takes a tool it was not shipped with. It is spoken here ra
 through a client library for the reason `hmz.coganchor` speaks its own protocol here: what is
 needed is four methods of a JSON-RPC subset over a pipe, in a process that is threaded rather
 than asynchronous, and every library for it is written the other way round. What a backend is
-handed is a command to run -- `coganchor internal tools` -- which relays that pipe to this
-process. The callback therefore runs where the flow is, which is the whole point: a tool that
-ran anywhere else would be a subprocess and not a callback. The bridge is the same wherever the
-CLI runs: the `coganchor` the cog puts first on the PATH of a turn that takes callbacks, which
-carries each line to the cog, and the cog to this process
-(:mod:`hmz.coganchor.agents.callbacks`).
+handed is a command to run, which the owner of the turn's session names and answers. The callback
+therefore runs where the flow is, which is the whole point: a tool that ran anywhere else would
+be a subprocess and not a callback. A CLI that asks for a tool in its own stream is answered here
+instead (:func:`serve`).
 
 What is offered is the agent's rather than one conversation's. A CLI is told about its tools
 where it is started, and some of these are started once per agent and hold every conversation
@@ -42,11 +40,7 @@ if TYPE_CHECKING:
         ReflectiveToolProtocol as ReflectiveTool,
     )
 
-__all__ = ["COMMAND", "PROTOCOL", "ToolFailed", "Toolbox", "serve"]
-
-#: What a CLI is told to run to reach the flow's tools: the `coganchor` a turn that takes
-#: callbacks finds first on its PATH (`coganchor(1)`, `--callbacks`).
-COMMAND = ("coganchor", "internal", "tools")
+__all__ = ["PROTOCOL", "ToolFailed", "Toolbox", "serve"]
 
 #: The version of the protocol this speaks, which is what a client is answered with. The
 #: revision every one of these CLIs shipped against; a client asking for another is answered
@@ -77,8 +71,8 @@ class Toolbox:
 
     def __init__(self) -> None:
         """Initializes a toolbox nothing has been put in."""
-        #: What a coding agent is told to run to reach these.
-        self.relay: tuple[str, ...] = COMMAND
+        #: What a coding agent is told to run to reach these, as its owner says it.
+        self.relay: tuple[str, ...] = ()
         #: What each conversation is offering, by the id of the conversation: a session that
         #: stops offering something takes it away, and one that never offered anything is not
         #: in here at all.

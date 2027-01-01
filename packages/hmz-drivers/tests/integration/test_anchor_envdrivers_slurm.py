@@ -1,7 +1,7 @@
-"""A job of a Slurm cluster held for an environment and reached by `srun`, end to end.
+"""A job of a Slurm cluster held for an environment, from its `sbatch` to its `scancel`.
 
 Against the fake `sbatch`, `squeue`, `scancel` and `srun` in `doubles_anchor`, whose one node
-is this machine: the job really runs here, and the anchor opened on its target really answers.
+is this machine: the job really runs here.
 """
 
 from __future__ import annotations
@@ -12,8 +12,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import AnchorConfig
-from hmz.coganchor.machines import Mapped
 from slurm_driver.job import JobConfig, jobs
 from tests.support.doubles_anchor import Fakes, slurm
 
@@ -58,9 +56,7 @@ def _config(workspace: Path) -> JobConfig:
     )
 
 
-def test_a_job_is_submitted_reached_by_srun_and_cancelled(
-    cluster: Fakes, workspace: Path
-) -> None:
+def test_a_job_is_submitted_held_and_cancelled(cluster: Fakes, workspace: Path) -> None:
     machine = _config(workspace).create()
 
     job = machine.submit()
@@ -76,16 +72,6 @@ def test_a_job_is_submitted_reached_by_srun_and_cancelled(
         assert submitted[submitted.index("--wrap") + 1] == "exec sleep 2147483647"
         assert submitted[submitted.index("--chdir") + 1] == str(workspace)
         assert cluster.calls("srun") == []
-        anchor = AnchorConfig(target=f"slurm://{job}", workspace=str(workspace))
-        with Mapped(anchor) as there:
-            ran = there.run(["/bin/sh", "-c", "echo made > b.txt; cat a.txt"])
-        assert ran.ok
-        assert ran.output == "a"
-        assert (workspace / "b.txt").read_text() == "made\n"
-        assert any(
-            argv[:2] == [f"--jobid={job}", "--overlap"]
-            for argv in cluster.calls("srun")
-        )
     finally:
         machine.stop()
 

@@ -15,9 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import harnessed
+from hmz.coganchor import harnessed, providers
 from hmz.coganchor.owned import Owner, Refused
-from hmz.coganchor.providers import lent
 from hmz.drivers._internal.hello import Plugin
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers._internal.wire import Fault
@@ -218,11 +217,11 @@ class Host:
 def serving(root: Path, id_: str = "scripted") -> Generator[Host]:
     """A host of one package, coganchor's registry and store put back after."""
     before = harnessed.register(None)
-    lent.lends(on=True)
+    providers.begins()
     try:
         yield Host(root, id_)
     finally:
-        lent.lends(on=False)
+        providers.begins()
         harnessed.register(before)
 
 

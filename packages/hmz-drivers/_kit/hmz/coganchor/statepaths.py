@@ -25,16 +25,11 @@ if TYPE_CHECKING:
 __all__ = [
     "AgentProfile",
     "ResolvedAgent",
-    "held",
-    "made",
     "profile_for",
     "programs",
     "resolve",
     "runtime",
 ]
-
-#: How many links :func:`_led` follows on one path before it stops, as the kernel does.
-_LINKS = 40
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,32 +244,6 @@ def programs(name: str, fence: Fence | None = None) -> list[str]:
     return found
 
 
-def made(name: str) -> list[str]:
-    """What a CLI is made of, to keep to reading where its own grants would let it be written.
-
-    Its programs, as :func:`programs` finds them, each with where its links lead and its tree,
-    wherever they lie; and every store its driver names, a store the CLI fills on its first run
-    among them, which is not there yet. :func:`held` chooses from these, and from the links on
-    the way to them.
-
-    Args:
-      name: The CLI's command, as its driver runs it.
-
-    Returns:
-      The paths; for a command not found where this looks, the stores its driver names that
-      are here.
-    """
-    resolved = _resolved(name)
-    if resolved is None:
-        return [one for one in runtime(name) if os.path.lexists(one)]
-    stores = runtime(name, resolved.program, _shebang(resolved.program))
-    state = set(resolved.local_paths)
-    return [
-        *_trees(one for one in resolved.local_programs if one not in state),
-        *(one for one in stores if not os.path.lexists(one)),
-    ]
-
-
 def _resolved(name: str) -> ResolvedAgent | None:
     """The CLI a driver's command names, as :func:`resolve` finds it; None where it is not here.
 
@@ -354,96 +323,6 @@ def _found(name: str) -> str | None:
     """
     found = shutil.which(name) if os.path.sep not in name else name
     return found if found and os.path.exists(found) else None
-
-
-def _led(path: str) -> list[str]:
-    """Every name on the way to a path, the path included, that is a symbolic link.
-
-    Each as it is named where the walk reaches it: beneath the directory the names before it
-    lead to, links followed, a link's own target walked name by name in turn -- as
-    `bubblewrap::links` walks it in `coganchor`. So a launcher on `PATH` that leads through the
-    link an installer moves to the version that runs names that link too.
-
-    Args:
-      path: The absolute path.
-
-    Returns:
-      The links, in the order the walk meets them.
-    """
-    todo = [one for one in path.split(os.sep) if one not in ("", ".")]
-    at = os.sep
-    found: list[str] = []
-    while todo and len(found) <= _LINKS:
-        name = todo.pop(0)
-        if name == "..":
-            at = os.path.dirname(at)
-            continue
-        here = os.path.join(at, name)
-        try:
-            led = os.readlink(here)
-        except OSError:
-            at = here
-            continue
-        found.append(here)
-        if led.startswith(os.sep):
-            at = os.sep
-        todo[:0] = [one for one in led.split(os.sep) if one not in ("", ".")]
-    return found
-
-
-def held(
-    paths: Iterable[str],
-    own: Iterable[str | os.PathLike[str]],
-    fence: Fence,
-    *,
-    here: bool,
-) -> list[str]:
-    """What of a CLI's programs its own grants would let be written: to keep to reading.
-
-    Each of `paths` (:func:`made`), and each link on the way to one (:func:`_led`), beneath a
-    path the fence writes for the CLI whatever its rules -- its state, its home, its sign-in --
-    and holding none of them, so that its state stays written: as it is named, and where its
-    links lead. Never one at or beneath a write the rules asked for: a workdir the CLI is
-    installed in is the person's to grant, as is every write of a fence drawn path by path.
-
-    Where the fence is put up on this machine, a path that is not there only where it lies
-    directly in one of those grants: a store the CLI fills on its first run, which its driver
-    names (:func:`made`) and which is made before the CLI starts, since bubblewrap holds
-    only what is there. For a CLI another machine runs, each is kept as it is named, whether or
-    not it is here.
-
-    Args:
-      paths: The program's paths.
-      own: What the fence writes for the CLI whatever its rules.
-      fence: The fence the rules drew, which says what they asked to write.
-      here: Whether the fence is put up on this machine.
-
-    Returns:
-      The paths to keep to reading.
-    """
-
-    def spelled(named: Iterable[str | os.PathLike[str]]) -> set[str]:
-        normal = {os.path.normpath(str(one)) for one in named}
-        return normal | {os.path.realpath(one) for one in normal}
-
-    def beneath(path: str, root: str) -> bool:
-        return path.startswith(root.rstrip(os.sep) + os.sep)
-
-    roots = spelled(own)
-    asked = spelled(fence.requested if fence.drawn else fence.write)
-
-    def kept(path: str) -> bool:
-        if (
-            not any(beneath(path, root) for root in roots)
-            or any(root == path or beneath(root, path) for root in roots)
-            or any(path == one or beneath(path, one) for one in asked)
-        ):
-            return False
-        return not here or os.path.lexists(path) or os.path.dirname(path) in roots
-
-    paths = list(paths)
-    led = [link for one in paths for link in _led(one)]
-    return sorted(path for path in spelled([*paths, *led]) if kept(path))
 
 
 def _expand(path: str) -> str:

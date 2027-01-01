@@ -42,7 +42,7 @@ _LAB = {"name": "lab", "routes": ["tcp://127.0.0.1:9"], "secret": "lab"}
 
 
 @pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` alone on PATH, asked what it runs, and a project to serve."""
     return install(tmp_path, monkeypatch)
 
