@@ -63,8 +63,9 @@ const LEAVING: Duration = Duration::from_secs(5);
 /// worker has ended.
 const LINGERING: Duration = Duration::from_millis(300);
 
-/// How long what it writes is read at most, the time until the channel has room for it included.
-const DRAINING: Duration = Duration::from_secs(5);
+/// How long what it writes is read at most, the time until the channel has room for it included:
+/// well within what a controller gives a flow to stop.
+const DRAINING: Duration = Duration::from_secs(3);
 
 /// How long the end of a flow waits for its directories to be taken away.
 const TAKING_AWAY: Duration = Duration::from_millis(300);
@@ -637,7 +638,8 @@ async fn killed(tree: Tree) -> crate::processes::Killed {
 /// worker that writes more than is taken waits: to its end, or, once the worker is `over`, all
 /// that was written by then, room or not, which is no more than its pipe holds, and then what
 /// comes while whatever holds it open still is waited for, no longer than that says in all. The
-/// time until there is room is none of that, but the whole takes no longer than [`DRAINING`].
+/// time until there is room is none of that, but the whole takes no longer than [`DRAINING`], after
+/// which all that is there by then is told, room or not.
 async fn pumped(
     from: Option<impl AsyncRead + std::os::fd::AsRawFd + Unpin>,
     mut over: watch::Receiver<Option<Duration>>,
@@ -660,21 +662,8 @@ async fn pumped(
             _ => return,
         }
     }
-    let mut owed: libc::c_int = 0;
-    // SAFETY: FIONREAD writes one int, on a descriptor `from` holds open.
-    if unsafe { libc::ioctl(from.as_raw_fd(), libc::FIONREAD, &raw mut owed) } != 0 {
-        owed = 0;
-    }
-    let mut owed = usize::try_from(owed).unwrap_or(0);
-    while owed > 0 {
-        // It is there, and waited for by nobody.
-        match from.read(&mut data).await {
-            Ok(read) if read > 0 => {
-                owed = owed.saturating_sub(read);
-                says(&data[..read]);
-            }
-            _ => return,
-        }
+    if !told(&mut from, &says).await {
+        return;
     }
     let mut lingering = over.borrow().unwrap_or_default();
     if lingering.is_zero() {
@@ -689,12 +678,38 @@ async fn pumped(
             _ => return,
         };
         lingering = lingering.saturating_sub(began.elapsed());
-        let room = tokio::time::timeout_at(until, queue.comes_room()).await;
-        if room.is_err() || tokio::time::Instant::now() >= until {
+        let _ = tokio::time::timeout_at(until, queue.comes_room()).await;
+        says(&data[..read]);
+        if tokio::time::Instant::now() >= until {
+            told(&mut from, &says).await;
             return;
         }
-        says(&data[..read]);
     }
+}
+
+/// Hands all that waits to be read on `from` by now to `says`, and says whether more may come.
+async fn told(
+    from: &mut (impl AsyncRead + std::os::fd::AsRawFd + Unpin),
+    says: &impl Fn(&[u8]),
+) -> bool {
+    let mut owed: libc::c_int = 0;
+    // SAFETY: FIONREAD writes one int, on a descriptor `from` holds open.
+    if unsafe { libc::ioctl(from.as_raw_fd(), libc::FIONREAD, &raw mut owed) } != 0 {
+        owed = 0;
+    }
+    let mut owed = usize::try_from(owed).unwrap_or(0);
+    let mut data = [0u8; 8192];
+    while owed > 0 {
+        // It is there, and waited for by nobody.
+        match from.read(&mut data).await {
+            Ok(read) if read > 0 => {
+                owed = owed.saturating_sub(read);
+                says(&data[..read]);
+            }
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// Takes away a flow's directories, which waits where it must for what ends with the flow.

@@ -482,6 +482,38 @@ fn what_is_written_through_another_is_told_before_the_end() {
     }
 }
 
+/// What a flow's worker wrote through another, and is there to be read, is told to the last and
+/// before the flow's end, though its channel is not read for longer than that end is put off.
+#[cfg(target_os = "linux")]
+#[test]
+fn what_waits_to_be_read_is_told_however_long_its_channel_is_full() {
+    // Less than a pipe holds.
+    const LINES: usize = 5_000;
+
+    let node = Node::new();
+    let mut channel = node.channel("flow");
+    channel.flow("floods", "exec yes");
+    std::thread::sleep(Duration::from_secs(1));
+    let script = format!(
+        "mkfifo '{0}'; LC_ALL=C sort <'{0}' & exec >'{0}'; yes xxxxxxxxx | head -n {LINES}; \
+         echo zzzzzzzz last; exit 3",
+        node.root.join("pipe").display(),
+    );
+    let env = json!({"PATH": "/usr/bin:/bin"});
+    let argv = ["sh", "-c", &script];
+    channel.ask(
+        "flow.start",
+        json!({"flow": "says", "argv": argv, "env": env, "fence": {}}),
+    );
+    std::thread::sleep(Duration::from_secs(8));
+    channel.ask("flow.stop", json!({"flow": "floods"}));
+    let said = channel.ended("flow", "says");
+    assert_eq!(said.exited["exit_code"], 3, "{}", said.exited);
+    let last = b"zzzzzzzz last\n";
+    assert_eq!(said.out.len(), LINES * 10 + last.len());
+    assert!(said.out.ends_with(last));
+}
+
 /// What a flow's worker left behind is read no more a few seconds after the worker ended, though
 /// it goes on writing and nobody reads the channel; and the flow's end is told.
 #[cfg(target_os = "linux")]
