@@ -165,8 +165,8 @@ fn expand_user(said: &std::ffi::OsStr) -> PathBuf {
     if bytes != b"~" && !bytes.starts_with(b"~/") {
         return PathBuf::from(said);
     }
-    // An empty `$HOME` is taken as it is, as Python takes it: a Python turn and a Rust one
-    // must find one registry, and so one ledger.
+    // An empty `$HOME` is taken as it is, so that every turn finds one registry, and so one
+    // ledger.
     let home = std::env::var_os("HOME").or_else(|| {
         nix::unistd::User::from_uid(nix::unistd::getuid())
             .ok()

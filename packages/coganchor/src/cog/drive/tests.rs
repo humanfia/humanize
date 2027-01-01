@@ -1,8 +1,9 @@
 //! The native drive against a fake anchor that records every command it is asked to run.
 //! And one whole turn replayed, `tests/fixtures/unit13_drive.json`: its settings, the files it
 //! carried, and each command it ran in order, with what was fed to it and what the target answered.
-//! It was captured on 2026-12-30 of the Python implementation that this one took the place of, and
-//! nothing writes it any more: this one has to ask the target the same things in the same order.
+//! It was captured on 2026-11-16 of the Python implementation that this one took the place of, and
+//! changed by hand since (last on 2026-12-17) where what is asked of the target changed; nothing
+//! writes it any more. This one has to ask the target the same things in the same order.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
