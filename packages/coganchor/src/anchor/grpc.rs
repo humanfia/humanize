@@ -459,6 +459,8 @@ enum Control {
 /// thread to act on once it has the sink back.
 struct Slot {
     sink: Mutex<Option<Box<dyn Sink>>>,
+    /// Set as it is shut down ([`Sink::leaving`]).
+    leaving: Option<Arc<AtomicBool>>,
     shut: AtomicBool,
 }
 
@@ -466,6 +468,9 @@ impl Slot {
     /// Shuts the exchange down now, or has the thread feeding it do so once it is done.
     fn shut_down(&self) {
         self.shut.store(true, Ordering::SeqCst);
+        if let Some(leaving) = &self.leaving {
+            leaving.store(true, Ordering::SeqCst);
+        }
         let taken = locked(&self.sink).take();
         if let Some(mut sink) = taken {
             sink.shutdown();
@@ -578,6 +583,7 @@ where
         .map_err(|error| status(&RemoteError::new(libc::EIO, error.to_string())))?
         .map_err(|error| status(&error))?;
     let slot = Arc::new(Slot {
+        leaving: sink.leaving(),
         sink: Mutex::new(Some(sink)),
         shut: AtomicBool::new(false),
     });
@@ -826,5 +832,60 @@ impl Tunnel for Anchor {
             finished: false,
             _guard: guard,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    struct Nowhere;
+
+    impl Outbox for Nowhere {
+        fn send(&self, _: Frame) -> Result<(), ProtocolError> {
+            Ok(())
+        }
+    }
+
+    /// A call that has gone ends its tunnel though the far side takes nothing more of what it is
+    /// being sent.
+    #[test]
+    fn a_tunnel_nobody_reads_is_shut_down_while_it_is_fed() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let asked = meta! {"host" => "127.0.0.1", "port" => port};
+        let sink = tunnel::connect(1, &asked, Arc::new(Nowhere)).unwrap();
+        let slot = Arc::new(Slot {
+            leaving: sink.leaving(),
+            sink: Mutex::new(Some(sink)),
+            shut: AtomicBool::new(false),
+        });
+        let (mut unread, _) = listener.accept().unwrap();
+        // Until it is open, what it is fed waits in memory.
+        let first = Control::Feed(Stream::Data, vec![0]);
+        assert!(slot.apply(first).unwrap());
+        std::io::Read::read_exact(&mut unread, &mut [0]).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let feeding = {
+            let slot = Arc::clone(&slot);
+            let piece = || Control::Feed(Stream::Data, vec![0; 1 << 20]);
+            std::thread::spawn(move || (0..64).all(|_| slot.apply(piece()).unwrap()))
+        };
+        let waits = |long, done: &dyn Fn() -> bool| {
+            let until = Instant::now() + long;
+            while !done() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            done()
+        };
+        // Fed for longer than a write waits at a time.
+        let fed = || locked(&slot.sink).is_none();
+        assert!(waits(Duration::from_secs(20), &fed));
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(!feeding.is_finished());
+        slot.shut_down();
+        assert!(waits(Duration::from_secs(20), &|| feeding.is_finished()));
     }
 }

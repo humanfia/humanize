@@ -215,6 +215,14 @@ impl Client {
             .unwrap();
     }
 
+    /// Answers a call of the controller's.
+    pub fn answers(&mut self, id: &Value, result: Value) {
+        let line = json!({"jsonrpc": "2.0", "id": id, "result": result});
+        self.writer
+            .write_all(format!("{line}\n").as_bytes())
+            .unwrap();
+    }
+
     fn hear(&mut self) {
         let mut line = String::new();
         assert!(self.reader.read_line(&mut line).unwrap() > 0, "closed");

@@ -23,7 +23,7 @@ use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, SocketAddrV4, SocketAdd
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -32,6 +32,15 @@ use crate::proto::{CHUNK_SIZE, Frame, Meta, RemoteError, Stream};
 
 /// How long one address is given to accept the connection, as `create_connection` gives it.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a tunnel that is to end waits until its socket takes more of what was sent before. A
+/// far side that is only busy for a moment still has all of it. One that reads nothing for longer
+/// does not, nor may one that reads very slowly, as its system says that there is room only once
+/// there is a good deal: either is told by a reset that it has not ([`Shared::cut`]).
+const STALLED: Duration = Duration::from_secs(5);
+
+/// How long a write waits at a time, before it is asked whether the tunnel is to end.
+const LOOKING: Duration = Duration::from_millis(200);
 
 /// Told once the tunnel's connection is made, or why it could not be.
 pub type Opened = Box<dyn FnOnce(Result<(), RemoteError>) + Send>;
@@ -79,6 +88,8 @@ pub fn connect_telling(
             cancelled: false,
         }),
         done: AtomicBool::new(false),
+        leaving: Arc::default(),
+        cut: AtomicBool::new(false),
     });
     {
         let shared = Arc::clone(&shared);
@@ -118,11 +129,66 @@ struct Shared {
     state: Mutex<State>,
     /// Whether the closing `RSP` (or `ERR`) has been sent.
     done: AtomicBool,
+    /// Whether the tunnel is to end: a far side that takes nothing is waited for no more.
+    leaving: Arc<AtomicBool>,
+    /// Whether the far side does not have all that was sent, and is told so.
+    cut: AtomicBool,
 }
 
 impl Shared {
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Ends both halves of the tunnel's socket, unless it is [`Shared::cut`].
+    fn shut(&self, socket: &TcpStream) {
+        if !self.cut.load(Ordering::SeqCst) {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+    }
+
+    /// Closes the tunnel, of whose data some is not sent, by a reset in place of an end, which
+    /// would say that what came is the whole.
+    fn cut(&self, socket: &TcpStream) {
+        let at_once = libc::linger {
+            l_onoff: 1,
+            l_linger: 0,
+        };
+        let _ = nix::sys::socket::setsockopt(socket, nix::sys::socket::sockopt::Linger, &at_once);
+        self.cut.store(true, Ordering::SeqCst);
+        *self.state() = State::Closed;
+        // Its thread reads no more then, and closes it. Nothing is said to the far side before.
+        let _ = socket.shutdown(Shutdown::Read);
+    }
+
+    /// Sends all of `data`, waiting for the far side to take it, or, once the tunnel is to end,
+    /// no longer than [`STALLED`] for it to take any more: [`Shared::cut`] then.
+    fn send(&self, mut socket: &TcpStream, mut data: &[u8]) -> io::Result<()> {
+        use io::ErrorKind::{Interrupted, TimedOut, WouldBlock, WriteZero};
+
+        // Since when it took nothing, and was to end.
+        let mut stalled = None;
+        while !data.is_empty() {
+            match socket.write(data) {
+                Ok(0) => return Err(WriteZero.into()),
+                Ok(sent) => {
+                    data = &data[sent..];
+                    stalled = None;
+                }
+                Err(error) => match error.kind() {
+                    Interrupted => {}
+                    WouldBlock | TimedOut if !self.leaving.load(Ordering::SeqCst) => {}
+                    WouldBlock | TimedOut
+                        if stalled.get_or_insert_with(Instant::now).elapsed() < STALLED => {}
+                    WouldBlock | TimedOut => {
+                        self.cut(socket);
+                        return Err(error);
+                    }
+                    _ => return Err(error),
+                },
+            }
+        }
+        Ok(())
     }
 }
 
@@ -169,6 +235,8 @@ fn relay(
     loop {
         match (&*socket).read(&mut buffer) {
             Ok(0) => break,
+            // What had come before is still read then, and more for as long as the far side writes.
+            Ok(_) if shared.cut.load(Ordering::SeqCst) => break,
             Ok(n) => {
                 let _ = outbox.send(Frame::chunk(id, Stream::Data, buffer[..n].to_vec()));
             }
@@ -177,7 +245,7 @@ fn relay(
         }
     }
     *shared.state() = State::Closed;
-    let _ = socket.shutdown(Shutdown::Both);
+    shared.shut(&socket);
     Ok(())
 }
 
@@ -197,8 +265,13 @@ fn flush(socket: &Arc<TcpStream>, shared: &Shared) {
                 return;
             };
             if *cancelled {
+                let whole = queued.is_empty();
                 *state = State::Closed;
-                let _ = socket.shutdown(Shutdown::Both);
+                drop(state);
+                if !whole {
+                    shared.cut(socket);
+                }
+                shared.shut(socket);
                 return;
             }
             if queued.is_empty() {
@@ -212,17 +285,17 @@ fn flush(socket: &Arc<TcpStream>, shared: &Shared) {
             std::mem::take(queued)
         };
         for data in batch {
-            if (&**socket).write_all(&data).is_err() {
+            if shared.send(socket, &data).is_err() {
                 *shared.state() = State::Closed;
-                let _ = socket.shutdown(Shutdown::Both);
+                shared.shut(socket);
                 return;
             }
         }
     }
 }
 
-/// A connection to `host:port`, trying every address it resolves to, made blocking. The
-/// connection going meanwhile stops the trying.
+/// A connection to `host:port`, trying every address it resolves to, made blocking, a write for
+/// [`LOOKING`] at a time. The connection going meanwhile stops the trying.
 fn open(host: &str, port: u16, shared: &Shared) -> Result<TcpStream, RemoteError> {
     let mut last = None;
     for address in resolve(host, port)? {
@@ -240,7 +313,7 @@ fn open(host: &str, port: u16, shared: &Shared) -> Result<TcpStream, RemoteError
                 socket
                     .set_nonblocking(false)
                     .and_then(|()| socket.set_read_timeout(None))
-                    .and_then(|()| socket.set_write_timeout(None))
+                    .and_then(|()| socket.set_write_timeout(Some(LOOKING)))
                     .map_err(|e| RemoteError::from_io(&e, None))?;
                 return Ok(socket);
             }
@@ -335,8 +408,8 @@ impl Sink for TunnelSink {
             State::Open(socket) => Arc::clone(socket),
             State::Closed => return Ok(()),
         };
-        if (&*socket).write_all(body).is_err() {
-            let _ = socket.shutdown(Shutdown::Both);
+        if self.shared.send(&socket, body).is_err() {
+            self.shared.shut(&socket);
         }
         Ok(())
     }
@@ -356,7 +429,12 @@ impl Sink for TunnelSink {
         self.shared.done.load(Ordering::SeqCst)
     }
 
+    fn leaving(&self) -> Option<Arc<AtomicBool>> {
+        Some(Arc::clone(&self.shared.leaving))
+    }
+
     fn shutdown(&mut self) {
+        self.shared.leaving.store(true, Ordering::SeqCst);
         match &mut *self.shared.state() {
             State::Connecting { cancelled, .. } => *cancelled = true,
             State::Open(socket) => {
@@ -372,7 +450,6 @@ mod tests {
     use super::*;
     use crate::proto::Kind;
     use std::net::TcpListener;
-    use std::time::Instant;
 
     /// Held by each test binding a port: a port one test lets go of could otherwise be the
     /// next another binds, and its listener then accept a connection meant to be refused.

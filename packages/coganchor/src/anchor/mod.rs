@@ -16,6 +16,9 @@ pub mod tunnel;
 
 pub use exports::{Export, ExportTable};
 
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use crate::cli::AnchorArgs;
 use crate::proto::{Frame, ProtocolError, RemoteError, Stream};
 
@@ -42,6 +45,12 @@ pub trait Sink: Send {
     /// Whether the exchange has closed (its `RSP` or `ERR` sent), so it can be forgotten.
     fn is_done(&self) -> bool {
         false
+    }
+    /// What to set once the exchange is to end, where feeding it may wait for the other side, and
+    /// whoever ends it does not have it meanwhile: it then waits for one that takes nothing no
+    /// longer.
+    fn leaving(&self) -> Option<Arc<AtomicBool>> {
+        None
     }
     /// The connection has gone: stop, killing whatever was started.
     fn shutdown(&mut self);

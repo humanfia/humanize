@@ -490,6 +490,55 @@ pub fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     }
 }
 
+/// A terminal of its own, of the size `size` where one is given: its master, and its slave, which
+/// what runs on it is to have. Each is close-on-exec as [`pipe`]'s ends are.
+///
+/// # Errors
+/// Where no terminal can be had.
+#[cfg(target_os = "linux")]
+pub fn terminal(size: Option<&nix::pty::Winsize>) -> io::Result<(OwnedFd, OwnedFd)> {
+    use nix::fcntl::{OFlag, open};
+
+    let flags = OFlag::O_RDWR | OFlag::O_NOCTTY | OFlag::O_CLOEXEC;
+    let master = nix::pty::posix_openpt(flags)?;
+    nix::pty::grantpt(&master)?;
+    nix::pty::unlockpt(&master)?;
+    // SAFETY: the call takes the flags to open with, and answers a descriptor of this process's.
+    let slave = match unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCGPTPEER, flags.bits()) } {
+        // By its name, where the kernel opens none by its master.
+        -1 => open(
+            nix::pty::ptsname_r(&master)?.as_str(),
+            flags,
+            nix::sys::stat::Mode::empty(),
+        )?,
+        // SAFETY: it has just been opened, and nothing else has it.
+        slave => unsafe { OwnedFd::from_raw_fd(slave) },
+    };
+    if let Some(size) = size {
+        // SAFETY: `size` is a valid winsize for the kernel to read.
+        let set = unsafe { libc::ioctl(slave.as_raw_fd(), libc::TIOCSWINSZ, size) };
+        nix::errno::Errno::result(set)?;
+    }
+    Ok((master.into(), slave))
+}
+
+/// A terminal of its own, of the size `size` where one is given: its master, and its slave, which
+/// what runs on it is to have. Each is close-on-exec as [`pipe`]'s ends are.
+///
+/// # Errors
+/// Where no terminal can be had.
+#[cfg(not(target_os = "linux"))]
+pub fn terminal(size: Option<&nix::pty::Winsize>) -> io::Result<(OwnedFd, OwnedFd)> {
+    use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+
+    let _making = making();
+    let pty = nix::pty::openpty(size, None)?;
+    for fd in [&pty.master, &pty.slave] {
+        fcntl(fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
+    }
+    Ok((pty.master, pty.slave))
+}
+
 /// Hands a helper, on `to`, the environment `env` and the directory `cwd` of the program it
 /// starts: the helper, which runs outside every fence, then starts with an environment and a
 /// directory of its own, and nothing meant for the program -- a loader's variable among it --

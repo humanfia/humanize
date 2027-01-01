@@ -69,7 +69,7 @@ pub fn says_taken(protocol: &str) -> bool {
     version(protocol).is_some_and(|(_, minor)| minor >= TAKING)
 }
 
-/// The longest line read.
+/// The longest line read, and so the longest written.
 const MAX_LINE: usize = 32 * 1024 * 1024;
 
 /// How long one TCP address is given to connect.
@@ -142,6 +142,8 @@ pub enum Handed {
     Now(Answer),
     /// What its answer is waited for with, apart from every other call.
     Later(BoxFuture<Answer>),
+    /// The same of one that takes a while to carry out, whose answer every controller waits for.
+    Soon(BoxFuture<Answer>),
 }
 
 /// The operations served on a control channel beside the node's own methods: an anchor's
@@ -426,7 +428,7 @@ where
     let writing = tokio::spawn(async move {
         let mut lines = FramedWrite::new(writer, LinesCodec::new());
         while let Some(line) = outgoing.recv().await {
-            if lines.send(line.to_string()).await.is_err() {
+            if lines.send(&line).await.is_err() {
                 break;
             }
         }
@@ -465,8 +467,8 @@ where
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clear();
-    if let Some(ops) = &node.start.ops {
-        ops.end();
+    if let Some(ops) = node.start.ops.clone() {
+        ended(ops).await;
     }
     drop(node);
     // What is answered already still goes out, for as long as the other side takes it.
@@ -474,6 +476,34 @@ where
     if timeout(Duration::from_secs(1), writing).await.is_err() {
         aborting.abort();
     }
+}
+
+/// Ends the work of `ops`, which looks at every process of this machine: on a thread of its own,
+/// so that no other channel waits for that, nor it for a thread others have.
+async fn ended(ops: Arc<dyn Ops>) {
+    let runtime = tokio::runtime::Handle::current();
+    let (done, told) = oneshot::channel::<()>();
+    let ending = Arc::clone(&ops);
+    let began = std::thread::Builder::new()
+        .name("channel-end".into())
+        .spawn(move || {
+            let _within = runtime.enter();
+            ending.end();
+            drop(done);
+        });
+    match began {
+        Ok(_) => drop(told.await),
+        Err(_) => ops.end(),
+    }
+}
+
+/// Carries out `work`, which may wait for a file system, apart from the runtime's threads.
+pub(crate) fn apart(work: impl FnOnce() -> Answer + Send + 'static) -> BoxFuture<Answer> {
+    Box::pin(async move {
+        tokio::task::spawn_blocking(work)
+            .await
+            .unwrap_or_else(|e| Err(refuse(-32603, format!("Something went wrong here: {e}"))))
+    })
 }
 
 impl Node {
@@ -488,11 +518,23 @@ impl Node {
     }
 
     fn say(&self, line: Value) {
-        let _ = self.out.send(self.queue.line(line));
+        let _ = self.out.send(self.queue.line(&line));
     }
 
+    /// Answers the call `id`: with a refusal, where its answer is longer than a line may be.
     fn answer(&self, id: Value, answer: Answer) {
-        let line = match answer {
+        let line = self.queue.line(&Self::answering(&id, answer));
+        if line.as_ref().len() <= MAX_LINE {
+            let _ = self.out.send(line);
+            return;
+        }
+        drop(line);
+        let refused = refuse(413, "That is more than an answer here may carry.");
+        self.say(Self::answering(&id, Err(refused)));
+    }
+
+    fn answering(id: &Value, answer: Answer) -> Value {
+        match answer {
             Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
             Err(refusal) => {
                 let mut error = json!({"code": refusal.code, "message": refusal.message});
@@ -501,8 +543,7 @@ impl Node {
                 }
                 json!({"jsonrpc": "2.0", "id": id, "error": error})
             }
-        };
-        self.say(line);
+        }
     }
 
     fn up(&self, edge: &str, way: Way) {
@@ -580,11 +621,13 @@ impl Node {
                 {
                     match handed {
                         Handed::Now(answer) => self.answer(id, answer),
-                        Handed::Later(answer) if self.waiting.load(Ordering::SeqCst) => {
+                        Handed::Later(_) if !self.waiting.load(Ordering::SeqCst) => {
+                            self.answer(id, Ok(json!({})));
+                        }
+                        Handed::Later(answer) | Handed::Soon(answer) => {
                             let node = self.clone();
                             tokio::spawn(async move { node.answer(id, answer.await) });
                         }
-                        Handed::Later(_) => self.answer(id, Ok(json!({}))),
                     }
                     return true;
                 }
@@ -638,15 +681,22 @@ impl Node {
     fn caller(self: &Arc<Self>) -> Caller {
         let node = Arc::downgrade(self);
         Arc::new(move |method: &str, params: Value| {
-            let gone = || Err(refuse(503, "The control channel has ended."));
-            let over = |id| Asked {
+            let gone = || refuse(503, "The control channel has ended.");
+            let refused = |id, why| Asked {
                 id,
-                answer: Box::pin(async move { gone() }),
+                answer: Box::pin(async move { Err(why) }),
             };
             let Some(node) = node.upgrade() else {
-                return over(0);
+                return refused(0, gone());
             };
             let id = node.ids.fetch_add(1, Ordering::Relaxed);
+            let asked = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+            let line = node.queue.line(&asked);
+            if line.as_ref().len() > MAX_LINE {
+                tracing::warn!("refused a {method} longer than a line");
+                let why = "That is more than a call here may carry.";
+                return refused(id, refuse(413, why));
+            }
             let (told, answer) = oneshot::channel();
             {
                 let mut calls = node
@@ -654,15 +704,15 @@ impl Node {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if node.over.load(Ordering::SeqCst) {
-                    return over(id);
+                    return refused(id, gone());
                 }
                 calls.insert(id, told);
             }
-            node.say(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            let _ = node.out.send(line);
             drop(node);
             Asked {
                 id,
-                answer: Box::pin(async move { answer.await.unwrap_or_else(|_| gone()) }),
+                answer: Box::pin(async move { answer.await.unwrap_or_else(|_| Err(gone())) }),
             }
         })
     }
@@ -681,7 +731,7 @@ impl Node {
                         let notify: Notify = Arc::new(move |method: &str, params: Value| {
                             let said =
                                 json!({"jsonrpc": "2.0", "method": method, "params": params});
-                            let _ = out.send(queue.line(said));
+                            let _ = out.send(queue.line(&said));
                         });
                         let context = Context {
                             scopes: self.scopes.clone(),
@@ -1435,7 +1485,7 @@ impl Node {
             while let Some(signal) = outgoing.recv().await {
                 let line = json!({"jsonrpc": "2.0", "method": "link.signal",
                     "params": {"edge": name, "signal": signal}});
-                if out.send(queue.line(line)).is_err() {
+                if out.send(queue.line(&line)).is_err() {
                     break;
                 }
             }
