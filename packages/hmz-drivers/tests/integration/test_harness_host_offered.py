@@ -41,6 +41,13 @@ TOOL = {"name": "secret", "about": "Says it.", "takes": {"type": "object"}}
 
 REMEDY = "pass no harness_env, or a LocalEnv"
 
+#: Where each is offered them, and what to ask for instead of a machine where it is not.
+WHERE = {
+    "agy": f"only where this machine starts it; {REMEDY}",
+    "cursor-agent": "anywhere but on the machine of the work; "
+    "pass no harness_env, or that of another machine",
+}
+
 
 @pytest.fixture(params=OFFERED)
 def harness(request: pytest.FixtureRequest) -> str:
@@ -106,9 +113,22 @@ def test_a_harness_asked_to_run_there_is_refused_the_tools_with_what_to_ask_inst
     assert refused.kind == "UnsupportedOperation"
     assert refused.message == (
         f"ssh@[box]: {harness}'s harness cannot run where harness_env (env) says: {harness} is "
-        f"offered the flow's mcp-mode tools only where this machine starts it; {REMEDY}"
+        f"offered the flow's mcp-mode tools {WHERE[harness]}"
     )
     assert not held.calls()
+
+
+def test_on_a_third_machine_only_a_harness_with_a_home_there_is_offered_tools(
+    owner: Owner, harness: str, tmp_path: Path
+) -> None:
+    said = _said(tmp_path, "apart", "env", agent=_asks(harness), tools=[TOOL])
+    _, _, _, prompt, answer = OFFERED[harness]
+    if harness == "cursor-agent":
+        assert Talk(owner, tmp_path, **said).turn(prompt=prompt)["text"] == answer
+        return
+    refused = owner.refused("session.open", **opening("/w", **said))
+    assert refused.kind == "UnsupportedOperation"
+    assert refused.message.endswith(f"mcp-mode tools {WHERE[harness]}")
 
 
 def test_without_tools_it_runs_there(

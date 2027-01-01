@@ -272,6 +272,32 @@ def test_an_owner_writes_the_flows_tools_beside_the_users_servers(
     assert not list((tmp_path / "homes").iterdir())
 
 
+@pytest.mark.parametrize("has", [False, True])
+def test_an_owner_has_it_keep_its_home_where_the_flow_runs_it_without_that_variable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, has: bool
+) -> None:
+    """So that the flow's tool is found there, while another variable is gone as the flow says."""
+    if has:
+        monkeypatch.setenv("CURSOR_CONFIG_DIR", str(tmp_path / "mine"))
+    monkeypatch.setenv("ANOTHER", "mine")
+    cursor = standins(tmp_path, monkeypatch, "CURSOR_CONFIG_DIR", "ANOTHER")
+    cursor.install("cursor-agent", MCP + CURSOR)
+    here = Here(tmp_path, "cursor-agent")
+    placed = {"CURSOR_CONFIG_DIR": None, "ANOTHER": None}
+    agent = CursorAgent(CONFIG)
+    agent.owned = here.session()
+    here.programs.opened["s1"]["placement"] = {"harness": {"env_vars": placed}}
+    agent.env_vars = placed
+    session = agent.new()
+    session.offers([ReflectiveTool("shout", "Shouts a word.", _shouting, Word)])
+
+    assert session("servers") == "humanize"
+
+    (call,) = cursor.calls()
+    assert Path(str(call.env["CURSOR_CONFIG_DIR"])).is_relative_to(tmp_path / "homes")
+    assert call.env["ANOTHER"] is None
+
+
 @pytest.mark.usefixtures("standin")
 def test_an_owner_that_holds_it_to_nothing_has_every_tool_run_unasked(
     tmp_path: Path,
@@ -310,7 +336,7 @@ def test_an_owner_that_runs_it_elsewhere_cannot_have_it_offered_the_flows_tools(
     agent.owned = here.session(where="there", given=None, unpacked=None)
     session = agent.new()
 
-    with pytest.raises(NotImplementedError, match="where this machine starts it"):
+    with pytest.raises(NotImplementedError, match="but on the machine of the work"):
         session.offers([ReflectiveTool("shout", "Shouts a word.", _shouting, Word)])
     session.offers(None)
     assert session("hello") == "hello"

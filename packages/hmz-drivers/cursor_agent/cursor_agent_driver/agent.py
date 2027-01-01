@@ -614,14 +614,15 @@ class CursorSession(CommandSessionBase):
         Raises:
           Unserved: If the agent is held to no fence (:func:`_unasked`).
           NotImplementedError: If Cursor runs on the machine of its work, whose home is given no
-            file: its owner may open the session again with the CLI on this one.
+            file: its owner may open the session again with the CLI on this one. One on a third
+            machine is.
         """
         if tools:
             agent = self._agent
             if is_there(agent, agent.config):
                 raise NotImplementedError(
-                    f"{_COMMAND} is offered the flow's mcp-mode tools only where this machine "
-                    "starts it; pass no harness_env, or a LocalEnv"
+                    f"{_COMMAND} is offered the flow's mcp-mode tools anywhere but on the "
+                    "machine of the work; pass no harness_env, or that of another machine"
                 )
             _unasked(agent)
         super().offers(tools)
