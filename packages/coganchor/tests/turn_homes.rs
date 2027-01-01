@@ -340,24 +340,22 @@ fn req_coganchor_022_a_private_file_is_left_out_under_another_name() {
     assert_eq!(said.text(), "open.json\nran\n", "{said:?}");
 }
 
-/// REQ-COGANCHOR-022: nor is it by a link, however that spells the store where the case of a name
-/// says nothing, and nothing is written back there.
-#[test]
-fn req_coganchor_022_a_private_file_is_left_out_however_a_link_spells_it() {
+/// A home whose user has links to a file of Humanize's own, which each name it as `spelled`: one of
+/// a name that is copied in, and one that is linked.
+#[track_caller]
+fn leaves_a_linked_store_alone(spelled: &str) {
     if !fences() {
         return;
     }
     let machine = Machine::new();
-    let store = machine.user.join(".local/share/hmz");
-    fs::create_dir_all(&store).unwrap();
-    fs::write(store.join("secrets.json"), "secret").unwrap();
-    let spelled = match cfg!(target_os = "macos") {
-        true => ".LOCAL/Share/HMZ/Secrets.JSON",
-        false => ".local/share/hmz/secrets.json",
-    };
+    let store = machine.user.join(".local/share/hmz/secrets.json");
+    fs::create_dir_all(store.parent().unwrap()).unwrap();
+    fs::write(&store, "secret").unwrap();
     machine.has("open.json", "open");
+    let named = machine.user.join(spelled);
+    assert_eq!(fs::read_to_string(&named).unwrap(), "secret");
     for name in ["a.json", "b.json"] {
-        symlink(machine.user.join(spelled), machine.cli().join(name)).unwrap();
+        symlink(&named, machine.cli().join(name)).unwrap();
     }
     let said = homed(
         &machine,
@@ -367,8 +365,20 @@ fn req_coganchor_022_a_private_file_is_left_out_however_a_link_spells_it() {
         json!({"fence": machine.fence(&[&machine.user], &[])}),
     );
     assert_eq!(said.text(), "ran\n", "{said:?}");
-    let kept = fs::read_to_string(store.join("secrets.json")).unwrap();
-    assert_eq!(kept, "secret");
+    assert_eq!(fs::read_to_string(&store).unwrap(), "secret");
+}
+
+/// REQ-COGANCHOR-022: nor is it by a link, and nothing is written back there.
+#[test]
+fn req_coganchor_022_a_private_file_is_left_out_where_a_link_leads_to_it() {
+    leaves_a_linked_store_alone(".local/share/hmz/secrets.json");
+}
+
+/// REQ-COGANCHOR-022: nor by one that names it in another case, which a Mac's volume reads alike.
+#[cfg(target_os = "macos")]
+#[test]
+fn req_coganchor_022_a_private_file_is_left_out_whatever_case_a_link_names_it_in() {
+    leaves_a_linked_store_alone(".LOCAL/Share/HMZ/Secrets.JSON");
 }
 
 /// A file goes back only where the program could have written it.
