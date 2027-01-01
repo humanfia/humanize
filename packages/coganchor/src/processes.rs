@@ -48,23 +48,28 @@ pub(crate) struct Tree {
     pub(crate) session: Option<i32>,
 }
 
+/// The processes of one program, as they were at one time.
+#[derive(Debug)]
+pub(crate) struct Listed {
+    /// Their process group, where all that are in it are the program's.
+    group: i32,
+    found: Vec<Process>,
+}
+
 /// Processes that were killed, each by its pid and when it started.
 #[derive(Debug, Default)]
 pub(crate) struct Killed(BTreeMap<i32, u64>);
 
 impl Tree {
-    /// Sends `signal` to every process of it once.
-    pub(crate) fn signal(&self, signal: i32) {
-        let (found, _) = self.found(&BTreeMap::new(), &mut BTreeSet::new());
-        // The group at once, so that whoever is just joining it is told too.
-        // SAFETY: killpg takes no pointers.
-        let whole = self.group > 1
-            && self.session.is_none()
-            && unsafe { libc::killpg(self.group, signal) } == 0;
-        for one in found {
-            if !(whole && one.group == self.group) {
-                sent(&one, signal);
-            }
+    /// Every process of it that runs now, which are looked for among all of this machine's.
+    pub(crate) fn listed(&self) -> Listed {
+        Listed {
+            group: if self.session.is_none() {
+                self.group
+            } else {
+                0
+            },
+            found: self.found(&BTreeMap::new(), &mut BTreeSet::new()).0,
         }
     }
 
@@ -152,6 +157,20 @@ impl Tree {
             }
         }
         (found, all)
+    }
+}
+
+impl Listed {
+    /// Sends `signal` to each of them once.
+    pub(crate) fn signal(&self, signal: i32) {
+        // The group at once, so that whoever is just joining it is told too.
+        // SAFETY: killpg takes no pointers.
+        let whole = self.group > 1 && unsafe { libc::killpg(self.group, signal) } == 0;
+        for one in &self.found {
+            if !(whole && one.group == self.group) {
+                sent(one, signal);
+            }
+        }
     }
 }
 

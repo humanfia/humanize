@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 use crate::anchor::fsops::{self, Landing};
 use crate::anchor::{ExportTable, Outbox, Sink, sessions, tunnel};
 use crate::beneath::Last;
-use crate::node::control::{Context, Handed, Notify, Ops, Refusal, refuse};
+use crate::node::control::{Context, Handed, Notify, Ops, Refusal, apart, refuse};
 use crate::node::edges::{BoxFuture, Scopes, is_edge_name};
 use crate::node::queue::Queue;
 use crate::proto::{Frame, Kind, Op, ProtocolError, RemoteError, Stream};
@@ -77,11 +77,14 @@ enum Order {
 /// A command or tunnel: its orders go to a thread of its own, which feeds its sink.
 struct Exchange {
     orders: mpsc::Sender<Order>,
+    /// Set as it is to end ([`Sink::leaving`]).
+    leaving: Option<Arc<AtomicBool>>,
 }
 
 impl Exchange {
     fn start(name: String, mut sink: Box<dyn Sink>) -> Arc<Exchange> {
         let (orders, taken) = mpsc::channel::<Order>();
+        let leaving = sink.leaving();
         let _ = std::thread::Builder::new()
             .name(format!("exchange-{name}"))
             .spawn(move || {
@@ -110,7 +113,7 @@ impl Exchange {
                 }
                 sink.shutdown();
             });
-        Arc::new(Exchange { orders })
+        Arc::new(Exchange { orders, leaving })
     }
 
     fn tell(&self, order: Order) {
@@ -119,7 +122,11 @@ impl Exchange {
 }
 
 impl Drop for Exchange {
+    /// Ends it once it has done what it was told before, as far as the other side has it do that.
     fn drop(&mut self) {
+        if let Some(leaving) = &self.leaving {
+            leaving.store(true, Ordering::SeqCst);
+        }
         let _ = self.orders.send(Order::Shut);
     }
 }
@@ -616,8 +623,9 @@ impl Ops for Arc<AnchorOps> {
         }
         match method {
             "scope.open" => {
-                let answer = self.open(&params, &context.scopes);
-                return Box::pin(async move { answer });
+                // What is exported is looked at where it is, which takes as long as that does.
+                let (ops, scopes) = (Arc::clone(self), context.scopes);
+                return apart(move || ops.open(&params, &scopes));
             }
             "scope.close" => {
                 let answer = self.close(&params, &context.scopes);

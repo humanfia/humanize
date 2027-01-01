@@ -363,7 +363,10 @@ async fn stopped(hosted: &Hosted) -> i32 {
 
 /// Collects every orphan that has ended and was handed to this process: the children of the
 /// main thread, which is the one this runs on and the one Linux hands orphans to. A child of
-/// any other thread -- a turn's program, which its own thread waits for -- is never touched.
+/// any other thread -- a turn's program, which its own thread waits for -- is never touched, for
+/// as long as that thread is there: nothing that is to outlive the call that starts it is forked
+/// on a thread the runtime lends, which ends, and hands its children to this one, once it has been
+/// idle for a while.
 #[cfg(target_os = "linux")]
 fn reap_orphans() {
     loop {

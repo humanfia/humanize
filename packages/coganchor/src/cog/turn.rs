@@ -11,7 +11,7 @@
 //! carries every turn of the channel that runs against it, each over streams of its own and
 //! served from its own scope's exports. Each channel has edges of its own, by name.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Read as _, Write as _};
@@ -35,7 +35,7 @@ use crate::client::{Edge, RemoteClient};
 use crate::cog::config::{AnchorConfig, Refusal as Unsettled};
 use crate::cog::drive::Signals;
 use crate::fence::seat::{self, Ended, Seat, Started};
-use crate::node::control::{Context, Handed, Notify, Ops, Refusal, refuse};
+use crate::node::control::{Context, Handed, Notify, Ops, Refusal, apart, refuse};
 use crate::node::edges::{BoxFuture, Delivered, Scopes, Side, is_edge_name};
 use crate::node::queue::Queue;
 use crate::processes::Tree;
@@ -198,6 +198,12 @@ impl Output {
         self.change(|state| state.open -= 1);
     }
 
+    /// Whether nothing more of the turn's output is told, and it is not held.
+    fn is_over(&self) -> bool {
+        let state = locked(&self.state);
+        state.is_over() && !state.is_held()
+    }
+
     /// Waits while the turn is held, or somebody is to know or change something first.
     fn flowing(&self) -> MutexGuard<'_, Reading> {
         self.changed
@@ -322,9 +328,74 @@ struct Running {
     output: Arc<Output>,
     /// Set once it has ended.
     over: Arc<AtomicBool>,
+    /// What it was told and is not carried out yet.
+    orders: Mutex<Orders>,
+    /// Whether it is being ended, held as its processes here are sent a signal: none is sent once
+    /// they are, as one that has them go on would undo the stop by which all of them are found.
+    ending: Mutex<bool>,
 }
 
+/// What a turn is told, one thing after another in the order it is told them.
+#[derive(Default)]
+struct Orders {
+    /// A thread carries out one of them, and then those that wait.
+    busy: bool,
+    waiting: VecDeque<Order>,
+}
+
+/// One of them.
+type Order = Box<dyn FnOnce(&Running) + Send>;
+
 impl Running {
+    /// Carries out `order` after all the turn was told before: at once, where nothing of that is
+    /// still to be carried out, and it is not one that is `long`, which is carried out on a thread
+    /// of its own; else what is told once it is.
+    fn told(
+        self: &Arc<Self>,
+        long: bool,
+        order: impl FnOnce(&Running) + Send + 'static,
+    ) -> Option<oneshot::Receiver<()>> {
+        let (done, told) = oneshot::channel();
+        {
+            let mut orders = locked(&self.orders);
+            if !orders.busy && !long {
+                drop(orders);
+                order(self);
+                return None;
+            }
+            orders.waiting.push_back(Box::new(move |running| {
+                order(running);
+                drop(done);
+            }));
+            if std::mem::replace(&mut orders.busy, true) {
+                return Some(told);
+            }
+        }
+        let running = Arc::clone(self);
+        let began = std::thread::Builder::new()
+            .name("turn-orders".into())
+            .spawn(move || running.carries_out());
+        if began.is_err() {
+            self.carries_out();
+        }
+        Some(told)
+    }
+
+    /// Carries out what waits, until nothing does.
+    fn carries_out(&self) {
+        loop {
+            let order = {
+                let mut orders = locked(&self.orders);
+                orders.busy = !orders.waiting.is_empty();
+                orders.waiting.pop_front()
+            };
+            match order {
+                Some(order) => order(self),
+                None => return,
+            }
+        }
+    }
+
     /// Sends `sig` to the program: its process group where it leads one, else the program
     /// itself, once it is forked; or, where it is not this machine's, to the turn.
     fn signal(&self, sig: i32) {
@@ -332,9 +403,18 @@ impl Running {
             return;
         }
         if self.here {
-            self.started.signal(sig);
+            self.unless_ending(|| self.started.signal(sig));
         } else {
             self.signals.heard(sig);
+        }
+    }
+
+    /// Has `sends` send its processes here a signal, unless the turn is being ended, which waits
+    /// for that.
+    fn unless_ending(&self, sends: impl FnOnce()) {
+        let ending = locked(&self.ending);
+        if !*ending {
+            sends();
         }
     }
 
@@ -372,15 +452,20 @@ impl Running {
     fn signal_tree(&self, sig: i32) {
         match self.tree() {
             Some(_) if self.over.load(Ordering::SeqCst) => {}
-            Some(tree) => tree.signal(sig),
+            Some(tree) => {
+                // Looked for before: that may take long, and the turn's end waits for none of it.
+                let listed = tree.listed();
+                self.unless_ending(|| listed.signal(sig));
+            }
             None => self.signal(sig),
         }
     }
 
     /// Ends the turn: every process of it killed, now or as soon as its program is forked; or,
     /// where it is not this machine's, given up -- twice over, once for its CLI and once for the
-    /// turn.
+    /// turn. A signal that is sent just now is sent to all of them first, and none is after.
     fn end(&self) {
+        *locked(&self.ending) = true;
         self.output.give_up();
         if self.here {
             if let Some(tree) = self.tree()
@@ -818,6 +903,8 @@ impl CogOps {
             marked,
             output: Arc::clone(&output),
             over: Arc::new(AtomicBool::new(false)),
+            orders: Mutex::default(),
+            ending: Mutex::default(),
         });
         if holding {
             running.started.hold();
@@ -927,12 +1014,14 @@ impl CogOps {
         }
     }
 
-    /// `turn.stdin`, `turn.signal`, `turn.hold`, `turn.stop` and `turn.resize`, carried out as they
-    /// are read, answered `{}` whether or not the turn still runs: the first once its program's
-    /// pipe took what it says, or its program has ended, and every other at once.
+    /// `turn.stdin`, `turn.signal`, `turn.hold`, `turn.stop` and `turn.resize`, carried out in the
+    /// order they are read, answered `{}` whether or not the turn still runs: the first once its
+    /// program's pipe took what it says, or its program has ended, and every other once it is
+    /// carried out. That is as it is read, but where every process of the turn is looked for, and
+    /// for what comes meanwhile for that turn ([`Running::told`]).
     fn handed_on(&self, method: &str, params: &Map<String, Value>) -> Option<Handed> {
         let answer = (|| {
-            match method {
+            let told = match method {
                 "turn.stdin" => {
                     let running = self.named(method, params)?;
                     let data = match params.get("data") {
@@ -943,19 +1032,19 @@ impl CogOps {
                         Some(_) => return Err(refuse(-32602, "turn.stdin takes data as base64.")),
                     };
                     let eof = params.get("eof").and_then(Value::as_bool) == Some(true);
-                    if let Some(running) = running {
-                        let (taken, answered) = oneshot::channel();
+                    let Some(running) = running else {
+                        return Ok(Some(Handed::Now(Ok(json!({})))));
+                    };
+                    let (taken, answered) = oneshot::channel();
+                    running.told(false, move |running| {
                         // One that is written to no more drops it, which answers it.
                         let _ = running.stdin.send(Typed {
                             data,
                             eof,
                             _taken: taken,
                         });
-                        return Ok(Some(Handed::Later(Box::pin(async move {
-                            let _ = answered.await;
-                            Ok(json!({}))
-                        }))));
-                    }
+                    });
+                    return Ok(Some(Handed::Later(once(answered))));
                 }
                 "turn.signal" => {
                     let running = self.named(method, params)?;
@@ -972,11 +1061,10 @@ impl CogOps {
                             return Err(refuse(-32602, "turn.signal takes tree as a boolean."));
                         }
                     };
-                    match running {
-                        Some(running) if tree => running.signal_tree(sig),
-                        Some(running) => running.signal(sig),
-                        None => {}
-                    }
+                    running.and_then(|running| match tree {
+                        true => running.told(true, move |running| running.signal_tree(sig)),
+                        false => running.told(false, move |running| running.signal(sig)),
+                    })
                 }
                 "turn.hold" => {
                     if let Some(other) = params.keys().find(|key| *key != "turn" && *key != "held")
@@ -984,20 +1072,19 @@ impl CogOps {
                         return Err(refuse(-32602, format!("turn.hold takes no {other}.")));
                     }
                     let running = self.named(method, params)?;
-                    let Some(Value::Bool(held)) = params.get("held") else {
+                    let Some(&Value::Bool(held)) = params.get("held") else {
                         return Err(refuse(-32602, "turn.hold takes held as a boolean."));
                     };
-                    if let Some(running) = running {
-                        running.output.hold(*held);
-                    }
+                    running.and_then(|running| {
+                        running.told(false, move |running| running.output.hold(held))
+                    })
                 }
                 "turn.stop" => {
                     if let Some(other) = params.keys().find(|key| *key != "turn") {
                         return Err(refuse(-32602, format!("turn.stop takes no {other}.")));
                     }
-                    if let Some(running) = self.named(method, params)? {
-                        running.end();
-                    }
+                    self.named(method, params)?
+                        .and_then(|running| running.told(true, Running::end))
                 }
                 "turn.resize" => {
                     let running = self.named(method, params)?;
@@ -1016,19 +1103,36 @@ impl CogOps {
                         ws_xpixel: 0,
                         ws_ypixel: 0,
                     };
-                    if let Some(master) = running.as_ref().and_then(|r| r.master.as_ref()) {
-                        // SAFETY: TIOCSWINSZ reads one winsize from a valid pointer.
-                        unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ, &window) };
-                    }
+                    running.and_then(|running| {
+                        running.told(false, move |running| {
+                            if let Some(master) = &running.master {
+                                // SAFETY: TIOCSWINSZ reads one winsize from a valid pointer.
+                                unsafe {
+                                    libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ, &window)
+                                };
+                            }
+                        })
+                    })
                 }
                 _ => return Ok(None),
-            }
-            Ok(Some(Handed::Now(Ok(json!({})))))
+            };
+            Ok(Some(match told {
+                Some(told) => Handed::Soon(once(told)),
+                None => Handed::Now(Ok(json!({}))),
+            }))
         })();
         answer
             .transpose()
             .map(|handed| handed.unwrap_or_else(|refused| Handed::Now(Err(refused))))
     }
+}
+
+/// `{}`, once `told` is, or nothing will be.
+fn once(told: oneshot::Receiver<()>) -> BoxFuture<Answer> {
+    Box::pin(async move {
+        let _ = told.await;
+        Ok(json!({}))
+    })
 }
 
 /// What a turn runs, settled as it is started.
@@ -1185,6 +1289,16 @@ fn readable(from: &File, long: libc::c_int) -> bool {
     }
 }
 
+/// How many bytes wait to be read on `from`, none where that cannot be said.
+fn waiting(from: &File) -> usize {
+    let mut waiting: libc::c_int = 0;
+    // SAFETY: FIONREAD writes one int, on a descriptor `from` holds open.
+    if unsafe { libc::ioctl(from.as_raw_fd(), libc::FIONREAD, &raw mut waiting) } != 0 {
+        return 0;
+    }
+    usize::try_from(waiting).unwrap_or(0)
+}
+
 /// Reads one of the program's streams to its end, a `turn.output` per piece while the turn's
 /// end is not yet said, and nothing while the turn is held.
 fn pump(said: Said, stream: u8, from: OwnedFd) {
@@ -1192,12 +1306,26 @@ fn pump(said: Said, stream: u8, from: OwnedFd) {
         let mut from = File::from(from);
         let mut buffer = vec![0u8; CHUNK];
         let mut over = false;
+        // How much of what the program had written by its end is still to be read.
+        let mut owed = None;
         loop {
             readable(&from, -1);
             said.started.released();
-            // No faster than the channel carries it, but for the little that is left as it ends.
-            said.queue
-                .room_unless(|| said.output.ending.load(Ordering::SeqCst));
+            // No faster than the channel carries it, but for the little that is left as it ends:
+            // what was there by then, and a piece more for what a terminal had not yet said was.
+            // What the program left behind writes after that waits as it did, for no longer than
+            // it is told.
+            let ending = || said.output.ending.load(Ordering::SeqCst);
+            said.queue.room_unless(ending);
+            if !over
+                && ending()
+                && *owed.get_or_insert_with(|| waiting(&from) + CHUNK) == 0
+                && waiting(&from) > 0
+                && !said.queue.room_soon()
+                && !said.output.is_over()
+            {
+                continue;
+            }
             let state = (!over).then(|| said.output.flowing());
             over = over || state.as_ref().is_some_and(|state| state.is_over());
             // Another reader of a terminal, or of a pipe of the program's, may have had it.
@@ -1205,7 +1333,11 @@ fn pump(said: Said, stream: u8, from: OwnedFd) {
                 continue;
             }
             // A terminal whose last writer is gone reads as an error on Linux: its end.
-            match from.read(&mut buffer) {
+            let read = from.read(&mut buffer);
+            if let (Some(owed), Ok(read)) = (&mut owed, &read) {
+                *owed = owed.saturating_sub(*read);
+            }
+            match read {
                 Err(why)
                     if matches!(
                         why.kind(),
@@ -1239,12 +1371,15 @@ impl Ops for Arc<CogOps> {
         let answer = match method {
             "turn.start" => return self.start(&params, notify, &context),
             "state.pull" => return self.pull(&params),
-            "state.offer" => self.offer(&params),
+            "state.offer" => {
+                let channel = Arc::clone(self);
+                return apart(move || channel.offer(&params));
+            }
             "state.withdraw" => self.withdraw(&params),
             "home.close" => return self.close_home(&params),
             _ => match self.handed_on(method, &params) {
                 Some(Handed::Now(answer)) => answer,
-                Some(Handed::Later(answer)) => return answer,
+                Some(Handed::Later(answer) | Handed::Soon(answer)) => return answer,
                 None => Err(refuse(-32601, format!("There is no method {method}."))),
             },
         };
