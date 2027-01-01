@@ -428,3 +428,64 @@ fn a_flow_that_floods_still_ends() {
     let more = node.most() - before;
     assert!(more < ROOM, "{more} bytes more");
 }
+
+/// What a turn's program left behind writes once it has ended waits for the channel as what it
+/// wrote itself did, and keeps the turn's end no longer than it does where the channel is read.
+#[cfg(target_os = "linux")]
+#[test]
+fn what_a_turn_leaves_writing_waits_for_its_channel() {
+    let node = Node::new();
+    let mut channel = node.channel("harness");
+    let before = node.most();
+    let pid = node.root.join("pid");
+    let script = format!(
+        "printf first; setsid sh -c 'echo $$ > \"{0}.new\"; mv \"{0}.new\" \"{0}\"; exec yes' & \
+         while ! test -e '{0}'; do sleep .05; done; exit 3",
+        pid.display()
+    );
+    channel.turn("one", &script, json!({}));
+    // For longer than it is read after its program's end.
+    std::thread::sleep(Duration::from_secs(8));
+    let more = node.most() - before;
+    let said = channel.ended("turn", "one");
+    let left = std::fs::read_to_string(&pid).unwrap();
+    let left = nix::unistd::Pid::from_raw(left.trim().parse().unwrap());
+    let _ = nix::sys::signal::kill(left, nix::sys::signal::SIGKILL);
+    assert_eq!(said.exited["exit_code"], 3, "{}", said.exited);
+    assert!(said.out.starts_with(b"first"));
+    assert!(more < ROOM, "{more} bytes more");
+}
+
+/// What a turn's program wrote last is all told, and its end at once, though nobody reads its
+/// channel as it ends, which is full of what another turn writes.
+#[test]
+fn what_a_turn_writes_last_is_told_however_full_its_channel_is() {
+    const LAST: usize = 60_000;
+
+    let node = Node::new();
+    let mut channel = node.channel("harness");
+    channel.turn("floods", "exec yes", json!({}));
+    let done = node.root.join("done");
+    for (turn, script) in [
+        (
+            "says",
+            format!(
+                "head -c {LAST} /dev/zero | tr '\\0' x; : > '{}'",
+                done.display()
+            ),
+        ),
+        ("is silent", "sleep 1".to_owned()),
+    ] {
+        channel.turn(turn, &script, json!({}));
+    }
+    assert!(waits(PATIENCE, || done.exists()));
+    std::thread::sleep(Duration::from_secs(8));
+    channel.ask("turn.stop", json!({"turn": "floods"}));
+    let said = channel.ended("turn", "says");
+    assert_eq!(
+        (said.out.len(), &said.exited["exit_code"]),
+        (LAST, &json!(0))
+    );
+    assert_eq!(channel.ended("turn", "is silent").exited["exit_code"], 0);
+    assert_eq!(channel.ended("turn", "floods").exited["signal"], 9);
+}

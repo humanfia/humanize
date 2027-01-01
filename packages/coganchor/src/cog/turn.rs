@@ -198,6 +198,12 @@ impl Output {
         self.change(|state| state.open -= 1);
     }
 
+    /// Whether nothing more of the turn's output is told, and it is not held.
+    fn is_over(&self) -> bool {
+        let state = locked(&self.state);
+        state.is_over() && !state.is_held()
+    }
+
     /// Waits while the turn is held, or somebody is to know or change something first.
     fn flowing(&self) -> MutexGuard<'_, Reading> {
         self.changed
@@ -1185,6 +1191,16 @@ fn readable(from: &File, long: libc::c_int) -> bool {
     }
 }
 
+/// How many bytes wait to be read on `from`, none where that cannot be said.
+fn waiting(from: &File) -> usize {
+    let mut waiting: libc::c_int = 0;
+    // SAFETY: FIONREAD writes one int, on a descriptor `from` holds open.
+    if unsafe { libc::ioctl(from.as_raw_fd(), libc::FIONREAD, &raw mut waiting) } != 0 {
+        return 0;
+    }
+    usize::try_from(waiting).unwrap_or(0)
+}
+
 /// Reads one of the program's streams to its end, a `turn.output` per piece while the turn's
 /// end is not yet said, and nothing while the turn is held.
 fn pump(said: Said, stream: u8, from: OwnedFd) {
@@ -1192,12 +1208,26 @@ fn pump(said: Said, stream: u8, from: OwnedFd) {
         let mut from = File::from(from);
         let mut buffer = vec![0u8; CHUNK];
         let mut over = false;
+        // How much of what the program had written by its end is still to be read.
+        let mut owed = None;
         loop {
             readable(&from, -1);
             said.started.released();
-            // No faster than the channel carries it, but for the little that is left as it ends.
-            said.queue
-                .room_unless(|| said.output.ending.load(Ordering::SeqCst));
+            // No faster than the channel carries it, but for the little that is left as it ends:
+            // what was there by then, and a piece more for what a terminal had not yet said was.
+            // What the program left behind writes after that waits as it did, for no longer than
+            // it is told.
+            let ending = || said.output.ending.load(Ordering::SeqCst);
+            said.queue.room_unless(ending);
+            if !over
+                && ending()
+                && *owed.get_or_insert_with(|| waiting(&from) + CHUNK) == 0
+                && waiting(&from) > 0
+                && !said.queue.room_soon()
+                && !said.output.is_over()
+            {
+                continue;
+            }
             let state = (!over).then(|| said.output.flowing());
             over = over || state.as_ref().is_some_and(|state| state.is_over());
             // Another reader of a terminal, or of a pipe of the program's, may have had it.
@@ -1205,7 +1235,11 @@ fn pump(said: Said, stream: u8, from: OwnedFd) {
                 continue;
             }
             // A terminal whose last writer is gone reads as an error on Linux: its end.
-            match from.read(&mut buffer) {
+            let read = from.read(&mut buffer);
+            if let (Some(owed), Ok(read)) = (&mut owed, &read) {
+                *owed = owed.saturating_sub(*read);
+            }
+            match read {
                 Err(why)
                     if matches!(
                         why.kind(),

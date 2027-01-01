@@ -71,6 +71,14 @@ impl Queue {
             lines = waited.unwrap_or_else(PoisonError::into_inner).0;
         }
     }
+
+    /// Waits a moment for what [`Queue::room`] waits for, and says whether it came.
+    pub fn room_soon(&self) -> bool {
+        let waited = self
+            .fewer
+            .wait_timeout_while(self.lines(), LOOKING, |lines| *lines >= MOST);
+        !waited.unwrap_or_else(PoisonError::into_inner).1.timed_out()
+    }
 }
 
 impl std::fmt::Display for Line {
