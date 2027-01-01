@@ -763,7 +763,7 @@ class AntigravityCLISession(StreamSessionBase):
             self._carrying(),
             # Names rather than the tools, as Claude's driver compares them: agy reads what a
             # server has when it starts it, so a different set is a process to start again --
-            # as is a toolbox served again, whose bridge names another socket.
+            # as is a toolbox reached another way, which the plugin of the one up does not say.
             self._offered(),
             environment,
             provider,
@@ -953,17 +953,20 @@ class AntigravityCLISession(StreamSessionBase):
         super().offers(tools)
 
     def _offered(self) -> tuple[object, ...]:
-        """What the flow's callbacks are for the process: their names."""
-        names = self._agent.toolbox.names()
-        return (names,) if names else ()
+        """What the flow's callbacks are for the process: their names, and what reaches them."""
+        toolbox = self._agent.toolbox
+        names = toolbox.names()
+        return (names, toolbox.relay) if names else ()
 
     def _plugin(self) -> str:
         """The directory carrying the flow's callbacks, as it is added to the turn.
 
         agy runs the agent's commands in the first of its workspace directories by name, so
         this one has to sort after the session's: among what the CLI is given to load, where that
-        does, and in a directory of its own under the temporary one otherwise, which is made anew
-        for each process, as the programs of the agent's may write there.
+        does, and in a directory of its own under the temporary one otherwise. That is made anew for
+        each process, as the programs of the agent's may write there, and is left as it is while
+        the one that was given it is up: every turn asks for its command line, and only the
+        first of a process is started with it.
 
         Returns:
           Its path.
@@ -981,6 +984,8 @@ class AntigravityCLISession(StreamSessionBase):
 
         with agent.plugging:
             if self._apart is not None:
+                if self._proc is not None and self._proc.poll() is None:
+                    return str(Path(self._apart.name).resolve())
                 self._apart.cleanup()
                 self._apart = None
             root = agent.given().resolve() / _TOOLS

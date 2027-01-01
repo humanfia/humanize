@@ -17,13 +17,14 @@ import sys
 import tempfile
 from dataclasses import replace
 from itertools import pairwise
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
 from agy_driver.agy_agent import (
     AntigravityCLIAgent,
     AntigravityCLIAgentConfig,
+    AntigravityCLISession,
 )
 from hmz.coganchor.agents import (
     Failed,
@@ -32,6 +33,7 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.skills import Loaded
 from tests.support.doubles_agents import (
+    Call,
     Standins,
     kinds,
     standins,
@@ -40,9 +42,6 @@ from tests.support.homes import setting
 
 from ..support.harness_programs import TOOLS
 from ..support.owner_here import Here, owning
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 CONFIG = AntigravityCLIAgentConfig(model="gemini-stand-in", effort="high")
 
@@ -391,6 +390,96 @@ def test_tools_carried_beside_what_it_is_given_are_gone_with_the_session(
             del session, agent
             gc.collect()
     assert not list((tmp_path / "x").iterdir())
+
+
+def _beside(
+    started: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[AntigravityCLISession, AntigravityCLIAgent, Here | None]:
+    """A session offering a tool, whose plugin is in the temporary directory `t`.
+
+    Started by its owner, who says what serves the tools, or by the engine: each answers `{}`.
+    """
+    (tmp_path / "t").mkdir()
+    (tmp_path / "srv").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "t"))
+    here = None if started == "itself" else Here(tmp_path, "agy")
+    if here is None:
+        _given(tmp_path / "a", monkeypatch)
+    agent = AntigravityCLIAgent(CONFIG)
+    if here is not None:
+        agent.owned = here.session(
+            cwd=str(tmp_path / "srv"), tools=(sys.executable, "-c", TOOLS, "secret")
+        )
+    session = agent.new(tmp_path / "srv")
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "{}")])
+    return session, agent, here
+
+
+def _added(call: Call) -> Path:
+    """The directory that a call was given its plugin in."""
+    named = [value for flag, value in pairwise(call.argv) if flag == "--add-dir"]
+    return Path(named[-1])
+
+
+@pytest.mark.parametrize("started", ["its owner", "itself"])
+def test_tools_carried_beside_what_it_is_given_stay_while_one_process_has_them(
+    standin: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, started: str
+) -> None:
+    session, _, _ = _beside(started, tmp_path, monkeypatch)
+
+    for _ in range(3):
+        assert session("call secret") == "{}"
+        (made,) = (tmp_path / "t").iterdir()
+        assert _added(standin.calls()[-1]) == made
+        assert list(made.glob(".agents/plugins/*/mcp_config.json"))
+
+    assert len({call.pid for call in standin.calls()}) == 1
+    session.close()
+    assert not list((tmp_path / "t").iterdir())
+
+
+@pytest.mark.parametrize("started", ["its owner", "itself"])
+def test_tools_carried_beside_what_it_is_given_are_made_anew_for_a_new_process(
+    standin: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, started: str
+) -> None:
+    """As what the agent ran may have written there: one that ended by itself, or for others."""
+    session, _, _ = _beside(started, tmp_path, monkeypatch)
+    assert session("call secret") == "{}"
+    first = _added(standin.calls()[-1])
+
+    with pytest.raises(Failed):
+        session("crash")
+    assert session("call secret") == "{}"
+
+    second = _added(standin.calls()[-1])
+    assert second != first
+    assert [*(tmp_path / "t").iterdir()] == [second]
+    another = ReflectiveTool("another", "Says another word.", lambda: "")
+    secret = ReflectiveTool("secret", "Says the secret word.", lambda: "{}")
+    session.offers([secret, another])
+    assert session("call secret") == "{}"
+    assert [*(tmp_path / "t").iterdir()] == [_added(standin.calls()[-1])]
+    assert _added(standin.calls()[-1]) != second
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_whose_tools_are_reached_another_way_has_it_started_again_with_that(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Never written over where the process that is up has it, which what that runs may change."""
+    session, agent, here = _beside("its owner", tmp_path, monkeypatch)
+    assert here is not None
+    assert session("call secret") == "{}"
+    (first,) = (tmp_path / "t").iterdir()
+
+    agent.toolbox.relay = (sys.executable, "-u", "-c", TOOLS, "secret")
+
+    assert session("call secret") == "{}"
+    (second,) = (tmp_path / "t").iterdir()
+    assert second != first
+    (plugin,) = second.glob(".agents/plugins/*/mcp_config.json")
+    assert '"-u"' in plugin.read_text()
+    assert len(here.of("process.start")) == 2
 
 
 @pytest.mark.usefixtures("standin")
