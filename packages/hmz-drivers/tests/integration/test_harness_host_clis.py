@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import sys
-import time
 from typing import TYPE_CHECKING, Any
 
 import psutil
@@ -13,7 +12,7 @@ import pytest
 from tests.support import doubles_agents, doubles_core
 
 from ..support.harness_owner import BUILTIN, ROOT, Owner
-from ..support.harness_programs import TOOLS, fault, runs, standing_alone, starting
+from ..support.harness_programs import TOOLS, copied, fault, runs, starting
 from ..support.harness_talk import Talk, agent, homed, opening, placement
 
 if TYPE_CHECKING:
@@ -36,14 +35,6 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def owner(work: Path, tmp_path: Path) -> Iterator[Owner]:
     del work
     with starting(Owner(BUILTIN / "claude"), tmp_path) as one:
-        yield one
-
-
-@pytest.fixture
-def itself(work: Path, tmp_path: Path) -> Iterator[Owner]:
-    """One whose driver starts Claude Code itself."""
-    del work
-    with Owner(standing_alone("claude", tmp_path)) as one:
         yield one
 
 
@@ -144,14 +135,14 @@ def test_a_new_turn_not_said_yet_is_said_as_it_is_tried_again(
     once, gone = tmp_path / "once", tmp_path / "gone"
     before = (
         "import pathlib\n"
-        "from hmz.drivers.harnessdriving import turn\n"
+        "from hmz.drivers.harnessdriving.turn import Turn\n"
         "from hmz.drivers.harnessdriving.faults import told\n"
-        "crossed = turn.crossed\n"
-        "def reads(*asked):\n"
+        "offers = Turn._offers\n"
+        "def reads(self):\n"
         f"    if pathlib.Path({str(gone)!r}).exists():\n"
         "        raise told('HarnessDropped', 'the machine is away')\n"
-        "    crossed(*asked)\n"
-        "turn.crossed = reads\n"
+        "    offers(self)\n"
+        "Turn._offers = reads\n"
     )
     prompt = f"run: {json.dumps([['/bin/sh', '-c', _dies(tmp_path, once)]])}"
     with starting(Owner(BUILTIN / "claude", before=before), tmp_path) as owner:
@@ -211,82 +202,30 @@ def test_a_new_turn_claude_has_worked_on_is_not_said_again(
     assert len({one["session"] for one in doubles_core.started(tmp_path)}) == 1
 
 
-@pytest.mark.parametrize("preset", ["danger-full-access", "workspace-write"])
-def test_the_process_of_a_cli_the_controller_started_is_told(
-    itself: Owner,
-    work: Path,
-    tmp_path: Path,
-    request: pytest.FixtureRequest,
-    preset: str,
+def test_a_copy_of_a_package_is_driven_as_the_package_is(
+    work: Path, tmp_path: Path
 ) -> None:
-    """Of each turn, before its answer, of a CLI held open over them too."""
-    if preset == "danger-full-access":
-        # Held to nothing, it is started by the controller only to be supervised, which keeps its
-        # sessions in the run: where nothing can supervise it, it is the driver's own.
-        request.getfixturevalue("supervised")
-    owner, sessions = itself, tmp_path / "sessions"
-    sessions.mkdir()
-    grant = {"preset": preset, "network": True}
-    talk = Talk(owner, work, agent=claude(), sessions=str(sessions), permission=grant)
-    for turn in ("s1-t1", "s1-t2"):
-        done = work / turn
-        waits = f"until test -e {done}; do sleep 0.0625; done"
-        going = talk.start(prompt=f"run: {json.dumps([['/bin/sh', '-c', waits]])}")
-        try:
-            owner.waits(lambda turn=turn: owner.of("turn.process", turn_id=turn))
-            (told,) = owner.of("turn.process", turn_id=turn)
-            assert told["session_id"] == "s1"
-            cli = psutil.Process(told["pid"])
-            # Whatever a fence puts between them, the agent's programs are under it.
-            owner.waits(
-                lambda cli=cli, done=done: any(
-                    str(done) in " ".join(one.cmdline())
-                    for one in cli.children(recursive=True)
-                )
-            )
-            assert owner.process.pid not in {one.pid for one in cli.parents()}
-        finally:
-            done.touch()
+    """Its owner starts its CLI, and serves the flow's tools to that: its driver starts nothing."""
+    serves = [sys.executable, "-c", TOOLS, "count"]
+    takes = {"type": "object", "properties": {"n": {"type": "integer"}}}
+    counts = [{"name": "count", "about": "Counts.", "takes": takes}]
+    with starting(Owner(copied("claude", tmp_path)), tmp_path) as owner:
+        talk = Talk(
+            owner,
+            work,
+            agent=claude(),
+            tools=counts,
+            runs=runs(work.parent, cwd=str(work), tools=serves),
+        )
+        landed = talk.turn(prompt='tool: count {"n": 4}')
+        assert landed["text"] == 'tools: count; said: {"n": 4}'
+        going = talk.start(prompt='run: [["/bin/sleep", "0.5"]]')
+        owner.waits(lambda: len(doubles_core.started(tmp_path)) >= 1)
+        assert psutil.Process(owner.process.pid).children(recursive=True) == []
         going.result()
-        assert owner.of("turn.process", turn_id=turn) == [told]
-
-
-@pytest.mark.parametrize("starts", ["owner", "itself"])
-def test_the_process_of_a_cli_its_driver_started_is_not_told(
-    work: Path, request: pytest.FixtureRequest, starts: str
-) -> None:
-    """Nor is one its owner started, who knows it."""
-    owner: Owner = request.getfixturevalue(starts)
-    talk = Talk(owner, work, agent=claude())
-    assert talk.turn(prompt="one")["text"] == "did: one"
-    assert owner.of("turn.process") == []
-
-
-def test_a_session_moved_to_other_variables_is_fenced_for_them(
-    itself: Owner, work: Path
-) -> None:
-    """Of a driver that starts its own CLI, by what a flow sets where that runs.
-
-    One whose owner starts it is let through to the hosts of its account, or of this machine.
-    """
-    owner = itself
-
-    def there(name: str) -> dict[str, Any]:
-        said = {"ANTHROPIC_BASE_URL": f"https://{name}.example"}
-        return placement(work, harness={"kind": "auto", "env_vars": said})
-
-    closed = {"preset": "workspace-write", "network": False}
-    asked = opening(work, agent=claude(), permission=closed, placement=there("one"))
-    owner.call("session.open", **asked)
-
-    def fence() -> str:
-        return json.dumps(owner.call("session.fence", session_id="s1"))
-
-    assert "one.example" in fence()
-    moved = owner.call("session.move", session_id="s1", placement=there("two"))
-    assert moved == {"renamed": False}
-    assert "two.example" in fence()
-    assert "one.example" not in fence()
+        assert {one["argv"][0] for one in owner.of("process.start")} == {"claude"}
+        (named,) = {one["conversation"] for one in owner.of("session.record")}
+        assert named == doubles_core.started(tmp_path)[0]["session"]
 
 
 def test_a_first_turn_interrupted_is_gone_on_with(
@@ -316,34 +255,6 @@ def test_a_tool_of_the_flow_s_is_called_by_claude(owner: Owner, work: Path) -> N
     landed = talk.turn(prompt='tool: count {"n": 4}')
     assert landed["text"] == 'tools: count; said: {"n": 4}'
     assert not owner.of("tool.invoke")
-
-
-def test_tools_and_commands_are_called_through_a_driver_that_starts_its_cli_itself(
-    itself: Owner, work: Path
-) -> None:
-    """REQ-HRNDRV-016."""
-    owner = itself
-    owner.on["tool.invoke"] = lambda params: {
-        "text": "n=" + str(params["call"]["arguments"]["n"]),
-        "failed": False,
-    }
-    takes = {"type": "object", "properties": {"n": {"type": "integer"}}}
-    talk = Talk(
-        owner,
-        work,
-        agent=claude(),
-        tools=[{"name": "count", "about": "Counts.", "takes": takes}],
-        clis=["tix"],
-    )
-    landed = talk.turn(prompt='tool: count {"n": 4}')
-    assert landed["text"] == "tools: count; said: n=4"
-    owner.on["tool.invoke"] = lambda params: {
-        "code": 2,
-        "out": "|".join(params["call"]["argv"]),
-        "err": "",
-    }
-    ran = talk.turn(prompt='run: [["tix", "a b", "c"]]')
-    assert json.loads(ran["text"]) == [[2, "a b|c", ""]]
 
 
 def test_a_conversation_kept_is_carried_on_in_a_later_run(
@@ -383,31 +294,6 @@ def test_a_variable_changed_reaches_the_cli_the_next_turn_starts(
     assert json.loads(talk.turn(prompt=shows, onward=True)["text"])[0][1] == "hello\n"
     first, again = doubles_core.started(tmp_path)
     assert first["session"] == again["session"]
-
-
-def test_the_end_of_input_leaves_no_cli_running(itself: Owner, work: Path) -> None:
-    """Of those the driver started; its owner's are its owner's to end."""
-    owner = itself
-    talk = Talk(owner, work, agent=claude())
-    talk.start(prompt='run: [["/bin/sleep", "60"]]')
-    host = psutil.Process(owner.process.pid)
-
-    def sleeping() -> list[psutil.Process]:
-        return [
-            one
-            for one in host.children(recursive=True)
-            if one.name() == "sleep" and one.is_running()
-        ]
-
-    owner.waits(sleeping)
-    (asleep,) = sleeping()
-    started = [*host.children(recursive=True)]
-    before = time.monotonic()
-    assert owner.ends() == 0
-    assert time.monotonic() - before < 40
-    _, alive = psutil.wait_procs([asleep, *started], timeout=5)
-    assert not alive
-    assert not owner.wrong
 
 
 # ----------------------------------------------------------------------- the other shapes
@@ -548,7 +434,7 @@ out({"session": session, "answer": said.strip(), "tokens": 3})
     work = tmp_path / "project"
     work.mkdir()
     echo = ROOT / "tests" / "e2e" / "harnessdrivers" / "echo-cli"
-    with Owner(echo) as owner:
+    with starting(Owner(echo), tmp_path) as owner:
         talk = Talk(owner, work, agent=agent(harness="echo-cli", model="echo-small"))
         assert talk.turn(prompt="one")["text"] == "one"
         assert talk.turn(prompt="two")["text"] == "two"
@@ -560,6 +446,8 @@ out({"session": session, "answer": said.strip(), "tokens": 3})
         steer = {"session_id": "s1", "turn_id": "s1-t2", "text": "x"}
         assert owner.refused("turn.steer", **steer).kind == "UnsupportedOperation"
         assert held.said("echo-cli") == ["one", "two"]
+        # Which says nothing of who starts its CLI: its owner does, as of any.
+        assert [one["argv"][0] for one in owner.of("process.start")] == ["echo-cli"] * 2
 
 
 @pytest.mark.parametrize("harness", ["dsh", "litellm"])

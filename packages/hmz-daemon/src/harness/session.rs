@@ -532,7 +532,7 @@ impl AgentSession for Talk {
     async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {
         let _turning = self.turning.lock().await;
         self.open()?;
-        if self.placement().wire == placement.wire {
+        if self.placement().spot == placement.spot {
             return Ok(false);
         }
         let current = self.current();

@@ -13,11 +13,12 @@ mod limits;
 mod lost;
 mod metering;
 mod orders;
-mod placed;
+pub(super) mod placed;
 pub(super) mod programs;
 mod regained;
 mod serving;
 mod sessions;
+mod spoken;
 mod stated;
 mod tailing;
 mod turns;
@@ -28,14 +29,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::seam::spot::{Anchor, Runtime};
 use crate::wire::flow::{Hook as HookKind, Moment, Verdict};
-use crate::wire::harness::{
-    Account, Anchor, HarnessAt, Owner, PlacedHarness, Preset, Usage as Tokens,
-};
+use crate::wire::harness::{Account, HarnessAt, Owner, Preset, Usage as Tokens};
 use async_trait::async_trait;
 use serde_json::json;
 
 use super::*;
+use crate::coganchor::fake::FakeController;
 use crate::seam::agent::{
     AgentSession, Answer, Hook, HookTable, Limits, Opening, Tool, TurnRequest,
 };
@@ -301,6 +302,13 @@ impl Bench {
     fn walked(mut self, book: Book) -> Self {
         let book = Arc::new(book);
         self.means.nous = Some(Arc::new(Held(book)));
+        self
+    }
+
+    /// Its machines are reached by this.
+    fn reaching(mut self, far: &Arc<FakeController>) -> Self {
+        self.means.controller = Some(far.clone());
+        self.drivers = self.drivers.clone().reaching(far.clone());
         self
     }
 

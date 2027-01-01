@@ -19,7 +19,6 @@
   - `wait`, for a word put into the turn, which it `took`, with the `notices` it gives where it is
     cut off instead, or `deaf`, for as long, the turn taking
     none from its beginning;
-  - `hosted`, a process its CLI is said to run in, `of` this turn or another;
   - `printed`, a line its CLI wrote to its standard error, `of` this turn, another or none, and
     `in` this session or another;
   - `stuck`, for ever, whatever cuts the turn off;
@@ -27,7 +26,6 @@
   - `owner`, a method of the owner's that starts something, with its `params`: what it answers, or
     the kind and the words it is refused with, is said as text. The session is this one where none
     is said, and `$home`, `$at` and what `runs` says, as `$given`, stand for what was answered.
-    What holds the last program so started is said to hold what is named next;
   - `exits`, for the program that was started last to end, and what it wrote to be said;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
 
@@ -46,8 +44,7 @@ has any that a session carries on. While there is one `uncounted`, each turn say
 what it spends is not known, as most harnesses' do. One `readies` holds the turn that finds it, and
 takes it away, until that is cut off, which its CLI is then asked nothing of; any other that is cut
 off before it said what it spent says that it spent nothing. Where its manifest says that it works
-in no environment, it runs nowhere it is asked to; where that is left to it, on another machine, it
-says what a file `ran` there does of where that was.
+in no environment, it is asked to run nowhere.
 
 Its efforts are those a file `efforts.json` beside this one lists, or four of its own. Its CLI
 reports the kinds of token `counts.json` lists, or those it says nothing of.
@@ -58,11 +55,11 @@ the model `absent` can be, but its CLI is not installed, as opening a session fi
 the model `unfenced` can be, but not held to its permission as a session is opened, nor any where a
 session is moved to a directory `unfenced`.
 
-Where a file `starts` is beside this one, it says that its owner starts its CLIs. One `loopback`
-has it refuse a session whose CLI its owner put on the machine of its work. What its owner told it
-of a session's CLI is kept in `runs.jsonl`, a line each time. While there is one `lists`, the
-models it runs are the words that its CLI writes as it is started with what that file says, by its
-owner, under the account it is asked for.
+It says that its owner starts its CLIs, or what a file `hello.json` beside this one has it answer to
+`driver.hello`. One `loopback` has it refuse a session whose CLI its owner put on the machine of its
+work. What its owner told it of a session's CLI is kept in `runs.jsonl`, a line each time. While
+there is one `lists`, the models it runs are the words that its CLI writes as it is started with
+what that file says, by its owner, under the account it is asked for.
 
 Any other prompt is answered with itself. Every message heard is kept in `heard.jsonl` beside this
 file. A call the host of the real drivers refuses is refused alike, which is `host.py`'s to say. A
@@ -226,8 +223,15 @@ def owned(session_id: str, method: str, params: dict) -> dict:
     """Has the owner start something for a session, and answers what came of it."""
     session = sessions[session_id]
     known = session.setdefault("known", {})
-    runs = {name: one for name, one in (session.get("runs") or {}).items() if one}
-    if method in {"process.start", "process.run", "home.open", "work.read"}:
+    runs = {name: one for name, one in session["runs"].items() if one}
+    of_session = {
+        "home.open",
+        "process.run",
+        "process.start",
+        "session.record",
+        "work.read",
+    }
+    if method in of_session:
         params = {"session_id": session_id, **params}
     number = f"d{next(numbers)}"
     asked[number] = queue.Queue()
@@ -240,7 +244,6 @@ def owned(session_id: str, method: str, params: dict) -> dict:
     known |= {
         name: one for name, one in answer["result"].items() if isinstance(one, str)
     }
-    session["holder"] = answer["result"].get("holder") or session.get("holder")
     return answer["result"]
 
 
@@ -306,9 +309,6 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
                         "Cancelled", "The turn was interrupted.", said=text
                     )
                 says("took", word)
-            case {"hosted": pid, **of}:
-                said_of = {**whose, "turn_id": of.get("of", turn_id), "pid": pid}
-                tell({"method": "turn.process", "params": said_of})
             case {"printed": text, **where}:
                 printed = {
                     "session_id": where.get("in", session_id),
@@ -412,14 +412,9 @@ def described() -> dict:
     return {**dict.fromkeys(none), **said}
 
 
-def asked_of(params: dict) -> str:
-    """Where its harness is asked to run."""
-    return (params["placement"].get("harness") or {"kind": "auto"})["kind"]
-
-
 def place(params: dict) -> list:
     placement = params["placement"]
-    return [placement[one] for one in ("driver", "provider", "workdir", "anchor")]
+    return [placement[one] for one in ("driver", "provider", "workdir")]
 
 
 def regained(params: dict) -> str:
@@ -444,13 +439,7 @@ def unfenced(agent: dict) -> RefusedError:
     return RefusedError("HarnessSandboxed", why)
 
 
-def ran() -> str | None:
-    """Where it ran where that was left to it, on another machine."""
-    said = Path(__file__).with_name("ran")
-    return said.read_text() if said.exists() else None
-
-
-host = Host(tomllib.loads(Path(__file__).with_name("hmz.toml").read_text()), ran)
+host = Host(tomllib.loads(Path(__file__).with_name("hmz.toml").read_text()))
 
 
 def keeps(session: dict, into: Path) -> dict:
@@ -486,15 +475,14 @@ def own(session: dict) -> Path | None:
 
 
 def starts_there(params: dict) -> bool:
-    return (params.get("runs") or {}).get("where") == "there"
+    return params["runs"]["where"] == "there"
 
 
 def runs_at(session: dict, params: dict) -> None:
     """Notes where its owner starts the CLI of a session."""
-    if (runs := params.get("runs")) is not None:
-        session["runs"] = runs
-        with Path(__file__).with_name("runs.jsonl").open("a") as said:
-            said.write(json.dumps(runs) + "\n")
+    session["runs"] = params["runs"]
+    with Path(__file__).with_name("runs.jsonl").open("a") as said:
+        said.write(json.dumps(params["runs"]) + "\n")
 
 
 def opened(params: dict) -> None:
@@ -511,7 +499,7 @@ def opened(params: dict) -> None:
     if params.get("regain"):
         session["conversation"] = regained(params)
     elif kept is not None:
-        away = params["placement"]["anchor"] is not None
+        away = params["placement"]["driver"] != "local"
         bars = ["sole", "afar"] if away else ["sole"]
         if any(Path(__file__).with_name(one).exists() for one in bars):
             raise unsupported(f"{agent['harness']} cannot fork a session")
@@ -532,9 +520,6 @@ def opened(params: dict) -> None:
     # A fork is cut from the conversation another carries on, where that has had no turn yet.
     of = sessions.get(params.get("fork_of"), {})
     session["cut_from"] = of.get("carries") or of.get("cut_from")
-    is_left = place(params)[-1] is not None and asked_of(params) == "auto"
-    if is_left and "runs" not in session:
-        session["ran"] = ran()
     sessions[params["session_id"]] = session
 
 
@@ -557,14 +542,15 @@ def serve(number: object, method: str, params: dict) -> dict:
             if starts_there(params) and Path(__file__).with_name("loopback").exists():
                 raise unsupported("It is reached on this machine alone.")
             runs_at(session, params)
-            renamed = place(params) != session["place"]
+            renamed = host.renames(params)
             session["place"], session["at"] = place(params), at
             session["unnamed"] = renamed
             return {"renamed": renamed}
         case "driver.hello":
             Path(__file__).with_name("pid").write_text(str(os.getpid()))
-            says = Path(__file__).with_name("starts").exists()
-            return {"protocol": "1"} | ({"starts": "owner"} if says else {})
+            other = Path(__file__).with_name("hello.json")
+            hello = {"protocol": "1", "starts": "owner"}
+            return json.loads(other.read_text()) if other.exists() else hello
         case "models.list":
             does = Path(__file__).with_name("lists").read_text()
             asks = {"account": params["account"], "argv": ["double", does]}
@@ -579,9 +565,7 @@ def serve(number: object, method: str, params: dict) -> dict:
             if params["agent"]["model"] == "gone":
                 raise RefusedError("HarnessUnrecoverable", "There is no model gone.")
             preset = params["permission"]["preset"]
-            starts = Path(__file__).with_name("starts").exists()
-            asks = preset == "read-only" and not params["probe"] and not starts
-            unheld = "It was not asked." if asks else ""
+            unheld = ""
             refuses = preset == "read-only"
             held = {"holder": "refused" if refuses else "native"}
             held["why"] = preset if refuses else ""
@@ -590,7 +574,6 @@ def serve(number: object, method: str, params: dict) -> dict:
                 "uncounted": params["agent"]["strictness"],
             }
             if Path(__file__).with_name("refuses").exists():
-                # As one says it that starts none of its CLIs itself.
                 unheld, held = "It never does that.", None
             return {**counted, "unheld": unheld, "prediction": held}
         case "session.open":
@@ -625,19 +608,13 @@ def serve(number: object, method: str, params: dict) -> dict:
 def names(session_id: str, conversation: str) -> None:
     """Says what the conversation of a session is called, and keeps it."""
     session = sessions[session_id]
-    holder = session.get("holder") or {"kind": "none", "limitations": []}
-    # Whoever starts it knows, and is told nothing.
-    starts = Path(__file__).with_name("starts").exists()
-    named = {"conversation": conversation, "holder": None if starts else holder}
-    if session.get("ran"):
-        named["harness"] = session["ran"]
     session |= {"conversation": conversation, "told": True}
     with Path(__file__).with_name("had.jsonl").open("a") as had:
         had.write(json.dumps([conversation, session["place"]]) + "\n")
     if (its := own(session)) is not None:
         its.parent.mkdir(parents=True, exist_ok=True)
         its.touch()
-    ask("session.record", session_id=session_id, **named)
+    ask("session.record", session_id=session_id, conversation=conversation)
 
 
 def lands(session_id: str) -> None:

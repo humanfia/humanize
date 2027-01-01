@@ -320,7 +320,7 @@ def _declare(given: Mapping[str, Any], reads: Callable[[], str | None]) -> str:
     return json.dumps(held, indent=2) + "\n"
 
 
-#: The same, for a driver that starts its CLI itself.
+#: The same, for an agent that starts its CLI itself.
 _MERGES = ported("pi:provider", _MODELS, _declare)
 
 

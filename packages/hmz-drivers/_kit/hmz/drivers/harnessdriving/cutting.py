@@ -6,11 +6,9 @@ import dataclasses
 from typing import TYPE_CHECKING, Final
 
 from .faults import session_error, unsupported
-from .placing import unmirrored
 
 if TYPE_CHECKING:
     from hmz.coganchor.agents import SessionBase
-    from hmz.coganchor.machines import MachineConfig
 
     from .configuring import Agent
     from .placing import Placement
@@ -29,21 +27,19 @@ class Origin:
       agent: What it is a conversation of.
       conversation: The engine's own.
       placement: Where it works.
-      machine: Where its CLI's turns land.
       sessions: Where the run keeps it.
       landed: Whether a turn of it had landed, which is what there is to carry on from.
       sent: How many turns had been sent to it.
-      where: Where its owner runs its CLI, as `runs.where` says, or "" for one started here.
+      where: Where its owner runs its CLI, as `runs.where` says.
     """
 
     agent: Agent
     conversation: SessionBase
     placement: Placement
-    machine: MachineConfig | None
     sessions: str | None
     landed: bool
     sent: int
-    where: str = ""
+    where: str
 
     def reaches(self, agent: Agent, placement: Placement, *, doing: str) -> None:
         """Refuses to carry it on where it cannot go.
@@ -57,8 +53,6 @@ class Origin:
           Fault: SessionError, before it has a turn to carry on from; UnsupportedOperation,
             where the harness cannot carry it there.
         """
-        from hmz.coganchor.agents.base import afar
-
         if not self.landed:
             raise session_error(
                 f"the session to {doing} has taken no turn to carry on from"
@@ -67,10 +61,7 @@ class Origin:
         if agent.profile is None or not agent.profile.forks or not (_FORKS & mixins):
             raise unsupported(f"{agent.harness} cannot {doing} a session")
         was = self.placement
-        on, to = was.machine, placement.machine
-        if afar(self.machine):  # and so it works in no mirror here
-            on, to = unmirrored(on), unmirrored(to)
-        if on != to:
+        if was.machine != placement.machine:
             raise unsupported(
                 f"{agent.harness} cannot {doing} a session onto another machine"
             )

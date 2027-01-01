@@ -109,7 +109,6 @@ impl Lab {
         for one in ["harness_driver.py", "host.py", "hmz.toml"] {
             fs::copy(double("harness").join(one), at.join(one)).unwrap();
         }
-        fs::write(at.join("starts"), "").unwrap();
         let profile = json!({
             "rewrites": ["config.toml"], "creds": ["auth.json"],
             "ways": [

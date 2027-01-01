@@ -28,7 +28,6 @@ __all__ = [
     "AccountCheck",
     "Agent",
     "AgentCheck",
-    "Anchor",
     "InstallCheck",
     "Kept",
     "ModelsList",
@@ -154,27 +153,8 @@ class Agent(Said):
     goals: bool = True
     memory: bool = False
     memory_dir: At | None = None
-    fence_backend: Literal["", "landlock", "bwrap"] = ""
     strictness: Literal["off", "accounted", "exact"]
     offered: list[Listed] | None = None
-
-
-class Anchor(Said):
-    """What reaches a machine that is not this one."""
-
-    absent = ("workspace", "remote_path", "shadow")
-
-    target: Word
-    workspace: str | None = None
-    remote_path: str | None = None
-    shadow: At | None = None
-    target_paths: list[str] = []
-
-    @model_validator(mode="after")
-    def _one(self) -> Self:
-        if (self.workspace is None) == (self.remote_path is None):
-            raise ValueError("an anchor has one of workspace and remote_path")
-        return self
 
 
 class Runtime(Said):
@@ -193,7 +173,6 @@ class Placement(Said):
     driver: Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]*$")]
     provider: str
     workdir: str
-    anchor: Anchor | None
     env: str = ""
     harness: Runtime | None = None
     unfenced: bool | None = None
@@ -299,7 +278,6 @@ class AgentCheck(Said):
     dirs: list[At]
     elsewhere: bool
     fenceless: bool
-    probe: bool
 
 
 class Runs(Said):
@@ -322,7 +300,7 @@ class Runs(Said):
 class SessionOpen(Said):
     """The parameters of `session.open`."""
 
-    absent = ("fork_of", "carry_on", "regain", "runs")
+    absent = ("fork_of", "carry_on", "regain")
 
     session_id: Id
     agent: Agent
@@ -337,7 +315,7 @@ class SessionOpen(Said):
     fork_of: Id | None = None
     carry_on: Kept | None = None
     regain: bool = False
-    runs: Runs | None = None
+    runs: Runs
 
     @model_validator(mode="after")
     def _one(self) -> Self:
@@ -351,11 +329,9 @@ class SessionOpen(Said):
 class SessionMove(Said):
     """The parameters of `session.move`."""
 
-    absent = ("runs",)
-
     session_id: Id
     placement: Placement
-    runs: Runs | None = None
+    runs: Runs
 
 
 class SessionKeep(Said):

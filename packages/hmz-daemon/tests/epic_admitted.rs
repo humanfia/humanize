@@ -187,14 +187,14 @@ impl Home {
     }
 
     /// Every process there is that was started for this home, but its daemon, and but the coganchor
-    /// that starts the workers of flows on this machine: that stays ten minutes for whoever asks
-    /// next, with nothing of a start.
+    /// that starts the workers of flows and the CLIs of harnesses on this machine: that stays ten
+    /// minutes for whoever asks next, with nothing of a start.
     fn processes(&self) -> Vec<(i32, String)> {
         let mut all = those_of(&self.env.tmp.path().to_string_lossy());
         let stays = |line: &str| {
-            let of = ["controller", "node", "attach node"];
+            let of = ["controller", "node", "attach node", "cog", "attach cog"];
             of.iter()
-                .any(|one| line.contains(&format!("/coganchor {one} ")))
+                .any(|one| format!("{line} ").contains(&format!("/coganchor {one} ")))
         };
         all.retain(|one| one.0 != self.daemon.0.id() as i32 && runs(one.0) && !stays(&one.1));
         all
@@ -445,6 +445,13 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
         assert!(logged.lines().all(is_told), "{logged}");
     }
     left.remove(NOTICED);
+    if matches!(ends, Ends::Runner) {
+        // What the sessions of a runner that is killed had is there until one is opened that finds
+        // it a minute old.
+        left.retain(|one| {
+            !(one.starts_with("hmz.s.") || one.starts_with("runtime/hmz/homes/hmz."))
+        });
+    }
     let more: Vec<_> = left.symmetric_difference(usual).collect();
     assert!(more.is_empty(), "{more:?}");
 }

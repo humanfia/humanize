@@ -11,7 +11,8 @@ use crate::harness::composing::fence::Machine;
 use crate::harness::composing::session::{Composer, Opened};
 use crate::harness::placing::{Found, Put};
 use crate::places::Places;
-use crate::wire::harness::{Permission, Placement, Profile};
+use crate::seam::spot::Spot;
+use crate::wire::harness::{Permission, Profile};
 
 /// The directories of a machine of its own, away from those every fence lets be written.
 pub(in crate::harness) struct World {
@@ -108,7 +109,7 @@ pub(in crate::harness) fn elsewhere(opened: &mut Opened, target: &str, place: Pl
         "driver": "ssh", "provider": "lab", "workdir": workdir,
         "anchor": {"target": target, "workspace": workdir}, "harness": {"kind": "auto"},
     });
-    opened.placement = serde_json::from_value::<Placement>(placed).unwrap();
+    opened.placement = serde_json::from_value::<Spot>(placed).unwrap();
     opened.put.place = place;
     opened.put.is_left = true;
     opened.put.far.target = target.to_owned();

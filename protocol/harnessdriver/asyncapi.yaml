@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: Humanize HarnessDriver Stdio Transport
-  version: 1.1.0
+  version: 2.0.0
   description: |
     JSON-RPC 2.0 between the hmz process that drives agents of a harness, called the owner, and
     one harness-driver process it started, over the driver's standard input and output. Both
@@ -65,8 +65,6 @@ channels:
         $ref: '#/components/messages/TurnEvent'
       turnUsage:
         $ref: '#/components/messages/TurnUsage'
-      turnProcess:
-        $ref: '#/components/messages/TurnProcess'
       turnPrinted:
         $ref: '#/components/messages/TurnPrinted'
 
@@ -114,7 +112,6 @@ operations:
     messages:
       - $ref: '#/channels/rpc/messages/turnEvent'
       - $ref: '#/channels/rpc/messages/turnUsage'
-      - $ref: '#/channels/rpc/messages/turnProcess'
       - $ref: '#/channels/rpc/messages/turnPrinted'
 
 components:
@@ -192,24 +189,6 @@ components:
           method: { const: turn.usage }
           params:
             $ref: './openrpc.json#/components/schemas/Charge'
-    TurnProcess:
-      name: turn.process
-      summary: The process of this machine that a turn's CLI runs in, where a program other than the driver and its owner started it; none follows its turn's response.
-      payload:
-        type: object
-        required: [jsonrpc, method, params]
-        additionalProperties: false
-        properties:
-          jsonrpc: { const: '2.0' }
-          method: { const: turn.process }
-          params:
-            type: object
-            required: [session_id, turn_id, pid]
-            additionalProperties: false
-            properties:
-              session_id: { $ref: './openrpc.json#/components/schemas/Id' }
-              turn_id: { $ref: './openrpc.json#/components/schemas/Id' }
-              pid: { type: integer, minimum: 1 }
     TurnPrinted:
       name: turn.printed
       summary: A line a session's CLI wrote to its standard error; none of a turn follows its turn's response.

@@ -1,7 +1,6 @@
 """What a session has wherever its harness runs, and what is left where it ran before.
 
-No machine is reached and no CLI is started: whatever a machine would be asked is answered by a
-turn of the controller's stood in for.
+No machine is reached and no CLI is started.
 """
 
 from __future__ import annotations
@@ -10,23 +9,18 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import controller, crossing
 from hmz.drivers._internal.model.budget import Counting
 
 from ...support.harness_owner import BUILTIN
 from ...support.harness_talk import agent, homed, steps
 from .harness_here import (
-    AFAR,
-    AUTO,
-    ENV,
+    APART,
     GPU,
-    HERE,
-    IN_MIRROR,
-    NATIVE,
-    SHADOW,
-    Asking,
+    MIRRORED,
+    THERE,
+    At,
     Host,
-    moves,
+    refusal,
     runs,
     scripted,
     serving,
@@ -50,55 +44,38 @@ def host(package: Path) -> Iterator[Host]:
         yield one
 
 
-@pytest.fixture
-def asking(monkeypatch: pytest.MonkeyPatch) -> Asking:
-    """Every machine has the CLI and can fence, and no project there starts anything."""
-
-    def nothing(*_: Any) -> list[str]:
-        return []
-
-    ask = Asking()
-    monkeypatch.setattr(controller.shared(), "start_turn", ask)
-    monkeypatch.setattr(crossing, "found", nothing)
-    return ask
-
-
 # --------------------------------------------------------------- what it is opened with
 
 
 @pytest.mark.parametrize(
-    ("harness", "asked", "at"),
+    ("harness", "at"),
     [
-        ("claude", ENV, NATIVE),
-        ("claude", GPU, AFAR),
-        ("claude", HERE, IN_MIRROR),
+        ("claude", THERE),
+        ("claude", APART),
+        ("claude", MIRRORED),
         # Which hands its CLI the tools over its own pipes.
-        ("omp", ENV, NATIVE),
+        ("omp", THERE),
         # A model called from here, wherever its work is.
-        ("litellm", AUTO, None),
+        ("litellm", At()),
     ],
 )
 def test_a_flow_s_tools_and_skills_are_offered_wherever_its_harness_runs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    asking: Asking,
     harness: str,
-    asked: dict[str, Any],
-    at: tuple[str, bool, str, str | None] | None,
+    at: At,
 ) -> None:
-    del asking
     homed(tmp_path, monkeypatch, "claude", "omp")
     skill = {"name": "review", "at": str(tmp_path / "review")}
     with serving(BUILTIN / harness, harness) as host:
         session = host.opens(
-            SHADOW,
-            asked,
+            at,
             # Whose memory is kept: one kept out is kept out here alone, by some of them.
             agent=agent(harness=harness, model="openai/m", effort="", memory=True),
             tools=[NOTE],
             skills=[skill],
         )
-        assert runs(session) == at
+        assert runs(session)[0] == at.where
         assert [one.name for one in session.conversation.tools] == ["note"]
         (loaded,) = session.engine.loaded
         assert (loaded.name, str(loaded.at)) == (skill["name"], skill["at"])
@@ -114,10 +91,9 @@ def test_a_harness_on_an_environment_leaves_the_directory_it_was_named_by(
     said = {"SCRIPTED_TOKEN": "42", "SCRIPTED_GONE": None}
     on = {**GPU["on"], "workdir": str(kept)}
 
-    session = host.opens(SHADOW, {**GPU, "on": on, "env_vars": said})
+    session = host.opens(APART.asks(on=on, env_vars=said))
     host.turn(session)
 
-    assert runs(session) == AFAR
     assert session.engine.environment()["SCRIPTED_TOKEN"] == "42"
     assert "SCRIPTED_GONE" in session.engine.hushed()
     assert [one.name for one in kept.iterdir()] == ["keep.txt"]
@@ -127,56 +103,45 @@ def test_a_harness_on_an_environment_leaves_the_directory_it_was_named_by(
 # ------------------------------------------------------------------------- where it runs
 
 
-@pytest.mark.parametrize(("machine", "at"), [("one", NATIVE), ("another", AFAR)])
-def test_a_machine_reached_by_another_route_is_the_machine_of_the_work(
-    host: Host, asking: Asking, machine: str, at: tuple[str, bool, str, str | None]
+@pytest.mark.parametrize("asked", ["env", "auto"])
+def test_a_harness_keeps_its_own_memory_as_it_was_asked_to_only_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asked: str
 ) -> None:
-    """By its id and who the work is done as, whatever the way there."""
-    del asking
-    on = {**GPU["on"], "machine_id": machine, "uid": 1000}
-
-    session = host.opens(
-        SHADOW, {**GPU, "on": on}, where={"machine_id": "one", "uid": 1000}
+    """What it is asked of is on this machine, wherever its work is."""
+    homed(tmp_path, monkeypatch, "claude")
+    said = agent(
+        harness="claude",
+        model="m",
+        effort="",
+        memory=True,
+        memory_dir=str(tmp_path / "memory"),
     )
-
-    assert runs(session) == at
+    with serving(BUILTIN / "claude", "claude") as host:
+        assert host.opens(MIRRORED, agent=said)
+        why = refusal(
+            lambda: host.opens(THERE.asks(kind=asked), agent=said),
+            "UnsupportedOperation",
+        )
+    # Left to its owner, it is opened again where it can be.
+    assert why.startswith("ssh@[box]: ") is (asked == "env")
+    assert "memory" in why
 
 
 @pytest.mark.parametrize("hung", ["ask_user", "pre_tool_use"])
 def test_a_harness_that_starts_no_program_stays_as_it_was_for_a_hook_hung_later(
-    package: Path, host: Host, asking: Asking, hung: str
+    package: Path, host: Host, hung: str
 ) -> None:
-    del asking
     manifest = package / "hmz.toml"
     said = manifest.read_text(encoding="utf-8")
     manifest.write_text(said.replace("= true", "= false").replace('"cli", ', ""))
-    session = host.opens(SHADOW)
+    session = host.opens(At())
     engine = session.engine
-    assert runs(session) is None
 
     host.turn(session, "alpha", hooks=(hung,))
     host.turn(session, "beta")
 
-    assert runs(session) is None
     assert session.engine is engine
     assert host.turn(session, "recall")["text"] == "alpha\nbeta"
-
-
-@pytest.mark.parametrize(("scoped", "at"), [(True, IN_MIRROR), (False, NATIVE)])
-def test_a_harness_whose_memory_the_run_keeps_stays_where_the_run_is(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    asking: Asking,
-    scoped: bool,
-    at: tuple[str, bool, str, str | None],
-) -> None:
-    """The directory of it is on this machine."""
-    del asking
-    homed(tmp_path, monkeypatch, "claude")
-    memory = str(tmp_path / "memory") if scoped else None
-    said = agent(harness="claude", model="m", effort="", memory=True, memory_dir=memory)
-    with serving(BUILTIN / "claude", "claude") as host:
-        assert runs(host.opens(SHADOW, agent=said)) == at
 
 
 # ------------------------------------------------------------------ what it leaves behind
@@ -189,7 +154,7 @@ def test_the_cli_a_session_moved_away_from_is_stopped_as_it_closes(
     first, second = tmp_path / "one", tmp_path / "two"
     first.mkdir()
     second.mkdir()
-    session = host.opens(None, workdir=str(first))
+    session = host.opens(workdir=str(first))
     host.turn(session)
     was = session.engine
     stopped: list[Any] = []
@@ -199,9 +164,9 @@ def test_the_cli_a_session_moved_away_from_is_stopped_as_it_closes(
 
     monkeypatch.setattr(type(was), "stop", stop)
 
-    assert not moves(session, None, workdir=str(first))
+    assert not host.moves(session, workdir=str(first))
     assert session.engine is was
-    assert moves(session, None, workdir=str(second))
+    assert host.moves(session, workdir=str(second))
     now = session.engine
     assert now is not was
     host.turn(session)
@@ -222,7 +187,7 @@ def test_a_turn_of_a_harness_that_cannot_say_what_it_spends_is_known_of_nothing(
     spend = steps(["spend", "small", {"output": 3}])
     for model, counting in (("counted-one", "exact"), ("one", "unknown")):
         host.peer.told.clear()
-        session = host.opens(None, workdir=str(tmp_path), agent=agent(model=model))
+        session = host.opens(workdir=str(tmp_path), agent=agent(model=model))
         host.turn(session, spend)
         told = [said for one, said in host.peer.told if one == "turn.usage"]
         assert {one["counting"] for one in told} == {counting}, model
@@ -235,7 +200,7 @@ def test_a_report_says_no_better_than_its_harness_can(
     host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One that accounts for its tokens calls none of them exact."""
-    session = host.opens(None, workdir=str(tmp_path))
+    session = host.opens(workdir=str(tmp_path))
     accounts = property(lambda _: Counting.ACCOUNTED)
     monkeypatch.setattr(type(session.engine), "counting", accounts)
     host.turn(session, steps(["spend", "small", {"output": 3}]))
@@ -247,7 +212,7 @@ def test_a_turn_started_onward_is_told_to_its_engine_as_going_on(
     host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Which keeps the deadline of what the turn before still waits for."""
-    session = host.opens(None, workdir=str(tmp_path))
+    session = host.opens(workdir=str(tmp_path))
     took = session.conversation.attempt
     heard: list[bool] = []
 

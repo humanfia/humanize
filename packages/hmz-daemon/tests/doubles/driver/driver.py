@@ -99,7 +99,8 @@ def answer(method: str, root: Path, call: int) -> dict | None:
         return does["answer"]
     match method:
         case "driver.hello":
-            return {"protocol": "1"}
+            starts = {"starts": "owner"} if manifest["type"] == "harness-driver" else {}
+            return {"protocol": "1", **starts}
         case "driver.info":
             return info(manifest)
         case "driver.prepare":

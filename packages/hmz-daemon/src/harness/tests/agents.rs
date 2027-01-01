@@ -78,26 +78,27 @@ async fn a_refusal_names_an_agent_by_its_role() {
     assert_eq!(refused.message, format!("worker=double/m:high: {no}"));
 }
 
-/// Its driver is told that it keeps no memory of its own unless it is to, and how
-/// the fence of its turns is put up where that is pinned, as it is for a chat.
+/// Its driver is told that it keeps no memory of its own unless it is to, and nothing of how the
+/// fence of its turns is put up, where that is pinned as well.
 #[tokio::test]
-async fn an_agent_is_opened_with_its_memory_off_and_its_fence_as_it_is_pinned() {
+async fn an_agent_is_opened_with_its_memory_off_and_its_fence_untold() {
     let bench = Bench::new();
     let told = async |how: How| {
         let agent = bench.harnesses().open("double/m", how).await.unwrap();
         agent.open(bench.opening()).await.unwrap();
         let one = |method: &str| bench.asked("double", method).pop().unwrap()["agent"].clone();
-        let of = |said: serde_json::Value| [said["memory"].clone(), said["fence_backend"].clone()];
-        assert_eq!(of(one("agent.check")), of(one("session.open")));
-        of(one("session.open"))
+        let said = one("session.open");
+        assert_eq!(one("agent.check"), said);
+        assert!(!said.to_string().contains("bwrap"), "{said}");
+        said["memory"].clone()
     };
-    assert_eq!(told(How::default()).await, [json!(false), json!(null)]);
+    assert_eq!(told(How::default()).await, false);
     let pinned = How {
         fence: "bwrap".into(),
         memory: true,
         ..How::default()
     };
-    assert_eq!(told(pinned).await, [json!(true), json!("bwrap")]);
+    assert_eq!(told(pinned).await, true);
     let wrong = How {
         fence: "moat".into(),
         ..How::default()
@@ -152,7 +153,7 @@ async fn every_route_is_asked() {
         json!({"preset": "read-only", "network": false})
     );
     assert_eq!(asked["dirs"], json!(["/work"]));
-    assert_eq!([&asked["elsewhere"], &asked["probe"]], [true, true]);
+    assert_eq!(asked["elsewhere"], true);
     assert!(bench.asked("double", "session.open").is_empty());
 }
 
@@ -238,7 +239,7 @@ async fn a_conversation_an_added_harness_kept_is_carried_on() {
         fork_of: Some(session),
         ..bench.opening()
     };
-    far.placement.wire.provider = "far".into();
+    far.placement.spot.provider = "far".into();
     let refused = agent.open(far).await.err().unwrap();
     let said = "acp cannot fork a session onto another machine";
     assert_eq!(refused.message, said);
@@ -334,7 +335,12 @@ async fn a_driver_that_refuses_hello_is_ended() {
         (
             "odd",
             Some(json!({"result": {"protocol": "9"}})),
-            "odd/m: The driver's driver.hello",
+            "odd/m: The harness driver odd speaks protocol \"9\"",
+        ),
+        (
+            "earlier",
+            Some(json!({"result": {"protocol": "1"}})),
+            "earlier/m: The harness driver earlier is written for an earlier protocol",
         ),
         ("mute", None, ""),
     ];

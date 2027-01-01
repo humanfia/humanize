@@ -1,5 +1,5 @@
-//! What holds a command that a person runs beside a session, whoever starts the CLI of that: over
-//! the double of a driver, and one of the controller.
+//! What holds a command that a person runs beside a session, over the double of a driver and one of
+//! the controller.
 
 use serde_json::Value;
 
@@ -27,15 +27,12 @@ fn lacks(asks: &Asks) -> Does {
     }
 }
 
-/// Whose CLI its driver starts itself, has its owner start, or starts none for.
-const DRIVERS: [&str; 3] = ["itself", "owner", "none"];
+/// Of a CLI, and of a harness that starts none.
+const DRIVERS: [&str; 2] = ["a CLI", "none"];
 const NATIVE: &str = "[sandbox]\nnative = [\"double\"]\n";
 
 fn bench(driver: &str, settings: &str, script: fn(&Asks) -> Does) -> Bench {
     let mut bench = Bench::new();
-    if driver != "itself" {
-        std::fs::write(bench.package("double").join("starts"), "").unwrap();
-    }
     if driver == "none" {
         bench.installs("double", |said| said + "environment = false\n");
     }
@@ -65,10 +62,7 @@ fn held(preset: Preset, network: bool, granular: &[(&str, Access)]) -> Permissio
 async fn said(bench: &Bench, opening: Opening) -> Option<Confined> {
     let agent = bench.agent("double@work/m").await;
     let session = agent.open(opening).await.unwrap();
-    let held = session.fence().await.unwrap();
-    // Nobody but the owner says it, as it is the owner who holds the command.
-    assert!(bench.asked("double", "session.fence").is_empty());
-    held
+    session.fence().await.unwrap()
 }
 
 /// A fence of this machine's own.
@@ -79,11 +73,11 @@ fn fence(held: Option<Confined>) -> Value {
     }
 }
 
-/// It is held to the permission of the session and to nothing less, whoever starts the CLI of that
-/// and whatever holds it: what a CLI needs besides, its state, its sign-in, its conversations and
+/// It is held to the permission of the session and to nothing less, whatever holds the CLI
+/// of that: what a CLI needs besides, its state, its sign-in, its conversations and
 /// its model's host among it, is not the person's command's.
 #[tokio::test]
-async fn a_command_is_held_to_the_permission_alone_whoever_starts_the_cli() {
+async fn a_command_is_held_to_the_permission_alone() {
     use Access::{None as Never, Read, Write};
     for driver in DRIVERS {
         for settings in ["", NATIVE] {
@@ -97,7 +91,7 @@ async fn a_command_is_held_to_the_permission_alone_whoever_starts_the_cli() {
                 opening.permission = held(preset, network, &[("~/.ssh", Never)]);
                 let moved = json!({"kind": "auto", "env_vars": {"X_BASE_URL": "http://a.test"}});
                 let harness = Some(serde_json::from_value(moved).unwrap());
-                opening.placement.wire.harness = harness;
+                opening.placement.spot.harness = harness;
                 let fence = fence(said(&bench, opening).await);
                 let case = format!("{driver} {settings:?} {preset:?}");
                 assert_eq!(fence["sandbox"], "auto", "{case}");
@@ -207,7 +201,7 @@ async fn a_command_elsewhere_is_held_there_to_the_permission_alone() {
                 let bench = bench(driver, settings, script);
                 let mut opening = bench.opening();
                 opening.placement = afar(workdir);
-                opening.placement.wire.anchor.as_mut().unwrap().workspace = Some(workdir.into());
+                opening.placement.spot.anchor.as_mut().unwrap().workspace = Some(workdir.into());
                 let case = format!("{driver} {settings:?} {workdir} {permission:?}");
                 let online = permission.network;
                 opening.permission = permission;
@@ -253,7 +247,7 @@ async fn a_command_elsewhere_is_held_to_the_directory_of_its_session() {
             let agent = bench.harnesses().open("double/m", how).await.unwrap();
             let mut opening = bench.opening();
             opening.placement = afar(workdir);
-            let anchor = opening.placement.wire.anchor.as_mut().unwrap();
+            let anchor = opening.placement.spot.anchor.as_mut().unwrap();
             anchor.workspace = workspace.map(str::to_owned);
             anchor.remote_path = remote.map(str::to_owned);
             opening.permission = held(Preset::WorkspaceWrite, true, &[]);

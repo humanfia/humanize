@@ -73,9 +73,6 @@ _MIRRORING = Mirroring(
 class DevinDriver:
     """Devin CLI: its profile, agent, config, and optional capabilities."""
 
-    #: Whoever started this process starts every `devin`.
-    starts = "owner"
-
     profile = PROFILE
 
     @property

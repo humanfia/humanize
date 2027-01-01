@@ -41,6 +41,7 @@ class Origin:
     session: "Session"
     conversation: Conversation
     placement: dict[str, Any]
+    where: str
     landed: bool
     sent: int
 
@@ -54,12 +55,10 @@ class Session:
     is_open: bool = False
     conversation: Conversation = dataclasses.field(default_factory=Conversation)
     placement: dict[str, Any] = dataclasses.field(default_factory=dict)
-    #: Whether its harness runs on the machine of the work, and otherwise on which other.
-    runs: tuple[bool, str] = (False, "")
+    #: Where its owner starts its CLI, as it says it.
+    runs: dict[str, Any] = dataclasses.field(default_factory=dict)
     origin: Origin | None = None
     carries: dict[str, Any] | None = None
-    #: Where its owner starts its CLI, where that does.
-    given: dict[str, Any] | None = None
 
     @property
     def regains(self) -> bool:
@@ -70,7 +69,8 @@ class Session:
         if self.origin is not None and not self.conversation.named:
             return self.origin
         now = self.conversation
-        return Origin(self, now, self.placement, now.named, now.sent)
+        where = self.runs["where"]
+        return Origin(self, now, self.placement, where, now.named, now.sent)
 
 
 class Host:
@@ -78,14 +78,13 @@ class Host:
 
     Args:
       manifest: What the package says of itself.
-      ran: Where it runs a harness it is left to place, on another machine: `env` for there.
 
     Attributes:
       forks: Whether its harness makes a copy of a conversation, as it stands.
       counting: How well what a turn spends is counted: `accounted` or `exact`.
     """
 
-    def __init__(self, manifest: dict[str, Any], ran: Callable[[], str | None]) -> None:
+    def __init__(self, manifest: dict[str, Any]) -> None:
         self.id: str = manifest["id"]
         self.names = {self.id, *manifest["driver"].get("aliases", [])}
         self.mixins = {*manifest["driver"].get("agent-mixins", [])}
@@ -94,7 +93,7 @@ class Host:
         self.reflective = {*manifest["driver"].get("reflective", both)}
         makes = bool({"fork", "fork-in-place"} & self.mixins)
         self.forks: Callable[[], bool] = lambda: makes
-        self.ran, self.counting = ran, "accounted"
+        self.counting = "accounted"
         self.lock = threading.Lock()
         self.sessions: dict[str, Session] = {}
         self.used: set[tuple[str, str]] = set()
@@ -128,7 +127,7 @@ class Host:
                     if "steering" not in self.mixins:
                         raise unsupported(f"{self.id} cannot be steered")
                     self._held(id_)
-                case "session.natives" | "session.fence":
+                case "session.natives":
                     self._held(id_)
                 case "session.close":
                     self.sessions.pop(id_, None)
@@ -167,25 +166,20 @@ class Host:
         try:
             match method, session:
                 case "session.open", Session():
-                    session.given = params.get("runs")
                     self._opens(params, session)
                     yield
                     self._opened(params["session_id"], session)
                 case "session.move", Session():
-                    placement, had = params["placement"], session.given
-                    session.given = params.get("runs")
-                    try:
-                        runs, origin = self._moves(session, placement)
-                        yield
-                    except RefusedError:
-                        session.given = had
-                        raise
-                    if origin is not None or not self._stays(session, placement):
+                    placement, runs = params["placement"], params["runs"]
+                    stays = self._stays(session, params)
+                    origin = self._moves(session, placement, runs, stays=stays)
+                    yield
+                    if not stays:
                         session.conversation = Conversation()
                         session.origin = origin
                     session.placement, session.runs = placement, runs
                 case "session.keep", Session():
-                    if session.runs != (False, ""):
+                    if session.runs["where"] != "here":
                         why = "keeps a conversation on another machine, not here"
                         raise unsupported(f"{self.id} {why}")
                     if not session.conversation.named:
@@ -239,8 +233,8 @@ class Host:
             self._reaches(origin, params["placement"], "fork")
         if session.carries is not None:
             self._keeps_to(session)
-        session.placement = params["placement"]
-        session.runs = self._lands(session, params["placement"], origin)
+        self._lands(session, params["placement"], params["runs"], origin)
+        session.placement, session.runs = params["placement"], params["runs"]
 
     def _opened(self, id_: str, session: Session) -> None:
         with self.lock:
@@ -280,7 +274,7 @@ class Host:
         if not self.forks():
             raise unsupported(f"{self.id} cannot {doing} a session")
         was = origin.placement
-        if was["anchor"] != to["anchor"]:
+        if _machine(was) != _machine(to):
             raise unsupported(
                 f"{self.id} cannot {doing} a session onto another machine"
             )
@@ -289,100 +283,68 @@ class Host:
                 f"{self.id} cannot {doing} a session into another workdir"
             )
 
-    def _stays(self, session: Session, to: dict[str, Any]) -> bool:
-        """Whether a placement is the one a session has: only its harness may be told anew."""
-        was = session.placement
-        same = was["anchor"] == to["anchor"] and was["workdir"] == to["workdir"]
-        return same and (session.conversation.named or _asks(was) == _asks(to))
+    def renames(self, params: dict[str, Any]) -> bool:
+        """Whether a session that is being moved goes on in a conversation of its own there."""
+        return not self._stays(self.sessions[params["session_id"]], params)
+
+    def _stays(self, session: Session, params: dict[str, Any]) -> bool:
+        """Whether its CLI goes on where it is, in the same home and the same directory."""
+        was, to, runs = session.placement, params["placement"], params["runs"]
+        same = _machine(was) == _machine(to) and was["workdir"] == to["workdir"]
+        lasts = ("where", "cwd", "home", "kept")
+        return same and all(session.runs[one] == runs[one] for one in lasts)
 
     def _moves(
-        self, session: Session, to: dict[str, Any]
-    ) -> tuple[tuple[bool, str], Origin | None]:
-        """Where its harness runs once it is moved, and what its conversation is cut from there."""
-        if self._stays(session, to):
-            if _asks(session.placement) == _asks(to):
-                return session.runs, session.origin
-            return self._put(session, to, session.runs), session.origin
-        origin = session.cut_from() if session.conversation.named else session.origin
+        self,
+        session: Session,
+        to: dict[str, Any],
+        runs: dict[str, Any],
+        *,
+        stays: bool,
+    ) -> Origin | None:
+        """What its conversation is cut from once it is moved."""
+        named = session.conversation.named
+        if named and session.runs["where"] != runs["where"]:
+            raise self._elsewhere()
+        if stays:
+            return session.origin
+        origin = session.cut_from() if named else session.origin
         if origin is not None:
             self._reaches(origin, to, "move")
-        return self._lands(session, to, origin), origin
+        self._lands(session, to, runs, origin)
+        return origin
+
+    def _elsewhere(self) -> RefusedError:
+        why = "carries a session on only where its harness first ran"
+        return unsupported(f"{self.id} {why}")
 
     def _lands(
-        self, session: Session, to: dict[str, Any], origin: Origin | None
-    ) -> tuple[bool, str]:
-        """Where the harness of a session runs that works somewhere else from now on."""
-        if to["anchor"] is None:
-            where = str(Path(to["workdir"]).expanduser())
-            if not Path(where).is_dir():
-                why = f"{where} is not a directory to open a session in"
-                raise RefusedError("SessionError", why)
-        return self._put(session, to, None if origin is None else origin.session.runs)
-
-    def _put(
-        self, session: Session, to: dict[str, Any], was: tuple[bool, str] | None
-    ) -> tuple[bool, str]:
-        """Where its harness runs in a placement, where that may be: as it did, once it has."""
-        if (given := session.given) is not None:
-            # Its owner starts its CLI, and has seen to all else.
-            where = given["where"]
-            return where == "there", "apart" if where == "apart" else ""
-        kind, on = _asks(to)
-        if not self.works:
-            if kind != "auto":
-                raise unsupported(
-                    f"{self.id} starts no program of its own, so it runs here "
-                    "whatever harness_env says; pass none"
-                )
-            return False, ""
-        elsewhere = on is not None and on["anchor"] is not None
-        if to["anchor"] is None:
-            if kind == "env" and elsewhere:
-                raise unsupported(
-                    "the work is on this machine, whose harness runs here"
-                )
-            return False, ""
-        if to.get("unfenced") is True and _holds(session.asked["permission"], to):
-            why = "cannot be held to its permission there"
-            raise RefusedError("HarnessSandboxed", f"{to['provider']}: {self.id} {why}")
+        self,
+        session: Session,
+        to: dict[str, Any],
+        runs: dict[str, Any],
+        origin: Origin | None,
+    ) -> None:
+        """Refuses a session what it cannot have where its owner starts its CLI."""
+        is_here = runs["where"] == "here"
         copies = session.carries is not None and not session.regains
-        memory = session.asked["agent"].get("memory_dir") is not None
-        there = on is None or (on["driver"], on["provider"]) == (
-            to["driver"],
-            to["provider"],
-        )
-        if kind == "env" and memory and (there or elsewhere):
-            raise unsupported(
-                f"{self.id} scopes its own memory to this machine's run directory only where "
-                "this machine starts it"
-            )
-        gates = GATES & {*session.asked["hooks"]}
-        if kind == "auto":
-            here = gates or copies or memory or self.ran() != "env"
-            runs = was if was is not None else (not here, "")
-        elif there:
-            runs = (True, "")
-        else:
-            runs = (False, on["anchor"]["target"] if elsewhere else "")
-        if runs[0] and gates:
-            raise _ungated(gates)
-        if was is not None and runs != was:
-            why = "carries a session on only where its harness first ran"
-            raise unsupported(f"{self.id} {why}")
-        if copies:
-            self._copies(to, runs)
-        return runs
-
-    def _copies(self, to: dict[str, Any], runs: tuple[bool, str]) -> None:
-        """Refuses a copy of a kept conversation, which is here, where its harness is not."""
-        if runs != (False, ""):
+        if copies and not is_here:
             raise unsupported(
                 f"{self.id} cannot carry a kept conversation onto another machine its CLI "
                 "runs on"
             )
-        shadow = to["anchor"].get("shadow")
-        apart = shadow is not None and shadow != to["anchor"].get("workspace")
-        if apart and "fork" not in self.mixins:
+        if origin is not None and origin.where != runs["where"]:
+            raise self._elsewhere()
+        gates = GATES & {*session.asked["hooks"]}
+        if not is_here and gates:
+            raise _ungated(gates)
+        if not is_here and session.asked["agent"].get("memory_dir") is not None:
+            raise unsupported(
+                f"{self.id} scopes its own memory to this machine's run directory only where "
+                "this machine starts it"
+            )
+        mirrored = to["driver"] != "local" and runs["cwd"] != to["workdir"]
+        if copies and mirrored and "fork" not in self.mixins:
             raise unsupported(
                 f"{self.id} cannot carry a kept conversation into a mirror of another "
                 "machine's work"
@@ -404,7 +366,7 @@ class Host:
             why = "the session this one was forked from has taken a turn since; fork it again"
             raise RefusedError("SessionError", why)
         gates = GATES & {*params["hooks"]}
-        if session.runs[0] and gates:
+        if session.runs["where"] != "here" and gates:
             raise _ungated(gates)
 
 
@@ -423,15 +385,6 @@ def _signed(agent: dict[str, Any]) -> tuple[str, str]:
     return agent["harness"], (agent.get("account") or {}).get("name", "")
 
 
-def _holds(permission: dict[str, Any], to: dict[str, Any]) -> bool:
-    """Whether a permission holds anything of what works in a placement."""
-    # It writes where it works, which at the root is everywhere.
-    writes = permission["preset"] == "workspace-write" and to["workdir"] == "/"
-    free = writes or permission["preset"] == "danger-full-access"
-    return not (free and permission["network"] and not permission.get("granular"))
-
-
-def _asks(placement: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
-    """Where a harness is asked to run: `auto`, or `env` with the machine named."""
-    said = placement.get("harness") or {"kind": "auto"}
-    return said["kind"], said.get("on")
+def _machine(placement: dict[str, Any]) -> tuple[str, str]:
+    """Which machine a session works on, which nothing says how to reach."""
+    return placement["driver"], placement["provider"]

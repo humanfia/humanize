@@ -43,10 +43,13 @@ impl Fence {
     }
 }
 
-/// What the settings have put fences up on this machine: `landlock`, `bwrap`, or `auto`.
+/// What may be chosen to put up a fence.
+pub const BACKENDS: [&str; 2] = ["landlock", "bwrap"];
+
+/// What the settings have put fences up on this machine: one of [`BACKENDS`], or `auto`.
 pub fn chosen(settings: &Value) -> &str {
     match settings["sandbox"]["backend"].as_str() {
-        Some(said @ ("landlock" | "bwrap")) => said,
+        Some(said) if BACKENDS.contains(&said) => said,
         _ => "auto",
     }
 }

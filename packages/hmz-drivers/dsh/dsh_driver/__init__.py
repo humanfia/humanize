@@ -183,9 +183,6 @@ _ACCOUNTING = Accounting(
 class DshDriver:
     """DeepSeek Harness: the harness driver its `hmz.toml` names."""
 
-    #: The runtime of its SDK is started by whoever started this process, held and placed there.
-    starts = "owner"
-
     profile = PROFILE
 
     @property

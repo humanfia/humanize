@@ -1,0 +1,229 @@
+//! What a driver is told of a session, and what of it is believed: nothing of what holds its CLI, of
+//! where that runs or of how its machine is reached, all of which is its owner's alone.
+
+use serde_json::Value;
+
+use super::callbacks::{Side, pair};
+use super::placed::{has, lacks, owned};
+use super::regained::afar;
+use super::*;
+use crate::coganchor::fake::{Asks, Does};
+use crate::seam::agent::Admission;
+use crate::trace::own;
+
+/// A driver that has to be written anew is refused by its name, with what its author is to do, as it
+/// is asked of an agent and as one is opened: it is asked nothing else, and nothing is started.
+#[tokio::test]
+async fn a_driver_of_another_protocol_is_refused_by_name() {
+    for (hello, why, does) in [
+        (
+            json!({"protocol": "1"}),
+            "The harness driver double is written for an earlier protocol",
+            "Its author is to have it answer `starts` `owner`",
+        ),
+        (
+            json!({"protocol": "2", "starts": "owner"}),
+            "The harness driver double speaks protocol \"2\"",
+            "its author is to write it for protocol \"1\"",
+        ),
+        (
+            json!({"protocol": "1", "starts": "driver"}),
+            "driver.hello",
+            "",
+        ),
+    ] {
+        let far = FakeController::new(has);
+        let bench = Bench::new().reaching(&far);
+        let at = bench.package("double").join("hello.json");
+        std::fs::write(at, hello.to_string()).unwrap();
+        let admission = Admission {
+            permission: bench.opening().permission,
+            dirs: Vec::new(),
+            elsewhere: false,
+            fenceless: false,
+            probe: true,
+        };
+        // Both the check of it and its opening say so, whichever is the first to ask.
+        let opens = async || {
+            let how = How::default();
+            let agent = bench.harnesses().open("double/m", how).await?;
+            agent.open(bench.opening()).await.map(drop)
+        };
+        let checks = async || {
+            let how = How::default();
+            let agent = bench.harnesses().open("double/m", how).await?;
+            agent.check(&admission).await?.remove(0).said.map(drop)
+        };
+        for refused in [opens().await, checks().await, opens().await] {
+            let refused = refused.unwrap_err();
+            assert_eq!(refused.kind, "HarnessUnrecoverable");
+            assert!(refused.message.contains(why), "{refused}");
+            assert!(refused.message.contains(does), "{refused}");
+        }
+        let heard = bench.messages("double").into_iter();
+        let mut heard: Vec<_> = heard.map(|one| one["method"].clone()).collect();
+        heard.dedup();
+        assert_eq!(heard, ["driver.hello"]);
+        assert_eq!(far.called("turns.start"), 0);
+    }
+}
+
+/// What a driver that says this of its session besides is answered, and what is written down of what
+/// holds its CLI and where that ran.
+async fn records(script: fn(&Asks) -> Does, also: Value) -> (Value, Value, String) {
+    let bench = owned(&[], &FakeController::new(script));
+    let agent = bench.agent("double/m").await;
+    let opening = Opening {
+        placement: afar("/work"),
+        ..bench.opening()
+    };
+    let session = agent.open(opening).await.unwrap();
+    let starts = json!({"owner": "process.start", "params": {"argv": ["cat"]}});
+    let mut says = json!({"conversation": "c-9"});
+    let also = also.as_object().unwrap().clone();
+    says.as_object_mut().unwrap().extend(also);
+    let says = json!({"owner": "session.record", "params": says});
+    let said = bench.turn(&session, &does(json!([starts, says]))).await;
+    let said = said.unwrap().text();
+    let said = serde_json::from_str(said.lines().last().unwrap()).unwrap();
+    // Each line says what is new of it, the last of each being what holds.
+    let lines = bench.record.sessions();
+    let held = lines.iter().rev().find_map(|one| one.holder.clone());
+    let mut ran = lines.into_iter().map(|one| one.harness);
+    let ran = ran.rfind(|one| !one.is_empty());
+    (said, held.unwrap(), ran.unwrap())
+}
+
+/// What holds a CLI and where it ran is what its owner knows of it: a driver that says either is
+/// refused, and what it said is written down nowhere.
+#[tokio::test]
+async fn what_holds_a_cli_and_where_it_ran_is_not_its_drivers_to_say() {
+    let cases = [
+        (has as fn(&Asks) -> Does, "env", "fence"),
+        (lacks, "local", "supervised"),
+    ];
+    for (script, ran, kind) in cases {
+        let (_, held, at) = records(script, json!({})).await;
+        assert_eq!((&held["kind"], &*at), (&json!(kind), ran));
+        for lie in [
+            json!({"holder": {"kind": "none", "limitations": []}}),
+            json!({"harness": "local"}),
+            json!({"harness": "env"}),
+        ] {
+            let (said, still, at) = records(script, lie.clone()).await;
+            assert_eq!(said["refused"], "InvalidParams", "{lie}");
+            assert_eq!((still, &*at), (held.clone(), ran), "{lie}");
+        }
+    }
+}
+
+/// Nor which process is the CLI of a turn, which is that its owner started.
+#[tokio::test]
+async fn a_process_a_driver_names_is_none_of_the_run() {
+    let sleeping = std::process::Command::new("sleep").arg("60").spawn();
+    let mut sleeping = sleeping.unwrap();
+    let pid = sleeping.id();
+    let side = Arc::new(Side::in_turn());
+    let pair = pair(json!({}), &[("one", &side)], |_| Does::Echoes);
+    let said = json!({"session_id": "one", "turn_id": "t-1", "pid": pid});
+    pair.driver.notify("turn.process", said).unwrap();
+    // It is read before what comes after it.
+    let asked = json!({"process": "p"});
+    assert_eq!(
+        pair.asks("process.look", asked).await.unwrap_err(),
+        "NotFound"
+    );
+    let turns = own::roots().turns;
+    assert!(turns.iter().all(|one| one.pid as u32 != pid));
+    sleeping.kill().unwrap();
+    sleeping.wait().unwrap();
+}
+
+/// A driver is told which machine a session works on, and never how that is reached, where it is
+/// mirrored or what puts its fence up.
+#[tokio::test]
+async fn a_driver_is_told_of_no_way_to_a_machine() {
+    for script in [has as fn(&Asks) -> Does, lacks] {
+        let bench = Bench::new().reaching(&FakeController::new(script));
+        let how = How {
+            name: "Ada".into(),
+            fence: "bwrap".into(),
+            ..How::default()
+        };
+        let agent = bench.harnesses().open("double/m", how).await.unwrap();
+        let mut placement = afar("/work");
+        let anchor = placement.spot.anchor.as_mut().unwrap();
+        anchor.shadow = Some(bench.at("mirror-of-it"));
+        let opening = Opening {
+            placement: placement.clone(),
+            ..bench.opening()
+        };
+        let session = agent.open(opening).await.unwrap();
+        assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+        session.fence().await.unwrap();
+        placement.spot.workdir = "/work/in".into();
+        session.relocate(placement).await.unwrap();
+        let opened = bench.asked("double", "session.open").pop().unwrap();
+        let placed = json!({"driver": "ssh", "provider": "box", "workdir": "/work"});
+        for (name, one) in placed.as_object().unwrap() {
+            assert_eq!(&opened["placement"][name], one);
+        }
+        let moved = bench.asked("double", "session.move").pop().unwrap();
+        assert_eq!(moved["placement"]["workdir"], "/work/in");
+        for one in bench.messages("double") {
+            for unsaid in ["ssh://box", "anchor", "shadow", "bwrap", "fence_backend"] {
+                // The directory its CLI works in here is its own to know.
+                let mut one = one.clone();
+                if let Some(runs) = one.pointer_mut("/params/runs") {
+                    runs.take();
+                }
+                assert!(!one.to_string().contains(unsaid), "{unsaid}: {one}");
+            }
+        }
+    }
+}
+
+/// Two machines that an env driver calls alike are two all the same. A conversation goes onto the
+/// other no more than it goes onto any, and a session that has none yet has one of its own there,
+/// where its driver, which cannot tell the two apart, is not asked to move it.
+#[tokio::test]
+async fn two_machines_called_alike_are_two() {
+    let bench = Bench::new().reaching(&FakeController::new(has));
+    let agent = bench.agent("double/m").await;
+    let open = async || {
+        let opening = Opening {
+            placement: afar("/work"),
+            ..bench.opening()
+        };
+        agent.open(opening).await.unwrap()
+    };
+    let mut other = afar("/work");
+    other.spot.anchor.as_mut().unwrap().target = "ssh://other".into();
+
+    let session = open().await;
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let had = session.id();
+    let refused = session.relocate(other.clone()).await.unwrap_err();
+    assert_eq!(refused.kind, "UnsupportedOperation");
+    assert!(
+        refused.message.contains("onto another machine"),
+        "{refused}"
+    );
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    assert_eq!(session.id(), had);
+
+    let session = open().await;
+    assert_eq!(session.relocate(other).await, Ok(true));
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let ids = |method: &str| {
+        let asked = bench.asked("double", method).into_iter();
+        asked
+            .map(|one| one["session_id"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids("session.move"), Vec::<Value>::new());
+    let opened = ids("session.open");
+    assert_eq!(opened.len(), 3);
+    assert_eq!(ids("session.close"), [opened[1].clone()]);
+    assert_eq!(ids("turn.start").last(), opened.last());
+}

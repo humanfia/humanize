@@ -1,10 +1,8 @@
 """What a driver whose owner starts its CLI asks of where that runs and what holds it there.
 
 An agent driven by hand has no owner (`agent.runs` is None): its CLI runs here on work that is
-here, and nobody holds it to anything. Nor has one of a copy of such a driver's package, which
-starts its CLI itself as any package that is not of Humanize's own does: it is where the engine's
-anchor has it and held by the engine's fence, which are asked here and nowhere else of these
-drivers, and go with the last driver that starts its own.
+here, or where the engine's anchor has it, held by nothing or by the engine's fence. Those are
+asked here and nowhere else of these drivers.
 """
 
 from __future__ import annotations
@@ -511,7 +509,7 @@ def ported(
     file: str,
     says: Callable[[Mapping[str, Any], Callable[[], str | None]], str],
 ) -> Callable[[Mapping[str, Any]], tuple[tuple[str, str], ...]]:
-    """What a driver that starts its CLI itself merges into one file of a virtual home.
+    """What an agent that starts its CLI itself merges into one file of a virtual home.
 
     Args:
       name: What the cog, which has a port of it, knows it by.

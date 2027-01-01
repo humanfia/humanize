@@ -19,7 +19,8 @@ use crate::coganchor::failure::{errno, is_gone};
 use crate::envs::paths;
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, ControllerSession};
-use crate::wire::harness::{ErrorKind, Launcher, Placement, Runs, Whither};
+use crate::seam::spot::Spot;
+use crate::wire::harness::{ErrorKind, Launcher, Runs, Whither};
 
 /// The largest file of settings that is read. One larger is said to be unreadable.
 const LARGEST: usize = 8 << 20;
@@ -38,7 +39,7 @@ pub(super) async fn crosses(
     controller: Option<&Arc<dyn Controller>>,
     harness: &str,
     launchers: &[Launcher],
-    (placement, runs): (&Placement, &Runs),
+    (placement, runs): (&Spot, &Runs),
 ) -> Result<(), Failure> {
     if runs.whither == Whither::There || launchers.is_empty() {
         return Ok(());
@@ -79,7 +80,7 @@ pub(super) async fn crosses(
 /// above it up to the workspace, which is as far as a CLI looks up for its project's.
 async fn found(
     session: &Arc<dyn ControllerSession>,
-    placement: &Placement,
+    placement: &Spot,
     target: &str,
     launchers: &[Launcher],
 ) -> Result<Vec<String>, Failure> {

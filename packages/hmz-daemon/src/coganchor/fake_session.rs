@@ -313,8 +313,11 @@ impl FakeSession {
         }
         let is_here =
             cog["target"].is_null() || (cog["native"] != true && cog["harness"].is_null());
-        if prefix == "turns" && is_here && *lock(&self.far.numbering) {
-            said["pid"] = i32::MAX.into();
+        if let Some(pid) = *lock(&self.far.numbering)
+            && prefix == "turns"
+            && is_here
+        {
+            said["pid"] = pid.into();
         }
         let is_fenced = !params["fence"].is_null() || is_here && !cog["fence"].is_null();
         if prefix == "turns" && is_fenced && !*lock(&self.far.unfenced) {

@@ -344,8 +344,6 @@ class QwenDriver:
     """The harness driver its `hmz.toml` names: Qwen Code's profile, agent and config."""
 
     profile = PROFILE
-    #: Its CLI is started by the owner of its process, and by nothing here.
-    starts = "owner"
 
     @property
     def agent(self) -> type[QwenCodeAgent]:

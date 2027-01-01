@@ -17,6 +17,7 @@ import json
 import logging
 import threading
 from concurrent.futures import Future
+from queue import SimpleQueue
 from typing import IO, TYPE_CHECKING, Any, Protocol, cast
 
 from hmz.drivers._internal.wire import (
@@ -43,6 +44,8 @@ __all__ = ["LONGEST", "Call", "Cancelled", "LostError", "Peer", "Serve"]
 LONGEST = 16_777_216
 #: How much of a blob one call carries, which is well within a line in base64.
 _PIECE = 8 << 20
+#: How long what is written later is still written, once nothing more is read.
+_LAST_SECONDS = 5
 
 _log = logging.getLogger(__name__)
 
@@ -143,6 +146,10 @@ class Call:
     def answers(self, result: Mapping[str, Any]) -> None:
         self._peer.settles(self, "result", result)
 
+    def taken(self) -> None:
+        """Answers with nothing, and waits for nobody, though the other end read nothing now."""
+        self._peer.settles(self, "result", {}, later=True)
+
     def fails(self, error: Exception) -> None:
         self._peer.settles(self, "error", self._peer.faulted(error).said())
 
@@ -163,10 +170,14 @@ class Peer:
         self._serving: dict[str | int, Call] = {}
         self._over = False
         self._reader: threading.Thread | None = None
+        #: What is written by a thread of its own, and then None.
+        self._later: SimpleQueue[bytes | None] = SimpleQueue()
 
     def reading(self) -> None:
         """Reads until the other end is gone. By then every call is given up, whoever made it."""
         self._reader = threading.current_thread()
+        later = threading.Thread(target=self._writes_later, name="later", daemon=True)
+        later.start()
         try:
             while (line := self._line()) is not None:
                 self._takes(line)
@@ -179,6 +190,12 @@ class Peer:
                 one.set_exception(LostError("The conversation is over."))
             for call in serving:
                 call.cancelled.set()
+            self._later.put(None)
+            later.join(_LAST_SECONDS)
+
+    def _writes_later(self) -> None:
+        while (line := self._later.get()) is not None:
+            self._writes_out(line)
 
     def _line(self) -> bytes | None:
         """The next line that may be read, or None at the end; one with no line feed is none."""
@@ -281,8 +298,17 @@ class Peer:
             return self.shapes.params(method)
         return self.shapes.result(method)
 
-    def settles(self, call: Call, which: str, said: Mapping[str, Any]) -> None:
-        """Answers a call, where it was not answered yet."""
+    def settles(
+        self, call: Call, which: str, said: Mapping[str, Any], *, later: bool = False
+    ) -> None:
+        """Answers a call, where it was not answered yet.
+
+        Args:
+          call: The call.
+          which: `result` or `error`.
+          said: What that is.
+          later: Whether another thread writes it, and this one waits for no room.
+        """
         with self._lock:
             if self._serving.get(call.id) is not call:
                 return
@@ -306,7 +332,10 @@ class Peer:
             if self._serving.get(call.id) is not call:
                 return
             del self._serving[call.id]
-        self._writes_out(line)
+        if later:
+            self._later.put(line)
+        else:
+            self._writes_out(line)
 
     def _fits(
         self,

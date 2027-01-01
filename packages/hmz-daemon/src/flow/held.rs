@@ -131,7 +131,7 @@ pub fn machine(at: &Placement) -> String {
     if let Some((id, uid)) = &at.machine {
         return format!("id {uid} {id}");
     }
-    let wire = &at.wire;
+    let wire = &at.spot;
     if let (Some(id), Some(uid)) = (&wire.machine_id, wire.uid) {
         return format!("id {uid} {id}");
     }

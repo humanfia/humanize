@@ -187,11 +187,6 @@ def test_what_the_owner_refuses_a_cli_for_is_what_the_turn_is_refused_with(
     assert "one" not in prompts(held)
 
 
-#: A machine that the work is on, and another that the harness is asked to run on.
-BOX: dict[str, Any] = {"target": "ssh://box", "workspace": "/w"}
-GPU: dict[str, Any] = {"target": "ssh://gpu", "workspace": "/"}
-
-
 @pytest.mark.parametrize("harness", ["mimo", "omp", "qwen"], indirect=True)
 @pytest.mark.parametrize(
     ("asked", "where", "choice"),
@@ -214,9 +209,7 @@ def test_a_memory_kept_out_only_here_refuses_a_harness_asked_to_run_elsewhere(
 ) -> None:
     """In the words that name the runtime, what was asked of it and what to ask instead."""
     named = owner.plugin["id"]
-    if on := asked.get("on"):
-        asked = {**asked, "on": {**on, "anchor": GPU}}
-    at = placement("/w", driver="ssh", provider="box", anchor=BOX, harness=asked)
+    at = placement("/w", driver="ssh", provider="box", harness=asked)
     refused = owner.refused(
         "session.open",
         **opening(
@@ -239,7 +232,7 @@ def test_a_memory_kept_out_only_here_refuses_a_harness_asked_to_run_elsewhere(
 def test_a_memory_of_the_run_s_refuses_a_harness_asked_to_run_elsewhere(
     owner: Owner, tmp_path: Path
 ) -> None:
-    at = {"driver": "ssh", "provider": "box", "anchor": BOX, "harness": {"kind": "env"}}
+    at = {"driver": "ssh", "provider": "box", "harness": {"kind": "env"}}
     scoped = {"memory": True, "memory_dir": str(tmp_path / "memory")}
     refused = owner.refused(
         "session.open",
@@ -265,7 +258,7 @@ def test_a_cli_driven_only_here_refuses_to_run_elsewhere(
 ) -> None:
     """In the same words, and in its own where nobody asked it to: its owner opens it again."""
     homed(tmp_path, monkeypatch)
-    at = {"driver": "ssh", "provider": "box", "anchor": BOX, "harness": {"kind": kind}}
+    at = {"driver": "ssh", "provider": "box", "harness": {"kind": kind}}
     with starting(Owner(BUILTIN / harness), tmp_path) as owner:
         refused = owner.refused(
             "session.open",

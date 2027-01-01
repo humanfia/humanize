@@ -16,6 +16,7 @@ from hmz.drivers.harnessdriving.serving import Harness
 from hmz.drivers.harnessdriving.session import Session
 from hmz.drivers.harnessdriving.turn import Turn
 
+from ...support.harness_owner import runs_here
 from ...support.harness_talk import opening, steps
 from .harness_here import Peer, lacking, scripted, serving
 
@@ -60,6 +61,7 @@ class Owner(Peer):
         self.harness = Harness(cast("Any", self), Hello.read(hello))
 
     def start(self, method: str, **said: Any) -> Asked:
+        said = runs_here(method, said)
         call = Call(cast("Any", self), method, said, len(self.asked))
         self.asked[call.id] = one = Asked(call)
         try:

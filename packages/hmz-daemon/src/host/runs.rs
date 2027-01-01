@@ -114,9 +114,9 @@ pub(super) fn wall() -> f64 {
 fn placed(at: Option<&Placement>) -> Value {
     at.map_or(Value::Null, |at| {
         json!({
-            "role": at.wire.env.as_deref().unwrap_or(""), "kind": at.wire.driver,
-            "target": at.wire.provider, "workdir": at.wire.workdir,
-            "anchored": at.wire.anchor.is_some(),
+            "role": at.spot.env.as_deref().unwrap_or(""), "kind": at.spot.driver,
+            "target": at.spot.provider, "workdir": at.spot.workdir,
+            "anchored": at.spot.anchor.is_some(),
         })
     })
 }

@@ -40,7 +40,7 @@ def _agent(where: str | None, *, afar: bool = False) -> Any:
 
 
 def _by_itself(anchor: AnchorConfig) -> Any:
-    """An agent of a copy of a driver's package, which starts its CLI itself."""
+    """An agent that has no owner, which starts its CLI itself."""
     return cast("Any", SimpleNamespace(runs=None, works_afar=True, anchor=anchor))
 
 

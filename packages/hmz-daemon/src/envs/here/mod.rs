@@ -12,7 +12,7 @@ use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use crate::wire::harness;
+use crate::seam::spot::Spot;
 use async_trait::async_trait;
 
 use super::holds::Claim;
@@ -244,7 +244,7 @@ impl Machine for Here {
 /// Where an agent working in a directory of this machine is put.
 pub fn placed(name: &str, provider: &str, workdir: &str) -> Placement {
     Placement {
-        wire: harness::Placement {
+        spot: Spot {
             driver: name.to_owned(),
             provider: provider.to_owned(),
             workdir: workdir.to_owned(),

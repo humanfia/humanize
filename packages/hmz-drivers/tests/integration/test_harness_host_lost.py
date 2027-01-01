@@ -7,10 +7,8 @@ is: stand-ins on PATH, started for real.
 from __future__ import annotations
 
 import json
-import sys
 from typing import TYPE_CHECKING, Any
 
-import psutil
 import pytest
 
 from tests.support import doubles_core
@@ -18,7 +16,7 @@ from tests.support.daemon.agents_helpers import MCODE
 from tests.support.doubles_agents import CODEX, Standins, standins
 
 from ..support.harness_owner import BUILTIN, Owner
-from ..support.harness_programs import standing_alone, starting
+from ..support.harness_programs import starting
 from ..support.harness_talk import Talk, agent, opening, placement
 
 if TYPE_CHECKING:
@@ -257,22 +255,3 @@ def test_a_codex_thread_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
         assert another.of("session.record")
     (forked,) = [one for one in held.said() if one.startswith("thread/fork")]
     assert json.loads(forked.partition(" ")[2])["threadId"] == id_
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="only Linux says a parent died")
-def test_a_cli_ends_with_its_driver_process_and_is_held_between_turns(
-    held: Standins, tmp_path: Path
-) -> None:
-    """One whose driver started it itself: what an owner started is its owner's to end."""
-    work = tmp_path / "project"
-    owner = Owner(standing_alone("agy", tmp_path))
-    talk = Talk(owner, work, agent=agent(harness="agy", model="gemini-stand-in"))
-    talk.turn(prompt="one")
-    talk.turn(prompt="two")
-    # Busy, it does not look whether anyone is still there to answer.
-    talk.start(prompt="hang")
-    owner.waits(lambda: len(held.calls("agy")) == 3)
-    (pid,) = {one.pid for one in held.calls("agy")}
-    cli = psutil.Process(pid)
-    lost(owner)
-    assert psutil.wait_procs([cli], timeout=10)[1] == []

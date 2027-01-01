@@ -51,7 +51,6 @@ def placement(workdir: str | Path, **over: Any) -> dict[str, Any]:
         "driver": "local",
         "provider": "",
         "workdir": str(workdir),
-        "anchor": None,
         **over,
     }
 

@@ -102,3 +102,13 @@ pub fn epic(home: &Home, workspace: &str, name: &str) {
     });
     std::fs::write(at.join("epic.jsonl"), format!("{began}\n")).unwrap();
 }
+
+/// Whether a program that the harness of a conversation has started now is held by bubblewrap, or is
+/// not started as that alone is to hold it and is not there.
+pub fn is_held_by_bubblewrap(chat: &mut Chat) -> bool {
+    chat.say("starts");
+    let said = chat.hears("result")["text"].clone();
+    chat.between();
+    let said = said.as_str().unwrap();
+    said.contains("bwrap") && !said.contains("Landlock")
+}

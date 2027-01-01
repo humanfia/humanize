@@ -3,7 +3,8 @@
 use std::collections::HashMap;
 use std::path::{Component, Path};
 
-use crate::wire::harness::{Access, ErrorKind, Permission, Placement, Preset};
+use crate::seam::spot::Spot;
+use crate::wire::harness::{Access, ErrorKind, Permission, Preset};
 
 use crate::seam::Failure;
 
@@ -53,9 +54,9 @@ pub fn fenceless(harness: &str, runtime: &str) -> String {
     )
 }
 
-/// Refuses a harness reached through an anchor on a machine that is said to have no fence. A
-/// driver is told so as well, and one of somebody else's may take no notice of it.
-pub(super) fn held(harness: &str, permission: &Permission, at: &Placement) -> Result<(), Failure> {
+/// Refuses a harness reached through an anchor on a machine that is said to have no fence, before
+/// its driver is asked anything of it.
+pub(super) fn held(harness: &str, permission: &Permission, at: &Spot) -> Result<(), Failure> {
     let bare = at.anchor.is_some() && at.unfenced == Some(true);
     if !bare || !holds(permission, Some(&at.workdir)) {
         return Ok(());

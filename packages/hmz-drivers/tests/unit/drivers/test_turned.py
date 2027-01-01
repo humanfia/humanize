@@ -40,7 +40,7 @@ def host(package: Path) -> Iterator[Host]:
 
 @pytest.fixture
 def session(host: Host, tmp_path: Path) -> Session:
-    return host.opens(None, workdir=str(tmp_path))
+    return host.opens(workdir=str(tmp_path))
 
 
 def _asked(session: Session, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
@@ -64,7 +64,7 @@ def test_a_goal_is_refused_by_a_harness_with_no_command_for_one(
 ) -> None:
     lacking(package, "goal-command")
     with serving(package) as host:
-        session = host.opens(None, workdir=str(tmp_path))
+        session = host.opens(workdir=str(tmp_path))
         said = refusal(lambda: host.turn(session, goal=True), "UnsupportedOperation")
         assert said == "scripted has no goal command"
         assert host.turn(session)["text"] == "did: go"
@@ -100,9 +100,7 @@ def test_an_effort_of_a_turn_is_its_own_the_harness_s_or_the_agent_s(
 def test_a_turn_is_held_to_its_cap_only_where_it_is_strict_and_asked_for(
     host: Host, tmp_path: Path, strictness: str, asked: bool, holds: bool
 ) -> None:
-    session = host.opens(
-        None, workdir=str(tmp_path), agent=agent(strictness=strictness)
-    )
+    session = host.opens(workdir=str(tmp_path), agent=agent(strictness=strictness))
     host.turn(session, strictly_capped=asked)
     assert session.conversation.strictly_capped is holds
 

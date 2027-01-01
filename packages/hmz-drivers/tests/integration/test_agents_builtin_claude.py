@@ -364,11 +364,11 @@ def test_an_agent_with_no_fence_is_told_nothing_of_a_grant(
         assert absent not in argv
 
 
-@pytest.mark.parametrize("starts", ["its owner", "its driver"])
+@pytest.mark.parametrize("starts", ["its owner", "itself"])
 def test_a_fence_that_writes_nothing_withholds_the_writing_tools_and_keeps_the_shell(
     spawner: Spawner, claude: _Claude, tmp_path: Path, starts: str
 ) -> None:
-    """Whoever starts it: a copy of this package, no one of Humanize's own, does it itself."""
+    """Whoever starts it: an agent that has no owner does it itself."""
     claude.mode = "bypassPermissions"
     by_owner = starts == "its owner"
     agent = _held(tmp_path, _READS) if by_owner else _agent(fence=Fence(online=True))

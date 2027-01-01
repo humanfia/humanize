@@ -55,15 +55,6 @@ impl Backed {
         };
         holds("harness", home.env.data.join("hmz/harnessdrivers/double"));
         holds("epic", home.env.workspace.join("steps"));
-        // One that says its CLI holds the agent to its permission without being probed.
-        let driver = home
-            .env
-            .data
-            .join("hmz/harnessdrivers/double/harness_driver.py");
-        let said = std::fs::read_to_string(&driver).unwrap();
-        let held = said.replace("\"It was not asked.\"", "\"\"");
-        assert_ne!(held, said);
-        std::fs::write(&driver, held).unwrap();
         let mut said = "scan_harnesses = false\n".to_owned();
         for (name, policies) in targets {
             let at = home.env.tmp.path().join(format!("{name}.git"));

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::wire::harness::Anchor;
+use crate::seam::spot::Anchor;
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
@@ -251,8 +251,8 @@ impl EnvDriver for Dir {
     }
     fn placement(&self) -> Placement {
         let mut at = placed(self.workdir());
-        self.driver().clone_into(&mut at.wire.driver);
-        at.wire.anchor = self.target.clone().map(|target| Anchor {
+        self.driver().clone_into(&mut at.spot.driver);
+        at.spot.anchor = self.target.clone().map(|target| Anchor {
             target,
             workspace: Some(self.workdir().to_owned()),
             remote_path: None,

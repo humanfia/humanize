@@ -393,7 +393,7 @@ def _forgotten(theirs: str | bytes | None) -> str:
     return yaml.safe_dump(held, sort_keys=False)
 
 
-#: The same of a copy of this driver, which has the engine build its CLI's home.
+#: The same of an agent with no owner, which has the engine build its CLI's home.
 _plugs = rewriting(
     "mcode:servers", _SERVERS, lambda text, given, _at: _plugged(text, given["servers"])
 )
@@ -572,7 +572,7 @@ class MiniMaxCodeSession(CommandSessionBase):
     def _spawns(
         self, argv: list[str], auth: Path | None
     ) -> tuple[Any, dict[str, str] | None, Any]:
-        """The same of a copy of this driver, which starts its CLI itself."""
+        """The same of one with no owner, which starts its CLI itself."""
         if auth is None:
             return super()._spawning(argv)
         merges = [explicit()]
@@ -753,7 +753,7 @@ class MiniMaxCodeSession(CommandSessionBase):
         return over
 
     def _merges(self) -> tuple[tuple[str, str], ...]:
-        """What a copy of this driver merges into the home of each turn: as :meth:`_edits`."""
+        """What one with no owner merges into the home of each turn: as :meth:`_edits`."""
         merges = [migrating({"session": self._id})]
         box = self._agent.toolbox
         if box.offered():

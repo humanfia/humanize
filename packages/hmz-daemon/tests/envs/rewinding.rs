@@ -1636,7 +1636,7 @@ async fn a_copy_of_a_worktree_of_a_partial_clone_is_one_too() {
     clone.git(&["worktree", "add", "-q", linked.to_str().unwrap()]);
     let env = home.envs.local(&linked).await.unwrap();
     let copy = env.temp_clone("copy", "me").await.unwrap();
-    let at = PathBuf::from(copy.placement().wire.workdir);
+    let at = PathBuf::from(copy.placement().spot.workdir);
     fs::write(at.join("a"), "mine\n").unwrap();
     fs::write(at.join("new"), "mine\n").unwrap();
 

@@ -200,9 +200,6 @@ def _installed(program: str, shebang: tuple[str, ...]) -> list[str]:
 class CursorAgentDriver:
     """The harness driver its `hmz.toml` names: the profile, the agent and its config."""
 
-    #: Whoever started this process starts every `cursor-agent`, in a home it builds for each.
-    starts = "owner"
-
     profile = PROFILE
 
     @property

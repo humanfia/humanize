@@ -1,5 +1,5 @@
 //! Where the CLI of a session runs, by where its work is and where it was asked to run: decided
-//! by the owner of a driver that has it start its CLIs, before any program of the session.
+//! here, before any program of the session.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -18,8 +18,9 @@ use crate::coganchor::target::LOCAL;
 use crate::coganchor::turns::{Taking, Turn};
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, ControllerSession};
+use crate::seam::spot::Spot;
 use crate::session::lock;
-use crate::wire::harness::{ErrorKind, HarnessAt, HookKind, Placement, Profile};
+use crate::wire::harness::{ErrorKind, HarnessAt, HookKind, Profile};
 
 /// Says whether a CLI is there, by its name and then by the last part of its path, which are the
 /// two it is looked for by; where the user's home is; and where theirs has the CLI's, by a variable
@@ -87,7 +88,7 @@ pub(super) struct Asks<'a> {
     pub harness: &'a str,
     pub program: &'a str,
     pub profile: &'a Profile,
-    pub placement: &'a Placement,
+    pub placement: &'a Spot,
     /// Whether its permission holds it to anything where it works, or anywhere, and leaves it the
     /// network.
     pub is_held: bool,
@@ -119,7 +120,7 @@ pub struct Put {
 
 impl Put {
     /// Where one is that starts no program of its own, whose work is at `placement`.
-    pub fn nowhere(placement: &Placement) -> Self {
+    pub fn nowhere(placement: &Spot) -> Self {
         Self {
             place: Place::Here,
             far: Far::default(),
@@ -138,9 +139,9 @@ fn unsupported(why: impl Into<String>) -> Failure {
 }
 
 /// Whether two placements are of one machine.
-fn same(one: &Placement, other: &Placement) -> bool {
-    let id = |at: &Placement| at.machine_id.clone().zip(at.uid);
-    let way = |at: &Placement| {
+fn same(one: &Spot, other: &Spot) -> bool {
+    let id = |at: &Spot| at.machine_id.clone().zip(at.uid);
+    let way = |at: &Spot| {
         let target = at.anchor.as_ref().map(|one| one.target.clone())?;
         Some((at.driver.clone(), at.provider.clone(), target))
     };
@@ -174,22 +175,22 @@ pub(super) fn ungated(hung: &[HookKind], blocks: bool) -> Result<(), Failure> {
     )))
 }
 
-fn asked(at: &Placement) -> HarnessAt {
+fn asked(at: &Spot) -> HarnessAt {
     let asked = at.harness.as_ref();
     asked.map_or(HarnessAt::Auto, |one| one.kind)
 }
 
 /// Whether which of two machines a CLI runs on is its owner's to say.
-fn is_left(at: &Placement) -> bool {
+fn is_left(at: &Spot) -> bool {
     at.anchor.is_some() && asked(at) == HarnessAt::Auto
 }
 
-fn on(at: &Placement) -> Option<&Placement> {
+fn on(at: &Spot) -> Option<&Spot> {
     at.harness.as_ref()?.on.as_deref()
 }
 
 /// Where a CLI was asked to run, in a refusal's words.
-fn choice(at: &Placement) -> String {
+fn choice(at: &Spot) -> String {
     match (asked(at), on(at)) {
         (HarnessAt::Auto, _) => "auto".to_owned(),
         (_, Some(on)) if !same(on, at) => match on.anchor {
@@ -201,7 +202,7 @@ fn choice(at: &Placement) -> String {
 }
 
 /// A refusal, in the words a CLI that cannot run where it was asked to is refused in.
-pub(super) fn refused(harness: &str, at: &Placement, why: Failure) -> Failure {
+pub(super) fn refused(harness: &str, at: &Spot, why: Failure) -> Failure {
     let message = format!(
         "{}: {harness}'s harness cannot run where harness_env ({}) says: {}",
         runtime(&at.driver, &at.provider),
@@ -297,7 +298,7 @@ impl Asks<'_> {
         &self,
         machines: &Machines,
         controller: Option<&Arc<dyn Controller>>,
-        (is_env, on_another): (bool, Option<&Placement>),
+        (is_env, on_another): (bool, Option<&Spot>),
     ) -> Result<Put, Failure> {
         let mirrored = || self.put(Place::Mirror, self.far(), None);
         let is_there = on_another.is_none_or(|on| on.anchor.is_some());
@@ -506,6 +507,8 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+    use crate::coganchor::fake::FakeController;
+    use crate::harness::tests::placed::{has, lacks};
 
     /// A machine says where the CLI's home is with what every shell has, and runs
     /// nothing that its user has in that variable.
@@ -540,5 +543,246 @@ mod tests {
         for name in ["9X", "X-Y", "X}$(id)", "X Y", "X\n", "É"] {
             assert!(!is_plain(name), "{name}");
         }
+    }
+
+    /// A placement on a machine that an environment of the run is open on.
+    fn on(provider: &str) -> Spot {
+        let target = format!("ssh://{provider}");
+        Spot {
+            driver: "ssh".into(),
+            provider: provider.into(),
+            anchor: Some(crate::seam::spot::Anchor {
+                target,
+                workspace: Some("/work".into()),
+                ..Default::default()
+            }),
+            ..Spot::here("/work")
+        }
+    }
+
+    /// The same, known by its machine and by who works on it.
+    fn known(provider: &str, id: &str, uid: u32) -> Spot {
+        Spot {
+            machine_id: Some(id.into()),
+            uid: Some(uid.into()),
+            ..on(provider)
+        }
+    }
+
+    /// Work at a placement whose harness was asked for on the machine of the work, or on another.
+    fn on_it(work: Spot, other: Option<Spot>) -> Spot {
+        let harness = Some(crate::seam::spot::Runtime {
+            kind: HarnessAt::Env,
+            on: other.map(Box::new),
+            env_vars: None,
+        });
+        Spot { harness, ..work }
+    }
+
+    /// What one session asks for, beside where it is placed.
+    #[derive(Default)]
+    struct Wants {
+        hung: Vec<HookKind>,
+        confined: bool,
+        offline: bool,
+        carries: bool,
+        stays: bool,
+        follows: Option<Place>,
+    }
+
+    /// Where a CLI is put, or what kind of refusal says what, over a machine that answers so.
+    async fn put(far: &Arc<FakeController>, at: &Spot, wants: &Wants) -> Result<Place, String> {
+        let profile = serde_json::from_value(json!({
+            "name": "acme", "aliases": [], "home_var": "ACME_HOME", "home_dir": ".acme",
+            "logs": [], "efforts": [],
+        }));
+        let profile: Profile = profile.unwrap();
+        let asks = Asks {
+            harness: "acme",
+            program: "acme",
+            profile: &profile,
+            placement: at,
+            is_held: wants.confined,
+            is_confined: wants.confined,
+            online: !wants.offline,
+            hung: &wants.hung,
+            blocks: false,
+            carries: wants.carries,
+            follows: wants.follows,
+            stays: wants.stays.then_some("keeps its own memory"),
+            unserved: false,
+        };
+        let controller: Arc<dyn Controller> = far.clone();
+        let put = asks.lands(&Machines::default(), Some(&controller)).await;
+        let put = put.map_err(|why| format!("{}: {}", why.kind, why.message))?;
+        Ok(put.place)
+    }
+
+    fn asked_anything(far: &FakeController) -> bool {
+        far.calls().iter().any(|one| one.0 == "turns.start")
+    }
+
+    /// Left to its owner, a CLI runs on the machine of its work where that has it, and here where
+    /// that has none or only this machine can have it do what it is opened with.
+    #[tokio::test]
+    async fn a_cli_left_to_its_owner_runs_where_its_work_is_if_it_can() {
+        let wants = Wants::default;
+        for (script, place) in [(has as fn(&_) -> _, Place::There), (lacks, Place::Mirror)] {
+            let far = FakeController::new(script);
+            assert_eq!(put(&far, &on("box"), &wants()).await, Ok(place));
+            assert!(asked_anything(&far));
+        }
+        let gates = [HookKind::PreToolUse, HookKind::PermissionRequest];
+        let gates = gates.map(|one| Wants {
+            hung: vec![one],
+            ..wants()
+        });
+        let others = [
+            Wants {
+                carries: true,
+                ..wants()
+            },
+            Wants {
+                stays: true,
+                ..wants()
+            },
+            Wants {
+                follows: Some(Place::Mirror),
+                ..wants()
+            },
+        ];
+        for one in gates.iter().chain(&others) {
+            let far = FakeController::new(has);
+            assert_eq!(put(&far, &on("box"), one).await, Ok(Place::Mirror));
+            assert!(!asked_anything(&far));
+        }
+        let asks = Wants {
+            hung: vec![HookKind::AskUser],
+            ..wants()
+        };
+        let far = FakeController::new(has);
+        assert_eq!(put(&far, &on("box"), &asks).await, Ok(Place::There));
+    }
+
+    /// Asked for on the machine of its work, it runs there or is refused, in the words that say
+    /// where it was asked for.
+    #[tokio::test]
+    async fn a_cli_asked_for_where_its_work_is_runs_there_or_not_at_all() {
+        let wants = Wants::default;
+        let named = on_it(on("box"), None);
+        let far = FakeController::new(has);
+        assert_eq!(put(&far, &named, &wants()).await, Ok(Place::There));
+        let missing = put(&FakeController::new(lacks), &named, &wants())
+            .await
+            .unwrap_err();
+        let says = "HarnessNotInstalled: ssh@box: acme's harness cannot run where harness_env (env) \
+                    says: acme is not installed on ssh@box: ";
+        assert!(missing.starts_with(says), "{missing}");
+        let gates =
+            "cannot gate the tools of a CLI on another machine; pass harness_env=<a LocalEnv>";
+        for (one, kind, says) in [
+            (
+                Wants {
+                    hung: vec![HookKind::PreToolUse],
+                    ..wants()
+                },
+                "UnsupportedOperation",
+                gates,
+            ),
+            (
+                Wants {
+                    stays: true,
+                    ..wants()
+                },
+                "UnsupportedOperation",
+                "keeps its own memory only where this machine starts it",
+            ),
+            (
+                Wants {
+                    carries: true,
+                    ..wants()
+                },
+                "UnsupportedOperation",
+                "cannot carry a kept conversation onto another machine",
+            ),
+            (
+                Wants {
+                    follows: Some(Place::Mirror),
+                    ..wants()
+                },
+                "UnsupportedOperation",
+                "only where its harness first ran",
+            ),
+        ] {
+            let why = put(&FakeController::new(has), &named, &one)
+                .await
+                .unwrap_err();
+            assert!(why.starts_with(kind) && why.contains(says), "{why}");
+        }
+        // One that cannot hold it, which a mere question of whether it is there does not say.
+        for (offline, abi) in [(false, "Landlock ABI 3"), (true, "Landlock ABI 4")] {
+            let far = FakeController::new(has);
+            far.says("targets.check", json!({
+                "hostname": "box", "platform": "linux", "pid": 1, "machine_id": "box", "uid": 1000,
+                "exports": [], "fence": {"fs": false, "net": false},
+            }));
+            let held = Wants {
+                confined: true,
+                offline,
+                ..wants()
+            };
+            let why = put(&far, &named, &held).await.unwrap_err();
+            assert!(
+                why.starts_with("HarnessSandboxed") && why.contains(abi),
+                "{why}"
+            );
+            assert_eq!(put(&far, &on("box"), &held).await, Ok(Place::Mirror));
+        }
+    }
+
+    /// A machine is one by its own identity and who works on it, whatever the way there. On a third
+    /// one a CLI runs held to nothing, or not at all.
+    #[tokio::test]
+    async fn a_cli_asked_for_on_another_machine_runs_on_that_one() {
+        let (wants, here) = (Wants::default, Spot::here("/"));
+        let far = FakeController::new(has);
+        let work = || known("box", "m-1", 1000);
+        for (at, place) in [
+            (on_it(on("box"), Some(here.clone())), Place::Mirror),
+            (on_it(on("box"), Some(on("box"))), Place::There),
+            (on_it(on("box"), Some(on("gpu"))), Place::Apart),
+            (on_it(work(), Some(known("gpu", "m-1", 1000))), Place::There),
+            (on_it(work(), Some(known("gpu", "m-1", 0))), Place::Apart),
+            (on_it(work(), Some(known("gpu", "m-2", 1000))), Place::Apart),
+            (on_it(here.clone(), None), Place::Here),
+            (on_it(here.clone(), Some(here.clone())), Place::Here),
+        ] {
+            assert_eq!(put(&far, &at, &wants()).await, Ok(place), "{at:?}");
+        }
+        let third = on_it(on("box"), Some(on("gpu")));
+        let held = Wants {
+            confined: true,
+            ..wants()
+        };
+        let kept = Wants {
+            stays: true,
+            ..wants()
+        };
+        let fence = "HarnessSandboxed: ssh@box: acme's harness cannot run where harness_env \
+                     (ssh@gpu) says: a fence cannot hold a harness";
+        for (at, one, says) in [
+            (&third, &held, fence),
+            (&third, &kept, "UnsupportedOperation: "),
+            (
+                &on_it(here.clone(), Some(on("gpu"))),
+                &wants(),
+                "UnsupportedOperation: ",
+            ),
+        ] {
+            let why = put(&far, at, one).await.unwrap_err();
+            assert!(why.starts_with(says), "{why}");
+        }
+        let kept = put(&far, &on_it(on("box"), Some(here)), &kept).await;
+        assert_eq!(kept, Ok(Place::Mirror));
     }
 }

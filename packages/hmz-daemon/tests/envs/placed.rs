@@ -25,7 +25,7 @@ async fn whether_a_machine_can_fence_is_said_where_it_is() {
     let home = Home::with(settings, Some(Arc::new(Over(double))));
     for (machine, unfenced) in [("no", Some(true)), ("yes", Some(false)), ("mute", None)] {
         let env = home.envs.open(&home.spec(machine)).await.unwrap();
-        assert_eq!(env.placement().wire.unfenced, unfenced, "{machine}");
+        assert_eq!(env.placement().spot.unfenced, unfenced, "{machine}");
         env.close().await;
     }
 }

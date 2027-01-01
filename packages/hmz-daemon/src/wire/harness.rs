@@ -47,7 +47,6 @@ pub mod method {
     pub const SESSION_MOVE: &str = "session.move";
     pub const SESSION_KEEP: &str = "session.keep";
     pub const SESSION_NATIVES: &str = "session.natives";
-    pub const SESSION_FENCE: &str = "session.fence";
     pub const SESSION_CLOSE: &str = "session.close";
     pub const TURN_START: &str = "turn.start";
     pub const TURN_STEER: &str = "turn.steer";
@@ -77,7 +76,6 @@ pub mod method {
     pub const RPC_CANCEL: &str = "rpc.cancel";
     pub const TURN_EVENT: &str = "turn.event";
     pub const TURN_USAGE: &str = "turn.usage";
-    pub const TURN_PROCESS: &str = "turn.process";
     pub const TURN_PRINTED: &str = "turn.printed";
 }
 
@@ -223,8 +221,6 @@ objects! {
         memory_dir: some(absolute),
     };
     Placement { driver: package };
-    Anchor { target: filled, shadow: some(absolute) }
-        => |read: &Self| read.workspace.is_some() != read.remote_path.is_some();
     PlacedHarness {};
     Permission {};
     Grant {};
@@ -234,7 +230,6 @@ objects! {
     Usage { kinds: kinds, hour: some(counted), tiered: some(all_counted) };
     Charge { session_id: id, turn_id: id };
     Event { session_id: id, turn_id: id };
-    TurnProcess { session_id: id, turn_id: id, pid: positive };
     Printed { session_id: id, turn_id: some(id), text: printed };
     TurnResult {};
     NativeCommand {};
@@ -287,8 +282,6 @@ objects! {
     SessionKeepParams { session_id: id, sessions: absolute };
     SessionNativesParams { session_id: id };
     SessionNativesResult {};
-    SessionFenceParams { session_id: id };
-    SessionFenceResult {};
     SessionCloseParams { session_id: id };
     TurnStartParams { session_id: id, turn_id: id, hooks: distinct };
     TurnSteerParams { session_id: id, turn_id: id, text: filled };
@@ -563,14 +556,6 @@ words! {
         Any = "any",
     }
 
-    /// What puts up the fence around a CLI.
-    FenceBackend {
-        /// As this machine's settings choose.
-        Chosen = "",
-        Landlock = "landlock",
-        Bwrap = "bwrap",
-    }
-
     /// What the run's cost caps take: spending that is counted this well, or any.
     Strictness {
         Off = "off",
@@ -585,14 +570,6 @@ words! {
         Auto = "auto",
         /// On `on`, or on the work machine where that is null.
         Env = "env",
-    }
-
-    /// Where a harness ran whose placement left that to its driver.
-    HarnessRan {
-        /// On the machine of the work.
-        Env = "env",
-        /// On this one.
-        Local = "local",
     }
 
     Preset {
@@ -1223,8 +1200,6 @@ pub struct Agent {
     /// Where the role's scoped memory lives; null keeps memory as `memory` says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_dir: Option<String>,
-    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
-    pub fence_backend: Option<FenceBackend>,
     pub strictness: Strictness,
     /// The models the owner last had for this account, or the advisory ones; null, it has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1241,9 +1216,6 @@ pub struct Placement {
     pub provider: String,
     /// Absolute, or `~` or `~/...` on that machine.
     pub workdir: String,
-    /// Null for this machine.
-    #[serde(deserialize_with = "nullable")]
-    pub anchor: Option<Anchor>,
     /// The environment role of the flow, or empty.
     #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
     pub env: Option<String>,
@@ -1261,27 +1233,6 @@ pub struct Placement {
         skip_serializing_if = "Option::is_none"
     )]
     pub uid: Option<u64>,
-}
-
-/// What coganchor's `turns.start` is given of the machine. It has one of `workspace` and
-/// `remote_path`, never both.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(remote = "Self", deny_unknown_fields)]
-pub struct Anchor {
-    /// A coganchor target.
-    pub target: String,
-    /// The directory there, mirrored here.
-    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
-    pub workspace: Option<String>,
-    /// The directory there, where its home is not known.
-    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
-    pub remote_path: Option<String>,
-    /// Where the mirror is kept here.
-    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
-    pub shadow: Option<String>,
-    /// Directories put ahead of the target's PATH for native CLIs.
-    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
-    pub target_paths: Option<Vec<String>>,
 }
 
 /// Where the harness of a placement runs.
@@ -1433,17 +1384,6 @@ pub struct Event {
     /// The CLI's id of the subagent; empty for the rest.
     #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
     pub whose: Option<String>,
-}
-
-/// The process of this machine that a turn's CLI runs in, where another program started it: the
-/// params of `turn.process`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self", deny_unknown_fields)]
-pub struct TurnProcess {
-    pub session_id: Id,
-    pub turn_id: Id,
-    #[serde(deserialize_with = "whole")]
-    pub pid: u64,
 }
 
 /// A line that a session's CLI wrote to its standard error: the params of `turn.printed`.
@@ -1613,13 +1553,12 @@ pub struct DriverHelloParams {
     pub plugin: Plugin,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct DriverHelloResult {
     pub protocol: Protocol,
-    /// Who starts its CLIs. Absent, the driver itself, through coganchor.
-    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
-    pub starts: Option<Starts>,
+    /// Who starts its CLIs.
+    pub starts: Starts,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1757,8 +1696,6 @@ pub struct AgentCheckParams {
     pub elsewhere: bool,
     /// Whether every machine it may work on says it cannot fence.
     pub fenceless: bool,
-    /// Whether to ask this machine what it can put up.
-    pub probe: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1768,9 +1705,10 @@ pub struct AgentCheckResult {
     pub counting: Counting,
     /// Why the agent's strictness cannot take that, or empty.
     pub uncounted: String,
-    /// Why nothing could hold a session of it to the permission, or empty.
+    /// Why the CLI itself refuses a session of it with the permission, or empty.
     pub unheld: String,
-    /// Null where something other than its holder refuses the session first.
+    /// Null where something other than its holder refuses the session first. From a driver, the
+    /// holder only where the CLI's own sandbox would be it, else null.
     #[serde(deserialize_with = "nullable")]
     pub prediction: Option<Prediction>,
 }
@@ -1804,9 +1742,7 @@ pub struct SessionOpenParams {
     /// gone on with in its place, and not in a copy. Absent, false.
     #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
     pub regain: Option<bool>,
-    /// Always sent to a driver that says `starts`, and to no other.
-    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
-    pub runs: Option<Runs>,
+    pub runs: Runs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1831,9 +1767,7 @@ pub struct ToolOffer {
 pub struct SessionMoveParams {
     pub session_id: Id,
     pub placement: Placement,
-    /// Always sent to a driver that says `starts`, and to no other.
-    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
-    pub runs: Option<Runs>,
+    pub runs: Runs,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1860,20 +1794,6 @@ pub struct SessionNativesParams {
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct SessionNativesResult {
     pub commands: Vec<NativeCommand>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self", deny_unknown_fields)]
-pub struct SessionFenceParams {
-    pub session_id: Id,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(remote = "Self", deny_unknown_fields)]
-pub struct SessionFenceResult {
-    /// What coganchor's `turns.start` takes as `fence`; null where the agent is held to nothing.
-    #[serde(deserialize_with = "nullable")]
-    pub fence: Option<Map<String, Value>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1978,12 +1898,6 @@ pub struct SessionRecordParams {
     pub session_id: Id,
     /// What the CLI calls it.
     pub conversation: String,
-    /// Null while it cannot be said.
-    #[serde(deserialize_with = "nullable")]
-    pub holder: Option<Holder>,
-    /// Where the CLI runs, where its placement left that to the driver; absent until it is known.
-    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
-    pub harness: Option<HarnessRan>,
 }
 
 /// Where and how the owner runs the CLI of a session. It removes `given`, `unpacked` and `skills`

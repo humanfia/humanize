@@ -54,6 +54,8 @@ pub(super) async fn admits(
     (model, effort): (&str, &str),
     asked: &Admission,
 ) -> Result<AgentCheckResult, Failure> {
+    let pinned = who.pinned()?;
+    let probes = asked.probe.then_some(pinned);
     let asked = AgentCheckParams {
         agent: who.agent(at, model, effort, None)?,
         permission: asked.permission.clone(),
@@ -61,9 +63,8 @@ pub(super) async fn admits(
         // Whatever takes a turn of an agent works where its own harness does.
         elsewhere: asked.elsewhere && who.own.needs_environment(),
         fenceless: asked.fenceless,
-        probe: asked.probe,
     };
-    who.harnesses.checks(at, asked).await
+    who.harnesses.checks(at, asked, probes).await
 }
 
 /// Whether a route takes no turn for what it was refused with: one whose driver fails at it does,

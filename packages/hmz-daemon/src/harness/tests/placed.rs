@@ -1,5 +1,5 @@
-//! Where the CLI of a session runs whose driver has its owner start it, what is recorded of that,
-//! and whether its agent is let in at all: over the double of a driver, and one of the controller.
+//! Where the CLI of a session runs, what is recorded of that, and whether its agent is let in at
+//! all: over the double of a driver, and one of the controller.
 
 use serde_json::Value;
 
@@ -15,7 +15,7 @@ use crate::wire::harness::Predicted;
 type Script = fn(&Asks) -> Does;
 
 /// A machine that has the CLI, in a home of its user's.
-fn has(asks: &Asks) -> Does {
+pub(in crate::harness) fn has(asks: &Asks) -> Does {
     match asks.argv.first().map(String::as_str) {
         Some("/bin/sh") => Does::ends(0, "/home/there\0"),
         // It does not have what a program of this machine opens be answered from elsewhere.
@@ -25,7 +25,7 @@ fn has(asks: &Asks) -> Does {
 }
 
 /// One that has not.
-fn lacks(asks: &Asks) -> Does {
+pub(in crate::harness) fn lacks(asks: &Asks) -> Does {
     match asks.argv.first().map(String::as_str) {
         Some("/bin/sh") => Does::ends(69, ""),
         // It does not have what a program of this machine opens be answered from elsewhere.
@@ -49,20 +49,18 @@ fn ran(far: &FakeController) -> Vec<Value> {
 }
 
 /// The double, with its CLI started by its owner through this controller.
-fn owned(files: &[&str], far: &Arc<FakeController>) -> Bench {
-    let mut bench = Bench::new();
-    for one in [&["starts"], files].concat() {
+pub(super) fn owned(files: &[&str], far: &Arc<FakeController>) -> Bench {
+    let bench = Bench::new().reaching(far);
+    for one in files {
         std::fs::write(bench.package("double").join(one), "").unwrap();
     }
     far.numbers();
-    bench.means.controller = Some(far.clone());
-    bench.drivers = bench.drivers.clone().reaching(far.clone());
     bench
 }
 
 fn placing(kind: HarnessAt) -> crate::seam::env::Placement {
     let mut placed = afar("/work");
-    placed.wire.harness = Some(serde_json::from_value(json!({"kind": kind})).unwrap());
+    placed.spot.harness = Some(serde_json::from_value(json!({"kind": kind})).unwrap());
     placed
 }
 
@@ -127,6 +125,47 @@ async fn where_a_cli_runs_is_decided_and_recorded() {
     }
 }
 
+/// INV-FLOW-004: where the harness is put in another environment than its work, nothing is made,
+/// changed or taken away in the directory of that one, which no program is told of either.
+#[tokio::test]
+async fn no_file_of_the_work_is_kept_where_its_harness_is_put() {
+    for (driver, provider, script) in [
+        ("local", "", lacks as Script),
+        ("ssh", "gpu", has as Script),
+    ] {
+        let far = FakeController::new(script);
+        let bench = owned(&[], &far);
+        let beside = bench.at("beside");
+        std::fs::write(Path::new(&beside).join("keep.txt"), "untouched").unwrap();
+        let mut placement = afar("/work");
+        let mut on = json!({"driver": driver, "provider": provider, "workdir": beside});
+        if driver != "local" {
+            on["anchor"] = json!({"target": format!("{driver}://{provider}")});
+        }
+        let put = json!({"kind": "env", "on": on});
+        placement.spot.harness = Some(serde_json::from_value(put).unwrap());
+        let free = json!({"preset": "danger-full-access", "network": true});
+        let opening = Opening {
+            placement,
+            permission: serde_json::from_value(free).unwrap(),
+            ..bench.opening()
+        };
+        let session = bench.agent("double/m").await.open(opening).await.unwrap();
+        let starts = json!([
+            {"owner": "process.start", "params": {"argv": ["cat"], "callbacks": false}},
+        ]);
+        bench.turn(&session, &does(starts)).await.unwrap();
+        assert!(!ran(&far).is_empty(), "{driver}");
+        assert!(!format!("{:?}", far.calls()).contains(&beside), "{driver}");
+        session.close().await;
+        let left = std::fs::read_dir(&beside).unwrap();
+        let left: Vec<_> = left.map(|one| one.unwrap().file_name()).collect();
+        assert_eq!(left, ["keep.txt"]);
+        let kept = std::fs::read_to_string(Path::new(&beside).join("keep.txt"));
+        assert_eq!(kept.unwrap(), "untouched");
+    }
+}
+
 /// A harness that starts no program works at the directory of its work, is recorded to have run
 /// here where that is on another machine, and is held by itself where its permission holds
 /// anything: none of it is its driver's to say.
@@ -147,7 +186,7 @@ async fn a_harness_that_starts_no_program_is_recorded_as_any() {
             let mut opening = bench.opening();
             opening.permission = serde_json::from_value(permission).unwrap();
             if ran.is_empty() {
-                opening.placement.wire.workdir = workdir.to_owned();
+                opening.placement.spot.workdir = workdir.to_owned();
             } else {
                 opening.placement = afar(workdir);
             }
@@ -201,7 +240,7 @@ async fn programs_follow_the_session_as_it_moves() {
 }
 
 /// What holds a conversation is written down by who started its CLI, once it is known and not again
-/// while it is the same; a driver that has it started knows nothing of it.
+/// while it is the same; the driver knows nothing of it.
 #[tokio::test]
 async fn what_holds_a_cli_is_written_down_by_who_started_it() {
     let far = FakeController::new(has);
@@ -223,6 +262,29 @@ async fn what_holds_a_cli_is_written_down_by_who_started_it() {
         panic!("{:?}", holders())
     };
     assert_eq!(holder["kind"], "fence");
+}
+
+/// Where that cannot be written, the turn is answered all the same, and the next one writes it.
+#[tokio::test]
+async fn what_holds_a_cli_is_written_down_by_the_next_turn_where_it_could_not_be() {
+    let far = FakeController::new(has);
+    let bench = owned(&[], &far);
+    let session = bench.session().await;
+    let turn = does(json!([
+        {"owner": "process.start", "params": {"argv": ["cat"], "callbacks": false}},
+    ]));
+    let held = || {
+        let kept = bench.record.sessions().into_iter();
+        kept.filter(|one| one.holder.is_some()).count()
+    };
+    bench.record.fills();
+    bench.turn(&session, &turn).await.unwrap();
+    assert_eq!(held(), 0);
+    bench.record.frees();
+    for _ in 0..2 {
+        bench.turn(&session, &turn).await.unwrap();
+        assert_eq!(held(), 1);
+    }
 }
 
 /// A command that a client holds for its CLI, as one of ACP does, calls nobody back: what holds it
@@ -286,7 +348,6 @@ async fn a_command_beside_a_session_is_held_as_its_programs_are() {
         }
         assert!(all(ours, "write").len() < all(its, "write").len());
     }
-    assert!(bench.asked("double", "session.fence").is_empty());
 }
 
 /// A conversation goes on where its CLI ran, once its driver's process is lost.
@@ -361,7 +422,7 @@ async fn what_a_run_does_not_keep_is_in_the_home_of_its_cli() {
         let agent = bench.agent("double/m").await;
         let mut placement = bench.opening().placement;
         let harness = json!({ "kind": "auto", "env_vars": { "X_HOME": home } });
-        placement.wire.harness = Some(serde_json::from_value(harness).unwrap());
+        placement.spot.harness = Some(serde_json::from_value(harness).unwrap());
         let opening = Opening {
             sessions: PathBuf::new(),
             placement,
@@ -419,8 +480,7 @@ async fn an_agent_nothing_can_hold_is_refused_at_admission() {
             Some(why) => assert!(unheld.contains(why), "{unheld:?}"),
             None => assert_eq!(unheld, ""),
         }
-        // Its driver was not asked what this machine can do, and nothing was opened.
-        assert_eq!(bench.asked("double", "agent.check")[0]["probe"], false);
+        // Nothing was opened for it.
         assert_eq!(bench.asked("double", "session.open").len(), 0);
         assert_eq!(bench.asked("double", "turn.start").len(), 0);
         assert_eq!(far.called("turns.start"), 0);
@@ -445,6 +505,38 @@ async fn an_agent_its_cli_refuses_anywhere_is_said_to_be_refused() {
         assert_eq!(said.unheld, "It never does that.");
         let held = said.prediction.unwrap();
         assert_eq!((held.holder, held.why), (Predicted::Refused, said.unheld));
+    }
+}
+
+/// A harness that starts no program is held by itself or by nothing, which is its owner's to say
+/// whatever its settings are: no fence is asked for.
+#[tokio::test]
+async fn an_agent_of_a_harness_that_starts_no_program_holds_itself() {
+    let permission = |said: Value| serde_json::from_value::<Permission>(said).unwrap();
+    for (said, refuses, holder) in [
+        (held::written(), false, Predicted::Native),
+        (
+            json!({"preset": "danger-full-access", "network": true}),
+            false,
+            Predicted::None,
+        ),
+        (held::written(), true, Predicted::Refused),
+    ] {
+        let far = FakeController::new(lacks);
+        let bench = owned(if refuses { &["refuses"] } else { &[] }, &far);
+        bench.installs("double", |said| said + "environment = false\n");
+        let asked = Admission {
+            permission: permission(said),
+            dirs: vec![bench.at("work").into()],
+            elsewhere: true,
+            fenceless: false,
+            probe: true,
+        };
+        let agent = bench.agent("double/m").await;
+        let said = agent.check(&asked).await.unwrap().remove(0).said.unwrap();
+        assert_eq!(said.unheld.is_empty(), !refuses);
+        assert_eq!(said.prediction.unwrap().holder, holder);
+        assert_eq!(far.called("fence.able"), 0);
     }
 }
 
@@ -534,13 +626,28 @@ async fn req_daemon_101_a_session_is_not_opened_where_settings_would_act_elsewhe
 async fn req_daemon_101_a_session_is_not_moved_where_settings_would_act_elsewhere() {
     let far = FakeController::new(lacks);
     let bench = launching(&far);
-    hangs_one(&far);
-    let session = bench.session().await;
+    far.makes("/beside");
+    let mut beside = placing(HarnessAt::Auto);
+    beside.spot.workdir = "/beside".into();
+    let there = Opening {
+        placement: beside,
+        ..bench.opening()
+    };
+    let agent = bench.agent("double/m").await;
+    let session = agent.open(there).await.unwrap();
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    hangs_one(&far);
     let refused = session.relocate(placing(HarnessAt::Auto)).await;
     let refused = refused.err().unwrap();
     assert!(is_named(&refused), "{refused:?}");
     assert_eq!(bench.asked("double", "session.move").len(), 0);
+
+    // From another machine, where nothing was said in it yet.
+    let session = bench.session().await;
+    let refused = session.relocate(placing(HarnessAt::Auto)).await;
+    let refused = refused.err().unwrap();
+    assert!(is_named(&refused), "{refused:?}");
+    assert_eq!(bench.asked("double", "session.open").len(), 2);
     assert_eq!(ran(&far), Vec::<Value>::new());
 
     let starts = json!([

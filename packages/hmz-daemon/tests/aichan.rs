@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use chatting::aichan::{hello, hers, link, listed, made, no};
+use chatting::aichan::{hello, hers, is_held_by_bubblewrap, link, listed, made, no};
 use chatting::{Chat, Home, eventually, refused};
 use common::RpcClient;
 
@@ -755,7 +755,7 @@ fn her_harness_is_held_to_her_scope() {
         (of("danger-full-access"), &mine, "write"),
         (everywhere, "/", "write"),
     ] {
-        made(&home, given);
+        let mut one = made(&home, given);
         let opened = home.last("session.open");
         let permission = &opened["permission"];
         let machine = home.env.runtime().join("hmz");
@@ -765,7 +765,7 @@ fn her_harness_is_held_to_her_scope() {
         ]);
         assert_eq!(permission["granular"], granted);
         assert_eq!(permission["network"], json!(true));
-        assert_eq!(opened["agent"]["fence_backend"], json!("bwrap"), "{opened}");
+        assert!(is_held_by_bubblewrap(&mut one.chat), "{opened}");
         assert_eq!(opened["clis"], json!(["hmz-ai"]));
         assert_eq!(opened["tools"], json!([]));
     }

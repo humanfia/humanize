@@ -89,7 +89,6 @@ def checking(**over: Any) -> dict[str, Any]:
         "dirs": [],
         "elsewhere": False,
         "fenceless": False,
-        "probe": False,
         **over,
     }
 
@@ -226,7 +225,7 @@ def test_an_agent_is_checked_with_no_session_and_no_prompt(work: Path) -> None:
             "counting": "exact",
             "uncounted": "",
             "unheld": "",
-            "prediction": {"holder": "none", "why": ""},
+            "prediction": None,  # Its owner knows what holds it.
         }
         vague = checking(agent=agent(model="vague"))
         assert owner.call("agent.check", **vague)["counting"] == "unknown"
@@ -258,48 +257,20 @@ def test_an_agent_is_checked_with_no_cli_started(
     (tmp_path / "home").mkdir()
     one = agent(harness="claude", model=doubles_core.MODEL, effort="low")
     with Owner(BUILTIN / "claude") as owner:
-        said = owner.call("agent.check", **checking(agent=one, probe=True))
+        said = owner.call("agent.check", **checking(agent=one))
         assert said["counting"] == "exact"
     assert doubles_core.started(tmp_path) == []
 
 
-def test_a_grant_nothing_here_could_hold(work: Path) -> None:
-    """Of a driver of Humanize's own that starts its CLI itself: an owner that does knows it."""
-    grant = {"preset": "workspace-write", "network": False}
-    asked = checking(permission=grant, dirs=[str(work)], probe=True)
-    ours = (
-        "from pathlib import Path\n"
-        "from hmz.drivers.harnessdriving import served\n"
-        "served.builtin = lambda: Path('/')\n"
-    )
-    with Owner(SCRIPTED, before=ours) as owner:
-        assert owner.call("agent.check", **asked)["unheld"] == ""
-    unfenced = (
-        "from hmz.coganchor.agents import AgentBase\n"
-        "AgentBase.unenforceable = lambda *_: 'nothing here fences'"
-    )
-    with Owner(SCRIPTED, before=ours + unfenced) as owner:
-        said = owner.call("agent.check", **asked)
-        assert "nothing here fences" in said["unheld"]
-        unasked = {**asked, "probe": False}
-        assert owner.call("agent.check", **unasked)["unheld"] == ""
-
-
-def test_an_agent_is_held_as_it_is_placed_whatever_takes_its_turn(work: Path) -> None:
-    """Its owner says whether its turns may land on another machine."""
+def test_a_model_called_from_here_holds_itself_wherever_its_work_is(work: Path) -> None:
     del work
     model = agent(harness="litellm", model="openai/gpt-5", effort="")
     grant = {"preset": "workspace-write", "network": False}
     asked = checking(agent=model, permission=grant)
     with Owner(BUILTIN / "litellm") as owner:
-
-        def holder(**over: bool) -> str:
+        for over in ({}, {"elsewhere": True}, {"elsewhere": True, "fenceless": True}):
             said = owner.call("agent.check", **{**asked, **over})
-            return said["prediction"]["holder"]
-
-        assert holder() == "native"
-        assert holder(elsewhere=True) == "placement"
-        assert holder(elsewhere=True, fenceless=True) == "native"
+            assert said["prediction"]["holder"] == "native"
 
 
 def test_an_account_is_never_said_back(work: Path) -> None:

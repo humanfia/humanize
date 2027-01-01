@@ -1545,7 +1545,7 @@ class CodexAgent(AgentBase):
     ) -> Any:
         """What :meth:`_edits` asks, for a server this process starts itself.
 
-        Which is one of a copy of this package: it goes with the last driver that does.
+        Which is one that has no owner.
         """
         if names := self._unsandboxed():
             merges = (*merges, rules_merged(names))

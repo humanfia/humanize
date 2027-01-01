@@ -31,11 +31,11 @@ use crate::lifecycle::logs;
 use crate::places::{Places, rooted};
 use crate::seam::agent::Skill;
 use crate::seam::reach::Controller;
+use crate::seam::spot::Spot;
 use crate::store::settings::read;
 use crate::wire::Fault;
 use crate::wire::harness::{
-    Access, Account, ErrorKind, Holder, HolderKind, Needs, Permission, Placement, Profile, Runs,
-    Whither,
+    Access, Account, ErrorKind, Holder, HolderKind, Needs, Permission, Profile, Runs, Whither,
 };
 
 /// Where the system says what each of its processes is.
@@ -58,7 +58,7 @@ pub struct Opened<'a> {
     /// Whether that is one that a person added under that name.
     pub is_added: bool,
     pub account: Option<Account>,
-    pub placement: Placement,
+    pub placement: Spot,
     pub permission: Permission,
     pub skills: Vec<Skill>,
     /// Where its conversations are kept with those of its run, where they are.
@@ -90,7 +90,7 @@ pub struct Composer {
     pub program: String,
     /// What that is called in the settings, where a person added it.
     added: Option<String>,
-    pub placement: Placement,
+    pub placement: Spot,
     pub rules: Vec<(String, Access)>,
     pub site: Site,
     /// The home of the user of the CLI's machine, where that is another and said it.

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::wire::harness::Anchor;
+use crate::seam::spot::Anchor;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use proptest::prelude::*;
@@ -1004,10 +1004,10 @@ proptest! {
     ) {
         let handles: Vec<_> = all.iter().map(|(id, uid, driver, target)| {
             let mut at = crate::seam::fake::placed("/work");
-            at.wire.machine_id.clone_from(id);
-            at.wire.uid = *uid;
-            at.wire.driver.clone_from(driver);
-            at.wire.anchor = target.clone().map(|target| Anchor {
+            at.spot.machine_id.clone_from(id);
+            at.spot.uid = *uid;
+            at.spot.driver.clone_from(driver);
+            at.spot.anchor = target.clone().map(|target| Anchor {
                 target,
                 workspace: None,
                 remote_path: None,

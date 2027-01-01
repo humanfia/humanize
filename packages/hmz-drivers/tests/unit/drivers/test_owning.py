@@ -38,7 +38,7 @@ def permit(
             "granular": [{"path": path, "access": access} for path, access in granular],
         }
     )
-    here = cast("Any", SimpleNamespace(machine=None))
+    here = cast("Any", SimpleNamespace(afar=False))
     return owning.held(cast("Any", None), "s1", said, permission, here, PROFILE).permit
 
 

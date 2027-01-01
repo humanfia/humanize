@@ -64,7 +64,7 @@ IF a session's call names a path that leads to Humanize's settings, secrets, rec
 
 ### Requirement: REQ-HRNDRV-059 Callbacks answered by the owner
 
-WHERE a driver said `starts` `owner`, the owner SHALL answer a call that a program of a CLI makes for the session that CLI was started for, in its turn in flight, and for no other session.
+The owner SHALL answer a call that a program of a CLI makes for the session that CLI was started for, in its turn in flight, and for no other session.
 
 #### Scenario: A tool over MCP
 - **GIVEN** a CLI whose configuration names `runs.tools` as an MCP server

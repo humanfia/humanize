@@ -123,8 +123,6 @@ def _unoffered(fence: Fence | None) -> str | None:
 class Switched:
     """The harness driver its `hmz.toml` names."""
 
-    starts = "owner"
-
     profile = PROFILE
     agent = SwitchedAgent
     config = Config

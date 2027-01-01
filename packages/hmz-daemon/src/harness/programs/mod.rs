@@ -1,5 +1,5 @@
-//! What the driver of a harness has this process start for it, where it says that its owner
-//! starts its CLIs: `process.*`, `home.*` and `work.read` of the contract.
+//! What the driver of a harness has this process start for it, which is every CLI of it:
+//! `process.*`, `home.*` and `work.read` of the contract.
 //!
 //! Every program is a turn of one session with the coganchor controller, which the driver's
 //! process has to itself: opened as the first is started, and closed, with whatever is left of
@@ -56,8 +56,7 @@ use crate::wire::fault::code;
 use crate::wire::harness::{
     Account, DriverInfo, ErrorKind, Holder, HomeCloseParams, HomeOpenParams, HomeOpenResult,
     HomeWriteParams, PIECE, ProcessLookParams, ProcessRunParams, ProcessSignalParams,
-    ProcessStartParams, ProcessStartResult, ProcessStopParams, ProcessWriteParams, Reach, Starts,
-    method,
+    ProcessStartParams, ProcessStartResult, ProcessStopParams, ProcessWriteParams, Reach, method,
 };
 use crate::wire::line::longest;
 use crate::wire::shape::Contract;
@@ -194,8 +193,8 @@ pub(super) struct Programs {
     here: bool,
     blobs: Arc<Blobs>,
     routes: Arc<Routes>,
-    /// Whether the driver has its owner start its CLIs, once it said hello.
-    starts: watch::Sender<Option<bool>>,
+    /// Whether the driver is one that is driven, once it said hello.
+    taken: watch::Sender<Option<bool>>,
     session: OnceCell<Arc<dyn ControllerSession>>,
     about: OnceCell<Arc<DriverInfo>>,
     /// The programs its CLI runs beside one, by that and what its first line names.
@@ -331,9 +330,7 @@ impl Programs {
     async fn of(&self, session: &str, peer: &Peer) -> Result<Of, Fault> {
         let none = || ErrorKind::NotFound.fault(format!("There is no session {session}."));
         let route = self.routes.finds(session).ok_or_else(none)?;
-        let composer = route.composes().ok_or_else(|| {
-            unsupported("The session was opened with a CLI that its driver starts by itself.")
-        })?;
+        let composer = route.composes().ok_or_else(none)?;
         let session_is = {
             let mut state = lock(&self.state);
             let sessions = &mut state.sessions;
@@ -393,7 +390,7 @@ impl Programs {
             here,
             blobs,
             routes,
-            starts: watch::Sender::new(None),
+            taken: watch::Sender::new(None),
             session: OnceCell::new(),
             about: OnceCell::new(),
             beside: Mutex::default(),
@@ -405,14 +402,9 @@ impl Programs {
         })
     }
 
-    /// Takes in what the driver answered as it was said hello to.
-    pub fn greeted(&self, starts: Option<Starts>) {
-        self.starts.send_replace(Some(starts.is_some()));
-    }
-
-    /// Whether the driver has its owner start its CLIs.
-    pub fn starts(&self) -> bool {
-        *self.starts.borrow() == Some(true)
+    /// Takes in whether the driver is one that is driven, as it was said hello to.
+    pub fn greeted(&self, is_taken: bool) {
+        self.taken.send_replace(Some(is_taken));
     }
 
     /// Set once nothing is left of what was started, after the driver's process is gone.
@@ -422,21 +414,19 @@ impl Programs {
 
     /// Takes a call of one of these methods.
     pub fn takes(&self, call: Call) {
-        let said = *self.starts.borrow();
+        let said = *self.taken.borrow();
         match said {
             Some(true) => self.does(call),
-            Some(false) => call.fail(unsupported(
-                "Only a driver that says `starts` as it is said hello to has its owner do this.",
-            )),
+            Some(false) => call.fail(unsupported("Nothing is started for a driver refused.")),
             // Its answer to that is on its way up, or it asks before it said anything.
             None => {
                 let Some(me) = self.me.upgrade() else {
                     return;
                 };
                 tokio::spawn(async move {
-                    let mut starts = me.starts.subscribe();
+                    let mut taken = me.taken.subscribe();
                     tokio::select! {
-                        _ = starts.wait_for(Option::is_some) => {}
+                        _ = taken.wait_for(Option::is_some) => {}
                         () = call.cancelled.cancelled() => return call.fail(Fault::cancelled()),
                     }
                     me.takes(call);

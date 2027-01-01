@@ -39,9 +39,6 @@ __all__ = ["AgyDriver"]
 class AgyDriver:
     """Antigravity CLI, driven by :class:`~.agy_agent.AntigravityCLIAgent`."""
 
-    #: Whoever started this process starts every `agy`, in a home it builds for each.
-    starts = "owner"
-
     profile: ClassVar[Profile] = PROFILE
 
     @property

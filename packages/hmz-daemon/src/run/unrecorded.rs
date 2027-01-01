@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use super::stage::House;
 use crate::backup::Backups;
 use crate::chat::Chat;
+use crate::coganchor::fake::{Does, FakeController};
 use crate::envs::Environments;
 use crate::epic::Making;
 use crate::harness::{Harnesses, Means};
@@ -170,6 +171,7 @@ pub(crate) async fn panics() -> Value {
     };
     let means = Means {
         clock: Arc::new(clock),
+        controller: Some(FakeController::new(|_| Does::ends(1, ""))),
         ..Means::default()
     };
     let agents = Harnesses::new(machine.places.clone(), Drivers::own(), means);

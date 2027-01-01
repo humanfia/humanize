@@ -1,9 +1,8 @@
-"""What a driver that has its owner start its CLI asks nothing of any more.
+"""What no driver of Humanize's own may ask the engine for.
 
-Its programs, their homes and the files of the machine of the work are the owner's
-(`_agent.runs`, `work_file`, `_edits`, `_starts`): what the engine kept of them for the drivers that
-do it themselves goes with the last of those, so none that went over may take it up again, nor a
-module that it shares with others.
+Its programs, their homes and the files of the machine of the work are its owner's (`_agent.runs`,
+`work_file`, `_edits`, `_starts`). What the engine has of them is for an agent that has no owner,
+which none of a driver process is: no driver may take it up, nor a module it shares with others.
 """
 
 from __future__ import annotations
@@ -15,16 +14,15 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.drivers.harnessdriving import switch
 from hmz.harnessdrivers import engine
 
-from ...support.harness_owner import BUILTIN, OWNED
+from ...support.harness_owner import BUILTIN
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-#: What the engine offers a driver that starts its CLI itself, and one that does not may not name.
+#: What the engine has for an agent that starts its CLI itself.
 OLD = frozenset(
     {
         "AnchorConfig",
@@ -67,15 +65,21 @@ OWN = {
     ),
     "tempfile": ("TemporaryDirectory", "mkdtemp"),
 }
-#: Where the modules are that drivers share, and those of them that serve both kinds of driver.
+#: Where the modules are that drivers share, and those of them that serve an agent of either kind.
 SHARED = "hmz.harnessdrivers._shared"
 BOTH = frozenset({"alone", "placed", "ways", "hooks", "host"})
 _SHARED = BUILTIN / "_kit" / "hmz" / "harnessdrivers" / "_shared"
 
 
-def _says(package: Path) -> bool:
-    said = tomllib.loads((package / "hmz.toml").read_text(encoding="utf-8"))
-    return switch.says(package, said["driver"]["object"])
+def _harnesses() -> list[str]:
+    """The packages of Humanize's own harness drivers, which the env drivers are beside."""
+    manifests = {
+        one.parent.name: tomllib.loads(one.read_text(encoding="utf-8"))
+        for one in BUILTIN.glob("*/hmz.toml")
+    }
+    return sorted(
+        name for name, one in manifests.items() if one["type"] == "harness-driver"
+    )
 
 
 def _within(module: str | None, level: int, package: str) -> str:
@@ -184,13 +188,8 @@ def _sources(package: str) -> list[Path]:
     return sorted((BUILTIN / package).rglob("*.py"))
 
 
-def test_those_that_went_over_are_those_that_say_so() -> None:
-    packages = (one.parent for one in BUILTIN.glob("*/hmz.toml"))
-    assert {one.name for one in packages if _says(one)} == OWNED
-
-
-@pytest.mark.parametrize("package", sorted(OWNED))
-def test_a_driver_that_went_over_names_nothing_of_the_old_way(package: str) -> None:
+@pytest.mark.parametrize("package", _harnesses())
+def test_a_driver_names_nothing_that_starts_its_cli_itself(package: str) -> None:
     sources = [(one, "") for one in _sources(package)]
     for shared in sorted(_shares(package)):
         sources += [(one, _package(one)) for one in _shared(shared)]

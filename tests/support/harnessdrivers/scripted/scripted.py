@@ -37,7 +37,6 @@ from hmz.harnessdrivers import Listing, Profile, Sign
 from hmz.harnessdrivers.engine import (
     AgentBase,
     AgentConfig,
-    AnchoredConfig,
     Event,
     Failed,
     Moment,
@@ -45,7 +44,6 @@ from hmz.harnessdrivers.engine import (
     Question,
     SessionBase,
     Usage,
-    runs_elsewhere,
 )
 
 if TYPE_CHECKING:
@@ -316,11 +314,8 @@ class ScriptedAgent(AgentBase):
     ) -> SessionBase:
         held = super().resume(session_id, cwd)
         assert isinstance(held, Conversation)
-        machine = self.config.machine
-        afar = isinstance(machine, AnchoredConfig) and (
-            machine.anchor.native or runs_elsewhere(machine.anchor)
-        )
-        if not afar:
+        # Only the machine its CLI runs on has it.
+        if self.owned is None or self.owned.runs.where == "here":
             at = pathlib.Path(self.keeps or "", "scripted", session_id)
             own = self.kept()
             if not at.exists() and own is not None:

@@ -159,66 +159,96 @@ fn a_chat_goes_on_after_its_driver_died() {
     assert_eq!(opened[1]["carry_on"]["harness"], "double");
 }
 
-/// What the document of the harness drivers marks as new with 1.2.0: whole methods, and the
-/// parameters of others.
-fn new_of_1_2() -> (Vec<String>, Vec<(String, String)>) {
-    let said = include_str!("../../../protocol/harnessdriver/openrpc.json");
-    let said: Value = serde_json::from_str(said).unwrap();
-    let is_new = |one: &Value| one["x-since"] == "1.2.0";
-    let name = |one: &Value| one["name"].as_str().unwrap().to_owned();
-    let (mut methods, mut params) = (Vec::new(), Vec::new());
-    for method in said["methods"].as_array().unwrap() {
-        if is_new(method) {
-            methods.push(name(method));
-        }
-        let new = method["params"].as_array().unwrap().iter();
-        let new = new.filter(|one| is_new(one));
-        params.extend(new.map(|one| (name(method), name(one))));
-    }
-    (methods, params)
-}
-
-/// One that does not say `starts` is sent nothing it
-/// does not know, and its turn lands.
-#[test]
-fn a_driver_of_before_is_sent_nothing_new() {
-    let (methods, params) = new_of_1_2();
-    assert!(params.contains(&("session.open".into(), "runs".into())));
-    let mut chat = Chat::start("echo hello");
-    assert_eq!(chat.hears("result"), "hello");
-    chat.between();
-    assert_eq!(chat.heard("session.open").len(), 1);
-    for method in &methods {
-        assert!(chat.heard(method).is_empty(), "{method}");
-    }
-    for (method, param) in &params {
-        for said in chat.heard(method) {
-            assert!(said.get(param).is_none(), "{method} {param}: {said}");
-        }
-    }
-}
-
-/// A driver that says `starts` is not asked what this machine could put up, which
-/// is its owner's to say, and its session is told where its CLI is started and what holds it.
-#[test]
-fn a_driver_whose_owner_starts_its_cli_is_not_asked_what_holds_it() {
-    let home = home();
-    let at = home.0.data.join("hmz/harnessdrivers/double");
-    std::fs::write(at.join("starts"), "").unwrap();
-    // The process there may be one from before.
+/// Has the double's processes end, so that the next answers `driver.hello` as its package says now.
+fn says_hello(env: &IsolatedEnv, hello: &Value) {
+    let at = env.data.join("hmz/harnessdrivers/double");
+    std::fs::write(at.join("hello.json"), hello.to_string()).unwrap();
     let pid = std::fs::read_to_string(at.join("pid")).unwrap();
     let pid = nix::unistd::Pid::from_raw(pid.parse().unwrap());
     let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
-    let heard = std::fs::read_to_string(at.join("heard.jsonl")).unwrap_or_default();
-    let asked = heard.matches("\"agent.check\"").count();
-    let mut chat = Chat::started(home, "echo hello");
+}
+
+/// A driver written for another protocol is said by its name not to load as it is installed, and
+/// refused as a chat is begun with it and as an epic with a role on it is, with what its author is
+/// to do. It hears its
+/// hello and nothing more.
+#[test]
+fn a_driver_of_another_protocol_is_refused_by_name() {
+    for (hello, why, does) in [
+        (
+            json!({"protocol": "1"}),
+            "is written for an earlier protocol",
+            "Its author is to have it answer `starts` `owner`",
+        ),
+        (
+            json!({"protocol": "2", "starts": "owner"}),
+            "speaks protocol \"2\"",
+            "its author is to write it for protocol \"1\"",
+        ),
+    ] {
+        let (env, _daemon, mut client) = home();
+        let refused = |said: Value, id: &str| {
+            let told = said["error"]["message"].as_str().unwrap_or_default();
+            let named = told.contains(&format!("The harness driver {id} {why}"));
+            assert!(named && told.contains(does), "{said}");
+        };
+        let source = env.tmp.path().join("earlier");
+        std::fs::create_dir(&source).unwrap();
+        for one in std::fs::read_dir(double("harness")).unwrap().flatten() {
+            if one.path().is_file() {
+                std::fs::copy(one.path(), source.join(one.file_name())).unwrap();
+            }
+        }
+        let said = std::fs::read_to_string(source.join("hmz.toml")).unwrap();
+        let said = said
+            .replace("\"double\"", "\"earlier\"")
+            .replace("\"dbl\"", "");
+        std::fs::write(source.join("hmz.toml"), said).unwrap();
+        std::fs::write(source.join("hello.json"), hello.to_string()).unwrap();
+        let said = client.does("harnessdrivers.install", json!({ "source": source }));
+        assert_eq!(said["touched"]["loads"], false, "{said}");
+        let said = json!({"error": {"message": said["touched"]["error"]}});
+        refused(said, "earlier");
+
+        says_hello(&env, &hello);
+        let given = json!({"workspace": env.workspace, "agent": "double/m", "task": "echo a"});
+        refused(client.call("chat.start", given), "double");
+        let slot = json!({"workspace": env.workspace, "slot": ""});
+        let sub = client.does("epic.attach", slot)["sub"].clone();
+        let start = tasked(&env, &sub, "echo a");
+        refused(client.call("epic.start", start), "double");
+        let at = env.data.join("hmz/harnessdrivers/double");
+        assert!(at.join("hello.json").exists());
+        let heard = std::fs::read_to_string(at.join("heard.jsonl")).unwrap();
+        for one in heard.lines() {
+            let one: Value = serde_json::from_str(one).unwrap();
+            assert_eq!(one["method"], "driver.hello", "{one}");
+        }
+        let slot = json!({"workspace": env.workspace, "slot": ""});
+        client.call("hosts.stop", slot);
+    }
+}
+
+/// A session is told where its CLI is started and what holds it, and its driver is not asked what
+/// this machine could put up, which is its owner's to say.
+#[test]
+fn a_session_is_told_where_its_cli_is_started() {
+    let mut chat = Chat::start("echo hello");
     assert_eq!(chat.hears("result"), "hello");
     let opened = chat.heard("session.open").pop().unwrap();
     assert_eq!(opened["runs"]["where"], "here", "{opened}");
-    let mut checked = chat.heard("agent.check");
-    let since = checked.split_off(asked);
-    assert!(!since.is_empty());
-    assert!(since.iter().all(|one| one["probe"] == false), "{since:?}");
+    assert_eq!(opened["runs"]["fenced"], true, "{opened}");
+    let checked = chat.heard("agent.check");
+    assert!(!checked.is_empty());
+    for one in &checked {
+        let names = one.as_object().unwrap().keys();
+        let mut names: Vec<_> = names.map(String::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            ["agent", "dirs", "elsewhere", "fenceless", "permission"]
+        );
+    }
 }
 
 /// A line the CLI takes none of during a turn is the next turn's, and said once.
@@ -687,5 +717,5 @@ fn a_turn_is_tried_where_a_driver_died_installing() {
     let mut asked = installs(&chat.env.data).split_off(had);
     // What it says it is may be asked for on the way.
     asked.retain(|one| one != "driver.info");
-    assert_eq!(asked, ["driver.prepare", "session.open"]);
+    assert_eq!(asked, ["driver.prepare", "driver.prepare"]);
 }

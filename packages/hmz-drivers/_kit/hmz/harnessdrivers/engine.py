@@ -29,9 +29,8 @@ held closed as a strict structured output takes it -- beside :func:`supervises`,
 turn can be supervised on this machine at all, and :func:`open_everywhere`, whether a fence
 holds nothing on any machine it is drawn on, rather than on this one alone.
 
-A driver of Humanize's own whose class says `starts = "owner"` in its body has the owner of its
-process start its CLIs, over the calls of `protocol/harnessdriver`; of any other driver that is not
-heeded. :func:`popen` and :func:`run` do so as they are, and answer a :class:`Process`. For it are
+The owner of a driver's process starts its CLIs, over the calls of `protocol/harnessdriver`:
+:func:`popen` and :func:`run` do so as they are, and answer a :class:`Process`. For that are
 :class:`Edits`, what a session's `_edits` asks of the home its CLI is started in; :class:`Runs` and
 :class:`Permit`, where that CLI runs and what it is held to, an agent's `runs` and `permit`;
 :func:`work_file`, a file where the work is; and :func:`relayed`, for a library that starts its CLI

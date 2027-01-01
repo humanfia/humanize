@@ -1,8 +1,8 @@
 """CLIs that the owner of a driver process starts for it, in place of this process.
 
-A driver whose class says `starts = "owner"` starts no program of its harness: it asks its owner
-to, by the calls that `protocol/harnessdriver/openrpc.json` marks `1.2.0`. What is here is that
-driver's side of them, under the names the engine has always had:
+A driver starts no program of its harness: it asks its owner to, by the calls of
+`protocol/harnessdriver/openrpc.json`. What is here is the driver's side of them, under the names
+the engine has always had:
 
 - :class:`Owner` is the owner, as calls are made to it and as its own come in. One a process, bound
   by whoever speaks to it (:func:`bind`), so that a command started with no session goes to it too.
@@ -12,7 +12,7 @@ driver's side of them, under the names the engine has always had:
 
 An :class:`Owned` is what an agent holds of all this while it drives a session of the owner's, and a
 :class:`Start` is what one launch is started with (`Launch.owned`). An agent that holds none starts
-its CLI itself, as it did.
+its CLI itself, which one driven by a driver process never does.
 """
 
 from __future__ import annotations
@@ -535,13 +535,13 @@ def work_file(session: Any, path: str | os.PathLike[str]) -> bytes | None:
       path: The file, absolute or relative to where the session's CLI works.
 
     Raises:
-      NotImplementedError: The driver starts its CLIs itself.
+      NotImplementedError: The agent holds no session of an owner's.
       Refused: The permission keeps the session from it, or that machine cannot be reached.
     """
     owned: Owned | None = session._agent.owned  # noqa: SLF001
     if owned is None:
         raise NotImplementedError(
-            'only a driver whose class says `starts = "owner"` reads a file of the work so'
+            "only an agent whose owner starts its CLI reads a file of the work so"
         )
     return owned.reads(path)
 

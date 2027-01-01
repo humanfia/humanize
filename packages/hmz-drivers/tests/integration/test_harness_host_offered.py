@@ -18,7 +18,7 @@ from ..support.harness_programs import TOOLS, Programs, runs, starting
 from ..support.harness_talk import Talk, agent, opening, placement
 from .test_agents_agy import AGY
 from .test_agents_cursor import CURSOR
-from .test_harness_host_family import BOX, FAMILY
+from .test_harness_host_family import FAMILY
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -75,7 +75,7 @@ def _said(
     """Where a session works, on another machine, and where its owner runs its CLI."""
     given: dict[str, Any] = {"given": None} if where == "there" else {}
     serves = [sys.executable, "-c", TOOLS, "secret"]
-    at: dict[str, Any] = {"driver": "ssh", "provider": "box", "anchor": BOX}
+    at: dict[str, Any] = {"driver": "ssh", "provider": "box"}
     cwd = "/w" if where == "there" else str(tmp_path / "a")
     return {
         "placement": placement("/w", **at, harness={"kind": kind}),

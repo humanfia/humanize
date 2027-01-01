@@ -293,7 +293,8 @@ mod tests {
         }
     }
 
-    /// An agent is checked by the process of its harness driver.
+    /// An agent is checked by the process of its harness driver, and what would hold it by this one,
+    /// which puts its fence up.
     #[tokio::test]
     async fn an_agent_is_checked_by_its_driver() {
         let root = tempfile::tempdir().unwrap();
@@ -305,10 +306,12 @@ mod tests {
             (said.counting, &*said.uncounted),
             (Counting::Accounted, "exact")
         );
-        assert_eq!(said.unheld, "It was not asked.");
+        assert_eq!(said.unheld, "");
         let held = said.prediction.unwrap();
-        assert_eq!((held.holder, &*held.why), (Predicted::Refused, "read-only"));
-        assert_eq!(checks.agent(check("m", true)).await.unwrap().unheld, "");
+        assert_eq!((held.holder, &*held.why), (Predicted::Start, ""));
+        let said = checks.agent(check("m", true)).await.unwrap();
+        let nothing = "there is no coganchor controller to put a fence up by";
+        assert!(said.unheld.ends_with(nothing), "{}", said.unheld);
         let why = checks.agent(check("gone", false)).await.unwrap_err();
         assert_eq!(why.kind, "HarnessUnrecoverable");
         assert_eq!(why.message, "There is no model gone.");

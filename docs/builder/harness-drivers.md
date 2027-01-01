@@ -137,10 +137,12 @@ home built for one run (`merged`, `merger`), and the flow's own tools served to 
 say, is watched from inside for a role's hooks. A driver imports
 `hmz.harnessdrivers`, `hmz.harnessdrivers.engine` and `hmz.coganchor.types`, and nothing else of hmz's.
 
-A session's record says what held it to its permission: whatever holds the process its turns
-run in, which the session bases above know. A session whose process your driver starts itself
--- with `popen`, or with `spawnable` for a program another one spawns -- outside those bases is
-written down with no holder (see [Keys of `holder`](../reference/events.md#keys-of-holder)).
+hmz starts the CLI, not your driver: the session bases, `popen` and `run` each ask hmz for it,
+and hmz puts the agent's fence around it, gives it the agent's account and home, starts it on the
+machine its work asks for, and writes down what held it (see
+[Keys of `holder`](../reference/events.md#keys-of-holder)). For a library that starts its CLI
+itself, hand the library the command `relayed` answers in place of the CLI's own; `spawnable` is
+refused. Start no CLI with `subprocess`: nothing would hold it to the agent's permission.
 
 A merger is called as `merging(home, said, readable, writable)`: the home just built, what
 `merged` was given, and the agent's two judges, each taking a path and saying, where its
@@ -308,9 +310,21 @@ it, it says in answer to `driver.info`.
 Where `command` is a script that starts the real driver, end it with `exec`. `hmz run
 --profile-environment` may otherwise record the driver itself as a program of the run.
 
-Where the CLI is started by another program than the driver, such as a service of its own on the
-same machine, send `turn.process` with its pid in each turn. What the agent runs is otherwise
-missing from the profile.
+The driver starts no CLI: it has hmz start every one, under the agent's fence, account and home
+and on the machine its work asks for.
+
+1. Answer `driver.hello` with `{"protocol": "1", "starts": "owner"}`.
+2. Take `runs` of `session.open` and `session.move`: where the session's CLI runs, in which
+   directory, and what of the CLI's own is there.
+3. Call `process.start` for a CLI that is held open, and `process.run` for one that runs to its
+   end. hmz sends what a held one says as `process.output`, and its end as `process.exited`; the
+   driver writes to it by `process.write` and stops it by `process.stop`.
+4. Where the CLI needs a home of its own, build it by `home.open` and name it in the `home` of
+   the start.
+
+A driver that says no `starts`, or another `protocol`, is refused by name before anything else is
+asked of it: `hmz driver harness list` shows it as one that does not load, and a role on it is
+refused before the run starts.
 
 ## Bind a role to one driver
 

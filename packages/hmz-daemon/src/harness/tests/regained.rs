@@ -3,16 +3,21 @@
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 
+use super::placed::{has, lacks};
 use super::*;
+use crate::coganchor::fake::{Asks, Does, FakeController};
 use crate::seam::env::Placement;
+
+/// What a machine answers, by what it is asked.
+type Script = fn(&Asks) -> Does;
 
 /// A directory of another machine, whose harness runs where its driver sees fit. Whatever the
 /// directory, it is one environment there.
 pub(super) fn afar(workdir: &str) -> Placement {
     let mut placed = placed(workdir);
-    placed.wire.driver = "ssh".into();
-    placed.wire.provider = "box".into();
-    placed.wire.anchor = Some(Anchor {
+    placed.spot.driver = "ssh".into();
+    placed.spot.provider = "box".into();
+    placed.spot.anchor = Some(Anchor {
         target: "ssh://box".into(),
         workspace: Some("/work".into()),
         ..Anchor::default()
@@ -169,27 +174,23 @@ async fn a_conversation_goes_on_on_another_machine() {
     assert_eq!((Some(line.ident), Some(line.parent)), (session.id(), had));
 }
 
-/// Where a driver said that the harness ran, there it is asked to run again, whatever
+/// Where the harness was put first, there it is put again, whatever
 /// is found here: what one logs on another machine is copied to the run, and may be behind.
 #[tokio::test]
-async fn a_harness_goes_on_where_it_was_said_to_run() {
-    let here = json!({"driver": "local", "provider": "", "workdir": "/", "anchor": null});
+async fn a_harness_goes_on_where_it_ran() {
+    let here = json!({"driver": "local", "provider": "", "workdir": "/"});
     let variables = json!({"KEY": "k"});
-    for (ran, line, asked) in [
-        (Some("env"), "env", json!({"kind": "env"})),
-        (Some("local"), "local", json!({"kind": "env", "on": here})),
-        // Said nowhere, that is its driver's to find again.
-        (None, "", json!({"kind": "auto"})),
-    ] {
-        let bench = Bench::new();
+    let machines: [(Script, _, _); 2] = [
+        (has, "env", json!({"kind": "env"})),
+        (lacks, "local", json!({"kind": "env", "on": here})),
+    ];
+    for (script, ran, asked) in machines {
+        let bench = Bench::new().reaching(&FakeController::new(script));
         std::fs::write(bench.package("double").join("afar"), "").unwrap();
-        if let Some(ran) = ran {
-            std::fs::write(bench.package("double").join("ran"), ran).unwrap();
-        }
         let mut given = asked.clone();
         given["env_vars"] = variables.clone();
         let mut at = afar("/work");
-        at.wire.harness = Some(PlacedHarness {
+        at.spot.harness = Some(Runtime {
             kind: HarnessAt::Auto,
             on: None,
             env_vars: serde_json::from_value(variables.clone()).unwrap(),
@@ -217,17 +218,17 @@ async fn a_harness_goes_on_where_it_was_said_to_run() {
             asked.map(|mut one| one["placement"]["harness"].take())
         };
         let all = [first, given.clone(), given.clone()];
-        assert_eq!(harnesses().collect::<Vec<_>>(), all, "{ran:?}");
-        assert_eq!(bench.record.sessions().pop().unwrap().harness, line);
+        assert_eq!(harnesses().collect::<Vec<_>>(), all, "{ran}");
+        assert_eq!(bench.record.sessions().pop().unwrap().harness, ran);
         // And where it moves on that machine, in a copy with a name of its own.
-        at.wire.workdir = "/beside".into();
+        at.spot.workdir = "/beside".into();
         assert_eq!(session.relocate(at).await, Ok(true));
         assert_eq!(bench.turn(&session, "echo d").await, text("d"));
         assert_ne!(session.id(), had);
-        assert_eq!(bench.record.sessions().pop().unwrap().harness, line);
+        assert_eq!(bench.record.sessions().pop().unwrap().harness, ran);
         assert!(bench.turn(&session, "die").await.is_err());
         assert_eq!(bench.turn(&session, "echo e").await, text("e"));
-        assert_eq!(harnesses().next_back().unwrap(), given, "{ran:?}");
+        assert_eq!(harnesses().next_back().unwrap(), given, "{ran}");
     }
 }
 
@@ -241,9 +242,8 @@ fn unasked(moment: Moment) -> Result<Verdict, Failure> {
 #[tokio::test]
 async fn a_conversation_is_not_lost_to_a_hook_hung_since() {
     for kind in [HookKind::PreToolUse, HookKind::PermissionRequest] {
-        let bench = Bench::new();
+        let bench = Bench::new().reaching(&FakeController::new(has));
         bench.serving("double", r#"["permission-request-hook"]"#);
-        std::fs::write(bench.package("double").join("ran"), "env").unwrap();
         let (_agent, session) = had_afar(&bench).await;
         let had = session.id();
         bench.hangs(kind, unasked);
@@ -259,11 +259,9 @@ async fn a_conversation_is_not_lost_to_a_hook_hung_since() {
         bench.hooks.set(kind, None);
         assert_eq!(bench.turn(&session, "echo b").await, text("b"));
         assert_eq!(session.id(), had);
+        // Its driver is asked nothing of it until then.
         let again = ("/work".to_owned(), had, true);
-        assert_eq!(
-            opened(&bench, "double")[1..],
-            [again.clone(), again.clone(), again]
-        );
+        assert_eq!(opened(&bench, "double")[1..], [again]);
     }
 }
 
@@ -276,8 +274,8 @@ async fn nor_is_one_at_another_route() {
         roots: HashMap::from([("double/m:high", steps)]),
         ..Book::default()
     });
+    let bench = bench.reaching(&FakeController::new(has));
     bench.installs("other", |said| said);
-    std::fs::write(bench.package("other").join("ran"), "env").unwrap();
     let opening = Opening {
         placement: afar("/work"),
         ..bench.opening()
@@ -302,7 +300,7 @@ async fn nor_is_one_at_another_route() {
     assert_eq!(bench.turn(&session, &there).await, text("there"));
     assert_eq!(session.id(), had);
     let again = ("/work".to_owned(), had, true);
-    assert_eq!(opened(&bench, "other")[1..], [again.clone(), again]);
+    assert_eq!(opened(&bench, "other")[1..], [again]);
     let anew = |one: &String| one.contains("beginning anew");
     assert!(!bench.said("notice").iter().any(anew));
 }
@@ -317,8 +315,8 @@ async fn a_turn_is_refused_where_its_conversation_is() {
         roots: HashMap::from([("double/m:high", steps)]),
         ..Book::default()
     });
+    let bench = bench.reaching(&FakeController::new(has));
     bench.installs("other", |said| said);
-    std::fs::write(bench.package("other").join("ran"), "env").unwrap();
     let opening = Opening {
         placement: afar("/work"),
         ..bench.opening()
@@ -343,10 +341,7 @@ async fn a_turn_is_refused_where_its_conversation_is() {
     assert_eq!(bench.turn(&session, "echo b").await, text("b"));
     assert_eq!(session.id(), had);
     let again = ("/work".to_owned(), had, true);
-    assert_eq!(
-        opened(&bench, "other")[1..],
-        [again.clone(), again.clone(), again]
-    );
+    assert_eq!(opened(&bench, "other")[1..], [again]);
     let away = json!({"other": [failing("throttled")], "double": [{"say": "on"}]});
     assert_eq!(bench.turn(&session, &does(away)).await, text("on"));
 }
@@ -415,7 +410,7 @@ async fn a_lost_conversation_in_its_place_is_not_moved() {
         let had = session.id();
         assert!(bench.turn(&session, "die").await.is_err());
         let mut with = bench.opening().placement;
-        with.wire.harness = Some(PlacedHarness {
+        with.spot.harness = Some(Runtime {
             kind: HarnessAt::Auto,
             on: None,
             env_vars: Some(BTreeMap::from([("KEY".to_owned(), Some("k".to_owned()))])),
@@ -457,17 +452,15 @@ async fn a_fork_is_cut_from_a_fork_that_is_gone_on_with() {
     assert_eq!(asked[1]["fork_of"], asked[0]["session_id"]);
 }
 
-/// Where the harness of an agent ran is written down with its conversation, as its
-/// driver says it where that was left to it.
+/// Where the harness of an agent ran is written down with its conversation, as it
+/// was found to be where that was left to this.
 #[tokio::test]
 async fn where_a_harness_ran_is_written_down() {
-    let bench = Bench::new();
-    let agent = bench.agent("double/m").await;
     let puts = |kind, on: Option<Placement>| {
         let mut placed = afar("/work");
-        placed.wire.harness = Some(PlacedHarness {
+        placed.spot.harness = Some(Runtime {
             kind,
-            on: on.map(|one| Box::new(one.wire)),
+            on: on.map(|one| Box::new(one.spot)),
             env_vars: None,
         });
         placed
@@ -476,44 +469,35 @@ async fn where_a_harness_ran_is_written_down() {
     let on = |driver: &str, provider: &str| {
         let mut other = afar("/work");
         let target = format!("{driver}://{provider}");
-        other.wire.anchor.as_mut().unwrap().target = target;
-        (other.wire.driver, other.wire.provider) = (driver.to_owned(), provider.to_owned());
+        other.spot.anchor.as_mut().unwrap().target = target;
+        (other.spot.driver, other.spot.provider) = (driver.to_owned(), provider.to_owned());
         Some(other)
     };
-    for (said, placed, ran) in [
-        (None, afar("/work"), ""),
-        (Some("env"), afar("/work"), "env"),
-        (Some("local"), afar("/work"), "local"),
-        (Some("local"), asked(HarnessAt::Auto), "local"),
-        (Some("local"), asked(HarnessAt::Env), "env"),
+    let here = || Some(Bench::new().opening().placement);
+    let cases: [(Script, _, _); 9] = [
+        (has, afar("/work"), "env"),
+        (lacks, afar("/work"), "local"),
+        (lacks, asked(HarnessAt::Auto), "local"),
+        (has, asked(HarnessAt::Env), "env"),
         // Put on a machine: that of its work, this one, or another, which is named.
+        (has, puts(HarnessAt::Env, Some(afar("/work"))), "env"),
+        (has, puts(HarnessAt::Env, here()), "local"),
         (
-            Some("local"),
-            puts(HarnessAt::Env, Some(afar("/work"))),
-            "env",
-        ),
-        (
-            Some("env"),
-            puts(HarnessAt::Env, Some(bench.opening().placement)),
-            "local",
-        ),
-        (
-            Some("env"),
+            has,
             puts(HarnessAt::Env, on("docker", "u12-gpu")),
             "docker@u12-gpu",
         ),
-        (
-            Some("env"),
-            puts(HarnessAt::Env, on("docker", "")),
-            "docker",
-        ),
-        (Some("env"), bench.opening().placement, ""),
-    ] {
-        if let Some(said) = said {
-            std::fs::write(bench.package("double").join("ran"), said).unwrap();
-        }
+        (has, puts(HarnessAt::Env, on("docker", "")), "docker"),
+        (has, placed(std::env::temp_dir().to_str().unwrap()), ""),
+    ];
+    for (script, placed, ran) in cases {
+        let bench = Bench::new().reaching(&FakeController::new(script));
+        let agent = bench.agent("double/m").await;
+        // No fence can hold a harness that is on another machine than its work.
+        let permission = json!({"preset": "danger-full-access", "network": true});
         let opening = Opening {
             placement: placed,
+            permission: serde_json::from_value(permission).unwrap(),
             ..bench.opening()
         };
         let session = agent.open(opening).await.unwrap();
@@ -635,7 +619,7 @@ async fn left(
     (session, had)
 }
 
-/// A harness that starts no program ran where its driver says, wherever that of the
+/// A harness that starts no program ran here, wherever that of the
 /// agent it takes a turn of was asked to.
 #[tokio::test]
 async fn a_harness_that_starts_no_program_ran_here() {
@@ -646,10 +630,10 @@ async fn a_harness_that_starts_no_program_ran_here() {
         roots,
         ..Book::default()
     });
+    let bench = bench.reaching(&FakeController::new(has));
     bench.installs("called", |said| said + "environment = false\n");
-    std::fs::write(bench.package("called").join("ran"), "local").unwrap();
     let mut placement = afar("/work");
-    placement.wire.harness = Some(PlacedHarness {
+    placement.spot.harness = Some(Runtime {
         kind: HarnessAt::Env,
         on: None,
         env_vars: None,
@@ -695,15 +679,19 @@ async fn a_conversation_no_run_keeps_is_in_its_harness_s_home() {
 fn a_machine_is_one_wherever_its_work_is_mirrored_here() {
     let mirrored = |target: &str, shadow: Option<&str>| {
         let mut at = afar("/work");
-        let anchor = at.wire.anchor.as_mut().unwrap();
+        let anchor = at.spot.anchor.as_mut().unwrap();
         anchor.target = target.to_owned();
         anchor.shadow = shadow.map(str::to_owned);
         at
     };
     let one = mirrored("ssh://box", Some("/mirrors/one"));
     for shadow in [None, Some("/mirrors/other")] {
-        assert!(driver::beside(&one, &mirrored("ssh://box", shadow)));
+        assert!(driver::reached_alike(
+            &one,
+            &mirrored("ssh://box", shadow),
+            false
+        ));
     }
     let other = mirrored("ssh://other", Some("/mirrors/one"));
-    assert!(!driver::beside(&one, &other));
+    assert!(!driver::reached_alike(&one, &other, false));
 }

@@ -2208,7 +2208,7 @@ def _served(text: str | bytes | None, servers: Any, at: str) -> str:
     return json.dumps(whole, indent=2)
 
 
-#: The same, for a copy of this driver.
+#: The same, for an agent with no owner.
 _serves = rewriting("kimi:servers", _MCP, _served)
 
 
@@ -2309,7 +2309,7 @@ class KimiCodeCLIAgent(AgentBase):
         self._naming: dict[str, Any] | None = None
 
     def natively(self, fence: Any) -> Any:
-        """A fence that a copy of this driver starts its daemon in, with the port that needs.
+        """A fence that one with no owner starts its daemon in, with the port that needs.
 
         What an owner is asked for as what the daemon needs (:attr:`server`).
         """
@@ -2449,7 +2449,7 @@ class KimiCodeCLIAgent(AgentBase):
         skills: Iterable[Loaded] | None = None,
         merges: Iterable[tuple[str, str]] = (),
     ) -> Any:
-        """The home of the daemon as a copy of this driver has it built: as :meth:`_edits`."""
+        """The home of the daemon as one with no owner has it built: as :meth:`_edits`."""
         naming = self._naming
         if naming is None:
             names = self.toolbox.names()

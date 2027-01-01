@@ -14,11 +14,11 @@ use crate::harness::composing::Place;
 use crate::harness::composing::session::Composer;
 use crate::harness::process::{Afar, Offers, Route, Turning};
 use crate::harness::programs::HeldBy;
+use crate::seam::spot::Spot;
 use crate::wire::Fault;
 use crate::wire::harness::{
-    Charge, Event, HookInvokeParams, Launcher, Moment as Asked, Placement, Printed, Runs,
-    SessionRecordParams, ToolCall, ToolInvokeParams, ToolInvokeResult, ToolOffer, TurnProcess,
-    Verdict as Said, Whither,
+    Charge, Event, HookInvokeParams, Launcher, Moment as Asked, Printed, Runs, SessionRecordParams,
+    ToolCall, ToolInvokeParams, ToolInvokeResult, ToolOffer, Verdict as Said, Whither,
 };
 
 /// A session of a flow's: what its CLI may call, and what that comes to.
@@ -76,7 +76,6 @@ impl Side {
 impl Route for Side {
     fn said(&self, _: Event) {}
     fn charged(&self, _: Charge) {}
-    fn hosted(&self, _: TurnProcess) {}
     fn printed(&self, _: Printed) {}
     fn recorded(&self, record: SessionRecordParams) -> Result<(), Fault> {
         if let Some(afar) = &mut *lock(&self.afar) {
@@ -502,7 +501,7 @@ async fn crossed(files: &[(&str, &str)], whither: Whither) -> Result<(), Failure
     for (path, text) in files {
         far.puts(path, text.as_bytes());
     }
-    let placement: Placement = serde_json::from_value(json!({
+    let placement: Spot = serde_json::from_value(json!({
         "driver": "ssh", "provider": "box", "workdir": "/work/repo/deep",
         "anchor": {"target": "ssh://box", "workspace": "/work/repo"},
     }))

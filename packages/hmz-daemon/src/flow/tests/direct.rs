@@ -35,10 +35,10 @@ async fn a_model_called_directly_works_in_no_environment() {
     let placed = lock(&bench.openings)[0].placement.clone();
     let work = bench.launch.workspace.to_str().unwrap();
     assert_eq!(
-        (placed.wire.workdir.as_str(), placed.wire.anchor),
+        (placed.spot.workdir.as_str(), placed.spot.anchor),
         (work, None)
     );
-    assert_eq!(placed.wire.env.as_deref(), Some(""));
+    assert_eq!(placed.spot.env.as_deref(), Some(""));
 }
 
 /// Asked to work somewhere, or given what it has no shell for, its turn is refused, saying what to

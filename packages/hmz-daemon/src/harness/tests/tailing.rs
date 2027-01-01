@@ -363,7 +363,7 @@ async fn a_conversation_named_late_is_copied_then() {
     fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
     far.ends(&process).await;
     assert_eq!(far.here(LOG), None);
-    let record = json!({"session_id": "one", "conversation": "c-1", "holder": null});
+    let record = json!({"session_id": "one", "conversation": "c-1"});
     far.pair.asks("session.record", record).await.unwrap();
     assert_eq!(far.here(LOG).unwrap(), b"one\n");
     assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
@@ -917,7 +917,7 @@ async fn a_database_that_is_not_put_in_place_is_not_copied() {
         // Enough for it once, at a half of this for one copy.
         far.has_free(50 << 20);
         let process = far.starts().await;
-        let record = json!({"session_id": "one", "conversation": "c-2", "holder": null});
+        let record = json!({"session_id": "one", "conversation": "c-2"});
         far.pair.asks("session.record", record).await.unwrap();
         let whole = vec![b'a'; 20 << 20];
         fs::write(far.there("c-1.sqlite"), &whole).unwrap();

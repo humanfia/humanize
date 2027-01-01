@@ -147,9 +147,6 @@ def _written(row: dict[str, Any]) -> float | None:
 class McodeDriver:
     """The harness driver its `hmz.toml` names: MiniMax Code, and what hmz does with it."""
 
-    #: Its CLI is started by whoever started this process, held and placed there.
-    starts = "owner"
-
     profile = PROFILE
 
     @property
