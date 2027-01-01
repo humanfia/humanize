@@ -421,7 +421,7 @@ def test_codex_app_server_over_the_wire(
     work = tmp_path / "project"
     work.mkdir()
     codex = agent(harness="codex", model="gpt-5.6-sol", effort="low")
-    with Owner(BUILTIN / "codex") as owner:
+    with starting(Owner(BUILTIN / "codex"), tmp_path) as owner:
         talk = Talk(owner, work, agent=codex)
         assert talk.turn(prompt="hello")["text"]
         assert owner.of("turn.usage", turn_id="s1-t1")[-1]["models"]

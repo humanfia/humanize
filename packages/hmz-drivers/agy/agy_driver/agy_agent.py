@@ -894,7 +894,8 @@ class AntigravityCLISession(StreamSessionBase):
         and for the target's own agy, which runs in its own there: only a flag moves it.
         """
         agent = self._agent
-        if _homes_itself(agent.node().args) or is_there(agent):
+        # Asked where it runs first, as that has a machine of the work brought up that is to say.
+        if _homes_itself(agent.node().args) or (not is_here(agent) and is_there(agent)):
             return None
         return _AGENTS
 

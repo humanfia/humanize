@@ -628,9 +628,6 @@ class AgentBase(ABC):
     #: is refused it anywhere else.
     forgets_afar: ClassVar[bool] = True
 
-    #: What :attr:`owned` answers: nothing yet for an agent whose config is being checked.
-    _by_owner: Owned | None = None
-
     def __init__(self, config: AgentConfig, *, name: str | None = None) -> None:
         """Initializes an agent that has opened nothing yet.
 
@@ -650,6 +647,7 @@ class AgentBase(ABC):
         # told before it knew what it was. An agent whose config is refused here is one
         # nothing ever gets a reference to, so a half-built one is no state anybody can reach.
         self._config = config
+        self._by_owner: Owned | None = None
         self._serves(config)
         #: What this agent's turns are to think at, where a flow has said something other
         #: than what it was configured with, and None where it has not.

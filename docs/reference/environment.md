@@ -186,7 +186,7 @@ When the network is closed, a turn can still reach its harness's model and sign-
 
 For `claude`, a switch is on as Claude Code reads it: `1`, `true`, `yes` or `on`. `CLAUDE_CODE_USE_FOUNDRY` also applies to `omp`. A region or resource must be a single DNS label.
 
-For `agy`, `claude`, `cursor-agent`, `devin`, `grok` and the ACP CLIs you add, only a variable of the turn's account, or of this machine where the turn has no account, opens a host. One that a flow sets on the turn's `harness_env` does not.
+For `agy`, `claude`, `codex`, `cursor-agent`, `devin`, `grok` and the ACP CLIs you add, only a variable of the turn's account, or of this machine where the turn has no account, opens a host. One that a flow sets on the turn's `harness_env` does not.
 
 For `opencode` and `mimo`, Humanize also allows the `baseURL` of the model's provider in the CLI's own configuration: the files under `XDG_CONFIG_HOME`, the file `OPENCODE_CONFIG` or `MIMOCODE_CONFIG` names, and the text in `OPENCODE_CONFIG_CONTENT` or `MIMOCODE_CONFIG_CONTENT`.
 

@@ -15,7 +15,7 @@ import pytest
 
 from tests.support import doubles_core
 from tests.support.daemon.agents_helpers import MCODE
-from tests.support.doubles_agents import Standins, standins
+from tests.support.doubles_agents import CODEX, Standins, standins
 
 from ..support.harness_owner import BUILTIN, Owner
 from ..support.harness_programs import standing_alone, starting
@@ -230,6 +230,33 @@ def test_a_lost_conversation_is_forked_and_moves_before_its_next_turn(
         (copied,) = sessions.glob(f"claude/projects/*/{one}.jsonl")
         assert "one" in copied.read_text(encoding="utf-8")
     assert kept.read_text(encoding="utf-8") == was
+
+
+def test_a_codex_thread_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
+    held: Standins, tmp_path: Path
+) -> None:
+    # Its threads named apart from those of the one after it, as Codex's are.
+    held.install("codex", CODEX.replace("count(1)", "count(os.getpid())"))
+    work, sessions = tmp_path / "project", tmp_path / "run"
+    over: dict[str, Any] = {
+        "agent": agent(harness="codex", model="gpt-stand-in"),
+        "sessions": str(sessions),
+    }
+    owner = starting(Owner(BUILTIN / "codex"), tmp_path)
+    talk = Talk(owner, work, **over)
+    talk.turn(prompt="log")
+    talk.start(prompt="hang")
+    owner.waits(lambda: "hang" in held.said())
+    lost(owner)
+    (id_,) = {one["conversation"] for one in owner.of("session.record")}
+
+    with starting(Owner(BUILTIN / "codex"), tmp_path) as another:
+        carry_on = {"harness": "codex", "id": id_, "at": str(sessions / "codex")}
+        later = Talk(another, work, **over, carry_on=carry_on)
+        assert later.turn(prompt="two")["text"] == "two"
+        assert another.of("session.record")
+    (forked,) = [one for one in held.said() if one.startswith("thread/fork")]
+    assert json.loads(forked.partition(" ")[2])["threadId"] == id_
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux says a parent died")

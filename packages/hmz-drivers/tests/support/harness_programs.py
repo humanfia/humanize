@@ -72,6 +72,7 @@ KEPT = {
         ("remote-settings.json",),
         "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     ),
+    "codex": Kept(".codex", "CODEX_HOME", "sessions", ("config.toml",)),
     "cursor-agent": Kept(".cursor", "CURSOR_CONFIG_DIR", "chats", ("mcp.json",)),
     "devin": Kept(".local/share/devin", "", "cli/sessions"),
     "grok": Kept(".grok", "GROK_HOME", "sessions", ("config.toml",)),
