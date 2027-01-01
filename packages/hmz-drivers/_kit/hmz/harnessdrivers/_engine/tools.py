@@ -11,7 +11,7 @@ of its own and wait for what it comes to, and nothing about that is written into
 
 The road between the two is the Model Context Protocol, because that is the one way every one
 of these CLIs already takes a tool it was not shipped with. It is spoken here rather than
-through a client library for the reason `hmz.coganchor` speaks its own protocol here: what is
+through a client library because what is
 needed is four methods of a JSON-RPC subset over a pipe, in a process that is threaded rather
 than asynchronous, and every library for it is written the other way round. What a backend is
 handed is a command to run, which the owner of the turn's session names and answers. The callback
@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
-    from hmz.coganchor._internal.model.reflective import (
+    from hmz.drivers._internal.model.reflective import (
         ReflectiveToolProtocol as ReflectiveTool,
     )
 
@@ -248,12 +248,12 @@ def _answers(
       _Refused: If nothing here answers that method, or the call names no tool there is.
     """
     if method == "initialize":
-        from hmz.coganchor import __version__
+        from hmz.drivers._internal.version import version
 
         return {
             "protocolVersion": PROTOCOL,
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": _WHOSE, "version": __version__},
+            "serverInfo": {"name": _WHOSE, "version": version()},
         }
     if method == "ping":
         return {}

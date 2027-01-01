@@ -1,11 +1,11 @@
-"""`hmz.coganchor.providers`: the accounts the owner of this process lends it."""
+"""`hmz.harnessdrivers._engine.providers`: the accounts the owner of this process lends it."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from hmz.coganchor import providers
 from hmz.drivers._internal.model.accounts import Provider
+from hmz.harnessdrivers._engine import providers
 
 if TYPE_CHECKING:
     from pathlib import Path

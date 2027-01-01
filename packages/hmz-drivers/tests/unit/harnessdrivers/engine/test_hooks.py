@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.hooks`: the moments of a turn, and what a flow says at them."""
+"""`hmz.harnessdrivers._engine.hooks`: the moments of a turn, and what a flow says at them."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from typing import Any, NoReturn
 
 import pytest
 
-from hmz.coganchor.agents.event import Stopped
-from hmz.coganchor.agents.hooks import (
+from hmz.harnessdrivers._engine.event import Stopped
+from hmz.harnessdrivers._engine.hooks import (
     EVERYWHERE,
     SUBAGENTS,
     WAITING,

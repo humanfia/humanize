@@ -18,10 +18,10 @@ from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from hmz.coganchor import providers
 from hmz.drivers import _internal
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers._internal.wire import METHOD_NOT_FOUND, Fault, Shapes, named
+from hmz.harnessdrivers._engine import providers
 
 from .faults import (
     conflict,
@@ -39,9 +39,9 @@ from .waiting import Turnstile, waited
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from hmz.coganchor.owned import Owner
     from hmz.drivers._internal.hello import Hello
     from hmz.drivers._internal.peer import Call, Peer
+    from hmz.harnessdrivers._engine.owned import Owner
 
     from . import params
     from .reading import Shape
@@ -135,7 +135,7 @@ class Harness:
         """
         if self._owner is not None:
             return self._owner
-        from hmz.coganchor.owned import bind
+        from hmz.harnessdrivers._engine.owned import bind
 
         from . import owning
 

@@ -165,7 +165,7 @@ class Permit:
       fenced: Whether it is held to anything at all, by a fence or by the CLI's own sandbox: which
         of them, :class:`Runs` says.
       whole: Whether it writes whatever its user may, as one that writes the user's home does
-        (:meth:`~hmz.coganchor.fence.Fence.of`): every path, but what a rule takes back.
+        (:meth:`~hmz.drivers._internal.fence.Fence.of`): every path, but what a rule takes back.
     """
 
     rules: tuple[tuple[str, str], ...]
@@ -1266,7 +1266,7 @@ def unsessioned(account: Provider | None = None) -> Start | None:
         return None
     if account is None or not account.name:
         return Start(owner=_bound)
-    from hmz.coganchor import providers
+    from hmz.harnessdrivers._engine import providers
 
     said: dict[str, Any] = {
         "cli": account.cli,

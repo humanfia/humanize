@@ -9,11 +9,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import fence
-from hmz.coganchor.agents import AgentBase
+from hmz.drivers._internal import fence
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.harnessdriving import params
 from hmz.drivers.harnessdriving.checking import checked
+from hmz.harnessdrivers._engine.base import AgentBase
 from tests.support.homes import setting
 
 from ...support.harness_owner import BUILTIN, SCRIPTED

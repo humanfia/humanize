@@ -9,8 +9,8 @@ whose settings can act on the CLI's machine; :class:`Bundled`, a file inside its
 Written here, beneath everything that reads one, so that a harness driver can say what its
 CLI is without importing the code that drives it, and so that reading a profile costs
 nothing: the facts of every harness -- Humanize's own built-in drivers' and any other
-package's -- are its driver's `profile`, which :func:`hmz.coganchor.backends.named` answers.
-Nothing here imports anything of Humanize's but the accounts' types.
+package's -- are its driver's `profile`, which :func:`hmz.harnessdrivers._engine.backends.named`
+answers. Nothing here imports anything of Humanize's but the accounts' types.
 """
 
 from __future__ import annotations

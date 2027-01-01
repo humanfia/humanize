@@ -133,8 +133,28 @@ OWNED = {f"/files/{_LOG}/mode": (_OWNED, "0o600")}
 MADE_OWNED = {rf"/calls/\d+/found/{_LOG}": (_OWNED, "new, -rw-------")}
 
 
+#: What the driver of somebody else's in the home of a version imports of what is no more, and where
+#: that is now. The homes of the earlier ones are as they were: what becomes of a driver that loads
+#: no more is seen there.
+_MENDED = {
+    "3c92922b0": (
+        "from hmz.coganchor.types import Model",
+        "from hmz.harnessdrivers.engine import Model",
+    ),
+}
+
+
 def laid(on: Side, version: str) -> None:
     lays(on, version)
+    if version in _MENDED and on.side == "rust":
+        was, now = _MENDED[version]
+        # The one installed, and what it was installed from.
+        for at in (on.data / "hmz/harnessdrivers", on.root / "srv"):
+            driver = at / "echo-cli/echo_cli_driver.py"
+            text = driver.read_text()
+            assert was in text
+            driver.write_text(text.replace(was, now))
+            on.had[driver] = driver.read_bytes()
     on.program("claude", talker())
     on.program("codex", codex())
     on.program("echo-cli", ECHO)
@@ -599,7 +619,7 @@ def of(version: str, does: Callable[[Side], None]) -> Callable[[Side], None]:
 
 
 for _version in VERSIONS:
-    # Its guide's driver imports `hmz.model`, which is no more.
+    # Its guide's driver imports `hmz.model`, which is no more; that of the last is `_MENDED`.
     _unloaded, _missing = UNLOADED, MISSING
     _started, _asked = STARTED | IDENTIFIED, ASKED | IDENTIFIED
     if _version == "3c92922b0":

@@ -7,13 +7,13 @@ as it happens, gathering its trajectories afterwards, offering what it runs at a
 they are here rather than in whichever of those was written first.
 
 What it runs is not here, and cannot be: a model id is whatever that CLI shipped this week, on
-whatever account the turns run as. :mod:`hmz.coganchor.models` asks the backend itself and keeps
+whatever account the turns run as. :mod:`.models` asks the backend itself and keeps
 what it says. The efforts are, because they are the backend's own vocabulary rather than a catalogue
 -- `xhigh` means the same thing next release -- and a model narrows them to the ones it takes.
 
 Nothing is imported to read this, which is what lets a trace being gathered and the model
 list have it without paying for the agents themselves. The code that acts on a fact lives where its
-purpose does: driving in :mod:`hmz.coganchor.agents`, reading back in :mod:`hmz.drivers.tracing`.
+purpose does: driving in :mod:`.base`, reading back in :mod:`hmz.drivers.tracing`.
 """
 
 from __future__ import annotations
@@ -31,7 +31,9 @@ import urllib.parse
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from hmz.coganchor.profile import (
+from hmz.drivers._internal import settings
+from hmz.drivers._internal.model.accounts import AUTO
+from hmz.harnessdrivers.profile import (
     ALIKE,
     UNSAID,
     Bundled,
@@ -41,8 +43,6 @@ from hmz.coganchor.profile import (
     Sign,
     alike,
 )
-from hmz.drivers._internal import settings
-from hmz.drivers._internal.model.accounts import AUTO
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -540,7 +540,7 @@ def _claimed() -> set[str]:
     A driver that will not load answers to them still, as its `hmz.toml` says them; one that
     loads, to its profile's aliases too.
     """
-    from hmz.coganchor import harnessed
+    from hmz.harnessdrivers._engine import harnessed
 
     claimed = {alias for one in harnesses() for alias in one.aliases}
     # As :func:`harnesses` reads them, which says in the log where they cannot be.
@@ -557,7 +557,7 @@ def profiles() -> tuple[Profile, ...]:
     Read each time rather than settled at import: a CLI added at the prompt is a backend from
     that moment, and a list built once would be a list that says otherwise until the next run.
 
-    Every one Humanize drives is a harness driver's (:mod:`hmz.coganchor.harnessed`), its
+    Every one Humanize drives is a harness driver's (:mod:`.harnessed`), its
     profile its driver's own -- Humanize's own among them, each a built-in driver of
     the drivers beside `_kit` -- in the order their `hmz.toml` files give them.
 
@@ -583,7 +583,7 @@ def harnesses() -> tuple[Profile, ...]:
       The profiles, by the `order` their `hmz.toml` files give them and then by id.
     """
     global _harnessed  # noqa: PLW0603 -- one table of the drivers a process
-    from hmz.coganchor import harnessed
+    from hmz.harnessdrivers._engine import harnessed
 
     packaged: list[tuple[int, Profile]] = []
     described: Mapping[str, harnessed.Described]
@@ -1092,7 +1092,7 @@ def read(spec: str) -> tuple[str, Profile, str, str, str]:
     # are `provider/id` -- and colons -- MiniMax Code's are `custom_provider:name/id` --
     # while a CLI and an effort never do. So the effort is what follows the last `:` only
     # where that is spelled as one, and left off it is no rung at all.
-    from hmz.coganchor._internal.model.agents import parted
+    from hmz.drivers._internal.model.agents import parted
 
     backend, slash, said = spec.partition("/")
     model, effort = parted(said)
@@ -1116,7 +1116,7 @@ def read(spec: str) -> tuple[str, Profile, str, str, str]:
         why = broken(backend)
         if why is not None:
             raise ValueError(why)
-        from hmz.coganchor import harnessed
+        from hmz.harnessdrivers._engine import harnessed
 
         if hint := harnessed.registry().uninstalled(backend):
             raise ValueError(hint)

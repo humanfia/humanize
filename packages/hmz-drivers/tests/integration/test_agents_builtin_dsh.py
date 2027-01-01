@@ -19,25 +19,21 @@ from dsh_driver.agent import (
     native_ready,
 )
 from dsh_driver.skilling import configuration
-from hmz.coganchor.agents import (
-    AgentBase,
-    Failed,
-    SessionBase,
-    driver,
-)
-from hmz.coganchor.agents.event import Unrecoverable
-from hmz.coganchor.agents.skills import Loaded
 from hmz.drivers._internal.model.accounts import Provider
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
+from hmz.harnessdrivers._engine.harnessed import driver
+from hmz.harnessdrivers._engine.skills import Loaded
 from tests.support import standing
-from tests.support.coganchor.doubles_core import Run
-from tests.support.coganchor.doubles_u5 import configured, heard
+from tests.support.harness.doubles_core import Run
+from tests.support.harness.doubles_u5 import configured, heard
 
 from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from hmz.coganchor.agents.event import Event
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
+    from hmz.harnessdrivers._engine.event import Event
 
 
 @pytest.fixture(autouse=True)
@@ -1264,7 +1260,7 @@ def test_an_owner_is_asked_for_no_host_of_an_account(
         del cli
         return account if name == account.name else None
 
-    monkeypatch.setattr("hmz.coganchor.providers.find", find)
+    monkeypatch.setattr("hmz.harnessdrivers._engine.providers.find", find)
     agent = made(provider="mine")
     _owned(tmp_path, agent, online=False)
 

@@ -12,10 +12,12 @@ import pytest
 from claude_driver import claude_agent as driver
 from claude_driver import claude_reading
 from claude_driver.background import Background
-from hmz.coganchor.agents import Budget, Failed, Moment, Unrecoverable, Verdict
-from hmz.coganchor.agents.session_process import StreamSessionBase
 from hmz.drivers._internal.model.accounts import Provider
 from hmz.drivers._internal.model.budget import Counting
+from hmz.harnessdrivers._engine.config import Budget
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
+from hmz.harnessdrivers._engine.hooks import Moment, Verdict
+from hmz.harnessdrivers._engine.session_process import StreamSessionBase
 from tests.support.doubles_agents import Standins, standins
 from tests.support.homes import setting
 
@@ -28,7 +30,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents import Occasion, Usage
+    from hmz.harnessdrivers._engine.event import Usage
+    from hmz.harnessdrivers._engine.hooks import Occasion
 
 SWITCH = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
 CONFIG = driver.ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")

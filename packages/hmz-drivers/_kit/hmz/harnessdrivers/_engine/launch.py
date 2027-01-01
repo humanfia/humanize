@@ -1,7 +1,7 @@
 """A program of a turn, started by the owner of this process as `subprocess` starts one.
 
 A driver starts no program of its harness itself: :class:`Launch` is the command and, beside it,
-what the owner starts it with (:mod:`hmz.coganchor.owned`), and is still the program's own argv
+what the owner starts it with (:mod:`.owned`), and is still the program's own argv
 wherever it is read as a list, so that a failure names the program the turn was.
 
 Started with :func:`popen`, held open and read and written as a `Popen`, or with :func:`run`, to
@@ -15,13 +15,13 @@ import subprocess
 import threading
 from typing import IO, TYPE_CHECKING, Any, cast
 
-from hmz.coganchor.owned import Refused, unsessioned
+from hmz.harnessdrivers._engine.owned import Refused, unsessioned
 
 if TYPE_CHECKING:
     import os
     from collections.abc import Iterable, Mapping, Sequence
 
-    from hmz.coganchor.owned import Process, Start
+    from hmz.harnessdrivers._engine.owned import Process, Start
 
 __all__ = ["Launch", "feeds", "popen", "run", "signalled"]
 

@@ -16,7 +16,7 @@ A graph has two kinds of node. A `use` node takes the turn at one nous, which ma
 so a graph of its own. A `balance` node picks one nous out of several by a strategy, carries the
 turn to another of them when it fails, and gives up once `spread` of them have failed. A node
 that fails follows the edge named after the fault it failed with -- `throttled`, `retired`, the
-fault classes of :data:`hmz.coganchor.backends.FAULTS` -- or else its `*` edge, and a node with
+fault classes of :data:`.backends.FAULTS` -- or else its `*` edge, and a node with
 neither is the graph failing with that fault. The first nous to answer ends the walk.
 
 What is lost when a turn moves from one concrete nous to another is the conversation: no harness
@@ -37,9 +37,10 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor import backends
-from hmz.coganchor._internal.model.agents import parted
-from hmz.coganchor._internal.model.nous import (
+from hmz.drivers._internal import settings
+from hmz.drivers._internal.model.accounts import AUTO, SWARM
+from hmz.drivers._internal.model.agents import parted
+from hmz.drivers._internal.model.nous import (
     ANY,
     DEFAULT,
     STRATEGIES,
@@ -54,14 +55,13 @@ from hmz.coganchor._internal.model.nous import (
     ruled,
     spec,
 )
-from hmz.coganchor.prices import NOTHING, Listing
-from hmz.drivers._internal import settings
-from hmz.drivers._internal.model.accounts import AUTO, SWARM
+from hmz.harnessdrivers._engine import backends
+from hmz.harnessdrivers._engine.prices import NOTHING, Listing
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 
-    from hmz.coganchor.backends import Profile
+    from hmz.harnessdrivers._engine.backends import Profile
 
 __all__ = [
     "ANSWERS",
@@ -118,7 +118,7 @@ class Answer:
     """What a turn does about one kind of failure.
 
     Attributes:
-      fault: The kind, as `hmz.coganchor.backends.FAULTS` names them, and "" for one nobody
+      fault: The kind, as `backends.FAULTS` names them, and "" for one nobody
         classified.
       about: What happened, as the clause an event narrating the recovery is built round.
       tries: The fewest goes at a concrete nous, whatever the nous says.
@@ -217,7 +217,7 @@ def answers(fault: str) -> Answer:
     """What to do about one kind of failure.
 
     Args:
-      fault: The kind, as `hmz.coganchor.backends.FAULTS` names them.
+      fault: The kind, as `hmz.harnessdrivers._engine.backends.FAULTS` names them.
 
     Returns:
       Its row, or the one a failure nobody classified gets: the goes the nous asked for and

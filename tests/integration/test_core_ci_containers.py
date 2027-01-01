@@ -98,7 +98,6 @@ def test_every_test_of_coganchor_runs_in_a_container(tmp_path: Path) -> None:
             "CI_SHARED_DIRECTORY": str(tmp_path / "shared"),
             "GITHUB_ACTIONS": "",
             # Not what the run that this test is part of was told, which would build a release too.
-            **dict.fromkeys(("RUN_RUST", "RUN_UNIT"), "true"),
             "RUN_MUSL_RELEASE": "false",
         },
         check=False,
@@ -116,18 +115,11 @@ def test_every_test_of_coganchor_runs_in_a_container(tmp_path: Path) -> None:
     ]
     containers = _containers(said / "docker")
     rust = [run for run in containers if run[-1] == "/bin/a-test-executable"]
-    assert len(tested) == len(rust) >= 5
+    assert len(tested) == len(rust) == len(containers) >= 5
     # Those of root are, and no other.
     assert ["of_root --" in one for one in tested] == [
         _after(run, "--user") == ["0"] for run in rust
     ]
-    python = [
-        next(one for one in run if one.startswith("packages/hmz-drivers/tests/"))
-        for run in containers
-        if "pytest" in run
-    ]
-    assert len(python) == len(containers) - len(rust)
-    assert python == ["packages/hmz-drivers/tests/unit/coganchor"]
 
 
 def test_a_container_has_what_the_fences_are_made_of(tmp_path: Path) -> None:
@@ -266,10 +258,10 @@ def test_a_machine_whose_tests_would_be_skipped_is_refused(
     names = ("bwrap", "node", "sqlite3", "ssh", "tcsh", "unshare", "uv")
     beside = _programs(tmp_path / "bin", **dict.fromkeys(names, ":"))
 
-    def said(*options: str, path: Path = beside) -> tuple[int, str]:
+    def said() -> tuple[int, str]:
         ran = subprocess.run(
-            [sys.executable, str(at / "preflight.py"), *options],
-            env={**os.environ, "PATH": f"{path}:/nowhere"},
+            [sys.executable, str(at / "preflight.py")],
+            env={**os.environ, "PATH": f"{beside}:/nowhere"},
             check=False,
             capture_output=True,
             text=True,
@@ -282,11 +274,9 @@ def test_a_machine_whose_tests_would_be_skipped_is_refused(
     if cannot:
         assert status == 1
         assert f"{cannot} cannot hold" in printed
-    # What needs no fence asks for none.
-    assert "cannot hold" not in said("--unfenced")[1]
     for name in names:
         (beside / name).rename(tmp_path / name)
-        status, printed = said("--unfenced")
+        status, printed = said()
         assert status == 1
         assert f"no {name} on PATH" in printed
         (tmp_path / name).rename(beside / name)

@@ -7,17 +7,17 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hmz.coganchor import providers
-from hmz.coganchor.types import Model, Provider
+from hmz.drivers._internal.model.accounts import Model, Provider
 from hmz.drivers._internal.wire import Fault
+from hmz.harnessdrivers._engine import providers
 
 from .faults import raised, told, unrecoverable
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from hmz.coganchor.profile import Profile
     from hmz.drivers._internal.peer import Cancelled
+    from hmz.harnessdrivers.profile import Profile
 
     from .params import Account, Listed
 
@@ -69,8 +69,8 @@ def models(
     Raises:
       Fault: That the harness is not installed or could not say.
     """
-    from hmz.coganchor import models as catalogue
-    from hmz.coganchor.owned import Missing, Refused
+    from hmz.harnessdrivers._engine import models as catalogue
+    from hmz.harnessdrivers._engine.owned import Missing, Refused
 
     try:
         found = catalogue.listed(profile, account, kept=kept, runs=runner(cancelled))
@@ -97,8 +97,8 @@ def models(
 def runner(
     cancelled: Cancelled,
 ) -> Callable[..., subprocess.CompletedProcess[Any]]:
-    """What runs a command as :func:`hmz.coganchor.launch.run` does, ended once given up."""
-    from hmz.coganchor.launch import Launch
+    """Runs a command as the engine's own :func:`run` does, ended once given up."""
+    from hmz.harnessdrivers._engine.launch import Launch
 
     def run(
         argv: Sequence[str],

@@ -16,18 +16,21 @@ from devin_driver.devin_agent import (
     DevinAgentConfig,
     DevinSession,
 )
-from hmz.coganchor.agents import Budget, Failed, Moment, ReflectiveTool, driver
-from hmz.coganchor.agents.event import Unrecoverable
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine.config import Budget
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
+from hmz.harnessdrivers._engine.harnessed import driver
+from hmz.harnessdrivers._engine.hooks import Moment
 from tests.support import standing
-from tests.support.coganchor.doubles_u5 import configured, heard, line, spawning
+from tests.support.harness.doubles_u5 import configured, heard, line, spawning
 
 from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping
 
-    from hmz.coganchor.agents.event import Event
-    from hmz.coganchor.agents.hooks import Occasion
+    from hmz.harnessdrivers._engine.event import Event
+    from hmz.harnessdrivers._engine.hooks import Occasion
 
 
 @pytest.fixture(autouse=True)

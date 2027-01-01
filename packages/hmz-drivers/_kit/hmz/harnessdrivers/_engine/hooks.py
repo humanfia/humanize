@@ -17,7 +17,7 @@ was refusing. :class:`Gate` is the answer -- the CLI's *own* hook table, pointed
 length of one run at a relay that carries the moment back here through the turn's cog, so that
 a refusal is a word the backend waits for rather than a note about what it already did.
 
-Separate from the base classes for the reason :mod:`hmz.coganchor.agents.event` is: these are the
+Separate from the base classes for the reason :mod:`.event` is: these are the
 values, and every backend needs them without needing what drives one.
 """
 
@@ -62,7 +62,7 @@ class Moment(StrEnum):
     Named as the coding agents name their own, so that a flow written against one reads
     against the others and against their documentation: `PreToolUse` here is `PreToolUse`
     there. Not every backend reaches every one of them -- an agent says which it runs in
-    :attr:`~hmz.coganchor.agents.base.AgentBase.moments`, and a flow says which it needs where it
+    :attr:`~.base.AgentBase.moments`, and a flow says which it needs where it
     declares the agents it drives.
     """
 
@@ -75,7 +75,7 @@ class Moment(StrEnum):
     #: whose CLI takes a hook table meant for one run -- which is what :class:`Gate` serves it
     #: from. Elsewhere it is read off the stream a turn is read from, where the CLI has already
     #: said what it reached for, so a refusal there is a flow watching a tool rather than one
-    #: stopping it. `hmz.coganchor.backends` says which backends are which.
+    #: stopping it. `hmz.harnessdrivers._engine.backends` says which backends are which.
     PRE_TOOL_USE = "PreToolUse"
     #: The agent has started an agent of its own, which is what these CLIs call a subagent.
     #: Refusing it is not a thing a backend waits to be told, so it is a moment to be told
@@ -163,7 +163,7 @@ class Verdict:
     Attributes:
       refused: Whether what was about to happen may not: the turn does not run, the tool does
         not run, the turn does not stop. A moment that is only ever told something ignores it,
-        which is what :attr:`~hmz.coganchor.agents.base.AgentBase.moments` is for -- a hook that
+        which is what :attr:`~.base.AgentBase.moments` is for -- a hook that
         can refuse is hung on an agent that can be refused. At `PreToolUse` that also depends
         on the backend: see :class:`Gate`.
       because: What to say about the refusal, which is what the agent is told. At `Stop` it is
@@ -522,7 +522,7 @@ def answers(line: str, hooks: Hooks) -> str:
 
     Written as a function of the line so that what the two ends agreed is one thing to read
     and one thing to test, whatever is carrying it -- which is how
-    :func:`hmz.coganchor.agents.tools.serve` is written, for the same reason.
+    :func:`hmz.harnessdrivers._engine.tools.serve` is written, for the same reason.
 
     Args:
       line: What the CLI wrote to its hook, which is one JSON object.

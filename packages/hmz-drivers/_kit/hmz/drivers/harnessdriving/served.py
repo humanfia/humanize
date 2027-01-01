@@ -6,10 +6,10 @@ import threading
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal, cast
 
-from hmz.coganchor import harnessed
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.envdriving.sites import prepared
 from hmz.drivers.manifest import FILE, HarnessDriver, read
+from hmz.harnessdrivers._engine import harnessed
 
 from .faults import unrecoverable, unsupported
 from .finding import Package, builtin
@@ -21,10 +21,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from hmz.coganchor.harnessed import Described
-    from hmz.coganchor.harnessed import HarnessDriver as Driver
-    from hmz.coganchor.profile import Profile
     from hmz.drivers._internal.hello import Plugin
+    from hmz.harnessdrivers._engine.harnessed import Described
+    from hmz.harnessdrivers._engine.harnessed import HarnessDriver as Driver
+    from hmz.harnessdrivers.profile import Profile
 
 __all__ = ["Served", "Unprepared"]
 
@@ -69,7 +69,7 @@ class _Install:
 
 
 class Served:
-    """The package `driver.hello` named, and coganchor's registry of harness drivers: it alone.
+    """The package `driver.hello` named, and the engine's registry of harness drivers: it alone.
 
     Read off its `hmz.toml` again once that has changed, so that a package that would not load
     is tried as it is now, until it has loaded: then it is what it was loaded as.
@@ -266,7 +266,7 @@ class Served:
         return self.driver()
 
     def registers(self) -> None:
-        """Has coganchor find this package and no other."""
+        """Has the engine find this package and no other."""
         harnessed.register(self)
 
 

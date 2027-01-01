@@ -1,4 +1,4 @@
-"""What a unit test of `hmz.coganchor` may ask for: a store of Humanize's with something in it."""
+"""What a unit test of `hmz.drivers` may ask for: a store of Humanize's with something in it."""
 
 from __future__ import annotations
 

@@ -11,7 +11,7 @@ account runs (:func:`lend`, :func:`offers`): an account nobody lent is an accoun
 
 Where a turn goes when the account it runs as goes down is not written here: that is a thing about
 the place a turn runs at -- the CLI, the account and the model together -- rather than about the
-credentials it runs with, and `hmz.coganchor.nous` is where it is said.
+credentials it runs with, and `hmz.harnessdrivers._engine.nous` is where it is said.
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ import threading
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from hmz.coganchor import backends
 from hmz.drivers._internal.model.accounts import Provider
+from hmz.harnessdrivers._engine import backends
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

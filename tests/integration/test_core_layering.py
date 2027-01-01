@@ -60,21 +60,20 @@ BOTTOM: tuple[str, ...] = ()
 #: What each layer may import besides its own subtree. The longest layer a module is under is
 #: its layer, and naming a layer covers every module inside it.
 ALLOWED: dict[str, set[str]] = {
-    # What a harness driver drives its CLI with, on the helpers under every driver.
-    "hmz.coganchor": {"hmz.drivers._internal"},
-    # What is true of one coding agent CLI: re-exported from coganchor for harness drivers.
-    "hmz.harnessdrivers.profile": {"hmz.coganchor", "hmz.drivers._internal"},
-    # The harness driver interface, declared in coganchor and handed out here with the engine
-    # a driver is written with, and the session readers a trace is made of.
-    "hmz.harnessdrivers": {
-        "hmz.coganchor",
+    # What is true of one coding agent CLI.
+    "hmz.harnessdrivers.profile": {"hmz.drivers._internal"},
+    # The engine: what a harness driver drives its CLI with, on the helpers under every driver.
+    "hmz.harnessdrivers._engine": {
         "hmz.drivers._internal",
-        "hmz.drivers.tracing",
+        "hmz.harnessdrivers.profile",
     },
+    # The harness driver interface, handed out here with the engine a driver is written with,
+    # and the session readers a trace is made of.
+    "hmz.harnessdrivers": {"hmz.drivers._internal", "hmz.drivers.tracing"},
     # Humanize's own harness drivers, each found and loaded as any other is: the interface
-    # and the engine, what several of them share there, and coganchor's public types.
+    # and the engine, and what several of them share there.
     **{
-        one: {"hmz.coganchor.types", "hmz.harnessdrivers"}
+        one: {"hmz.harnessdrivers"}
         for one, kind in MANIFESTS.items()
         if kind == "harness-driver"
     },
@@ -82,14 +81,20 @@ ALLOWED: dict[str, set[str]] = {
     # helpers.
     "hmz.envdrivers": {"hmz.drivers._internal"},
     # Humanize's own env drivers, each a package found and run as any other is: the interface
-    # and nothing of coganchor, reaching the machine being the daemon's.
+    # and nothing of the engine, reaching the machine being the daemon's.
     **{
         one: {"hmz.envdrivers"}
         for one, kind in MANIFESTS.items()
         if kind == "env-driver"
     },
     # The process drivers run in: finding, loading and calling them.
-    "hmz.drivers": {"hmz.coganchor", "hmz.envdrivers"},
+    "hmz.drivers": {
+        "hmz.envdrivers",
+        "hmz.harnessdrivers._engine",
+        "hmz.harnessdrivers.profile",
+    },
+    # What a trace is made of: the readers of the logs of a CLI.
+    "hmz.drivers.tracing": {"hmz.drivers._internal"},
     "hmz.drivers._internal": set(),
     # What a flow imports (`hmz-flowrt`): nothing outside `hmz.flows`.
     "hmz.flows": set(),
@@ -112,7 +117,6 @@ ALLOWED: dict[str, set[str]] = {
 SPLIT: dict[str, tuple[str, ...]] = {
     "flowrt": ("hmz.flows",),
     "drivers": (
-        "hmz.coganchor",
         "hmz.drivers",
         "hmz.envdrivers",
         "hmz.harnessdrivers",
@@ -628,7 +632,7 @@ def test_the_tree_is_read_at_all() -> None:
     for marker in (
         "packages/hmz-flowrt/src/hmz/flows/py.typed",
         "packages/hmz-sdk-python/src/hmz/sdk/py.typed",
-        "packages/hmz-drivers/_kit/hmz/coganchor/py.typed",
+        "packages/hmz-drivers/_kit/hmz/harnessdrivers/py.typed",
         "packages/hmz-drivers/_kit/hmz/drivers/py.typed",
         "packages/hmz/src/hmz/cli/py.typed",
         "packages/hmz/src/hmz/tui/py.typed",
@@ -1131,8 +1135,8 @@ def _loaded(*statements: str) -> set[str]:
     "front",
     [
         "hmz.flows",
-        "hmz.coganchor",
         "hmz.envdrivers",
+        "hmz.harnessdrivers",
         "hmz.sdk",
         "hmz.cli",
         "hmz.web",
@@ -1159,8 +1163,8 @@ def test_reading_a_run_line_loads_neither_the_interface_nor_the_daemon() -> None
     assert not {one for one in loaded if _covers("hmz.daemon", one)}, loaded
 
 
-def test_what_every_test_shares_knows_coganchor_as_a_program_alone() -> None:
-    """`tests/support` outlives `hmz.coganchor`; what needs that is beside its own tests."""
+def test_what_every_test_shares_takes_of_the_engine_what_a_driver_does() -> None:
+    """What needs the inside of the engine is beside the tests of that."""
     support = Path(__file__).resolve().parents[1] / "support"
     held = {
         source.relative_to(support).as_posix(): name
@@ -1168,6 +1172,6 @@ def test_what_every_test_shares_knows_coganchor_as_a_program_alone() -> None:
         for node in ast.walk(ast.parse(source.read_text()))
         if isinstance(node, (ast.Import, ast.ImportFrom))
         for name in _named(node, "tests.support")
-        if _covers("hmz.coganchor", name)
+        if _covers("hmz.harnessdrivers._engine", name)
     }
     assert not held

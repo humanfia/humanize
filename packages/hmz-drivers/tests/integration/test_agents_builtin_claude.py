@@ -29,22 +29,16 @@ from claude_driver.claude_agent import (
     ClaudeCodeAgentConfig,
     ClaudeCodeSession,
 )
-from hmz.coganchor import models, prices
-from hmz.coganchor.agents import (
-    Event,
-    Failed,
-    Moment,
-    Question,
-    Unserved,
-    Verdict,
-)
-from hmz.coganchor.agents.base import KEEPING, AgentBase
-from hmz.coganchor.agents.hooks import UNTABLED, WAITING
-from hmz.coganchor.owned import Refused
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
+from hmz.harnessdrivers._engine import models, prices
+from hmz.harnessdrivers._engine.base import KEEPING, AgentBase
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.event import Event, Failed, Question
+from hmz.harnessdrivers._engine.hooks import UNTABLED, WAITING, Moment, Verdict
+from hmz.harnessdrivers._engine.owned import Refused
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import Process, Spawner, offering
 from tests.support.doubles_agents import unbilled
+from tests.support.harness.doubles_u4 import Process, Spawner, offering
 from tests.support.homes import setting
 
 from ..support.owner_scripted import Scripted
@@ -53,8 +47,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents import Occasion, Usage
-    from hmz.coganchor.launch import Launch
+    from hmz.harnessdrivers._engine.event import Usage
+    from hmz.harnessdrivers._engine.hooks import Occasion
+    from hmz.harnessdrivers._engine.launch import Launch
 
 
 @pytest.fixture(autouse=True)
@@ -1481,7 +1476,7 @@ def test_sessions_kept_through_a_link_are_carried_where_the_permission_reaches_t
     """A `projects` the user keeps on another disk, as a session is forked elsewhere."""
     del claude
     # Every fence writes `/dev/shm`, which the directory of a test may be in.
-    monkeypatch.setattr("hmz.coganchor.fence.DEVICES", ())
+    monkeypatch.setattr("hmz.drivers._internal.fence.DEVICES", ())
     had, there, disk = (tmp_path / one for one in ("had", "there", "disk"))
     for one in (there, disk, home):
         one.mkdir()

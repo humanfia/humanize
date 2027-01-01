@@ -11,23 +11,18 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import (
-    Failed,
-    Moment,
-    Question,
-    Unrecoverable,
-    Unserved,
-    driver,
-)
-from hmz.coganchor.agents.hooks import UNTABLED
-from hmz.coganchor.owned import Refused
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.event import Failed, Question, Unrecoverable
+from hmz.harnessdrivers._engine.harnessed import driver
+from hmz.harnessdrivers._engine.hooks import UNTABLED, Moment
+from hmz.harnessdrivers._engine.owned import Refused
 from qwen_driver.qwen_agent import (
     QwenCodeAgent,
     QwenCodeAgentConfig,
     QwenCodeSession,
 )
 from tests.support import standing
-from tests.support.coganchor.doubles_u5 import (
+from tests.support.harness.doubles_u5 import (
     configured,
     heard,
     housed,
@@ -42,7 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
-    from hmz.coganchor.agents.event import Event
+    from hmz.harnessdrivers._engine.event import Event
 
 
 @pytest.fixture(autouse=True)

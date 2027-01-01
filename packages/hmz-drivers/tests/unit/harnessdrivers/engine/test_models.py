@@ -1,7 +1,7 @@
-"""`hmz.coganchor.models`: what each backend runs, asked of it, and as the owner says it.
+"""`_engine.models`: what each backend runs, asked of it, and as the owner says it.
 
 Asking starts a coding agent, so every test that asks answers in place of the agent:
-`hmz.coganchor.launch.run` is replaced by a fake that never starts anything, and an endpoint
+`_engine.launch.run` is replaced by a fake that never starts anything, and an endpoint
 is answered by a fake opener that never reaches a socket.
 """
 
@@ -18,11 +18,11 @@ from typing import TYPE_CHECKING, Any, Self
 
 import pytest
 
-from hmz.coganchor import backends, launch, models, owned, providers
 from hmz.drivers._internal.model.accounts import Model
+from hmz.harnessdrivers._engine import backends, launch, models, owned, providers
 from tests.support.loopback import answering
 
-from ...support.settled import writes
+from ....support.settled import writes
 
 if TYPE_CHECKING:
     from collections.abc import Callable

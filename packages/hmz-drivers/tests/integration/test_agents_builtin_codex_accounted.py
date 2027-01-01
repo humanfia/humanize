@@ -21,12 +21,11 @@ import pytest
 
 from codex_driver.agent import CodexAgent
 from codex_driver.config import CodexAgentConfig
-from hmz.coganchor import providers
-from hmz.coganchor.agents import Unrecoverable
 from hmz.drivers._internal.model.accounts import Provider
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
+from hmz.harnessdrivers._engine import providers
+from hmz.harnessdrivers._engine.event import Unrecoverable
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import Process, Spawner
 from tests.support.daemon.agents_helpers import (
     CodexServer as _Server,
 )
@@ -39,13 +38,15 @@ from tests.support.daemon.agents_helpers import (
 from tests.support.daemon.agents_helpers import (
     codex_servers as _servers,
 )
+from tests.support.harness.doubles_u4 import Process, Spawner
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents import AgentBase, SessionBase, Usage
-    from hmz.coganchor.agents.metering import Charge
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
+    from hmz.harnessdrivers._engine.event import Usage
+    from hmz.harnessdrivers._engine.metering import Charge
 
 _URL = "https://gateway.example/v1"
 _KEY = "CODEX_PROVIDER_KEY"

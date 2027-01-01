@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from hmz.coganchor.agents import stderr
+from hmz.harnessdrivers._engine import stderr
 
 
 class _Told:

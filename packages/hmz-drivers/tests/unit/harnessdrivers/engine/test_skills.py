@@ -1,8 +1,8 @@
-"""`hmz.coganchor.agents.skills`: how a skill is shown."""
+"""`hmz.harnessdrivers._engine.skills`: how a skill is shown."""
 
 from __future__ import annotations
 
-from hmz.coganchor.agents.skills import shortened
+from hmz.harnessdrivers._engine.skills import shortened
 
 
 def test_a_description_is_cut_to_one_line_of_what_a_row_has_room_for() -> None:

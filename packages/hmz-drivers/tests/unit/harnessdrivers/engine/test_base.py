@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.base`: an agent is structure, a session the history it runs on.
+"""`hmz.harnessdrivers._engine.base`: an agent is structure, a session the history it runs on.
 
 Driven through `doubles_core.Scripted`, the smallest public subclass there is: what a turn goes
 through on its way -- moments, budgets, watchers, meters, shapes, failures -- is the base
@@ -18,9 +18,10 @@ from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, cast
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor._internal.model.reflective import ReflectiveCommand, ReflectiveTool
-from hmz.coganchor.agents import AcpAgentConfig
-from hmz.coganchor.agents.base import (
+from hmz.drivers._internal.model.accounts import Provider
+from hmz.drivers._internal.model.reflective import ReflectiveCommand, ReflectiveTool
+from hmz.harnessdrivers._engine.acp import AcpAgentConfig
+from hmz.harnessdrivers._engine.base import (
     KEEPING,
     KEPT,
     AgentBase,
@@ -31,8 +32,8 @@ from hmz.coganchor.agents.base import (
     fenced_blocks,
     identifying,
 )
-from hmz.coganchor.agents.config import AgentConfig, Budget, Unserved
-from hmz.coganchor.agents.event import (
+from hmz.harnessdrivers._engine.config import AgentConfig, Budget, Unserved
+from hmz.harnessdrivers._engine.event import (
     BetweenTurns,
     Event,
     Failed,
@@ -41,10 +42,9 @@ from hmz.coganchor.agents.event import (
     Unrecoverable,
     Usage,
 )
-from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
-from hmz.coganchor.agents.skills import Loaded
-from hmz.drivers._internal.model.accounts import Provider
-from tests.support.coganchor.doubles_core import (
+from hmz.harnessdrivers._engine.hooks import Moment, Occasion, Verdict
+from hmz.harnessdrivers._engine.skills import Loaded
+from tests.support.harness.doubles_core import (
     PromptGoal,
     Scripted,
     Steered,
@@ -52,7 +52,7 @@ from tests.support.coganchor.doubles_core import (
     answering,
     heard,
 )
-from tests.support.coganchor.doubles_u4 import Spawner
+from tests.support.harness.doubles_u4 import Spawner
 
 from ....support import book
 
@@ -60,7 +60,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator, Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents.metering import Charge
+    from hmz.harnessdrivers._engine.metering import Charge
 
 
 class _Verdict(BaseModel):
@@ -1537,7 +1537,7 @@ def test_a_tier_or_web_switch_the_backend_cannot_carry_is_refused() -> None:
 def test_an_account_made_through_the_litellm_gateway_there_was_is_refused(
     monkeypatch: pytest.MonkeyPatch, way: str, *, refused: bool
 ) -> None:
-    from hmz.coganchor import providers
+    from hmz.harnessdrivers._engine import providers
 
     def find(cli: str, name: str) -> Provider:
         return Provider(cli=cli, name=name, way=way, env={"OPENAI_API_KEY": "k"})

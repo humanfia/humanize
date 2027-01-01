@@ -1,8 +1,8 @@
 """How a permission becomes the fence an agent's processes are held to.
 
-Each of its rules -- its preset's, then its own -- is handed to coganchor's
-:class:`~hmz.coganchor.fence.Fence` as it is said, and the last that matches a path decides it.
-Where the network is cut, the hosts of the CLI's model and sign-in are still let through, as the
+Each of its rules -- its preset's, then its own -- is handed to a
+:class:`~hmz.drivers._internal.fence.Fence` as it is said, and the last that matches a path decides
+it. Where the network is cut, the hosts of the CLI's model and sign-in are still let through, as the
 account the session runs as names them.
 """
 
@@ -16,8 +16,8 @@ from .faults import invalid
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from hmz.coganchor.fence import Fence
-    from hmz.coganchor.profile import Profile
+    from hmz.drivers._internal.fence import Fence
+    from hmz.harnessdrivers.profile import Profile
 
     from .params import Permission
 
@@ -95,8 +95,8 @@ def fenced(
     Raises:
       ValueError: If it cannot be drawn.
     """
-    from hmz.coganchor import backends
-    from hmz.coganchor.fence import Fence
+    from hmz.drivers._internal.fence import Fence
+    from hmz.harnessdrivers._engine import backends
 
     return Fence.of(
         rules=rules(permission),
@@ -109,7 +109,7 @@ def fenced(
 
 def unconfined(permission: Permission, *, home: str) -> bool:
     """Whether every fence a permission comes to holds nothing, wherever it is drawn."""
-    from hmz.coganchor import fence
+    from hmz.drivers._internal import fence
 
     return fence.unconfined(rules(permission), online=permission.network, home=home)
 

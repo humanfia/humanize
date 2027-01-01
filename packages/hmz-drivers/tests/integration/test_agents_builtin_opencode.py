@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor.agents import driver
-from hmz.coganchor.fence import Fence
-from hmz.coganchor.owned import Edits, Housed
+from hmz.drivers._internal.fence import Fence
+from hmz.harnessdrivers._engine.harnessed import driver
+from hmz.harnessdrivers._engine.owned import Edits, Housed
 from hmz.harnessdrivers._shared.opencode import opencode_agent
 from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgent,
@@ -21,7 +21,7 @@ from hmz.harnessdrivers._shared.opencode.opencode_agent import (
 )
 from hmz.harnessdrivers.engine import Failed, Loaded, Unserved
 from tests.support import standing
-from tests.support.coganchor.doubles_u5 import (
+from tests.support.harness.doubles_u5 import (
     configured,
     heard,
     line,

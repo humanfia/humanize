@@ -8,9 +8,9 @@ itself exactly what `hmz.flows.ClaudeCodeAgent` declares.
 from __future__ import annotations
 
 from claude_driver import ClaudeDriver, claude_agent
-from hmz.coganchor import backends, harnessed
-from hmz.coganchor.agents import driver
 from hmz.drivers import harnessdriving
+from hmz.harnessdrivers._engine import backends, harnessed
+from hmz.harnessdrivers._engine.harnessed import driver
 
 
 def test_claude_is_found_among_the_builtin_drivers_by_its_id_and_alias() -> None:

@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from hmz.coganchor import fence as fencing
-from hmz.coganchor.fence import (
+from hmz.drivers._internal import fence as fencing
+from hmz.drivers._internal.fence import (
     DARWIN_DEVICES,
     DARWIN_SYSTEM,
     DEVICES,
@@ -197,7 +197,7 @@ def test_the_packages_of_a_python_that_has_them_elsewhere_may_be_read(
 
 def test_a_file_a_driver_hands_its_cli_may_be_read() -> None:
     # Which lies beside what the drivers share, and not in it.
-    handed = Path(fencing.__file__).parents[4] / "omp/omp_driver/forgetting.yml"
+    handed = Path(fencing.__file__).parents[5] / "omp/omp_driver/forgetting.yml"
     assert handed.is_file()
 
     fence = drawn(*scoped(NONE, NONE, NONE))

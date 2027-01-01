@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor import harnessed
 from hmz.drivers.harnessdriving.kinds import reported
+from hmz.harnessdrivers._engine import harnessed
 
 if TYPE_CHECKING:
-    from hmz.coganchor.harnessed import HarnessDriver
-    from hmz.coganchor.profile import Profile
-    from hmz.coganchor.types import Way
+    from hmz.drivers._internal.model.accounts import Way
+    from hmz.harnessdrivers._engine.harnessed import HarnessDriver
+    from hmz.harnessdrivers.profile import Profile
 
 __all__ = ["described", "profiled"]
 

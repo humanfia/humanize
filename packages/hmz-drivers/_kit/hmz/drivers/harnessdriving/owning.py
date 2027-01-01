@@ -1,7 +1,7 @@
 """The owner of this process, which starts every CLI, as the driver's engine calls it.
 
-What the engine asks of an owner is :mod:`hmz.coganchor.owned`. This is that over the wire this
-process is spoken to on: its calls made, and `process.output` and `process.exited` taken.
+What the engine asks of an owner is :mod:`hmz.harnessdrivers._engine.owned`. This is that over the
+wire this process is spoken to on: its calls made, and `process.output` and `process.exited` taken.
 """
 
 from __future__ import annotations
@@ -12,18 +12,25 @@ import errno
 import os
 from typing import TYPE_CHECKING, Any, Final
 
-from hmz.coganchor.owned import Missing, Owned, Owner, Permit, Refused, Runs
 from hmz.drivers._internal.peer import LostError
 from hmz.drivers._internal.wire import Fault
+from hmz.harnessdrivers._engine.owned import (
+    Missing,
+    Owned,
+    Owner,
+    Permit,
+    Refused,
+    Runs,
+)
 
 from . import fencing
 from .faults import unknown
 from .reading import unread
 
 if TYPE_CHECKING:
-    from hmz.coganchor.owned import Asks
-    from hmz.coganchor.profile import Profile
     from hmz.drivers._internal.peer import Cancelled, Peer
+    from hmz.harnessdrivers._engine.owned import Asks
+    from hmz.harnessdrivers.profile import Profile
 
     from . import params
     from .placing import Placement

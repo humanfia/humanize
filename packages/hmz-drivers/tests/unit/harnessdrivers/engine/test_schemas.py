@@ -7,7 +7,7 @@ from typing import Annotated, Any, cast
 
 from pydantic import BaseModel, Field, Json
 
-from hmz.coganchor.agents.schemas import strict
+from hmz.harnessdrivers._engine.schemas import strict
 
 
 class _Shape(BaseModel):

@@ -18,9 +18,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import providers
-from hmz.coganchor.fence import Fence
+from hmz.drivers._internal.fence import Fence
 from hmz.drivers._internal.model.accounts import Provider
+from hmz.harnessdrivers._engine import providers
 from hmz.harnessdrivers.engine import (
     Failed,
     ReflectiveCommand,
@@ -35,7 +35,7 @@ from litellm_driver.litellm_agent import (
     LiteLLMAgentConfig,
     LiteLLMSession,
 )
-from tests.support.coganchor.doubles_core import Run
+from tests.support.harness.doubles_core import Run
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -323,7 +323,7 @@ def test_litellm_puts_no_env_file_above_it_into_the_environment(
 
 
 def _finding(account: Provider) -> Callable[[str, str], Provider]:
-    """`hmz.coganchor.providers.find`, for a machine holding that one account."""
+    """`hmz.harnessdrivers._engine.providers.find`, for a machine holding that one account."""
 
     def find(cli: str, name: str) -> Provider:
         del cli, name

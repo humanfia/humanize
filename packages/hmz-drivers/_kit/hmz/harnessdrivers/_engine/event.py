@@ -53,7 +53,7 @@ class Usage(Mapping[str, float]):
         it is part of `cache_write`, not a kind of its own, and only its price differs.
       tiered: Which of the tokens were spent by requests whose prompt was past the model's
         long-context line, or that were served at a dearer service tier, as
-        `hmz.coganchor.prices.Listing.tiered` names them, where the backend says what each request
+        `prices.Listing.tiered` names them, where the backend says what each request
         cost. Beside the kinds for the same reason: they are counted in them, and only their
         price differs.
     """
@@ -154,7 +154,7 @@ class Failed(subprocess.CalledProcessError):
     401 was retried five times on a schedule and a `database is locked` waited a minute.
 
     Which kind it was is worked out where the backend, the exit status and the CLI's own log are all
-    to hand, which is `hmz.coganchor.backends.trouble` reached from the session -- not here: a value
+    to hand, which is `backends.trouble` reached from the session -- not here: a value
     carries what it was told, and reading a message to guess at one is somebody else's job. What is
     written down here is what was decided.
 
@@ -162,7 +162,7 @@ class Failed(subprocess.CalledProcessError):
     every loop written against one goes on working.
 
     Attributes:
-      fault: Which kind of failure this was, as `hmz.coganchor.backends.FAULTS` names them, or ""
+      fault: Which kind of failure this was, as `backends.FAULTS` names them, or ""
       for
         one nobody has classified -- which is a turn tried again exactly as it always was.
       fix: What a person does about it, in a few words, or "" where there is nothing to say

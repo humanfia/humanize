@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from hmz.coganchor import harnessed
+from hmz.harnessdrivers._engine import harnessed
 
 from ...support import composed
 

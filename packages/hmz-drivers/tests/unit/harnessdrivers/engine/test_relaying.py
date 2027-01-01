@@ -1,4 +1,4 @@
-"""`hmz.coganchor.relaying`: a program a library starts itself, which the owner starts instead."""
+"""`_engine.relaying`: a program a library starts itself, which the owner starts instead."""
 
 from __future__ import annotations
 
@@ -15,10 +15,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.launch import Launch
-from hmz.coganchor.relaying import Relayed, relayed
+from hmz.harnessdrivers._engine.launch import Launch
+from hmz.harnessdrivers._engine.relaying import Relayed, relayed
 
-from ...support.owner_here import Here
+from ....support.owner_here import Here
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -221,7 +221,7 @@ def test_only_what_this_process_started_has_a_program_started(
 def test_one_that_says_nothing_is_let_go_of(
     here: Here, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hmz.coganchor.relaying._SAYING", 0.2)
+    monkeypatch.setattr("hmz.harnessdrivers._engine.relaying._SAYING", 0.2)
     says = "print(relay['connected'](sys.argv[2]).recv(1), flush=True)"
     assert connects(through(here, "true"), says) == b"b''\n"
     assert not here.of("process.start")

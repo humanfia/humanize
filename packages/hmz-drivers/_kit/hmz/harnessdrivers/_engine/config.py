@@ -44,7 +44,7 @@ def checked_effort(backend: str, effort: object) -> str | None:
     if not effort:
         return None
 
-    from hmz.coganchor import backends
+    from hmz.harnessdrivers._engine import backends
 
     profile = backends.named(backend)
     if profile is not None and not profile.takes(effort):
@@ -238,7 +238,7 @@ class AgentConfig:
         turn that needed the room. A conversation may be given one of its own, which is where
         a loop watching what it is costing says so.
       nous: The virtual nous this agent's turns are walked through, by name, or "" for the
-        concrete nous its harness, account, model and effort make (`hmz.coganchor.nous`). An
+        concrete nous its harness, account, model and effort make (`nous`). An
         agent at a virtual nous is built at the concrete nous that nous starts at.
       memory: Whether the CLI's own memory across sessions -- the notes it keeps of one
         session to read into the next -- is left as whoever installed it set it up, which is

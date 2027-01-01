@@ -837,29 +837,20 @@ def test_coganchor_s_tests_run_when_the_machine_they_run_on_changed() -> None:
     for name in made_of:
         at = f"packages/coganchor/ci/{name}"
         assert (ROOT / at).is_file()
-        for suite in ("rust-coganchor", "unit-hmz-drivers", "pkg-hmz-drivers"):
+        for suite in ("rust-coganchor", "pkg-hmz-drivers"):
             assert any(one.fullmatch(at) for one in filters[suite]), f"{suite}: {at}"
     # The checkout's own uv and Python are what a container has, whichever of them it runs.
     planned = PR_CHECK_PLAN.read_text().split('item("coganchor"; ', 1)[1]
     assert "needs_uv: true" in planned.split("})", 1)[0]
 
 
-def test_what_the_drivers_check_leaves_out_is_what_coganchor_s_runs() -> None:
-    """The unit tests of `hmz.coganchor`, on whatever has the others of `hmz-drivers` run."""
+def test_the_drivers_check_leaves_out_none_of_their_tests() -> None:
     run = CI_RUN_TASK.read_text()
-    left, ran = (
-        run.split(f"\n{task}() {{\n", 1)[1].split("\n}\n", 1)[0]
-        for task in ("task_pkg_drivers", "task_pkg_coganchor")
-    )
-    at = {"packages/hmz-drivers/tests/unit/coganchor"}
-    assert {*re.findall(r"--ignore=(\S+)", left)} == at
-    assert at <= {*re.findall(r"pytest (\S+)", ran)}
-    assert all(any((ROOT / one).rglob("test_*.py")) for one in at)
-
-    plan = PR_CHECK_PLAN.read_text()
-    for check in ("coganchor", "hmz-drivers"):
-        before = plan.split(f'item("{check}"; ', 1)[0].rsplit("\n    + ", 1)[1]
-        assert '(hit("unit-hmz-drivers"))' in before, check
+    task = run.split("\ntask_pkg_drivers() {\n", 1)[1].split("\n}\n", 1)[0]
+    assert "--ignore" not in task
+    assert re.findall(r"pytest (\S+)", task) == [
+        f"packages/hmz-drivers/tests/{kind}" for kind in ("unit", "integration")
+    ]
 
 
 @pytest.mark.parametrize(

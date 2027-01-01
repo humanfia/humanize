@@ -1,4 +1,4 @@
-"""`hmz.coganchor.backends`: everything outside a driver needs to know about each CLI."""
+"""`_engine.backends`: everything outside a driver needs to know about each CLI."""
 
 from __future__ import annotations
 
@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from hmz.coganchor import backends
-from hmz.coganchor.backends import Profile
 from hmz.drivers._internal import settings
 from hmz.drivers._internal.model.accounts import AUTO, Asked, Model, Way
+from hmz.harnessdrivers._engine import backends
+from hmz.harnessdrivers._engine.backends import Profile
 
-from ...support.settled import writes
+from ....support.settled import writes
 
 # --- the table -------------------------------------------------------------------------------
 
@@ -613,7 +613,7 @@ def test_nothing_added_is_the_built_in_backends_alone() -> None:
 def test_a_cli_added_under_a_name_a_harness_driver_claims_is_that_drivers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from hmz.coganchor import harnessed
+    from hmz.harnessdrivers._engine import harnessed
 
     def driver(id_: str, *aliases: str) -> harnessed.Described:
         return harnessed.Described(

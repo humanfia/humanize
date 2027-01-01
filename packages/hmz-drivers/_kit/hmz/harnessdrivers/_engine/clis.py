@@ -1,6 +1,6 @@
 """Command lines of the flow's own, put on a coding agent's PATH as programs it may run.
 
-The other half of :mod:`hmz.coganchor.agents.tools`. A tool is something the model is told it
+The other half of :mod:`hmz.harnessdrivers._engine.tools`. A tool is something the model is told it
 has; a command is something it finds out it has by running it, the way it finds out about every
 other program on the machine -- `mycli --help`, then `mycli sub --help`, then the call. Which is
 the one way of reaching the flow that needs nothing of the CLI driving the model: every one of
@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from hmz.coganchor._internal.model.reflective import (
+    from hmz.drivers._internal.model.reflective import (
         ReflectiveToolProtocol as ReflectiveTool,
     )
 

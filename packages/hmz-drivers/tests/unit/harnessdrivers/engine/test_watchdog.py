@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.watchdog`: the clock a turn runs under.
+"""`hmz.harnessdrivers._engine.watchdog`: the clock a turn runs under.
 
 The ladder itself is climbed a tick a second against a real process, which is the integration
 suite's to watch; here is everything about the clock a turn can be asked without one.
@@ -13,17 +13,17 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import backends
-from hmz.coganchor.agents.event import Question
-from hmz.coganchor.agents.watchdog import WATCHDOG, Watchdog, held
-from tests.support.coganchor.doubles_core import Scripted
+from hmz.harnessdrivers._engine import backends
+from hmz.harnessdrivers._engine.event import Question
+from hmz.harnessdrivers._engine.watchdog import WATCHDOG, Watchdog, held
+from tests.support.harness.doubles_core import Scripted
 from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-    from hmz.coganchor.agents.base import AgentBase, SessionBase
-    from hmz.coganchor.agents.event import Event
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
+    from hmz.harnessdrivers._engine.event import Event
 
 
 def _silence(backend: str) -> float:
@@ -102,10 +102,10 @@ def test_a_backend_that_speaks_while_a_person_is_asked_is_timed_from_the_answer(
 ) -> None:
     now = 0.0
     monkeypatch.setattr(
-        "hmz.coganchor.agents.watchdog.time",
+        "hmz.harnessdrivers._engine.watchdog.time",
         types.SimpleNamespace(monotonic=lambda: now),
     )
-    monkeypatch.setattr("hmz.coganchor.agents.watchdog._TICK", 0.01)
+    monkeypatch.setattr("hmz.harnessdrivers._engine.watchdog._TICK", 0.01)
     agent = Scripted()
     session = agent.new()
     noticed: list[str] = []

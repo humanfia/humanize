@@ -18,17 +18,10 @@ import psutil
 import pytest
 
 from codex_driver.agent import CodexAgent
-from hmz.coganchor.agents import (
-    Event,
-    Failed,
-    Moment,
-    Occasion,
-    Question,
-    ReflectiveCommand,
-    ReflectiveTool,
-    Verdict,
-)
-from hmz.coganchor.fence import READ, WRITE
+from hmz.drivers._internal.fence import READ, WRITE
+from hmz.drivers._internal.model.reflective import ReflectiveCommand, ReflectiveTool
+from hmz.harnessdrivers._engine.event import Event, Failed, Question
+from hmz.harnessdrivers._engine.hooks import Moment, Occasion, Verdict
 from tests.support.daemon.agents_helpers import CODEX_CONFIG as CONFIG
 from tests.support.doubles_agents import (
     CODEX,

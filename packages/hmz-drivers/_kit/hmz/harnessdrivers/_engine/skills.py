@@ -7,12 +7,12 @@ way that CLI installs one and switched off the way that CLI switches one off -- 
 lists them so that whoever is setting an agent up can see what it will be carrying, and
 changes nothing about any of them. Nothing is asked of the CLI itself, for the reason nothing
 else here asks it either: starting one costs seconds a prompt does not have. Where each of
-them looks is written down in :mod:`hmz.coganchor.backends`, and reading a `SKILL.md` is reading its
+them looks is written down in :mod:`.backends`, and reading a `SKILL.md` is reading its
 front matter and stopping.
 
 The second is what a flow brings: the skills it works by, which every session its agents
 open gets. They go into the virtual home the session's CLI is started in
-(:attr:`~hmz.coganchor.profile.Profile.lodges`), beside links to
+(:attr:`~hmz.harnessdrivers.profile.Profile.lodges`), beside links to
 the user's own, or are named in its configuration where a CLI reads them from a list -- never
 into the workspace, which is the project's and holds nothing of Humanize's.
 """

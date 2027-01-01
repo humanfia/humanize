@@ -35,7 +35,7 @@ from .event import Unrecoverable
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from hmz.coganchor.owned import Process
+    from hmz.harnessdrivers._engine.owned import Process
 
     from .session import SessionBase
 

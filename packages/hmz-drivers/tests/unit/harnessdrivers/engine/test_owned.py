@@ -1,4 +1,4 @@
-"""`hmz.coganchor.owned`: programs that the owner of a driver process starts for it."""
+"""`hmz.harnessdrivers._engine.owned`: programs that the owner of a driver process starts for it."""
 
 from __future__ import annotations
 
@@ -15,11 +15,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import owned, providers
-from hmz.coganchor.agents.skills import Loaded
-from hmz.coganchor.fence import stores
-from hmz.coganchor.launch import Launch, popen, run, signalled
-from hmz.coganchor.owned import (
+from hmz.drivers._internal.fence import stores
+from hmz.drivers._internal.model.accounts import Provider
+from hmz.drivers._internal.places import data
+from hmz.harnessdrivers._engine import owned, providers
+from hmz.harnessdrivers._engine.launch import Launch, popen, run, signalled
+from hmz.harnessdrivers._engine.owned import (
     Edits,
     Missing,
     Needs,
@@ -29,11 +30,10 @@ from hmz.coganchor.owned import (
     Refused,
     Start,
 )
-from hmz.coganchor.types import Provider
-from hmz.drivers._internal.places import data
-from tests.support.coganchor.doubles_core import Scripted
+from hmz.harnessdrivers._engine.skills import Loaded
+from tests.support.harness.doubles_core import Scripted
 
-from ...support.owner_here import Here
+from ....support.owner_here import Here
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

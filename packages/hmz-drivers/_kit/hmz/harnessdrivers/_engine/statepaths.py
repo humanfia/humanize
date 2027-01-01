@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from hmz.coganchor.fence import Fence
-    from hmz.coganchor.harnessed import Mirroring
+    from hmz.drivers._internal.fence import Fence
+    from hmz.harnessdrivers._engine.harnessed import Mirroring
 
 __all__ = [
     "AgentProfile",
@@ -34,7 +34,7 @@ __all__ = [
 
 @dataclass(frozen=True, slots=True)
 class AgentProfile:
-    """What coganchor knows about one coding agent."""
+    """What the engine knows about one coding agent."""
 
     name: str
     #: Paths holding the agent's own state; always served from this machine.
@@ -92,9 +92,9 @@ def _mirrored(basename: str) -> tuple[str, Mirroring] | None:
     """The harness driver a program is, and what of it stays here, where a driver says so.
 
     A harness driver that keeps state of its own says which
-    (:class:`~hmz.coganchor.harnessed.CanMirror`), by its names and the programs it launches.
+    (:class:`~.harnessed.CanMirror`), by its names and the programs it launches.
     """
-    from hmz.coganchor import harnessed
+    from hmz.harnessdrivers._engine import harnessed
 
     try:
         held = harnessed.described()
@@ -112,7 +112,7 @@ def _mirrored(basename: str) -> tuple[str, Mirroring] | None:
 
 def _launched(id_: str) -> tuple[str, ...]:
     """The prefixes of the other programs a harness driver says are its CLI."""
-    from hmz.coganchor import harnessed
+    from hmz.harnessdrivers._engine import harnessed
 
     packaged = harnessed.capable(id_, harnessed.CanMirror)
     return packaged.mirroring().launched if packaged is not None else ()
@@ -174,7 +174,7 @@ def resolve(command: list[str]) -> ResolvedAgent:
 def runtime(name: str, program: str = "", shebang: tuple[str, ...] = ()) -> list[str]:
     """What a CLI's harness driver says its runtime is made of besides the program started.
 
-    :attr:`Mirroring.programs <hmz.coganchor.harnessed.Mirroring.programs>`, asked about the
+    :attr:`Mirroring.programs <.harnessed.Mirroring.programs>`, asked about the
     program as :func:`resolve` found it -- or about none, for a CLI not installed here, which
     is then answered with what a driver can say without one: where a CLI keeps the versions
     it installs is not read off the one running.
@@ -253,7 +253,7 @@ def _resolved(name: str) -> ResolvedAgent | None:
     Returns:
       What :func:`resolve` says of it, or None for a command not found where this looks.
     """
-    from hmz.coganchor.backends import elsewhere
+    from hmz.harnessdrivers._engine.backends import elsewhere
 
     command = elsewhere(name) or name
     return resolve([command]) if _found(command) is not None else None

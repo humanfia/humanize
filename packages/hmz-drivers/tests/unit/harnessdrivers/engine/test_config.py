@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.config`: what every session of an agent runs at."""
+"""`hmz.harnessdrivers._engine.config`: what every session of an agent runs at."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from hmz.coganchor.agents.config import (
+from hmz.harnessdrivers._engine.config import (
     CUTOFFS,
     OUTCOMES,
     SERVICE_TIERS,

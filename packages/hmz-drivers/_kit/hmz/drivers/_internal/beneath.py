@@ -1,8 +1,8 @@
 """Paths Humanize acts on for an agent outside its fence, reached through no link.
 
 What Humanize reads or writes for an agent outside its fence -- a file a client
-reads or writes for the agent (:mod:`hmz.coganchor.agents.acp`), a directory copied for its CLI
-to load (:func:`copied`), a file of a conversation copied for it (:func:`brought`) -- is judged
+reads or writes for the agent (:mod:`hmz.harnessdrivers._engine.acp`), a directory copied for its
+CLI to load (:func:`copied`), a file of a conversation copied for it (:func:`brought`) -- is judged
 where its links lead, as the agent's fence reaches it.
 Then it is reached only through directories held open from `/` one name at a time, none of them
 a link (:func:`unlinked`), and a file is used only while its name there still holds the one
@@ -15,7 +15,7 @@ inode however a path spells it.
 Nor is one of Humanize's own stores reached under a name other than its own: in another case
 or another Unicode form on a volume that folds them, as a Mac's does, or through a hard link
 to a store that is a file. Each directory held on the way, and the file, is told from
-Humanize's stores by its device and inode (:func:`hmz.coganchor.fence.stores`), and a path
+Humanize's stores by its device and inode (:func:`hmz.drivers._internal.fence.stores`), and a path
 that is or lies in one is judged again as that store names it (:meth:`Resolved.allowed`):
 what the fence keeps the agent from there, it keeps the agent from however the path is
 spelled.
@@ -40,7 +40,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Self
 
-from hmz.coganchor._internal.atomic import creates, writes
+from hmz.drivers._internal.atomic import creates, writes
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
@@ -532,7 +532,7 @@ def _stores() -> tuple[dict[_Identity, list[str]], list[str]]:
 
     One that is not there is neither; one there that cannot be looked at could be anything.
     """
-    from hmz.coganchor.fence import stores
+    from hmz.drivers._internal.fence import stores
 
     known: dict[_Identity, list[str]] = {}
     unknown: list[str] = []

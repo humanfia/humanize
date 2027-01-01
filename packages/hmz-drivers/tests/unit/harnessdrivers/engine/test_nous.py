@@ -1,4 +1,4 @@
-"""`hmz.coganchor.nous`: what an agent thinks with, and where a turn goes when it cannot."""
+"""`_engine.nous`: what an agent thinks with, and where a turn goes when it cannot."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz.coganchor import backends, nous, prices
-from hmz.coganchor._internal.model.nous import (
+from hmz.drivers._internal import settings
+from hmz.drivers._internal.model.nous import (
     ANY,
     DEFAULT,
     POLICIES,
@@ -21,10 +21,10 @@ from hmz.coganchor._internal.model.nous import (
     chain,
     named,
 )
-from hmz.coganchor.nous import Run, Wait
-from hmz.drivers._internal import settings
+from hmz.harnessdrivers._engine import backends, nous, prices
+from hmz.harnessdrivers._engine.nous import Run, Wait
 
-from ...support import book
+from ....support import book
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence

@@ -14,16 +14,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from hmz.coganchor.agents.config import Unserved
-from hmz.coganchor.agents.hooks import UNTABLED
-from hmz.coganchor.beneath import brought, unlinked
+from hmz.drivers._internal.beneath import brought, unlinked
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.hooks import UNTABLED
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
 
-    from hmz.coganchor.fence import Fence
-    from hmz.coganchor.owned import Housed
+    from hmz.drivers._internal.fence import Fence
     from hmz.drivers._internal.model.accounts import Provider
+    from hmz.harnessdrivers._engine.owned import Housed
     from hmz.harnessdrivers.engine import AgentBase, AgentConfig, Permit
 
 __all__ = [
@@ -86,7 +86,7 @@ def stays(agent: AgentBase) -> None:
 
 def account_of(agent: AgentBase, config: AgentConfig) -> Provider | None:
     """The account that an agent is to run as at a config, or None for one that names none."""
-    from hmz.coganchor import providers
+    from hmz.harnessdrivers._engine import providers
 
     return providers.find(agent.backend, config.provider) if config.provider else None
 
@@ -216,7 +216,7 @@ def trusts_own_sandbox(agent: AgentBase, cli: str) -> bool:
 
 def names_own_sandbox(cli: str) -> bool:
     """Whether `sandbox.native` of this machine's settings names a CLI, as they are now."""
-    from hmz.coganchor.fence import natives
+    from hmz.drivers._internal.fence import natives
 
     return cli in natives()
 
@@ -269,7 +269,7 @@ def sign_in(agent: AgentBase, name: str) -> Path | None:
 
     None where its account has none for it, or it runs as the user does.
     """
-    from hmz.coganchor import providers
+    from hmz.harnessdrivers._engine import providers
 
     account = agent.provider
     kept = () if account is None else providers.swaps(account)
@@ -382,8 +382,8 @@ def reach(agent: AgentBase) -> Reach | None:
     permit, runs = agent.permit, agent.runs
     if not permit.fenced:
         return None
-    from hmz.coganchor import statepaths
-    from hmz.coganchor.fence import Fence
+    from hmz.drivers._internal.fence import Fence
+    from hmz.harnessdrivers._engine import statepaths
 
     home = _users_home(agent)
     reads = [one for one in (runs.given, runs.skills) if one]
@@ -415,7 +415,7 @@ def _users_home(agent: AgentBase) -> str:
     """The home of the user its CLI runs as, on the CLI's machine, or "" where that is not known."""
     if is_here(agent):
         return str(Path("~").expanduser())
-    from hmz.coganchor.backends import named
+    from hmz.harnessdrivers._engine.backends import named
 
     profile, at = named(agent.backend), agent.runs.home
     under = f"/{profile.home_dir}" if profile is not None and profile.home_dir else ""
@@ -434,8 +434,8 @@ def signed(agent: AgentBase) -> dict[str, str]:
     Those of its account, over this process's own less what would sign it in as another: never one
     that a flow sets for its turns.
     """
-    from hmz.coganchor.backends import named
-    from hmz.coganchor.providers import composed
+    from hmz.harnessdrivers._engine.backends import named
+    from hmz.harnessdrivers._engine.providers import composed
 
     return composed(agent.provider, named(agent.backend))
 

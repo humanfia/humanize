@@ -46,12 +46,12 @@ if TYPE_CHECKING:
     from markdown_it import MarkdownIt
     from pydantic import BaseModel
 
-    from hmz.coganchor._internal.model.reflective import (
+    from hmz.drivers._internal.model.reflective import (
         ReflectiveToolProtocol as ReflectiveTool,
     )
-    from hmz.coganchor.launch import Launch
-    from hmz.coganchor.nous import Answer, Run
-    from hmz.coganchor.owned import Edits, Housed, Process
+    from hmz.harnessdrivers._engine.launch import Launch
+    from hmz.harnessdrivers._engine.nous import Answer, Run
+    from hmz.harnessdrivers._engine.owned import Edits, Housed, Process
 
     from .base import AgentBase
     from .config import Budget
@@ -516,7 +516,7 @@ class SessionBase(ABC):
         #: ask taken here again -- a retry graph coming back to this place -- is another.
         self._nth_ask = 0
         #: What the last try of the ask now being tried failed of, as
-        #: `hmz.coganchor.backends.FAULTS` names it: "" before any has, and for a failure
+        #: `backends.FAULTS` names it: "" before any has, and for a failure
         #: nobody has a name for.
         self._faulted = ""
         #: Held while a cut puts this conversation's transport down (:meth:`cut`): a turn or a
@@ -1322,7 +1322,7 @@ class SessionBase(ABC):
             the flow's own words rather than in place of them, and not in what the hooks and
             the transcript are shown, which is what the flow said.
           native: Whether the prompt is a line a person typed in a chat, to be read as the
-            harness's own prompt would read it (:mod:`hmz.coganchor.agents.native`) rather
+            harness's own prompt would read it (:mod:`hmz.harnessdrivers._engine.native`) rather
             than as text. A driver reads it as :attr:`native_turn` while the turn is taken.
           onward: Whether this goes on with the turn before it, as a flow's Stop hook or a
             steer the agent did not take sends it on: one turn to the flow, which keeps that
@@ -1765,9 +1765,9 @@ class SessionBase(ABC):
         that answered 503 is the same call away from working, a subscription that said "too
         many requests" is that call away once it has been left alone a while, a key that was
         refused is refused a minute later too. Which kind it was is worked out by
-        :meth:`_trouble`, and `hmz.coganchor.nous.answers` says what that kind gets.
+        :meth:`_trouble`, and `hmz.harnessdrivers._engine.nous.answers` says what that kind gets.
 
-        Where the turn is taken is the agent's nous (`hmz.coganchor.nous`): a concrete nous
+        Where the turn is taken is the agent's nous (`nous`): a concrete nous
         is tried with its own tries and then its `then`, a virtual one is a graph walked node
         by node, each failure following the edge its fault names. Each concrete nous after
         the first takes the turn in a session of a stand-in of its own, since no harness takes
@@ -1791,8 +1791,8 @@ class SessionBase(ABC):
             carrying which kind of failure it was and what a person does about it -- or at
             once for an `Unrecoverable`, which no other try could come out of differently.
         """
-        from hmz.coganchor import nous
-        from hmz.coganchor._internal.model.nous import spec
+        from hmz.drivers._internal.model.nous import spec
+        from hmz.harnessdrivers._engine import nous
 
         # Taken here until it moves (:meth:`_instead`): each round of a turn starts where the
         # nous starts, and is what a cut of it lands in (:meth:`_landed`).
@@ -1909,7 +1909,7 @@ class SessionBase(ABC):
         Raises:
           _Spent: Once every try here has failed, carrying the last failure.
         """
-        from hmz.coganchor import nous
+        from hmz.harnessdrivers._engine import nous
 
         again_, deadline = step.rule, step.deadline
         self._nth_ask += 1
@@ -2130,7 +2130,7 @@ class SessionBase(ABC):
           install line for a CLI that is not here, since which line installs it is a fact
           about that CLI rather than about the kind of failure.
         """
-        from hmz.coganchor import backends, nous
+        from hmz.harnessdrivers._engine import backends, nous
 
         backend = self._agent.backend
         said = failed.fault if isinstance(failed, Failed) else ""
@@ -2180,7 +2180,7 @@ class SessionBase(ABC):
         Returns:
           The clause that goes in brackets after what the CLI said.
         """
-        from hmz.coganchor import models, nous
+        from hmz.harnessdrivers._engine import models, nous
 
         try:
             account = self._agent.node().name
@@ -2693,7 +2693,7 @@ class SessionBase(ABC):
         """What else a process the owner starts for this session is started with.
 
         Returns:
-          What a :class:`~hmz.coganchor.owned.Start` says, by its names. `needs`, a mapping of
+          What a :class:`~.owned.Start` says, by its names. `needs`, a mapping of
           `read`, `write`, `listen` and `hosts`, each a list, is what it reaches beyond the
           session's permission. `answered` is paths and what each is served from. `native`, true,
           has no fence put around it, for a CLI whose own sandbox holds that permission: said only
@@ -2835,7 +2835,7 @@ class SessionBase(ABC):
           can be known about a backend described only by the protocol it speaks: one that has
           not implemented it refuses where the fork is asked for, which is still a refusal.
         """
-        from hmz.coganchor.backends import named
+        from hmz.harnessdrivers._engine.backends import named
 
         if self._answered_at is not None:
             return self._answered_at.forks
@@ -2997,7 +2997,8 @@ class SessionBase(ABC):
         Outside the agent's fence: a file is read only where it lies under where the
         conversation was kept, which is no link, as that led when the copy began -- each a
         regular file reached through no link (:func:`_naming`) -- and written only where the
-        agent's fence lets it write, through no link (:func:`~hmz.coganchor.beneath.brought`).
+        agent's fence lets it write, through no link
+        (:func:`~hmz.drivers._internal.beneath.brought`).
 
         A file there already is left as it is, and must be the same. Where an agent keeps its
         sessions holds one copy of a conversation: one a session there may still be going on
@@ -3017,7 +3018,7 @@ class SessionBase(ABC):
         import filecmp
         from pathlib import Path
 
-        from hmz.coganchor.beneath import brought
+        from hmz.drivers._internal.beneath import brought
 
         source = self._recalled_from
         if source is None:
@@ -3088,11 +3089,12 @@ class SessionBase(ABC):
         it was copied from are left as they were, and go on with the conversation.
 
         Outside the agent's fence: `into` is reached through no link a program its fence holds
-        could have made, what is missing of it made (:meth:`~hmz.coganchor.fence.Fence.reach`)
-        -- a run keeps such a copy beside the sessions its agent writes; under a fence that
-        writes `/`, which follows any link, where its links lead, through one only to where that
-        fence writes -- and each file is read where the fence lets the agent read it and written
-        inside that, through no link either way (:func:`~hmz.coganchor.beneath.brought`).
+        could have made, what is missing of it made
+        (:meth:`~hmz.drivers._internal.fence.Fence.reach`) -- a run keeps such a copy beside the
+        sessions its agent writes; under a fence that writes `/`, which follows any link, where its
+        links lead, through one only to where that fence writes -- and each file is read where the
+        fence lets the agent read it and written inside that, through no link either way
+        (:func:`~hmz.drivers._internal.beneath.brought`).
 
         Args:
           into: Where to copy it: a directory that is not there yet, or is empty.
@@ -3109,7 +3111,7 @@ class SessionBase(ABC):
         import errno
         from pathlib import Path
 
-        from hmz.coganchor.beneath import brought
+        from hmz.drivers._internal.beneath import brought
 
         from .base import _within
 
@@ -3174,8 +3176,8 @@ class SessionBase(ABC):
         """Copies files of this conversation, each from where it is to where it goes, for its CLI.
 
         Outside the agent's fence, as it lets the agent read and write
-        (:func:`~hmz.coganchor.beneath.brought`): each a regular file reached through no link,
-        read where the fence lets the agent read it, and written through no link where it lets
+        (:func:`~hmz.drivers._internal.beneath.brought`): each a regular file reached through no
+        link, read where the fence lets the agent read it, and written through no link where it lets
         the agent write -- where its CLI keeps sessions, which the agent writes, and so could
         have put a link in.
 
@@ -3188,7 +3190,7 @@ class SessionBase(ABC):
         """
         if not files:
             return
-        from hmz.coganchor.beneath import brought
+        from hmz.drivers._internal.beneath import brought
 
         readable = self._agent.lets(write=False)
         writable = self._agent.lets(write=True)

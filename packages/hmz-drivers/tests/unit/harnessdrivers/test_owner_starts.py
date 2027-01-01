@@ -1,8 +1,9 @@
-"""What no driver of Humanize's own may ask the engine for.
+"""What no driver of Humanize's own may do: start, look for or end a program by itself.
 
 Its programs, their homes and the files of the machine of the work are its owner's (`_agent.runs`,
-`work_file`, `_edits`, `_starts`). What the engine has of them is for an agent that has no owner,
-which none of a driver process is: no driver may take it up, nor a module it shares with others.
+`work_file`, `_edits`, `_starts`), which the engine asks. So a driver, and a module it shares with
+others, takes up nothing of Python's that starts one, and the engine only by what
+:mod:`hmz.harnessdrivers.engine` offers of it.
 """
 
 from __future__ import annotations
@@ -14,38 +15,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.harnessdrivers import engine
-
 from ...support.harness_owner import BUILTIN
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-#: What the engine has for an agent that starts its CLI itself.
-OLD = frozenset(
-    {
-        "AnchorConfig",
-        "AnchoredConfig",
-        "Fence",
-        "Home",
-        "Virtual",
-        "anchored",
-        "copied",
-        "elsewhere",
-        "fetched",
-        "inside",
-        "merged",
-        "merger",
-        "natives",
-        "open_everywhere",
-        "providers",
-        "runs_elsewhere",
-        "spawnable",
-        "supervises",
-        "unlinked",
-    }
-)
 #: What starts, looks for or ends a program without the owner, by the module it is of: each name,
 #: or what each begins with.
 OWN = {
@@ -64,9 +39,10 @@ OWN = {
     ),
     "tempfile": ("TemporaryDirectory", "mkdtemp"),
 }
-#: Where the modules are that drivers share, and those of them that serve an agent of either kind.
+#: The engine, and the modules that drivers share: some of them are of the engine, which those use.
+ENGINE = "hmz.harnessdrivers._engine"
 SHARED = "hmz.harnessdrivers._shared"
-BOTH = frozenset({"placed", "ways", "hooks", "host"})
+OF_ENGINE = frozenset({"placed", "ways", "hooks", "host"})
 _SHARED = BUILTIN / "_kit" / "hmz" / "harnessdrivers" / "_shared"
 
 
@@ -135,21 +111,10 @@ def _typed(tree: ast.Module) -> set[int]:
 
 def _wrong(said: str, package: str = "") -> list[str]:
     """What a module of a driver, or for `package` one of that shared package, may not take."""
-
-    def is_old(module: str, name: str) -> bool:
-        if name in OLD and module.startswith((engine.__name__, SHARED)):
-            return True
-        # What is shared is of the kit, whose types it may name; a driver has them of the engine.
-        kits = package and module == "hmz.coganchor.types"
-        return not kits and (
-            module.startswith(("hmz.coganchor", "psutil"))
-            or (module == "hmz" and name == "coganchor")
-        )
-
     return [
         f"{module} {name}"
         for module, name in _taken(ast.parse(said), package)
-        if is_old(module, name)
+        if f"{module}.{name}.".startswith((f"{ENGINE}.", "psutil."))
         or (module in OWN and (name == "*" or name.startswith(OWN[module])))
     ]
 
@@ -171,7 +136,7 @@ def _shares(package: str) -> set[str]:
             if not path.startswith(f"{SHARED}."):
                 continue
             one = path.removeprefix(f"{SHARED}.").partition(".")[0]
-            if one and one not in BOTH | found:
+            if one and one not in OF_ENGINE | found:
                 found.add(one)
                 ahead += [(each, _package(each)) for each in _shared(one)]
     return found
@@ -201,7 +166,7 @@ def test_a_driver_names_nothing_that_starts_its_cli_itself(package: str) -> None
     named = [
         source.name
         for source in _sources(package)
-        if "hmz.coganchor" in source.read_text(encoding="utf-8")
+        if ENGINE in source.read_text(encoding="utf-8")
     ]
     assert not named, "said of in a comment or a docstring"
 
@@ -224,9 +189,10 @@ def test_a_driver_names_nothing_that_starts_its_cli_itself(package: str) -> None
         "import subprocess\nsubprocess.getstatusoutput('claude')",
         "import subprocess\nhanded(subprocess.Popen)",
         "import subprocess\nstarts = subprocess.Popen",
-        "from hmz.harnessdrivers import engine\nengine.merged('x')",
-        "from hmz.harnessdrivers.engine import anchored",
-        "import hmz.coganchor.providers",
+        "import psutil",
+        "from hmz.harnessdrivers import _engine",
+        "from hmz.harnessdrivers._engine import providers",
+        "import hmz.harnessdrivers._engine.providers",
     ],
 )
 def test_each_way_around_the_owner_is_seen(said: str) -> None:

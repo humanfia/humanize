@@ -506,7 +506,7 @@ UNITS = {
 
 #: What a harness driver has a shell do, which the owner of its session starts as it does the CLI:
 #: `{client:argv}` of `protocol/coganchor/effects.yaml`. No driver starts a shell of its own.
-OWNED = Unit((f"{_DRIVERS}/coganchor/agents/acp.py",), {"{said}": "env"})
+OWNED = Unit((f"{_DRIVERS}/harnessdrivers/_engine/acp.py",), {"{said}": "env"})
 
 
 def programs(

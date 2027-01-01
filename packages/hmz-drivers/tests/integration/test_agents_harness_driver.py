@@ -22,11 +22,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import backends, harnessed, models, statepaths
-from hmz.coganchor.agents import AgentConfig, driver
-from hmz.coganchor.agents.base import identifying
 from hmz.drivers import harnessdriving
 from hmz.drivers.manifest import HarnessDriver, own
+from hmz.harnessdrivers._engine import backends, harnessed, models, statepaths
+from hmz.harnessdrivers._engine.base import identifying
+from hmz.harnessdrivers._engine.config import AgentConfig
+from hmz.harnessdrivers._engine.harnessed import driver
 from tests.support.doubles_agents import kinds, standins
 
 from .placing import placed
@@ -129,7 +130,7 @@ def test_backend_queries_use_only_the_installed_snapshot(
             [
                 sys.executable,
                 "-c",
-                "from hmz.coganchor.backends import named; assert named('echo')",
+                "from hmz.harnessdrivers._engine.backends import named; assert named('echo')",
             ],
             check=True,
             timeout=30,
@@ -292,7 +293,7 @@ def test_every_builtin_harness_is_listed_after_one_of_their_modules_is_imported_
             (
                 f"import sys; sys.path.append({str(BUILTIN_MODULES[module])!r})\n"
                 f"import {module}\n"
-                "from hmz.coganchor import backends\n"
+                "from hmz.harnessdrivers._engine import backends\n"
                 "print(' '.join(sorted(one.name for one in backends.profiles())))\n"
             ),
         ],

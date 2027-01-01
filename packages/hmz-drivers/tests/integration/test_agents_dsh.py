@@ -28,8 +28,9 @@ import pytest
 from pydantic import BaseModel
 
 from dsh_driver.agent import DshAgent, DshAgentConfig
-from hmz.coganchor.agents import Failed, ReflectiveTool
-from hmz.coganchor.agents.skills import Loaded
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine.event import Failed
+from hmz.harnessdrivers._engine.skills import Loaded
 from tests.support.doubles_agents import (
     Endpoint,
     harnessed,
@@ -814,7 +815,7 @@ def test_only_the_library_has_the_owner_start_the_runtime(here: Here) -> None:
 def test_a_tool_of_the_flow_s_is_reached_by_the_owner_s_command(
     here: Here, endpoint: Endpoint, tmp_path: Path
 ) -> None:
-    from hmz.coganchor.agents import ReflectiveTool
+    from hmz.drivers._internal.model.reflective import ReflectiveTool
 
     server = tmp_path / "tools.py"
     server.write_text(TOOLS, encoding="utf-8")

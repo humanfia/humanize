@@ -11,14 +11,15 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import fence, harnessed
-from hmz.coganchor.agents import AgentBase
+from hmz.drivers._internal import fence
 from hmz.drivers._internal.hello import Plugin
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers._internal.wire import Fault
 from hmz.drivers.harnessdriving import configuring, fencing, params, placing
 from hmz.drivers.harnessdriving.checking import checked
 from hmz.drivers.harnessdriving.served import Served
+from hmz.harnessdrivers._engine import harnessed
+from hmz.harnessdrivers._engine.base import AgentBase
 
 from ...support.harness_owner import BUILTIN, SCRIPTED
 from ...support.harness_talk import homed, opening

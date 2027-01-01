@@ -6,7 +6,7 @@ and then carried to `then`, a graph of its own. The runtime walks them, the daem
 answers them, and the terminal interface draws them and holds them on a form until they are
 saved. Written here, at the bottom, so that drawing one costs no harness and no settings file:
 each is a shape, or a pure function of one. Whether a text is a nous at all, and which harness
-it names, is the runtime's to say: :mod:`hmz.coganchor.nous`.
+it names, is the runtime's to say: :mod:`hmz.harnessdrivers._engine.nous`.
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor._internal.model.agents import parted
 from hmz.drivers._internal.model.accounts import AUTO
+from hmz.drivers._internal.model.agents import parted
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping

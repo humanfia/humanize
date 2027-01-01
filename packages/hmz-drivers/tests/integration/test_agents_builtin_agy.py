@@ -19,16 +19,14 @@ from agy_driver.agy_agent import (
     AntigravityCLIAgentConfig,
     AntigravityCLISession,
 )
-from hmz.coganchor import providers
-from hmz.coganchor.agents import (
-    Failed,
-    ReflectiveTool,
-    driver,
-)
-from hmz.coganchor.agents.config import Unserved
 from hmz.drivers._internal.model.accounts import Provider
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine import providers
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.event import Failed
+from hmz.harnessdrivers._engine.harnessed import driver
 from tests.support import standing
-from tests.support.coganchor.doubles_u5 import (
+from tests.support.harness.doubles_u5 import (
     configured,
     heard,
     line,
@@ -44,7 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from pathlib import Path
 
-    from hmz.coganchor.agents.event import Event
+    from hmz.harnessdrivers._engine.event import Event
 
     from ..support.owner_scripted import Scripted
 

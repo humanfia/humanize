@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.metering`: what each attempt at a turn is charged, model by model."""
+"""`hmz.harnessdrivers._engine.metering`: what each attempt at a turn is charged, model by model."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor.agents.event import Event, Usage
-from hmz.coganchor.agents.metering import Attempt, statement
 from hmz.drivers._internal.model.budget import Billing, Counting
+from hmz.harnessdrivers._engine.event import Event, Usage
+from hmz.harnessdrivers._engine.metering import Attempt, statement
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

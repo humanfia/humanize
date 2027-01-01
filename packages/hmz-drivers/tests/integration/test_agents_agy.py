@@ -26,11 +26,9 @@ from agy_driver.agy_agent import (
     AntigravityCLIAgentConfig,
     AntigravityCLISession,
 )
-from hmz.coganchor.agents import (
-    Failed,
-    ReflectiveTool,
-    Unserved,
-)
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.event import Failed
 from tests.support.doubles_agents import (
     Call,
     Standins,
@@ -192,8 +190,8 @@ def test_a_model_whose_name_carries_its_rung_is_given_no_effort(agy: Standins) -
 def test_a_gateway_model_with_no_rungs_skips_to_an_eligible_fallback(
     agy: Standins, monkeypatch: pytest.MonkeyPatch, gateway: str
 ) -> None:
-    from hmz.coganchor import models
     from hmz.drivers._internal.model.accounts import Model
+    from hmz.harnessdrivers._engine import models
 
     def _offered(_backend: str, _provider: str | None = None) -> tuple[Model, ...]:
         return (

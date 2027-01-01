@@ -26,15 +26,10 @@ from codex_driver.settings import (
     _offered,  # pyright: ignore[reportPrivateUsage]
     _starts,  # pyright: ignore[reportPrivateUsage]
 )
-from hmz.coganchor import owned
-from hmz.coganchor.agents import (
-    Event,
-    Failed,
-    ReflectiveCommand,
-    ReflectiveTool,
-    Stopped,
-)
+from hmz.drivers._internal.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.drivers._internal.places import config
+from hmz.harnessdrivers._engine import owned
+from hmz.harnessdrivers._engine.event import Event, Failed, Stopped
 from tests.support.daemon.agents_helpers import CODEX_CONFIG as CONFIG
 from tests.support.doubles_agents import CODEX, Standins, standins
 from tests.support.homes import setting

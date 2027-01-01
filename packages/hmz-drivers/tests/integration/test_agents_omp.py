@@ -28,7 +28,8 @@ import psutil
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import Failed, ReflectiveTool
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine.event import Failed
 from omp_driver.agent import (
     OhMyPiAgent,
     OhMyPiAgentConfig,
@@ -41,7 +42,7 @@ from ..support.owner_scripted import Held
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from hmz.coganchor.agents import Question
+    from hmz.harnessdrivers._engine.event import Question
 
 CONFIG = OhMyPiAgentConfig(model="deepseek/stand-in", effort="")
 
@@ -613,7 +614,7 @@ def test_its_driver_loads_in_a_process_that_imported_it_first(
             (
                 f"import {module}\n"
                 "import sys\n"
-                "from hmz.coganchor import harnessed\n"
+                "from hmz.harnessdrivers._engine import harnessed\n"
                 "for one in ('pi', 'omp', 'oh-my-pi'):\n"
                 "    assert harnessed.driven(one) is not None, one\n"
                 "    top = type(harnessed.driven(one)).__module__.partition('.')[0]\n"

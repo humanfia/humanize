@@ -17,14 +17,15 @@ from grok_driver.agent import (
     GrokBuildAgentConfig,
     GrokBuildSession,
 )
-from hmz.coganchor import providers
-from hmz.coganchor.agents import Failed, ReflectiveTool, driver
-from hmz.coganchor.agents.config import Unserved
-from hmz.coganchor.agents.event import Unrecoverable
-from hmz.coganchor.agents.hooks import Moment
 from hmz.drivers._internal.model.accounts import Provider
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine import providers
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
+from hmz.harnessdrivers._engine.harnessed import driver
+from hmz.harnessdrivers._engine.hooks import Moment
 from tests.support import standing
-from tests.support.coganchor.doubles_u5 import (
+from tests.support.harness.doubles_u5 import (
     configured,
     heard,
     housed,
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from pathlib import Path
 
-    from hmz.coganchor.agents.event import Event
+    from hmz.harnessdrivers._engine.event import Event
 
 
 @pytest.fixture(autouse=True)
@@ -787,7 +788,7 @@ def routed(monkeypatch: pytest.MonkeyPatch) -> None:
         return held
 
     monkeypatch.setattr(providers, "find", find)
-    monkeypatch.setattr("hmz.coganchor.providers.swaps", _unswapped)
+    monkeypatch.setattr("hmz.harnessdrivers._engine.providers.swaps", _unswapped)
 
 
 def _opening(current: str) -> Callable[[str], Iterable[str]]:

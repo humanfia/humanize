@@ -21,18 +21,13 @@ import psutil
 import pytest
 import yaml
 
-from hmz.coganchor.agents import (
-    SUBAGENTS,
-    Budget,
-    Failed,
-    Moment,
-    Occasion,
-    ReflectiveTool,
-    Unrecoverable,
-    session_process,
-)
-from hmz.coganchor.agents.watchdog import WATCHDOG
-from hmz.coganchor.owned import Refused
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine import session_process
+from hmz.harnessdrivers._engine.config import Budget
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
+from hmz.harnessdrivers._engine.hooks import SUBAGENTS, Moment, Occasion
+from hmz.harnessdrivers._engine.owned import Refused
+from hmz.harnessdrivers._engine.watchdog import WATCHDOG
 from mcode_driver.mcode_agent import (
     MiniMaxCodeAgent,
 )
@@ -47,7 +42,7 @@ from ..support.owner_here import Here
 from ..support.owner_scripted import serving
 
 if TYPE_CHECKING:
-    from hmz.coganchor.agents import Event
+    from hmz.harnessdrivers._engine.event import Event
 
 from tests.support.daemon.agents_helpers import (
     MCODE,

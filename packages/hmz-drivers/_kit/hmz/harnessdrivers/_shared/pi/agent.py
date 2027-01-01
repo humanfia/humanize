@@ -88,9 +88,9 @@ _REACHING = ("toolcall_start", "toolcall_delta", "toolcall_end")
 _ROOM = 120
 
 #: How much of a call's arguments is worth holding on to while they are still arriving, which
-#: is exactly as much of them as :func:`hmz.coganchor.agents.hooks.arriving` ever reads. Anything
-#: past it cannot change what a row says, and a `write` is five megabytes of it. Written here
-#: rather than imported, that being a private of another module's;
+#: is exactly as much of them as :func:`hmz.harnessdrivers._engine.hooks.arriving` ever reads.
+#: Anything past it cannot change what a row says, and a `write` is five megabytes of it. Written
+#: here rather than imported, that being a private of another module's;
 #: `hmz/tests/unit/agents/test_reaching.py` is what holds the two to each other.
 _SCANNED = 4096
 
@@ -1160,9 +1160,9 @@ class PiSession(StreamSessionBase):
         whole of a message on every fragment of it is quadratic in the length of the answer.
 
         Read off those fragments as they came rather than off the `arguments` pi parses them
-        into, which is what :func:`hmz.coganchor.agents.hooks.arriving` is for: the parse repairs
-        what is half-written, so a value still arriving would read as a whole one and the row
-        would say `write /tmp/se`.
+        into, which is what :func:`hmz.harnessdrivers._engine.hooks.arriving` is for: the parse
+        repairs what is half-written, so a value still arriving would read as a whole one and the
+        row would say `write /tmp/se`.
 
         Args:
           event: The `assistantMessageEvent`, which is a `toolcall_start`, a `toolcall_delta`

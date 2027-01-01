@@ -21,9 +21,9 @@ from typing import (
     overload,
 )
 
-from hmz.coganchor.prices import NOTHING, Listing
 from hmz.drivers._internal.model.accounts import AUTO, Provider
 from hmz.drivers._internal.model.budget import Counting, Strictness
+from hmz.harnessdrivers._engine.prices import NOTHING, Listing
 
 from . import stderr
 from .clis import Shelf
@@ -54,10 +54,10 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.coganchor._internal.model.nous import Nous
-    from hmz.coganchor.fence import Fence
-    from hmz.coganchor.launch import Launch
-    from hmz.coganchor.owned import Edits, Housed, Owned, Permit, Runs
+    from hmz.drivers._internal.fence import Fence
+    from hmz.drivers._internal.model.nous import Nous
+    from hmz.harnessdrivers._engine.launch import Launch
+    from hmz.harnessdrivers._engine.owned import Edits, Housed, Owned, Permit, Runs
 
     from .config import AgentConfig
     from .skills import Loaded
@@ -98,7 +98,7 @@ class Journal(Protocol):
 
 #: The setting that says Humanize keeps no session of its own: `false`, and every CLI keeps its
 #: sessions where it always has. Its owner reads it, which says where they are
-#: (:attr:`~hmz.coganchor.owned.Runs.kept`).
+#: (:attr:`~hmz.harnessdrivers._engine.owned.Runs.kept`).
 KEEPING = "sessions_in_epic"
 
 
@@ -152,7 +152,7 @@ def _built(
       like: The agent that could not run, which is what the one taking over is configured as.
       cached: An existing stand-in for `place` to reconfigure in place, or None to build one.
       prepare: Whether what the harness driver taking over depends on is installed where it
-        is not yet (:func:`hmz.coganchor.agents.driver`): False for an agent only asked about.
+        is not yet (:func:`.harnessed.driver`): False for an agent only asked about.
       name: What it is called, or None for a codename of its own: an agent only asked about
         draws none of the codenames a process gives out once each.
 
@@ -165,10 +165,10 @@ def _built(
     """
     from dataclasses import fields, replace
 
-    from hmz.coganchor import backends, nous
-    from hmz.coganchor._internal.model.agents import parted
+    from hmz.drivers._internal.model.agents import parted
+    from hmz.harnessdrivers._engine import backends, nous
+    from hmz.harnessdrivers._engine.harnessed import driver
 
-    from . import driver
     from .config import AgentConfig as Common
 
     said = nous.reads(place)
@@ -248,7 +248,7 @@ def _unscoped(config: type[AgentConfig]) -> dict[str, Any]:
     """A config class's model-scoped settings, each back at the value that says nothing.
 
     Which settings those are is the class's own to say, as
-    :attr:`hmz.coganchor.agents.config.AgentConfig.of_model`: a driver that adds a number
+    :attr:`hmz.harnessdrivers._engine.config.AgentConfig.of_model`: a driver that adds a number
     measured off one model declares it beside the field, rather than leaving whoever takes a
     step to keep a list of other people's fields in step with them.
 
@@ -397,7 +397,7 @@ class AgentBase(ABC):
     #: the first provider turn.
     service_tiers: ClassVar[tuple[str, ...]] = ("default",)
 
-    #: Which kinds of token this backend reports, out of :data:`hmz.coganchor.agents.KINDS`.
+    #: Which kinds of token this backend reports, out of :data:`.event.KINDS`.
     #: Declared here rather than worked out from what a turn happened to say: a kind nothing
     #: was spent on this turn is missing from that turn's `Usage` exactly as a kind the CLI
     #: never counts is, and a reader cannot tell the two apart afterwards. What a driver reads
@@ -418,7 +418,7 @@ class AgentBase(ABC):
     pipes_tools: ClassVar[bool] = False
 
     #: Whether this backend keeps its CLI's own memory out of a turn
-    #: (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`) wherever that CLI runs, or
+    #: (:attr:`~hmz.harnessdrivers._engine.config.AgentConfig.memory`) wherever that CLI runs, or
     #: only where this machine starts it. True for one told in a flag or a variable, which go
     #: with the command wherever it is started; False for one told in a file -- a copy in the
     #: virtual home this machine builds, an overlay shipped with its driver -- which a CLI
@@ -434,7 +434,7 @@ class AgentBase(ABC):
         Args:
           config: The model and effort every session of this agent runs at.
           name: What to call this agent, defaulting to one nothing else answers to -- a
-            designation out of Amphoreus, from :mod:`hmz.coganchor.agents.codenames`, which may be
+            designation out of Amphoreus, from :mod:`.codenames`, which may be
             a Chrysos Heir's or may be `Golem99`. Two agents sharing a name are one agent to a
             trace, which is how the roles of a flow survive being restarted; two
             left unnamed are two, which is how one configuration driven twice -- an actor and the
@@ -508,7 +508,7 @@ class AgentBase(ABC):
         self._keeps: Path | None = None
         self._said = False
         #: The nous book this agent's turns are walked through, as the run it is part of read
-        #: it once as it began (`hmz.coganchor.nous.book`): a nous written while the run goes
+        #: it once as it began (`nous.book`): a nous written while the run goes
         #: is the next run's. Set by whatever is driving the flow; left unset by an agent
         #: driven by hand, and by a chat's, each of whose turns reads the book as it then is.
         self.nous_rules: Mapping[str, Nous] | None = None
@@ -632,7 +632,7 @@ class AgentBase(ABC):
           Unserved: If the backend cannot express the service tier asked for. The same
             refusal as at construction, and for the same reason: a tier that cannot be sent
             must be said no to rather than silently served at another one. And for a change of
-            :attr:`~hmz.coganchor.agents.config.AgentConfig.memory`, which is the agent's.
+            :attr:`~hmz.harnessdrivers._engine.config.AgentConfig.memory`, which is the agent's.
         """
         if (
             config.memory != self._config.memory
@@ -704,7 +704,7 @@ class AgentBase(ABC):
         """
         if not config.provider:
             return
-        from hmz.coganchor import providers
+        from hmz.harnessdrivers._engine import providers
 
         held = providers.find(self.backend, config.provider)
         if held is not None and held.way.startswith(_ROUTED):
@@ -738,20 +738,21 @@ class AgentBase(ABC):
 
         Asked before a session is opened, of an agent that has no owner yet, to say whether the
         CLI's own sandbox would hold all of it. As one is opened the owner says whether that
-        sandbox may (:attr:`~hmz.coganchor.owned.Runs.native`), and the driver whether it does
+        sandbox may (:attr:`~.owned.Runs.native`), and the driver whether it does
         (`native` of :meth:`SessionBase._starts`).
 
         A driver claims a part only where its CLI's sandbox starts on this machine, which it asks
         of the CLI, and is at least as narrow as the fence. What it holds is the commands the CLI
         runs and not the CLI itself, which is why none is believed but where the person at this
-        machine named the CLI in `sandbox.native` (:func:`~hmz.coganchor.fence.natives`).
+        machine named the CLI in `sandbox.native` (:func:`~hmz.drivers._internal.fence.natives`).
 
         Args:
           fence: The fence this agent would be held to.
 
         Returns:
           What is left to hold from outside: `fence` itself where the CLI enforces none of it, as
-          here; and best said with :meth:`Fence.without <hmz.coganchor.fence.Fence.without>`.
+          here; and best said with :meth:`Fence.without
+          <hmz.drivers._internal.fence.Fence.without>`.
         """
         return fence
 
@@ -782,7 +783,7 @@ class AgentBase(ABC):
         """
         from dataclasses import replace
 
-        from hmz.coganchor.fence import Fence, stores
+        from hmz.drivers._internal.fence import Fence, stores
 
         permit, runs = self.permit, self.runs
         if not permit.fenced:
@@ -829,9 +830,9 @@ class AgentBase(ABC):
 
     def _check_model(self, model: str, effort: str) -> None:
         """Check a turn against the account's current catalogue, where known."""
-        from hmz.coganchor import backends, models
-        from hmz.coganchor.profile import UNSAID
         from hmz.drivers._internal.model.accounts import SWARM
+        from hmz.harnessdrivers._engine import backends, models
+        from hmz.harnessdrivers.profile import UNSAID
 
         profile = backends.named(self.backend)
         if profile is not None and profile.efforts == (UNSAID,):
@@ -864,7 +865,7 @@ class AgentBase(ABC):
           stand-in written for a test, a CLI somebody added by hand -- which is the answer
           that refuses rather than the one that pretends.
         """
-        from hmz.coganchor.backends import named
+        from hmz.harnessdrivers._engine.backends import named
 
         profile = named(self.backend)
         return profile is not None and profile.searches
@@ -942,8 +943,8 @@ class AgentBase(ABC):
         writing, a stand-in a test drives -- since that is the only thing there is to go on
         and a made-up name would be worse than a guessable one.
         """
-        from hmz.coganchor import harnessed
-        from hmz.coganchor.backends import named
+        from hmz.harnessdrivers._engine import harnessed
+        from hmz.harnessdrivers._engine.backends import named
 
         for id_ in harnessed.described():
             packaged = harnessed.capable(id_, harnessed.HarnessDriver)
@@ -1095,13 +1096,13 @@ class AgentBase(ABC):
         Raises:
           ValueError: If this agent was configured with a provider there is no such thing as.
         """
-        from hmz.coganchor import providers
+        from hmz.harnessdrivers._engine import providers
 
         with self._starting:
             if self._at is None:
                 found = providers.find(self.backend, self._config.provider)
                 if found is None and not self._config.provider:
-                    # A backend `hmz.coganchor.backends` has never heard of -- a CLI somebody is
+                    # A backend `backends` has never heard of -- a CLI somebody is
                     # writing, a stand-in a test drives -- still takes its turns as whoever
                     # is at this machine. That is an account with nothing written down about
                     # it, since there is nowhere to write it, rather than no account at all.
@@ -1121,7 +1122,7 @@ class AgentBase(ABC):
         The account it was configured with, as it was configured -- an agent given none is at
         the nous with no account in it -- and the effort only where it says one.
         """
-        from hmz.coganchor._internal.model.nous import spec
+        from hmz.drivers._internal.model.nous import spec
 
         return spec(
             self.backend, self._config.model, self._config.provider, self._config.effort
@@ -1129,7 +1130,7 @@ class AgentBase(ABC):
 
     @property
     def nous(self) -> str:
-        """The nous this agent's turns are walked through (`hmz.coganchor.nous`).
+        """The nous this agent's turns are walked through (`hmz.harnessdrivers._engine.nous`).
 
         A virtual one it was configured at, or else its own concrete nous.
         """
@@ -1152,7 +1153,7 @@ class AgentBase(ABC):
           The agent, or None for a nous that names none that could take a turn of this one's
           -- a harness nobody installed here, a setting it cannot be told.
         """
-        from hmz.coganchor import nous as nous_
+        from hmz.harnessdrivers._engine import nous as nous_
 
         said = nous_.reads(nous) or nous
         if self._owns(said):
@@ -1190,12 +1191,12 @@ class AgentBase(ABC):
 
     def _owns(self, at: str) -> bool:
         """Whether this step runs in the entry conversation."""
-        from hmz.coganchor._internal.model.nous import spec
+        from hmz.drivers._internal.model.nous import spec
 
         own = spec(self.backend, self.config.model, self.config.provider)
         if self._config.nous:
-            from hmz.coganchor import nous
-            from hmz.coganchor._internal.model.nous import bare
+            from hmz.drivers._internal.model.nous import bare
+            from hmz.harnessdrivers._engine import nous
 
             return (bare(at) or at) == own and at == nous.entry(
                 self.nous, self.nous_rules
@@ -1206,8 +1207,8 @@ class AgentBase(ABC):
         self, at: str, session: str | None = None, requested: str | None = None
     ) -> str:
         """Resolve the rung before constructing an agent for this step."""
-        from hmz.coganchor import backends, nous
-        from hmz.coganchor._internal.model.agents import parted
+        from hmz.drivers._internal.model.agents import parted
+        from hmz.harnessdrivers._engine import backends, nous
 
         backend, _, rest = at.partition("/")
         pin = parted(rest)[1]
@@ -1277,7 +1278,7 @@ class AgentBase(ABC):
           ValueError: For a harness driver there that will not load, or whose dependencies
             are not installed, which asking does not install.
         """
-        from hmz.coganchor import nous as nous_
+        from hmz.harnessdrivers._engine import nous as nous_
 
         said = nous_.reads(nous) or nous
         if self._owns(said):
@@ -1321,7 +1322,7 @@ class AgentBase(ABC):
         Raises:
           Refused: If it could not be built, or the CLI has no home that could be asked `edits` of.
         """
-        from hmz.coganchor.owned import Edits, Refused
+        from hmz.harnessdrivers._engine.owned import Edits, Refused
 
         if edits is None and not self._moves():
             return None
@@ -1336,11 +1337,11 @@ class AgentBase(ABC):
         """Whether a process of its CLI is started in a home of its own, whoever asks nothing of it.
 
         One that rewrites its own configuration as it runs, or takes the flow's skills at its user
-        level (:attr:`~hmz.coganchor.profile.Profile.rewrites`,
-        :attr:`~hmz.coganchor.profile.Profile.lodges`), and can be told of a home outright: not
+        level (:attr:`~hmz.harnessdrivers.profile.Profile.rewrites`,
+        :attr:`~hmz.harnessdrivers.profile.Profile.lodges`), and can be told of a home outright: not
         one whose variable names a parent of it.
         """
-        from hmz.coganchor.backends import named
+        from hmz.harnessdrivers._engine.backends import named
 
         profile = named(self.backend)
         return (
@@ -1372,8 +1373,8 @@ class AgentBase(ABC):
         """Copies the directory `source` to `into`, for this agent's CLI to load (:meth:`given`).
 
         Only what its :attr:`permit` lets it read, judged where `source` leads now, and copied
-        through no link (:func:`~hmz.coganchor.beneath.copied`): so the copy holds nothing the
-        agent could not read itself, however the paths in it change while it is copied.
+        through no link (:func:`~hmz.drivers._internal.beneath.copied`): so the copy holds nothing
+        the agent could not read itself, however the paths in it change while it is copied.
 
         Args:
           source: The directory, a relative one taken from this process's directory.
@@ -1383,7 +1384,7 @@ class AgentBase(ABC):
           PermissionError: Where the agent may not read `source`.
           OSError: Where it could not be copied.
         """
-        from hmz.coganchor import beneath
+        from hmz.drivers._internal import beneath
 
         reads = self.permits(write=False)
         real = os.path.realpath(source)
@@ -1416,7 +1417,7 @@ class AgentBase(ABC):
         Returns:
           The variables to add, which is nothing at all for an agent running as its CLI does.
         """
-        from hmz.coganchor import providers
+        from hmz.harnessdrivers._engine import providers
 
         said = {**providers.environ(self.provider), **self.env_vars}
         return {name: value for name, value in said.items() if value is not None}
@@ -1435,8 +1436,8 @@ class AgentBase(ABC):
           The variables to take away, which is nothing at all for an agent running as its CLI
           already runs: an agent with no provider is left exactly as it was found.
         """
-        from hmz.coganchor import providers
-        from hmz.coganchor.backends import named
+        from hmz.harnessdrivers._engine import providers
+        from hmz.harnessdrivers._engine.backends import named
 
         unset = {name for name, value in self.env_vars.items() if value is None}
         hushed = providers.hushed(self.provider, named(self.backend))
@@ -1471,12 +1472,12 @@ class AgentBase(ABC):
           argv: The backend's own command for this turn.
           home: The home the process is started in (:meth:`housed`), or None for the user's own.
           **over: What else it is started with (:meth:`SessionBase._starts`), as a
-            :class:`~hmz.coganchor.owned.Start` says it.
+            :class:`~hmz.harnessdrivers._engine.owned.Start` says it.
 
         Raises:
           RuntimeError: If no owner has opened a session for this agent.
         """
-        from hmz.coganchor.launch import Launch
+        from hmz.harnessdrivers._engine.launch import Launch
 
         owned = self.owned
         if home is not None:
@@ -1825,7 +1826,7 @@ class AgentBase(ABC):
           RuntimeError: If this agent's CLI is known to keep its sessions on this machine and
             it is not among them. Of any other only the CLI can say.
         """
-        from hmz.coganchor.backends import named
+        from hmz.harnessdrivers._engine.backends import named
 
         profile = named(self.backend)
         there = self.runs.where != "here"

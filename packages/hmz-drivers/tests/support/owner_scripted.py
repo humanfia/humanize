@@ -1,6 +1,6 @@
 """An owner whose programs are the scripted ones a test has in place of `subprocess.Popen`.
 
-What a driver's owner starts is asked of :class:`~tests.support.coganchor.doubles_u4.Spawner`, so
+What a driver's owner starts is asked of :class:`~tests.support.harness.doubles_u4.Spawner`, so
 a test of a driver whose class says `starts = "owner"` reads the command, the environment and the
 directory of each as it does of one the driver starts itself.
 """
@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import psutil
 
-from hmz.coganchor.owned import (
+from hmz.drivers.harnessdriving.faults import told
+from hmz.harnessdrivers._engine.owned import (
     Look,
     Missing,
     Owned,
@@ -31,7 +32,6 @@ from hmz.coganchor.owned import (
     Running,
     Runs,
 )
-from hmz.drivers.harnessdriving.faults import told
 
 from .harness_programs import (
     KEPT,
@@ -49,8 +49,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
 
-    from hmz.coganchor.agents import AgentBase
-    from hmz.coganchor.owned import Start
+    from hmz.harnessdrivers._engine.base import AgentBase
+    from hmz.harnessdrivers._engine.owned import Start
 
 #: Whether a home, a program or a file was asked for of a session that is no longer open.
 _NOTHING: dict[str, Any] = {}

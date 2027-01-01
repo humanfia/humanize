@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import backends, providers
-from hmz.coganchor.agents.base import AgentBase, SessionBase
+from hmz.harnessdrivers._engine import backends, providers
+from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
 from tests.support import homes
 
 from .support.owner_scripted import Scripted

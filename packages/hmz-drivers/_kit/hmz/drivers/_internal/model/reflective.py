@@ -8,10 +8,10 @@ what it answers is what the agent reads back.
 
 These are the values a flow writes, and the whole of what both sides know of them: a flow
 declares them on a role (`hmz.flows` hands them on from here), the runtime gives them to the
-agent's sessions, and :mod:`hmz.coganchor.agents.tools` and :mod:`hmz.coganchor.agents.clis`
-put them in front of the CLI. Kept apart from both of those so that a flow importing them
-costs no driver: this is the standard library, with pydantic fetched when a tool is first
-described or first run.
+agent's sessions, and :mod:`hmz.harnessdrivers._engine.tools` and
+:mod:`hmz.harnessdrivers._engine.clis` put them in front of the CLI. Kept apart from both of those
+so that a flow importing them costs no driver: this is the standard library, with pydantic fetched
+when a tool is first described or first run.
 """
 
 from __future__ import annotations
@@ -84,7 +84,7 @@ class ReflectiveCommand:
         as it is, None as nothing, and anything else as JSON. Raising `SystemExit` exits with
         that status, as a program's own `sys.exit` does; raising anything else exits with 1
         and the error on stderr. Declared by a flow, it may be sync or async and runs as the
-        flow, as a tool's does; handed to :mod:`hmz.coganchor.agents` directly, it is sync and
+        flow, as a tool's does; handed to an agent directly, it is sync and
         runs on the thread serving that one run.
       takes: The options it takes, as a pydantic model, or None for a command that takes none.
         Each field is a `--flag` named for it: its description is the flag's help, a field with
@@ -150,7 +150,7 @@ class ReflectiveTool:
         raises is the tool failing, which the agent is told of, and the turn goes on. In
         `cli` mode it answers as a :class:`ReflectiveCommand`'s `call` does. Declared by a
         flow, it may be sync or async, and the runtime runs it on the flow's loop as the
-        flow; handed to :mod:`hmz.coganchor.agents` directly, it is sync and runs on the
+        flow; handed to an agent directly, it is sync and runs on the
         thread serving the call.
       takes: The shape of what it is called with, as a pydantic model, or None for a tool
         that takes nothing. In `mcp` mode the model is the whole of what the agent is told:

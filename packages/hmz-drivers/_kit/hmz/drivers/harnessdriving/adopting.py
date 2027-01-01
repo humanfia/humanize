@@ -17,14 +17,14 @@ import sqlite3
 import urllib.parse
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor.types import Found
+from hmz.drivers._internal.model.agents import Found
 from hmz.drivers.tracing.session import mapping
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator
     from pathlib import Path
 
-    from hmz.coganchor.harnessed import Adoption
+    from hmz.harnessdrivers._engine.harnessed import Adoption
 
 __all__ = ["listed"]
 

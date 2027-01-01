@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.tools`: a flow's own callbacks, offered to its agents over MCP."""
+"""`hmz.harnessdrivers._engine.tools`: a flow's own callbacks, offered to its agents over MCP."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from typing import Any, NoReturn
 import pytest
 from pydantic import BaseModel, Field
 
-from hmz.coganchor import __version__
-from hmz.coganchor._internal.model.reflective import ReflectiveTool
-from hmz.coganchor.agents.tools import PROTOCOL, Toolbox, ToolFailed, serve
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.drivers._internal.version import version
+from hmz.harnessdrivers._engine.tools import PROTOCOL, Toolbox, ToolFailed, serve
 
 
 class _Task(BaseModel):
@@ -83,7 +83,7 @@ def test_serve_initialize() -> None:
         "result": {
             "protocolVersion": PROTOCOL,
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "humanize", "version": __version__},
+            "serverInfo": {"name": "humanize", "version": version()},
         },
     }
 

@@ -471,7 +471,7 @@ class Listing:
         """What some tokens came to, in US dollars, and whether that is all of it.
 
         Args:
-          usage: Tokens by kind, as `hmz.coganchor.agents.Usage` counts them.
+          usage: Tokens by kind, as `hmz.harnessdrivers._engine.event.Usage` counts them.
           model: What they were spent on.
           hour: How many cache writes went to a cache kept for an hour, which the list prices
             above a write to one kept for five minutes. What they cost beyond a five-minute

@@ -25,23 +25,17 @@ from codex_driver.agent import (
     turning,
 )
 from codex_driver.config import CodexAgentConfig
-from hmz.coganchor import models, prices, providers
-from hmz.coganchor._internal.model.nous import Graph, Node, Nous
-from hmz.coganchor.agents import (
-    Failed,
-    Moment,
-    Question,
-    Unrecoverable,
-    Verdict,
-)
-from hmz.coganchor.agents.base import KEEPING
-from hmz.coganchor.fence import READ, WRITE
+from hmz.drivers._internal.fence import READ, WRITE
 from hmz.drivers._internal.model.accounts import Model, Provider
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
+from hmz.drivers._internal.model.nous import Graph, Node, Nous
 from hmz.drivers._internal.steering import NotOpenError
+from hmz.harnessdrivers._engine import models, prices, providers
+from hmz.harnessdrivers._engine.base import KEEPING
+from hmz.harnessdrivers._engine.event import Failed, Question, Unrecoverable
+from hmz.harnessdrivers._engine.hooks import Moment, Verdict
 from hmz.harnessdrivers._shared.placed import grant
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import Process, Spawner, offering
 from tests.support.daemon.agents_helpers import (
     CodexServer as _Server,
 )
@@ -60,6 +54,7 @@ from tests.support.daemon.agents_helpers import (
 from tests.support.daemon.agents_helpers import (
     codex_servers as _servers,
 )
+from tests.support.harness.doubles_u4 import Process, Spawner, offering
 from tests.support.homes import setting
 
 from ..support import book
@@ -68,7 +63,8 @@ from ..support.owner_scripted import Scripted
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from hmz.coganchor.agents import Occasion, Usage
+    from hmz.harnessdrivers._engine.event import Usage
+    from hmz.harnessdrivers._engine.hooks import Occasion
 
 
 @pytest.fixture(autouse=True)

@@ -10,14 +10,14 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor.agents import session_process
-from hmz.coganchor.agents.background import BackgroundWait
-from hmz.coganchor.agents.event import Failed, Unrecoverable
-from hmz.coganchor.agents.session_process import StreamSessionBase
-from hmz.coganchor.agents.watchdog import Watchdog
-from hmz.coganchor.launch import Launch, popen
-from hmz.coganchor.owned import Process
-from tests.support.coganchor.doubles_core import Scripted
+from hmz.harnessdrivers._engine import session_process
+from hmz.harnessdrivers._engine.background import BackgroundWait
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
+from hmz.harnessdrivers._engine.launch import Launch, popen
+from hmz.harnessdrivers._engine.owned import Process
+from hmz.harnessdrivers._engine.session_process import StreamSessionBase
+from hmz.harnessdrivers._engine.watchdog import Watchdog
+from tests.support.harness.doubles_core import Scripted
 
 from ....support.owner_here import Here
 
@@ -25,15 +25,15 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from hmz.coganchor.agents.base import AgentBase, SessionBase
-    from hmz.coganchor.agents.event import Event
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
+    from hmz.harnessdrivers._engine.event import Event
 
 pytestmark = pytest.mark.usefixtures("_quickly")
 
 
 @pytest.fixture
 def _quickly(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("hmz.coganchor.agents.watchdog._TICK", 0.02)
+    monkeypatch.setattr("hmz.harnessdrivers._engine.watchdog._TICK", 0.02)
 
 
 @pytest.fixture

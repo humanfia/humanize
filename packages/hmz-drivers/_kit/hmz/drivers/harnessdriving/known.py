@@ -1,7 +1,7 @@
 """The harness drivers there are, and what each serves a flow, as their `hmz.toml` files say.
 
-What coganchor's registry seam (:mod:`hmz.coganchor.harnessed`) is answered with, and what the
-flow API's tables are answered with for a harness that is a package: its names, its agent
+What the engine's registry seam (:mod:`hmz.harnessdrivers._engine.harnessed`) is answered with, and
+what the flow API's tables are answered with for a harness that is a package: its names, its agent
 mixins, the reflective tools it takes and whether its turns work in an environment. Read once
 per :func:`~.finding.stamp`, so that asking a thousand times a second costs a few `stat` calls.
 
@@ -15,7 +15,7 @@ import time
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from hmz.coganchor.harnessed import Described
+from hmz.harnessdrivers._engine.harnessed import Described
 
 from .finding import Found, Package, harnesses, places, stamp
 

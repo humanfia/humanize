@@ -31,16 +31,16 @@ import urllib.parse
 import urllib.request
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from hmz.coganchor import launch, providers
-from hmz.coganchor.backends import named
 from hmz.drivers._internal.model.accounts import Model
+from hmz.harnessdrivers._engine import launch, providers
+from hmz.harnessdrivers._engine.backends import named
 
 if TYPE_CHECKING:
     import subprocess
     from collections.abc import Callable, Mapping
     from typing import IO
 
-    from hmz.coganchor.backends import Profile
+    from hmz.harnessdrivers._engine.backends import Profile
 
 __all__ = ["listed", "offered", "on_this_machine"]
 
@@ -104,7 +104,7 @@ def listed(
       provider: The account, or "" for the CLI as whoever is at this machine already runs it.
       kept: Whether there is an answer of this account's already.
       seconds: How long the backend is given to answer, for the times it is the one asked.
-      runs: What runs the backend's own command in place of :func:`hmz.coganchor.launch.run`.
+      runs: What runs the backend's own command in place of :func:`.launch.run`.
 
     Returns:
       What was said, in its own order and with each model named once; None where `kept` and
@@ -154,7 +154,7 @@ def _asking(
       profile: The backend.
       provider: The account, or "" for the CLI as it already runs.
       seconds: How long it is given to answer.
-      runs: What runs its command, :func:`hmz.coganchor.launch.run` where None.
+      runs: What runs its command, :func:`hmz.harnessdrivers._engine.launch.run` where None.
 
     Returns:
       The environment a turn of that account runs under, and what runs the backend's own
@@ -166,7 +166,7 @@ def _asking(
     Raises:
       ValueError: If that backend has no account of that name.
     """
-    from hmz.coganchor.owned import unsessioned
+    from hmz.harnessdrivers._engine.owned import unsessioned
 
     held = providers.find(profile.name, provider) if provider else None
     if provider and held is None:
@@ -413,7 +413,7 @@ def _asked_how(cli: str) -> _Asking:
     A backend whose driver cannot list its models -- or that no driver answers, as a CLI
     added by hand -- is asked no way, offers nothing before it is and takes an effort ladder.
     """
-    from hmz.coganchor import harnessed
+    from hmz.harnessdrivers._engine import harnessed
 
     packaged = harnessed.capable(cli, harnessed.CanListModels)
     if packaged is not None:

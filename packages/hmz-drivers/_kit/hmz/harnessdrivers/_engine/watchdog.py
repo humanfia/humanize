@@ -14,7 +14,7 @@ stream the turn is read from, the way a retry and a fallback do -- an interventi
 see reads exactly like the stall it was fixing.
 
 What the clock is set to is a fact about the backend rather than a number chosen here:
-:mod:`hmz.coganchor.backends` says how long each of them may go without a word, and how much of a
+:mod:`.backends` says how long each of them may go without a word, and how much of a
 conversation survives its transport being put down. Generous on purpose. A turn thinks for
 minutes and says nothing for most of them, so a window short enough to catch a wedge quickly
 is a window that kills healthy turns, and killing a healthy turn is the worse mistake: a
@@ -35,7 +35,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Self
 
-from hmz.coganchor import backends
+from hmz.harnessdrivers._engine import backends
 
 from .event import Event, Failed, Stopped
 
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator
     from types import TracebackType
 
-    from hmz.coganchor.owned import Look, Process
+    from hmz.harnessdrivers._engine.owned import Look, Process
 
     from .base import AgentBase, SessionBase
 

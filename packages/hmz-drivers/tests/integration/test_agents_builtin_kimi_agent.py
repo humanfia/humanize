@@ -12,18 +12,15 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 import websockets.sync.client
 
-from hmz.coganchor import models
-from hmz.coganchor.agents import (
-    KEEPING,
-    Failed,
-    ReflectiveTool,
-    Unrecoverable,
-    driver,
-)
-from hmz.coganchor.agents.hooks import Moment, Occasion, Verdict
-from hmz.coganchor.agents.skills import Loaded
 from hmz.drivers._internal.model.accounts import Model
+from hmz.drivers._internal.model.reflective import ReflectiveTool
 from hmz.drivers._internal.steering import NotOpenError
+from hmz.harnessdrivers._engine import models
+from hmz.harnessdrivers._engine.base import KEEPING
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
+from hmz.harnessdrivers._engine.harnessed import driver
+from hmz.harnessdrivers._engine.hooks import Moment, Occasion, Verdict
+from hmz.harnessdrivers._engine.skills import Loaded
 from kimi_driver.kimi_agent import (
     LOG_LEVELS,
     READABLE,
@@ -32,9 +29,9 @@ from kimi_driver.kimi_agent import (
     KimiCodeCLISession,
 )
 from tests.support import standing
-from tests.support.coganchor.doubles_core import Run
-from tests.support.coganchor.doubles_u4 import offering
-from tests.support.coganchor.doubles_u5 import (
+from tests.support.harness.doubles_core import Run
+from tests.support.harness.doubles_u4 import offering
+from tests.support.harness.doubles_u5 import (
     Process,
     configured,
     heard,
@@ -49,7 +46,7 @@ from ..support.owner_scripted import Held, Scripted
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from hmz.coganchor.agents.event import Event, Question
+    from hmz.harnessdrivers._engine.event import Event, Question
 
 
 @pytest.fixture(autouse=True)

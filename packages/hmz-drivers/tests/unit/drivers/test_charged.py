@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import models as catalogue
-from hmz.coganchor.agents import Event, Failed, Unrecoverable, Usage
-from hmz.coganchor.types import Billing, Counting
+from hmz.drivers._internal.model.budget import Billing, Counting
 from hmz.drivers._internal.peer import Cancelled, LostError
 from hmz.drivers.harnessdriving import accounts, faults, params
 from hmz.drivers.harnessdriving.channel import Channel
+from hmz.harnessdrivers._engine import models as catalogue
+from hmz.harnessdrivers._engine.event import Event, Failed, Unrecoverable, Usage
 
 from .harness_here import Host, Peer, refusal, scripted, serving
 

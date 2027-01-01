@@ -1,4 +1,4 @@
-"""Harness drivers, as coganchor asks after them: the interface, and the registry seam.
+"""Harness drivers, as the engine asks after them: the interface, and the registry seam.
 
 A harness -- one coding agent CLI, the `claude` of `-a coder=claude/...` -- is driven by a
 harness driver: a directory whose `hmz.toml` is of `type = "harness-driver"`, naming an object
@@ -14,7 +14,7 @@ The interface is declared here, in the layer that drives harnesses, and is what
 finding them reads `hmz.toml` files where the runtime keeps them, which is a layer above. So
 that layer registers a :class:`Registry` with :func:`register` when it is imported, as the
 engine registers itself with the flow API; the first ask made before anything imported it
-imports :data:`DEFAULT` by name, the one place coganchor reaches above itself.
+imports :data:`DEFAULT` by name, the one place the engine reaches above itself.
 
 Every capability is one method answering a record. The records are frozen, and a package
 answers the same one every time it is asked.
@@ -32,12 +32,12 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents.base import AgentBase
-    from hmz.coganchor.agents.config import AgentConfig
-    from hmz.coganchor.agents.skills import Skill
-    from hmz.coganchor.owned import Permit
-    from hmz.coganchor.profile import Profile
     from hmz.drivers._internal.model.accounts import Model, Provider
+    from hmz.harnessdrivers._engine.base import AgentBase
+    from hmz.harnessdrivers._engine.config import AgentConfig
+    from hmz.harnessdrivers._engine.owned import Permit
+    from hmz.harnessdrivers._engine.skills import Skill
+    from hmz.harnessdrivers.profile import Profile
 
 __all__ = [
     "DEFAULT",
@@ -135,8 +135,8 @@ class CanReadTraces(Protocol):
           home: The CLI's home, :meth:`Profile.directory` or a copy laid out as it, its own
             links followed. An agent's fence may write there, so a file under it is read on a
             descriptor opened through no link (:func:`hmz.drivers.tracing.session.records`,
-            :func:`hmz.coganchor.beneath.opened`), and a database opened by its name is
-            checked first (:func:`hmz.coganchor.beneath.reached`).
+            :func:`hmz.drivers._internal.beneath.opened`), and a database opened by its name is
+            checked first (:func:`hmz.drivers._internal.beneath.reached`).
           workspace: The workspace whose sessions are wanted, absolute, or None for every one.
           sessions: The ids to keep, as `<harness>:<id>` keys, or None for every session.
           window: The epoch seconds a record must fall within, both ends included.
@@ -524,6 +524,43 @@ def driven(name: str, *, prepare: bool = False) -> HarnessDriver | None:
 def _set_drove(kept: tuple[object, object, dict[str, HarnessDriver]]) -> None:
     global _drove  # noqa: PLW0603 -- one table of the drivers a process
     _drove = kept
+
+
+def driver(
+    backend: str, *, prepare: bool = True
+) -> tuple[type[AgentBase], type[AgentConfig]]:
+    """What drives one backend, whether Humanize wrote the driver or somebody added the CLI.
+
+    Args:
+      backend: The backend, by the name a command line calls it.
+      prepare: Whether what its harness driver depends on is installed where it is not yet,
+        as what is about to drive it does; False for whoever only asks what it is, which a
+        driver missing what it depends on refuses (:func:`driven`).
+
+    Returns:
+      The agent class and the config class to build it from: the harness driver's own that
+      answers the name. A CLI added by hand is driven by the
+      one class that speaks the Agent Client Protocol, since the protocol is the whole of
+      what is known about it.
+
+    Raises:
+      KeyError: If nothing here drives it and nobody has added it.
+      ValueError: If it was written down as an added CLI that cannot be read as one, or a
+        harness driver answers it that will not load, or with `prepare` False, whose
+        dependencies are not installed.
+    """
+    from hmz.harnessdrivers._engine import backends
+    from hmz.harnessdrivers._engine.acp import AcpAgent, AcpAgentConfig
+
+    packaged = driven(backend, prepare=prepare)
+    if packaged is not None:
+        return (packaged.agent, packaged.config)
+    if backend in backends.unclaimed():
+        return (AcpAgent, AcpAgentConfig)
+    why = backends.broken(backend)
+    if why is not None:
+        raise ValueError(why)
+    raise KeyError(backend)
 
 
 def capable[T](name: str, capability: type[T]) -> T | None:

@@ -15,20 +15,19 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import backends
-from hmz.coganchor.agents import (
+from hmz.drivers._internal.model.accounts import Provider
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine import backends
+from hmz.harnessdrivers._engine.acp import (
     AcpAgent,
     AcpAgentConfig,
+    AcpConnection,
     AcpSession,
-    Failed,
     McpServer,
-    ReflectiveTool,
-    Unrecoverable,
 )
-from hmz.coganchor.agents.acp import AcpConnection
-from hmz.coganchor.launch import Launch, popen
-from hmz.coganchor.types import Provider
-from tests.support.coganchor.doubles_u4 import Process, Spawner
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
+from hmz.harnessdrivers._engine.launch import Launch, popen
+from tests.support.harness.doubles_u4 import Process, Spawner
 
 from ....support.owner_here import Here
 from ....support.owner_scripted import Scripted
@@ -544,7 +543,7 @@ def test_an_agent_goes_without_a_fence_only_where_its_session_says_so(
         asked.append(argv)
         return popen(Launch(argv, owned=scripted), **kwargs)
 
-    monkeypatch.setattr("hmz.coganchor.agents.acp.popen", starting)
+    monkeypatch.setattr("hmz.harnessdrivers._engine.acp.popen", starting)
     if native:
 
         def says(_self: AcpSession) -> dict[str, Any]:
@@ -578,7 +577,7 @@ def test_a_terminal_is_a_program_of_the_session_where_the_owner_starts_the_agent
             raise OSError("not run here")
         return popen(Launch(argv, owned=scripted), **kwargs)
 
-    monkeypatch.setattr("hmz.coganchor.agents.acp.popen", starting)
+    monkeypatch.setattr("hmz.harnessdrivers._engine.acp.popen", starting)
     ls = {
         "command": "printf",
         "args": ["%s|", "a b"],
@@ -702,7 +701,7 @@ def _speaking() -> dict[str, tuple[str, ...]]:
 def _declaring(
     hosts: tuple[str, ...], state: tuple[str, ...]
 ) -> Callable[[str], tuple[tuple[str, ...], tuple[str, ...]]]:
-    """`hmz.coganchor.backends.declared`, for a CLI added with these."""
+    """`hmz.harnessdrivers._engine.backends.declared`, for a CLI added with these."""
 
     def declared(name: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
         del name

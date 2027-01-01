@@ -1,6 +1,6 @@
 """A command for a library that starts its harness itself, which has the owner start it.
 
-The library starts :mod:`hmz.coganchor.relay` in the harness's place. That connects to a socket of
+The library starts :mod:`.relay` in the harness's place. That connects to a socket of
 this process's, in the directory that `runs.given` names and of this user's alone, and hands over
 its streams: this process has the owner start the program, and copies between the two.
 
@@ -26,14 +26,14 @@ from typing import TYPE_CHECKING, Any
 
 import psutil
 
-from hmz.coganchor import relay
-from hmz.coganchor.launch import Launch
-from hmz.coganchor.owned import Refused, unsessioned
+from hmz.harnessdrivers._engine import relay
+from hmz.harnessdrivers._engine.launch import Launch
+from hmz.harnessdrivers._engine.owned import Refused, unsessioned
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from hmz.coganchor.owned import Process, Start
+    from hmz.harnessdrivers._engine.owned import Process, Start
 
 __all__ = ["Relayed", "relayed"]
 
@@ -185,7 +185,7 @@ def relayed(launch: Sequence[str]) -> Relayed:
 
     Args:
       launch: The harness's command, as the agent built it
-        (:meth:`~hmz.coganchor.agents.base.AgentBase.spawned`). What the library adds to the
+        (:meth:`~hmz.harnessdrivers._engine.base.AgentBase.spawned`). What the library adds to the
         command it was given comes after it.
 
     Raises:

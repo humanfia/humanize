@@ -1,4 +1,4 @@
-"""`hmz.coganchor.statepaths`: which files are the agent's own rather than the project's."""
+"""`_engine.statepaths`: which files are the agent's own rather than the project's."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.coganchor import statepaths
-from hmz.coganchor.fence import Fence
-from hmz.coganchor.statepaths import profile_for, resolve
+from hmz.drivers._internal.fence import Fence
+from hmz.harnessdrivers._engine import statepaths
+from hmz.harnessdrivers._engine.statepaths import profile_for, resolve
 
 if TYPE_CHECKING:
     from pathlib import Path

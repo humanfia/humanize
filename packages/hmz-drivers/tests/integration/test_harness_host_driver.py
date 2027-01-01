@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.agents import KINDS
 from hmz.drivers.manifest import HarnessDriver, read
+from hmz.harnessdrivers._engine.event import KINDS
 from tests.support import doubles_core
 from tests.support.loopback import Bound
 

@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.codenames`: what an agent nobody named is called."""
+"""`hmz.harnessdrivers._engine.codenames`: what an agent nobody named is called."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.agents.codenames import (
+from hmz.harnessdrivers._engine.codenames import (
     HEIRS,
     JOINED,
     JOINS,

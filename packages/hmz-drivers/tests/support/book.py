@@ -14,7 +14,7 @@ from .settled import writes
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from hmz.coganchor._internal.model.nous import Graph, Node, Nous
+    from hmz.drivers._internal.model.nous import Graph, Node, Nous
 
 
 def _node(one: Node) -> dict[str, Any]:

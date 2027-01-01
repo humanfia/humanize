@@ -6,7 +6,11 @@ import contextlib
 import threading
 from typing import TYPE_CHECKING, Any
 
-from hmz.coganchor.agents import BACKGROUND_CLEANUP, BACKGROUND_WAIT, BackgroundWait
+from hmz.harnessdrivers._engine.background import (
+    BACKGROUND_CLEANUP,
+    BACKGROUND_WAIT,
+    BackgroundWait,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator

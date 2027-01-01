@@ -28,7 +28,7 @@ A flow's permission is held around such a CLI from outside and nowhere else: not
 of a sandbox it may have, so :meth:`AcpAgent.natively` claims none of the fence and the plain
 cog it runs under holds the whole of it. Nor is anything known of where it keeps its state or
 which hosts its model is at, which is what a fence has to leave it -- so both are declared
-where the CLI was added (:func:`hmz.coganchor.backends.declared`), and a permission that cuts
+where the CLI was added (:func:`.backends.declared`), and a permission that cuts
 the network from a CLI nobody declared a host for is refused rather than run into a turn that
 cannot reach its own model. What this client does itself for the agent is held to the same
 fence: a file it reads or writes, and a tool call it permits, that the fence would not let the
@@ -63,9 +63,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.coganchor.launch import Launch, popen, run
-from hmz.coganchor.owned import Refused, work_file
 from hmz.drivers._internal.model.accounts import AUTO
+from hmz.harnessdrivers._engine.launch import Launch, popen, run
+from hmz.harnessdrivers._engine.owned import Refused, work_file
 
 from . import stderr
 from .background import BackgroundWait
@@ -82,8 +82,8 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.fence import Fence
-    from hmz.coganchor.owned import Process
+    from hmz.drivers._internal.fence import Fence
+    from hmz.harnessdrivers._engine.owned import Process
 
 #: The version of the protocol this speaks, as an integer. Sent on the way in and read back
 #: out of the answer: an agent answers with the version it will actually speak, which is the
@@ -616,7 +616,7 @@ class AcpSession(SessionBase):
         The hosts its model is at, for where the session has no network. Nothing is said for one
         that declared none.
         """
-        from hmz.coganchor import backends
+        from hmz.harnessdrivers._engine import backends
 
         hosts, _ = backends.declared(self._agent.backend)
         return {"needs": {"hosts": list(hosts)}} if hosts else {}
@@ -1363,7 +1363,7 @@ class AcpAgentConfig(AgentConfig):
 
     What such a CLI needs under a flow's permission -- the hosts its model is at, the paths it
     keeps its state at -- is not here but where it was added, beside its command
-    (:func:`hmz.coganchor.backends.declared`): it is a fact about the CLI installed on this
+    (:func:`.backends.declared`): it is a fact about the CLI installed on this
     machine rather than about one agent made of it.
     """
 
@@ -1414,7 +1414,7 @@ class AcpAgent(AgentBase):
         Raises:
           ValueError: If nothing says how to start it, which is a CLI that was never added.
         """
-        from hmz.coganchor import backends
+        from hmz.harnessdrivers._engine import backends
 
         given = tuple(getattr(self.config, "command", ()) or ())
         if given:
@@ -1456,8 +1456,8 @@ class AcpAgent(AgentBase):
         """
         if fence.online or fence.hosts:
             return ""
-        from hmz.coganchor import backends
         from hmz.drivers._internal import settings
+        from hmz.harnessdrivers._engine import backends
 
         cli = getattr(self.config, "cli", "") or self.backend
         if backends.declared(cli)[0]:

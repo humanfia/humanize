@@ -22,22 +22,13 @@ from claude_driver.claude_agent import (
     ClaudeCodeAgentConfig,
 )
 from dsh_driver.agent import DshAgent, DshAgentConfig
-from hmz.coganchor import models
-from hmz.coganchor._internal.model.nous import Graph, Node, Nous
-from hmz.coganchor.agents import (
-    AgentBase,
-    Budget,
-    Event,
-    Failed,
-    Moment,
-    Occasion,
-    Question,
-    SessionBase,
-    Unrecoverable,
-    Verdict,
-)
-from hmz.coganchor.agents.session_process import StreamSessionBase
 from hmz.drivers._internal.model.accounts import Model
+from hmz.drivers._internal.model.nous import Graph, Node, Nous
+from hmz.harnessdrivers._engine import models
+from hmz.harnessdrivers._engine.config import Budget
+from hmz.harnessdrivers._engine.event import Event, Failed, Question, Unrecoverable
+from hmz.harnessdrivers._engine.hooks import Moment, Occasion, Verdict
+from hmz.harnessdrivers._engine.session_process import StreamSessionBase
 from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
@@ -47,7 +38,6 @@ from mcode_driver.mcode_agent import (
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
 )
-from tests.support.coganchor.doubles_u4 import offering
 from tests.support.daemon.agents_helpers import CLAUDE as CLAUDE_RUN
 from tests.support.daemon.agents_helpers import CLAUDE_SPENDING
 from tests.support.daemon.agents_helpers import OPENCODE as OPENCODE_REACHING
@@ -58,6 +48,7 @@ from tests.support.doubles_agents import (
     serving,
     standins,
 )
+from tests.support.harness.doubles_u4 import offering
 from tests.support.homes import setting
 
 from ..support import book
@@ -66,6 +57,8 @@ from ..support.owner_scripted import fenced, refusing
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
 
 
 CLAUDE = ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")

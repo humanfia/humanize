@@ -28,7 +28,7 @@ from .harness_owner import BUILTIN
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator, Mapping
 
-    from hmz.coganchor.owned import Permit
+    from hmz.harnessdrivers._engine.owned import Permit
 
     from .harness_owner import Owner
 

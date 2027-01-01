@@ -9,20 +9,18 @@ import time
 import weakref
 from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import psutil
 import pytest
 
 from codex_driver.agent import CodexAgent
-from hmz.coganchor.agents import (
-    AgentBase,
-    Event,
-    Failed,
-    SessionBase,
-    Stopped,
-)
+from hmz.harnessdrivers._engine.event import Event, Failed, Stopped
 from tests.support.daemon.agents_helpers import CODEX_CONFIG as CONFIG
 from tests.support.doubles_agents import CODEX, Standins, standins
+
+if TYPE_CHECKING:
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
 
 
 @pytest.fixture

@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents.event`: what a turn says, what it costs, and how it fails."""
+"""`hmz.harnessdrivers._engine.event`: what a turn says, what it costs, and how it fails."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from hmz.coganchor.agents.event import (
+from hmz.harnessdrivers._engine.event import (
     KINDS,
     Event,
     Failed,

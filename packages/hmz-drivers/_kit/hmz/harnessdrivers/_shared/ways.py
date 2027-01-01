@@ -8,7 +8,8 @@ CLI makes it, and :data:`SWARM`, what goes before the rung of a turn taken as a 
 
 from __future__ import annotations
 
-from hmz.coganchor.types import Asked, Provider, Way, accounts
+from hmz.drivers._internal.model import accounts
+from hmz.drivers._internal.model.accounts import Asked, Provider, Way
 
 __all__ = ["AUTO", "SWARM", "Asked", "Provider", "Way"]
 

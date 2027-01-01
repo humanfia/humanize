@@ -7,8 +7,8 @@ reach to run at all.
 
 Nothing is held to one here. A driver draws one to answer whether its CLI could be held to a
 permission, and to say how much of it the CLI can be told natively
-(:meth:`hmz.coganchor.agents.AgentBase.natively`). Whoever starts the CLI draws its own, and
-holds the CLI to that.
+(:meth:`hmz.harnessdrivers._engine.base.AgentBase.natively`). Whoever starts the CLI draws its own,
+and holds the CLI to that.
 
 The person at the machine may name a CLI in `sandbox.native`, whose own sandbox then holds what
 it can say of the fence around the commands the CLI runs, and nothing around the CLI itself
@@ -396,7 +396,7 @@ def stores() -> tuple[str, ...]:
     own with the machine directory its process had before (:func:`hmz.places.private_roots`).
     Each as named, its links not followed. What Humanize keeps clear of by what each is,
     however a path names it, as it acts for an agent outside its fence
-    (:meth:`hmz.coganchor.beneath.Resolved.allowed`); whoever holds a CLI to a
+    (:meth:`hmz.drivers._internal.beneath.Resolved.allowed`); whoever holds a CLI to a
     fence finds its own to keep out of that one's grants.
 
     Nothing is made, and nothing there is judged: whether a store is there, and what it is, or
@@ -457,7 +457,7 @@ def _ours() -> tuple[str, ...]:
     has run: a link an agent changes later, in a directory it may write, leads nowhere new.
     """
     executable = Path(sys.executable).resolve()
-    imported = Path(__file__).resolve().parents[3]
+    imported = Path(__file__).resolve().parents[4]
     return (
         sys.executable,
         sys.prefix,
@@ -752,8 +752,8 @@ class Fence:
         """What is left to fence from outside once part of it is fenced some other way.
 
         What a driver whose CLI enforces part of this fence itself returns from
-        :meth:`hmz.coganchor.agents.AgentBase.natively`: the filesystem taken off leaves the
-        whole of it writable here, carve-outs and all, and the network taken off leaves it
+        :meth:`hmz.harnessdrivers._engine.base.AgentBase.natively`: the filesystem taken off leaves
+        the whole of it writable here, carve-outs and all, and the network taken off leaves it
         online here. Both taken off leaves a fence that is :attr:`open`, which puts nothing
         around the CLI.
 
@@ -971,8 +971,8 @@ def natives() -> frozenset[str]:
     """The CLIs this machine's settings hand their own fence to: `sandbox.native`.
 
     Each is held by its own sandbox rather than from outside, where its driver can say the
-    fence to that sandbox (:meth:`hmz.coganchor.agents.AgentBase.natively`) -- which holds
-    the commands the CLI runs and nothing else, so that this is the person at the machine
+    fence to that sandbox (:meth:`hmz.harnessdrivers._engine.base.AgentBase.natively`) -- which
+    holds the commands the CLI runs and nothing else, so that this is the person at the machine
     trading what the fence holds for something they asked for, never a default.
 
     Returns:

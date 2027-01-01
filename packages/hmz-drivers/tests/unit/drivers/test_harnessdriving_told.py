@@ -9,26 +9,24 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import backends
-from hmz.coganchor import fence as coganchor_fence
-from hmz.coganchor.agents import (
-    Failed,
-    Moment,
-    Occasion,
-    Question,
-    Stopped,
-    Unfenced,
-    Unrecoverable,
-    Usage,
-    Verdict,
-)
-from hmz.coganchor.types import Billing, Counting
+from hmz.drivers._internal import fence as fences
+from hmz.drivers._internal.model.budget import Billing, Counting
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers._internal.wire import Fault
 from hmz.drivers.harnessdriving import faults, fencing, params
 from hmz.drivers.harnessdriving.channel import Channel
 from hmz.drivers.harnessdriving.moments import Moments
 from hmz.drivers.harnessdriving.waiting import Late, Turnstile, waited
+from hmz.harnessdrivers._engine import backends
+from hmz.harnessdrivers._engine.config import Unfenced
+from hmz.harnessdrivers._engine.event import (
+    Failed,
+    Question,
+    Stopped,
+    Unrecoverable,
+    Usage,
+)
+from hmz.harnessdrivers._engine.hooks import Moment, Occasion, Verdict
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -300,7 +298,7 @@ def test_the_fence_is_the_permission_s_rules_around_the_workdir(
         asked.append((profile, environ))
         return ("api.example.com",)
 
-    monkeypatch.setattr(coganchor_fence.Fence, "of", of)
+    monkeypatch.setattr(fences.Fence, "of", of)
     monkeypatch.setattr(backends, "reachable", reachable)
     profile: Any = object()
     said = {

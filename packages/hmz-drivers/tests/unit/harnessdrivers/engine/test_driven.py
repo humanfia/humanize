@@ -1,4 +1,4 @@
-"""`hmz.coganchor.agents`: which class drives which backend, and what the package says."""
+"""Which class drives which backend."""
 
 from __future__ import annotations
 
@@ -6,15 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from hmz.coganchor import agents, backends, harnessed
-from hmz.coganchor.agents import (
-    AcpAgent,
-    AcpAgentConfig,
-    AgentBase,
-    AgentConfig,
-    driver,
-)
-from hmz.drivers._internal.model.accounts import SWARM
+from hmz.harnessdrivers._engine import backends, harnessed
+from hmz.harnessdrivers._engine.acp import AcpAgent, AcpAgentConfig
+from hmz.harnessdrivers._engine.base import AgentBase
+from hmz.harnessdrivers._engine.config import AgentConfig
+from hmz.harnessdrivers._engine.harnessed import driver
 
 
 @pytest.fixture(autouse=True)
@@ -67,11 +63,3 @@ def test_driver_of_an_added_cli_written_wrong_says_why(
     monkeypatch.setattr(backends, "broken", broken)
     with pytest.raises(ValueError, match=r"clis\.mycli: command must be a list"):
         driver("mycli")
-
-
-def test_all_is_what_the_package_has() -> None:
-    assert len(set(agents.__all__)) == len(agents.__all__)
-    for name in agents.__all__:
-        assert hasattr(agents, name), name
-    assert "driver" not in agents.__all__
-    assert agents.SWARM is SWARM

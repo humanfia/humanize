@@ -1,9 +1,9 @@
-"""`hmz.coganchor.agents.clis`: the command lines shelved for an agent, answered by name."""
+"""`hmz.harnessdrivers._engine.clis`: the command lines shelved for an agent, answered by name."""
 
 from __future__ import annotations
 
-from hmz.coganchor._internal.model.reflective import ReflectiveCommand, ReflectiveTool
-from hmz.coganchor.agents.clis import Shelf
+from hmz.drivers._internal.model.reflective import ReflectiveCommand, ReflectiveTool
+from hmz.harnessdrivers._engine.clis import Shelf
 
 
 def _tix() -> ReflectiveTool:

@@ -34,8 +34,8 @@ from pathlib import Path
 said = json.loads(sys.argv[1])
 before = dict(os.environ)
 
-from hmz.coganchor import providers
-from hmz.coganchor.types import Provider
+from hmz.drivers._internal.model.accounts import Provider
+from hmz.harnessdrivers._engine import providers
 from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,

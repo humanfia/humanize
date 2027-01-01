@@ -346,7 +346,7 @@ class Spawner:
 
 
 def offering(*listed: Model) -> Callable[..., tuple[Model, ...]]:
-    """`hmz.coganchor.models.offered` for an account whose catalogue lists these."""
+    """`hmz.harnessdrivers._engine.models.offered` for an account whose catalogue lists these."""
 
     def offered(cli: str, provider: str = "") -> tuple[Model, ...]:
         del cli, provider

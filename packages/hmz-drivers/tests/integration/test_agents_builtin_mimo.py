@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import backends, providers
-from hmz.coganchor.owned import Refused
+from hmz.harnessdrivers._engine import backends, providers
+from hmz.harnessdrivers._engine.owned import Refused
 from hmz.harnessdrivers._shared.opencode.opencode_agent import OpencodeAgent
 from hmz.harnessdrivers.engine import Failed, Unserved
 from mimo_driver.mimo_agent import (
@@ -24,7 +24,7 @@ from mimo_driver.mimo_agent import (
     MimoCodeSession,
 )
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import Spawner
+from tests.support.harness.doubles_u4 import Spawner
 
 from ..support.owner_scripted import Held, Scripted
 
@@ -95,7 +95,7 @@ def _turn(session_id: str = "ses-1", **tokens: Any) -> list[dict[str, Any]]:
 
 
 def _gateway(provider: object) -> dict[str, str]:
-    """`hmz.coganchor.providers.environ` for an account made by a gateway way."""
+    """`hmz.harnessdrivers._engine.providers.environ` for an account made by a gateway way."""
     del provider
     return {"MIMO_GATEWAY_URL": "http://gw"}
 

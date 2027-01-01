@@ -1,6 +1,6 @@
 """Writing a file whole: beside it under a name of its own, then moved over it.
 
-Every file coganchor keeps is read by whoever opens it next, and two `hmz` at once -- a menu
+Every file kept here is read by whoever opens it next, and two `hmz` at once -- a menu
 saving while a script runs, two interfaces on one home -- both write the same ones. So each is
 written beside itself and moved into place, which makes a reader find the old one or the new
 one and never half of each; and beside it under a name nothing else will pick, because two
@@ -11,7 +11,7 @@ refuses.
 Either by its path, or by its name in a directory held open (`dir_fd`): then it is written,
 moved and linked there, and nothing on its way is looked up again -- how Humanize writes
 outside an agent's fence where its directory was reached through no link
-(:mod:`hmz.coganchor.beneath`).
+(:mod:`hmz.drivers._internal.beneath`).
 """
 
 from __future__ import annotations

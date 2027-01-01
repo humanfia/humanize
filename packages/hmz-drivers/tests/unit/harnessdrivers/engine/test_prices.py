@@ -1,4 +1,4 @@
-"""`hmz.coganchor.prices`: unit prices, and what tokens come to at them.
+"""`hmz.harnessdrivers._engine.prices`: unit prices, and what tokens come to at them.
 
 As the owner hands the list over: nothing here fetches it or keeps it.
 """
@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from hmz.coganchor import prices
+from hmz.harnessdrivers._engine import prices
 
 
 def _model(

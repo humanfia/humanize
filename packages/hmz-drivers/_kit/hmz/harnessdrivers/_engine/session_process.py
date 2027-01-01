@@ -21,7 +21,7 @@ from typing import (
     ClassVar,
 )
 
-from hmz.coganchor.launch import feeds, popen
+from hmz.harnessdrivers._engine.launch import feeds, popen
 
 from . import stderr
 from .background import _CUT_TEARDOWN_SECONDS, BackgroundWait
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.owned import Housed, Process
+    from hmz.harnessdrivers._engine.owned import Housed, Process
 
     from .base import AgentBase
 

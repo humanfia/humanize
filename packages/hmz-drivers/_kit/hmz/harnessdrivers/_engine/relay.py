@@ -3,7 +3,7 @@
 Run as `relay.py SOCKET ARG...`.
 
 For a library that starts its harness itself, in a process whose owner is to start it. The listener
-(:mod:`hmz.coganchor.relaying`) is sent this process's arguments, directory, environment and three
+(:mod:`.relaying`) is sent this process's arguments, directory, environment and three
 standard streams, and has a program started that reads and writes those. This process passes on what
 signals it, and ends as that program did. Where this process is gone, so is that program.
 
