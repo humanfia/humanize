@@ -2,23 +2,21 @@
 # Runs a command on a clean machine: a container of its own, which is gone with all it left once the
 # command has ended.
 #
-#   in-container.sh [--root] [--unfenced] COMMAND [ARGUMENT...]
+#   in-container.sh [--root] COMMAND [ARGUMENT...]
 #
 # With `--root` the command is root there, with every capability, and otherwise whoever runs this.
-# With `--unfenced` it needs no `coganchor`, and none is asked what it can hold here.
 #
 # It is cargo's runner for the test executables, by `--config 'target."cfg(unix)".runner = "…"'`,
-# and what pytest is run by. The checkout is where it is outside, as its path is compiled into them.
+# and pytest may be run by it. The checkout is where it is outside, as its path is compiled into them.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 repo="$(cd "$here/../../.." && pwd -P)"
 
-as=() home=/home/tests checks=()
+as=() home=/home/tests
 while [[ "${1:-}" == --* ]]; do
   case "$1" in
     --root) as=(--user 0 --cap-add ALL) home=/root ;;
-    --unfenced) checks+=(--unfenced) ;;
     *) echo "in-container.sh: no option $1" >&2; exit 2 ;;
   esac
   shift
@@ -71,4 +69,4 @@ exec docker run --rm --init --interactive \
   --volume /tmp --volume /homes --volume "$home" \
   --volume "$uv:/usr/local/bin/uv:ro" --volume "$pythons:$pythons:ro" ${made[@]+"${made[@]}"} \
   "${env[@]}" ${as[@]+"${as[@]}"} \
-  "$image" "$here/clean-machine.sh" ${checks[@]+"${checks[@]}"} -- "$@" <> <(:)
+  "$image" "$here/clean-machine.sh" -- "$@" <> <(:)

@@ -126,7 +126,7 @@ programs_wheel() {
   for one in dist/*; do
     case "$one" in
       *.whl) listed="$(unzip -Z1 "$one")" ;;
-      # By what each is too: `hmz/coganchor` is a directory, which its name does not say.
+      # By what each is too: a directory may have a name of theirs.
       *) listed="$(tar -tvzf "$one" | sed '/^d/d')" ;;
     esac
     if grep -E '(^|/)(coganchor|hmz-connector|hmz-daemon)$' <<< "$listed"; then

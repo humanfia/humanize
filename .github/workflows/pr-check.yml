@@ -132,7 +132,6 @@ jobs:
               - packages/hmz-drivers/*/hmz.toml
               - packages/hmz-drivers/*/*_driver/**
               - packages/hmz-flowrt/src/hmz/**
-              - packages/coganchor/ci/**
               - packages/hmz-drivers/tests/unit/**
               - packages/hmz-drivers/tests/support/**
               - packages/hmz-daemon/tests/composed/**
@@ -141,7 +140,7 @@ jobs:
               - tests/support/installed.py
               - tests/support/harnessdrivers/**
               - tests/support/daemon/**
-              - tests/support/coganchor/**
+              - tests/support/harness/**
               - tests/support/loopback.py
             unit-hmz-sdk-python:
               - *unit
@@ -188,7 +187,7 @@ jobs:
               - tests/support/doubles_core.py
               - tests/support/records.py
               - tests/support/standing.py
-              - tests/support/coganchor/**
+              - tests/support/harness/**
               - tests/support/loopback.py
               - tests/support/daemon/**
               - tests/support/doubles_agents.py
@@ -210,7 +209,7 @@ jobs:
               - protocol/daemon/openrpc.json
               - protocol/daemon/schemas/epic-record.schema.json
               - tests/integration/*_daemon*.py
-              - tests/support/coganchor/**
+              - tests/support/harness/**
               - tests/support/daemon/**
               - tests/support/doubles_agents.py
               - tests/support/doubles_ssh.py
@@ -348,7 +347,7 @@ jobs:
               - protocol/sdk-js/**
             rust-coganchor:
               - packages/coganchor/**
-              - packages/hmz-drivers/_kit/hmz/coganchor/**
+              - packages/hmz-drivers/_kit/hmz/drivers/_internal/fence/private.json
               - Cargo.toml
               - Cargo.lock
               - protocol/coganchor/**
@@ -449,7 +448,7 @@ jobs:
             target/debug/coganchor
             target/debug/hmz-connector
             target/debug/hmz-daemon
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/_kit/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-sdk-python/src/hmz/sdk/programs.sh', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/build.rs', 'packages/hmz-daemon/src/**', 'packages/hmz-drivers/*/hmz.toml', 'protocol/*/openrpc.json') }}
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/_kit/hmz/drivers/_internal/fence/private.json', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-sdk-python/src/hmz/sdk/programs.sh', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/build.rs', 'packages/hmz-daemon/src/**', 'packages/hmz-drivers/*/hmz.toml', 'protocol/*/openrpc.json') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -546,7 +545,7 @@ jobs:
             target/debug/coganchor
             target/debug/hmz-connector
             target/debug/hmz-daemon
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/_kit/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-sdk-python/src/hmz/sdk/programs.sh', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/build.rs', 'packages/hmz-daemon/src/**', 'packages/hmz-drivers/*/hmz.toml', 'protocol/*/openrpc.json') }}
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/_kit/hmz/drivers/_internal/fence/private.json', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-sdk-python/src/hmz/sdk/programs.sh', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/build.rs', 'packages/hmz-daemon/src/**', 'packages/hmz-drivers/*/hmz.toml', 'protocol/*/openrpc.json') }}
 
       - name: Build static musl debug binaries (fallback)
         if: ${{ matrix.needs_debug_bins && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -558,7 +557,7 @@ jobs:
         if: ${{ matrix.needs_coganchor }}
         with:
           path: target/debug/coganchor
-          key: coganchor-debug-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/_kit/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**') }}
+          key: coganchor-debug-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/_kit/hmz/drivers/_internal/fence/private.json', 'packages/coganchor/proto/**') }}
 
       - name: Build the coganchor that the daemon's tests run
         if: ${{ matrix.needs_coganchor && steps.coganchor-native.outputs.cache-hit != 'true' }}
@@ -598,7 +597,6 @@ jobs:
           RUN_INT: ${{ matrix.run_int }}
           RUN_JS: ${{ matrix.run_js }}
           RUN_VENDOR: ${{ matrix.run_vendor }}
-          RUN_RUST: ${{ matrix.run_rust }}
           RUN_MUSL_RELEASE: "false"
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/ci-run-task.sh run "$TASK"

@@ -53,7 +53,7 @@ struct Stores {
 
 static STORES: LazyLock<Stores> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
-        "../../../hmz-drivers/_kit/hmz/coganchor/fence/private.json"
+        "../../../hmz-drivers/_kit/hmz/drivers/_internal/fence/private.json"
     ))
     .expect("the bundled list of private stores")
 });
@@ -1038,7 +1038,7 @@ pub(crate) struct Outside {
 }
 
 /// `fence` as a path is judged where its links lead (`_within` in
-/// `hmz/src/hmz/coganchor/agents/base.py`): every root also where it is reached
+/// `packages/hmz-drivers/_kit/hmz/harnessdrivers/_engine/base.py`): every root also where it is reached
 /// ([`Fence::reach`]), its scratch among what it writes, and every carve-out also where it
 /// resolves, which can only keep out more.
 fn seen(fence: &Fence) -> Fence {
