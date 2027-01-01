@@ -25,7 +25,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -35,7 +35,7 @@ use std::thread;
 use serde_json::Value;
 
 use crate::anchor::{ExportTable, Outbox, Sink};
-use crate::fence::seat::OPEN;
+use crate::fence::seat::{self, OPEN};
 use crate::killing::kill_group;
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{CHUNK_SIZE, Frame, Meta, RemoteError, Stream};
@@ -377,45 +377,55 @@ fn begin(
     ready: &Ready,
     outbox: &Arc<dyn Outbox>,
 ) -> Result<(ExecSink, Session), RemoteError> {
-    let report = match ready.reports {
-        true => Some(crate::detach::pipe(false).map_err(|e| RemoteError::from_io(&e, None))?),
-        false => None,
-    };
+    let made = |error| RemoteError::from_io(&error, None);
+    // Nothing of these is anything else's that is started meanwhile: a copy of the slave would
+    // keep the master from ever reaching its end, and one of a pipe's writing end its reader.
+    let report = ready.reports.then(seat::pipe).transpose().map_err(made)?;
     let saying = report.as_ref().map(|(_, write)| write.as_raw_fd());
 
     // Looked up before the fork, as `sysconf` is not safe to call between it and the exec.
     // SAFETY: sysconf takes no pointers.
     let max_fd = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) }.clamp(3, 1 << 20) as libc::c_int;
-    let pty = if ready.tty {
+    // What the client's stdin goes to, what output comes from, and what a `RESIZE` sets the
+    // window of: a copy of the master, which neither ends the output nor holds it open, since
+    // that ends with the last copy of the slave.
+    let mut terminal = None;
+    let (input, outputs, [stdin, stdout, stderr]);
+    if ready.tty {
         let winsize = ready.winsize.map(|(rows, cols)| nix::pty::Winsize {
             ws_row: rows,
             ws_col: cols,
             ws_xpixel: 0,
             ws_ypixel: 0,
         });
-        let pty = nix::pty::openpty(winsize.as_ref(), None).map_err(nix_error)?;
-        // Close-on-exec, as `os.openpty` makes them: a copy of the slave anything else here
-        // starts would keep the master from ever reaching its end.
-        for fd in [&pty.master, &pty.slave] {
-            nix::fcntl::fcntl(
-                fd,
-                nix::fcntl::FcntlArg::F_SETFD(nix::fcntl::FdFlag::FD_CLOEXEC),
-            )
-            .map_err(nix_error)?;
-        }
-        Some(pty)
+        let (master, slave) = seat::terminal(winsize.as_ref()).map_err(made)?;
+        let copy = |fd: &OwnedFd| fd.try_clone().map_err(made);
+        [stdin, stdout, stderr] = [copy(&slave)?, copy(&slave)?, slave];
+        input = File::from(copy(&master)?);
+        terminal = Some(copy(&master)?);
+        outputs = vec![(File::from(master), Stream::Stdout)];
     } else {
-        None
-    };
-    let (mut child, master) = match pty {
-        Some(pty) => {
-            // The slave goes to the child; the parent's copies close with `spawn`'s command.
-            let child = spawn(ready, Some(&pty.slave), saying, max_fd)?;
-            drop(pty.slave);
-            (child, Some(File::from(pty.master)))
-        }
-        None => (spawn(ready, None, saying, max_fd)?, None),
-    };
+        let [(reads, feeds), (out, says), (err, warns)] = [
+            seat::pipe().map_err(made)?,
+            seat::pipe().map_err(made)?,
+            seat::pipe().map_err(made)?,
+        ];
+        // This end is this process's alone. The command's own is not changed by it.
+        nix::fcntl::fcntl(
+            &feeds,
+            nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::O_NONBLOCK),
+        )
+        .map_err(nix_error)?;
+        [stdin, stdout, stderr] = [reads, says, warns];
+        input = File::from(feeds);
+        outputs = vec![
+            (File::from(out), Stream::Stdout),
+            (File::from(err), Stream::Stderr),
+        ];
+    }
+    let mut child = spawn(ready, [&stdin, &stdout, &stderr], saying, max_fd)?;
+    // The command's own from here on: what it writes ends once it closes them.
+    drop([stdin, stdout, stderr]);
     // The command's copy of the report's writing end is its own: once it is closed there,
     // the report reaches its end.
     let report = report.map(|(read, write)| {
@@ -439,42 +449,6 @@ fn begin(
         let_go: Condvar::new(),
     });
     let (stdin, inbox) = mpsc::channel::<Option<Vec<u8>>>();
-
-    // What the client's stdin goes to, what output comes from, and what a `RESIZE` sets the
-    // window of: a copy of the master, which neither ends the output nor holds it open, since
-    // that ends with the last copy of the slave.
-    let mut terminal = None;
-    let (input, outputs): (Option<File>, Vec<(File, Stream)>) = match master {
-        Some(master) => {
-            let writer = master.try_clone().map_err(|e| abandon(&mut child, &e))?;
-            terminal = Some(OwnedFd::from(
-                master.try_clone().map_err(|e| abandon(&mut child, &e))?,
-            ));
-            (Some(writer), vec![(master, Stream::Stdout)])
-        }
-        None => {
-            let input = child
-                .stdin
-                .take()
-                .map(|pipe| File::from(OwnedFd::from(pipe)));
-            if let Some(input) = &input {
-                // This end is this process's alone. The command's own is not changed by it.
-                nix::fcntl::fcntl(
-                    input,
-                    nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::O_NONBLOCK),
-                )
-                .map_err(|e| abandon(&mut child, &e.into()))?;
-            }
-            let mut outputs = Vec::new();
-            if let Some(out) = child.stdout.take() {
-                outputs.push((File::from(OwnedFd::from(out)), Stream::Stdout));
-            }
-            if let Some(err) = child.stderr.take() {
-                outputs.push((File::from(OwnedFd::from(err)), Stream::Stderr));
-            }
-            (input, outputs)
-        }
-    };
 
     {
         let feeding = Feeding {
@@ -576,7 +550,7 @@ fn home() -> PathBuf {
 /// handed to it as [`FENCED_FD`], the one descriptor past its standard streams it keeps.
 fn spawn(
     ready: &Ready,
-    slave: Option<&OwnedFd>,
+    stdio: [&OwnedFd; 3],
     saying: Option<RawFd>,
     max_fd: libc::c_int,
 ) -> Result<Child, RemoteError> {
@@ -589,7 +563,7 @@ fn spawn(
             candidates.push(OsStr::from_bytes(&bytes[slash + 1..]).to_owned());
         }
     }
-    let tty = slave.is_some();
+    let tty = ready.tty;
     let mut last = None;
     for executable in candidates {
         let mut command = Command::new(&executable);
@@ -599,24 +573,15 @@ fn spawn(
             .current_dir(cwd)
             .env_clear()
             .envs(env);
-        match slave {
-            Some(slave) => {
-                let stdio = || -> Result<Stdio, RemoteError> {
-                    Ok(Stdio::from(
-                        slave
-                            .try_clone()
-                            .map_err(|e| RemoteError::from_io(&e, None))?,
-                    ))
-                };
-                command.stdin(stdio()?).stdout(stdio()?).stderr(stdio()?);
-            }
-            None => {
-                command
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped());
-            }
-        }
+        let copy = |fd: &OwnedFd| -> Result<Stdio, RemoteError> {
+            let copied = fd.try_clone().map_err(|e| RemoteError::from_io(&e, None))?;
+            Ok(copied.into())
+        };
+        let [stdin, stdout, stderr] = stdio;
+        command
+            .stdin(copy(stdin)?)
+            .stdout(copy(stdout)?)
+            .stderr(copy(stderr)?);
         // SAFETY: only async-signal-safe calls (setsid, ioctl, fcntl, dup2, syscall) run
         // between the fork and the exec.
         unsafe {
@@ -692,7 +657,8 @@ fn close_fds_on_exec(max_fd: libc::c_int) {
 /// Writes the client's stdin to the command until the end of it, then closes the pipe (for
 /// a pty, the master's copy this owns), saying after each piece how much the pipe took so far
 /// ([`Feeding::say`]).
-fn feed_stdin(mut input: Option<File>, inbox: mpsc::Receiver<Option<Vec<u8>>>, feeding: Feeding) {
+fn feed_stdin(input: File, inbox: mpsc::Receiver<Option<Vec<u8>>>, feeding: Feeding) {
+    let mut input = Some(input);
     let mut count = 0;
     while let Ok(Some(data)) = inbox.recv() {
         for piece in data.chunks(CHUNK_SIZE) {

@@ -279,3 +279,81 @@ fn a_command_keeps_its_exit_status_while_its_output_is_held_open() {
     }
     assert!(began.elapsed() < Duration::from_secs(30));
 }
+
+/// No descriptor of a command is there, even for a moment, that a turn or a flow begun just then
+/// would be given too: each that the node has is closed on exec from the first.
+#[cfg(target_os = "linux")]
+#[test]
+fn nothing_of_a_command_is_there_to_be_inherited() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let node = Node::new();
+    let mut channel = node.working();
+    // Without a fence where this machine holds none.
+    let able = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+        .args(["internal", "able"])
+        .output();
+    let able: Value = serde_json::from_slice(&able.unwrap().stdout).unwrap();
+    let fence = match able["fs"] == true {
+        true => json!({"rules": [["/", "read"]]}),
+        false => Value::Null,
+    };
+    let fds = PathBuf::from(format!("/proc/{}/fdinfo", node.pid));
+    let over = AtomicBool::new(false);
+    let found = std::thread::scope(|scope| {
+        let looks = [0, 1, 2].map(|_| {
+            scope.spawn(|| {
+                let mut found = Vec::new();
+                while !over.load(Ordering::Relaxed) {
+                    for fd in 3..64 {
+                        let Ok(said) = std::fs::read_to_string(fds.join(fd.to_string())) else {
+                            continue;
+                        };
+                        let flags = said.lines().find_map(|line| line.strip_prefix("flags:"));
+                        let flags =
+                            flags.and_then(|flags| i32::from_str_radix(flags.trim(), 8).ok());
+                        if flags.is_some_and(|flags| flags & libc::O_CLOEXEC == 0) {
+                            let what = fds.with_file_name("fd").join(fd.to_string());
+                            found.push(std::fs::read_link(what).unwrap_or_default());
+                        }
+                    }
+                }
+                found
+            })
+        });
+        for _ in 0..150 {
+            for more in [json!({"tty": true}), json!({"fence": fence})] {
+                let exec = channel.runs("exit 3", more);
+                assert_eq!(channel.ended("exec", &exec).exited["exit_code"], 3);
+            }
+        }
+        over.store(true, Ordering::Relaxed);
+        looks.map(|one| one.join().unwrap()).concat()
+    });
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// A command's terminal is its own, of the size it was asked for, and is resized.
+#[test]
+fn a_command_on_a_terminal_has_it() {
+    let node = Node::new();
+    let mut channel = node.working();
+    let script = "test -t 0 && test -t 1 && test -t 2 && tty >/dev/null && stty -echo && stty size; \
+                  : >/dev/tty && read line && stty size && echo \"$line\"";
+    let exec = channel.runs(script, json!({"tty": true, "winsize": [7, 9]}));
+    while !channel
+        .heard
+        .iter()
+        .any(|one| one["method"] == "exec.output")
+    {
+        let said = channel.hears();
+        channel.heard.push(said);
+    }
+    channel.ok("exec.resize", json!({"exec": exec, "rows": 11, "cols": 13}));
+    let typed = STANDARD.encode("typed\n");
+    channel.ok("exec.stdin", json!({"exec": exec, "data": typed}));
+    let said = channel.ended("exec", &exec);
+    let out = String::from_utf8(said.out).unwrap().replace('\r', "");
+    assert_eq!(said.exited["exit_code"], 0, "{out}");
+    assert_eq!(out, "7 9\n11 13\ntyped\n");
+}
