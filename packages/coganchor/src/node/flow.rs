@@ -59,9 +59,12 @@ const ACCEPTING: Duration = Duration::from_millis(100);
 /// How long the processes of a stopped flow are waited for once they were killed.
 const LEAVING: Duration = Duration::from_secs(5);
 
-/// How long what still holds a worker's output open is read once the worker has ended, beyond
-/// what the worker itself wrote.
+/// How long whatever still holds a worker's output open is waited for to write more once the
+/// worker has ended.
 const LINGERING: Duration = Duration::from_millis(300);
+
+/// How long what it writes is read at most, the time until the channel has room for it included.
+const DRAINING: Duration = Duration::from_secs(5);
 
 /// How long the end of a flow waits for its directories to be taken away.
 const TAKING_AWAY: Duration = Duration::from_millis(300);
@@ -632,8 +635,9 @@ async fn killed(tree: Tree) -> crate::processes::Killed {
 
 /// Hands what a worker writes on one of its streams to `says`, as `queue` has room, so that a
 /// worker that writes more than is taken waits: to its end, or, once the worker is `over`, all
-/// that was written by then, room or not, which is no more than its pipe holds, and what there is
-/// room for of what comes for a moment after, whatever holds it open still.
+/// that was written by then, room or not, which is no more than its pipe holds, and then what
+/// comes while whatever holds it open still is waited for, no longer than that says in all. The
+/// time until there is room is none of that, but the whole takes no longer than [`DRAINING`].
 async fn pumped(
     from: Option<impl AsyncRead + std::os::fd::AsRawFd + Unpin>,
     mut over: watch::Receiver<Option<Duration>>,
@@ -662,32 +666,34 @@ async fn pumped(
         owed = 0;
     }
     let mut owed = usize::try_from(owed).unwrap_or(0);
-    let lingering = over.borrow().unwrap_or_default();
-    let until = tokio::time::Instant::now() + lingering;
-    loop {
-        // What is owed is there, and waited for by nobody.
-        let read = if owed > 0 {
-            from.read(&mut data).await
-        } else {
-            let read = async {
-                queue.comes_room().await;
-                from.read(&mut data).await
-            };
-            match tokio::time::timeout_at(until, read).await {
-                Ok(read) => read,
-                Err(_) => return,
-            }
-        };
-        match read {
+    while owed > 0 {
+        // It is there, and waited for by nobody.
+        match from.read(&mut data).await {
             Ok(read) if read > 0 => {
                 owed = owed.saturating_sub(read);
                 says(&data[..read]);
             }
             _ => return,
         }
-        if owed == 0 && tokio::time::Instant::now() >= until {
+    }
+    let mut lingering = over.borrow().unwrap_or_default();
+    if lingering.is_zero() {
+        return;
+    }
+    let until = tokio::time::Instant::now() + DRAINING;
+    loop {
+        // Read before there is room for it: an end is not waited for that has come.
+        let began = Instant::now();
+        let read = match tokio::time::timeout(lingering, from.read(&mut data)).await {
+            Ok(Ok(read)) if read > 0 => read,
+            _ => return,
+        };
+        lingering = lingering.saturating_sub(began.elapsed());
+        let room = tokio::time::timeout_at(until, queue.comes_room()).await;
+        if room.is_err() || tokio::time::Instant::now() >= until {
             return;
         }
+        says(&data[..read]);
     }
 }
 

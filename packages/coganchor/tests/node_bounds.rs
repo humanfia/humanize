@@ -179,9 +179,13 @@ impl Channel {
     }
 
     fn answer(&mut self, id: u64) -> Value {
+        let answers = |said: &Value| said.get("method").is_none() && said["id"] == id;
+        if let Some(at) = self.heard.iter().position(answers) {
+            return self.heard.remove(at);
+        }
         loop {
             let said = self.hears();
-            if said.get("method").is_none() && said["id"] == id {
+            if answers(&said) {
                 return said;
             }
             self.heard.push(said);
@@ -446,6 +450,58 @@ fn a_flow_that_floods_still_ends() {
     assert!(began.elapsed() < Duration::from_secs(20));
     let more = node.most() - before;
     assert!(more < ROOM, "{more} bytes more");
+}
+
+/// What a flow's worker, or a turn's program, writes through another that hands it on is told to
+/// the last, and before its end, though its channel is not read for a while as it ends.
+#[cfg(target_os = "linux")]
+#[test]
+fn what_is_written_through_another_is_told_before_the_end() {
+    const LINES: usize = 150_000;
+
+    let node = Node::new();
+    for kind in ["flow", "turn"] {
+        let mut channel = node.channel(if kind == "flow" { "flow" } else { "harness" });
+        // One that hands nothing on before the worker has ended, in a session of its own, as what
+        // stays in a turn's ends with its program.
+        let script = format!(
+            "mkfifo '{0}'; LC_ALL=C setsid sort <'{0}' & exec >'{0}'; yes xxxxxxxxx | head -n {LINES}; \
+             echo zzzzzzzz last; exit 3",
+            node.root.join(format!("{kind}.pipe")).display(),
+        );
+        match kind {
+            "flow" => channel.flow("one", &script),
+            _ => channel.turn("one", &script, json!({})),
+        }
+        std::thread::sleep(Duration::from_secs(2));
+        let said = channel.ended(kind, "one");
+        assert_eq!(said.exited["exit_code"], 3, "{}", said.exited);
+        let last = b"zzzzzzzz last\n";
+        assert_eq!(said.out.len(), LINES * 10 + last.len(), "{kind}");
+        assert!(said.out.ends_with(last), "{kind}");
+    }
+}
+
+/// What a flow's worker left behind is read no more a few seconds after the worker ended, though
+/// it goes on writing and nobody reads the channel; and the flow's end is told.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_flow_ends_soon_whoever_still_writes_and_nobody_reads() {
+    let node = Node::new();
+    let mut channel = node.channel("flow");
+    let (ended, closed) = (node.root.join("ended"), node.root.join("closed"));
+    // In a session of its own, which is not the flow's to stop.
+    channel.flow(
+        "one",
+        &format!(
+            "setsid sh -c 'yes 2>/dev/null; : >\"{}\"' & sleep 1; : >'{}'; exit 3",
+            closed.display(),
+            ended.display()
+        ),
+    );
+    assert!(waits(PATIENCE, || ended.exists()));
+    assert!(waits(Duration::from_secs(10), || closed.exists()));
+    assert_eq!(channel.ended("flow", "one").exited["exit_code"], 3);
 }
 
 /// What a turn's program left behind writes once it has ended waits for the channel as what it
@@ -729,9 +785,7 @@ for line in sys.stdin:
         .map(|(method, params)| channel.ask(method, params));
         channel.wrote("one", &format!("] {line}"));
         for id in asked {
-            let heard = channel.heard.iter().find(|one| one["id"] == id).cloned();
-            let answer = heard.unwrap_or_else(|| channel.answer(id));
-            assert_eq!(answer["result"], json!({}));
+            assert_eq!(channel.answer(id)["result"], json!({}));
         }
     }
     channel.ok("turn.stdin", json!({"turn": "one", "eof": true}));
