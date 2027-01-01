@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from hmz.coganchor.agents import Failed, ReflectiveTool
 from hmz.coganchor.agents.event import Unrecoverable
+from hmz.coganchor.backends import trouble
 from hmz.coganchor.fence import Fence
 from litellm_driver.litellm_agent import (
     LiteLLMAgent,
@@ -253,6 +254,26 @@ def test_a_failure_is_of_its_kind_and_shows_no_key_of_an_account(
         one for one in printed.splitlines() if not one.startswith("    ")
     )
     assert not is_said
+
+
+@pytest.mark.usefixtures("endpoint")
+def test_a_placeholder_for_a_key_changes_no_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One of a gateway that takes any: a word of a character is in every other one."""
+    said = "AuthenticationError: Error code: 401 - denied"
+
+    def fails(*_: object, **__: object) -> None:
+        raise type("AuthenticationError", (Exception,), {})(said.partition(": ")[2])
+
+    monkeypatch.setattr(litellm, "completion", fails)
+    monkeypatch.setattr(LiteLLMSession, "_credentials", lambda *_: {"api_key": "1"})
+
+    with pytest.raises(Failed) as failed:
+        LiteLLMAgent(CONFIG).new()("one")
+
+    assert failed.value.stderr == said
+    assert trouble("litellm", failed.value.stderr) == "refused"
 
 
 # ------------------------------------------------- one whose owner starts what CLIs there are

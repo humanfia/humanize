@@ -100,6 +100,10 @@ _OVER = object()
 #: same length meets again.
 _TOO_LONG = "ContextWindowExceededError"
 
+#: The fewest characters of a key worth striking, as the daemon strikes one
+#: (``store/bundle/scrub.rs``): a placeholder's are in any other word.
+_ENOUGH = 8
+
 
 class _LiteLLM(Protocol):
     """The part of litellm a turn uses."""
@@ -296,7 +300,8 @@ class LiteLLMSession(SessionBase):
             words = f"{type(why).__name__}: {why}"
             # An endpoint may say back what it was sent, and this is kept in logs: so without the
             # key, and without what was raised, which has it too.
-            said = words.replace(key, "[the account's key]") if key else words
+            is_known = len(key) >= _ENOUGH
+            said = words.replace(key, "[the account's key]") if is_known else words
             cause = why if said == words else None
             if isinstance(why, (ModuleNotFoundError, ValueError, RuntimeError, Failed)):
                 if cause is not None:
