@@ -180,11 +180,6 @@ _UNWARNED = "QWEN_CODE_SUPPRESS_YOLO_WARNING"
 #: call ends on; run with `stream-json`, it puts each to this driver as a `can_use_tool`
 #: control request, and gives up on it a minute later. Every one is answered here
 #: (:meth:`QwenCodeSession._answer`), but a mode that asks is still not a way to hold a grant.
-#:
-#: Written only where there is a fence. An agent driven by hand carries none and is run with
-#: no flag at all -- left at whatever `qwen` itself is run at -- since there is no mode for
-#: saying nothing: `--approval-mode ""` is a word Qwen Code reads as a mode spelled wrong
-#: rather than as a flag withdrawn.
 _APPROVAL = "yolo"
 
 #: What it is run at instead in a folder its folder trust has not trusted, which Qwen Code
@@ -217,8 +212,8 @@ _QUESTION = "ask_user_question"
 #: no more able than the shell to change what the fence keeps unwritten. Qwen Code's own
 #: refusing modes deny it beside the shell, which is the company it keeps here too.
 #:
-#: Nothing at all is withheld for a fence that writes somewhere -- every tool, the fence
-#: deciding where its writes land -- or for an agent with no fence, which is said nothing.
+#: Nothing at all is withheld for a fence that writes somewhere: every tool, the fence
+#: deciding where its writes land.
 _WRITERS = ("edit", "notebook_edit", "write_file")
 
 #: The section of `settings.json` Qwen Code's own memory is set in, and its two switches there,

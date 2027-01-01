@@ -689,10 +689,6 @@ class OpencodeSession(CommandSessionBase):
         said, and the config refuses it off beside a fence or a web switch whose withholding
         this was the only way of carrying.
 
-        A table with nothing in it is not written either, and nobody has to ask for that: a
-        config that has no fence and states no web switch has nothing to put in one, and a
-        variable set to that would be Humanize answering a question nobody put to it.
-
         And, for a gateway account, which of the gateway's models its config lists: the one
         this turn names, in place of the one the account was made with.
 

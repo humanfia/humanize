@@ -63,8 +63,7 @@ NATIVES = "PI_NATIVES_DIR"
 #: tier of its gate it is -- a read, a write, or something it executes -- and the gate only asks.
 #: Asking is not a grant hmz may hold, and a turn waiting
 #: on an approval nobody is there to give is a flow that has stopped. So whatever the fence writes,
-#: omp is asked nothing and the fence holds the grant; an agent with no fence, one driven by
-#: hand, is told no mode at all, leaving omp wherever its own configuration leaves it.
+#: omp is asked nothing and the fence holds the grant.
 #:
 #: Nothing can forbid it, so nothing is read for it first: `--approval-mode` is a runtime
 #: override, above every layer omp reads -- the agent directory's `config.yml`, a project's,

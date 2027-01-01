@@ -154,8 +154,7 @@ module.exports = (pi) => require({tools}).registers(pi, {argv});
 #: never asked anything. pi's own security notes say why -- there is no sandbox, and project
 #: trust is "only an input-loading guard" over settings, extensions, skills and prompts that
 #: "does not restrict what the model can ask tools to do". So the grant is two agents: one
-#: with these withheld and one with every tool, the fence holding where either writes. An
-#: agent with no fence, one driven by hand, is told nothing and has every tool pi ships.
+#: with these withheld and one with every tool, the fence holding where either writes.
 #: A denylist rather than the `--tools read,grep,find,ls,bash` allowlist pi documents for the
 #: same job, because that one also switches off every extension tool and turns on three
 #: built-ins pi ships disabled -- which is a different agent, not a stricter one.

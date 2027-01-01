@@ -44,7 +44,7 @@ _GATEWAY, _URL, _MODEL = "humanize", "MIMO_GATEWAY_URL", "MIMO_GATEWAY_MODEL"
 #: Where in its data home mimocode keeps its memory -- each project's, the user's and each
 #: session's -- whose files its system prompt names whatever its config says, and which its
 #: `memory` tool searches. A turn that keeps the CLI's memory out keeps this directory where
-#: the run keeps its sessions (:meth:`MimoCodeAgent._keeping_swaps`).
+#: the run keeps its sessions.
 _MEMORY = "memory"
 
 #: Where under the user's home mimocode finds Claude Code's memory to index for that tool

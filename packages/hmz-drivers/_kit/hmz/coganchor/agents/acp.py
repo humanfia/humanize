@@ -119,8 +119,8 @@ _GRANTS = ("allow_once", "allow_always")
 _ALWAYS = "_always"
 
 #: How a tool call reaching past the fence is refused: the one kind that refuses without the
-#: agent writing a rule down for the next time, which is what `reject_always` does in the one
-#: ACP server whose behaviour it was checked against (see grok's `_REFUSES`).
+#: agent writing a rule down for the next time, which is what `reject_always` does in Grok Build,
+#: the one ACP server whose behaviour it was checked against.
 _REFUSES = ("reject_once",)
 
 #: The kinds of tool call that change what they name, which the fence has to let be written

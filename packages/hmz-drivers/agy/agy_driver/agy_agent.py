@@ -77,10 +77,6 @@ _COMMAND = "agy"
 #: (:class:`AntigravityCLIAgent`); what it may reach for is the agent it is started as
 #: (:func:`_defined`). Neither of its modes is reached for: `--mode plan` writes the file it is
 #: asked to all the same, checked against agy 1.2, and `--mode accept-edits` is one that asks.
-#:
-#: A turn nobody fenced, one driven by hand, is not given this or any other flag, and runs at
-#: whatever `agy --print` runs at when it is started by hand: the CLI's own default approval and
-#: the soft-denials its print mode makes in place of the questions it would have asked.
 _UNASKED = ("--dangerously-skip-permissions",)
 
 #: What keeps agy's own memory out of a process, the whole of it: the persistent Markdown memory
