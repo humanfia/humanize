@@ -14,7 +14,9 @@ use serde_json::{Map, Value};
 use tokio::sync::Notify;
 
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Answer, Limits, Opening, TurnRequest};
+use crate::seam::agent::{
+    AgentDriver, AgentSession, Answer, Confined, Limits, Opening, TurnRequest,
+};
 use crate::seam::env::Placement;
 use crate::seam::money::{Usage, UsageSink};
 use crate::seam::reach::{Agents, Clock, Driving};
@@ -378,7 +380,7 @@ impl AgentSession for Session {
         unreachable!("nothing is asked beside it")
     }
 
-    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+    async fn fence(&self) -> Result<Option<Confined>, Failure> {
         let why = "what holds this session cannot be said";
         Err(Failure::new("UnsupportedOperation", why))
     }

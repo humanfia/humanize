@@ -8,7 +8,7 @@ use super::regained::{afar, kills};
 use super::turns::Says;
 use super::*;
 use crate::coganchor::fake::{Asks, Does, FakeController};
-use crate::seam::agent::Admission;
+use crate::seam::agent::{Admission, Confined};
 use crate::wire::harness::Predicted;
 
 /// What a machine does of what it is asked to run.
@@ -270,7 +270,9 @@ async fn a_command_beside_a_session_is_held_as_its_programs_are() {
     let turn = calls.into_iter().find(|one| one.0 == "turns.start");
     let turn = turn.unwrap().1["fence"].clone();
     for _ in 0..2 {
-        let fence = json!(session.fence().await.unwrap());
+        let Some(Confined::Here(fence)) = session.fence().await.unwrap() else {
+            panic!("it is held here");
+        };
         assert_eq!(fence["sandbox"], turn["sandbox"]);
         let (ours, its) = (&fence["policy"], &turn["policy"]);
         for same in ["drawn", "online", "private", "deny", "requested"] {

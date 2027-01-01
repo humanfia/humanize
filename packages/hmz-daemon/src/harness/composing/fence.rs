@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::paths::{depth, real, text, under};
+use crate::coganchor::fence as anchor;
 use crate::wire::Fault;
 use crate::wire::harness::{Access, ErrorKind, Permission, Preset};
 
@@ -221,6 +222,23 @@ pub fn rules(permission: &Permission) -> Result<Vec<(String, Access)>, Fault> {
         Err(why) => Err(ErrorKind::InvalidParams.fault(why)),
     });
     preset.chain(own).collect()
+}
+
+/// A fence of these rules alone as another machine is to draw it, on its own paths.
+pub fn there(rules: &[(String, Access)], online: bool) -> anchor::Fence {
+    let rules = rules.iter().map(|(path, access)| {
+        let access = match access {
+            Access::None => anchor::Access::None,
+            Access::Read => anchor::Access::Read,
+            Access::Write => anchor::Access::Write,
+        };
+        (path.clone(), access)
+    });
+    anchor::Fence {
+        rules: rules.collect(),
+        online,
+        hosts: Vec::new(),
+    }
 }
 
 /// The rules that a later one does not take away wherever a session works and whatever its user's

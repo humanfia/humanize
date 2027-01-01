@@ -242,6 +242,29 @@ impl Watch for Unwatched {
     fn given(&self, _session: &Arc<dyn AgentSession>) {}
 }
 
+/// What confines a command that a person runs beside a session, on the machine of the work.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Confined {
+    /// This one: a fence as a turn of the coganchor controller's takes it.
+    Here(Map<String, Value>),
+    /// Another.
+    There(ConfinedThere),
+}
+
+/// A fence that another machine puts up, which draws it on its own paths.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConfinedThere {
+    /// The coganchor target the machine is reached at.
+    pub target: String,
+    /// What the directory it is held to is called here, and where that is there.
+    pub named: String,
+    pub real: String,
+    /// A `TargetFence` of the controller's.
+    pub fence: Value,
+    /// What is to put it up, where that is not for the machine to choose.
+    pub sandbox: Option<String>,
+}
+
 /// What one conversation is opened with.
 #[derive(Clone)]
 pub struct Opening {
@@ -317,10 +340,9 @@ pub trait AgentSession: Send + Sync {
     /// has got to there: one that may fork this session, closed or not.
     fn copies(&self, name: &str) -> Arc<dyn AgentDriver>;
 
-    /// What confines a command that a person runs beside this session, as the coganchor controller
-    /// takes it: its permission, and None where that holds nothing. A session that cannot say
-    /// refuses, which is never no fence.
-    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure>;
+    /// What confines a command that a person runs beside this session: its permission, and None
+    /// where that holds nothing. A session that cannot say refuses, which is never no fence.
+    async fn fence(&self) -> Result<Option<Confined>, Failure>;
 
     /// Stops the turn in flight, if any, which then fails.
     fn interrupt(&self);

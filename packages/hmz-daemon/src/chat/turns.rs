@@ -441,28 +441,37 @@ impl Chat {
                     message = holding.next(&why).await;
                     continue;
                 }
-                Kind::Native(entry) if entry.sigil == Sigil::Bang && entry.how == How::Emulate => {
+                Kind::Native(entry) if entry.sigil == Sigil::Bang => {
                     let local = lock(&self.state).local.clone();
-                    if let Some(local) = local {
-                        let (done, anew) = self.shells(&read.rest, &session, &local).await;
-                        if let Some((anew, says)) = anew {
-                            unkept = ahead(&unkept, &says);
-                            self.closes(&std::mem::replace(&mut session, anew)).await;
-                            (briefed, carrying) = (role.is_none(), false);
-                        }
+                    let Some(local) = local else {
+                        message = holding.next("").await;
+                        continue;
+                    };
+                    let asked = (&*read.rest, entry.how != How::Emulate);
+                    let (done, anew) = self.shells(asked, &session, &local).await;
+                    if let Some((anew, says)) = anew {
+                        unkept = ahead(&unkept, &says);
+                        self.closes(&std::mem::replace(&mut session, anew)).await;
+                        (briefed, carrying) = (role.is_none(), false);
+                    }
+                    if let Some(done) = done {
                         let (out, err) = (&done.stdout, &done.stderr);
                         self.person.shell(&read.rest, out, err, done.status);
-                        ran.push(shell::block(&read.rest, &done));
+                        // What `!!` printed is for the person alone.
+                        if entry.name != "!" {
+                            ran.push(shell::block(&read.rest, &done));
+                        }
+                        message = holding.next("").await;
+                        continue;
                     }
-                    message = holding.next("").await;
-                    continue;
+                    true
                 }
                 Kind::Native(_) => true,
                 Kind::Reserved | Kind::Flow | Kind::Prose => false,
             };
-            // A `/` or `$` line is the harness's own command only where it starts the turn, so
+            // A `/`, `$` or `!` line is the harness's own command only where it starts the turn, so
             // what `!` ran waits for the turn after it.
-            let carries = !ran.is_empty() && !(native && line.starts_with(['/', '$']));
+            let carries = !ran.is_empty() && !(native && line.starts_with(['/', '$', '!']));
             let mut prompt = line.clone();
             if carries {
                 prompt = format!("{}\n{line}", ran.join("\n"));

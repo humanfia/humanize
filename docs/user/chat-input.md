@@ -54,7 +54,7 @@ Type `@` and the start of a path. The list shows files and directories from the 
 
 ### Run a shell command
 
-Start a line with `!` to run a shell command in the chat's folder, under the chat's permission. Below **danger-full-access**, the command cannot write what the coding agent keeps for itself, such as its settings and sign-in, and can neither read nor write what Humanize keeps, such as its settings and accounts. Where Humanize cannot hold a command to that permission, as in a chat that works on another machine, it refuses to run it. The chat shows the command, its output, and any non-zero exit status. Running a command does not start a turn; the agent receives the command and its output with your next message.
+Start a line with `!` to run a shell command in the chat's folder, under the chat's permission. Below **danger-full-access**, the command can write only what that permission lets it write, on another machine as well. It does not get the coding agent's own access to its settings and sign-in, so it cannot change them unless they are in the chat's folder or a path rule grants them. What Humanize keeps, such as its settings and accounts, it can neither read nor write. A chat that may edit the folder `/` is held to nothing, Humanize's own files included. Where the machine cannot hold a command to its permission, Humanize refuses to run it. The chat shows the command, its output, and any non-zero exit status. Running a command does not start a turn; the agent receives the command and its output with your next message.
 
 ![A chat in Humanize Desktop: a !git status line drawn as a shell prompt with its output, a question mentioning a file, and /config refused over the box](/shots/user-chat-input-shell.svg)
 

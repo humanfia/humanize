@@ -37,7 +37,8 @@ there is one `~/.talker/unsure` it does not say whether it can hold an agent to 
 A copy of it under another id keeps its home and what it is told by that id.
 
 While there is one `~/.talker/stale` a conversation carried on takes no first turn. What
-`~/.talker/named` says is a skill of its own as well.
+`~/.talker/named` says is a skill of its own as well. While there is one `~/.talker/calls` it runs a
+`!` command itself, and a `!!` one, whose output it says nothing of to its model.
 """
 
 import json
@@ -92,6 +93,9 @@ def natives() -> dict[str, Any]:
     named = HOME / "named"
     both = [entry("$", named.read_text(), "pass")] if named.exists() else []
     sets = [] if (HOME / "plain").exists() else ["model", "effort"]
+    shell = [entry("!", "", "emulate")]
+    if (HOME / "calls").exists():
+        shell = [entry("!", name, "call") for name in ("", "!")]
     return {
         "commands": [
             *both,
@@ -99,7 +103,7 @@ def natives() -> dict[str, Any]:
             *(entry("/", name, "call") for name in sets),
             entry("/", "login", "refuse"),
             entry("$", "skill", "pass"),
-            entry("!", "", "emulate"),
+            *shell,
         ]
     }
 

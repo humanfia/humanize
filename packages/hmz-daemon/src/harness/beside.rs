@@ -1,22 +1,25 @@
 //! What holds a command that a person runs beside a session: the permission of that, as its owner
-//! draws it, and nothing of what the CLI of the session needs besides. No driver is asked for it.
+//! draws it, or has the machine of the work draw it, and nothing of what the CLI of the session needs
+//! besides. No driver is asked for it.
 
 use std::path::Path;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 
-use super::composing::Place;
-use super::composing::fence::{Fence, Machine, holds_nothing, rules};
+use super::composing::fence::{Fence, Machine, holds_nothing, is_open_at_root, rules, there};
 use super::composing::guard::stores;
 use super::composing::paths::text;
 use super::composing::session::Composer;
 use super::session::Talk;
+use super::site::Site;
 use crate::coganchor::fence::chosen;
+use crate::envs::paths;
 use crate::places::Places;
 use crate::seam::Failure;
+use crate::seam::agent::{Confined, ConfinedThere};
 use crate::store::settings::read;
 use crate::wire::Fault;
-use crate::wire::harness::{ErrorKind, Permission, Placement};
+use crate::wire::harness::{Permission, Placement};
 
 /// What holds a command beside a session of an agent whose run pinned what fences it, or "".
 struct Beside<'a> {
@@ -30,22 +33,27 @@ struct Beside<'a> {
 }
 
 impl Beside<'_> {
-    /// As the controller takes it, or None where the permission holds nothing where it works.
-    /// Waits for the machine's files.
-    fn held(&self) -> Result<Option<Map<String, Value>>, Fault> {
+    /// None where the permission holds nothing where it works. Waits for the machine's files.
+    fn held(&self) -> Result<Option<Confined>, Fault> {
         let online = self.permission.network;
         let rules = rules(self.permission)?;
         if holds_nothing(&rules, online) {
             return Ok(None);
         }
-        if self.at.anchor.is_some() {
-            // What they come to there is not what they come to on this machine.
-            let there = self.composer.filter(|one| one.place == Place::There);
-            if there.is_some_and(|one| !one.is_fenced_there()) {
+        if let Some(anchor) = &self.at.anchor {
+            // That machine alone knows what they come to there.
+            let site = Site::of(self.at, &anchor.target);
+            let real = site.there(None);
+            if paths::normal(&real) == "/" && is_open_at_root(&rules, online) {
                 return Ok(None);
             }
-            let why = "it works on another machine, where nothing here can hold it";
-            return Err(ErrorKind::HarnessSandboxed.fault(why));
+            return Ok(Some(Confined::There(ConfinedThere {
+                target: anchor.target.clone(),
+                named: site.at(),
+                real,
+                fence: there(&rules, online).told(),
+                sandbox: (!self.pinned.is_empty()).then(|| self.pinned.to_owned()),
+            })));
         }
         let at = Path::new(&self.at.workdir);
         let mut fence = Fence::of(rules, online, at, Vec::new(), &Machine::known())?;
@@ -63,13 +71,13 @@ impl Beside<'_> {
         };
         let policy = ("policy".to_owned(), fence.told());
         let sandbox = ("sandbox".to_owned(), json!(sandbox));
-        Ok(Some(Map::from_iter([policy, sandbox])))
+        Ok(Some(Confined::Here(Map::from_iter([policy, sandbox]))))
     }
 }
 
 impl Talk {
     /// What holds a command beside it, as it is placed now.
-    pub(super) async fn holds_beside(&self) -> Result<Option<Map<String, Value>>, Failure> {
+    pub(super) async fn holds_beside(&self) -> Result<Option<Confined>, Failure> {
         let (who, composer) = (self.who.clone(), self.current().composer());
         let (permission, at) = (self.opening.permission.clone(), self.placement().wire);
         let held = tokio::task::spawn_blocking(move || {

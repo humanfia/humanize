@@ -20,7 +20,7 @@ import pytest
 from hmz import cli
 from hmz.sdk._internal import where
 from hmz.sdk._internal.reach import local
-from tests.support import unfenced
+from tests.support import homes, unfenced
 from tests.support.chatting import had
 from tests.support.doubles_core import AGENT, install
 from tests.support.doubles_daemon import until
@@ -34,8 +34,10 @@ pytestmark = pytest.mark.usefixtures("daemon")
 
 DOUBLES = Path(__file__).parents[2] / "packages/hmz-daemon/tests/doubles"
 
-#: A coding agent its own driver starts, and one the daemon does.
+#: A coding agent its own driver starts, and the same one as it would run such a command itself.
 TALKER = "talker/m:high"
+CALLER = "talker/other:high"
+AGENTS = [AGENT, TALKER, CALLER]
 
 #: Says of each `<name>=<path>` which of reading it and writing it was let, and changes nothing.
 TRIES = (
@@ -71,6 +73,15 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return project
 
 
+@pytest.fixture(autouse=True)
+def _calls(request: pytest.FixtureRequest, project: Path) -> None:
+    """Has the coding agent of a test be one that would run the command itself, where it is."""
+    if request.node.callspec.params.get("agent", CALLER) == CALLER:
+        calls = Path.home() / ".talker/calls"
+        calls.parent.mkdir(parents=True, exist_ok=True)
+        calls.touch()
+
+
 def _places(project: Path) -> dict[str, Path]:
     """A file within the work, one outside of it, and one of whatever else is kept."""
     root = project.parent
@@ -79,7 +90,7 @@ def _places(project: Path) -> dict[str, Path]:
         "work": project / "inside",
         "outside": root / "outside",
         "claude": root / "claude/settings.json",
-        "talker": root / "home/.talker/settings.json",
+        "talker": Path.home() / ".talker/settings.json",
         "account": next(one for one in account.rglob("*") if one.is_file()),
         "settings": Path(os.environ["XDG_CONFIG_HOME"], "hmz/settings.toml"),
     }
@@ -90,6 +101,11 @@ def _places(project: Path) -> dict[str, Path]:
     return places
 
 
+def _line(places: dict[str, Path]) -> str:
+    named = " ".join(f"{name}={at}" for name, at in places.items())
+    return "!" + TRIES.format(places=named)
+
+
 def _ran(chat: Had) -> dict[str, str]:
     """What each place let, as the command of a chat said."""
     (shell,) = chat.heard.of("shell")
@@ -98,14 +114,12 @@ def _ran(chat: Had) -> dict[str, str]:
 
 
 def _tries(project: Path, agent: str, permission: str) -> dict[str, str]:
-    places = _places(project)
-    named = " ".join(f"{name}={at}" for name, at in places.items())
-    line = "!" + TRIES.format(places=named)
+    line = _line(_places(project))
     return _ran(had(project, "hello", line, agent=agent, permission=permission))
 
 
 @pytest.mark.parametrize("native", [False, True], ids=["", "native"])
-@pytest.mark.parametrize("agent", [AGENT, AGENT.replace("/", "@work/", 1), TALKER])
+@pytest.mark.parametrize("agent", [*AGENTS, AGENT.replace("/", "@work/", 1)])
 def test_a_command_under_read_only_writes_nothing(
     project: Path, agent: str, native: bool
 ) -> None:
@@ -119,7 +133,7 @@ def test_a_command_under_read_only_writes_nothing(
 
 @pytest.mark.usefixtures("apart")
 @pytest.mark.parametrize("native", [False, True], ids=["", "native"])
-@pytest.mark.parametrize("agent", [AGENT, AGENT.replace("/", "@work/", 1), TALKER])
+@pytest.mark.parametrize("agent", [*AGENTS, AGENT.replace("/", "@work/", 1)])
 def test_a_command_under_workspace_write_writes_the_work_alone(
     project: Path, agent: str, native: bool
 ) -> None:
@@ -140,7 +154,7 @@ def test_a_command_under_danger_full_access_is_held_to_nothing(
     assert set(could.values()) == {"rw"}
 
 
-@pytest.mark.parametrize("agent", [AGENT, TALKER])
+@pytest.mark.parametrize("agent", AGENTS)
 def test_a_command_is_held_to_what_the_chat_was_last_set_to(
     project: Path, agent: str
 ) -> None:
@@ -158,40 +172,109 @@ def test_a_command_is_held_to_what_the_chat_was_last_set_to(
     assert not (project / "ran").exists()
 
 
+@pytest.mark.parametrize("sigil", ["!", "!!"])
+def test_a_command_is_held_whoever_would_run_it_otherwise(
+    project: Path, sigil: str
+) -> None:
+    """One said as `!!` is run the same way, and its output is shown to the person alone."""
+    line = f"{sigil}echo printed; echo x > {project.parent}/beyond"
+    given: dict[str, str] = {"agent": CALLER, "permission": "read-only"}
+    chat = had(project, "hello", line, "and on", "recall", **given)
+
+    (shell,) = chat.heard.of("shell")
+    assert (shell["command"], shell["out"]) == (line.removeprefix(sigil), "printed\n")
+    assert shell["status"] != 0
+    assert not (project.parent / "beyond").exists()
+    # What the coding agent was given, which the command itself is none of.
+    *_, recalled = chat.shown
+    assert "and on" in recalled
+    assert not any(one.startswith("!") for one in recalled.splitlines())
+    assert ("printed" in recalled) is (sigil == "!")
+
+
+@pytest.mark.parametrize("sigil", ["!", "!!"])
+def test_a_command_of_a_chat_held_to_nothing_is_the_coding_agents_own(
+    project: Path, sigil: str
+) -> None:
+    line = f"{sigil}echo x > ran"
+    given: dict[str, str] = {"agent": CALLER, "permission": "danger-full-access"}
+    chat = had(project, "hello", line, "recall", **given)
+
+    assert not chat.heard.of("shell")
+    assert chat.shown[-1].splitlines()[-1] == line
+
+
+@pytest.mark.parametrize("agent", [TALKER, CALLER])
 @pytest.mark.parametrize("permission", ["read-only", "workspace-write"])
+@pytest.mark.parametrize("is_there", [False, True], ids=["here", "there"])
 def test_a_command_that_nothing_can_hold_is_not_run(
-    project: Path, permission: str
+    project: Path, agent: str, permission: str, *, is_there: bool
 ) -> None:
     unfenced.cannot_fence()
-    chat = had(project, "hello", "!echo x > ran", agent=TALKER, permission=permission)
+    at = _there(project) if is_there else project
+    given = {"env": f"ssh@[there]{at}"} if is_there else {}
+    chat = had(project, "!echo x > ran", agent=agent, permission=permission, **given)
 
     (shell,) = chat.heard.of("shell")
     assert (shell["status"], shell["out"]) == (126, "")
-    assert shell["err"], "it says why"
-    assert not (project / "ran").exists()
+    assert "fence" in shell["err"], "it says why"
+    assert not (at / "ran").exists()
 
 
-@pytest.mark.parametrize("agent", [AGENT, TALKER])
+def _there(project: Path) -> Path:
+    """The directory of the work on the other machine."""
+    return project.parent / "far/work"
+
+
+@pytest.mark.usefixtures("apart")
 @pytest.mark.parametrize("native", [False, True], ids=["", "native"])
-def test_a_command_on_another_machine_is_run_only_where_nothing_is_to_hold_it(
+@pytest.mark.parametrize("agent", AGENTS)
+def test_a_command_on_another_machine_is_held_there(
     project: Path, agent: str, native: bool
 ) -> None:
     if native:
         setting("sandbox", "native", value=["claude", "talker"])
-    there = project.parent / "far/work"
-    for permission in ("read-only", "workspace-write", "danger-full-access"):
-        line, env = f"!echo x > {permission}", f"ssh@[there]{there}"
+    there, far = _there(project), project.parent / "far/there"
+    kept = homes.places(far / "hmz")
+    places = {
+        "work": there / "inside",
+        "outside": there.parent / "outside",
+        "home": far / "home/.talker/settings.json",
+        "settings": Path(kept["XDG_CONFIG_HOME"], "hmz/settings.toml"),
+        "account": Path(kept["XDG_DATA_HOME"], "hmz/providers/talker/work/kept"),
+    }
+    for one in places.values():
+        one.parent.mkdir(parents=True, exist_ok=True)
+        one.write_text("{}")
+    for permission, work in (("read-only", "r"), ("workspace-write", "rw")):
+        env = f"ssh@[there]{there}"
+        line = _line(places)
         chat = had(project, line, agent=agent, permission=permission, env=env)
-
-        (shell,) = chat.heard.of("shell")
-        is_free = permission == "danger-full-access"
-        assert shell["status"] == (0 if is_free else 126), shell["err"]
-        assert ("another machine" in shell["err"]) is not is_free
-        assert (there / permission).exists() is is_free
+        assert _ran(chat) == {
+            "work": work,
+            **dict.fromkeys(("outside", "home"), "r"),
+            **dict.fromkeys(("settings", "account"), ""),
+        }
 
 
 @pytest.mark.parametrize("agent", [AGENT, TALKER])
-def test_a_held_command_goes_with_its_chat(project: Path, agent: str) -> None:
+def test_a_command_on_another_machine_held_to_nothing_is_run_there(
+    project: Path, agent: str
+) -> None:
+    there = _there(project)
+    given = {"permission": "danger-full-access", "env": f"ssh@[there]{there}"}
+    chat = had(project, f"!pwd; echo x > {there.parent}/ran", agent=agent, **given)
+
+    (shell,) = chat.heard.of("shell")
+    assert (shell["status"], shell["out"]) == (0, f"{there}\n"), shell["err"]
+    assert (there.parent / "ran").exists()
+
+
+@pytest.mark.parametrize("agent", AGENTS)
+@pytest.mark.parametrize("is_there", [False, True], ids=["here", "there"])
+def test_a_held_command_goes_with_its_chat(
+    project: Path, agent: str, *, is_there: bool
+) -> None:
     said = f"600.{project.parent.stat().st_ino}"
 
     def running() -> list[psutil.Process]:
@@ -202,9 +285,10 @@ def test_a_held_command_goes_with_its_chat(project: Path, agent: str) -> None:
                     found.append(one)
         return found
 
+    given = {"env": f"ssh@[there]{_there(project)}"} if is_there else {}
     slot = where.chat()
     with local.attach("sdk", workspace=project, slot=slot) as link:
-        link.chat(agent, f"!sleep {said}", permission="read-only")
+        link.chat(agent, f"!sleep {said}", permission="read-only", **given)
         assert until(running, 60)
         host = local.running(project, slot=slot)
         assert host is not None

@@ -58,24 +58,27 @@ impl Chat {
 
     /// Runs a `!` command held to what the assistant is, in another conversation where the one
     /// that says so is lost: that one, and what the person is told of it, beside what it printed.
+    /// None was run where nothing holds the assistant and `is_its`: its harness runs them itself.
     pub(super) async fn shells(
         &self,
-        command: &str,
+        (command, is_its): (&str, bool),
         session: &Arc<dyn AgentSession>,
         local: &Arc<dyn EnvDriver>,
-    ) -> (Ran, Option<(Arc<dyn AgentSession>, String)>) {
+    ) -> (Option<Ran>, Option<(Arc<dyn AgentSession>, String)>) {
         let controller = self.controller.as_ref();
-        let why = match shell::runs(command, session, local, controller).await {
+        let unheld = |why| Some(shell::unheld(command, why));
+        let asked = (command, is_its);
+        let why = match shell::runs(asked, session, local, controller).await {
             Ok(ran) => return (ran, None),
             Err(why) => why,
         };
         let anew = match self.renews().await.0 {
             Some(Ok(anew)) => anew,
-            Some(Err(none)) => return (shell::unheld(command, none), None),
-            None => return (shell::unheld(command, why), None),
+            Some(Err(none)) => return (unheld(none), None),
+            None => return (unheld(why), None),
         };
-        let ran = shell::runs(command, &anew, local, controller).await;
-        let ran = ran.unwrap_or_else(|why| shell::unheld(command, why));
+        let ran = shell::runs(asked, &anew, local, controller).await;
+        let ran = ran.unwrap_or_else(unheld);
         (ran, Some((anew, restarted(&why.message))))
     }
 }

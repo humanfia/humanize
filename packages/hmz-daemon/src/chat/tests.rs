@@ -151,6 +151,51 @@ async fn a_chat_counts_its_turns_and_no_command() {
     assert_eq!(chat.turns(), 1);
 }
 
+/// A `!` command that the harness would run itself is given to it only where nothing holds the
+/// conversation, and then alone; else it is none of its, and what came of it goes with the words
+/// said next, but for one said as `!!`.
+#[tokio::test]
+async fn a_command_is_the_harness_s_own_only_where_nothing_holds_it() {
+    let entry = |name: &str, how| NativeCommand {
+        sigil: Sigil::Bang,
+        name: name.into(),
+        about: String::new(),
+        how,
+    };
+    let had = async |one: How, two: How, frees: bool, says: &[&str]| {
+        let agent = FakeAgent::new("Otter", []);
+        agent.lists(vec![entry("", one), entry("!", two)]);
+        if frees {
+            agent.frees();
+        }
+        let home = Home::new(&agent, settings());
+        let (_, person, _) = home.had(home.spec("one"), says).await;
+        let asked = agent.requests().into_iter();
+        let asked: Vec<_> = asked.map(|one| (one.prompt, one.native)).collect();
+        (asked, lock(&person.shown).clone())
+    };
+    for how in [How::Call, How::Pass, How::Emulate] {
+        let (asked, shown) = had(how, how, false, &["!a", "!! b", "two", "three"]).await;
+        let prompts: Vec<&str> = asked.iter().map(|one| one.0.as_str()).collect();
+        let [first, second, third] = prompts[..] else {
+            panic!("{prompts:?}");
+        };
+        assert_eq!((first, third), ("one", "three"));
+        assert!(second.starts_with("<bash-input>a</bash-input>"), "{second}");
+        assert!(second.ends_with("\ntwo"), "{second}");
+        assert!(!second.contains("<bash-input> b"), "{second}");
+        assert!(asked.iter().all(|one| !one.1), "{asked:?}");
+        assert!(shown.contains(&"!a".into()) && shown.contains(&"! b".into()));
+    }
+    let (asked, shown) = had(How::Emulate, How::Call, true, &["!a", "!!b", "two"]).await;
+    let [_, own, next] = &asked[..] else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(own, &("!!b".to_owned(), true));
+    assert!(next.0.starts_with("<bash-input>a</bash-input>") && next.0.ends_with("\ntwo"));
+    assert!(!shown.contains(&"!b".into()), "{shown:?}");
+}
+
 /// A chat lets go of its session, of its agent and of where it worked, once each,
 /// however it ends.
 #[tokio::test]

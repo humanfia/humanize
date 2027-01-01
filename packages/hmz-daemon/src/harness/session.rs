@@ -11,7 +11,7 @@ use crate::wire::harness::{
     SessionNativesParams, SessionNativesResult, TurnSteerParams, method,
 };
 use async_trait::async_trait;
-use serde_json::{Map, Value, json};
+use serde_json::json;
 
 use super::driver::Driver;
 use super::meter::{Meter, afford, spent};
@@ -20,7 +20,7 @@ use super::seat::{CLOSING, From, Seat, session_error};
 use super::turn::Flight;
 use super::{answers, hooks};
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Answer, Opening, Said, TurnRequest};
+use crate::seam::agent::{AgentDriver, AgentSession, Answer, Confined, Opening, Said, TurnRequest};
 use crate::seam::env::Placement;
 use crate::seam::money::{Usage, UsageSink};
 use crate::seam::reach::Picked;
@@ -582,7 +582,7 @@ impl AgentSession for Talk {
         Arc::new(Driver::of(self.who.copied(name, own)))
     }
 
-    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+    async fn fence(&self) -> Result<Option<Confined>, Failure> {
         // One that is lost says so, whatever is asked of it.
         self.current().opens().await?;
         self.holds_beside().await
