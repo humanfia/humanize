@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import subprocess
 import threading
 import uuid
@@ -1185,15 +1186,29 @@ def test_a_gateway_is_declared_in_the_home_an_owner_builds_and_not_in_the_user_s
     assert (file.read_text() if file.exists() else None) == text
 
 
-@pytest.mark.parametrize("lets", [True, False])
+@pytest.mark.parametrize(
+    ("lets", "mode"),
+    [
+        (True, 0o600),
+        (False, 0o600),
+        pytest.param(
+            True,
+            0,
+            marks=pytest.mark.skipif(
+                os.geteuid() == 0, reason="root opens a file whatever its mode"
+            ),
+        ),
+    ],
+)
 def test_providers_an_owner_could_not_read_as_text_refuse_a_gateway(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lets: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lets: bool, mode: int
 ) -> None:
     """Rather than go missing from the turn; those its permission keeps from it are none."""
     spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
     file = tmp_path / "home/.pi/agent/models.json"
     file.parent.mkdir(parents=True)
-    file.write_bytes(b'{"a": "\xff"}')
+    file.write_bytes(b'{"a": "\xff"}' if mode else b"{}")
+    file.chmod(mode)
     agent, _ = _owned(tmp_path, model="served")
     agent.env_vars = _GATEWAY
 

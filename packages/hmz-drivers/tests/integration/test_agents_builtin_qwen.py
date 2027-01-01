@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import uuid
 from typing import TYPE_CHECKING, Any, Self
 
@@ -1019,14 +1020,28 @@ def test_settings_an_owner_reads_that_are_not_plain_json_refuse_the_turn(
     assert not spawned
 
 
-@pytest.mark.parametrize("lets", [True, False])
+@pytest.mark.parametrize(
+    ("lets", "mode"),
+    [
+        (True, 0o600),
+        (False, 0o600),
+        pytest.param(
+            True,
+            0,
+            marks=pytest.mark.skipif(
+                os.geteuid() == 0, reason="root opens a file whatever its mode"
+            ),
+        ),
+    ],
+)
 def test_settings_an_owner_could_not_read_as_text_refuse_the_turn(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lets: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lets: bool, mode: int
 ) -> None:
     """Rather than go missing from it unsaid; those its permission keeps from it are none."""
     theirs = tmp_path / "home/.qwen/settings.json"
     theirs.parent.mkdir(parents=True)
-    theirs.write_bytes(b'{"a": "\xff"}')
+    theirs.write_bytes(b'{"a": "\xff"}' if mode else b"{}")
+    theirs.chmod(mode)
     spawned = spawning(monkeypatch, answers=_answering(*_TURN))
     agent, _ = _owned(tmp_path)
 

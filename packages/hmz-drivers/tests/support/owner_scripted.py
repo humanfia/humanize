@@ -27,10 +27,10 @@ _NOTHING: dict[str, Any] = {}
 
 
 def _text(file: Path) -> str | None:
-    """What a file says, None for one that is not text, as an owner answers it."""
+    """What a file says, None for one not to be read as text, as an owner answers it."""
     try:
         return file.read_text(encoding="utf-8")
-    except UnicodeDecodeError:
+    except (OSError, UnicodeDecodeError):
         return None
 
 
@@ -44,7 +44,8 @@ class Scripted:
       homes: Each home open, by what the owner calls it.
       opened: What each home was asked for with, as `home.open` has it.
       written: The text of each file written into a home, by its path in there, the last one's.
-      user: The user's own home of the CLI, whose files a home is given a copy of.
+      user: The user's own home of the CLI, whose files a home is given a copy of as the first
+        program is started in it: it is empty till then, and refused where it is not.
     """
 
     def __init__(self, at: Path, user: Path | None = None) -> None:
@@ -55,6 +56,7 @@ class Scripted:
         self.opened: list[Mapping[str, Any]] = []
         self.written: dict[str, str] = {}
         self._made = 0
+        self._laid: set[str] = set()
 
     def session(
         self,
@@ -133,16 +135,26 @@ class Scripted:
         id_ = f"h{self._made}"
         at = self.homes[id_] = self.at / "homes" / id_
         at.mkdir(parents=True)
-        held = (
-            [one for one in self.user.iterdir() if one.is_file()]
-            if self.user is not None and self.user.is_dir()
-            else []
-        )
-        for one in held:
-            shutil.copy(one, at)
-        texts = {one.name: _text(one) for one in held}
+        texts = {one.name: _text(one) for one in self._held()}
         files = {name: texts.get(name) for name in asked.get("reads", ())}
         return {"home": id_, "at": str(at), "files": files}
+
+    def _held(self) -> list[Path]:
+        """The files of the user's own home."""
+        if self.user is None or not self.user.is_dir():
+            return []
+        return [one for one in self.user.iterdir() if one.is_file()]
+
+    def _lays(self, home: str) -> None:
+        """Lays a home out as the first program is started in it."""
+        if not home or home in self._laid:
+            return
+        at = self.homes[home]
+        if any(at.iterdir()):
+            raise Refused(errno.ENOTEMPTY, f"{at} is not empty")
+        for one in self._held():
+            shutil.copy(one, at)
+        self._laid.add(home)
 
     # ------------------------------------------------------------------- programs
 
@@ -158,6 +170,7 @@ class Scripted:
     ) -> Any:
         """Has one started, held open."""
         del lines
+        self._lays(start.home)
         self.asked.append(start.said(argv, env, cwd))
         return subprocess.Popen(list(argv), env=env, cwd=cwd or start.cwd, **streams)
 
