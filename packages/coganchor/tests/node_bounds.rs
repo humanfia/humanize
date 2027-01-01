@@ -323,7 +323,15 @@ fn nothing_of_a_command_is_there_to_be_inherited() {
     };
     let fds = PathBuf::from(format!("/proc/{}/fdinfo", node.pid));
     let over = AtomicBool::new(false);
+    /// The looks end however the commands do: a scope waits for its threads before it says why.
+    struct Ends<'a>(&'a AtomicBool);
+    impl Drop for Ends<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
     let found = std::thread::scope(|scope| {
+        let ends = Ends(&over);
         let looks = [0, 1, 2].map(|_| {
             scope.spawn(|| {
                 let mut found = Vec::new();
@@ -350,7 +358,7 @@ fn nothing_of_a_command_is_there_to_be_inherited() {
                 assert_eq!(channel.ended("exec", &exec).exited["exit_code"], 3);
             }
         }
-        over.store(true, Ordering::Relaxed);
+        drop(ends);
         looks.map(|one| one.join().unwrap()).concat()
     });
     assert!(found.is_empty(), "{found:?}");
