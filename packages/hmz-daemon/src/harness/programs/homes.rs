@@ -233,25 +233,37 @@ fn answered(at: PathBuf, profile: &Profile, account: Option<&Account>) -> PathBu
     at
 }
 
-/// What a file holds, or None where there is none, it is no text or cannot be read, or is not to
-/// be, by where it leads. One longer than `most` is refused.
+/// What a file of a home holds, as text. One that is there and is none is refused, and not told as
+/// one that is missing: a driver would write another in its place, without what the user has in it.
+pub(super) fn as_text(at: &str, held: Vec<u8>) -> Result<String, Fault> {
+    String::from_utf8(held).map_err(|_| {
+        let why = format!("{at} is no text in UTF-8: correct it.");
+        ErrorKind::HarnessUnrecoverable.fault(why)
+    })
+}
+
+/// What a file holds, or None where there is none, or it is not to be read, by where it leads. One
+/// longer than `most` is refused, as is one that cannot be read or is no text.
 fn text(at: &Path, most: u64, may: &dyn Fn(&File, &Path) -> bool) -> Result<Option<String>, Fault> {
-    let Ok(Some((file, leads))) = opened(at) else {
+    let failed = |why: std::io::Error| {
+        let why = format!("{} cannot be read: {why}", at.display());
+        ErrorKind::HarnessUnrecoverable.fault(why)
+    };
+    let Some((file, leads)) = opened(at).map_err(failed)? else {
         return Ok(None);
     };
     if !may(&file, &leads) || !file.metadata().is_ok_and(|one| one.is_file()) {
         return Ok(None);
     }
     let mut held = Vec::new();
-    if file.take(most + 1).read_to_end(&mut held).is_err() {
-        return Ok(None);
-    }
+    let mut file = file.take(most + 1);
+    file.read_to_end(&mut held).map_err(failed)?;
     if held.len() as u64 > most {
         let at = at.display();
         let why = format!("With {at}, more than {READ} bytes of the home are read at once.");
         return Err(ErrorKind::TooLarge.fault(why));
     }
-    Ok(String::from_utf8(held).ok())
+    as_text(&at.to_string_lossy(), held).map(Some)
 }
 
 /// Checks what a home is to be opened with, before anything is made for it.

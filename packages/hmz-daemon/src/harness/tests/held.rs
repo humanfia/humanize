@@ -127,6 +127,44 @@ async fn req_hrndrv_050_a_program_is_held_to_the_permission_of_its_session() {
     assert_eq!(all, least);
 }
 
+/// A file of the user's that is there and is no text is not told as one that is missing: what a
+/// driver then wrote in its place would leave out all that it says.
+#[tokio::test]
+async fn a_file_of_a_home_that_is_no_text_is_not_told_as_missing() {
+    let one = One::of(written(), |_, _| {});
+    std::fs::write(one.at("home/.x/config.toml"), b"name = \"caf\xe9\"\n").unwrap();
+    let asked = json!({"session_id": "s", "reads": ["config.toml", "missing.toml"]});
+    let why = one.pair.asks("home.open", asked).await.unwrap_err();
+    assert_eq!(why, "HarnessUnrecoverable");
+}
+
+/// Nor is one that cannot be opened, but where its permission keeps it from the session: that is
+/// told as the CLI would find it.
+#[tokio::test]
+async fn a_file_of_a_home_that_cannot_be_opened_is_not_told_as_missing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    for is_withheld in [false, true] {
+        let world = World::new(acme());
+        let file = world.at("home/.x/config.toml");
+        let mut permission = written();
+        if is_withheld {
+            permission["granular"] = json!([{"path": file, "access": "none"}]);
+        }
+        let one = One::over(world, acme(), permission, echoes, |_, _| {});
+        std::fs::write(&file, "theirs").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0)).unwrap();
+        let asked = json!({"session_id": "s", "reads": ["config.toml"]});
+        let said = one.pair.asks("home.open", asked).await;
+        match is_withheld {
+            true => assert_eq!(said.unwrap()["files"], json!({"config.toml": null})),
+            false => assert_eq!(said.unwrap_err(), "HarnessUnrecoverable"),
+        }
+    }
+}
+
 /// REQ-HRNDRV-050: the CLI's own sandbox holds a program only where that was chosen.
 #[tokio::test]
 async fn req_hrndrv_050_a_sandbox_of_the_clis_own_holds_only_where_it_was_chosen() {
