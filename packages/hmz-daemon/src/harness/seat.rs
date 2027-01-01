@@ -1109,7 +1109,11 @@ impl Route for Seat {
     }
 
     fn holds(&self, by: HeldBy) {
-        lock(&self.state).held_by = Some(by);
+        let mut state = lock(&self.state);
+        let was = state.held_by.as_ref();
+        if was.is_none_or(|was| was.is_followed_by(&by)) {
+            state.held_by = Some(by);
+        }
     }
 
     fn warns(&self, said: Vec<String>) {

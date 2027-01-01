@@ -26,10 +26,12 @@ pub struct Installed {
 }
 
 /// What the driver of a CLI says of its own: the directories it keeps its state in, and the
-/// programs it runs of its own, for the program that is found and for none.
+/// programs it runs of its own, for the program that is found and for none. And the directories that
+/// a person who added it declared it to keep its state in.
 #[derive(Debug, Clone, Default)]
 pub struct Own {
     pub state: Vec<PathBuf>,
+    pub declared: Vec<PathBuf>,
     pub programs: Vec<PathBuf>,
     pub anywhere: Vec<PathBuf>,
 }

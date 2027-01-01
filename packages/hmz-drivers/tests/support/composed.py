@@ -151,8 +151,24 @@ VARIANTS: Final[
     ),
     # The directory of its role's memory, for a driver that takes one.
     "memory": (("workspace-write",), ("here",), ("none",)),
+    # A CLI that a person added, with its program in the state that they declared for it; and the
+    # same where what it may write comes to all of this machine.
+    "declared state": (
+        ("workspace-write offline",),
+        ("here", "mirror", "there"),
+        ("none",),
+    ),
+    "declared state, home written": (
+        ("workspace-write offline",),
+        ("here", "mirror", "there"),
+        ("none",),
+    ),
     "state denied": (("workspace-write",), ("here", "mirror", "there"), ("none",)),
 }
+
+#: What is added for those two, in neither the home nor the work, and the state declared for it.
+_ADDED: Final = "data/my-agent/bin/my-agent"
+_STATE: Final = "data/my-agent"
 
 #: The drivers whose CLI a variable switches onto a cloud, and what an account of one says.
 _CLOUDS: Final[Mapping[str, Mapping[str, str]]] = {
@@ -223,6 +239,8 @@ def _world(root: Path, id_: str, command: str) -> dict[str, str]:
     (root / "node/lib").mkdir()
     _links(root / "bin/node", root / "node/bin/node")
     _writes(root / "bin/coganchor", "\x7fELF", runs=True)
+    if id_ == "acp":
+        _writes(root / _ADDED, "\x7fELF", runs=True)
     if id_ in ("claude", "codex"):
         # Kept on another disk, as some are.
         (root / "disk" / id_).mkdir(parents=True)
@@ -257,6 +275,10 @@ def _world(root: Path, id_: str, command: str) -> dict[str, str]:
     }
 
 
+#: What says it that a driver takes for one of its own words, and refuses any other.
+_SAYS = {"GROK_GATEWAY_API_BACKEND": ""}
+
+
 def _account(
     root: Path, profile: dict[str, Any], kind: str
 ) -> tuple[dict[str, Any] | None, str]:
@@ -288,7 +310,9 @@ def _account(
             return None, f"it has no way in by a {kind}"
         way, names, sets = found[0]
         env = {
-            name: "https://gateway.example:8443/v1" if name.endswith("URL") else "one"
+            name: "https://gateway.example:8443/v1"
+            if name.endswith("URL")
+            else _SAYS.get(name, "one")
             for name in names
         }
         env.update(sets)
@@ -422,6 +446,17 @@ def _varied(root: Path, variant: str, profile: Any) -> dict[str, Any]:
         granular = [{"path": one, "access": "none"} for one in kept]
         whole = {"preset": "workspace-write", "network": True, "granular": granular}
         return {"permission": whole}
+    if variant.startswith("declared state"):
+        command = [str(root / _ADDED), "--acp"]
+        settings = root / "home/.config/hmz/settings.toml"
+        said = {"command": command, "hosts": ["api.example.com"]}
+        said["state"] = [str(root / _STATE)]
+        entry = "".join(f"{key} = {json.dumps(one)}\n" for key, one in said.items())
+        _writes(settings, f"[sandbox]\nnative = []\n[clis.acp]\n{entry}")
+        whole = PERMISSIONS["workspace-write offline"]
+        if variant != "declared state":
+            whole = {**whole, "granular": [{"path": "~", "access": "write"}]}
+        return {"permission": whole, "command": command}
     return {}
 
 
@@ -433,6 +468,7 @@ def _case(
     variant: str = "",
 ) -> dict[str, Any]:
     """What one session is started with, or what refuses it."""
+    from hmz.coganchor import homes
     from hmz.drivers._internal.wire import Fault
 
     permission, where, account, holder = asked
@@ -460,11 +496,14 @@ def _case(
     if hasattr(engine, "_listening"):
         engine._listening = _LISTENS  # noqa: SLF001
     try:
-        home = engine.homed()
-        spec = engine.virtual()
-        launch = engine.spawned(
-            [session.agent.program, "--said"], session.conversation.cwd, home, spec
-        )
+        conversation = session.conversation
+        starts = conversation._starts()  # noqa: SLF001
+        # As a session of a driver that starts its CLI itself has it.
+        edits = None if conversation._merges() else conversation._edits()  # noqa: SLF001
+        home = engine.homed(edits=edits)
+        spec = homes.asked(engine.virtual(), edits)
+        command = [session.agent.program, "--said"]
+        launch = engine.spawned(command, conversation.cwd, home, spec, **starts)
         said = launch.spec()
         environ = engine._environ()  # noqa: SLF001
         if environ is None:
@@ -542,6 +581,7 @@ class _Host:
         *,
         account: dict[str, Any] | None,
         memory_dir: str | None = None,
+        command: list[str] | None = None,
         **over: Any,
     ) -> Any:
         from hmz.drivers._internal.peer import Cancelled
@@ -560,7 +600,7 @@ class _Host:
             "memory_dir": memory_dir,
         }
         if id_ == "acp":
-            agent["command"] = ["acp"]
+            agent["command"] = command or ["acp"]
         asked: dict[str, Any] = {
             "session_id": "one",
             "agent": agent,
@@ -643,7 +683,7 @@ def _records(id_: str, root: Path) -> dict[str, Any]:
     for name in sorted(driver.profile.accounts()):
         url = name.endswith(("URL", "BASE", "HOST"))
         # A switch is on by a word of its own.
-        said = "1" if "_USE_" in name else "ambient"
+        said = _SAYS.get(name, "1" if "_USE_" in name else "ambient")
         os.environ[name] = "https://ambient.example/v1" if url else said
     base = dict(os.environ)
     found = statepaths.resolve([command])
@@ -674,6 +714,8 @@ def _records(id_: str, root: Path) -> dict[str, Any]:
         if variant == "cloud" and id_ not in _CLOUDS:
             continue
         if variant == "state denied" and not info["profile"]["home_dir"]:
+            continue
+        if variant.startswith("declared state") and id_ != "acp":
             continue
         for permission in permissions:
             for where in placements:

@@ -330,7 +330,8 @@ def test_a_cli_that_ended_by_itself_gives_its_home_back_before_the_next(
 def test_only_what_differs_of_the_environment_is_said(
     owner: Owner, programs: Programs, tmp_path: Path
 ) -> None:
-    del programs
+    """Nor what its placement takes away, which its owner does, before it says the home."""
+    owner.adds = programs.says
     there = placement(
         tmp_path / "work",
         harness={"kind": "auto", "on": None, "env_vars": {"ADDED": "x", "HOME": None}},
@@ -341,7 +342,7 @@ def test_only_what_differs_of_the_environment_is_said(
     assert "HOME=None" in text(owner, talk)
     (asked,) = owner.of("process.start")
     assert asked["env"] == {"ADDED": "x"}
-    assert asked["unset"] == ["HOME"]
+    assert "unset" not in asked
 
 
 def test_a_file_of_the_work_is_read_through_the_owner(

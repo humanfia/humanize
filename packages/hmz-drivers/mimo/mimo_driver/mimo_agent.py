@@ -123,11 +123,12 @@ class MimoCodeSession(OpencodeSession):
         """What opencode's asks for, and where its memory is kept apart from the user's.
 
         Said of every process of a turn that keeps the CLI's memory out, its `debug config`
-        too (:meth:`MimoCodeAgent.apart`).
+        too (:meth:`MimoCodeAgent.apart`), by who starts it: a CLI that this process starts has
+        it with the sessions that are kept apart.
         """
         asked = super()._starts()
         agent = cast("MimoCodeAgent", self._agent)
-        if agent.config.memory:
+        if agent.config.memory or agent.owned is None:
             return asked
         return {**asked, "answered": agent.apart()}
 

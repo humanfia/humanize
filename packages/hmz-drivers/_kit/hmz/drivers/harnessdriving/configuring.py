@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.agents import AgentBase, AgentConfig
     from hmz.coganchor.harnessed import Flowing, HarnessDriver
     from hmz.coganchor.machines import MachineConfig
+    from hmz.coganchor.owned import Owned
     from hmz.coganchor.prices import Listing
     from hmz.coganchor.profile import Profile
     from hmz.drivers._internal.peer import Cancelled
@@ -215,6 +216,7 @@ class Agent:
         *,
         prices: Listing | None,
         env_vars: Mapping[str, str | None] | None = None,
+        owned: Owned | None = None,
     ) -> AgentBase:
         """The agent of one session, refused as a session is.
 
@@ -222,6 +224,7 @@ class Agent:
           config: What it is configured with.
           prices: The list what it spends is marked by.
           env_vars: What its CLI is run with besides, None for a variable it is run without.
+          owned: The owner's session that it drives, or None where it starts its CLI itself.
 
         Raises:
           Fault: HarnessSandboxed, where nothing holds it to its fence; HarnessUnrecoverable
@@ -231,6 +234,10 @@ class Agent:
 
         try:
             made = self.kind(config, name=self.said.name or None)
+            if owned is not None:
+                made.owned = owned
+                # Checked again, now that it knows where it runs and what it is held to.
+                made.reconfigure(config)
         except Unfenced as refused:
             raise told("HarnessSandboxed", f"{self.spelled}: {refused}") from refused
         except ValueError as refused:

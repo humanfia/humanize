@@ -52,6 +52,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import errno
+import io
 import json
 import os
 import shlex
@@ -65,7 +66,8 @@ from typing import IO, TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor._internal.model.accounts import AUTO
 from hmz.coganchor.beneath import Resolved
-from hmz.coganchor.launch import Launch, popen
+from hmz.coganchor.launch import Launch, popen, run
+from hmz.coganchor.owned import Refused, work_file
 
 from . import stderr
 from .background import BackgroundWait
@@ -77,7 +79,7 @@ from .session_process import DRAIN_SECONDS
 from .watchdog import Watchdog
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
     from io import BufferedReader
 
     from pydantic import BaseModel
@@ -157,6 +159,19 @@ _UNOFFERED = -32601
 _UNKNOWN = -32602
 _FAILED = -32603
 
+#: Writes a file of the machine of the work, `$1`, as a program of the session, and nothing but a
+#: file. Its directory has to be there: what makes one is no program that a driver may start
+#: (`protocol/harnessdriver/effects.yaml`), and the agent has its own ways to.
+_WRITING = """[ ! -e "$1" ] || [ -f "$1" ] || exit 65
+exec tail -c +1 > "$1"
+"""
+
+#: What that ends with where something else is there: `EX_DATAERR` of sysexits.h.
+_ODD = 65
+
+#: How many seconds that is given. A pipe put there since it was looked at is waited on by it.
+_WRITTEN = 60.0
+
 #: The reasons a turn can end. The first two are a turn that answered; the rest are one that
 #: did not, and a flow told otherwise would be running on an answer nobody gave.
 _ANSWERED = ("end_turn", "max_tokens")
@@ -168,6 +183,14 @@ UNSAID = "as configured"
 
 class _Stopped(Exception):  # noqa: N818 -- not an error of ours: the agent went away
     """The agent went away while something was waiting on it."""
+
+
+class _Withheld(Exception):  # noqa: N818 -- an answer to the agent
+    """A file that what holds the agent keeps from it."""
+
+
+class _Odd(Exception):  # noqa: N818 -- an answer to the agent
+    """What is there is no regular file."""
 
 
 class _UntakenError(ValueError):
@@ -609,6 +632,26 @@ class AcpSession(SessionBase):
         self._link = link
         return link
 
+    def _starts(self) -> Mapping[str, Any]:
+        """What whoever added this CLI declared that it needs.
+
+        The hosts its model is at, for where the session has no network, and the directories it
+        keeps its state in: those last for an agent without an owner alone, who knows them, and
+        which of what they hold is not the CLI's. Nothing is said for one that declared nothing,
+        nor of a path that is under no directory anybody named, which no fence could let through.
+        """
+        from hmz.coganchor import backends
+
+        hosts, state = backends.declared(self._agent.backend)
+        said = state if self._agent.owned is None else ()
+        written = [os.path.expanduser(one) for one in said]  # noqa: PTH111
+        needs = {
+            "hosts": list(hosts),
+            "write": [one for one in written if os.path.isabs(one)],  # noqa: PTH117
+        }
+        needs = {name: said for name, said in needs.items() if said}
+        return {"needs": needs} if needs else {}
+
     def _offering(self) -> dict[str, Any]:
         """What this client says it can do, which is nothing it was not asked for.
 
@@ -832,26 +875,14 @@ class AcpSession(SessionBase):
             return not self._outside(named, write=False)
 
         try:
-            # Where its links lead now, held through no link, judged again there -- never on
-            # procfs, whose entries are this client's own -- and read only while it is the
-            # file judged.
-            with Resolved.of(os.path.realpath(path)) as found:
-                seen = found.entry()
-                if not found.allowed(may, seen):
-                    link.refuse(
-                        at, f"{path}: outside what this agent may read", _FAILED
-                    )
-                    return
-                if seen is None:
-                    raise FileNotFoundError(
-                        errno.ENOENT, os.strerror(errno.ENOENT), found.at
-                    )
-                if not stat.S_ISREG(seen.st_mode):
-                    # A device or a pipe, which a read of the whole would never finish.
-                    link.refuse(at, f"{path}: not a regular file", _FAILED)
-                    return
-                with os.fdopen(found.reopened(seen), encoding="utf-8") as reading:
-                    held = reading.read()
+            owned = self._agent.owned is not None
+            held = self._fetched(path) if owned else self._opened(path, may)
+        except _Withheld:
+            link.refuse(at, f"{path}: outside what this agent may read", _FAILED)
+            return
+        except _Odd:
+            link.refuse(at, f"{path}: not a regular file", _FAILED)
+            return
         except (OSError, ValueError) as why:
             # A file that is not there, and one that is not text: this call is for text, and
             # what cannot be read is answered where it was asked rather than raised into the
@@ -868,8 +899,54 @@ class AcpSession(SessionBase):
             held = "".join(lines[first:last])
         link.reply(at, {"content": held})
 
+    def _fetched(self, path: str) -> str:
+        """A file of the machine of the work, read by the owner as the session may read it.
+
+        Raises:
+          _Withheld: The session's permission keeps it from it.
+          _Odd: It is no regular file.
+          OSError: It is not there, or that machine cannot be reached.
+          ValueError: It is no text.
+        """
+        try:
+            held = work_file(self, path)
+        except Refused as why:
+            if why.kind == "HarnessSandboxed":
+                raise _Withheld from why
+            if why.kind == "InvalidParams":
+                raise _Odd from why
+            raise
+        if held is None:
+            raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), path)
+        # As a file opened for its text is read, whatever ends its lines.
+        with io.TextIOWrapper(io.BytesIO(held), encoding="utf-8") as reading:
+            return reading.read()
+
+    @staticmethod
+    def _opened(path: str, may: Callable[[str], bool]) -> str:
+        """The same of an agent this process starts itself: read here, where `may` lets it."""
+        # Where its links lead now, held through no link, judged again there -- never on
+        # procfs, whose entries are this client's own -- and read only while it is the
+        # file judged.
+        with Resolved.of(os.path.realpath(path)) as found:
+            seen = found.entry()
+            if not found.allowed(may, seen):
+                raise _Withheld
+            if seen is None:
+                raise FileNotFoundError(
+                    errno.ENOENT, os.strerror(errno.ENOENT), found.at
+                )
+            if not stat.S_ISREG(seen.st_mode):
+                # A device or a pipe, which a read of the whole would never finish.
+                raise _Odd
+            with os.fdopen(found.reopened(seen), encoding="utf-8") as reading:
+                return reading.read()
+
     def _writes(self, link: AcpConnection, at: object, params: dict[str, Any]) -> None:
-        """Writes a file for the agent, making the directories it is under if it must.
+        """Writes a file for the agent.
+
+        The directories it is under are made where this process writes it, and have to be there
+        where the owner does.
 
         Args:
           link: The agent.
@@ -884,40 +961,70 @@ class AcpSession(SessionBase):
         def may(named: str) -> bool:
             return not self._outside(named, write=True)
 
+        text = str(params.get("content") or "")
         try:
-            # The directories it is under made where the agent may write them, and it judged
-            # again where it is held: never on procfs, whose entries are this client's own.
-            with Resolved.of(os.path.realpath(path), make=may) as found:
-                seen = found.entry()
-                if not found.allowed(may, seen):
-                    link.refuse(
-                        at, f"{path}: outside what this agent may write", _FAILED
-                    )
-                    return
-                if seen is not None and not stat.S_ISREG(seen.st_mode):
-                    link.refuse(at, f"{path}: not a regular file", _FAILED)
-                    return
-                # Opened without waiting for a reader, and written only where what was opened
-                # is a regular file: a pipe or a device put there since it was looked at is
-                # never waited on.
-                flags = (
-                    os.O_WRONLY
-                    | os.O_CREAT
-                    | os.O_TRUNC
-                    | os.O_NOFOLLOW
-                    | os.O_NONBLOCK
-                )
-                held = os.open(found.name, flags, 0o666, dir_fd=found.dir)
-                if not stat.S_ISREG(os.fstat(held).st_mode):
-                    os.close(held)
-                    link.refuse(at, f"{path}: not a regular file", _FAILED)
-                    return
-                with os.fdopen(held, "w", encoding="utf-8") as writing:
-                    writing.write(str(params.get("content") or ""))
-        except OSError as why:
+            if self._agent.owned is not None:
+                self._sent(str(path), text)
+            else:
+                self._put(path, text, may)
+        except _Withheld:
+            link.refuse(at, f"{path}: outside what this agent may write", _FAILED)
+            return
+        except _Odd:
+            link.refuse(at, f"{path}: not a regular file", _FAILED)
+            return
+        except (OSError, ValueError, subprocess.TimeoutExpired) as why:
             link.refuse(at, f"{path}: {why}", _FAILED)
             return
         link.reply(at)  # the protocol answers this one with nothing at all
+
+    def _sent(self, path: str, text: str) -> None:
+        """Has the owner write a file where the work is, held as the agent is.
+
+        By a program of the session, which has the session's permission and nothing besides: not
+        what the CLI is let past it.
+
+        Raises:
+          _Odd: Something else than a regular file is there.
+          OSError: It was not written.
+          ValueError: It is no text that can be.
+          subprocess.TimeoutExpired: It was not in time.
+        """
+        owned = self._agent.owned
+        assert owned is not None  # noqa: S101
+        # What its account adds to any command of the session comes after, and is not read.
+        argv = ["/bin/sh", "-c", _WRITING, "humanize", path]
+        launch = Launch(argv, owned=owned.start({}, callbacks=False))
+        ended = run(launch, input=text.encode("utf-8"), timeout=_WRITTEN)
+        if ended.returncode == _ODD:
+            raise _Odd
+        if ended.returncode:
+            said = ended.stderr.decode("utf-8", "replace").strip()
+            raise OSError(said or f"writing it ended with {ended.returncode}")
+
+    @staticmethod
+    def _put(path: Path, text: str, may: Callable[[str], bool]) -> None:
+        """The same of an agent this process starts itself: written here, where `may` lets it."""
+        # The directories it is under made where the agent may write them, and it judged
+        # again where it is held: never on procfs, whose entries are this client's own.
+        with Resolved.of(os.path.realpath(path), make=may) as found:
+            seen = found.entry()
+            if not found.allowed(may, seen):
+                raise _Withheld
+            if seen is not None and not stat.S_ISREG(seen.st_mode):
+                raise _Odd
+            # Opened without waiting for a reader, and written only where what was opened
+            # is a regular file: a pipe or a device put there since it was looked at is
+            # never waited on.
+            flags = (
+                os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_NONBLOCK
+            )
+            held = os.open(found.name, flags, 0o666, dir_fd=found.dir)
+            if not stat.S_ISREG(os.fstat(held).st_mode):
+                os.close(held)
+                raise _Odd
+            with os.fdopen(held, "w", encoding="utf-8") as writing:
+                writing.write(text)
 
     def _terminal(
         self, link: AcpConnection, method: str, at: object, params: dict[str, Any]

@@ -39,11 +39,12 @@ class Kept:
     """Where a CLI keeps what is its user's, and what an owner tells it of a home of its own.
 
     Attributes:
-      home: Its directory in the user's home.
+      home: Its directory in the user's home, or "" for one of which none is known.
       variable: The variable that says it is another one.
       sessions: Its conversations, in that directory.
       copied: What of it is copied into a home and not linked.
       own: A variable that is told where the user's own still is.
+      flag: What names it on the command line, beside the user's own, where no variable does.
       within: Its directory in what the variable names, for one that others of a kind share.
     """
 
@@ -52,6 +53,7 @@ class Kept:
     sessions: str
     copied: tuple[str, ...] = ()
     own: str = ""
+    flag: str = ""
     within: str = ""
 
     def of_user(self, home: Path) -> Path:
@@ -63,6 +65,8 @@ class Kept:
 #: By harness, each whose owner starts its CLI.
 KEPT = {
     "switched": Kept(".switched", "SWITCHED_HOME", "sessions", ("config.json",)),
+    "acp": Kept("", "", ""),
+    "agy": Kept(".gemini/antigravity-cli", "", "conversations", flag="--app_data_dir"),
     "claude": Kept(
         ".claude",
         "CLAUDE_CONFIG_DIR",
@@ -71,6 +75,9 @@ KEPT = {
         "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     ),
     "codex": Kept(".codex", "CODEX_HOME", "sessions", ("config.toml",)),
+    "cursor-agent": Kept(".cursor", "CURSOR_CONFIG_DIR", "chats", ("mcp.json",)),
+    "devin": Kept(".local/share/devin", "", "cli/sessions"),
+    "grok": Kept(".grok", "GROK_HOME", "sessions", ("config.toml",)),
     "mimo": Kept(".local/share/mimocode", "XDG_DATA_HOME", ".", within="mimocode"),
     "omp": Kept(".omp/agent", "PI_CODING_AGENT_DIR", "sessions"),
     "opencode": Kept(".local/share/opencode", "XDG_DATA_HOME", ".", within="opencode"),
@@ -272,7 +279,10 @@ class Programs:
             kept = asked.get("sessions") or was.get("sessions")
             at = home if kept is None else Path(kept) / self.harness
             where = asked["placement"]["workdir"]
-            said = runs(self.at, id_, cwd=where, home=str(home), kept=str(at))
+            keeps = {"home": str(home), "kept": str(at)}
+            if not self.keeps.home:
+                keeps = dict.fromkeys(keeps)
+            said = runs(self.at, id_, cwd=where, **keeps)
             asked = {**asked, "runs": said}
         self.opened[id_] = {**self.opened.get(id_, {}), **asked}
         return asked
@@ -304,9 +314,21 @@ class Programs:
             return None
         # One of no session works anywhere.
         works = self.at / "work" if (self.at / "work").is_dir() else self.at
-        env |= {**account.get("env", {}), **asked.get("env", {})}
+        # What the placement says lies over the account's and under what the driver says.
+        harness: dict[str, Any] = opened.get("placement", {}).get("harness") or {}
+        placed: dict[str, Any] = harness.get("env_vars") or {}
+        for name, value in {**account.get("env", {}), **placed}.items():
+            env.pop(name, None)
+            if value is not None:
+                env[name] = value
+        env |= asked.get("env", {})
         if home := asked.get("home"):
-            env[self.keeps.variable] = str(self.homes[home]["at"])
+            at = self.homes[home]["at"]
+            if self.keeps.flag:
+                beside = os.path.relpath(at, self._user().parent)
+                argv = [argv[0], f"{self.keeps.flag}={beside}", *argv[1:]]
+            else:
+                env[self.keeps.variable] = str(at)
             if self.keeps.own:
                 env[self.keeps.own] = str(self._user())
         for name in asked.get("unset", []):
@@ -324,6 +346,8 @@ class Programs:
     def _start(self, asked: dict[str, Any]) -> dict[str, Any]:
         if ("session_id" in asked) == ("account" in asked):
             return fault("InvalidParams", "a session or an account", -32602)
+        if (why := _misnamed(asked)) is not None:
+            return why
         takes = asked.get("input", True)
         ran = self._spawned(asked, subprocess.PIPE if takes else subprocess.DEVNULL)
         if ran is None:
@@ -376,6 +400,8 @@ class Programs:
         one.told.set()
 
     def _run(self, asked: dict[str, Any]) -> dict[str, Any]:
+        if (why := _misnamed(asked)) is not None:
+            return why
         ran = self._spawned(asked, subprocess.PIPE)
         if ran is None:
             said = f"{asked['argv'][0]} is not installed here"
@@ -490,7 +516,22 @@ class Programs:
         held = self.homes[asked["home"]]
         if held["program"] is not None:
             return fault("Conflict", "its process was started")
+        opened = self.opened.get(held["asked"]["session_id"], {})
+        if opened.get("runs", {}).get("where") == "there":
+            named = {
+                "own": "directories of its own",
+                "copies": "copies",
+                "files": "files",
+            }
+            for name, what in named.items():
+                if asked.get(name):
+                    said = f"A home on another machine cannot be given {what}."
+                    return fault("UnsupportedOperation", said)
         at = held["at"]
+        for one in asked.get("makes", []):
+            (self._user() / one).mkdir(parents=True, exist_ok=True)
+            if not (at / one).exists():
+                (at / one).symlink_to(self._user() / one)
         for one in asked.get("own", []):
             own = at / one["path"]
             if own.is_symlink():
@@ -503,6 +544,8 @@ class Programs:
             if one["back"]:
                 held["own"].append(one["path"])
         for one in asked.get("files", []):
+            # The home's own, whatever of the user's is linked there.
+            (at / one["path"]).unlink(missing_ok=True)
             (at / one["path"]).write_text(one["text"])
         return {}
 
@@ -527,9 +570,22 @@ class Programs:
     def _reads(self, asked: dict[str, Any]) -> dict[str, Any]:
         opened = self.opened.get(asked["session_id"], {})
         at = Path(opened.get("runs", {}).get("cwd", self.at / "work")) / asked["path"]
+        if at.exists() and not at.is_file():
+            return fault("InvalidParams", f"{at} is no file.", -32602)
         if not at.is_file():
             return {"data": None}
         return {"data": base64.b64encode(at.read_bytes()).decode()}
+
+
+def _misnamed(asked: dict[str, Any]) -> dict[str, Any] | None:
+    """What refuses a program that is said to need a path that is not absolute, or None."""
+    needs: dict[str, list[str]] = asked.get("needs") or {}
+    for what in ("read", "write"):
+        for path in needs.get(what, []):
+            if not Path(path).is_absolute():
+                why = f"needs.{what}: {path!r} is no absolute path"
+                return fault("InvalidParams", why, -32602)
+    return None
 
 
 def _sends(one: psutil.Process, number: int) -> None:

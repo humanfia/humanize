@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import errno
 from concurrent.futures import Future
+from dataclasses import replace
+from itertools import count
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor.owned import Missing, Owned, Owner, Permit, Refused, Runs
@@ -14,6 +16,10 @@ from .harness_programs import Programs
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
+
+    import pytest
+
+    from hmz.coganchor.agents import AgentBase, AgentConfig
 
 
 class Here:
@@ -55,10 +61,17 @@ class Here:
             "hook": ("hook",),
             **over,
         }
+        self.programs.opened[name] = {"runs": said}
         permit = Permit(
             rules=tuple(rules), cwd=said["cwd"], online=True, fenced=bool(rules)
         )
         return Owned(owner=self.owner, session=name, runs=Runs(**said), permit=permit)
+
+    def loses(self) -> None:
+        """Kills the program started last, and waits until the engine has heard that it ended."""
+        last = self.programs.last()
+        last.ran.kill()
+        assert last.told.wait(30)
 
     def of(self, method: str) -> list[dict[str, Any]]:
         return [params for name, params in self.asked if name == method]
@@ -93,3 +106,27 @@ class Here:
 
     def call(self, method: str, /, **params: Any) -> None:
         self.start(method, **params).result(60)
+
+
+def owning(
+    made: type[AgentBase], harness: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Here:
+    """Has each agent of a class have an owner that starts its CLI, as its driver has one.
+
+    One made with a fence is held to a permission that writes where it works, which is all that
+    such an owner is told: nothing here puts a fence up.
+    """
+    here = Here(tmp_path, harness)
+    here.programs.keeps.of_user(tmp_path / "home").mkdir(parents=True, exist_ok=True)
+    names, makes = count(1), made.__init__
+
+    def owned(self: AgentBase, config: AgentConfig, *rest: Any, **over: Any) -> None:
+        makes(self, replace(config, fence=None), *rest, **over)
+        name = f"s{next(names)}"
+        work = str(here.at / "work")
+        rules = () if config.fence is None else (("/", "read"), (work, "write"))
+        home = here.programs.keeps.of_user(tmp_path / "home")
+        self.owned = here.session(name, rules, home=str(home), kept=str(home))
+
+    monkeypatch.setattr(made, "__init__", owned)
+    return here

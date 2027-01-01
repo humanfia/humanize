@@ -23,6 +23,8 @@ import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.harnessdrivers.engine import run
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
@@ -94,12 +96,11 @@ def _inspected(found: str) -> dict[str, Any] | None:
       found: The `grok` to ask.
     """
     try:
-        ran = subprocess.run(
+        ran = run(
             [found, "inspect", "--json"],
             capture_output=True,
             text=True,
             timeout=_INSPECTING,
-            check=False,
         )
         said: object = json.loads(ran.stdout) if ran.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError):

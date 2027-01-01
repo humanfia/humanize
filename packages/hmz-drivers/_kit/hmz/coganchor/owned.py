@@ -341,6 +341,9 @@ class Start:
       session: The session it is of, or "" for a program of this machine held to nothing.
       account: The account it runs under, for one of no session.
       settled: The variables the account sets itself, which are not said again.
+      placed: The variables its placement says, which the owner sets under what is said here: each
+        is said again or unset, so that none stands beside what the driver took another for. But
+        what it says None for, the owner of a session takes away, and is not told to again.
       cwd: Where it starts where nothing else is said.
       given: The directory of this machine that is written for it to read, or "" for none.
       home: The home it is started in.
@@ -355,6 +358,7 @@ class Start:
     session: str = ""
     account: Mapping[str, Any] | None = None
     settled: Mapping[str, str] = field(default_factory=dict[str, str])
+    placed: Mapping[str, str | None] = field(default_factory=dict[str, str | None])
     cwd: str = ""
     given: str = ""
     home: str = ""
@@ -388,8 +392,14 @@ class Start:
             asked["cwd"] = os.fspath(cwd)
         if env is not None:
             has = {**os.environ, **self.settled}
-            asked["env"] = dict(env.items() - has.items())
-            asked["unset"] = [*(has.keys() - env.keys())]
+            over = {name: value for name, value in env.items() if name in self.placed}
+            asked["env"] = over | dict(env.items() - has.items())
+            lacks = (has.keys() | self.placed.keys()) - env.keys()
+            if self.session:
+                # Its owner has taken those away, before it says the home that this starts in:
+                # said again, the variable of that home would go as well.
+                lacks -= {name for name, value in self.placed.items() if value is None}
+            asked["unset"] = [*lacks]
         if self.home:
             asked["home"] = self.home
         if needs := self.needs.said():

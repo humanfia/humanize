@@ -9,6 +9,7 @@ use super::turns::Says;
 use super::*;
 use crate::coganchor::fake::{Asks, Does, FakeController};
 use crate::seam::agent::Admission;
+use crate::wire::harness::Predicted;
 
 /// What a machine does of what it is asked to run.
 type Script = fn(&Asks) -> Does;
@@ -189,6 +190,36 @@ async fn what_holds_a_cli_is_written_down_by_who_started_it() {
     assert_eq!(holder["kind"], "fence");
 }
 
+/// A command that a client holds for its CLI, as one of ACP does, calls nobody back: what holds it
+/// is not what holds the conversation, which is what holds the CLI until that is started again.
+#[tokio::test]
+async fn what_holds_a_command_held_for_a_cli_is_not_what_holds_the_cli() {
+    let far = FakeController::new(has);
+    let bench = owned(&[], &far);
+    let native = "[sandbox]\nnative = [\"double\"]\n";
+    let settings = Places::under(bench.home.path()).settings_toml();
+    std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    std::fs::write(settings, native).unwrap();
+    let session = bench.session().await;
+    let starts = |also: &Value| {
+        let mut params = json!({"argv": ["cat"]});
+        let also = also.as_object().unwrap().clone();
+        params.as_object_mut().unwrap().extend(also);
+        json!({"owner": "process.start", "params": params})
+    };
+    let (native, beside) = (json!({"native": true}), json!({"callbacks": false}));
+    let kind = || {
+        let kept = bench.record.sessions().pop().unwrap();
+        kept.holder.unwrap()["kind"].clone()
+    };
+    let one = json!([starts(&native), starts(&beside)]);
+    bench.turn(&session, &does(one)).await.unwrap();
+    assert_eq!(kind(), "native");
+    let next = json!([starts(&json!({})), starts(&beside)]);
+    bench.turn(&session, &does(next)).await.unwrap();
+    assert_eq!(kind(), "fence");
+}
+
 /// What a person runs beside a conversation is held as its CLI is, by who started that: to nothing
 /// where it is free, and to the same rules however often it is asked.
 #[tokio::test]
@@ -343,6 +374,27 @@ async fn an_agent_nothing_can_hold_is_refused_at_admission() {
         assert_eq!(bench.asked("double", "session.open").len(), 0);
         assert_eq!(bench.asked("double", "turn.start").len(), 0);
         assert_eq!(far.called("turns.start"), 0);
+    }
+}
+
+/// What a CLI refuses wherever it is put is said of its role as well, whose driver has no word of
+/// what holds it.
+#[tokio::test]
+async fn an_agent_its_cli_refuses_anywhere_is_said_to_be_refused() {
+    for elsewhere in [false, true] {
+        let bench = owned(&["refuses"], &FakeController::new(has));
+        let asked = Admission {
+            permission: bench.opening().permission.clone(),
+            dirs: Vec::new(),
+            elsewhere,
+            fenceless: false,
+            probe: true,
+        };
+        let agent = bench.agent("double/m").await;
+        let said = agent.check(&asked).await.unwrap().remove(0).said.unwrap();
+        assert_eq!(said.unheld, "It never does that.");
+        let held = said.prediction.unwrap();
+        assert_eq!((held.holder, held.why), (Predicted::Refused, said.unheld));
     }
 }
 

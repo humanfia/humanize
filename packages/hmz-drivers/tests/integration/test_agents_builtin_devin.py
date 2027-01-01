@@ -16,12 +16,14 @@ from devin_driver.devin_agent import (
     DevinAgentConfig,
     DevinSession,
 )
+from hmz.coganchor import fence as fences
 from hmz.coganchor import providers
 from hmz.coganchor.agents import Budget, Failed, Moment, ReflectiveTool, driver
 from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Provider
 from tests.support import standing
+from tests.support.coganchor.doubles_u4 import fenceable
 from tests.support.coganchor.doubles_u5 import configured, heard, line, spawning
 
 from ..support import client
@@ -646,6 +648,22 @@ def test_public_offers_bridges_mcp_tools_and_schema_is_appended_once(
     agent.stop()
 
 
+def _held(agent: DevinAgent, monkeypatch: pytest.MonkeyPatch, where: Path) -> Fence:
+    """The fence that a turn of it puts around the CLI, as a copy of the driver has it."""
+    held: list[Fence] = []
+
+    def inside(argv: Any, fence: Fence, *, sandbox: str = "") -> Any:
+        del sandbox
+        held.append(fence)
+        return argv
+
+    monkeypatch.setattr(fences, "enforceable", fenceable)
+    monkeypatch.setattr(fences, "inside", inside)
+    spawning(monkeypatch, answers=_acp())
+    _turn(agent.new(where))
+    return held[0]
+
+
 def test_fenced_carves_out_install_grants_config_and_policy_and_preserves_ports(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -680,8 +698,7 @@ def test_fenced_carves_out_install_grants_config_and_policy_and_preserves_ports(
     work = tmp_path / "work"
     work.mkdir()
     agent = _agent(fence=Fence(read=(str(work),), write=(), online=False))
-    fenced = agent.fenced()
-    assert fenced is not None
+    fenced = _held(agent, monkeypatch, work)
     # Devin installation binary must be read-only (never writable) under the fence.
     assert fenced.allows(install_bin, write=True) is False
     assert fenced.allows(install_bin, write=False) is True
@@ -707,25 +724,21 @@ def test_fenced_reads_named_providers_credentials_not_personal_ones(
     (data_home / "devin" / "credentials.toml").write_text(
         'api_server_url = "https://personal.example"\n', encoding="utf-8"
     )
-    account_creds = tmp_path / "account-creds.toml"
-    account_creds.write_text(
-        'api_server_url = "https://work-account.example:8443"\n', encoding="utf-8"
-    )
     monkeypatch.setenv("XDG_DATA_HOME", str(data_home))
     named_provider = Provider(cli="devin", name="work", way="login")
+    signed = providers.at(named_provider) / "home" / "credentials.toml"
+    signed.parent.mkdir(parents=True)
+    signed.write_text(
+        'api_server_url = "https://work-account.example:8443"\n', encoding="utf-8"
+    )
 
     def find_provider(_cli: str, _name: str) -> Provider:
         return named_provider
 
-    def provider_swaps(_prov: Provider) -> tuple[tuple[str, str], ...]:
-        return ((str(data_home / "devin" / "credentials.toml"), str(account_creds)),)
-
     monkeypatch.setattr(providers, "find", find_provider)
-    monkeypatch.setattr(providers, "swaps", provider_swaps)
 
     agent = _agent(provider="work", fence=Fence(write=(str(tmp_path),), online=False))
-    fenced = agent.fenced()
-    assert fenced is not None
+    fenced = _held(agent, monkeypatch, tmp_path)
     assert "work-account.example:8443" in fenced.hosts
     assert "personal.example" not in fenced.hosts
     agent.stop()
