@@ -357,3 +357,74 @@ fn a_command_on_a_terminal_has_it() {
     assert_eq!(said.exited["exit_code"], 0, "{out}");
     assert_eq!(out, "7 9\n11 13\ntyped\n");
 }
+
+/// How much more memory a node may take than it had, whatever is written by what it runs: a good
+/// deal more than waits for a channel, and far less than these tests have written.
+#[cfg(target_os = "linux")]
+const ROOM: usize = 48 << 20;
+
+/// A flow that writes faster than its channel is read waits for it: nothing it wrote is lost, nor
+/// kept in the node, and another channel goes on.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_flow_that_floods_waits_for_its_channel() {
+    const WRITTEN: usize = 192 << 20;
+
+    let node = Node::new();
+    let mut flooded = node.channel("flow");
+    let before = node.most();
+    let done = node.root.join("done");
+    flooded.flow(
+        "one",
+        &format!(
+            "head -c {WRITTEN} /dev/zero | tr '\\0' x; echo last >&2; : > '{}'; exit 3",
+            done.display()
+        ),
+    );
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(!done.exists(), "it did not wait");
+    let mut other = node.channel("flow");
+    other.flow("other", "echo said; exit 4");
+    let said = other.ended("flow", "other");
+    assert_eq!(
+        (said.out.as_slice(), &said.exited["exit_code"]),
+        (&b"said\n"[..], &json!(4))
+    );
+
+    let said = flooded.ended("flow", "one");
+    assert_eq!(said.exited["exit_code"], 3, "{}", said.exited);
+    // What came on the other stream is somewhere among it.
+    let (flood, last): (Vec<u8>, Vec<u8>) = said.out.iter().partition(|one| **one == b'x');
+    assert_eq!((flood.len(), last.as_slice()), (WRITTEN, &b"last\n"[..]));
+    let more = node.most() - before;
+    assert!(more < ROOM, "{more} bytes more");
+}
+
+/// The end of a flow is told though nobody reads its channel, and though what its worker left
+/// behind goes on writing: all that the worker itself wrote, and no more than a little of that.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_flow_that_floods_still_ends() {
+    let node = Node::new();
+    let mut channel = node.channel("flow");
+    let before = node.most();
+    // In a session of its own, which is not the flow's to stop.
+    channel.flow(
+        "left",
+        "printf first; setsid sh -c 'exec yes' & sleep .5; exit 3",
+    );
+    channel.flow("stopped", "exec yes");
+    std::thread::sleep(Duration::from_secs(2));
+    let stop = channel.ask("flow.stop", json!({"flow": "stopped"}));
+    std::thread::sleep(Duration::from_secs(1));
+    let began = Instant::now();
+    let said = channel.ended("flow", "left");
+    assert_eq!(said.exited["exit_code"], 3, "{}", said.exited);
+    assert!(said.out.starts_with(b"first"));
+    let said = channel.ended("flow", "stopped");
+    assert_eq!(said.exited["signal"], 9, "{}", said.exited);
+    assert_eq!(channel.answer(stop)["result"], json!({}));
+    assert!(began.elapsed() < Duration::from_secs(20));
+    let more = node.most() - before;
+    assert!(more < ROOM, "{more} bytes more");
+}

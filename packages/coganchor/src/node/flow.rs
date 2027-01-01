@@ -41,6 +41,7 @@ use crate::node::control::{Context, Handed, Many, Notify, Ops, Refusal, Start, r
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
 use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
 use crate::node::ops::AnchorOps;
+use crate::node::queue::Queue;
 use crate::node::wiring;
 use crate::node::{flow_callback, flow_fence, flow_report};
 use crate::processes::Tree;
@@ -407,6 +408,7 @@ impl FlowOps {
         let flows_ref = Arc::clone(&self.flows);
         let flow_id = flow.clone();
         let notify_out = Arc::clone(&notify);
+        let queue = context.queue;
         let (tells, told) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             use base64::Engine as _;
@@ -445,8 +447,8 @@ impl FlowOps {
                 );
             };
             let (_, _, status) = tokio::join!(
-                pumped(stdout, over.subscribe(), |data| says(1, data)),
-                pumped(stderr, over.subscribe(), |data| says(2, data)),
+                pumped(stdout, over.subscribe(), &queue, |data| says(1, data)),
+                pumped(stderr, over.subscribe(), &queue, |data| says(2, data)),
                 ends,
             );
 
@@ -628,19 +630,25 @@ async fn killed(tree: Tree) -> crate::processes::Killed {
         .unwrap_or_default()
 }
 
-/// Hands what a worker writes on one of its streams to `says`: to its end, or, once the worker is
-/// `over`, all that was written by then, and what comes for a moment after, whatever holds it
-/// open still.
+/// Hands what a worker writes on one of its streams to `says`, as `queue` has room, so that a
+/// worker that writes more than is taken waits: to its end, or, once the worker is `over`, all
+/// that was written by then, room or not, which is no more than its pipe holds, and what there is
+/// room for of what comes for a moment after, whatever holds it open still.
 async fn pumped(
     from: Option<impl AsyncRead + std::os::fd::AsRawFd + Unpin>,
     mut over: watch::Receiver<Option<Duration>>,
+    queue: &Queue,
     says: impl Fn(&[u8]),
 ) {
     let Some(mut from) = from else { return };
     let mut data = [0u8; 8192];
     loop {
+        let read = async {
+            queue.comes_room().await;
+            from.read(&mut data).await
+        };
         let read = tokio::select! {
-            read = from.read(&mut data) => read,
+            read = read => read,
             _ = over.wait_for(Option::is_some) => break,
         };
         match read {
@@ -661,7 +669,11 @@ async fn pumped(
         let read = if owed > 0 {
             from.read(&mut data).await
         } else {
-            match tokio::time::timeout_at(until, from.read(&mut data)).await {
+            let read = async {
+                queue.comes_room().await;
+                from.read(&mut data).await
+            };
+            match tokio::time::timeout_at(until, read).await {
                 Ok(read) => read,
                 Err(_) => return,
             }
