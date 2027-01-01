@@ -108,12 +108,17 @@ impl Package {
                 None => self.is_kin(rest, true),
             };
         }
-        // pnpm, Bun and Yarn keep each package in a directory of its own in one of theirs,
-        // `.pnpm/ID/node_modules/PACKAGE`.
-        let store = dirname(dirname(&self.modules));
+        // pnpm, Bun and npm's linked installs keep each package in a directory of its own in
+        // one of theirs, `.pnpm/ID/node_modules/PACKAGE`, where npm's ID has the scope before it.
+        let parent = dirname(dirname(&self.modules));
+        let scope = self.scope.as_deref();
+        let (store, scope) = match scope.filter(|one| basename(parent) == *one) {
+            Some(scope) => (dirname(parent), format!("{scope}/")),
+            None => (parent, String::new()),
+        };
         [".pnpm", ".bun", ".store"].contains(&basename(store))
             && below(path, store)
-                .and_then(|rest| rest.split_once('/'))
+                .and_then(|rest| rest.strip_prefix(&*scope)?.split_once('/'))
                 .and_then(|(_, rest)| rest.strip_prefix("node_modules/"))
                 .is_some_and(|rest| self.is_kin(rest, true))
     }

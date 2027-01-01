@@ -292,14 +292,18 @@ fn a_package_brings_the_programs_that_go_by_the_commands_name() {
             ".pnpm/@x+mimo@1.0.0/node_modules/@x/mimo/bin/mimo.js",
             ".pnpm/@x+mimo@1.0.0-linux-x64/node_modules/@x/mimo/vendor/mimo",
         ),
-        // And as Bun and Yarn have it.
+        // And as Bun and npm's linked installs have it.
         (
             ".bun/@x+mimo@1.0.0/node_modules/@x/mimo/bin/mimo.js",
             ".bun/@x+mimo-linux-x64@1.0.0/node_modules/@x/mimo-linux-x64/bin/mimo",
         ),
         (
-            ".store/@x-mimo-npm-1.0.0-0123456789/node_modules/@x/mimo/bin/mimo.js",
-            ".store/@x-mimo-linux-x64-npm-1.0.0-0123456789/node_modules/@x/mimo-linux-x64/bin/mimo",
+            ".store/@x/mimo@1.0.0-0123456789/node_modules/@x/mimo/bin/mimo.js",
+            ".store/@x/mimo-linux-x64@1.0.0-0123456789/node_modules/@x/mimo-linux-x64/bin/mimo",
+        ),
+        (
+            ".store/mimo@1.0.0-0123456789/node_modules/mimo/bin/mimo.js",
+            ".store/mimo-linux-x64@1.0.0-0123456789/node_modules/mimo-linux-x64/bin/mimo",
         ),
     ] {
         let root = Root::new();
@@ -360,6 +364,14 @@ fn what_is_in_no_package_of_the_program_goes_to_the_work() {
             &[
                 ".bun/other@1/node_modules/other/mimo",
                 ".pnpm/@x+mimo-linux-x64@1/node_modules/@x/mimo-linux-x64/mimo",
+            ],
+        ),
+        (
+            ".store/@x/mimo@1-0/node_modules/@x/mimo/bin/mimo.js",
+            &[
+                ".store/@x/other@1-0/node_modules/@x/other/mimo",
+                ".store/@y/mimo-linux-x64@1-0/node_modules/@x/mimo-linux-x64/mimo",
+                ".store/@x/mimo-linux-x64@1-0/lib/node_modules/@x/mimo-linux-x64/mimo",
             ],
         ),
         // A directory of another name keeps none of a package's.
