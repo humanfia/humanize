@@ -1,6 +1,7 @@
 //! A `!` command of a chat, run where its assistant works and held to what the permission of that
 //! says.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::sync::Arc;
@@ -9,7 +10,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 
 use crate::coganchor::anchor::{Anchor, Start};
-use crate::coganchor::running::{Running, Stream};
+use crate::coganchor::running::{Running, Status, Stream};
 use crate::coganchor::turns::{Taking, Turn};
 use crate::harness::OURS;
 use crate::seam::Failure;
@@ -19,6 +20,8 @@ use crate::seam::reach::Controller;
 
 /// How long a command may take.
 const LASTING: Duration = Duration::from_secs(600);
+/// The most of each stream of a command that the next prompt carries: its end.
+const CARRIED: usize = 50_000;
 /// The driver of the environments that are this machine.
 const LOCAL: &str = "local";
 
@@ -147,7 +150,7 @@ async fn ended(command: &str, running: &Running) -> Ran {
                 Stream::Err => err.extend(wrote),
             }
         }
-        running.wait().await.code()
+        running.wait().await
     };
     let ended = tokio::time::timeout(LASTING, ends).await;
     if ended.is_err() {
@@ -155,7 +158,11 @@ async fn ended(command: &str, running: &Running) -> Ran {
     }
     let text = |wrote: Vec<u8>| String::from_utf8_lossy(&wrote).into_owned();
     let (status, stderr) = match ended {
-        Ok(status) => (status, text(err)),
+        Ok(status @ Status::Lost) => {
+            let lost = "what ran it was lost, so how it ended is not known";
+            (status.code(), format!("{}{command}: {lost}", text(err)))
+        }
+        Ok(status) => (status.code(), text(err)),
         Err(_) => (
             124,
             format!("{command}: it ran past {}s", LASTING.as_secs()),
@@ -168,9 +175,20 @@ async fn ended(command: &str, running: &Running) -> Ran {
     }
 }
 
+/// The end of what a command printed, and that there was more where there was.
+fn carried(printed: &str) -> Cow<'_, str> {
+    let printed = printed.trim_end();
+    let Some(over) = printed.len().checked_sub(CARRIED + 1) else {
+        return printed.into();
+    };
+    let cut = (over + 1..).find(|at| printed.is_char_boundary(*at));
+    let (gone, kept) = printed.split_at(cut.unwrap_or(printed.len()));
+    format!("[{} bytes left out]\n{kept}", gone.len()).into()
+}
+
 /// A command and what it printed, as the harness's own prompt carries them on.
 pub fn block(command: &str, ran: &Ran) -> String {
-    let (out, err) = (ran.stdout.trim_end(), ran.stderr.trim_end());
+    let (out, err) = (carried(&ran.stdout), carried(&ran.stderr));
     format!(
         "<bash-input>{command}</bash-input>\n<bash-stdout>{out}</bash-stdout><bash-stderr>{err}\
          </bash-stderr>"
@@ -180,6 +198,7 @@ pub fn block(command: &str, ran: &Ran) -> String {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use tokio_util::sync::CancellationToken;
 
     use super::*;
     use crate::chat::doubles::{Fenced, Here};
@@ -219,7 +238,7 @@ mod tests {
         let session: Arc<dyn AgentSession> = Arc::new(Fenced(held));
         let here = Here::new(driver);
         let local: Arc<dyn EnvDriver> = here.clone();
-        let controller = far.map(|far| -> Arc<dyn Controller> { far.clone() });
+        let controller = far.cloned().map(|far| far as Arc<dyn Controller>);
         let ran = runs(("ls", is_its), &session, &local, controller.as_ref()).await;
         let asked = far.iter().flat_map(|far| far.calls());
         let asked = asked.filter(|one| one.0 != "session.hello");
@@ -365,6 +384,33 @@ mod tests {
         assert_eq!((ran.status, &*ran.stdout), (0, ""));
         let no = fenced("no", held(), "/work", &controller).await;
         assert_eq!(said("no", no, true).status, 126);
+    }
+
+    /// One whose machine is gone as it runs is said so, with what it had printed.
+    #[tokio::test]
+    async fn a_command_lost_amid_it_is_no_plain_failure() {
+        let far = FakeController::new(|_| Does::Late(CancellationToken::new(), 0, Vec::new()));
+        let cuts = async {
+            while far.called("exec.start") == 0 {
+                tokio::task::yield_now().await;
+            }
+            far.cuts();
+        };
+        let ((ran, ..), ()) =
+            tokio::join!(taken(Ok(there()), ("ssh@far", false), Some(&far)), cuts);
+        let ran = ran.unwrap();
+        assert_eq!(ran.status, 255);
+        assert!(ran.stderr.contains("how it ended is not known"), "{ran:?}");
+    }
+
+    /// The next prompt has the end of what was printed, however much that is.
+    #[test]
+    fn a_long_output_is_carried_by_its_end() {
+        let short = "a".repeat(CARRIED);
+        assert_eq!(carried(&format!("{short}\n")), short);
+        let long = format!("{}é{}", "b".repeat(9), "a".repeat(CARRIED - 1));
+        let said = format!("[11 bytes left out]\n{}", "a".repeat(CARRIED - 1));
+        assert_eq!(carried(&long), said);
     }
 
     /// What this process was itself told to reach whoever started it by is not for a command.

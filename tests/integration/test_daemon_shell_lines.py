@@ -12,7 +12,7 @@ import os
 import shutil
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import psutil
 import pytest
@@ -73,10 +73,17 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return project
 
 
+@pytest.fixture
+def agent() -> str:
+    """The coding agent of a test that names none."""
+    return CALLER
+
+
 @pytest.fixture(autouse=True)
-def _calls(request: pytest.FixtureRequest, project: Path) -> None:
-    """Has the coding agent of a test be one that would run the command itself, where it is."""
-    if request.node.callspec.params.get("agent", CALLER) == CALLER:
+def _calls(agent: str, project: Path) -> None:
+    """Has the coding agent be one that would run the command itself, where it is to."""
+    del project  # Whose home it is in.
+    if agent == CALLER:
         calls = Path.home() / ".talker/calls"
         calls.parent.mkdir(parents=True, exist_ok=True)
         calls.touch()
@@ -178,7 +185,7 @@ def test_a_command_is_held_whoever_would_run_it_otherwise(
 ) -> None:
     """One said as `!!` is run the same way, and its output is shown to the person alone."""
     line = f"{sigil}echo printed; echo x > {project.parent}/beyond"
-    given: dict[str, str] = {"agent": CALLER, "permission": "read-only"}
+    given: dict[str, Any] = {"agent": CALLER, "permission": "read-only"}
     chat = had(project, "hello", line, "and on", "recall", **given)
 
     (shell,) = chat.heard.of("shell")
@@ -197,7 +204,7 @@ def test_a_command_of_a_chat_held_to_nothing_is_the_coding_agents_own(
     project: Path, sigil: str
 ) -> None:
     line = f"{sigil}echo x > ran"
-    given: dict[str, str] = {"agent": CALLER, "permission": "danger-full-access"}
+    given: dict[str, Any] = {"agent": CALLER, "permission": "danger-full-access"}
     chat = had(project, "hello", line, "recall", **given)
 
     assert not chat.heard.of("shell")
@@ -212,7 +219,7 @@ def test_a_command_that_nothing_can_hold_is_not_run(
 ) -> None:
     unfenced.cannot_fence()
     at = _there(project) if is_there else project
-    given = {"env": f"ssh@[there]{at}"} if is_there else {}
+    given: dict[str, Any] = {"env": f"ssh@[there]{at}"} if is_there else {}
     chat = had(project, "!echo x > ran", agent=agent, permission=permission, **given)
 
     (shell,) = chat.heard.of("shell")
@@ -262,7 +269,10 @@ def test_a_command_on_another_machine_held_to_nothing_is_run_there(
     project: Path, agent: str
 ) -> None:
     there = _there(project)
-    given = {"permission": "danger-full-access", "env": f"ssh@[there]{there}"}
+    given: dict[str, Any] = {
+        "permission": "danger-full-access",
+        "env": f"ssh@[there]{there}",
+    }
     chat = had(project, f"!pwd; echo x > {there.parent}/ran", agent=agent, **given)
 
     (shell,) = chat.heard.of("shell")
@@ -285,7 +295,7 @@ def test_a_held_command_goes_with_its_chat(
                     found.append(one)
         return found
 
-    given = {"env": f"ssh@[there]{_there(project)}"} if is_there else {}
+    given: dict[str, Any] = {"env": f"ssh@[there]{_there(project)}"} if is_there else {}
     slot = where.chat()
     with local.attach("sdk", workspace=project, slot=slot) as link:
         link.chat(agent, f"!sleep {said}", permission="read-only", **given)
