@@ -1,7 +1,7 @@
 //! Where the CLI of a session runs, by where its work is and where it was asked to run: decided
 //! here, before any program of the session.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,7 +11,6 @@ use tokio::time::Instant;
 use super::composing::Place;
 use super::composing::wrapping::{Far, installs};
 use super::fence::runtime;
-use super::programs::OURS;
 use super::site::Site;
 use crate::coganchor::anchor;
 use crate::coganchor::running::Status;
@@ -482,13 +481,10 @@ async fn has(
     let options = options.into_iter().filter(|(_, one)| said(one));
     cog.extend(options.map(|(name, one)| (name.to_owned(), one)));
     let asking = async {
-        let own = std::env::vars_os().filter_map(|(name, value)| {
-            Some((name.into_string().ok()?, value.into_string().ok()?))
-        });
-        let kept = |name: &str| !OURS.contains(&name) && name != asks.profile.home_var;
         let taking = Taking {
             argv,
-            env: Some(own.filter(|(name, _)| kept(name)).collect()),
+            // None of this machine's, which that one has no need of: to say none is to give all.
+            env: Some(BTreeMap::new()),
             cog,
             ..Taking::default()
         };

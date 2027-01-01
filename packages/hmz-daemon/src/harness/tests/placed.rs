@@ -275,6 +275,15 @@ async fn what_a_machine_says_for_its_own_work_is_not_what_it_says_for_anothers()
             .map(|at| (json!("ssh://gpu"), at))
             .collect();
         assert_eq!(questions(&far), asked);
+        // Neither is given anything of this process's own, which has this of cargo's.
+        assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+        let calls = far.calls().into_iter();
+        let asked = calls.filter(|one| one.0 == "turns.start" && one.1["argv"][0] == "/bin/sh");
+        for (_, one) in asked {
+            // Without what it is given, which is nobody's to read in a log.
+            let is_empty = one["env"] == json!({});
+            assert!(is_empty, "{} is given variables", one["cog"]["target"]);
+        }
     }
 }
 
