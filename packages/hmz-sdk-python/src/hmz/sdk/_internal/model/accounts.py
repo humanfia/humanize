@@ -94,10 +94,10 @@ AUTO = "auto"
 def written(effort: str) -> str:
     """One effort as a line names it, which is where the absence of a rung gets its word.
 
-    The inverse of what :func:`hmz.coganchor.backends.read` does to an `auto` it is given.
-    Used wherever an agent is written back out -- a settings file, a run remembered for `hmz`
-    to offer again, the line the interface shows -- so that an agent at no rung round-trips
-    instead of becoming `MODEL:`, which is not a spec anything can read.
+    The inverse of what a harness driver does to an `auto` it is given. Used wherever an agent is
+    written back out -- a settings file, a run remembered for `hmz` to offer again, the line the
+    interface shows -- so that an agent at no rung round-trips instead of becoming `MODEL:`, which
+    is not a spec anything can read.
 
     Args:
       effort: The rung, in the backend's own wording, or "" for no rung at all.
@@ -187,7 +187,7 @@ class Provider:
 
     Where a turn goes when an account fails is not written here: that is a thing about the
     place a turn runs at -- the CLI, the account and the model together -- rather than about
-    the credentials it runs with, and `hmz.coganchor.nous` is where it is said.
+    the credentials it runs with, and its nous is where it is said.
     """
 
     cli: str

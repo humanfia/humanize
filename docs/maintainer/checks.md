@@ -35,7 +35,7 @@ drive in [directories of their own](tests.md).
 Much of `coganchor` (the supervisor, Landlock, seccomp) runs only on Linux. CI runs its tests on clean
 machines: `packages/coganchor/ci/in-container.sh` runs a command in a new Docker container, which is
 gone when the command has ended. On a Linux machine with Docker, run them as CI does, each Rust test
-executable in a container of its own, and a run of pytest in one. A container has the kernel of your
+executable in a container of its own. A container has the kernel of your
 machine, and some tests want of it what the first line says, which is there on Ubuntu alone:
 
 ```sh
@@ -44,7 +44,6 @@ uv sync --all-extras --managed-python
 cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
 clean=packages/coganchor/ci/in-container.sh
 cargo test --locked -p coganchor --config "target.'cfg(unix)'.runner = '$clean'"
-"$clean" uv run pytest packages/hmz-drivers/tests/unit/coganchor
 ```
 
 What is built outside has to start inside, so your glibc may be no newer than that of the image, which

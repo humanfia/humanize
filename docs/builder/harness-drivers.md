@@ -135,7 +135,9 @@ The engine also hands you what hmz's own drivers are written with: hooks (`Momen
 CLI's home holds for one run (`Edits`), and the flow's own tools served to a CLI
 (`Toolbox`, `serve`). A Node CLI whose profile's `preloads` names a variable, `NODE_OPTIONS`
 say, is watched from inside for a role's hooks. A driver imports
-`hmz.harnessdrivers`, `hmz.harnessdrivers.engine` and `hmz.coganchor.types`, and nothing else of hmz's.
+`hmz.harnessdrivers`, `hmz.harnessdrivers.profile` and `hmz.harnessdrivers.engine`, and nothing else
+of hmz's. There is no `hmz.coganchor` any more: `Model`, `Way`, `NativeCommand`, `Counting` and
+`Strictness`, which a driver took from its `types`, are in `hmz.harnessdrivers.engine`.
 
 hmz starts the CLI, not your driver: the session bases, `popen` and `run` each ask hmz for it,
 and hmz puts the agent's fence around it, gives it the agent's account and home, starts it on the
@@ -428,13 +430,13 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 
-from hmz.coganchor.types import Model
 from hmz.harnessdrivers import Listing, Profile
 from hmz.harnessdrivers.engine import (
     AgentBase,
     AgentConfig,
     CommandSessionBase,
     Event,
+    Model,
 )
 
 if TYPE_CHECKING:
