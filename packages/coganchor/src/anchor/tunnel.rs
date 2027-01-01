@@ -23,7 +23,7 @@ use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, SocketAddrV4, SocketAdd
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -32,6 +32,13 @@ use crate::proto::{CHUNK_SIZE, Frame, Meta, RemoteError, Stream};
 
 /// How long one address is given to accept the connection, as `create_connection` gives it.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long a tunnel that is to end waits for a far side that takes nothing more of what was sent
+/// it before: one that is only busy for a moment still has all of it.
+const STALLED: Duration = Duration::from_secs(5);
+
+/// How long a write waits at a time, before it is asked whether the tunnel is to end.
+const LOOKING: Duration = Duration::from_millis(200);
 
 /// Told once the tunnel's connection is made, or why it could not be.
 pub type Opened = Box<dyn FnOnce(Result<(), RemoteError>) + Send>;
@@ -79,6 +86,7 @@ pub fn connect_telling(
             cancelled: false,
         }),
         done: AtomicBool::new(false),
+        leaving: Arc::default(),
     });
     {
         let shared = Arc::clone(&shared);
@@ -118,11 +126,39 @@ struct Shared {
     state: Mutex<State>,
     /// Whether the closing `RSP` (or `ERR`) has been sent.
     done: AtomicBool,
+    /// Whether the tunnel is to end: a far side that takes nothing is waited for no more.
+    leaving: Arc<AtomicBool>,
 }
 
 impl Shared {
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Sends all of `data`, waiting for the far side to take it, or, once the tunnel is to end,
+    /// no longer than [`STALLED`] for it to take any more.
+    fn send(&self, mut socket: &TcpStream, mut data: &[u8]) -> io::Result<()> {
+        use io::ErrorKind::{Interrupted, TimedOut, WouldBlock, WriteZero};
+
+        // Since when it took nothing, and was to end.
+        let mut stalled = None;
+        while !data.is_empty() {
+            match socket.write(data) {
+                Ok(0) => return Err(WriteZero.into()),
+                Ok(sent) => {
+                    data = &data[sent..];
+                    stalled = None;
+                }
+                Err(error) => match error.kind() {
+                    Interrupted => {}
+                    WouldBlock | TimedOut if !self.leaving.load(Ordering::SeqCst) => {}
+                    WouldBlock | TimedOut
+                        if stalled.get_or_insert_with(Instant::now).elapsed() < STALLED => {}
+                    _ => return Err(error),
+                },
+            }
+        }
+        Ok(())
     }
 }
 
@@ -212,7 +248,7 @@ fn flush(socket: &Arc<TcpStream>, shared: &Shared) {
             std::mem::take(queued)
         };
         for data in batch {
-            if (&**socket).write_all(&data).is_err() {
+            if shared.send(socket, &data).is_err() {
                 *shared.state() = State::Closed;
                 let _ = socket.shutdown(Shutdown::Both);
                 return;
@@ -221,8 +257,8 @@ fn flush(socket: &Arc<TcpStream>, shared: &Shared) {
     }
 }
 
-/// A connection to `host:port`, trying every address it resolves to, made blocking. The
-/// connection going meanwhile stops the trying.
+/// A connection to `host:port`, trying every address it resolves to, made blocking, a write for
+/// [`LOOKING`] at a time. The connection going meanwhile stops the trying.
 fn open(host: &str, port: u16, shared: &Shared) -> Result<TcpStream, RemoteError> {
     let mut last = None;
     for address in resolve(host, port)? {
@@ -240,7 +276,7 @@ fn open(host: &str, port: u16, shared: &Shared) -> Result<TcpStream, RemoteError
                 socket
                     .set_nonblocking(false)
                     .and_then(|()| socket.set_read_timeout(None))
-                    .and_then(|()| socket.set_write_timeout(None))
+                    .and_then(|()| socket.set_write_timeout(Some(LOOKING)))
                     .map_err(|e| RemoteError::from_io(&e, None))?;
                 return Ok(socket);
             }
@@ -335,7 +371,7 @@ impl Sink for TunnelSink {
             State::Open(socket) => Arc::clone(socket),
             State::Closed => return Ok(()),
         };
-        if (&*socket).write_all(body).is_err() {
+        if self.shared.send(&socket, body).is_err() {
             let _ = socket.shutdown(Shutdown::Both);
         }
         Ok(())
@@ -356,7 +392,12 @@ impl Sink for TunnelSink {
         self.shared.done.load(Ordering::SeqCst)
     }
 
+    fn leaving(&self) -> Option<Arc<AtomicBool>> {
+        Some(Arc::clone(&self.shared.leaving))
+    }
+
     fn shutdown(&mut self) {
+        self.shared.leaving.store(true, Ordering::SeqCst);
         match &mut *self.shared.state() {
             State::Connecting { cancelled, .. } => *cancelled = true,
             State::Open(socket) => {
@@ -372,7 +413,6 @@ mod tests {
     use super::*;
     use crate::proto::Kind;
     use std::net::TcpListener;
-    use std::time::Instant;
 
     /// Held by each test binding a port: a port one test lets go of could otherwise be the
     /// next another binds, and its listener then accept a connection meant to be refused.

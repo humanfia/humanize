@@ -743,3 +743,45 @@ for line in sys.stdin:
     );
     drop(crowd);
 }
+
+/// A tunnel whose far side reads nothing ends at once with its scope or its channel, and what
+/// was sent to one that reads comes to it first.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tunnel_nobody_reads_ends_with_its_scope() {
+    use std::io::Read as _;
+
+    let node = Node::new();
+    let far = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = far.local_addr().unwrap().port();
+    let lots = STANDARD.encode(vec![b'x'; 1 << 20]);
+    let opens = |channel: &mut Channel| {
+        let asked = json!({"scope": "s", "host": "127.0.0.1", "port": port});
+        let tunnel = channel.ok("tunnel.open", asked)["tunnel"].clone();
+        (tunnel, far.accept().unwrap().0)
+    };
+    for closes in ["the scope", "the channel"] {
+        let mut channel = node.working();
+        let (tunnel, _unread) = opens(&mut channel);
+        for _ in 0..16 {
+            channel.ok("tunnel.send", json!({"tunnel": tunnel, "data": lots}));
+        }
+        let (tunnel, mut read) = opens(&mut channel);
+        channel.ok(
+            "tunnel.send",
+            json!({"tunnel": tunnel, "data": STANDARD.encode("all of it")}),
+        );
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(node.threads("exchange-tunnel") > 0);
+        if closes == "the scope" {
+            channel.ok("scope.close", json!({"scope": "s"}));
+        } else {
+            drop(channel);
+        }
+        let gone = || node.threads("exchange-tunnel") + node.threads("tunnel-") == 0;
+        assert!(waits(Duration::from_secs(20), gone), "it outlived {closes}");
+        let mut came = String::new();
+        read.read_to_string(&mut came).unwrap();
+        assert_eq!(came, "all of it");
+    }
+}
