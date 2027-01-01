@@ -604,12 +604,14 @@ fn a_callback_too_long_for_a_line_is_refused() {
     channel.turn("other", "read line; echo \"$line\"", json!({}));
     channel.turn("one", &script, json!({"callbacks": true}));
     let mut called = Vec::new();
+    // The first may be called for before the start of its turn is answered.
+    let mut before = std::mem::take(&mut channel.heard).into_iter();
     while !channel
         .heard
         .iter()
         .any(|one| one["method"] == "turn.exited")
     {
-        let said = channel.hears();
+        let said = before.next().unwrap_or_else(|| channel.hears());
         if said["method"] == "turn.callback" {
             let line = said["params"]["line"].as_str().unwrap().to_owned();
             let answer = json!({"line": format!("heard {line}")});
