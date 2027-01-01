@@ -891,3 +891,43 @@ fn a_tunnel_nobody_reads_ends_with_its_scope() {
         assert_eq!(came, "all of it");
     }
 }
+
+/// A tunnel that is given up with its scope, for its far side took nothing for too long, is reset,
+/// so that what came is not taken for the whole; one whose far side only took its time has it all,
+/// and then the end.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tunnel_given_up_is_reset() {
+    use std::io::{ErrorKind, Read as _};
+
+    const SENT: usize = 6 << 20;
+
+    let node = Node::new();
+    let far = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = far.local_addr().unwrap().port();
+    let mut channel = node.working();
+    let [mut slow, mut stalled] = [(); 2].map(|()| {
+        let asked = json!({"scope": "s", "host": "127.0.0.1", "port": port});
+        let tunnel = channel.ok("tunnel.open", asked)["tunnel"].clone();
+        let side = far.accept().unwrap().0;
+        // What is sent to one that is only just open is sent otherwise.
+        std::thread::sleep(Duration::from_millis(300));
+        let lots = STANDARD.encode(vec![b'x'; SENT]);
+        channel.ok(
+            "tunnel.send",
+            json!({"tunnel": tunnel, "data": lots, "eof": true}),
+        );
+        side
+    });
+    channel.ok("scope.close", json!({"scope": "s"}));
+    std::thread::sleep(Duration::from_secs(2));
+    let mut came = Vec::new();
+    slow.read_to_end(&mut came).unwrap();
+    assert_eq!(came.len(), SENT);
+    let gone = || node.threads("exchange-tunnel") + node.threads("tunnel-") == 0;
+    assert!(waits(Duration::from_secs(20), gone));
+    came.clear();
+    let end = stalled.read_to_end(&mut came).map_err(|why| why.kind());
+    assert_eq!(end, Err(ErrorKind::ConnectionReset), "{}", came.len());
+    assert!(came.len() < SENT);
+}
