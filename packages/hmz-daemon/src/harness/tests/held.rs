@@ -155,7 +155,7 @@ async fn a_file_of_a_home_that_cannot_be_opened_is_not_told_as_missing() {
         }
         let one = One::over(world, acme(), permission, echoes, |_, _| {});
         std::fs::write(&file, "theirs").unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
         let asked = json!({"session_id": "s", "reads": ["config.toml"]});
         let said = one.pair.asks("home.open", asked).await;
         match is_withheld {
