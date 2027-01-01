@@ -58,6 +58,7 @@ async fn a_native_line_said_before_there_is_a_conversation_is_a_turn_of_its_own(
         native(Sigil::Slash, "login", How::Refuse),
         native(Sigil::Bang, "", How::Pass),
     ]);
+    had.agent.frees();
     had.agent.shuts(true);
     let alice = had.client();
     had.starts("hello").await;

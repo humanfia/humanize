@@ -151,6 +151,108 @@ async fn a_chat_counts_its_turns_and_no_command() {
     assert_eq!(chat.turns(), 1);
 }
 
+/// One that its harness lists as its own to run is counted as the turn it is, though Humanize runs
+/// it, and a failure after a chat begun with it is not the chat's.
+#[tokio::test]
+async fn a_command_of_the_harness_is_counted_as_a_turn() {
+    for (first, says, turns) in [
+        ("one", &["!true", "two", "!true"][..], 4),
+        ("!true", &["fails", "two"], 3),
+    ] {
+        let fails = Takes::Fails(Failure::new("HarnessRefused", "it is down"));
+        let takes = (first != "one").then_some(fails);
+        let agent = FakeAgent::new("Otter", takes);
+        agent.lists(vec![NativeCommand {
+            sigil: Sigil::Bang,
+            name: String::new(),
+            about: String::new(),
+            how: How::Call,
+        }]);
+        let home = Home::new(&agent, settings());
+        let (chat, person, _) = home.had(home.spec(first), says).await;
+        assert_eq!(chat.turns(), turns, "{first}: {:?}", lock(&person.shown));
+        assert!(agent.requests().iter().all(|one| !one.native));
+    }
+}
+
+/// A `!` command that the harness would run itself is given to it only where nothing holds the
+/// conversation, and then alone; else it is none of its, and what came of it goes with the words
+/// said next, but for one said as `!!`.
+#[tokio::test]
+async fn a_command_is_the_harness_s_own_only_where_nothing_holds_it() {
+    let entry = |name: &str, how| NativeCommand {
+        sigil: Sigil::Bang,
+        name: name.into(),
+        about: String::new(),
+        how,
+    };
+    let had = async |one: How, two: How, frees: bool, says: &[&str]| {
+        let agent = FakeAgent::new("Otter", []);
+        agent.lists(vec![entry("", one), entry("!", two)]);
+        if frees {
+            agent.frees();
+        }
+        let home = Home::new(&agent, settings());
+        let (_, person, _) = home.had(home.spec("one"), says).await;
+        let asked = agent.requests().into_iter();
+        let asked: Vec<_> = asked.map(|one| (one.prompt, one.native)).collect();
+        (asked, lock(&person.shown).clone())
+    };
+    for how in [How::Call, How::Pass, How::Emulate] {
+        let (asked, shown) = had(how, how, false, &["!a", "!! b", "two", "three"]).await;
+        let prompts: Vec<&str> = asked.iter().map(|one| one.0.as_str()).collect();
+        let [first, second, third] = prompts[..] else {
+            panic!("{prompts:?}");
+        };
+        assert_eq!((first, third), ("one", "three"));
+        assert!(second.starts_with("<bash-input>a</bash-input>"), "{second}");
+        assert!(second.ends_with("\ntwo"), "{second}");
+        assert!(!second.contains("<bash-input> b"), "{second}");
+        assert!(asked.iter().all(|one| !one.1), "{asked:?}");
+        assert!(shown.contains(&"!a".into()) && shown.contains(&"! b".into()));
+    }
+    let (asked, shown) = had(How::Emulate, How::Call, true, &["!a", "!!b", "two"]).await;
+    let [_, own, next] = &asked[..] else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(own, &("!!b".to_owned(), true));
+    assert!(next.0.starts_with("<bash-input>a</bash-input>") && next.0.ends_with("\ntwo"));
+    assert!(!shown.contains(&"!b".into()), "{shown:?}");
+}
+
+/// What a `!` command printed goes after a line that names files, whose first paragraph alone its
+/// harness reads for them, and ahead of any other.
+#[tokio::test]
+async fn what_a_command_printed_goes_after_a_line_that_names_files() {
+    let entry = |sigil, how| NativeCommand {
+        sigil,
+        name: String::new(),
+        about: String::new(),
+        how,
+    };
+    let bang = entry(Sigil::Bang, How::Call);
+    let had = async |lists: Vec<NativeCommand>| {
+        let agent = FakeAgent::new("Otter", []);
+        agent.lists(lists);
+        let home = Home::new(&agent, settings());
+        home.had(home.spec("one"), &["!a", "@b is?"]).await;
+        let last = agent.requests().pop().unwrap();
+        (last.prompt, last.native)
+    };
+    let (prompt, native) = had(vec![bang.clone(), entry(Sigil::At, How::Pass)]).await;
+    assert!(
+        native && prompt.starts_with("@b is?\n\n<bash-input>a</bash-input>"),
+        "{prompt}"
+    );
+    // It names none where the harness takes none.
+    let (prompt, native) = had(vec![bang]).await;
+    assert!(
+        !native && prompt.starts_with("<bash-input>a</bash-input>"),
+        "{prompt}"
+    );
+    assert!(prompt.ends_with("\n@b is?"), "{prompt}");
+}
+
 /// A chat lets go of its session, of its agent and of where it worked, once each,
 /// however it ends.
 #[tokio::test]

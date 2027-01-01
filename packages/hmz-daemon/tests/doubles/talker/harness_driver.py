@@ -33,11 +33,14 @@ sessions it had. While there is one `~/.talker/down` every turn fails before its
 named, and while there is one `~/.talker/deaf` no turn that begins takes a word. While there is one
 `~/.talker/early` it puts no word into a turn, and refuses each with what that file holds. While
 there is one `~/.talker/unsure` it does not say whether it can hold an agent to its permission.
+While there is one `~/.talker/holds` every turn waits to be told a word or stopped, whatever it is
+given: before its conversation is named, where that file says `early`.
 
 A copy of it under another id keeps its home and what it is told by that id.
 
 While there is one `~/.talker/stale` a conversation carried on takes no first turn. What
-`~/.talker/named` says is a skill of its own as well.
+`~/.talker/named` says is a skill of its own as well. While there is one `~/.talker/calls` it runs a
+`!` command itself, and a `!!` one, whose output it says nothing of to its model.
 """
 
 import json
@@ -92,6 +95,9 @@ def natives() -> dict[str, Any]:
     named = HOME / "named"
     both = [entry("$", named.read_text(), "pass")] if named.exists() else []
     sets = [] if (HOME / "plain").exists() else ["model", "effort"]
+    shell = [entry("!", "", "emulate")]
+    if (HOME / "calls").exists():
+        shell = [entry("!", name, "call") for name in ("", "!")]
     return {
         "commands": [
             *both,
@@ -99,7 +105,7 @@ def natives() -> dict[str, Any]:
             *(entry("/", name, "call") for name in sets),
             entry("/", "login", "refuse"),
             entry("$", "skill", "pass"),
-            entry("!", "", "emulate"),
+            *shell,
         ]
     }
 
@@ -324,6 +330,9 @@ def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
             raise base.RefusedError("SessionError", "It is stale.")
         if (HOME / "down").exists():
             raise base.RefusedError("HarnessRefused", "It is down.")
+        holds = (HOME / "holds").read_text() if (HOME / "holds").exists() else None
+        if holds == "early" and base.going[whose].get() is None:
+            raise base.RefusedError("Cancelled", "The turn was interrupted.")
         does, _, rest = params["prompt"].partition(" ")
         if does == "lost" and not session["turns"] and session["said"]:
             raise base.RefusedError("SessionError", rest)
@@ -338,7 +347,7 @@ def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
             holder = {"kind": "none", "limitations": []}
             named = {"conversation": session["conversation"], "holder": holder}
             base.ask("session.record", session_id=whose[0], **named)
-        text = turned(session, whose, params["prompt"])
+        text = turned(session, whose, "wait" if holds == "" else params["prompt"])
         session["said"].append(params["prompt"])
         keeps(session, [params["prompt"]])
         model, effort = session["agent"]["model"], session["agent"]["effort"]

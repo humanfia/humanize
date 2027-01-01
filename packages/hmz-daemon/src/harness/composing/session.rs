@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde_json::Value;
 
 use super::account::{environment, projects};
-use super::fence::{Fence, Machine, rules};
+use super::fence::{self, Fence, Machine, rules};
 use super::grants::straight;
 use super::guard::Guard;
 use super::install::{Installed, Own, found, placed};
@@ -264,7 +264,7 @@ impl Composer {
             unpacked: is_here.then(|| text(&lodging.rooms.unpacked)),
             skills: is_here.then(|| text(&lodging.skills)),
             answers: is_here && answers,
-            fenced: !super::fence::holds_nothing(&rules, permission.network) && !native,
+            fenced: !fence::holds_nothing(&rules, permission.network) && !native,
             native,
             tools: ["coganchor", "internal", "tools"]
                 .map(str::to_owned)
@@ -350,6 +350,11 @@ impl Composer {
         &self.lodging.rooms
     }
 
+    /// The temporary directory of all that is run for the session.
+    pub fn scratch(&self) -> &Path {
+        &self.lodging.rooms.scratch
+    }
+
     /// The environment that each of its programs begins with.
     pub fn env(&self) -> &Environment {
         &self.env
@@ -396,7 +401,7 @@ impl Composer {
 
     /// What holds a session that starts no program for a fence to be put up around.
     pub fn holder_of_none(&self) -> Holder {
-        let is_open = super::fence::holds_nothing(&self.rules, self.permission.network);
+        let is_open = fence::holds_nothing(&self.rules, self.permission.network);
         Holder {
             kind: match is_open {
                 true => HolderKind::None,
@@ -468,19 +473,7 @@ impl Composer {
 
     /// The fence that the machine of the work is to put up, which draws it on its own paths.
     pub fn fence_there(&self) -> anchor::Fence {
-        let rules = self.rules.iter().map(|(path, access)| {
-            let access = match access {
-                Access::None => anchor::Access::None,
-                Access::Read => anchor::Access::Read,
-                Access::Write => anchor::Access::Write,
-            };
-            (path.clone(), access)
-        });
-        anchor::Fence {
-            rules: rules.collect(),
-            online: self.permission.network,
-            hosts: Vec::new(),
-        }
+        fence::there(&self.rules, self.permission.network)
     }
 
     /// Refuses where the machine of the work cannot hold it to its permission there.

@@ -266,6 +266,16 @@ impl Chat {
         Self::with(home, json!({"agent": "talker/m:high", "task": task}))
     }
 
+    /// Starts one that is held to nothing, whose commands run wherever this home is: no fence can be
+    /// had that writes the directory for temporary files while Humanize's own are in it.
+    pub fn free(home: &Home, task: &str) -> Self {
+        let free = "danger-full-access";
+        Self::with(
+            home,
+            json!({"agent": "talker/m:high", "task": task, "permission": free}),
+        )
+    }
+
     /// Carries a chat on.
     pub fn resume(home: &Home, chat: &str, task: &str) -> Self {
         Self::with(home, json!({"resume": chat, "task": task}))

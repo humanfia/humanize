@@ -9,7 +9,9 @@ use async_trait::async_trait;
 use hmz_daemon::host::{Board, Host, answered};
 use hmz_daemon::places::Places;
 use hmz_daemon::seam::Failure;
-use hmz_daemon::seam::agent::{AgentDriver, AgentSession, Answer, Opened, Said, TurnRequest};
+use hmz_daemon::seam::agent::{
+    AgentDriver, AgentSession, Answer, Confined, Opened, Said, TurnRequest,
+};
 use hmz_daemon::seam::env::{EnvDriver, Placement};
 use hmz_daemon::seam::money::{Usage, UsageSink};
 use hmz_daemon::seam::run::{
@@ -225,7 +227,7 @@ impl AgentSession for Idle {
     fn copies(&self, _: &str) -> Arc<dyn AgentDriver> {
         unreachable!("nothing is asked beside it")
     }
-    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+    async fn fence(&self) -> Result<Option<Confined>, Failure> {
         let why = "what holds this session cannot be said";
         Err(Failure::new("UnsupportedOperation", why))
     }

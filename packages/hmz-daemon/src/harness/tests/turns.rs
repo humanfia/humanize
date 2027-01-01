@@ -713,7 +713,7 @@ async fn req_daemon_030_a_turn_its_cli_was_not_asked_leaves_its_line() {
 
     let taken = readied(&bench, &session).await;
     session.interrupt();
-    assert!(taken.await.unwrap().is_err());
+    assert!(!taken.await.unwrap().unwrap_err().asked);
     assert_eq!((given(&bench), left(&bench)), (2, vec!["a line".into()]));
     // Cut off for words, it goes on with all it was to be asked.
     lock(&bench.heard.lines).clear();
@@ -732,7 +732,7 @@ async fn req_daemon_030_a_turn_its_cli_was_not_asked_leaves_its_line() {
     })
     .await;
     session.interrupt();
-    assert!(taken.await.unwrap().is_err());
+    assert!(taken.await.unwrap().unwrap_err().asked);
     assert_eq!((given(&bench), left(&bench)), (4, Vec::new()));
 }
 

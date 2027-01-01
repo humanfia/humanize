@@ -69,7 +69,7 @@ pub(super) use homes::expanded;
 use homes::{Home, Use};
 use program::Program;
 use starting::Asked;
-pub(super) use starting::OURS;
+pub(crate) use starting::OURS;
 #[cfg(test)]
 pub(super) use tailing::{FREE, SAYS};
 use tree::Tree;
