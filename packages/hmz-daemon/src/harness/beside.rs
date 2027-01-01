@@ -17,17 +17,18 @@ use crate::envs::paths;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::agent::{Confined, ConfinedThere};
+use crate::seam::spot::Spot;
 use crate::store::settings::read;
 use crate::wire::Fault;
-use crate::wire::harness::{Permission, Placement};
+use crate::wire::harness::Permission;
 
 /// What holds a command beside a session of an agent whose run pinned what fences it, or "".
 struct Beside<'a> {
     places: &'a Places,
     permission: &'a Permission,
     /// Where the session works.
-    at: &'a Placement,
-    /// What composes its programs, where its owner starts them.
+    at: &'a Spot,
+    /// What composes its programs, once it is known where they run.
     composer: Option<&'a Composer>,
     pinned: &'a str,
 }
@@ -79,7 +80,7 @@ impl Talk {
     /// What holds a command beside it, as it is placed now.
     pub(super) async fn holds_beside(&self) -> Result<Option<Confined>, Failure> {
         let (who, composer) = (self.who.clone(), self.current().composer());
-        let (permission, at) = (self.opening.permission.clone(), self.placement().wire);
+        let (permission, at) = (self.opening.permission.clone(), self.placement().spot);
         let held = tokio::task::spawn_blocking(move || {
             let beside = Beside {
                 places: &who.harnesses.places,

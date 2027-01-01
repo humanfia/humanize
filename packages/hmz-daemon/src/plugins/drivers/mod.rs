@@ -474,8 +474,9 @@ impl Drivers {
             said = asks(&process, method::DRIVER_HELLO, hello, HELLO) => {
                 let said = said?;
                 if let Some(owning) = owning {
-                    let hello = serde_json::from_value(said);
-                    owning.greeted(&hello.map_err(|why| why.to_string())?);
+                    let hello = said.as_object().cloned().unwrap_or_default();
+                    let taken = owning.greeted(&plugin.manifest.id, hello);
+                    taken.map_err(|why| why.message)?;
                 }
             }
             () = cancelled.cancelled() => return Err(GIVEN_UP.to_owned()),

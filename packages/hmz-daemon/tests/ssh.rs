@@ -169,7 +169,7 @@ async fn runs(env: &Arc<dyn EnvDriver>, script: &str) -> (i32, String, String) {
 async fn works(lab: &Lab, env: &Arc<dyn EnvDriver>, work: &Path, target: &str) {
     assert!(env.available());
     assert!(env.hardware().cpus > 0 && env.hardware().memory > 0);
-    let anchor = env.placement().wire.anchor.unwrap();
+    let anchor = env.placement().spot.anchor.unwrap();
     assert_eq!(anchor.target, target);
     assert_eq!(anchor.workspace.as_deref(), work.to_str());
 
@@ -354,7 +354,7 @@ async fn environments(lab: &Lab) {
         "ssh://me@box.example:2222?ConnectTimeout=5",
     )
     .await;
-    let anchor = env.placement().wire.anchor.unwrap();
+    let anchor = env.placement().spot.anchor.unwrap();
     assert_eq!(anchor.target_paths, Some(vec!["~/tools".to_owned()]));
     assert!(
         lab.logged().contains("ConnectTimeout=5"),

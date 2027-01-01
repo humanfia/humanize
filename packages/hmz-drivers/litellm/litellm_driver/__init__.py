@@ -106,9 +106,6 @@ def _never(_where: Path) -> bool:
 class LiteLLMDriver:
     """The harness driver its `hmz.toml` names: the profile, the agent and its config."""
 
-    #: What there is to start is its owner's, and here is nothing: a turn is a call of this
-    #: process's own.
-    starts = "owner"
     profile = PROFILE
 
     @property

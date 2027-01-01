@@ -5,8 +5,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
+use crate::seam::spot::Runtime;
 use crate::wire::flow::{ErrorKind, Hook as Kind, SessionOpenParams};
-use crate::wire::harness::{self, HarnessAt, PlacedHarness};
+use crate::wire::harness::{self, HarnessAt};
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
@@ -156,8 +157,8 @@ impl Releasable for Session {
 /// machine is the harness's to refuse.
 fn elsewhere(agent: &Agent, was: Option<&Placement>, to: &Placement) -> Result<(), Failure> {
     let moved = was.is_some_and(|was| {
-        (&was.wire.driver, &was.wire.provider) == (&to.wire.driver, &to.wire.provider)
-            && was.wire.workdir != to.wire.workdir
+        (&was.spot.driver, &was.spot.provider) == (&to.spot.driver, &to.spot.provider)
+            && was.spot.workdir != to.spot.workdir
     });
     if !moved || agent.grant.granted.contains(mixins::FORK) {
         return Ok(());
@@ -319,7 +320,7 @@ impl Epic {
             Some(env) => env.view.place.driver.placement(),
             None => self.up().workspace.driver.placement(),
         };
-        placement.wire.env = Some(env.map_or_else(String::new, |env| env.view.role.clone()));
+        placement.spot.env = Some(env.map_or_else(String::new, |env| env.view.role.clone()));
         let Some(on) = harness_env else {
             return Ok(placement);
         };
@@ -334,9 +335,9 @@ impl Epic {
             );
             return Err(failure(ErrorKind::UnsupportedOperation, why));
         }
-        placement.wire.harness = Some(PlacedHarness {
+        placement.spot.harness = Some(Runtime {
             kind: HarnessAt::Env,
-            on: Some(Box::new(on.wire)),
+            on: Some(Box::new(on.spot)),
             env_vars: Some(variables),
         });
         Ok(placement)

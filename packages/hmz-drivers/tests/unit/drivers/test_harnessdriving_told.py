@@ -315,8 +315,17 @@ def test_the_fence_is_the_permission_s_rules_around_the_workdir(
     }
     carved = fencing.permitted(params.Permission.model_validate(said))
 
+    narrowest = {
+        "preset": "read-only",
+        "network": False,
+        "granular": [{"path": "/", "access": "none"}],
+    }
     fencing.fenced(
-        fencing.NARROWEST, workdir="/w", home="/h", profile=profile, environ={"K": "V"}
+        params.Permission.model_validate(narrowest),
+        workdir="/w",
+        home="/h",
+        profile=profile,
+        environ={"K": "V"},
     )
     fencing.fenced(carved, workdir="/w", home="/h", profile=None, environ={})
 

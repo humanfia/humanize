@@ -50,7 +50,7 @@ fn said(command: &str, ran: Result<Ran, Failure>, held: bool) -> Ran {
 /// Whether an environment is a directory of this machine: its driver's name alone does not say, as
 /// another package may be `local`.
 fn is_here(local: &Arc<dyn EnvDriver>) -> bool {
-    local.driver() == LOCAL && local.placement().wire.anchor.is_none()
+    local.driver() == LOCAL && local.placement().spot.anchor.is_none()
 }
 
 /// What a command that nothing would hold is said as.

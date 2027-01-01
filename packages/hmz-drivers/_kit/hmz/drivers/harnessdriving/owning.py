@@ -1,4 +1,4 @@
-"""The owner of a driver that has it start its CLIs, as the driver's engine calls it.
+"""The owner of this process, which starts every CLI, as the driver's engine calls it.
 
 What the engine asks of an owner is :mod:`hmz.coganchor.owned`. This is that over the wire this
 process is spoken to on: its calls made, and `process.output` and `process.exited` taken.
@@ -17,7 +17,7 @@ from hmz.drivers._internal.peer import LostError
 from hmz.drivers._internal.wire import Fault
 
 from . import fencing
-from .faults import unknown, unsupported
+from .faults import unknown
 from .reading import unread
 
 if TYPE_CHECKING:
@@ -78,7 +78,8 @@ def takes_output(of: Owner, call: Any) -> None:
         id_,
         stream,
         data,
-        lambda: call.answers({}),
+        # Whoever reads it, and what its CLI goes on to say, never wait for the owner to read this.
+        call.taken,
         lambda: call.fails(unknown("program", id_)),
     )
 
@@ -112,7 +113,7 @@ def _said(call: Any, name: str) -> str:
 def held(
     of: Owner,
     session: str,
-    said: params.Runs | None,
+    said: params.Runs,
     permission: params.Permission,
     placement: Placement,
     profile: Profile | None,
@@ -126,16 +127,7 @@ def held(
       permission: What the session may touch.
       placement: Where the session works.
       profile: What is known of the CLI.
-
-    Raises:
-      Fault: UnsupportedOperation, for an owner that says nothing of where it runs the CLI, which
-        is one that starts none.
     """
-    if said is None:
-        raise unsupported(
-            "this harness driver has its owner start its CLIs, which this one, of a release "
-            "before protocol/harnessdriver 1.2.0, does not"
-        )
     runs = Runs(
         where=said.where,
         cwd=said.cwd,
@@ -169,7 +161,7 @@ def held(
         session=session,
         runs=runs,
         permit=permit,
-        afar=placement.machine is not None,
+        afar=placement.afar,
     )
 
 

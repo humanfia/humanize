@@ -71,7 +71,7 @@ pub struct FakeController {
     pub(super) calls: Mutex<Vec<(String, Value)>>,
     pub(super) failing: Mutex<HashMap<String, VecDeque<Failure>>>,
     pub(super) unfenced: Mutex<bool>,
-    pub(super) numbering: Mutex<bool>,
+    pub(super) numbering: Mutex<Option<i32>>,
     pub(super) saying: Mutex<HashMap<String, Value>>,
     pub(super) keeping: Mutex<HashMap<String, Arc<Semaphore>>>,
     pub(super) answering: Mutex<HashMap<String, Arc<dyn Answers>>>,
@@ -145,7 +145,12 @@ impl FakeController {
     /// Says a pid from now on of a turn of this machine, as is so of one that was started: one
     /// that no process ever has.
     pub fn numbers(&self) {
-        *lock(&self.numbering) = true;
+        self.numbers_as(i32::MAX);
+    }
+
+    /// The same of a process there is.
+    pub fn numbers_as(&self, pid: i32) {
+        *lock(&self.numbering) = Some(pid);
     }
 
     /// Keeps the answers of a method to itself from now on, though what is asked is done: each is

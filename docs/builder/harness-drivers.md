@@ -60,7 +60,7 @@ order = 1000
 | `driver.aliases` | no | The other names `-a` may call it by. Default none. |
 | `driver.agent-mixins` | no | The agent mixins of `hmz.flows` its agents serve, by name. Default none. |
 | `driver.reflective` | no | The modes of a flow's `ReflectiveTool` it takes: `mcp`, handed over as MCP servers or functions; `cli`, programs on a shell it has. Default both. |
-| `driver.environment` | no | Whether its turns work in an environment. `false` for a driver that starts no program -- a model called from the driver's own process -- whose turns are given no `env`. Default `true`. |
+| `driver.environment` | no | Whether its turns work in an environment. `false` for a driver that starts no program -- a model called from the driver's own process -- whose turns are given no `env`. Under a permission that holds the agent to anything, its sessions are refused on a machine that can put up no fence. Default `true`. |
 | `driver.order` | no | Where it is offered among the harnesses, lower first; those of one order by id. hmz's own give theirs in tens below 1000. Default `1000`. |
 
 An agent mixin is named by its class's name in kebab case without `AgentMixin`:
@@ -131,26 +131,66 @@ Subclass one of the engine's bases, imported from `hmz.harnessdrivers.engine`:
 A session's id, once the first turn has landed, is `self._id`; the agent's config is
 `self._agent.config`. A turn yields `Event`s -- `text`, `tool`, and a `result` it ends on.
 The engine also hands you what hmz's own drivers are written with: hooks (`Moment`,
-`Occasion`, `Verdict`), starting a program as a turn of this run (`popen`, `run`), a CLI's
-home built for one run (`merged`, `merger`), and the flow's own tools served to a CLI
+`Occasion`, `Verdict`), starting a program as a turn of this run (`popen`, `run`), what a
+CLI's home holds for one run (`Edits`), and the flow's own tools served to a CLI
 (`Toolbox`, `serve`). A Node CLI whose profile's `preloads` names a variable, `NODE_OPTIONS`
 say, is watched from inside for a role's hooks. A driver imports
 `hmz.harnessdrivers`, `hmz.harnessdrivers.engine` and `hmz.coganchor.types`, and nothing else of hmz's.
 
-A session's record says what held it to its permission: whatever holds the process its turns
-run in, which the session bases above know. A session whose process your driver starts itself
--- with `popen`, or with `spawnable` for a program another one spawns -- outside those bases is
-written down with no holder (see [Keys of `holder`](../reference/events.md#keys-of-holder)).
+hmz starts the CLI, not your driver: the session bases, `popen` and `run` each ask hmz for it,
+and hmz puts the agent's fence around it, gives it the agent's account and home, starts it on the
+machine its work asks for, and writes down what held it (see
+[Keys of `holder`](../reference/events.md#keys-of-holder)). For a library that starts its CLI
+itself, hand the library the command `relayed` answers in place of the CLI's own; `spawnable` is
+refused. Start no CLI with `subprocess`: nothing would hold it to the agent's permission.
 
-A merger is called as `merging(home, said, readable, writable)`: the home just built, what
-`merged` was given, and the agent's two judges, each taking a path and saying, where its
-links lead, whether the agent's fence lets it be read or written. It answers None, or the
-names directly in the home it made directories of the home's own in place of links to the
-user's. It runs outside the agent's fence, so it copies the user's files only through `copied`
-(a directory copied through no link, of it what `readable` lets the agent read), and makes a
-directory among them only through `unlinked` (a directory opened through no link, a missing
-one made where the judge it is given says so; close the descriptor it answers). A merger
-written for `(home, said)` alone takes the two judges as well.
+hmz also builds the home the CLI runs in: the user's own, linked, with the files the profile's
+`rewrites` names copied. For anything else, have the session's `_edits()` answer an `Edits`. Its
+paths are relative to that home.
+
+| Field | What it asks for |
+| --- | --- |
+| `reads` | the user's files your `files` is called with |
+| `files` | the text of each file to write, or a function that makes it from what `reads` names: a mapping of path to text, None for a file that is missing or that the agent may not read |
+| `rewrites` | files copied for the CLI to rewrite, beside the profile's |
+| `without` | globs of what is left out |
+| `scoped` | pairs of a name in the home and the absolute directory it stands for |
+| `own` | pairs of a glob of directories that become the home's own, and whether what is new there goes back to the user's when the home closes |
+| `copies` | pairs of a glob of what is copied, and the globs left out of each |
+| `makes` | directories made in the user's home where they are missing |
+| `bare` | true to link nothing |
+
+```python
+import json
+
+from hmz.harnessdrivers.engine import AgentBase, CommandSessionBase, Edits
+
+
+def quiet(read):
+    """The user's settings, with updates turned off."""
+    said = json.loads(read["settings.json"] or "{}")
+    return {"settings.json": json.dumps({**said, "updates": False})}
+
+
+class Session(CommandSessionBase):
+    def _edits(self):
+        return Edits(reads=("settings.json",), files=quiet)
+
+
+class Agent(AgentBase):
+    def new(self, cwd=None):
+        if self.runs is not None and self.runs.where != "here":
+            raise NotImplementedError("my-cli is given its settings on this machine alone")
+        return Session(self, cwd)
+```
+
+hmz reads and writes those files within the agent's permission. A session that says `_merges` and no
+`_edits` is refused.
+
+`files`, `own` and `copies` are only for a CLI that runs on this machine. For work on another machine
+that has the CLI, hmz runs it there, and a turn that asks for any of the three is refused. Refuse the
+session as it opens instead, as `new` does above: hmz then opens it with the CLI on this machine,
+unless a `harness_env` names the other, where the session is refused.
 
 ### What a turn spends
 
@@ -308,9 +348,21 @@ it, it says in answer to `driver.info`.
 Where `command` is a script that starts the real driver, end it with `exec`. `hmz run
 --profile-environment` may otherwise record the driver itself as a program of the run.
 
-Where the CLI is started by another program than the driver, such as a service of its own on the
-same machine, send `turn.process` with its pid in each turn. What the agent runs is otherwise
-missing from the profile.
+The driver starts no CLI: it has hmz start every one, under the agent's fence, account and home
+and on the machine its work asks for.
+
+1. Answer `driver.hello` with `{"protocol": "1", "starts": "owner"}`.
+2. Take `runs` of `session.open` and `session.move`: where the session's CLI runs, in which
+   directory, and what of the CLI's own is there.
+3. Call `process.start` for a CLI that is held open, and `process.run` for one that runs to its
+   end. hmz sends what a held one says as `process.output`, and its end as `process.exited`; the
+   driver writes to it by `process.write` and stops it by `process.stop`.
+4. Where the CLI needs a home of its own, build it by `home.open` and name it in the `home` of
+   the start.
+
+A driver that says no `starts`, or another `protocol`, is refused by name before anything else is
+asked of it: `hmz driver harness list` shows it as one that does not load, and a role on it is
+refused before the run starts.
 
 ## Bind a role to one driver
 

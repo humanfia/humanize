@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, Weak};
 
-use crate::wire::harness::{AgentCheckResult, Anchor, ErrorKind};
+use crate::wire::harness::{AgentCheckResult, ErrorKind};
 use async_trait::async_trait;
 
 use super::plan::{Plan, Who};
@@ -14,6 +14,7 @@ use crate::seam::Failure;
 use crate::seam::agent::{Admission, Admitted, AgentDriver, AgentSession, Opened, Opening, Rung};
 use crate::seam::env::Placement;
 use crate::seam::reach::Picked;
+use crate::seam::spot::Anchor;
 use crate::session::lock;
 
 pub(super) struct Driver {
@@ -26,22 +27,30 @@ fn unserved(why: String) -> Failure {
     Failure::new(ErrorKind::UnsupportedOperation.as_str(), why)
 }
 
-/// Whether two placements are on one machine, wherever each is mirrored here: whether that is any
-/// matter is its driver's to say, which knows where its CLI runs.
-pub(super) fn beside(one: &Placement, other: &Placement) -> bool {
+/// Whether two placements are reached alike. Where each is mirrored here is a matter only to a CLI
+/// that `is_here`, which finds a conversation by the directory it works in.
+pub(super) fn reached_alike(one: &Placement, other: &Placement, is_here: bool) -> bool {
     let of = |at: &Placement| {
-        let wire = &at.wire;
-        (
-            wire.driver.clone(),
-            wire.provider.clone(),
-            wire.machine_id.clone(),
-            wire.anchor.clone().map(|anchor| Anchor {
-                shadow: None,
-                ..anchor
-            }),
-        )
+        let anchor = at.spot.anchor.clone();
+        anchor.map(|anchor| Anchor {
+            shadow: anchor.shadow.filter(|_| is_here),
+            ..anchor
+        })
     };
     of(one) == of(other)
+}
+
+/// Whether two placements are on one machine, for a conversation whose CLI `is_here` or not.
+fn beside(one: &Placement, other: &Placement, is_here: bool) -> bool {
+    let of = |at: &Placement| {
+        let spot = &at.spot;
+        (
+            spot.driver.clone(),
+            spot.provider.clone(),
+            spot.machine_id.clone(),
+        )
+    };
+    of(one) == of(other) && reached_alike(one, other, is_here)
 }
 
 /// Refuses a conversation had at `was` somewhere its harness cannot make a copy of it go on.
@@ -49,17 +58,17 @@ pub(super) fn reaches(
     plan: &Plan,
     was: &Placement,
     to: &Placement,
-    doing: &str,
+    (doing, is_here): (&str, bool),
 ) -> Result<(), Failure> {
     let harness = plan.id();
     let no = |to: &str| Err(unserved(format!("{harness} cannot {doing} a session{to}")));
     if !plan.forks() {
         return no("");
     }
-    if !beside(was, to) {
+    if !beside(was, to, is_here) {
         return no(" onto another machine");
     }
-    if !plan.capabilities().contains("fork") && was.wire.workdir != to.wire.workdir {
+    if !plan.capabilities().contains("fork") && was.spot.workdir != to.spot.workdir {
         return no(" into another workdir");
     }
     Ok(())
@@ -114,7 +123,8 @@ impl Driver {
         if !copies && !own.forks() {
             return Err(unserved(format!("{} cannot fork a session", own.id())));
         }
-        reaches(&seat.plan, &of.placement(), placement, "fork")?;
+        let how = ("fork", seat.is_here());
+        reaches(&seat.plan, &of.placement(), placement, how)?;
         if seat.ident().is_none() {
             let why = "the session to fork has taken no turn to carry on from";
             return Err(session_error(why));
@@ -249,7 +259,7 @@ impl AgentDriver for Driver {
             kept: String::new(),
             sessions: opening.sessions.clone(),
             placement: Some(opening.placement.clone()),
-            harness: ran_at(&opening.placement.wire, None),
+            harness: ran_at(&opening.placement.spot, None),
             permission: Some(opening.permission.clone()),
         };
         let there = super::kept(&opening.sessions).map(|one| one.join(&own.harness));
@@ -275,7 +285,7 @@ impl AgentDriver for Driver {
         let profile = info.as_ref().map(|one| &one.profile);
         // A CLI that copies none refuses to, whatever its manifest says it serves.
         about.forks &= profile.is_none_or(|one| one.forks == Some(true));
-        let at = about.placement.as_ref().map(|one| &one.wire);
+        let at = about.placement.as_ref().map(|one| &one.spot);
         let home = match (at, profile) {
             (Some(at), Some(said)) => {
                 let (sessions, ran) = (&about.sessions, &*about.harness);

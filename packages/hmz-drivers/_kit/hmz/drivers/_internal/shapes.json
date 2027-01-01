@@ -57,7 +57,6 @@
         "item": "text"
        },
        "effort": "text",
-       "fence_backend": "text",
        "harness": "text",
        "memory_dir": "text",
        "model": "text",
@@ -742,16 +741,6 @@
     }
    }
   },
-  "session.fence": {
-   "params": {
-    "members": {
-     "session_id": "text"
-    }
-   },
-   "result": {
-    "members": {}
-   }
-  },
   "session.keep": {
    "params": {
     "members": {
@@ -842,7 +831,6 @@
         "item": "text"
        },
        "effort": "text",
-       "fence_backend": "text",
        "harness": "text",
        "memory_dir": "text",
        "model": "text",
@@ -933,24 +921,6 @@
    "params": {
     "members": {
      "conversation": "text",
-     "harness": "text",
-     "holder": {
-      "members": {
-       "backend": "text",
-       "kind": "text",
-       "limitations": {
-        "item": {
-         "members": {
-          "code": "text",
-          "where": "text"
-         }
-        }
-       },
-       "there": {
-        "item": "text"
-       }
-      }
-     },
      "session_id": "text"
     }
    }
@@ -1097,14 +1067,6 @@
     }
    }
   },
-  "turn.process": {
-   "params": {
-    "members": {
-     "session_id": "text",
-     "turn_id": "text"
-    }
-   }
-  },
   "turn.start": {
    "params": {
     "members": {
@@ -1167,17 +1129,6 @@
  "shapes": {
   "Placement": {
    "members": {
-    "anchor": {
-     "members": {
-      "remote_path": "text",
-      "shadow": "text",
-      "target": "text",
-      "target_paths": {
-       "item": "text"
-      },
-      "workspace": "text"
-     }
-    },
     "driver": "text",
     "env": "text",
     "harness": {

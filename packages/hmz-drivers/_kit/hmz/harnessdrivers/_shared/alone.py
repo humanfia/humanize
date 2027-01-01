@@ -1,9 +1,8 @@
-"""What a driver that has its owner start its CLI still starts it itself with, in a copy of it.
+"""What an agent that has no owner starts its CLI itself with.
 
-A copy of such a driver's package is none of Humanize's own, and an agent driven by hand has no
-owner: both start their CLI themselves, held and placed by the engine as they always were. What
-that takes beyond the engine, and an owner does otherwise, is here and nowhere in the drivers. It
-goes with the last driver that starts its own.
+No agent of a driver process is one: each has an owner, which starts its CLI. One driven by hand
+starts it itself, held and placed by the engine. What that takes beyond the engine, and an owner
+does otherwise, is here and nowhere in the drivers.
 """
 
 from __future__ import annotations

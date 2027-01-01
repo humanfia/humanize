@@ -6,8 +6,7 @@ between drivers: the machine directory a compile cache or a relay is kept in
 word for a turn that is not open, what a tool of a flow's is to a session, and a merger the cog
 has a port of, by the name both know it by (:func:`~hmz.coganchor.homes.named_merger`).
 
-And the merger of a driver whose owner starts its CLI, for a copy of its package, which starts it
-itself: it goes with the last driver that does.
+And the merger of an agent that has no owner, which starts its CLI itself.
 """
 
 from __future__ import annotations

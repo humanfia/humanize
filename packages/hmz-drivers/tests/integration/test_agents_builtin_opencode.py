@@ -866,7 +866,7 @@ def test_an_owner_s_agent_is_told_the_table_its_fence_came_to(
     *,
     online: bool,
 ) -> None:
-    """As one of a copy of this driver is, that starts its CLI in a fence itself."""
+    """As one with no owner is, whose CLI the engine starts in a fence itself."""
     # Of no temporary directory's, as every permission that writes has those.
     monkeypatch.setattr(fence, "_temporary", lambda: ("/tmp", "/var/tmp"))
     monkeypatch.setattr(fence, "enforceable", fenceable)
@@ -875,8 +875,8 @@ def test_an_owner_s_agent_is_told_the_table_its_fence_came_to(
     spawned = spawning(monkeypatch, opening=_TURN)
     home, rules = str(Path.home()), _RULES[named]
     drawn = Fence.of(rules=rules, online=online, workdir=work, home=home)
-    copy = _agent(fence=drawn, web_search=online)
-    heard(copy)
+    ownerless = _agent(fence=drawn, web_search=online)
+    heard(ownerless)
     skill = tmp_path / "skills/review"
     skill.mkdir(parents=True)
     whole = [
@@ -888,12 +888,14 @@ def test_an_owner_s_agent_is_told_the_table_its_fence_came_to(
         work, whole, online=online, whole="/" in drawn.write, web_search=online
     )
 
-    for one in (copy, agent):
+    for one in (ownerless, agent):
         one.loads([Loaded("review", skill)])
         _turn(one.new(work))
 
     by_itself, by_owner = (_permitted(one.env) for one in spawned)
-    made = {str(one) for one in (copy.given(), copy.unpacked(), tmp_path / "hmz.")}
+    made = {
+        str(one) for one in (ownerless.given(), ownerless.unpacked(), tmp_path / "hmz.")
+    }
 
     def told(table: dict[str, Any] | None) -> dict[str, Any]:
         """A table, less what each has of directories made for it alone, in no order."""
@@ -1077,7 +1079,7 @@ def test_no_host_is_opened_that_its_cli_is_configured_away_from(
 def test_a_fence_of_an_agent_with_no_owner_lets_through_what_its_cli_is_told(
     monkeypatch: pytest.MonkeyPatch, work: Path, how: str
 ) -> None:
-    """Whoever says it, as a copy of this driver starts its CLI as it did."""
+    """Whoever says it: the engine draws that fence, and starts the CLI, itself."""
     _declares(Path.home() / ".config/opencode/opencode.json", "https://gw.example")
     file = work / "opencode/opencode.json"
     _declares(file, "https://flow.example")

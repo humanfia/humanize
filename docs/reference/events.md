@@ -202,7 +202,7 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `where` | The directory that holds the session's files: `sessions/<cli>` inside the epic directory, or an absolute path. |
 | `parent` | The session this one was forked from. Only for a fork. |
 | `harness` | Where the harness ran: `local` for Humanize's own on this machine, `env` for the CLI installed in the env, or `<driver>[@<provider>]` of the machine Humanize carried its own to. Only where the env is on another machine. |
-| `holder` | What held the session to its permission as its id was stated: see below. Absent where that is not known -- as for a session whose process its harness driver started itself, outside the session bases the engine provides -- and in records written before it was said. |
+| `holder` | What held the session to its permission as its id was stated: see below. Absent where nothing had been started for the session by then. |
 
 A session whose harness never stated an id has no `opened`. Its holder is that of its last `held`, else its `opened`'s.
 

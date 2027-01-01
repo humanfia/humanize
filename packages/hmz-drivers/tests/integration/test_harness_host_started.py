@@ -12,13 +12,14 @@ import shutil
 import signal
 import threading
 import time
+import tomllib
 from typing import TYPE_CHECKING, Any
 
 import psutil
 import pytest
 
 from ..support import harness_programs as programs_
-from ..support.harness_owner import OWN, Owner
+from ..support.harness_owner import Owner, Refused
 from ..support.harness_programs import SWITCHED, Programs, runs
 from ..support.harness_talk import Talk, agent, homed, opening, placement
 
@@ -40,7 +41,7 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def owner(work: Path) -> Iterator[Owner]:
     del work
-    with Owner(SWITCHED, starts=True) as one:
+    with Owner(SWITCHED) as one:
         yield one
 
 
@@ -108,7 +109,6 @@ def test_the_owner_starts_the_cli_of_a_turn(
     assert asked["session_id"] == "s1"
     assert asked["argv"][0] == "switched"
     assert "account" not in asked
-    assert owner.of("turn.process") == []
     assert not programs.last().ran.poll()
 
 
@@ -169,46 +169,29 @@ def test_a_cli_the_owner_has_not_is_not_installed(
 
 
 def test_an_owner_that_does_not_say_where_is_refused(owner: Owner, work: Path) -> None:
-    """An owner of before 1.2.0 starts none."""
     said = opening(work, agent=agent(harness="switched"))
-    refused = owner.refused("session.open", **said)
-    assert refused.kind == "UnsupportedOperation"
-    assert "1.2.0" in refused.message
+    refused = owner.raw("session.open", said).refused()
+    assert refused.kind == "InvalidParams"
+    assert "runs" in refused.message
 
 
-def test_a_driver_that_says_it_other_than_in_its_class_is_refused(
+def test_a_driver_of_somebodys_own_has_its_owner_start_its_cli(
     work: Path, tmp_path: Path
 ) -> None:
-    """Its owner was told that it starts its CLIs itself, and would hold none of them."""
-    del work
+    """And says nothing for it, in its manifest or its class."""
     package = tmp_path / "it"
     shutil.copytree(SWITCHED, package)
-    module = package / "switched_driver.py"
-    said = module.read_text()
-    module.write_text(
-        said.replace('    starts = "owner"\n', "")
-        + '\n\nsetattr(Switched, "starts", "owner")\n'
-    )
-    before = OWN.format(root=str(package))
-    with Owner(package, before=before) as owner:
-        refused = owner.refused("models.list", account=None)
-    assert "in the body of its own class" in refused.message
-
-
-def test_a_driver_that_is_none_of_humanizes_own_starts_its_clis_itself(
-    work: Path, tmp_path: Path
-) -> None:
-    """Whatever its class says, which its owner is told nothing of."""
-    package = tmp_path / "it"
-    shutil.copytree(SWITCHED, package)
+    said = tomllib.loads((package / "hmz.toml").read_text(encoding="utf-8"))
+    assert "starts" not in {**said, **said["driver"]}
     with Owner(package) as owner:
         programs = Programs(owner, tmp_path)
         assert owner.call("models.list", account=None)["models"]
         talk = Talk(owner, work, agent=agent(harness="switched", model="open"))
         talk.turn(["print", "x"])
         assert text(owner, talk) == "x"
-        assert not programs.running
-        assert not owner.of("process.run")
+        assert len(programs.running) == 1
+        assert len(owner.of("process.run")) == 1
+        assert children(owner) == []
 
 
 def test_what_its_cli_needs_is_said_by_the_driver(
@@ -264,13 +247,11 @@ def test_what_only_the_owner_knows_is_left_to_it(
     del programs
     talk = talks(owner, tmp_path, sessions=str(tmp_path / "sessions"))
     talk.turn(["print", "x"])
-    assert (
-        owner.refused("session.fence", session_id="s1").kind == "UnsupportedOperation"
-    )
     records = owner.of("session.record")
     assert records
-    assert all(one.get("holder") is None for one in records)
-    assert not any("harness" in one for one in records)
+    assert {frozenset(one) for one in records} == {
+        frozenset({"session_id", "conversation"})
+    }
     said = owner.call(
         "agent.check",
         agent=agent(harness="switched"),
@@ -278,7 +259,6 @@ def test_what_only_the_owner_knows_is_left_to_it(
         dirs=["/"],
         elsewhere=False,
         fenceless=False,
-        probe=False,
     )
     assert said["prediction"] is None
 
@@ -301,6 +281,20 @@ def test_the_home_is_the_owners_with_what_the_driver_merges(
     users = tmp_path / "home" / ".switched"
     assert (users / "logs" / "one").read_text() == "said"
     assert json.loads((users / "config.json").read_text()) == {"mine": 1}
+
+
+@SHAPES
+def test_a_driver_that_only_merges_is_told_what_to_say_instead(
+    owner: Owner, programs: Programs, tmp_path: Path, model: str
+) -> None:
+    """Its CLI is not started in a home that has none of what it merges."""
+    del programs
+    talk = talks(owner, tmp_path, f"{model}-merging")
+    with pytest.raises(Refused, match="answered by `_edits`") as refused:
+        talk.turn(["print", "x"])
+    assert refused.value.kind == "UnsupportedOperation"
+    assert not owner.of("home.open")
+    assert not owner.of("process.start")
 
 
 def test_each_turn_of_a_command_has_a_home_of_its_own_closed_before_the_next(
@@ -614,7 +608,7 @@ def test_no_hook_gates_a_cli_of_another_machine(
 
 def test_an_owner_that_goes_leaves_no_driver_behind(work: Path, tmp_path: Path) -> None:
     del work
-    owner = Owner(SWITCHED, starts=True)
+    owner = Owner(SWITCHED)
     programs = Programs(owner, tmp_path)
     talk = talks(owner, tmp_path, "open")
     talk.start(["sleep", 60])

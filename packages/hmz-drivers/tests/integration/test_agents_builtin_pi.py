@@ -1380,7 +1380,7 @@ def test_an_owner_is_asked_for_no_host_of_a_home_its_pi_is_moved_from(
 def test_a_fence_of_an_agent_with_no_owner_lets_through_the_home_it_is_given(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, relative: bool
 ) -> None:
-    """Whoever names it: a copy of this driver starts its CLI as it did."""
+    """Whoever names it: the engine draws that fence, and starts the CLI, itself."""
     _declared(tmp_path, {"mine": {"baseUrl": "https://gw.example:8443/v1"}})
     home = tmp_path / "work/pi"
     home.mkdir(parents=True)

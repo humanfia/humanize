@@ -45,8 +45,6 @@ class AcpDriver:
     """The harness driver its `hmz.toml` names: the protocol's profile, agent and config."""
 
     profile = PROFILE
-    #: Its CLI is started by the owner of its process, and so is what that has its client do for it.
-    starts = "owner"
 
     @property
     def agent(self) -> type[AcpAgent]:

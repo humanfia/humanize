@@ -479,6 +479,7 @@ mod with_hers {
     use std::path::Path;
 
     use super::*;
+    use crate::chatting::aichan::is_held_by_bubblewrap;
 
     /// Makes a conversation of Ai-chan's, follows it, and gives its place in the list.
     fn hers(home: &Home, task: &str) -> (Chat, i64) {
@@ -497,12 +498,12 @@ mod with_hers {
         let home = Home::new();
         let manifest = home.env.data.join("hmz/harnessdrivers/talker/hmz.toml");
         let said = std::fs::read_to_string(&manifest).unwrap();
-        hers(&home, "echo one");
+        let (mut one, _) = hers(&home, "echo one");
         let whole = home.last("session.open");
         assert!(!whole["hooks"].as_array().unwrap().is_empty(), "{whole}");
         assert_eq!(whole["clis"], json!(["hmz-ai"]), "{whole}");
         assert_eq!(whole["tools"], json!([]), "{whole}");
-        assert_eq!(whole["agent"]["fence_backend"], json!("bwrap"), "{whole}");
+        assert!(is_held_by_bubblewrap(&mut one), "{whole}");
 
         let less = said
             .replace("\"ask-user-hook\", ", "")

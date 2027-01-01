@@ -23,8 +23,6 @@ from .faults import (
     unsupported,
     withheld,
 )
-from .landing import crossed
-from .waiting import waited
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -190,12 +188,6 @@ class Turn:
         session.settles(frozenset(asked.hooks))
         conversation, engine = session.conversation, session.engine
         self._offers()
-        # Read again before every turn: a turn before may have written the settings a CLI
-        # reads of its project as each one starts it.
-        waited(
-            lambda: crossed(session.agent, session.machine, conversation.cwd),
-            self._cancelled,
-        )
         conversation.strictly_capped = (
             asked.strictly_capped and engine.strictness is not Strictness.OFF
         )
@@ -207,8 +199,6 @@ class Turn:
             self._running = self._sent = True
             onward = asked.onward and not session.unasked
             session.unasked = False
-        # One held open since a turn before is this one's too.
-        session.hosts()
         try:
             for event in conversation.attempt(
                 asked.prompt,
@@ -250,14 +240,9 @@ class Turn:
         flowing = session.agent.flowing
         if flowing is None or flowing.unoffered is None or not session.offers:
             return
-        engine = session.engine
-        if engine.owned is None:
-            held: Any = engine.config.fence
-        else:
-            from .owning import fence
+        from .owning import fence
 
-            held = fence(engine.owned)
-        if why := flowing.unoffered(held):
+        if why := flowing.unoffered(fence(session.owned)):
             raise unrecoverable(f"{session.agent.harness}: {why}")
 
     # --------------------------------------------------------------------- steering

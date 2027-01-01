@@ -4,9 +4,10 @@ For every driver of Humanize's own that starts a program, and each permission, p
 and choice of its own sandbox in :data:`PERMISSIONS`, :data:`PLACEMENTS`, :data:`ACCOUNTS` and
 :data:`HOLDERS`, and for what else :data:`VARIANTS` names: the parameters of the controller's
 `turns.start` that :meth:`AgentBase.spawned` comes to in a world made for it, or what the session
-is refused with. The daemon, which composes the same itself for a driver that has its owner start
-its CLIs, is held to these files by `packages/hmz-daemon/src/harness/composing/tests`: it may hold
-a CLI to less, and never to more.
+is refused with. The daemon, which composes the same itself and starts every CLI of a driver, is
+held to these files by `packages/hmz-daemon/src/harness/composing/tests`: it may hold a CLI to
+less, and never to more. No driver process has an agent as these are, which start their CLI
+themselves: each is made here, with the machine and the fence that its session came to.
 
 A world is a home, a directory to work in and an install of the CLI, none of which is this
 machine's. What differs from one machine or run to the next is written as a name in braces.
@@ -27,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import traceback
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -182,31 +184,25 @@ _CLOUDS: Final[Mapping[str, Mapping[str, str]]] = {
 #: The port a CLI serves itself on, for one that does.
 _LISTENS: Final = 40123
 
-_THERE: Final = {"target": "ssh://box", "workspace": "/srv/project"}
-_THIRD: Final = {"target": "ssh://third", "workspace": "/srv"}
+#: The machine of work that is not here, and the directory of it; and a third one.
+_BOX: Final = "ssh://box"
+_WORK: Final = "/srv/project"
+_THIRD: Final = "ssh://third"
 
 
-def _placement(root: Path, where: str, work: str = "work") -> dict[str, Any]:
+def _machine(root: Path, where: str) -> Any:
+    """What the engine reaches the work by, with its CLI where a placement has it, or None."""
+    from hmz.coganchor import AnchorConfig
+    from hmz.coganchor.machines import AnchoredConfig
+
     if where == "here":
-        workdir = str(root / work)
-        return {"driver": "local", "provider": "", "workdir": workdir, "anchor": None}
-    on = {
-        "mirror": {"driver": "local", "provider": "", "workdir": "/", "anchor": None},
-        "there": None,
-        "apart": {
-            "driver": "ssh",
-            "provider": "third",
-            "workdir": "/srv",
-            "anchor": _THIRD,
-        },
+        return None
+    runs: dict[str, Any] = {
+        "mirror": {"shadow": str(root / "mirror")},
+        "there": {"native": True},
+        "apart": {"harness": _THIRD},
     }[where]
-    return {
-        "driver": "ssh",
-        "provider": "box",
-        "workdir": "/srv/project",
-        "anchor": {**_THERE, "shadow": str(root / "mirror")},
-        "harness": {"kind": "env", **({} if on is None else {"on": on})},
-    }
+    return AnchoredConfig(anchor=AnchorConfig(target=_BOX, workspace=_WORK, **runs))
 
 
 def _writes(at: Path, said: str = "", *, runs: bool = False) -> None:
@@ -458,9 +454,9 @@ def _varied(root: Path, variant: str, profile: Any) -> dict[str, Any]:
     """What a session of a variant is opened with in the place of what any is."""
     skill = {"linked skill": "linked", "skill led out": "out"}.get(variant)
     if skill is not None:
-        return {"skills": [{"name": "note", "at": str(root / "flow/skills" / skill)}]}
+        return {"skill": str(root / "flow/skills" / skill)}
     if variant == "in the home":
-        return {"placement": _placement(root, "here", "home/project")}
+        return {"workdir": str(root / "home/project")}
     if variant == "not kept":
         return {"sessions": None}
     if variant == "memory":
@@ -508,10 +504,11 @@ def _case(
     _writes(settings, f"[sandbox]\nnative = {native}\n")
     try:
         opening: dict[str, Any] = {
-            "placement": _placement(root, where),
+            "workdir": str(root / "work") if where == "here" else _WORK,
+            "machine": _machine(root, where),
             "permission": PERMISSIONS[permission],
             "account": account,
-            "skills": [{"name": "note", "at": str(root / "skills/note")}],
+            "skill": str(root / "skills/note"),
             "sessions": str(root / "epic/sessions"),
         }
         varied = _varied(root, variant, host.served.driver().profile)
@@ -526,10 +523,10 @@ def _case(
         asks = _said(host.served.id, conversation)
         for one, to in asks["answered"]:
             if one.endswith(".lock"):
-                # Where a copy of the driver has its CLI lock is not where its owner lets it.
+                # Where an agent with no owner has its CLI lock is not where an owner lets it.
                 engine._locks = lambda at=Path(to).parent: at  # noqa: SLF001
         starts = conversation._starts()  # noqa: SLF001
-        # As a session of a driver that starts its CLI itself has it.
+        # As a session of an agent that starts its CLI itself has it.
         edits = None if conversation._merges() else conversation._edits()  # noqa: SLF001
         home = engine.homed(edits=edits)
         spec = homes.asked(engine.virtual(), edits)
@@ -594,38 +591,59 @@ def _home(spec: Any) -> dict[str, Any]:
     return said
 
 
+@dataclass(frozen=True)
+class _Session:
+    """A conversation of an agent that starts its CLI itself."""
+
+    agent: Any
+    engine: Any
+    conversation: Any
+
+    def closes(self) -> None:
+        self.conversation.close()
+        self.engine.stop()
+
+
 class _Host:
-    """One driver's package, served here, with sessions opened on it."""
+    """One driver's package, served here, whose engine is given agents with no owner."""
 
     def __init__(self, id_: str) -> None:
         from hmz.drivers._internal.hello import Plugin
-        from hmz.drivers.harnessdriving.asking import Machines
         from hmz.drivers.harnessdriving.served import Served
 
         root = _REPOSITORY / "packages/hmz-drivers" / id_.replace("-", "_")
         self.served = Served(Plugin(id=id_, root=root, format="0", object="x:y"))
         self.served.registers()
-        self.machines = Machines()
 
-    def notify(self, *_: Any, **__: Any) -> None:
-        """What the session tells its owner, which nobody hears."""
-
-    tells = notify
+    def call(self, *_: Any, **__: Any) -> dict[str, Any]:
+        """Takes what the session has recorded, which nobody reads."""
+        return {}
 
     def opens(
         self,
         *,
+        workdir: str,
+        machine: Any,
+        permission: Mapping[str, Any],
         account: dict[str, Any] | None,
+        skill: str,
+        sessions: str | None,
         memory_dir: str | None = None,
         command: list[str] | None = None,
-        **over: Any,
-    ) -> Any:
+    ) -> _Session:
+        """A session held by the engine's own fence, its turns landing on that machine.
+
+        Raises:
+          Fault: What refuses it.
+        """
+        from hmz.coganchor.agents.skills import Loaded
         from hmz.drivers._internal.peer import Cancelled
-        from hmz.drivers.harnessdriving import params
-        from hmz.drivers.harnessdriving.opening import opened
+        from hmz.drivers.harnessdriving import configuring, fencing, params
+        from hmz.drivers.harnessdriving.faults import unrecoverable
+        from hmz.drivers.harnessdriving.recorded import Record
 
         id_ = self.served.id
-        agent: dict[str, Any] = {
+        said: dict[str, Any] = {
             "name": "worker",
             "harness": id_,
             "model": "model",
@@ -636,30 +654,52 @@ class _Host:
             "memory_dir": memory_dir,
         }
         if id_ == "acp":
-            agent["command"] = command or ["acp"]
-        asked: dict[str, Any] = {
-            "session_id": "one",
-            "agent": agent,
-            "hooks": [],
-            "tools": [],
-            "clis": [],
-            "prices": {},
-            **over,
-        }
-        said = params.SessionOpen.model_validate(asked)
-        peer = cast("Any", self)
-        return opened(self.served, said, peer, self.machines, Cancelled(), None)
+            said["command"] = command or ["acp"]
+        agent = configuring.configured(
+            self.served, params.Agent.model_validate(said), Cancelled()
+        )
+        held = fencing.permitted(params.Permission.model_validate(permission))
+        # A CLI here has the work in its mirror, where there is one.
+        mirror = None if machine is None else machine.anchor.shadow
+        try:
+            fence = fencing.fenced(
+                held,
+                workdir=mirror or workdir,
+                home=os.environ["HOME"],
+                profile=agent.profile,
+                environ=agent._environ({}),  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            )
+            config = replace(
+                agent.configures(held, frozenset()), machine=machine, fence=fence
+            )
+        except ValueError as why:
+            raise unrecoverable(str(why)) from why
+        engine = _built(agent, config)
+        engine.loads([Loaded(name="note", at=Path(skill))])
+        engine.epic = Record(
+            cast("Any", self), "one", None if sessions is None else Path(sessions)
+        )
+        return _Session(agent, engine, engine.new(workdir))
+
+
+def _built(agent: Any, config: Any) -> Any:
+    """The engine's agent, refused as a session is."""
+    from hmz.coganchor.agents import Unfenced
+    from hmz.drivers.harnessdriving.faults import told, unrecoverable
+
+    try:
+        return agent.kind(config, name=agent.said.name)
+    except Unfenced as why:
+        raise told("HarnessSandboxed", str(why)) from why
+    except ValueError as why:
+        raise unrecoverable(str(why)) from why
 
 
 def _stands_in(root: Path, agent: type[Any]) -> None:
     """Has every machine hold any fence and have every CLI, none being asked."""
-    from dataclasses import replace
-
-    from hmz.coganchor import binary, crossing, fence
+    from hmz.coganchor import binary, fence
     from hmz.coganchor.agents import base
     from hmz.coganchor.providers import redirect
-    from hmz.drivers.harnessdriving.asking import Machines
-    from hmz.drivers.harnessdriving.configuring import Agent
     from hmz.drivers.harnessdriving.served import Served
 
     def answers(said: Any) -> Any:
@@ -675,16 +715,13 @@ def _stands_in(root: Path, agent: type[Any]) -> None:
 
     replaced: list[tuple[Any, str, Any]] = [
         (binary, "found", answers(root / "bin/coganchor")),
-        (crossing, "refuse", answers(None)),
         (fence, "able", answers(fence.Able(fs=True, net=True))),
         (fence, "landlocked", answers(said=True)),
         (fence, "unheld", answers(None)),
         (fence, "forecast", foretold),
         (redirect, "supervises", answers(said=True)),
         (base.AgentBase, "_reached", answers(({}, False))),
-        (Machines, "refuses", answers(None)),
         (Served, "prepares", answers(None)),
-        (Agent, "missing", answers("")),
     ]
     for owner, name, instead in replaced:
         setattr(owner, name, instead)

@@ -281,7 +281,7 @@ async fn a_turn_works_where_and_how_it_is_asked_to() {
             "output_schema": {"type": "object"},
         });
         wire.turns(&call, (worker, &session), how).await?;
-        let placed = lock(&openings)[0].placement.wire.clone();
+        let placed = lock(&openings)[0].placement.spot.clone();
         assert!(placed.workdir.contains("/there/one-"), "{placed:?}");
         assert_eq!(placed.env.as_deref(), Some("one"));
         let harness = placed.harness.unwrap();
@@ -308,7 +308,7 @@ async fn a_turn_works_where_and_how_it_is_asked_to() {
     ran.await.unwrap();
     assert_eq!(lock(&bench.openings).len(), 1);
     let placed = bench.agent.relocated().into_iter();
-    let placed = placed.map(|one| one.wire.harness.map(|harness| harness.on.is_some()));
+    let placed = placed.map(|one| one.spot.harness.map(|harness| harness.on.is_some()));
     assert_eq!(placed.collect::<Vec<_>>(), [None, Some(true)]);
     let asked = bench.agent.requests();
     assert_eq!(asked[0].effort.as_deref(), Some("high"));

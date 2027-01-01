@@ -201,7 +201,6 @@ fn agent() -> Value {
         "goals": false,
         "memory": true,
         "memory_dir": "/memory",
-        "fence_backend": "bwrap",
         "strictness": "exact",
         "offered": [{"name": "m1", "efforts": ["high"], "swarms": true}],
     })
@@ -219,7 +218,7 @@ fn bare_agent() -> Value {
 }
 
 fn bare_placement() -> Value {
-    json!({"driver": "local", "provider": "", "workdir": "~", "anchor": null})
+    json!({"driver": "local", "provider": "", "workdir": "~"})
 }
 
 fn placement() -> Value {
@@ -227,12 +226,6 @@ fn placement() -> Value {
         "driver": "docker",
         "provider": "box",
         "workdir": "/work",
-        "anchor": {
-            "target": "docker:box",
-            "workspace": "/work",
-            "shadow": "/shadow",
-            "target_paths": ["/opt/bin"],
-        },
         "env": "sandbox",
         "harness": {
             "kind": "env",
@@ -240,7 +233,6 @@ fn placement() -> Value {
                 "driver": "ssh",
                 "provider": "far",
                 "workdir": "~/w",
-                "anchor": {"target": "ssh:far", "remote_path": "w"},
                 "harness": {"kind": "auto"},
             },
             "env_vars": {"A": "1", "B": null},
@@ -583,10 +575,6 @@ fn samples() -> Vec<Sample> {
         sample::<Event>(Params(method::TURN_EVENT), event()),
         sample::<Event>(Params(method::TURN_EVENT), bare_event()),
         sample::<Charge>(Params(method::TURN_USAGE), charge()),
-        sample::<TurnProcess>(
-            Params(method::TURN_PROCESS),
-            json!({"session_id": "s", "turn_id": "t", "pid": 1}),
-        ),
         sample::<Printed>(
             Params(method::TURN_PRINTED),
             json!({"session_id": "s", "turn_id": "t", "text": "\u{e9}".repeat(65_600)}),
@@ -604,7 +592,6 @@ fn samples() -> Vec<Sample> {
                 "plugin": {"id": "acme", "root": "/p", "format": "1"},
             }),
         ),
-        sample::<DriverHelloResult>(Answer(method::DRIVER_HELLO), json!({"protocol": PROTOCOL})),
         sample::<DriverHelloResult>(
             Answer(method::DRIVER_HELLO),
             json!({"protocol": PROTOCOL, "starts": "owner"}),
@@ -681,7 +668,6 @@ fn samples() -> Vec<Sample> {
                 "dirs": ["/w"],
                 "elsewhere": false,
                 "fenceless": false,
-                "probe": true,
             }),
         ),
         sample::<AgentCheckResult>(
@@ -712,6 +698,7 @@ fn samples() -> Vec<Sample> {
                 "sessions": "/run/sessions",
                 "prices": blob,
                 "fork_of": "s0",
+                "runs": runs(),
             }),
         ),
         sample::<SessionOpenParams>(
@@ -728,6 +715,7 @@ fn samples() -> Vec<Sample> {
                 "sessions": null,
                 "prices": {},
                 "carry_on": kept(),
+                "runs": bare_runs(),
             }),
         ),
         sample::<SessionOpenParams>(
@@ -761,12 +749,13 @@ fn samples() -> Vec<Sample> {
                 "clis": [],
                 "sessions": null,
                 "prices": {},
+                "runs": bare_runs(),
             }),
         ),
         sample::<Nothing>(Answer(method::SESSION_OPEN), json!({})),
         sample::<SessionMoveParams>(
             Params(method::SESSION_MOVE),
-            json!({"session_id": "s", "placement": placement()}),
+            json!({"session_id": "s", "placement": placement(), "runs": runs()}),
         ),
         sample::<SessionMoveParams>(
             Params(method::SESSION_MOVE),
@@ -783,12 +772,6 @@ fn samples() -> Vec<Sample> {
             Answer(method::SESSION_NATIVES),
             json!({"commands": commands()}),
         ),
-        sample::<SessionFenceParams>(Params(method::SESSION_FENCE), session.clone()),
-        sample::<SessionFenceResult>(
-            Answer(method::SESSION_FENCE),
-            json!({"fence": {"any": ["thing"]}}),
-        ),
-        sample::<SessionFenceResult>(Answer(method::SESSION_FENCE), json!({"fence": null})),
         sample::<SessionCloseParams>(Params(method::SESSION_CLOSE), session),
         sample::<Nothing>(Answer(method::SESSION_CLOSE), json!({})),
         // Turns.
@@ -847,19 +830,7 @@ fn samples() -> Vec<Sample> {
         ),
         sample::<SessionRecordParams>(
             Params(method::SESSION_RECORD),
-            json!({"session_id": "s", "conversation": "c1", "holder": holder()}),
-        ),
-        sample::<SessionRecordParams>(
-            Params(method::SESSION_RECORD),
-            json!({"session_id": "s", "conversation": "c1", "holder": null}),
-        ),
-        sample::<SessionRecordParams>(
-            Params(method::SESSION_RECORD),
-            json!({"session_id": "s", "conversation": "c1", "holder": null, "harness": "env"}),
-        ),
-        sample::<SessionRecordParams>(
-            Params(method::SESSION_RECORD),
-            json!({"session_id": "s", "conversation": "c1", "holder": null, "harness": "local"}),
+            json!({"session_id": "s", "conversation": "c1"}),
         ),
         sample::<Nothing>(Answer(method::SESSION_RECORD), json!({})),
         // What a driver has its owner start.
@@ -1059,7 +1030,6 @@ const METHODS: &[&str] = &[
     method::SESSION_MOVE,
     method::SESSION_KEEP,
     method::SESSION_NATIVES,
-    method::SESSION_FENCE,
     method::SESSION_CLOSE,
     method::TURN_START,
     method::TURN_STEER,
@@ -1088,7 +1058,6 @@ const NOTIFICATIONS: &[&str] = &[
     method::RPC_CANCEL,
     method::TURN_EVENT,
     method::TURN_USAGE,
-    method::TURN_PROCESS,
     method::TURN_PRINTED,
 ];
 
@@ -1432,15 +1401,32 @@ fn what_the_document_does_not_allow_is_refused() {
     short["outside"] = json!([["a"]]);
     let mut long = profile();
     long["records"] = json!([["a", "b", "c", "d"]]);
-    let mut both = placement();
-    both["anchor"]["remote_path"] = json!("w");
+    let mut reached = placement();
+    reached["anchor"] = json!({"target": "ssh:far", "workspace": "/work"});
+    let mut backed = agent();
+    backed["fence_backend"] = json!("bwrap");
     let window = json!({"home": "/h", "workspace": null, "sessions": null, "window": [0.0]});
     let refusals = [
         sample::<DriverHelloParams>(Params(method::DRIVER_HELLO), hello("2")),
-        sample::<DriverHelloResult>(Answer(method::DRIVER_HELLO), json!({"protocol": "2"})),
+        sample::<DriverHelloResult>(
+            Answer(method::DRIVER_HELLO),
+            json!({"protocol": "2", "starts": "owner"}),
+        ),
+        // A driver says who starts its CLI, and it is never the driver.
+        sample::<DriverHelloResult>(Answer(method::DRIVER_HELLO), json!({"protocol": PROTOCOL})),
+        sample::<DriverHelloResult>(
+            Answer(method::DRIVER_HELLO),
+            json!({"protocol": PROTOCOL, "starts": "driver"}),
+        ),
         sample::<Permission>(Schema("Permission"), wrong_preset),
         sample::<Agent>(Schema("Agent"), wrong_strictness),
-        sample::<Placement>(Schema("Placement"), both),
+        // What the owner keeps to itself: how a machine is reached, and what puts up a fence.
+        sample::<Placement>(Schema("Placement"), reached),
+        sample::<Agent>(Schema("Agent"), backed),
+        sample::<SessionMoveParams>(
+            Params(method::SESSION_MOVE),
+            json!({"session_id": "s", "placement": placement()}),
+        ),
         sample::<Profile>(Schema("Profile"), wrong_sign),
         sample::<Profile>(Schema("Profile"), short),
         sample::<Profile>(Schema("Profile"), long),
@@ -1456,10 +1442,6 @@ fn what_the_document_does_not_allow_is_refused() {
             Schema("ErrorData"),
             json!({"kind": "SessionError", "lost": null}),
         ),
-        sample::<TurnProcess>(
-            Params(method::TURN_PROCESS),
-            json!({"session_id": "s", "turn_id": "t", "pid": 0}),
-        ),
         sample::<Printed>(
             Params(method::TURN_PRINTED),
             json!({"session_id": "s", "turn_id": null, "text": "x".repeat(65_601)}),
@@ -1468,9 +1450,14 @@ fn what_the_document_does_not_allow_is_refused() {
             Params(method::TURN_PRINTED),
             json!({"session_id": "s", "text": "whose?"}),
         ),
+        // Whoever started the CLI says what holds it and where it ran.
         sample::<SessionRecordParams>(
             Params(method::SESSION_RECORD),
-            json!({"session_id": "s", "conversation": "c1", "holder": null, "harness": "auto"}),
+            json!({"session_id": "s", "conversation": "c1", "holder": holder()}),
+        ),
+        sample::<SessionRecordParams>(
+            Params(method::SESSION_RECORD),
+            json!({"session_id": "s", "conversation": "c1", "harness": "env"}),
         ),
         sample::<Moment>(Schema("Moment"), json!({"hook": "turn_end"})),
         sample::<Moment>(
@@ -1552,9 +1539,9 @@ fn the_words_are_the_documents() {
         ($($type:ident)*) => {[$((words($type::ALL, $type::as_str), stringify!($type))),*]};
     }
     let typed: BTreeMap<Vec<&str>, &str> = of![
-        ErrorKind Trouble Refusal Format Seam Ways FenceBackend Strictness HarnessAt Preset Access
+        ErrorKind Trouble Refusal Format Seam Ways Strictness HarnessAt Preset Access
         HookKind Counting Billing EventKind Sigil How HolderKind Limit Side Whose Category Predicted
-        HarnessRan Starts Whither Reach Written
+        Starts Whither Reach Written
     ]
     .into_iter()
     .collect();

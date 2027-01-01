@@ -16,7 +16,7 @@ import shutil
 import threading
 from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from hmz.coganchor.providers import lent
 from hmz.drivers import _internal
@@ -34,7 +34,6 @@ from .faults import (
 from .listing import Listing
 from .reading import Nothing, read, unread
 from .served import Served, Unprepared
-from .switch import OWNER
 from .waiting import Turnstile, waited
 
 if TYPE_CHECKING:
@@ -45,7 +44,6 @@ if TYPE_CHECKING:
     from hmz.drivers._internal.peer import Call, Peer
 
     from . import params
-    from .asking import Machines
     from .reading import Shape
     from .session import Session
     from .turn import Turn
@@ -94,9 +92,11 @@ class Harness:
     """One harness driver's package, served to the process that started this one.
 
     Attributes:
-      starts: What it answers `driver.hello` with: `owner`, where its driver has whoever started
-        this process start its CLIs; or None, where it starts them itself.
+      starts: What it answers `driver.hello` with: whoever started this process starts the CLIs
+        of every driver.
     """
+
+    starts: Final = "owner"
 
     def __init__(self, peer: Peer, hello: Hello) -> None:
         self._peer = peer
@@ -106,7 +106,6 @@ class Harness:
         self._served.registers()
         # What the owner sends is all this process knows of accounts and catalogues.
         lent.lends(on=True)
-        self._machines: Machines | None = None
         self._listing = Listing(self._served)
         self._lock = threading.Lock()
         self._sessions: dict[str, _Held] = {}
@@ -121,21 +120,21 @@ class Harness:
             "session.move": self._moves,
             "session.keep": self._keeps,
             "session.natives": self._natives,
-            "session.fence": self._fence,
             "session.close": self._closes,
             "turn.start": self._starts,
             "turn.steer": self._steers,
             "agent.check": self._checks,
         }
-        self.starts = OWNER if self._served.starts else None
         self._owner: Owner | None = None
 
-    def _has_started(self) -> None:
+    def _has_started(self) -> Owner:
         """Has every program of this process's started by whoever started it, from now on.
 
         As it is first asked for more than what it is, which starts nothing: what this imports, a
         process only asked that goes without.
         """
+        if self._owner is not None:
+            return self._owner
         from hmz.coganchor.owned import bind
 
         from . import owning
@@ -146,12 +145,13 @@ class Harness:
             "process.output": lambda call: owning.takes_output(owner, call),
             "process.exited": lambda call: owning.takes_exited(owner, call),
         }
+        return owner
 
     # ----------------------------------------------------------------------- serving
 
     def serve(self, call: Call) -> None:
         """Takes a call, on the thread that reads."""
-        if self.starts and self._owner is None and call.method != "driver.info":
+        if call.method != "driver.info":
             self._has_started()
         if (claims := self._claims.get(call.method)) is not None:
             claims(call)
@@ -268,21 +268,14 @@ class Harness:
             if original is None or original.session is None
             else original.session.origin()
         )
+        owner = self._has_started()
         # Closed meanwhile, its opening is given up as if the owner had cancelled it.
         given_up = _either(call.cancelled, held.gone)
 
         def does(asked: params.SessionOpen) -> dict[str, Any]:
             from .opening import opened
 
-            made = opened(
-                self._served,
-                asked,
-                self._peer,
-                self._asks(),
-                given_up,
-                origin,
-                self._owner,
-            )
+            made = opened(self._served, asked, self._peer, owner, given_up, origin)
             with self._lock:
                 late, twice = bool(given_up), self._is_open(made)
                 if not late and not twice:
@@ -316,15 +309,6 @@ class Harness:
         return bool(name) and any(
             one is not None and one.conversation.named == name for one in others
         )
-
-    def _asks(self) -> Machines:
-        """What the machines sessions are put on said, one for all of them."""
-        from .asking import Machines
-
-        with self._lock:
-            if self._machines is None:
-                self._machines = Machines()
-            return self._machines
 
     def _held(self, id_: str) -> _Held:
         """The session the owner calls this, open.
@@ -374,7 +358,7 @@ class Harness:
             session: Session, asked: params.SessionMove, given_up: Cancelled
         ) -> dict[str, Any]:
             to = placed(asked.placement)
-            return {"renamed": session.moves(to, given_up, asked.runs)}
+            return {"renamed": session.moves(to, asked.runs, given_up)}
 
         self._changes(call, params.SessionMove, "being moved", does)
 
@@ -394,13 +378,6 @@ class Harness:
 
     def _natives(self, call: Call) -> None:
         self._reads(call, lambda session: {"commands": session.natives()})
-
-    def _fence(self, call: Call) -> None:
-        if self._owner is not None:
-            raise unsupported(
-                f"{self._served.id} is held to nothing by its driver: its owner starts it"
-            )
-        self._reads(call, lambda session: {"fence": session.fence()})
 
     def _reads(self, call: Call, does: Callable[[Session], dict[str, Any]]) -> None:
         """Runs a call that changes nothing of its session."""
@@ -539,7 +516,6 @@ def _whole() -> None:
     It is one release from here on: an update may put another in this one's place before the
     first of its sessions opens.
     """
-    import_module("hmz.drivers.harnessdriving.asking")
     import_module("hmz.drivers.harnessdriving.opening")
     import_module("hmz.drivers.harnessdriving.turn")
 

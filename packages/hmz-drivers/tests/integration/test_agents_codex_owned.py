@@ -405,7 +405,6 @@ def test_it_is_known_before_any_session_what_codex_s_own_sandbox_would_hold(
         "dirs": [str(tmp_path)],
         "elsewhere": False,
         "fenceless": False,
-        "probe": True,
     }
     with starting(Owner(BUILTIN / "codex"), tmp_path) as owner:
         checked = owner.call("agent.check", **asked)

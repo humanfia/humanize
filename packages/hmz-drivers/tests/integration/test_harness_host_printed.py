@@ -23,7 +23,7 @@ import pytest
 from tests.support import doubles_agents, doubles_core
 
 from ..support.harness_owner import BUILTIN, SCRIPTED, Owner
-from ..support.harness_programs import standing_alone, starting
+from ..support.harness_programs import starting
 from ..support.harness_talk import Talk, agent, homed
 
 if TYPE_CHECKING:
@@ -37,6 +37,9 @@ pytestmark = pytest.mark.skipif(
 LINE, LINES, WAITING = 65536, 1024, 1048576
 #: More than any pipe between a driver and its owner holds.
 FILLS = 2 << 20
+#: More than any test has a CLI write while its owner reads nothing. An owner lets less wait, so a
+#: driver that keeps to its bounds here keeps to them with any.
+ROOM = 1 << 26
 
 KEY = "my-own-gateway-key"
 
@@ -59,18 +62,7 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def owner(work: Path, tmp_path: Path) -> Iterator[Owner]:
     del work
-    with starting(Owner(BUILTIN / "claude"), tmp_path) as one:
-        yield one
-
-
-@pytest.fixture
-def itself(work: Path, tmp_path: Path) -> Iterator[Owner]:
-    """One whose driver starts Claude Code itself.
-
-    Its CLI writes to the driver, whatever the owner reads: one its owner starts writes to that.
-    """
-    del work
-    with Owner(standing_alone("claude", tmp_path)) as one:
+    with starting(Owner(BUILTIN / "claude"), tmp_path, ROOM) as one:
         yield one
 
 
@@ -366,8 +358,7 @@ if sys.stdin.readline():
 # ------------------------------------------------------------------ before a turn's answer
 
 
-def test_lines_that_wait_are_told_before_the_answer(itself: Owner, work: Path) -> None:
-    owner = itself
+def test_lines_that_wait_are_told_before_the_answer(owner: Owner, work: Path) -> None:
     cli = Cli(owner, work)
     going = cli.begins()
     cli.stops_the_owner()
@@ -532,9 +523,8 @@ def test_a_line_as_long_as_the_bound_is_whole(owner: Owner, work: Path) -> None:
     ids=["lines", "characters"],
 )
 def test_the_oldest_of_too_many_lines_that_wait_are_left_out(
-    itself: Owner, work: Path, line: str, count: int, kept: int
+    owner: Owner, work: Path, line: str, count: int, kept: int
 ) -> None:
-    owner = itself
     cli = Cli(owner, work)
     going = cli.begins()
     cli.stops_the_owner()
@@ -557,8 +547,7 @@ def _within(does: Callable[[], object], seconds: float) -> None:
     assert not doing.is_alive(), "it is kept waiting"
 
 
-def test_a_cli_is_never_kept_waiting(itself: Owner, work: Path) -> None:
-    owner = itself
+def test_a_cli_is_never_kept_waiting(owner: Owner, work: Path) -> None:
     cli = Cli(owner, work)
     going = cli.begins()
     cli.stops_the_owner()
@@ -588,10 +577,9 @@ def test_a_session_that_closes_has_told_all_its_cli_wrote(
 
 
 def test_an_owner_that_goes_leaves_no_driver_for_its_last_lines(
-    itself: Owner, work: Path
+    owner: Owner, work: Path
 ) -> None:
     """With lines that wait, and one the CLI left that may write more."""
-    owner = itself
     cli = Cli(owner, work)
     lasts = "sleep 600 2>/proc/$PPID/fd/2 >/dev/null </dev/null & echo $! > left"
     cli.runs(lasts)

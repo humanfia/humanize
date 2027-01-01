@@ -316,9 +316,6 @@ def _unoffered(fence: Any) -> str | None:
 class GrokDriver:
     """The harness driver its `hmz.toml` names: Grok Build, and every capability it has."""
 
-    #: Whoever started this process starts every `grok`, in a home it builds for each.
-    starts = "owner"
-
     profile = PROFILE
 
     @property

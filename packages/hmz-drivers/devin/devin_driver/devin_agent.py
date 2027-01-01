@@ -317,7 +317,7 @@ class DevinSession(StreamSessionBase):
         By what the account says, or this process's own environment, and never by a variable of
         the flow's, which is to open neither a path nor a host. One that moves Devin to another
         sign-in leaves it, of the hosts of its account's or the user's, those that one names too.
-        A copy of this driver, which starts Devin itself, goes by all that Devin is started with.
+        One with no owner, which starts Devin itself, goes by all that Devin is started with.
         """
         account = self._agent.provider
         started = self._environ() or dict(os.environ)

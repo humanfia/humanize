@@ -84,7 +84,7 @@ async fn a_machine_reached_says_what_it_has_and_where_an_agent_is_anchored() {
     assert!(has.memory > 0);
     let placement = there.env.placement();
     assert_eq!(placement.env, there.home.spec("b"));
-    let anchor = placement.wire.anchor.unwrap();
+    let anchor = placement.spot.anchor.unwrap();
     assert_eq!(anchor.target, "ssh://box");
     assert_eq!(anchor.workspace.as_deref(), there.home.work().to_str());
     assert_eq!(anchor.target_paths, None);
@@ -95,7 +95,7 @@ async fn a_machine_reached_says_what_it_has_and_where_an_agent_is_anchored() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_brought_up_is_mirrored_apart() {
     let there = there("m").await;
-    let anchor = there.env.placement().wire.anchor.unwrap();
+    let anchor = there.env.placement().spot.anchor.unwrap();
 
     let shadow = PathBuf::from(anchor.shadow.unwrap());
     let mirrors = there.home.places.state.join("envs/mirrors");

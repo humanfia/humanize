@@ -18,8 +18,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from hmz.coganchor.agents import AgentBase, AgentConfig
+    from hmz.coganchor.fence import Fence
     from hmz.coganchor.harnessed import Flowing, HarnessDriver
-    from hmz.coganchor.machines import MachineConfig
     from hmz.coganchor.owned import Owned
     from hmz.coganchor.prices import Listing
     from hmz.coganchor.profile import Profile
@@ -97,7 +97,7 @@ class Agent:
         )
         return added[0] if added else command
 
-    def missing(self, *, here: bool = True) -> str:
+    def missing(self, *, here: bool) -> str:
         """Why no session of it can be opened here, its CLI not being installed, or "".
 
         Args:
@@ -129,67 +129,70 @@ class Agent:
         permission: params.Permission,
         placement: Placement,
         hung: frozenset[str],
-        machine: MachineConfig | None,
         *,
         base: AgentConfig | None = None,
-        owned: bool = False,
     ) -> AgentConfig:
-        """What a session's own agent is configured with.
+        """What a session's own agent is configured with: neither a machine nor a fence.
+
+        Whoever starts its CLI holds that, wherever it runs.
 
         Args:
           permission: What the session may touch.
           placement: Where it works.
           hung: The hooks that decide how its CLI is started, as they are hung now.
-          machine: The machine its turns land on: the placement's own until its harness is
-            put somewhere, then the one it was put on.
           base: What it was configured with so far, or None for the agent's own.
-          owned: Whether the owner starts its CLI, and so holds it wherever it runs: it is
-            configured with neither a machine nor a fence.
 
         Raises:
           Fault: HarnessUnrecoverable, where the CLI cannot be configured so; HarnessSandboxed,
-            where a CLI the owner starts will not be held so.
+            where the CLI itself refuses to be held so.
         """
-        from hmz.coganchor.machines import AnchoredConfig
+        fence = self.fenced(permission, placement)
+        made = self.configures(permission, hung, base=base)
+        if why := self.asked(made).refuses(fence):
+            raise told("HarnessSandboxed", f"{self.spelled}: {why}")
+        return made
 
+    def configures(
+        self,
+        permission: params.Permission,
+        hung: frozenset[str],
+        *,
+        base: AgentConfig | None = None,
+    ) -> AgentConfig:
+        """The same, whether or not the CLI would be held so.
+
+        Raises:
+          Fault: HarnessUnrecoverable, where the CLI cannot be configured so.
+        """
         config = base or self.config
-        here = os.path.expanduser(str(placement.workdir))  # noqa: PTH111
-        if (
-            isinstance(machine, AnchoredConfig)
-            and not machine.anchor.native
-            and machine.anchor.shadow is not None
-        ):
-            # A CLI run here in its mirror of the work: the work here is the mirror, and
-            # whatever this machine has at the path the work has there is none of it.
-            here = os.path.abspath(machine.anchor.shadow)  # noqa: PTH100
+        tellable = self.profile is not None and self.profile.searches
+        changes: dict[str, Any] = {
+            "web_search": permission.network if tellable else None
+        }
+        said = self.flowing
+        if said is not None and said.configure is not None:
+            changes.update(said.configure(config, hung))
         try:
-            fence = fencing.fenced(
+            return dataclasses.replace(config, **changes)
+        except ValueError as refused:
+            raise unrecoverable(str(refused)) from refused
+
+    def fenced(self, permission: params.Permission, placement: Placement) -> Fence:
+        """The fence a permission comes to on this machine, for its CLI to be asked about.
+
+        Raises:
+          Fault: HarnessUnrecoverable, where none can be drawn.
+        """
+        try:
+            return fencing.fenced(
                 permission,
-                workdir=here,
+                workdir=os.path.expanduser(str(placement.workdir)),  # noqa: PTH111
                 home=os.path.expanduser("~"),  # noqa: PTH111
                 profile=self.profile,
                 environ=self._environ(placement.harness.env_vars),
             )
         except ValueError as refused:
             raise unrecoverable(str(refused)) from refused
-        tellable = self.profile is not None and self.profile.searches
-        changes: dict[str, Any] = {
-            "web_search": permission.network if tellable else None,
-            "machine": machine,
-            "fence": fence,
-        }
-        said = self.flowing
-        if said is not None and said.configure is not None:
-            changes.update(said.configure(config, hung))
-        if owned:
-            changes |= {"machine": None, "fence": None}
-        try:
-            made = dataclasses.replace(config, **changes)
-            if owned and (why := self.asked(made).refuses(fence)):
-                raise told("HarnessSandboxed", f"{self.spelled}: {why}")
-        except ValueError as refused:
-            raise unrecoverable(str(refused)) from refused
-        return made
 
     def _environ(self, env_vars: Mapping[str, str | None]) -> Mapping[str, str]:
         """The environment its turns run under, its account's variables included."""
@@ -216,7 +219,7 @@ class Agent:
         *,
         prices: Listing | None,
         env_vars: Mapping[str, str | None] | None = None,
-        owned: Owned | None = None,
+        owned: Owned,
     ) -> AgentBase:
         """The agent of one session, refused as a session is.
 
@@ -224,7 +227,7 @@ class Agent:
           config: What it is configured with.
           prices: The list what it spends is marked by.
           env_vars: What its CLI is run with besides, None for a variable it is run without.
-          owned: The owner's session that it drives, or None where it starts its CLI itself.
+          owned: The owner's session that it drives.
 
         Raises:
           Fault: HarnessSandboxed, where nothing holds it to its fence; HarnessUnrecoverable
@@ -234,10 +237,9 @@ class Agent:
 
         try:
             made = self.kind(config, name=self.said.name or None)
-            if owned is not None:
-                made.owned = owned
-                # Checked again, now that it knows where it runs and what it is held to.
-                made.reconfigure(config)
+            made.owned = owned
+            # Checked again, now that it knows where it runs and what it is held to.
+            made.reconfigure(config)
         except Unfenced as refused:
             raise told("HarnessSandboxed", f"{self.spelled}: {refused}") from refused
         except ValueError as refused:
@@ -250,12 +252,15 @@ class Agent:
         return made
 
     def asked(self, config: AgentConfig) -> AgentBase:
-        """An agent to be asked about rather than driven, built with no fence.
+        """An agent to be asked about rather than driven, which is nobody's session.
 
         Raises:
-          ValueError: If it cannot be built.
+          Fault: HarnessUnrecoverable, where it cannot be built.
         """
-        made = self.kind(dataclasses.replace(config, fence=None))
+        try:
+            made = self.kind(config)
+        except ValueError as refused:
+            raise unrecoverable(f"{self.spelled}: {refused}") from refused
         made.strictness = Strictness(self.said.strictness)
         return made
 
@@ -319,7 +324,6 @@ def _configured(served: Served, driver: HarnessDriver, said: params.Agent) -> Ag
             goals=said.goals,
             memory=said.memory or scoped is not None,
             memory_dir=None if scoped is None else Path(scoped),
-            fence_backend=said.fence_backend,
             **told_apart,
         )
         agent = Agent(said, served, driver.agent, config, profile)

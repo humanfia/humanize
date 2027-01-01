@@ -56,8 +56,6 @@ class OpencodeDriver:
     """opencode: its profile, the agent driving it and its config, and what else it can do."""
 
     profile = PROFILE
-    #: Its CLI is started by the owner of its process, and by nothing here.
-    starts = "owner"
 
     @property
     def agent(self) -> type[OpencodeAgent]:

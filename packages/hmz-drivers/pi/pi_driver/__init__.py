@@ -397,8 +397,6 @@ class PiDriver:
     """The harness driver `hmz.toml` names: pi's profile, its agent and its config."""
 
     profile = PROFILE
-    #: Its CLI is started by the owner of its process, and by nothing here.
-    starts = "owner"
 
     @property
     def agent(self) -> type[PiAgent]:

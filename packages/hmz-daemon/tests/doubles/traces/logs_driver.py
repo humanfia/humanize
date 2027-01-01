@@ -49,7 +49,7 @@ def collected(params: dict) -> list[dict]:
 def serve(method: str, params: dict) -> dict | None:
     match method:
         case "driver.hello":
-            return {"protocol": "1"}
+            return {"protocol": "1", "starts": "owner"}
         case "driver.info":
             return INFO
         case "traces.collect":

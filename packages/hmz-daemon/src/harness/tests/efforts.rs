@@ -165,6 +165,9 @@ async fn an_effort_is_met_only_under_the_permission_of_the_session() {
     let mut asked = at(&bench, "high");
     agent.reaches(&asked).await.unwrap();
     assert!(bench.asked("other", "agent.check").is_empty());
+    for id in ["double", "other"] {
+        std::fs::write(bench.package(id).join("refuses"), "").unwrap();
+    }
     asked.permission.preset = Preset::ReadOnly;
     let refused = agent.reaches(&asked).await;
     assert_eq!(said(refused), unmet("double/m", "high"));
@@ -172,11 +175,7 @@ async fn an_effort_is_met_only_under_the_permission_of_the_session() {
 
     let held = Bench::new().walked(book(&[("double/m", &steps)]));
     held.installs("other", |said| said);
-    let driver = held.package("other").join("harness_driver.py");
-    let text = std::fs::read_to_string(&driver).unwrap();
-    let holds = text.replace("\"It was not asked.\" if asks else \"\"", "\"\"");
-    assert_ne!(holds, text);
-    std::fs::write(&driver, holds).unwrap();
+    std::fs::write(held.package("double").join("refuses"), "").unwrap();
     let agent = held.agent("double/m").await;
     agent.reaches(&asked).await.unwrap();
     assert_eq!(began(&held, "double") + began(&held, "other"), 0);

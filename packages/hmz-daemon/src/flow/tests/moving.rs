@@ -46,7 +46,7 @@ async fn a_session_works_in_another_workdir_where_its_role_may_carry_it() {
         ran.await.unwrap();
         let openings = lock(&bench.openings);
         assert_eq!(openings.len(), if moves { 3 } else { 2 });
-        let there = |of: usize| openings[of].placement.wire.workdir.contains("/there/two-");
+        let there = |of: usize| openings[of].placement.spot.workdir.contains("/there/two-");
         assert!(!moves || there(2));
     }
 }

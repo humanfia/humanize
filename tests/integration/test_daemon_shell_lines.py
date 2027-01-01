@@ -18,6 +18,7 @@ import psutil
 import pytest
 
 from hmz import cli
+from hmz.sdk import Refused
 from hmz.sdk._internal import where
 from hmz.sdk._internal.reach import local
 from tests.support import homes, unfenced
@@ -34,7 +35,7 @@ pytestmark = pytest.mark.usefixtures("daemon")
 
 DOUBLES = Path(__file__).parents[2] / "packages/hmz-daemon/tests/doubles"
 
-#: A coding agent its own driver starts, and the same one as it would run such a command itself.
+#: A coding agent of somebody's, and the same one as it would run such a command itself.
 TALKER = "talker/m:high"
 CALLER = "talker/other:high"
 AGENTS = [AGENT, TALKER, CALLER]
@@ -220,7 +221,22 @@ def test_a_command_that_nothing_can_hold_is_not_run(
     unfenced.cannot_fence()
     at = _there(project) if is_there else project
     given: dict[str, Any] = {"env": f"ssh@[there]{at}"} if is_there else {}
-    chat = had(project, "!echo x > ran", agent=agent, permission=permission, **given)
+    line = "!echo x > ran"
+    if is_there:
+        chat = had(project, line, agent=agent, permission=permission, **given)
+    else:
+        # Where nothing can hold its coding agent either, which a chat is not begun with.
+        with pytest.raises(Refused, match="cannot be held to its permission"):
+            had(project, line, agent=agent, permission=permission)
+        assert not (at / "ran").exists()
+        chat = had(
+            project,
+            "hello",
+            line,
+            agent=agent,
+            permission="danger-full-access",
+            between=lambda link: link.chat_set(permission=permission),
+        )
 
     (shell,) = chat.heard.of("shell")
     assert (shell["status"], shell["out"]) == (126, "")

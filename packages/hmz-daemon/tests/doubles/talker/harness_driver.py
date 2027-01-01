@@ -7,6 +7,8 @@ What its prompts say beside what the double's do:
 - `where` answers the directory it works in.
 - `tool <name> <argument>...` calls a tool of its PATH, and answers what it printed.
 - `told <name>` answers a variable of its environment.
+- `starts` has its owner start a program for it, and answers what puts up its fence, or why it was
+  not started.
 - `die <name>` ends its process in the middle of the turn, and leaves a file `~/.talker/<name>`.
 - `leave` takes no word, is answered once there is no file `~/.talker/busy`, and then its process
   ends, whose pid is in `~/.talker/pid`.
@@ -32,7 +34,8 @@ neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it can
 sessions it had. While there is one `~/.talker/down` every turn fails before its conversation is
 named, and while there is one `~/.talker/deaf` no turn that begins takes a word. While there is one
 `~/.talker/early` it puts no word into a turn, and refuses each with what that file holds. While
-there is one `~/.talker/unsure` it does not say whether it can hold an agent to its permission.
+there is one `~/.talker/unsure` it does not say whether it can hold an agent to its permission, and
+while there is one `~/.talker/native` it says that its own sandbox does.
 While there is one `~/.talker/holds` every turn waits to be told a word or stopped, whatever it is
 given: before its conversation is named, where that file says `early`.
 
@@ -203,6 +206,7 @@ def opened(params: dict[str, Any]) -> dict[str, Any]:
         "turns": 0,
         "sessions": params["sessions"],
         "placement": params["placement"],
+        "runs": params["runs"],
         "conversation": f"conversation-{params['session_id'][:8]}",
         "said": [],
         "carries": params.get("carry_on") is not None,
@@ -234,8 +238,11 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
             return {"sessions": collected(Path(params["home"]), params["sessions"])}
         case "agent.check":
             waits("unsure")
-            counted = {"counting": "exact", "uncounted": "", "prediction": None}
-            return {**counted, "unheld": unheld(params)}
+            counted = {"counting": "exact", "uncounted": "", "unheld": unheld(params)}
+            holds = (
+                {"holder": "native", "why": ""} if (HOME / "native").exists() else None
+            )
+            return {**counted, "prediction": holds}
         case "session.open":
             carried_on(params)
             waits("slow")
@@ -244,12 +251,14 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
             session = base.sessions[params["session_id"]]
             if params["placement"]["workdir"].endswith("refused"):
                 raise base.RefusedError("UnsupportedOperation", "It works not there.")
-            was, session["placement"] = session["placement"], params["placement"]
-            moved = ("workdir", "anchor")
-            renamed = any(was[one] != session["placement"][one] for one in moved)
+            session["placement"], renamed = (
+                params["placement"],
+                base.host.renames(params),
+            )
             if renamed:
                 # Its next turn is the first of a copy, which what was said comes along in.
                 session |= {"conversation": f"{session['conversation']}-on", "turns": 0}
+            session["runs"] = params["runs"]
             return {"renamed": renamed}
         case "session.natives":
             if params["session_id"] in leaving:
@@ -260,8 +269,6 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
             waits("landing")
             if why := early():
                 raise base.RefusedError("SessionError", "Not yet.", refusal=why)
-        case "session.fence":
-            return {"fence": None}
     return served(number, method, params)
 
 
@@ -292,6 +299,9 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         waits("busy")
         leaving.add(whose[0])
         return "gone"
+    if does == "starts":
+        said = base.owned(whose[0], "process.start", {"argv": ["true"]})
+        return said["why"] if "refused" in said else (said["holder"] or {})["backend"]
     if does == "where":
         return session["placement"]["workdir"]
     if does == "told":
@@ -344,9 +354,8 @@ def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
         session["turns"] += 1
         if session["turns"] == 1:
             keeps(session, session["said"])
-            holder = {"kind": "none", "limitations": []}
-            named = {"conversation": session["conversation"], "holder": holder}
-            base.ask("session.record", session_id=whose[0], **named)
+            named = session["conversation"]
+            base.ask("session.record", session_id=whose[0], conversation=named)
         text = turned(session, whose, "wait" if holds == "" else params["prompt"])
         session["said"].append(params["prompt"])
         keeps(session, [params["prompt"]])

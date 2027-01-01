@@ -781,9 +781,9 @@ class AgentBase(ABC):
     def owned(self) -> Owned | None:
         """The session of the owner's that this agent drives, or None where it starts its CLI.
 
-        Set by whatever drives the flow before the agent opens anything, of a driver whose class
-        says `starts = "owner"`. The owner then knows where the CLI runs and what holds it: the
-        agent has no fence, machine or holder of its own, and asks :attr:`runs` and :attr:`permit`.
+        Set by whatever drives the flow before the agent opens anything. The owner then knows where
+        the CLI runs and what holds it: the agent has no fence, machine or holder of its own, and
+        asks :attr:`runs` and :attr:`permit`.
         """
         return self._by_owner
 

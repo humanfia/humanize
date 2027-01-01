@@ -49,7 +49,6 @@ class Channel:
         self._telling = threading.Lock()
         self._over = False
         self._said: list[str] = []
-        self._runs: set[int] = set()
         self._did = False
         self._billing = threading.Lock()
         #: What each of the engine's attempts in the turn comes to, which is one but for a
@@ -78,15 +77,6 @@ class Channel:
             self._did |= event.kind != "notice"
             with contextlib.suppress(LostError):
                 self._peer.notify("turn.event", **self._of, **said)
-
-    def runs(self, pid: int) -> None:
-        """Tells the owner which process its CLI runs in, once each, until it is over."""
-        with self._telling:
-            if self._over or pid in self._runs:
-                return
-            self._runs.add(pid)
-            with contextlib.suppress(LostError):
-                self._peer.notify("turn.process", **self._of, pid=pid)
 
     def ends(self) -> str:
         """Says nothing more of the turn, which is about to be answered.

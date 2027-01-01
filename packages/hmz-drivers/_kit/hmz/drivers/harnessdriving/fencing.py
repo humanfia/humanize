@@ -12,7 +12,6 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from .faults import invalid
-from .params import Permission, Rule
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -20,17 +19,9 @@ if TYPE_CHECKING:
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.profile import Profile
 
-__all__ = ["NARROWEST", "confined", "fenced", "permitted", "rules", "unconfined"]
+    from .params import Permission
 
-#: The permission no other is narrower than: nothing reached beyond what every program needs,
-#: and the network cut. A driver of Humanize's own, which holds a fence in full or not at all
-#: short of what it carves out, holds this one where it holds any narrowing of a grant.
-#: Made without reading it, which would build what reads one in every process.
-NARROWEST: Final = Permission.model_construct(
-    preset="read-only",
-    network=False,
-    granular=[Rule.model_construct(path="/", access="none")],
-)
+__all__ = ["fenced", "permitted", "rules", "unconfined"]
 
 #: The rules that each preset stands for, said ahead of a permission's own.
 _EXPANSIONS: Final[Mapping[str, tuple[tuple[str, str], ...]]] = MappingProxyType(
@@ -114,13 +105,6 @@ def fenced(
         home=home,
         hosts=backends.reachable(profile, environ) if profile is not None else (),
     )
-
-
-def confined(permission: Permission, *, home: str) -> bool:
-    """Whether every fence a permission comes to holds something, drawn anywhere but at `/`."""
-    from hmz.coganchor import fence
-
-    return fence.confined(rules(permission), online=permission.network, home=home)
 
 
 def unconfined(permission: Permission, *, home: str) -> bool:

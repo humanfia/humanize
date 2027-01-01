@@ -12,7 +12,7 @@ mod run;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
-use crate::wire::harness;
+use crate::seam::spot::{self, Spot};
 use async_trait::async_trait;
 use nix::errno::Errno;
 use serde_json::{Value, json};
@@ -431,15 +431,15 @@ impl Machine for Far {
             None => (None, None),
         };
         Placement {
-            wire: harness::Placement {
+            spot: Spot {
                 driver: self.0.driver.clone(),
                 provider: self.0.provider.clone(),
                 workdir: workdir.to_owned(),
-                anchor: Some(harness::Anchor {
+                anchor: Some(spot::Anchor {
                     target: self.0.target.clone(),
                     remote_path: named.is_none().then(|| workdir.to_owned()),
                     workspace: named,
-                    ..harness::Anchor::default()
+                    ..spot::Anchor::default()
                 }),
                 env: None,
                 harness: None,

@@ -866,7 +866,7 @@ def test_an_owner_is_asked_for_no_host_of_a_home_its_omp_is_moved_from(
 def test_a_fence_of_an_agent_with_no_owner_lets_through_what_a_flow_sets(
     tmp_path: Path,
 ) -> None:
-    """A copy of this driver starts its CLI as it did."""
+    """The engine draws that fence, and starts the CLI, itself."""
     home = tmp_path / "work/omp"
     home.mkdir(parents=True)
     said = "providers:\n  mine:\n    baseUrl: https://flow.example\n"

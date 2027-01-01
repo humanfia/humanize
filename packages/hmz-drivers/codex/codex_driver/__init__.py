@@ -285,9 +285,6 @@ _FLOWING: Final = Flowing(configure=_configure, reasonless=True)
 class CodexDriver:
     """The harness driver its `hmz.toml` names: Codex, and everything else said of it."""
 
-    #: Whoever started this process starts every `codex`, builds each its home and holds it.
-    starts = "owner"
-
     profile = PROFILE
 
     @property

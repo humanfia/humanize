@@ -195,7 +195,7 @@ def devin(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Standins:
-    """The CLI, started by the owner, or as in a copy of the driver's package by the engine."""
+    """The CLI, started by the owner, or by the engine for an agent that has none."""
     if request.param == "its owner":
         owning(DevinAgent, "devin", tmp_path, monkeypatch)
     return standin

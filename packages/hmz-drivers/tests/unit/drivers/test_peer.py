@@ -38,6 +38,8 @@ class Driver:
         self.heard.append(call.method)
         if call.method == "session.close":
             call.answers({})
+        elif call.method == "process.output":
+            call.taken()
         else:
             call.runs(lambda params: self.turned(call, params["prompt"]))
 
@@ -331,3 +333,24 @@ def test_a_second_answer_is_not_sent(pair: Pair) -> None:
     time.sleep(0.05)
 
     assert len(pair.heard.lines) == 1
+
+
+def test_what_is_taken_is_answered_with_nobody_waiting_for_the_other_end() -> None:
+    """Though that reads nothing: what it says is read on."""
+    (reads, told), (said, writes) = os.pipe(), os.pipe()
+    driver = Driver()
+    inner = Peer(os.fdopen(reads, "rb"), os.fdopen(writes, "wb"), driver)
+    threading.Thread(target=inner.reading, daemon=True).start()
+    # Their answers are more than the pipe holds.
+    params: dict[str, Any] = {}
+    line = {"jsonrpc": "2.0", "method": "process.output", "params": params}
+    with os.fdopen(told, "wb") as tells, os.fdopen(said, "rb") as answers:
+        for n in range(5000):
+            tells.write(json.dumps({**line, "id": n}).encode() + b"\n")
+        tells.flush()
+        until = time.monotonic() + 10
+        while len(driver.heard) < 5000:
+            assert time.monotonic() < until, len(driver.heard)
+            time.sleep(0.01)
+        ids = [json.loads(answers.readline())["id"] for _ in range(5000)]
+    assert ids == list(range(5000))

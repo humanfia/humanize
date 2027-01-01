@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::wire::flow::{Hook, Moment};
-use crate::wire::harness::{self, Kept, NativeCommand};
+use crate::wire::harness::{Kept, NativeCommand};
 use async_trait::async_trait;
 use serde_json::{Map, Value};
 use tokio::sync::{Notify, watch};
@@ -24,12 +24,13 @@ use super::money::{Usage, UsageSink};
 use super::reach::{Agents, Clock, Driving};
 use super::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
 use super::run::{Ask, Checks, Face, Others, Outworlder, Person, Running, Told};
+use super::spot::Spot;
 use crate::session::lock;
 
 /// A directory of this machine, as an agent is placed in it.
 pub fn placed(workdir: &str) -> Placement {
     Placement {
-        wire: harness::Placement {
+        spot: Spot {
             driver: "local".to_owned(),
             provider: String::new(),
             workdir: workdir.to_owned(),
@@ -545,6 +546,11 @@ impl FakeRecord {
         self.full.store(true, Ordering::SeqCst);
     }
 
+    /// Has room again.
+    pub fn frees(&self) {
+        self.full.store(false, Ordering::SeqCst);
+    }
+
     /// Every line written, by its event.
     pub fn lines(&self) -> Vec<(String, Map<String, Value>)> {
         lock(&self.lines).clone()
@@ -587,6 +593,9 @@ impl Record for FakeRecord {
     }
 
     fn held(&self, line: &SessionLine) -> io::Result<()> {
+        if self.full.load(Ordering::SeqCst) {
+            return Err(io::Error::other("no room"));
+        }
         self.session(line)
     }
 
@@ -727,7 +736,7 @@ impl Told for Heard {
         self.hears("changed", &roles.join(" "));
     }
     async fn rewinds(&self, at: &Placement) -> Result<Others, Failure> {
-        self.hears("rewinds", &at.wire.workdir);
+        self.hears("rewinds", &at.spot.workdir);
         Ok(Others {
             working: lock(&self.others).clone(),
             waits: lock(&self.waits).take(),

@@ -394,7 +394,14 @@ fn flowing(home: &Home, slot: &str, task: &str) -> (i64, i32) {
     let pid = client.does("hosts.open", home.at(slot))["pid"].as_i64();
     let sub = client.does("epic.attach", home.at(slot))["sub"].clone();
     let _ = std::fs::remove_file(home.env.workspace.join("tasked/waiting"));
-    client.does("epic.start", flows::tasked(&home.env, &sub, task));
+    let given = flows::tasked(&home.env, &sub, task);
+    // Its CLI is started, whatever this machine can put a fence up with.
+    let at = home.env.workspace.join("tasked/spec.json");
+    let mut spec: Value = serde_json::from_slice(&std::fs::read(&at).unwrap()).unwrap();
+    spec["agents"][0]["permission"] =
+        json!({"preset": "danger-full-access", "network": true, "granular": []});
+    std::fs::write(at, spec.to_string()).unwrap();
+    client.does("epic.start", given);
     if task == "wait" {
         flows::waits(&home.env);
     }
@@ -411,6 +418,29 @@ fn epics(home: &Home) -> Vec<PathBuf> {
     all.filter(|one| one.join(epic::JOURNAL).exists()).collect()
 }
 
+/// The `sleep` of so long, wherever that program is.
+fn sleeping(long: &str) -> Option<i32> {
+    let said = std::process::Command::new("ps")
+        .args(["-eo", "pid=,args="])
+        .output();
+    let said = String::from_utf8_lossy(&said.unwrap().stdout).into_owned();
+    let mut all = said.lines().filter_map(|line| line.trim().split_once(' '));
+    let called = format!("sleep {long}");
+    let is_it = |args: &str| args.rsplit('/').next() == Some(called.as_str());
+    let (pid, _) = all.find(|(_, args)| is_it(args.trim()))?;
+    pid.parse().ok()
+}
+
+/// What started a process.
+fn starter(pid: i32) -> Pid {
+    let asked = ["-o", "ppid=", "-p", &pid.to_string()];
+    let said = std::process::Command::new("ps").args(asked).output();
+    let said = String::from_utf8(said.unwrap().stdout).unwrap();
+    let above = said.trim().parse().unwrap();
+    assert!(above > 1, "{pid} is nobody's");
+    Pid::from_raw(above)
+}
+
 /// REQ-DAEMON-026 (What a killed runner had started): its flow worker, which is not of its process
 /// group, is gone by the time its epic is listed as ended, with what that started; and so is the CLI
 /// of a turn, which is waited for however it is ended, though 10 seconds at most.
@@ -418,25 +448,22 @@ fn epics(home: &Home) -> Vec<PathBuf> {
 fn req_daemon_026_what_a_killed_runner_had_started_goes_first() {
     for goes in [true, false] {
         let home = Home::new();
-        let mut cli = std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .unwrap();
-        let cli_pid = i32::try_from(cli.id()).unwrap();
-        // Its driver only says that this is the CLI's, whose end is this test's.
-        let does = format!(r#"do [{{"hosted": {cli_pid}}}, {{"wait": true}}]"#);
-        let (dies, worker) = flowing(&home, "", &does);
-        let heard = home.places().data.join("harnessdrivers/double/heard.jsonl");
-        waits("its turn", || {
-            let heard = std::fs::read_to_string(&heard).unwrap_or_default();
-            heard.contains("hosted")
-        });
+        // No other process is called so.
+        let long = format!("60.{}{}", std::process::id(), u8::from(goes));
+        let does = json!([
+            {"owner": "process.start", "params": {"argv": ["sleep", long]}},
+            {"wait": true},
+        ]);
+        let (dies, worker) = flowing(&home, "", &format!("do {does}"));
+        waits("its CLI", || sleeping(&long).is_some());
+        let cli = sleeping(&long).unwrap();
+        // What its runner has it started by would end it at once. Held, that leaves it running.
+        let starter = starter(cli);
+        nix::sys::signal::kill(starter, Signal::SIGSTOP).unwrap();
         let epics = epics(&home);
         let [epic] = &epics[..] else {
             panic!("one epic is there: {epics:?}")
         };
-        // What the turn told goes to the runner over a pipe.
-        std::thread::sleep(Duration::from_millis(500));
         let killed = Instant::now();
         // Not its process group, of which nothing else is to be.
         nix::sys::signal::kill(Pid::from_raw(dies as i32), Signal::SIGKILL).unwrap();
@@ -444,14 +471,14 @@ fn req_daemon_026_what_a_killed_runner_had_started_goes_first() {
         if goes {
             std::thread::sleep(Duration::from_secs(2));
             assert_eq!(home.how(epic), "", "its CLI is there still");
-            cli.kill().unwrap();
+            nix::sys::signal::kill(starter, Signal::SIGCONT).unwrap();
         }
         waits("its settling", || home.how(epic) == "failed");
         let took = killed.elapsed();
         assert!(goes == (took < Duration::from_secs(10)), "{goes}: {took:?}");
         waits("its record's removal", || home.recorded().is_empty());
-        cli.kill().unwrap();
-        cli.wait().unwrap();
+        let _ = nix::sys::signal::kill(starter, Signal::SIGCONT);
+        waits("the end of its CLI", || !processes::runs(cli));
     }
 }
 

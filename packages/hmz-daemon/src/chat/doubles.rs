@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::wire::harness::{Anchor, Kept, NativeCommand};
+use crate::seam::spot::Anchor;
+use crate::wire::harness::{Kept, NativeCommand};
 use async_trait::async_trait;
 
 use crate::seam::Failure;
@@ -132,7 +133,7 @@ impl EnvDriver for Here {
     }
     fn placement(&self) -> Placement {
         let mut at = placed(self.workdir());
-        at.wire.anchor = self.target.map(|target| Anchor {
+        at.spot.anchor = self.target.map(|target| Anchor {
             target: target.to_owned(),
             ..Anchor::default()
         });

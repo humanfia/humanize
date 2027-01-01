@@ -1,7 +1,7 @@
 //! The directory of a session's work, on the machine it is on.
 
 use crate::envs::paths;
-use crate::wire::harness::Placement;
+use crate::seam::spot::Spot;
 
 /// What the directory is called where nothing but its machine knows its whole path.
 const WORKSPACE: &str = "/workspace";
@@ -18,7 +18,7 @@ pub struct Site {
 
 impl Site {
     /// That of a session placed so, whose machine `target` names.
-    pub fn of(placement: &Placement, target: &str) -> Self {
+    pub fn of(placement: &Spot, target: &str) -> Self {
         let anchor = placement.anchor.as_ref();
         let workspace = anchor.and_then(|one| one.workspace.clone());
         let there = anchor.and_then(|one| one.remote_path.clone());

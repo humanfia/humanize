@@ -88,14 +88,15 @@ fn the_methods_listed_are_those_she_may_call() {
 }
 
 /// protocol/daemon/asyncapi.yaml: who connects is known by the user id the system says, whole: one
-/// past 2**31 is no other user's.
+/// past 2**31 is no other user's. Her harness holds itself, for bubblewrap has nothing run as one.
 #[test]
 fn a_user_id_is_read_whole() {
     use std::process::Command;
 
     use chatting::eventually;
 
-    let mut home = Home::new();
+    let mut home = Home::set("[sandbox]\nnative = [\"talker\"]\n");
+    home.told("native");
     home.daemon.take();
     let own = home.env.cmd();
     let mut command = Command::new("unshare");

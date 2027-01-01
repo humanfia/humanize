@@ -428,7 +428,7 @@ class DshAgent(AgentBase):
         super().__init__(config, name=name)
 
     def fenced(self) -> Any:
-        """The fence a copy of this driver starts its runtime in, with :meth:`hosts` let through."""
+        """The fence one with no owner starts its runtime in, with :meth:`hosts` let through."""
         fence = super().fenced()
         return fence and fence.granting(hosts=self.hosts())
 

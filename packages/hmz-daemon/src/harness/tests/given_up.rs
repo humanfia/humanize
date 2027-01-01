@@ -348,12 +348,16 @@ async fn a_session_given_up_once_it_is_open_is_closed() {
     let bench = Bench::new();
     let agent = bench.agent("double/m").await;
     let package = bench.package("double");
+    std::fs::write(package.join("held"), "").unwrap();
+    let opening = bench.opening();
+    let opened = tokio::spawn(async move { agent.open(opening).await.map(drop) });
+    let opens = || !bench.asked("double", "session.open").is_empty();
+    waited("the session being opened", opens).await;
     std::fs::write(package.join("dumb"), "").unwrap();
     let manifest = std::fs::read(package.join("hmz.toml")).unwrap();
     std::fs::write(package.join("hmz.toml"), manifest).unwrap();
     let before = bench.asked("double", "driver.info").len();
-    let opening = bench.opening();
-    let opened = tokio::spawn(async move { agent.open(opening).await.map(drop) });
+    std::fs::remove_file(package.join("held")).unwrap();
     let asked = || bench.asked("double", "driver.info").len() > before;
     waited("driver being asked again", asked).await;
     let ids = |method: &str| {

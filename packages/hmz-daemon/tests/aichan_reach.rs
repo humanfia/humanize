@@ -12,20 +12,23 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use chatting::aichan::{epic, hers, made, no};
+use chatting::aichan::{epic, hers, is_held_by_bubblewrap, made, no};
 use chatting::{Chat, Home, eventually};
 use common::played::{Answers, Played, hello, idle};
 
-/// Her harness is held by bubblewrap whatever the settings choose, to her scope at
-/// her preset and never to the machine directory, and she is told both, and that what she observes
+/// Her harness is held by bubblewrap, as no other is where the settings choose Landlock, to her scope
+/// at her preset and never to the machine directory, and she is told both, and that what she observes
 /// is data.
 #[test]
 fn her_harness_is_held_to_her_scope_and_she_is_told_it() {
-    let home = Home::set("[chat]\ntitles = false\n[sandbox]\nbackend = \"auto\"\n");
+    let chosen = |one: &str| format!("[chat]\ntitles = false\n[sandbox]\nbackend = \"{one}\"\n");
+    let home = Home::set(&chosen("landlock"));
     let mine = home.workspace();
-    home.had(&["echo one"]);
-    let theirs = home.last("session.open");
-    assert_ne!(theirs["agent"]["fence_backend"], json!("bwrap"));
+    let mut theirs = Chat::start(&home, "echo one");
+    theirs.between();
+    assert!(!is_held_by_bubblewrap(&mut theirs));
+    theirs.ends();
+    std::fs::write(home.env.settings_toml(), chosen("auto")).unwrap();
     epic(&home, &mine, "old");
     let machine = home.env.runtime().join("hmz");
     let (daemon, scoped) = (
@@ -66,13 +69,8 @@ fn her_harness_is_held_to_her_scope_and_she_is_told_it() {
             reads,
         ),
     ] {
-        made(&home, given);
+        let mut held = made(&home, given);
         let opened = home.last("session.open");
-        assert_eq!(
-            opened["agent"]["fence_backend"],
-            json!("bwrap"),
-            "{opened:#}"
-        );
         let granted = json!([
             {"path": "/", "access": "none"}, {"path": root, "access": access},
             {"path": ".", "access": "write"}, {"path": machine, "access": "none"},
@@ -86,6 +84,7 @@ fn her_harness_is_held_to_her_scope_and_she_is_told_it() {
             let told = told.split_whitespace().collect::<Vec<_>>().join(" ");
             assert!(told.contains(&says), "{says}\n{told}");
         }
+        assert!(is_held_by_bubblewrap(&mut held.chat), "{opened:#}");
     }
 }
 

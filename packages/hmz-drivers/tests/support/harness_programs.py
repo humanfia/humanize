@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 import psutil
 
-from .harness_owner import BUILTIN, OWNED
+from .harness_owner import BUILTIN
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -80,6 +80,7 @@ KEPT = {
     ),
     "codex": Kept(".codex", "CODEX_HOME", "sessions", ("config.toml",)),
     "cursor-agent": Kept(".cursor", "CURSOR_CONFIG_DIR", "chats", ("mcp.json",)),
+    "echo-cli": Kept("", "", ""),
     "devin": Kept(".local/share/devin", "", "cli/sessions"),
     "dsh": Kept(".dsh", "DSH_HOME", "sessions"),
     "grok": Kept(".grok", "GROK_HOME", "sessions", ("config.toml",)),
@@ -155,24 +156,21 @@ for line in sys.stdin:
 """
 
 
-def starting(owner: Owner, tmp_path: Path) -> Owner:
-    """An owner that starts what its driver asks for, where that asks at all, and is said where.
+def starting(owner: Owner, tmp_path: Path, room: int = UNACKNOWLEDGED) -> Owner:
+    """An owner that starts what its driver asks for, and says where it does.
 
     A session it opens or moves with no word of `runs` runs its CLI here, in the directory its
-    placement names, with its conversations where the call has them kept.
+    placement names, with its conversations where the call has them kept. At most `room` bytes of a
+    program wait to be acknowledged.
     """
-    if owner.plugin["root"] in {str(BUILTIN / one) for one in OWNED}:
-        programs = Programs(owner, tmp_path, owner.plugin["id"])
-        owner.adds, owner.lets_go = programs.says, programs.ends
+    programs = Programs(owner, tmp_path, owner.plugin["id"])
+    programs.room = room
+    owner.adds, owner.lets_go = programs.says, programs.ends
     return owner
 
 
-def standing_alone(harness: str, tmp_path: Path) -> Path:
-    """The package of a driver that starts its CLI itself, though Humanize's own of it does not.
-
-    Any does that is not one of Humanize's own which says otherwise: so does a copy of one. What
-    the engine does for such a driver is tested by it for as long as there is any.
-    """
+def copied(harness: str, tmp_path: Path) -> Path:
+    """A copy of the package of one of Humanize's own drivers, as somebody may install one."""
     package = tmp_path / "packaged"
     shutil.copytree(BUILTIN / harness, package)
     return package
@@ -181,8 +179,8 @@ def standing_alone(harness: str, tmp_path: Path) -> Path:
 class Room:
     """What may still be sent unacknowledged."""
 
-    def __init__(self) -> None:
-        self.left = UNACKNOWLEDGED
+    def __init__(self, left: int) -> None:
+        self.left = self.whole = left
         self._changed = threading.Condition()
 
     def takes(self, size: int) -> None:
@@ -200,11 +198,11 @@ class Program:
     """One that runs, or ran."""
 
     def __init__(
-        self, id_: str, asked: dict[str, Any], ran: subprocess.Popen[bytes]
+        self, id_: str, asked: dict[str, Any], ran: subprocess.Popen[bytes], room: int
     ) -> None:
         self.id, self.asked, self.ran = id_, asked, ran
         self.known: dict[tuple[int, float], psutil.Process] = {}
-        self.room = Room()
+        self.room = Room(room)
         self.told = threading.Event()
         self.spoke = threading.Event()
 
@@ -256,6 +254,7 @@ class Programs:
 
     Attributes:
       piece: The most bytes that one `process.output` brings.
+      room: The most bytes of a program that are sent and not acknowledged.
       early: Whether a start is answered only once the program's first output was sent.
       afar: Whether to say that its programs run on another machine, whose processes are not seen.
       homes: Each home open, by its id.
@@ -269,6 +268,7 @@ class Programs:
         self.opened: dict[str, dict[str, Any]] = {}
         self.permits: dict[str, Permit] = {}
         self.piece = 262_144
+        self.room = UNACKNOWLEDGED
         self.early = self.afar = False
         self.running: dict[str, Program] = {}
         self.homes: dict[str, dict[str, Any]] = {}
@@ -396,7 +396,7 @@ class Programs:
         ran = self._spawned(asked, subprocess.PIPE if takes else subprocess.DEVNULL)
         if isinstance(ran, dict):
             return ran
-        one = Program(f"p{next(self._ids)}", asked, ran)
+        one = Program(f"p{next(self._ids)}", asked, ran, self.room)
         self.running[one.id] = one
         if home := asked.get("home"):
             self.homes[home]["program"] = one
@@ -435,7 +435,7 @@ class Programs:
         one.ran.wait()
         for pump in pumps:
             pump.join(5)
-        one.room.takes(UNACKNOWLEDGED)
+        one.room.takes(one.room.whole)
         try:
             self.owner.call("process.exited", process=one.id, **one.ended())
         except (OSError, ValueError):  # Which is gone.

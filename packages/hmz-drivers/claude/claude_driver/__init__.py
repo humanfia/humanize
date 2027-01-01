@@ -171,9 +171,6 @@ def _configured(config: AgentConfig, hung: frozenset[str]) -> Mapping[str, Any]:
 class ClaudeDriver:
     """Claude Code: its profile, the agent driving it and its config, and what else it can do."""
 
-    #: Whoever started this process starts every `claude`, builds each its home and holds it.
-    starts = "owner"
-
     profile: Profile = PROFILE
 
     @property
