@@ -955,8 +955,9 @@ def test_a_control_request_not_served_here_is_answered_with_an_error(
     assert _replied(spawned[0].told)["subtype"] == "error"
 
 
+@pytest.mark.parametrize("is_owned", [False, True])
 def test_a_mode_qwen_says_it_moved_itself_to_is_said_once(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, is_owned: bool
 ) -> None:
     moved = {
         "type": "system",
@@ -966,8 +967,11 @@ def test_a_mode_qwen_says_it_moved_itself_to_is_said_once(
     }
     spawning(monkeypatch, answers=_answering(line(moved), *_TURN[1:]))
     monkeypatch.setattr(fence, "enforceable", fenceable)
-    agent = _agent(fence=Fence(online=True))
-    heard(agent)
+    if is_owned:
+        agent, _ = _owned(tmp_path, [("/", "read")])
+    else:
+        agent = _agent(fence=Fence(online=True))
+        heard(agent)
     session = agent.new(tmp_path)
 
     said = [*_turn(session), *_turn(session)]
@@ -1115,21 +1119,25 @@ def test_a_folder_an_owner_s_turn_may_write_and_nobody_trusts_runs_at_default(
 
 
 @pytest.mark.parametrize(
-    ("answer", "is_refused"),
+    ("answer", "why"),
     [
-        (b'{"memory": {"enableManagedAutoMemory": true}}', True),
-        (b"{}", False),
-        (None, False),
+        # Said as the person has it, who knows nothing of where this machine shows it.
+        (
+            b'{"memory": {"enableManagedAutoMemory": true}}',
+            "qwen: the project's .qwen/settings.json on the machine of its work turns memory.",
+        ),
+        (b"{}", ""),
+        (None, ""),
         # What the permission keeps from it, its Qwen Code cannot read either.
-        ("HarnessSandboxed", False),
-        ("EnvUnreachable", True),
+        ("HarnessSandboxed", ""),
+        ("EnvUnreachable", "it is not read"),
     ],
 )
 def test_a_memory_a_far_workspace_turns_on_is_read_by_the_owner(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     answer: bytes | str | None,
-    is_refused: bool,
+    why: str,
 ) -> None:
     spawned = spawning(monkeypatch, answers=_answering(*_TURN))
     rules = [(str(tmp_path / "work"), "write")]
@@ -1141,9 +1149,11 @@ def test_a_memory_a_far_workspace_turns_on_is_read_by_the_owner(
     elif answer is not None:
         owner.files[".qwen/settings.json"] = answer
 
-    if is_refused:
-        with pytest.raises((Unrecoverable, OSError)):
+    if why:
+        with pytest.raises((Unrecoverable, OSError)) as refused:
             _turn(agent.new(tmp_path / "work"))
+        assert why in str(refused.value)
+        assert str(tmp_path / "work") not in str(refused.value)
         assert not spawned
     else:
         _turn(agent.new(tmp_path / "work"))

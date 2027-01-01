@@ -15,8 +15,8 @@ from tests.support.daemon.agents_helpers import OPENCODE
 from tests.support.doubles_agents import CHATTING, Standins, standins
 
 from ..support.harness_owner import BUILTIN, Owner
-from ..support.harness_programs import KEPT, starting
-from ..support.harness_talk import Talk, agent
+from ..support.harness_programs import KEPT, runs, starting
+from ..support.harness_talk import Talk, agent, opening, placement
 from .test_agents_omp import OMP
 from .test_agents_pi import PI
 from .test_agents_qwen import QWEN
@@ -164,6 +164,77 @@ def test_a_turn_given_up_ends_its_cli_and_the_next_is_taken(
     assert going.refused().kind == "Cancelled"
     owner.waits(lambda: not running(pid), 30)
     assert talk.turn(prompt="two")["text"] == "two"
+
+
+#: A machine that the work is on, and another that the harness is asked to run on.
+BOX: dict[str, Any] = {"target": "ssh://box", "workspace": "/w"}
+GPU: dict[str, Any] = {"target": "ssh://gpu", "workspace": "/"}
+
+
+@pytest.mark.parametrize("harness", ["mimo", "omp", "qwen"], indirect=True)
+@pytest.mark.parametrize(
+    ("asked", "where", "choice"),
+    [
+        ({"kind": "env"}, "there", "env"),
+        (
+            {"kind": "env", "on": placement("/", driver="ssh", provider="gpu")},
+            "apart",
+            "ssh@[gpu]",
+        ),
+    ],
+)
+def test_a_memory_kept_out_only_here_refuses_a_harness_asked_to_run_elsewhere(
+    owner: Owner,
+    held: Standins,
+    tmp_path: Path,
+    asked: dict[str, Any],
+    where: str,
+    choice: str,
+) -> None:
+    """In the words that name the runtime, what was asked of it and what to ask instead."""
+    named = owner.plugin["id"]
+    if on := asked.get("on"):
+        asked = {**asked, "on": {**on, "anchor": GPU}}
+    at = placement("/w", driver="ssh", provider="box", anchor=BOX, harness=asked)
+    refused = owner.refused(
+        "session.open",
+        **opening(
+            "/w",
+            agent=agent(harness=named, model=FAMILY[named][1], effort="", memory=False),
+            placement=at,
+            runs=runs(tmp_path, where=where, cwd="/w", given=None),
+        ),
+    )
+    assert refused.kind == "UnsupportedOperation"
+    assert refused.message == (
+        f"ssh@[box]: {named}'s harness cannot run where harness_env ({choice}) says: {named} "
+        "keeps its own memory out of a turn only where this machine starts it; pass no "
+        "harness_env, or a LocalEnv"
+    )
+    assert not held.calls()
+
+
+@pytest.mark.parametrize("harness", ["qwen"], indirect=True)
+def test_a_memory_of_the_run_s_refuses_a_harness_asked_to_run_elsewhere(
+    owner: Owner, tmp_path: Path
+) -> None:
+    at = {"driver": "ssh", "provider": "box", "anchor": BOX, "harness": {"kind": "env"}}
+    scoped = {"memory": True, "memory_dir": str(tmp_path / "memory")}
+    refused = owner.refused(
+        "session.open",
+        **opening(
+            "/w",
+            agent=agent(harness="qwen", model=FAMILY["qwen"][1], effort="", **scoped),
+            placement=placement("/w", **at),
+            runs=runs(tmp_path, where="there", cwd="/w", given=None),
+        ),
+    )
+    assert refused.kind == "UnsupportedOperation"
+    assert refused.message == (
+        "ssh@[box]: qwen's harness cannot run where harness_env (env) says: qwen scopes its "
+        "own memory to this machine's run directory only where this machine starts it; pass no "
+        "harness_env, or a LocalEnv"
+    )
 
 
 def test_the_conversation_of_a_lost_driver_goes_on_in_another(

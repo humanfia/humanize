@@ -455,9 +455,11 @@ def _parsed(raw: bytes) -> dict[str, Any]:
     return cast("dict[str, Any]", said) if isinstance(said, dict) else {}
 
 
-def _layers(
-    environment: dict[str, str], cwd: Path
-) -> list[tuple[Path, dict[str, Any]]]:
+#: One file of settings: how a person is told of it, mostly its path, and what it says.
+type _Layer = tuple[Path | str, dict[str, Any]]
+
+
+def _layers(environment: dict[str, str], cwd: Path) -> list[_Layer]:
     """The settings Qwen Code merges that a repository cannot touch, the one that wins first.
 
     The system layer, the user's, then the system defaults -- read only, as everything of the
@@ -485,9 +487,7 @@ def _layers(
     ]
 
 
-def _setting(
-    layers: list[tuple[Path, dict[str, Any]]], *keys: str
-) -> tuple[Path, object] | None:
+def _setting(layers: list[_Layer], *keys: str) -> tuple[Path | str, object] | None:
     """The file that decides one setting, and what it says, or None where none says it."""
     for at, held in layers:
         if (said := _under(held, keys)) is not None:
@@ -504,7 +504,7 @@ def _under(said: object, keys: tuple[str, ...]) -> object:
     return said
 
 
-def _unhooked(over: list[tuple[Path, dict[str, Any]]]) -> Path | None:
+def _unhooked(over: list[_Layer]) -> Path | str | None:
     """The file that turns every hook off over the run's own `false`, or None for none.
 
     Args:
@@ -517,7 +517,7 @@ def _unhooked(over: list[tuple[Path, dict[str, Any]]]) -> Path | None:
     return said[0] if said is not None and said[1] is True else None
 
 
-def _remembered(over: list[tuple[Path, dict[str, Any]]]) -> Path | None:
+def _remembered(over: list[_Layer]) -> Path | str | None:
     """The file that turns Qwen Code's memory back on over the run's own `false`, or None.
 
     Merged as Qwen Code merges them, the lower first, each value over the one before: a table
@@ -547,7 +547,7 @@ def _remembered(over: list[tuple[Path, dict[str, Any]]]) -> Path | None:
 
 
 def _distrusted(
-    layers: list[tuple[Path, dict[str, Any]]], environment: dict[str, str], cwd: Path
+    layers: list[_Layer], environment: dict[str, str], cwd: Path
 ) -> Path | None:
     """The file that turns folder trust on, where `cwd` is not a folder it trusts.
 
@@ -803,7 +803,7 @@ class QwenCodeSession(StreamSessionBase):
             f"{distrusted} turns folder trust on and {cwd} is not a trusted folder",
         )
 
-    def _project(self, cwd: Path) -> tuple[Path, dict[str, Any]]:
+    def _project(self, cwd: Path) -> _Layer:
         """The workspace's own settings, as the Qwen Code this turn starts reads them.
 
         Off this machine's disk; or, for a turn whose work lands on another machine, off that
@@ -815,7 +815,9 @@ class QwenCodeSession(StreamSessionBase):
           cwd: Where Qwen Code finds itself.
 
         Returns:
-          The file, as the machine it is on names it, and what it says.
+          The file, as a refusal is to name it, and what it says: by its path on the machine it
+          is on; or, for work on another that an owner has this machine show, by where it is in
+          the project, as the path it has here is none the person knows.
 
         Raises:
           OSError: If the work's machine cannot be read or reached.
@@ -825,7 +827,9 @@ class QwenCodeSession(StreamSessionBase):
             at = cwd / ".qwen" / _SETTINGS
             return at, _loaded(at)
         within = f".qwen/{_SETTINGS}"
-        there = Path(self.cwd) / within
+        there: Path | str = Path(self.cwd) / within
+        if agent.runs is not None:
+            there = f"the project's {within} on the machine of its work"
         if agent.permit is not None and not agent.permit.reads(within):
             return there, {}
         try:

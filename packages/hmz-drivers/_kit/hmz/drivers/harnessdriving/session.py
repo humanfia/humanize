@@ -273,6 +273,8 @@ class Session:
             cancelled,
         )
         if not here and agent.stays(config):
+            if placement.harness.kind == "env":
+                raise landing.remembering(agent, placement, config)
             # Its owner opens it again where it can.
             raise unsupported(
                 f"{agent.harness} keeps its own memory as it was asked to only where it runs "
