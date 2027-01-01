@@ -1,0 +1,281 @@
+//! What one node that serves work, turns and flows keeps to whatever it is asked and whoever
+//! reads it, asked of it over control channels of its own (`protocol/coganchor/control.openrpc.json`).
+
+// What only the tests of Linux use.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use coganchor::net::lines::LONGEST;
+use serde_json::{Value, json};
+
+#[path = "common/alone.rs"]
+mod alone;
+
+/// How long anything here is waited for, at most.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+/// A node with places of its own, which ends as this is dropped.
+struct Node {
+    root: PathBuf,
+    socket: PathBuf,
+    pid: i32,
+    _dir: tempfile::TempDir,
+}
+
+impl Node {
+    fn new() -> Node {
+        Node::with(&[])
+    }
+
+    /// One whose environment has `more`.
+    fn with(more: &[(&str, &str)]) -> Node {
+        use std::os::unix::fs::DirBuilderExt as _;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        for place in ["run", "run/hmz", "state", "home", "tmp", "work"] {
+            let mut made = std::fs::DirBuilder::new();
+            made.mode(0o700).create(root.join(place)).unwrap();
+        }
+        let socket = root.join("run/hmz/node.sock");
+        let started = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+            .args(["node", "--cap", "work,harness,flow", "--idle", "60"])
+            .arg("--listen")
+            .arg(format!("unix:{}", socket.display()))
+            .arg("--record")
+            .arg(root.join("run/hmz/node.json"))
+            .env("XDG_RUNTIME_DIR", root.join("run"))
+            .env("XDG_STATE_HOME", root.join("state"))
+            .env("HOME", root.join("home"))
+            .env("TMPDIR", root.join("tmp"))
+            .envs(more.iter().copied())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let said = String::from_utf8(started.stdout).unwrap();
+        let pid = said.trim().strip_prefix("listening ").map(str::parse);
+        Node {
+            root,
+            socket,
+            pid: pid.expect("no node").unwrap(),
+            _dir: dir,
+        }
+    }
+
+    /// A control channel to it for `capability`.
+    fn channel(&self, capability: &str) -> Channel {
+        let writer = UnixStream::connect(&self.socket).unwrap();
+        writer.set_read_timeout(Some(PATIENCE)).unwrap();
+        let mut channel = Channel {
+            reader: BufReader::new(writer.try_clone().unwrap()),
+            writer,
+            next: 1,
+            heard: Vec::new(),
+        };
+        channel.ok("node.hello", hello());
+        channel.ok("node.configure", json!({"capabilities": [capability]}));
+        channel
+    }
+
+    /// One for work, the scope `s` open on it, which serves `work` of the node's root as `/w`.
+    fn working(&self) -> Channel {
+        let mut channel = self.channel("work");
+        let real = self.root.join("work");
+        channel.ok(
+            "scope.open",
+            json!({"scope": "s", "exports": [{"virtual": "/w", "real": real}]}),
+        );
+        channel
+    }
+
+    /// The most memory it has had so far, in bytes.
+    #[cfg(target_os = "linux")]
+    fn most(&self) -> usize {
+        let said = std::fs::read_to_string(format!("/proc/{}/status", self.pid)).unwrap();
+        let most = said.lines().find_map(|line| line.strip_prefix("VmHWM:"));
+        let most = most.and_then(|most| most.trim().strip_suffix(" kB"));
+        most.unwrap().trim().parse::<usize>().unwrap() * 1024
+    }
+
+    /// How many of its threads have a name beginning with `name`.
+    #[cfg(target_os = "linux")]
+    fn threads(&self, name: &str) -> usize {
+        let all = std::fs::read_dir(format!("/proc/{}/task", self.pid)).unwrap();
+        all.filter_map(|one| std::fs::read_to_string(one.ok()?.path().join("comm")).ok())
+            .filter(|comm| comm.starts_with(name))
+            .count()
+    }
+}
+
+impl Drop for Node {
+    fn drop(&mut self) {
+        let pid = nix::unistd::Pid::from_raw(self.pid);
+        let _ = nix::sys::signal::kill(pid, nix::sys::signal::SIGTERM);
+        // Its directories go after it.
+        waits(Duration::from_secs(10), || {
+            nix::sys::signal::kill(pid, None).is_err()
+        });
+    }
+}
+
+fn hello() -> Value {
+    json!({"protocol": coganchor::node::control::PROTOCOL})
+}
+
+/// Waits until `done` says so, and says whether it did.
+fn waits(long: Duration, mut done: impl FnMut() -> bool) -> bool {
+    let until = Instant::now() + long;
+    while !done() {
+        if Instant::now() > until {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    true
+}
+
+/// A control channel, which reads only as it is asked to.
+struct Channel {
+    reader: BufReader<UnixStream>,
+    writer: UnixStream,
+    next: u64,
+    /// Everything read and not yet taken, in order.
+    heard: Vec<Value>,
+}
+
+/// What a command, a turn or a flow wrote, and the params of its `exited`.
+struct Said {
+    out: Vec<u8>,
+    exited: Value,
+}
+
+impl Channel {
+    /// Sends a call, and says its id.
+    fn ask(&mut self, method: &str, params: Value) -> u64 {
+        let id = self.next;
+        self.next += 1;
+        self.says(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        id
+    }
+
+    fn says(&mut self, line: &Value) {
+        let line = format!("{line}\n");
+        self.writer.write_all(line.as_bytes()).unwrap();
+    }
+
+    fn hears(&mut self) -> Value {
+        let mut line = String::new();
+        let read = self.reader.read_line(&mut line).unwrap();
+        assert!(read > 0, "the channel has ended");
+        assert!(read <= LONGEST + 1, "a line of {read} bytes");
+        serde_json::from_str(&line).unwrap()
+    }
+
+    fn answer(&mut self, id: u64) -> Value {
+        loop {
+            let said = self.hears();
+            if said.get("method").is_none() && said["id"] == id {
+                return said;
+            }
+            self.heard.push(said);
+        }
+    }
+
+    fn call(&mut self, method: &str, params: Value) -> Value {
+        let id = self.ask(method, params);
+        self.answer(id)
+    }
+
+    fn ok(&mut self, method: &str, params: Value) -> Value {
+        let said = self.call(method, params);
+        assert!(said.get("error").is_none(), "{method}: {said}");
+        said["result"].clone()
+    }
+
+    /// Starts a shell script as a command in the scope `s`, with `more` params, and says its name.
+    fn runs(&mut self, script: &str, more: Value) -> String {
+        let mut params = json!({
+            "scope": "s", "argv": ["sh", "-c", script], "cwd": "/w", "env": {}, "tty": false,
+        });
+        for (key, value) in more.as_object().unwrap() {
+            params[key] = value.clone();
+        }
+        let said = self.ok("exec.start", params);
+        said["exec"].as_str().unwrap().to_owned()
+    }
+
+    /// Starts a shell script as the plain turn `turn`, with `more` options.
+    fn turn(&mut self, turn: &str, script: &str, more: Value) {
+        let mut options = more;
+        options["plain"] = true.into();
+        let env = json!({"PATH": "/usr/bin:/bin"});
+        let argv = ["sh", "-c", script];
+        self.ok(
+            "turn.start",
+            json!({"turn": turn, "options": options, "argv": argv, "env": env}),
+        );
+    }
+
+    /// Starts a shell script as the flow `flow`, held to nothing.
+    fn flow(&mut self, flow: &str, script: &str) {
+        let env = json!({"PATH": "/usr/bin:/bin"});
+        let argv = ["sh", "-c", script];
+        self.ok(
+            "flow.start",
+            json!({"flow": flow, "argv": argv, "env": env, "fence": {}}),
+        );
+    }
+
+    /// What the `kind` (`exec`, `turn` or `flow`) called `name` said until it ended.
+    fn ended(&mut self, kind: &str, name: &str) -> Said {
+        let (output, exited) = (format!("{kind}.output"), format!("{kind}.exited"));
+        let mut out = Vec::new();
+        let mut at = 0;
+        loop {
+            if at == self.heard.len() {
+                let said = self.hears();
+                self.heard.push(said);
+            }
+            if self.heard[at]["params"][kind] != name {
+                at += 1;
+                continue;
+            }
+            let said = self.heard.remove(at);
+            if said["method"] == output.as_str() {
+                let data = said["params"]["data"].as_str().unwrap();
+                out.extend(STANDARD.decode(data).unwrap());
+            } else if said["method"] == exited.as_str() {
+                let exited = said["params"].clone();
+                return Said { out, exited };
+            }
+        }
+    }
+}
+
+/// How a command ended is told though its output is held open long after that, and longer than
+/// the node keeps a thread that nothing is asked of; and until then what it started is signaled.
+#[test]
+fn a_command_keeps_its_exit_status_while_its_output_is_held_open() {
+    let node = Node::new();
+    let mut channel = node.working();
+    let held = channel.runs("sleep 14 & exit 3", json!({}));
+    let long = channel.runs("sleep 13; exit 7", json!({}));
+    let signaled = channel.runs("sleep 60 & exit 5", json!({}));
+    // Asked nothing else meanwhile.
+    std::thread::sleep(Duration::from_millis(12_500));
+    let began = Instant::now();
+    channel.ok("exec.signal", json!({"exec": signaled, "sig": 15}));
+    for (exec, code) in [(&signaled, 5), (&long, 7), (&held, 3)] {
+        let exited = channel.ended("exec", exec).exited;
+        assert_eq!(exited["exit_code"], code, "{exited}");
+        assert!(exited.get("error").is_none(), "{exited}");
+    }
+    assert!(began.elapsed() < Duration::from_secs(30));
+}
