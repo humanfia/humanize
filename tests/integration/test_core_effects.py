@@ -67,7 +67,7 @@ HANDED = {
 #: each: where nothing in a package calls those, its programs do not read them.
 COPIED = {
     "places": {
-        "XDG_CACHE_HOME": ("cache", "location_environment"),
+        "XDG_CACHE_HOME": ("cache",),
     },
     "unix": {"HUMANIZE_AICHAN_LINK": ("linked",)},
 }

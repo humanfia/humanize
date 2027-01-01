@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from pathlib import PurePosixPath
 
-__all__ = ["ENV_DRIVER_ID", "where"]
-
-ENV_DRIVER_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
+__all__ = ["where"]
 
 
 def where(driver: str, provider: str, workdir: str | PurePosixPath = "") -> str:

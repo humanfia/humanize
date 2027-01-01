@@ -1,16 +1,14 @@
 """Where Humanize keeps its files: the user's directories, a project's own, and this machine's.
 
 The config, data, state and cache directories are `hmz` in the user's base directories; `.hmz`
-in the directory being run in is a project's own; the machine directory is where this machine's
-processes find each other; and a scratch directory is one process's alone. And where a flow's
-own files are: the `hmz.toml` it is described by, and the file its package keeps its code in,
-which a program and the runtime both look for. Under every layer, and naming none.
+in the directory being run in is a project's own; and the machine directory is where this machine's
+processes find each other. And what a driver is described by, an `hmz.toml`. Under every layer,
+and naming none.
 """
 
 from __future__ import annotations
 
 import contextlib
-import contextvars
 import os
 import pathlib
 import stat
@@ -19,34 +17,25 @@ import tempfile
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import Generator
 
 __all__ = [
-    "FLOW_ENTRY",
     "MANIFEST",
     "cache",
     "config",
     "data",
     "former_homes",
     "here",
-    "imported_from",
-    "location_environment",
     "machine",
     "machine_path",
-    "placed",
     "private_directory",
     "private_roots",
-    "scratch",
     "state",
-    "working_in",
 ]
 
 #: The file a flow, a flowverse or a driver is described by, at its root.
 MANIFEST = "hmz.toml"
 
-#: What a package keeps its own code in. A flow's `__init__` entry point is this file of its
-#: directory.
-FLOW_ENTRY = "__init__.py"
 
 #: What a project's own directory is called -- as was the home directory's own, which every
 #: release up to 0.3.0 kept everything in.
@@ -75,13 +64,6 @@ _RUNTIME = "XDG_RUNTIME_DIR"
 #: the same bases -- reads too.
 _INSTEAD: dict[str, pathlib.Path] = sys.modules["hmz"].__dict__.setdefault(
     "_places_instead", {}
-)
-
-#: The workspace a thread is working in, where it is not the directory being run in.
-_WORKING: contextvars.ContextVar[pathlib.Path | None] = sys.modules[
-    "hmz"
-].__dict__.setdefault(
-    "_places_working", contextvars.ContextVar("hmz_working", default=None)
 )
 
 
@@ -143,12 +125,10 @@ def here() -> pathlib.Path:
     `.hmz` in the directory Humanize is being run in.
 
     Returns:
-      The directory, relative to the one being run in -- or under the workspace
-      :func:`working_in` names -- kept unresolved, so that a directory since removed is one
-      holding nothing rather than a reason to fail. It is not made here.
+      The directory, relative to the one being run in, kept unresolved, so that a directory
+      since removed is one holding nothing rather than a reason to fail. It is not made here.
     """
-    working = _WORKING.get()
-    return working / _NAME if working is not None else pathlib.Path(_NAME)
+    return pathlib.Path(_NAME)
 
 
 def machine() -> pathlib.Path:
@@ -257,34 +237,6 @@ def _running() -> pathlib.Path | None:
     return pathlib.Path(said)
 
 
-def location_environment() -> dict[str, str | None]:
-    """The caller's daemon locations, with None for each variable it leaves unset.
-
-    When the machine directory uses the temporary directory, pass the effective
-    directory explicitly so a service manager or login profile cannot move it.
-    """
-    names = (_FORMER, _RUNTIME, *(variable for variable, _ in _BASES.values()))
-    locations = {name: os.environ.get(name) for name in names}
-    if _running() is None:
-        locations["TMPDIR"] = tempfile.gettempdir()
-    return locations
-
-
-def scratch(at: str | os.PathLike[str] | None = None) -> pathlib.Path:
-    """Makes a directory of the calling process's alone: `hmz.XXXXXXXX`, mode 0700.
-
-    Args:
-      at: The directory it is made in -- made, of mode 0700, where it is not there yet -- or
-        None for the temporary directory.
-
-    Returns:
-      The directory, which its maker removes.
-    """
-    if at is not None:
-        pathlib.Path(at).mkdir(mode=0o700, parents=True, exist_ok=True)
-    return pathlib.Path(tempfile.mkdtemp(prefix=f"{_OURS}.", dir=at))
-
-
 def _kept(kind: str, *, lasting: bool = False) -> pathlib.Path:
     """One of the current roots, under its XDG base: the user's own where `lasting`."""
     if not lasting and (instead := _INSTEAD.get(kind)) is not None:
@@ -300,62 +252,3 @@ def former_homes() -> tuple[pathlib.Path, ...]:
     if said := os.environ.get(_FORMER):
         return tuple(dict.fromkeys((pathlib.Path(said).absolute(), default)))
     return (default,)
-
-
-@contextlib.contextmanager
-def working_in(workspace: str | os.PathLike[str]) -> Generator[None]:
-    """Answers :func:`here` under one workspace rather than the directory being run in.
-
-    For this thread, and whatever it calls, until the block ends: what lets one process -- the
-    web interface, serving every workspace of a machine -- find each one's own flows without
-    moving the directory everything else in the process is run in.
-
-    Args:
-      workspace: The workspace.
-
-    Yields:
-      Nothing; inside the block, :func:`here` is `<workspace>/.hmz`.
-    """
-    token = _WORKING.set(pathlib.Path(workspace))
-    try:
-        yield
-    finally:
-        _WORKING.reset(token)
-
-
-def placed(file: str | os.PathLike[str]) -> pathlib.Path:
-    """Where a flow's file is, the one way every flow's file is said, links followed.
-
-    Every link is followed, the file's own included -- one flow is one file, however many
-    links lead to it -- but an `__init__.py`'s own: that is what makes its directory a
-    package, and a link standing in for one leads to a file of some other name in some other
-    directory. So for one, only the directory it is in is followed.
-
-    Args:
-      file: The file, as found or as the code defined in it says.
-
-    Returns:
-      The path, absolute.
-    """
-    file = pathlib.Path(file)
-    if file.name != FLOW_ENTRY:
-        return pathlib.Path(os.path.realpath(file))
-    return pathlib.Path(os.path.realpath(file.parent)) / FLOW_ENTRY
-
-
-def imported_from(namespace: Mapping[str, object]) -> str | None:
-    """The flow a module was imported out of, as a daemon loads it: the directory of its flow.
-
-    Args:
-      namespace: The module's globals.
-
-    Returns:
-      The nearest directory above the module's file holding an `hmz.toml`; None for a module
-      of `__main__`, with no file, or in no flow's directory, which a daemon cannot load.
-    """
-    said = namespace.get("__file__")
-    if namespace.get("__name__") == "__main__" or not isinstance(said, str):
-        return None
-    return next(
-        (str(one) for one in placed(said).parents if (one / MANIFEST).is_file()), None
-    )
