@@ -34,7 +34,7 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     monkeypatch.setattr(fence, "enforceable", none)
     monkeypatch.setattr(fence, "landlocked", none)
-    return homed(tmp_path, monkeypatch, "kimi", "qwen")
+    return homed(tmp_path, monkeypatch, "kimi")
 
 
 def asks(
@@ -88,13 +88,18 @@ def test_a_grant_that_may_be_held_on_another_machine_waits_to_be_placed() -> Non
     assert nowhere["prediction"]["holder"] == "start"
 
 
-def test_a_harness_that_stays_here_is_asked_whether_it_could_be_supervised() -> None:
+def test_a_harness_that_stays_here_is_asked_whether_it_could_be_supervised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """One that keeps its own memory out only here never runs natively on the work's machine."""
-    said = asks("qwen", CLOSED, elsewhere=True)["unheld"]
+    from hmz.coganchor.agents import driver
+
+    monkeypatch.setattr(driver("kimi")[0], "forgets_afar", False)
+    said = asks("kimi", CLOSED, elsewhere=True)["unheld"]
     assert "cannot be held to its permission on this machine" in said
     assert "it is supervised on this machine" in said
     # With its memory left as it is, it may run natively there.
-    left = asks("qwen", CLOSED, elsewhere=True, said={"memory": True})
+    left = asks("kimi", CLOSED, elsewhere=True, said={"memory": True})
     assert left["unheld"] == ""
 
 

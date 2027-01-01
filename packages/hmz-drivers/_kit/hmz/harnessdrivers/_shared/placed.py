@@ -12,28 +12,40 @@ from __future__ import annotations
 import os
 import posixpath
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.agents.hooks import UNTABLED
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
     from hmz.harnessdrivers.engine import AgentBase, Fence, Permit
 
 __all__ = [
     "Grant",
+    "Reach",
     "grant",
     "granted",
+    "hosts_needed",
     "in_mirror",
     "is_here",
     "is_local",
     "is_mirrored",
     "is_online",
+    "is_permitted",
     "is_there",
+    "ported",
     "program",
+    "reach",
+    "reads_of_home",
     "refuses_gate",
+    "signed",
     "starts_in",
     "trusts_own_sandbox",
+    "users_own",
+    "users_said",
     "work_of",
     "writes",
 ]
@@ -107,6 +119,14 @@ def is_online(agent: AgentBase) -> bool:
     """Whether what holds its CLI leaves it the network, as nothing at all does."""
     held = agent.config.fence if agent.permit is None else agent.permit
     return held is None or held.online
+
+
+def is_permitted(agent: AgentBase) -> bool:
+    """Whether it has a permission, an open one too: only an agent driven by hand has none.
+
+    What tells a CLI to ask for no approval, which nobody watching a flow's turn would give.
+    """
+    return agent.permit is not None or agent.config.fence is not None
 
 
 def writes(agent: AgentBase) -> bool | None:
@@ -236,6 +256,203 @@ def program(command: str) -> str:
     if owned.bound() is not None:
         return command
     return backends.elsewhere(command) or command
+
+
+class Reach(NamedTuple):
+    """The files that what holds a CLI leaves it, for one whose own tools are told of them.
+
+    Attributes:
+      reads: Absolute paths of the CLI's machine it may read, with all beneath each.
+      writes: Those it may write.
+    """
+
+    reads: tuple[str, ...]
+    writes: tuple[str, ...]
+
+
+def reach(agent: AgentBase) -> Reach | None:
+    """What of its machine a CLI may reach, its own state included, or None where nothing holds it.
+
+    To tell the CLI's tools what they are refused, in words: whoever starts the CLI holds it. What
+    is carved out of a path is not said, nor is its scratch directory, which an owner makes and
+    says to the CLI alone: most permissions that write have the temporary directory it is in.
+    """
+    if agent.permit is None:
+        if (fence := agent.fenced()) is None:
+            return None
+        return Reach(fence.read, (*fence.write, *([fence.tmp] if fence.tmp else ())))
+    permit, runs = agent.permit, agent.runs
+    if runs is None or not permit.fenced:
+        return None
+    from hmz.coganchor import statepaths
+    from hmz.coganchor.fence import Fence
+
+    home = _users_home(agent)
+    reads = [one for one in (runs.given, runs.skills) if one]
+    if is_here(agent):
+        reads += (str(one.at) for one in agent.loaded)
+    state = statepaths.profile_for(agent.backend).state_paths
+    writes = [one for one in (runs.home, runs.unpacked) if one]
+    if home:
+        writes += (f"{home}{one[1:]}" for one in state if one.startswith("~/"))
+    if is_here(agent) and runs.kept:
+        writes.append(runs.kept)
+    fence = Fence.of(
+        # What a permission says of where the CLI works says nothing of the home that is in, but
+        # for one that is said of the home itself.
+        rules=[
+            ("." if path == runs.cwd and not permit.whole else path, one)
+            for path, one in permit.rules
+        ],
+        online=permit.online,
+        workdir=runs.cwd,
+        home=home,
+        read=reads,
+        write=writes,
+    )
+    return Reach(fence.read, fence.write)
+
+
+def _users_home(agent: AgentBase) -> str:
+    """The home of the user its CLI runs as, on the CLI's machine, or "" where that is not known."""
+    if is_here(agent) or agent.runs is None:
+        return str(Path("~").expanduser())
+    from hmz.coganchor.backends import named
+
+    profile, at = named(agent.backend), agent.runs.home
+    under = f"/{profile.home_dir}" if profile is not None and profile.home_dir else ""
+    return at.removesuffix(under) if at and under and at.endswith(under) else ""
+
+
+def reads_of_home(agent: AgentBase, name: str) -> bool:
+    """Whether what holds its CLI lets it read a file of its user's home, or nothing holds it."""
+    if agent.permit is None:
+        fence = agent.config.fence
+        return fence is None or fence.allows(Path.home() / name)
+    permit = agent.permit
+    return not permit.fenced or permit.reads(f"{_users_home(agent)}/{name}")
+
+
+def ported(
+    name: str,
+    file: str,
+    says: Callable[[Mapping[str, Any], Callable[[], str | None]], str],
+) -> Callable[[Mapping[str, Any]], tuple[tuple[str, str], ...]]:
+    """What a driver that starts its CLI itself merges into one file of a virtual home.
+
+    Args:
+      name: What the cog, which has a port of it, knows it by.
+      file: The file.
+      says: The text of it, of what is to be merged and what reads what the user's own says,
+        None for none. That raises OSError or ValueError for one that cannot be read as text.
+
+    Returns:
+      What makes a session's `_merges` of what is to be merged.
+    """
+    from hmz.harnessdrivers._shared.host import named_merger
+    from hmz.harnessdrivers.engine import merged
+
+    @named_merger(name)
+    def merging(
+        home: Path,
+        given: dict[str, Any],
+        readable: Callable[[str], bool],
+        writable: Callable[[str], bool],
+    ) -> None:
+        del readable, writable
+        at = home / file
+
+        def theirs() -> str | None:
+            return at.read_text(encoding="utf-8") if at.exists() else None
+
+        at.write_text(says(given, theirs), encoding="utf-8")
+
+    return lambda given: (merged(merging, given),)
+
+
+def users_said(
+    agent: AgentBase, read: Mapping[str, str | None], name: str
+) -> str | None:
+    """What a file of the user's says that a home is made from, or None for none.
+
+    None too for one that its permission keeps from the CLI.
+
+    Args:
+      agent: The agent whose owner builds the home.
+      read: What the owner read of the user's own home.
+      name: The file, relative to that.
+
+    Raises:
+      ValueError: If it is there, on this machine, and the owner could not read it as text: what
+        it says would go missing from the turn unsaid.
+    """
+    said, runs = read.get(name), agent.runs
+    if said is None and runs is not None and runs.home and is_here(agent):
+        at = f"{runs.home}/{name}"
+        if Path(at).is_file() and agent.permits(write=False)(at):
+            raise ValueError(f"{at} is not text that can be read")
+    return said
+
+
+def signed(agent: AgentBase) -> dict[str, str]:
+    """The variables its CLI is signed in and configured by, which alone are to open a host.
+
+    Those of its account, over this process's own less what would sign it in as another: never one
+    that a flow sets for its turns.
+    """
+    from hmz.coganchor.backends import named
+    from hmz.coganchor.providers import composed
+
+    return composed(agent.provider, named(agent.backend))
+
+
+def hosts_needed(
+    agent: AgentBase,
+    hosts: Callable[[Mapping[str, str], str | None], list[str]],
+    work: str,
+) -> list[str]:
+    """The hosts that the owner of an agent's CLI is asked to let it reach.
+
+    Those that the CLI is configured to call, by all that it reads, and of them the ones that its
+    user configures it to call: never one that a flow or a project says alone, nor one that it is
+    configured away from.
+
+    Args:
+      agent: The agent.
+      hosts: Those that an environment has it call, by every file it names; or by its user's own
+        alone, given where the CLI works.
+      work: Where that is.
+    """
+    of: Any = agent
+    environ = of._environ() or os.environ  # noqa: SLF001
+    trusted = hosts(signed(agent), work)
+    return [one for one in hosts(environ, None) if one in trusted]
+
+
+def users_own(path: str | os.PathLike[str], work: str | None = "") -> str | None:
+    """A file that its user configures a CLI by, as text, or None where there is none.
+
+    None too for one that a relative path names, which is wherever the CLI works, and for one that
+    lies in `work`, links followed, unless the user's home does as well: a project's, and so for
+    whoever writes in it to change, which is not to open a host. With None for `work`, whoever's
+    it is.
+
+    Raises:
+      OSError: If it is there and cannot be read.
+      ValueError: If it is not text.
+    """
+    at = Path(path)
+    if work is not None and not at.is_absolute():
+        return None
+    if work:
+        real, root = at.resolve(), Path(work).resolve()
+        home = Path("~").expanduser().resolve()
+        if real.is_relative_to(root) and not home.is_relative_to(root):
+            return None
+    try:
+        return at.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
 
 
 def starts_in(session: Any) -> str | None:

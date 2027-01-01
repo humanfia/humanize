@@ -254,9 +254,12 @@ def test_the_type_of_a_process_is_none() -> None:
 @pytest.mark.parametrize(
     ("package", "shares"),
     [
-        ("claude", set[str]()),
-        ("opencode", {"opencode"}),
-        ("pi", {"pi"}),
+        ("claude", {"clouds"}),
+        ("mimo", {"clouds", "opencode"}),
+        ("omp", {"clouds", "pi"}),
+        ("opencode", {"clouds", "opencode"}),
+        ("pi", {"clouds", "pi"}),
+        ("qwen", set[str]()),
         ("grok", {"grokbuild"}),
     ],
 )
@@ -264,14 +267,3 @@ def test_what_a_driver_shares_with_others_is_looked_at_with_it(
     package: str, shares: set[str]
 ) -> None:
     assert _shares(package) == shares
-
-
-@pytest.mark.parametrize("shared", ["opencode", "pi"])
-def test_a_shared_package_that_starts_its_cli_itself_would_not_pass(
-    shared: str,
-) -> None:
-    """As those two still do: for the switch of their drivers to turn over."""
-    assert any(
-        _wrong(one.read_text(encoding="utf-8"), _package(one))
-        for one in _shared(shared)
-    )

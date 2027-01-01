@@ -26,6 +26,14 @@ if TYPE_CHECKING:
 _NOTHING: dict[str, Any] = {}
 
 
+def _text(file: Path) -> str | None:
+    """What a file says, None for one not to be read as text, as an owner answers it."""
+    try:
+        return file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 class Scripted:
     """One, of this machine.
 
@@ -34,7 +42,10 @@ class Scripted:
       files: What `work.read` answers, by the path it is asked: the bytes, or why it is refused,
         in words or as what is raised.
       homes: Each home open, by what the owner calls it.
-      user: The user's own home of the CLI, whose files a home is given a copy of.
+      opened: What each home was asked for with, as `home.open` has it.
+      written: The text of each file written into a home, by its path in there, the last one's.
+      user: The user's own home of the CLI, whose files a home is given a copy of as the first
+        program is started in it: it is empty till then, and refused where it is not.
     """
 
     def __init__(self, at: Path, user: Path | None = None) -> None:
@@ -42,7 +53,10 @@ class Scripted:
         self.asked: list[dict[str, Any]] = []
         self.files: dict[str, bytes | str | Refused] = {}
         self.homes: dict[str, Path] = {}
+        self.opened: list[Mapping[str, Any]] = []
+        self.written: dict[str, str] = {}
         self._made = 0
+        self._laid: set[str] = set()
 
     def session(
         self,
@@ -51,6 +65,7 @@ class Scripted:
         *,
         online: bool = True,
         afar: bool = False,
+        whole: bool = False,
         **over: Any,
     ) -> Owned:
         """A session of this owner's.
@@ -60,6 +75,7 @@ class Scripted:
           rules: What it is held to, or None for nothing.
           online: Whether it may reach the network.
           afar: Whether its work is on another machine.
+          whole: Whether it writes whatever its user may, as one that writes their home does.
           **over: What `runs` says besides, `where` first of all.
         """
         fenced = rules is not None or not online
@@ -79,7 +95,11 @@ class Scripted:
             **over,
         }
         permit = Permit(
-            rules=tuple(rules or ()), cwd=str(cwd), online=online, fenced=fenced
+            rules=tuple(rules or ()),
+            cwd=str(cwd),
+            online=online,
+            fenced=fenced,
+            whole=whole,
         )
         return Owned(
             owner=cast("Owner", self),
@@ -96,6 +116,9 @@ class Scripted:
         del given_up
         if method == "home.open":
             return self._opens(params)
+        if method == "home.write":
+            files = params.get("files", ())
+            self.written = {one["path"]: one["text"] for one in files}
         if method == "work.read":
             said = self.files.get(params["path"])
             if isinstance(said, Refused):
@@ -107,20 +130,31 @@ class Scripted:
         return _NOTHING
 
     def _opens(self, asked: Mapping[str, Any]) -> dict[str, Any]:
+        self.opened.append(asked)
         self._made += 1
         id_ = f"h{self._made}"
         at = self.homes[id_] = self.at / "homes" / id_
         at.mkdir(parents=True)
-        held = (
-            [one for one in self.user.iterdir() if one.is_file()]
-            if self.user is not None and self.user.is_dir()
-            else []
-        )
-        for one in held:
-            shutil.copy(one, at)
-        texts = {one.name: one.read_text(encoding="utf-8") for one in held}
+        texts = {one.name: _text(one) for one in self._held()}
         files = {name: texts.get(name) for name in asked.get("reads", ())}
         return {"home": id_, "at": str(at), "files": files}
+
+    def _held(self) -> list[Path]:
+        """The files of the user's own home."""
+        if self.user is None or not self.user.is_dir():
+            return []
+        return [one for one in self.user.iterdir() if one.is_file()]
+
+    def _lays(self, home: str) -> None:
+        """Lays a home out as the first program is started in it."""
+        if not home or home in self._laid:
+            return
+        at = self.homes[home]
+        if any(at.iterdir()):
+            raise Refused(errno.ENOTEMPTY, f"{at} is not empty")
+        for one in self._held():
+            shutil.copy(one, at)
+        self._laid.add(home)
 
     # ------------------------------------------------------------------- programs
 
@@ -136,6 +170,7 @@ class Scripted:
     ) -> Any:
         """Has one started, held open."""
         del lines
+        self._lays(start.home)
         self.asked.append(start.said(argv, env, cwd))
         return subprocess.Popen(list(argv), env=env, cwd=cwd or start.cwd, **streams)
 

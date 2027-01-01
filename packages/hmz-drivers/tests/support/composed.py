@@ -157,6 +157,10 @@ VARIANTS: Final[
 #: The drivers whose CLI a variable switches onto a cloud, and what an account of one says.
 _CLOUDS: Final[Mapping[str, Mapping[str, str]]] = {
     "claude": {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "eu-west-1"},
+    "omp": {
+        "CLAUDE_CODE_USE_FOUNDRY": "1",
+        "ANTHROPIC_FOUNDRY_RESOURCE": "a-resource",
+    },
 }
 
 #: The port a CLI serves itself on, for one that does.
