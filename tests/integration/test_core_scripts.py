@@ -653,7 +653,8 @@ def test_a_shell_of_a_harness_driver_is_started_by_the_owner_of_its_session() ->
     """Nothing of it is the driver's to start, and it is no more than this."""
     assert {*_started(OWNED)} == {"/bin/sh", "env", "tail"}
     assert "{client:argv}" in _declared("coganchor")[0]
-    assert not {*_started(OWNED)} & _declared("harnessdriver")[0]
+    # dsh starts its relay with `env`, and no shell: the one program that both lists name.
+    assert {*_started(OWNED)} & _declared("harnessdriver")[0] == {"env"}
 
 
 @pytest.mark.parametrize(
