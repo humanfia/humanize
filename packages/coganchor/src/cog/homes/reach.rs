@@ -142,18 +142,24 @@ impl Options {
 
     /// Whether the program may read `at`, or write it where `write`: a path with every link in
     /// it followed, held open by `held`, the directory it is in and what is there where that is
-    /// to be read. By every fence a program of the home was held to.
+    /// to be read. By every fence a program of the home was held to; for one held to none, all
+    /// but what is on procfs.
     pub(super) fn may(&self, at: &Path, held: &[BorrowedFd<'_>], write: bool) -> bool {
         let reaches = if write {
             &self.writable
         } else {
             &self.readable
         };
+        let said = from_os(at.as_os_str());
+        #[cfg(target_os = "linux")]
+        if !self.judged() && !Outside::unwalled().allows(&said, held, write) {
+            return false;
+        }
         reaches(&at.to_string_lossy())
             && self
                 .judges
                 .iter()
-                .all(|judge| judge.outside.allows(&from_os(at.as_os_str()), held, write))
+                .all(|judge| judge.outside.allows(&said, held, write))
     }
 
     /// [`Options::may`], for a path named with links in it.
