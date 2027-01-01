@@ -2815,6 +2815,7 @@ class AgentBase(ABC):
             if isinstance(home, owned.Housed):
                 over["home"] = home.id
             settled = dict(self.provider.env) if self.provider is not None else {}
+            over.setdefault("placed", self.env_vars)
             return Launch(argv, owned=self._by_owner.start(settled, **over))
         if owned.bound() is not None:
             raise RuntimeError(f"{self._id}: its owner opened no session for it")

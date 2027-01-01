@@ -153,6 +153,9 @@ if argv[:1] == ["agent"] and "stdio" in argv:
 
 said = next((one.partition("=")[2] for one in argv if one.startswith("--single=")), "")
 note(said)
+if said == "locked":
+    print("permission required: Edit calc.py was not run, as a headless run cannot ask for "
+          "approval", file=sys.stderr, flush=True)
 out({"type": "thought", "data": "thinking about " + said})
 out({"type": "text", "data": said})
 out({"type": "usage", "messageId": "resp_1", "stopReason": "end_turn", "usage": spent})
@@ -446,6 +449,48 @@ def test_an_owner_starts_it_with_the_readers_alone_where_it_may_write_nothing(
     readers = argv[argv.index("--tools") + 1]
     assert readers == f"read_file,grep,list_dir,run_terminal_cmd{web}"
     assert ("--disable-web-search" in argv) == (not online)
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_has_a_run_that_nobody_could_approve_fail_for_good(
+    tmp_path: Path,
+) -> None:
+    """One that a policy nobody here saw put to approval, as on another machine."""
+    here = Here(tmp_path, "grok")
+    agent = GrokBuildAgent(CONFIG)
+    agent.owned = here.session(rules=(("/", "read"),))
+
+    with pytest.raises(Unrecoverable, match=r"Edit calc\.py was not run"):
+        agent.new()("locked")
+
+    assert any(
+        one.startswith("--single=") for one in here.of("process.start")[0]["argv"]
+    )
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_has_what_it_says_win_over_the_variables_of_a_flow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Though this process has them as it says them, which alone is no reason to say them."""
+    named = ("GROK_MEMORY", "GROK_FOLDER_TRUST")
+    for name in named:
+        monkeypatch.setenv(name, "0")
+    here = Here(tmp_path, "grok")
+    placed: dict[str, str | None] = dict.fromkeys(named, "1")
+    agent = GrokBuildAgent(replace(CONFIG, memory=False))
+    agent.owned = here.session()
+    here.programs.opened["s1"]["placement"] = {"harness": {"env_vars": placed}}
+    agent.env_vars = placed
+    session = agent.new()
+
+    assert session("hello") == "hello"
+
+    (started,) = here.of("process.start")
+    environ = here.programs.last().tree()[0].environ()
+    for name in named:
+        assert started["env"][name] == "0"
+        assert environ[name] == "0"
 
 
 @pytest.mark.usefixtures("standin")
