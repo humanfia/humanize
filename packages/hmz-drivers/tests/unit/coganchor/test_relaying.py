@@ -150,10 +150,21 @@ def test_its_socket_is_this_users_alone_and_gone_with_the_session(here: Here) ->
     (at,) = (here.at / "s1" / "given").iterdir()
     assert stat.S_IMODE(at.stat().st_mode) == 0o600
     here.owner.leaves("s1")
-    until(lambda: not at.exists())
+    assert not at.exists()
     ran = subprocess.run(command, capture_output=True, check=False)
     assert ran.returncode == 126
     assert b"nobody starts this program" in ran.stderr
+
+
+def test_its_socket_is_gone_as_soon_as_it_is_closed(here: Here) -> None:
+    """Not a moment later: what comes next finds its directory as it was."""
+    left = []
+    for _ in range(20):
+        made = through(here, "true")
+        made.close()
+        left += (here.at / "s1" / "given").iterdir()
+        made.close()
+    assert left == []
 
 
 def test_a_directory_of_any_length_holds_the_socket(here: Here, tmp_path: Path) -> None:

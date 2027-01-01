@@ -88,7 +88,10 @@ class Relayed(list[str]):
         start.owner.with_session(start.session, self.close)
 
     def close(self) -> None:
-        """Listens no more. What was started goes on."""
+        """Listens no more, and has nothing left where it did. What was started goes on."""
+        # By who closes it: the thread that listens comes to hear of it only later.
+        with contextlib.suppress(OSError):
+            self._at.unlink()
         self._closes.close()
 
     def forgets(self) -> None:
@@ -110,8 +113,6 @@ class Relayed(list[str]):
                 threading.Thread(
                     target=self._relays, args=(heard,), name="hmz-relay", daemon=True
                 ).start()
-            with contextlib.suppress(OSError):
-                self._at.unlink()
 
     def _relays(self, heard: socket.socket) -> None:
         with heard, contextlib.suppress(OSError, ValueError, EOFError):
