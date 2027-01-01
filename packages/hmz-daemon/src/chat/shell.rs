@@ -17,6 +17,7 @@ use crate::seam::Failure;
 use crate::seam::agent::{AgentSession, Confined, ConfinedThere};
 use crate::seam::env::{Command, EnvDriver, Ran};
 use crate::seam::reach::Controller;
+use crate::wire::harness::How;
 
 /// How long a command may take.
 const LASTING: Duration = Duration::from_secs(600);
@@ -24,6 +25,12 @@ const LASTING: Duration = Duration::from_secs(600);
 const CARRIED: usize = 50_000;
 /// The driver of the environments that are this machine.
 const LOCAL: &str = "local";
+
+/// Whether a command listed so is the chat's open turn for as long as it runs, which the person may
+/// stop: one that its harness would run is, whoever runs it.
+pub fn is_turn(how: How) -> bool {
+    how != How::Emulate
+}
 
 /// How one that could not be run, or was killed, is said: as one that failed.
 fn said(command: &str, ran: Result<Ran, Failure>, held: bool) -> Ran {

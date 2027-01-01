@@ -419,7 +419,7 @@ impl Talk {
         }
         over?;
         if flight.is_interrupted() {
-            return Err(interrupted());
+            return Err(asked(interrupted()));
         }
         // One to a schema too: whoever asked for it reads the value out of it.
         said.map(Answer::Text)

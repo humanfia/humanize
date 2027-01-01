@@ -2137,6 +2137,23 @@ def test_a_skill_and_a_file_named_in_a_line_go_as_items_beside_it(
     ]
 
 
+@pytest.mark.parametrize("printed", ["one\n\ntwo", "see @a.py"])
+def test_what_a_command_printed_after_a_line_names_no_file_and_hides_none(
+    spawner: Spawner, server: _Server, tmp_path: Path, printed: str
+) -> None:
+    (tmp_path / "a.py").write_text("x = 1\n")
+    (tmp_path / "shot.png").write_bytes(b"\x89PNG")
+    # As a chat hands on what its `!` commands printed.
+    ran = f"<bash-input>cat it</bash-input>\n<bash-stdout>{printed}</bash-stdout>"
+    prompt = f"@shot.png what is this?\n\n{ran}"
+    _native(_agent().new(tmp_path), prompt)
+    (turned,) = server.called("turn/start")
+    assert turned["input"] == [
+        {"type": "localImage", "path": str(tmp_path / "shot.png")},
+        {"type": "text", "text": prompt},
+    ]
+
+
 def test_a_line_that_is_not_native_is_text_whatever_it_starts_with(
     spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::wire::flow::{Hook as HookKind, Moment, Verdict};
-use crate::wire::harness::{How, Kept, Sigil};
+use crate::wire::harness::{Kept, Sigil};
 use async_trait::async_trait;
 use serde_json::{Map, json};
 use tokio::sync::MutexGuard;
@@ -447,21 +447,26 @@ impl Chat {
                         message = holding.next("").await;
                         continue;
                     };
-                    let asked = (&*read.rest, entry.how != How::Emulate);
-                    let (done, anew) = self.shells(asked, &session, &local).await;
-                    if let Some((anew, says)) = anew {
+                    let asked = (&*read.rest, entry.how);
+                    let done = self.shells(asked, &session, &local).await;
+                    if let Some((anew, says)) = done.anew {
                         unkept = ahead(&unkept, &says);
                         self.closes(&std::mem::replace(&mut session, anew)).await;
                         (briefed, carrying) = (role.is_none(), false);
                     }
-                    if let Some(done) = done {
+                    if let Some(done) = &done.ran {
                         let (out, err) = (&done.stdout, &done.stderr);
                         self.person.shell(&read.rest, out, err, done.status);
                         // What `!!` printed is for the person alone.
                         if entry.name != "!" {
-                            ran.push(shell::block(&read.rest, &done));
+                            ran.push(shell::block(&read.rest, done));
                         }
-                        message = holding.next("").await;
+                    }
+                    if done.stopped || done.ran.is_some() {
+                        opening &= !shell::is_turn(entry.how);
+                        let stopped = done.stopped.then(|| std::mem::take(&mut unkept));
+                        let says = stopped.map_or_else(String::new, |one| ahead(&one, STOPPED));
+                        message = holding.next(&says).await;
                         continue;
                     }
                     true
@@ -474,7 +479,13 @@ impl Chat {
             let carries = !ran.is_empty() && !(native && line.starts_with(['/', '$', '!']));
             let mut prompt = line.clone();
             if carries {
-                prompt = format!("{}\n{line}", ran.join("\n"));
+                let ran = ran.join("\n");
+                // A harness reads what an `@` line names in its first paragraph: what was printed
+                // is none of that.
+                prompt = match native && line.starts_with('@') {
+                    true => format!("{line}\n\n{ran}"),
+                    false => format!("{ran}\n{line}"),
+                };
             }
             let briefing = role.filter(|_| !briefed && !native);
             if let Some(role) = briefing {
@@ -512,7 +523,11 @@ impl Chat {
             }
             // One that an agent had, and that failed, says nothing of whether the conversation it was
             // to go on with can be carried on: the next that is said finds that out.
-            let untold = carrying && taken.as_ref().is_err_and(|why| why.asked);
+            let asked = taken.as_ref().is_err_and(|why| why.asked);
+            let untold = carrying && asked && !lock(&self.state).interrupted;
+            if carries && (asked || taken.is_ok()) {
+                ran.clear();
+            }
             let answered = match taken {
                 Ok(answered) => {
                     if sets {
@@ -522,9 +537,6 @@ impl Chat {
                         lock(&self.state).taken = true;
                     }
                     briefed |= briefing.is_some();
-                    if carries {
-                        ran.clear();
-                    }
                     answered
                 }
                 Err(_) if std::mem::take(&mut lock(&self.state).interrupted) => STOPPED.to_owned(),

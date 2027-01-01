@@ -23,7 +23,7 @@ from hmz.sdk._internal.reach import local
 from tests.support import homes, unfenced
 from tests.support.chatting import had
 from tests.support.doubles_core import AGENT, install
-from tests.support.doubles_daemon import until
+from tests.support.doubles_daemon import Heard, until
 from tests.support.doubles_ssh import faked
 from tests.support.homes import setting
 
@@ -280,27 +280,64 @@ def test_a_command_on_another_machine_held_to_nothing_is_run_there(
     assert (there.parent / "ran").exists()
 
 
+def _sleeping(said: str) -> list[psutil.Process]:
+    """The processes that sleep for so long, as a command of a test has them do."""
+    found: list[psutil.Process] = []
+    for one in psutil.process_iter():
+        with contextlib.suppress(psutil.Error):
+            if one.cmdline() == ["sleep", said]:
+                found.append(one)
+    return found
+
+
 @pytest.mark.parametrize("agent", AGENTS)
 @pytest.mark.parametrize("is_there", [False, True], ids=["here", "there"])
 def test_a_held_command_goes_with_its_chat(
     project: Path, agent: str, *, is_there: bool
 ) -> None:
     said = f"600.{project.parent.stat().st_ino}"
-
-    def running() -> list[psutil.Process]:
-        found: list[psutil.Process] = []
-        for one in psutil.process_iter():
-            with contextlib.suppress(psutil.Error):
-                if one.cmdline() == ["sleep", said]:
-                    found.append(one)
-        return found
-
     given: dict[str, Any] = {"env": f"ssh@[there]{_there(project)}"} if is_there else {}
     slot = where.chat()
     with local.attach("sdk", workspace=project, slot=slot) as link:
         link.chat(agent, f"!sleep {said}", permission="read-only", **given)
-        assert until(running, 60)
+        assert until(lambda: _sleeping(said), 60)
         host = local.running(project, slot=slot)
         assert host is not None
         assert host.stop()
-        assert until(lambda: not running(), 60)
+        assert until(lambda: not _sleeping(said), 60)
+
+
+@pytest.mark.parametrize("is_there", [False, True], ids=["here", "there"])
+def test_a_held_command_its_harness_would_run_is_a_turn_to_stop(
+    project: Path, *, is_there: bool
+) -> None:
+    said = f"600.{project.parent.stat().st_ino}"
+    given: dict[str, Any] = {"env": f"ssh@[there]{_there(project)}"} if is_there else {}
+    slot, heard = where.chat(), Heard()
+
+    def shown() -> list[str]:
+        return [one["text"] for one in heard.of("asked") if one["mode"] == "listen"]
+
+    with local.attach("sdk", workspace=project, slot=slot) as link:
+        link.heard(heard)
+        link.chat(CALLER, "echo one", permission="read-only", **given)
+        assert until(lambda: shown() == ["one"], 60)
+        host = local.running(project, slot=slot)
+        assert host is not None
+        # With one more that it started.
+        link.chat_say(f"!sleep {said} & sleep {said}")
+        assert until(lambda: len(_sleeping(said)) == 2, 60)
+        assert host.status()["turn"] == "running"
+        # An app is told so as well, a moment after, and offers to stop it.
+        assert until(lambda: heard.of("run")[-1]["turn"] == "running", 20)
+
+        link.chat_stop()
+
+        assert until(lambda: len(shown()) == 2, 20)
+        assert shown()[1] == "That turn was stopped."
+        assert host.status()["turn"] == "done"
+        link.chat_say("echo two")
+        assert until(lambda: len(shown()) == 3, 20)
+        assert shown()[2] == "two"
+        assert until(lambda: not _sleeping(said), 20)
+    assert heard.of("shell") == []

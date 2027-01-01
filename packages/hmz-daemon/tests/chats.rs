@@ -1953,6 +1953,66 @@ fn a_command_that_runs_goes_with_its_host() {
     }
 }
 
+/// openrpc.json, `chat.stop`, `hosts.status`: one that its harness lists as its own to run is the
+/// chat's open turn, also where its conversation is found lost, while another is opened to say what
+/// it is held to: stopped then, it is not run.
+#[test]
+fn a_command_of_the_harness_is_stopped_while_another_conversation_is_opened() {
+    let home = Home::new();
+    home.told("calls");
+    home.told("sole");
+    let given = json!({"agent": "talker/m:high", "task": "leave", "permission": "read-only"});
+    let mut chat = Chat::with(&home, given);
+    chat.between();
+    left(&home);
+    let slow = home.told("slow");
+    let had = counted(&home, "session.open");
+    chat.say("!echo early");
+    eventually("another opened", || {
+        (counted(&home, "session.open") > had).then_some(())
+    });
+    assert_eq!(stopped_early(&mut chat), "That turn was stopped.");
+    std::fs::remove_file(slow).unwrap();
+    // The next that is said finds it lost again, and is run.
+    chat.say("!echo printed");
+    let shell = chat.until("the command", |one| one["type"] == "shell");
+    assert_eq!(shell["out"], json!("printed\n"), "{shell}");
+    chat.between();
+    let said = chat.answered("echo two");
+    assert!(said.starts_with(NOT_KEPT), "{said}");
+    assert!(!home.prompts().last().unwrap().contains("early"));
+    assert!(!chat.seen.iter().any(|one| one["command"] == "echo early"));
+}
+
+/// What a command printed is told the agent once, though the turn that told it is stopped: with the
+/// next where no agent had been given that one.
+#[test]
+fn what_a_command_printed_is_told_once() {
+    let home = Home::new();
+    let mut chat = Chat::free(&home, "echo one");
+    chat.between();
+    chat.say("!echo printed");
+    chat.between();
+    let holds = home.told("holds");
+    for (says, line) in [("early", "echo two"), ("", "echo three")] {
+        std::fs::write(&holds, says).unwrap();
+        let had = home.prompts().len();
+        chat.say(line);
+        eventually("the turn begun", || {
+            (home.prompts().len() > had).then_some(())
+        });
+        if says.is_empty() {
+            chat.hears("text");
+        }
+        assert_eq!(stopped_early(&mut chat), "That turn was stopped.");
+        let last = home.prompts().pop().unwrap();
+        assert!(last.contains("printed") && last.ends_with(line), "{last}");
+    }
+    std::fs::remove_file(holds).unwrap();
+    assert_eq!(chat.answered("echo four"), "four");
+    assert_eq!(home.prompts().last().unwrap(), "echo four");
+}
+
 /// A chat begun with a `!` command has done with what it was asked only once what
 /// that printed is told, which whoever waits for it leaves after.
 #[test]
