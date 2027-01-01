@@ -1,7 +1,6 @@
 //! A CLI's virtual home: a directory standing in for its own home for one process of it, built
-//! as it starts and dropped when it stops. Port of `hmz.coganchor.homes` (`Virtual`, `build`,
-//! `Home.drop`, `_respelled`, `SCRIPT`, `BACK`, `words`) and the `atomic.writes` dropping
-//! uses; the mergers it names are [`crate::cog::mergers`]. [Unit 14]
+//! as it starts and dropped when it stops.
+//! The mergers it names are [`crate::cog::mergers`].
 //!
 //! - what the CLI rewrites (`Virtual::rewrites`) is a *copy* of the user's own, so what it
 //!   writes lands in the copy and goes with it;
@@ -52,8 +51,7 @@ pub use paths::realpath;
 pub use reach::Judge;
 pub use scripts::{BACK, SCRIPT, words};
 
-/// What one CLI's virtual home is made of, wherever it is built: `hmz.coganchor.homes.Virtual`,
-/// field for field (its docstring says what each is).
+/// What one CLI's virtual home is made of, wherever it is built: what `--home` is given.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Virtual {
     /// The variable that moves the CLI's home, set to the virtual one; "" for a CLI only a
@@ -336,7 +334,7 @@ impl Default for Options {
     }
 }
 
-/// A virtual home built on this machine: `hmz.coganchor.homes.Home`.
+/// A virtual home built on this machine.
 pub struct Home {
     /// Where it is, every link in its path followed: the spelling a CLI is told.
     dir: PathBuf,

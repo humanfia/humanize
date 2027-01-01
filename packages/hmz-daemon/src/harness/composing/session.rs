@@ -14,7 +14,7 @@ use super::fence::{self, Fence, Machine, rules};
 use super::grants::straight;
 use super::guard::Guard;
 use super::install::{Installed, Own, found, placed};
-use super::paths::{entries, is_of_processes, is_there, made, reached, real};
+use super::paths::{entries, is_of_processes, is_there, made, reached, real, said};
 use super::rooms::Lodging;
 use super::serving::{Served, served};
 use super::wrapping::{Beside, Wrapped};
@@ -93,8 +93,10 @@ pub struct Composer {
     pub placement: Spot,
     pub rules: Vec<(String, Access)>,
     pub site: Site,
-    /// The home of the user of the CLI's machine, where that is another and said it.
+    /// The home of the user of the machine of the work, where its CLI runs there and it said it.
     pub there: Option<String>,
+    /// The CLI's own home on a machine that is neither this one nor that of the work.
+    apart: Option<String>,
     permission: Permission,
     put: Put,
     places: Places,
@@ -151,7 +153,8 @@ impl Composer {
         } = opened;
         let failed = |why: String| ErrorKind::HarnessUnrecoverable.fault(why);
         let site = Site::of(&placement, &put.far.target);
-        let there = put.found.as_ref().map(|one| one.home.clone());
+        let of_work = put.found.as_ref().filter(|_| put.place == Place::There);
+        let there = of_work.map(|one| one.home.clone());
         let there = there.filter(|one| one.starts_with('/'));
         let (at, cwd) = match put.place {
             Place::Here if placement.anchor.is_none() => {
@@ -222,9 +225,20 @@ impl Composer {
         let native = put.place == Place::Here && is_native(settings, &harness);
         let text = |at: &Path| at.to_string_lossy().into_owned();
         let has_none = profile.home_dir.is_empty() && profile.home_var.is_empty();
-        let home = match (put.place, &put.found) {
+        // The CLI's own on another machine, as that machine and what the CLI is given say.
+        let found = put.found.as_ref().filter(|_| !has_none).map(|found| {
+            // A third machine gives its own environment to what runs there, and none of this one's.
+            let moved = moved.as_ref().filter(|_| put.place == Place::There);
+            let moved = moved.unwrap_or(&found.moved);
+            let said = [
+                ("HOME".to_owned(), Some(found.home.clone())),
+                (profile.home_var.clone(), Some(moved.clone())),
+            ];
+            text(&directory(&profile, &said.into_iter().collect()))
+        });
+        let home = match put.place {
             _ if has_none => None,
-            (Place::Here | Place::Mirror, _) => {
+            Place::Here | Place::Mirror => {
                 let said = env.iter();
                 let said = said.map(|(name, one)| (name.clone(), Some(one.clone())));
                 // One that is not set is so for the CLI, whatever it is for this.
@@ -233,16 +247,10 @@ impl Composer {
                 let said: BTreeMap<_, _> = none.into_iter().chain(said).collect();
                 Some(text(&directory(&profile, &said)))
             }
-            (Place::There, Some(found)) => {
-                let moved = moved.as_ref().unwrap_or(&found.moved);
-                let said = [
-                    ("HOME".to_owned(), Some(found.home.clone())),
-                    (profile.home_var.clone(), Some(moved.clone())),
-                ];
-                Some(text(&directory(&profile, &said.into_iter().collect())))
-            }
-            _ => None,
+            Place::There => found.clone(),
+            Place::Apart => None,
         };
+        let apart = found.filter(|_| put.place == Place::Apart);
         // Where its run keeps none of them, a CLI of this machine has them in its own home, and its
         // driver goes on from there. One named by a path that is not whole is where each process of
         // the CLI starts, which is said of nowhere.
@@ -306,6 +314,7 @@ impl Composer {
             rules,
             site,
             there,
+            apart,
             put,
             at,
             lodging,
@@ -392,6 +401,29 @@ impl Composer {
 
     pub fn machine(&self) -> &Machine {
         &self.machine
+    }
+
+    /// Where its CLI keeps its state on a machine that is neither this one nor that of the work, by
+    /// the directories its driver says and where its own home is there. None elsewhere.
+    pub fn state_apart(&self, all: &[String]) -> Result<Option<Vec<PathBuf>>, Fault> {
+        if self.place != Place::Apart {
+            return Ok(None);
+        }
+        let home = self.put.found.as_ref().map(|one| Path::new(&one.home));
+        let Some(home) = home.filter(|one| one.is_absolute()) else {
+            let machine = self.harness().unwrap_or_default();
+            let why = format!("{machine} did not say where the home of its user is");
+            return Err(ErrorKind::HarnessUnrecoverable.fault(why));
+        };
+        let own = self.apart.iter().map(PathBuf::from);
+        let all = all.iter().map(|one| said(one, home)).chain(own);
+        let mut found = Vec::new();
+        for one in all.filter(|one| one.is_absolute()) {
+            if !found.contains(&one) {
+                found.push(one);
+            }
+        }
+        Ok(Some(found))
     }
 
     /// Whether nothing of its permission holds anything, on any machine.

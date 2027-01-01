@@ -1,4 +1,4 @@
-//! Reaching an anchor on a target: where it runs and how it is started there. [Unit 7]
+//! Reaching an anchor on a target: where it runs and how it is started there.
 //!
 //! `local[:REAL]` runs it as a child; `ssh://`, `docker://`, `apple-container://`, `slurm://`
 //! and `exec://` run it on the far side through a [`Road`], having shipped this very binary there

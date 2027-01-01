@@ -1,4 +1,4 @@
-//! Putting coganchor on a target. [Unit 7]
+//! Putting coganchor on a target.
 //!
 //! The target is asked its `uname -sm` once; the binary built for that OS and architecture is
 //! found beside this one -- `<shelf>/<os>-<arch>/coganchor`, where this one is
@@ -7,9 +7,8 @@
 //! written aside and renamed, mode 0700, unless a file of that name is already there; files of
 //! that pattern untouched for 14 days are swept.
 //!
-//! This replaces the zipapp `Road.installed` and `_installing` in `hmz.coganchor.transport`
-//! shipped, keeping what made that cheap: a binary is named by its digest, so a machine that
-//! already holds it is only touched, and this process asks each machine once.
+//! What makes that cheap: a binary is named by its digest, so a machine that already holds it is
+//! only touched, and this process asks each machine once.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -174,7 +173,7 @@ pub fn platform(road: &Road) -> io::Result<String> {
 }
 
 /// The directory under `bin/` holding the build for a machine, as `uname -sm` names it:
-/// `linux` or `darwin`, then `x86_64` or `aarch64`. Port of `hmz.coganchor.binary.named`.
+/// `linux` or `darwin`, then `x86_64` or `aarch64`.
 pub fn named(system: &str, machine: &str) -> Option<String> {
     let os = system.trim().to_lowercase();
     let arch = match machine.trim().to_lowercase().as_str() {

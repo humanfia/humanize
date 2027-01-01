@@ -28,7 +28,7 @@ TEMPORARY, SHARED = Path("/tmp"), Path("/dev/shm")  # noqa: S108
 PROGRAMS = ("bwrap", "node", "sqlite3", "ssh", "tcsh", "unshare", "uv")
 
 #: What the tests ask `uv` for, as they do: they are skipped where it is not to be had.
-IMPORTS = "import hmz.coganchor._lending, hmz.sdk._internal.trust.psk"
+IMPORTS = "import hmz.sdk._internal.trust.psk"
 
 
 def fails(*command: str | Path) -> str:

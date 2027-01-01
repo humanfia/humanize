@@ -1,6 +1,4 @@
-//! The mirror kept against a target held in a map: `hmz/tests/unit/coganchor/test_shadow.py`,
-//! case for case, and the ledger shared with Python's `_Ledger` (ignored by default: it needs
-//! `uv` and the repository's Python; run with `cargo test -- --ignored`).
+//! The mirror kept against a target held in a map, and its ledger.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};

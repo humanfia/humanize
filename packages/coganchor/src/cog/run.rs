@@ -21,8 +21,8 @@ use crate::cog::homes::Lodgings;
 use crate::exit;
 use crate::fence::seat::Seat;
 
-/// What a copy of the workspace that could not be made is said as (`UNMIRRORED`), which is
-/// also what a turn that failed for one is known by (`hmz.coganchor.backends.SIGNS`).
+/// What a copy of the workspace that could not be made is said as, which is also what a turn that
+/// failed for one is known by.
 pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 
 /// What a harness on a machine other than Linux on x86-64 or aarch64 is refused with.
@@ -255,9 +255,9 @@ mod supervised {
     use crate::cog::lending;
     use crate::cog::netproxy::NetProxy;
     use crate::cog::policy::head;
+    use crate::cog::program::{Resolved, resolve};
     use crate::cog::router::{Layout, Router, RouterConfig};
     use crate::cog::shadow::{Root, ShadowTree, prepare_shadow_root};
-    use crate::cog::statepaths;
     use crate::cog::supervisor::{Launch, Options, Supervisor};
     use crate::cog::walls::{Walls, told};
     use crate::fence::seat::{Seat, overlay};
@@ -274,7 +274,7 @@ mod supervised {
         Ok((named, real))
     }
 
-    /// `_supervised` (anchor.py:599-750): the agent here, supervised.
+    /// The agent here, supervised.
     pub fn supervised(
         config: &AnchorConfig,
         home: Option<&Lodged>,
@@ -289,11 +289,11 @@ mod supervised {
         let mut line: Vec<OsString> = vec![program.clone()];
         line.extend_from_slice(home.map(Lodged::argv).unwrap_or_default());
         line.extend_from_slice(arguments);
-        let agent = statepaths::resolve(&line)?;
+        let (named, shadow_root) = mirror(config)?;
+        let agent = resolve(&line)?;
         let kept: Vec<String> = home
             .map(|home| vec![home.dir().to_string_lossy().into_owned()])
             .unwrap_or_default();
-        let (named, shadow_root) = mirror(config)?;
         let started_in = started_in(config, &shadow_root)?;
         let absolute = |pairs: &[(String, String)]| {
             pairs
@@ -310,7 +310,7 @@ mod supervised {
             }],
             aliases: aliases(&shadow_root, &named),
             local_paths: agent
-                .state
+                .own
                 .iter()
                 .chain(&kept)
                 .cloned()
@@ -341,6 +341,7 @@ mod supervised {
                         .collect::<io::Result<Vec<_>>>()?,
                 )
                 .collect(),
+            package: agent.package.clone(),
             redirects: redirects.clone(),
             maps: maps.clone(),
         }));
@@ -381,7 +382,7 @@ mod supervised {
     #[allow(clippy::too_many_arguments)]
     fn turn(
         config: &AnchorConfig,
-        agent: &statepaths::Resolved,
+        agent: &Resolved,
         home: Option<&Lodged>,
         client: &Arc<RemoteClient>,
         router: Arc<Router>,
@@ -477,7 +478,6 @@ mod supervised {
                 .iter()
                 .map(|(_, instead)| PathBuf::from(instead))
                 .collect::<Vec<_>>(),
-            false,
         )
         .into_iter()
         .collect();
@@ -521,8 +521,8 @@ mod supervised {
         }
     }
 
-    /// `_aliases` (anchor.py:753-789): the mirror's given name where a link makes it another
-    /// name than the kernel's; nothing for one nested in the other.
+    /// The mirror's given name where a link makes it another name than the kernel's; nothing for
+    /// one nested in the other.
     fn aliases(shadow_root: &str, named: &str) -> Vec<(String, String)> {
         if path_within(shadow_root, named, false).is_none()
             && path_within(named, shadow_root, false).is_none()

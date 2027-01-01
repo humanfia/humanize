@@ -6,9 +6,7 @@
 //! back in the directory it was read from, held since: a link put in the way fails rather than
 //! leads elsewhere.
 //!
-//! `refreshes` is `hmz.coganchor._lending`'s, `writes` is
-//! `hmz.atomic.writes`, and `normpath`/`join` are `posixpath`'s. Unit 12's
-//! `lending` declares only `lent`, so the rest of `_lending` lives here until it says more.
+//! `writes` is `hmz.atomic.writes`, and `normpath`/`join` are `posixpath`'s.
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -28,7 +26,7 @@ use crate::fence::{Fence, Outside};
 use crate::proto::json;
 
 /// How large a credential carried to the target may be, which is as much of a file as is read
-/// to ask whether it is a sign-in (`_lending._AT_MOST`): a token is hundreds of bytes.
+/// to ask whether it is a sign-in: a token is hundreds of bytes.
 pub(super) const AT_MOST: u64 = 1 << 20;
 
 /// `posixpath.normpath`.
@@ -291,33 +289,6 @@ pub(super) fn read_in(
     Ok((said, seen.mode() & 0o7777))
 }
 
-/// Whether some bytes hold a refresh token, in any spelling `_lending.REFRESHES` knows:
-/// `refresh[_-]?token`, or `"refresh":` (either quote, any space before the colon), any case.
-pub(super) fn refreshes(said: &[u8]) -> bool {
-    let low = said.to_ascii_lowercase();
-    let at = |from: usize, word: &[u8]| low.get(from..).is_some_and(|rest| rest.starts_with(word));
-    let quote = |from: usize| matches!(low.get(from), Some(b'"' | b'\''));
-    (0..low.len()).filter(|i| at(*i, b"refresh")).any(|i| {
-        let after = i + b"refresh".len();
-        if at(after, b"token")
-            || (matches!(low.get(after), Some(b'_' | b'-')) && at(after + 1, b"token"))
-        {
-            return true;
-        }
-        if i == 0 || !quote(i - 1) || !quote(after) {
-            return false;
-        }
-        let mut next = after + 1;
-        while matches!(
-            low.get(next),
-            Some(b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
-        ) {
-            next += 1;
-        }
-        low.get(next) == Some(&b':')
-    })
-}
-
 /// Whether some bytes are a whole JSON document, as every sign-in file of these CLIs is
 /// (`anchor._json`).
 pub(super) fn is_json(said: &[u8]) -> bool {
@@ -462,27 +433,6 @@ mod tests {
             joined("/s/h", ["", "review", "SKILL.md"]),
             "/s/h/review/SKILL.md"
         );
-    }
-
-    #[test]
-    fn refresh_tokens_are_told_in_every_spelling() {
-        for said in [
-            &br#"{"tokens": {"refresh_token": "r"}}"#[..],
-            br#"{"refreshToken": "r"}"#,
-            br#"{"REFRESH-TOKEN": 1}"#,
-            br#"{"refresh" : "r"}"#,
-            br#"{'refresh':"r"}"#,
-        ] {
-            assert!(refreshes(said), "{}", String::from_utf8_lossy(said));
-        }
-        for said in [
-            &br#"{"OPENAI_API_KEY": "sk-a"}"#[..],
-            br#"{"refresh": }"#.split_at(9).0,
-            br#"{"refreshes": 1}"#,
-            br#"refresh"#,
-        ] {
-            assert!(!refreshes(said), "{}", String::from_utf8_lossy(said));
-        }
     }
 
     #[test]

@@ -164,6 +164,34 @@ impl Lab {
         chat
     }
 
+    /// A chat that was left, gone on with.
+    fn again(&mut self, (slot, sub): (Value, Value)) -> Chat<'_> {
+        Chat {
+            lab: self,
+            slot,
+            sub,
+        }
+    }
+
+    /// An account of the double whose sign-in, which renews itself, is this.
+    fn account(&mut self, sign_in: &str) -> PathBuf {
+        let given = json!({
+            "cli": "double", "name": "work", "way": "token",
+            "answers": {"DOUBLE_TOKEN": "ours"},
+        });
+        self.client.does("accounts.create", given);
+        let own = self.at("data/hmz/providers/double/work/home");
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join("auth.json"), sign_in).unwrap();
+        own
+    }
+
+    /// What the driver was told last of where the CLI of a session runs.
+    fn told(&self) -> Value {
+        let said = fs::read_to_string(self.driver().join("runs.jsonl")).unwrap();
+        serde_json::from_str(said.lines().last().unwrap()).unwrap()
+    }
+
     /// What an epic is started with whose agent does this.
     fn tasked(&mut self, does: &str) -> Value {
         let slot = json!({"workspace": self.env.workspace, "slot": ""});
@@ -253,6 +281,28 @@ fn decoded(said: &Value) -> String {
 }
 
 impl Chat<'_> {
+    /// What it is gone on with by (`Lab::again`), once another has been had.
+    fn leaves(self) -> (Value, Value) {
+        (self.slot, self.sub)
+    }
+
+    /// Whether each of these is done by the CLI, which is run once for them all.
+    fn tries(&mut self, all: &[(&str, String)], also: Value) -> Vec<(String, bool)> {
+        let each = all.iter().map(|(what, does)| {
+            format!(
+                "if ({does}) >/dev/null 2>&1; then echo '{what}:yes'; else echo '{what}:no'; fi"
+            )
+        });
+        let does = each.collect::<Vec<_>>().join("\n");
+        let ran = self.runs(&does, also);
+        let said = ran.out.lines().filter_map(|one| one.split_once(':'));
+        let said: Vec<_> = said
+            .map(|(what, is_done)| (what.to_owned(), is_done == "yes"))
+            .collect();
+        assert_eq!(said.len(), all.len(), "{ran:?}");
+        said
+    }
+
     /// What the turn that is open comes to, or why it failed.
     fn hears(&mut self) -> String {
         let until = Instant::now() + LASTS;
@@ -426,9 +476,34 @@ fn reaches_nothing_kept(mut lab: Lab) {
     let sock = lab.at("runtime/hmz/daemon.sock");
     symlink(&secrets, work.join("linked")).unwrap();
 
-    let mut chat = lab.chat("workspace-write", "double/m", None);
-    let auth = other.join("home/auth.json");
-    for at in [&secrets, &auth, &settings, &work.join("linked")] {
+    lab.account("its own");
+    let others = [
+        "data/hmz/epics/project/other/epic.jsonl",
+        "data/hmz/chats/project/other/sessions/double/log",
+        "data/hmz/.secrets.json.0123456789abcdef.new",
+        "runtime/hmz/web-8123.html",
+        "runtime/hmz/tokens/token",
+        "state/hmz/history.jsonl",
+    ]
+    .map(|one| lab.at(one));
+    for one in &others {
+        fs::create_dir_all(one.parent().unwrap()).unwrap();
+        fs::write(one, "secret").unwrap();
+    }
+
+    let mut chat = lab.chat("workspace-write", "double@work/m", None);
+    let ran = chat.runs("cat \"$HOME/.double/auth.json\"", json!({}));
+    assert_eq!(ran.out, "its own", "{ran:?}");
+    let more = [
+        other.join("home/auth.json"),
+        // What is said of the account it is on, whose sign-in it reads.
+        other.with_file_name("work").join("provider.json"),
+        secrets.clone(),
+        settings.clone(),
+        work.join("linked"),
+    ];
+    for at in others.iter().chain(&more) {
+        assert!(at.exists(), "{}", at.display());
         let ran = chat.runs(&format!("cat {}", quoted(at)), json!({}));
         assert!(
             !ran.is_done() && ran.out.is_empty(),
@@ -638,16 +713,9 @@ fn req_daemon_102_a_cli_is_signed_in_as_its_account() {
 }
 
 fn is_signed_in_as_its_account(mut lab: Lab) {
-    let given = json!({
-        "cli": "double", "name": "work", "way": "token",
-        "answers": {"DOUBLE_TOKEN": "ours"},
-    });
-    lab.client.does("accounts.create", given);
-    let own = lab.at("data/hmz/providers/double/work/home");
-    fs::create_dir_all(&own).unwrap();
     // One that renews itself: any other is only read.
     let auth = |of: &str| json!({"refresh_token": of}).to_string();
-    fs::write(own.join("auth.json"), auth("first")).unwrap();
+    let own = lab.account(&auth("first"));
     let says = "echo \"$DOUBLE_KEY,$DOUBLE_TOKEN,$HMZ_FLOW_CALLBACK,$HMZ_PYTHON_FOUND\"; \
                 cat \"$HOME/.double/auth.json\"";
 
@@ -732,8 +800,7 @@ fn goes_with_its_driver(mut lab: Lab, word: &str) {
     );
     assert!(!real.join("more").exists());
     // What was said is with the run, where the driver was told that it is kept.
-    let runs = fs::read_to_string(lab.driver().join("runs.jsonl")).unwrap();
-    let runs: Value = serde_json::from_str(runs.lines().last().unwrap()).unwrap();
+    let runs = lab.told();
     let kept = walkdir::WalkDir::new(runs["kept"].as_str().unwrap()).into_iter();
     let mut kept = kept.flatten().filter(|one| one.file_name() == "one.jsonl");
     let kept = kept.next().expect("the conversation is kept");
@@ -746,6 +813,202 @@ fn until(what: &str, is: impl Fn() -> bool) {
         assert!(Instant::now() < until, "{what} never came");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// A CLI that is started in a home of its session's reads and writes that one. It reaches nothing of
+/// another, of its own session or of another's, and puts none beside them.
+#[test]
+fn a_cli_reaches_the_home_it_is_started_in_and_no_other() {
+    for backend in each_backend() {
+        reaches_its_own_home(Lab::of(backend));
+    }
+}
+
+fn reaches_its_own_home(mut lab: Lab) {
+    let opens = [("home.open", json!({"reads": ["config.toml"]}))];
+    let at = |said: &[Value]| PathBuf::from(said[0]["at"].as_str().unwrap());
+    lab.account(&json!({"refresh_token": "first"}).to_string());
+    let mut theirs = lab.chat("workspace-write", "double@work/m", None);
+    let other = at(&theirs.asks(&opens));
+    drop(theirs);
+
+    let mut chat = lab.chat("workspace-write", "double/m", None);
+    let sibling = at(&chat.asks(&opens));
+    let own = at(&chat.asks(&opens));
+    assert_ne!(own, sibling);
+    for one in [&sibling, &other] {
+        fs::write(one.join("config.toml"), "kept").unwrap();
+    }
+    let planted = |beside: &Path| beside.with_file_name("hmz.planted");
+    let mut all = vec![
+        (
+            "read own",
+            format!("cat {}", quoted(own.join("config.toml"))),
+        ),
+        (
+            "write own",
+            format!("echo x > {}", quoted(own.join("made"))),
+        ),
+    ];
+    for one in [&sibling, &other] {
+        let config = quoted(one.join("config.toml"));
+        all.extend([
+            ("read another", format!("cat {config}")),
+            ("write another", format!("echo x > {config}")),
+            ("list another", format!("ls {}", quoted(one))),
+            (
+                "make in another",
+                format!("echo x > {}", quoted(one.join("made"))),
+            ),
+            ("make beside", format!("mkdir {}", quoted(planted(one)))),
+        ]);
+    }
+    let also = json!({"home": "$home"});
+    for (nth, (what, is_done)) in chat.tries(&all, also.clone()).into_iter().enumerate() {
+        assert_eq!(is_done, nth < 2, "{what}: {}", all[nth].1);
+    }
+    // Refused, or showing nothing but what is its own.
+    let name = |of: &Path| of.file_name().unwrap().to_str().unwrap().to_owned();
+    for one in [&own, &other] {
+        let ran = chat.runs(
+            &format!("ls -A {}", quoted(one.parent().unwrap())),
+            also.clone(),
+        );
+        let its = [&*name(&own), "given", "staged", "unpacked"];
+        let shown = ran.out.lines().filter(|one| !its.contains(one));
+        assert_eq!(shown.count(), 0, "{ran:?}");
+    }
+    drop(chat);
+    assert!(own.join("made").exists());
+    for one in [&sibling, &other] {
+        let config = fs::read_to_string(one.join("config.toml"));
+        assert_eq!(config.unwrap(), "kept");
+        assert!(!one.join("made").exists() && !planted(one).exists());
+    }
+}
+
+/// What is given to a session for its CLI to read is read by that CLI, which changes none of it and
+/// has a place to unpack it in, and is out of reach of another session's.
+#[test]
+fn what_is_given_to_a_session_is_read_by_its_cli_alone() {
+    for backend in each_backend() {
+        is_given_to_one_alone(Lab::of(backend));
+    }
+}
+
+fn is_given_to_one_alone(mut lab: Lab) {
+    lab.account(&json!({"refresh_token": "first"}).to_string());
+    let mut places = Vec::new();
+    for agent in ["double@work/m", "double/m"] {
+        drop(lab.chat("workspace-write", agent, None));
+        let told = lab.told();
+        let given = PathBuf::from(told["given"].as_str().unwrap());
+        fs::write(given.join("loaded.js"), "given").unwrap();
+        places.push((given, PathBuf::from(told["unpacked"].as_str().unwrap())));
+    }
+    assert_ne!(places[0], places[1]);
+
+    let mut chat = lab.chat("workspace-write", "double/m", None);
+    let told = chat.lab.told();
+    let given = PathBuf::from(told["given"].as_str().unwrap());
+    let unpacked = PathBuf::from(told["unpacked"].as_str().unwrap());
+    fs::write(given.join("loaded.js"), "given").unwrap();
+    let mut all = vec![
+        ("read", format!("cat {}", quoted(given.join("loaded.js")))),
+        (
+            "unpack",
+            format!("echo x > {}", quoted(unpacked.join("module"))),
+        ),
+        (
+            "write",
+            format!("echo x > {}", quoted(given.join("loaded.js"))),
+        ),
+    ];
+    for (given, unpacked) in &places {
+        all.extend([
+            (
+                "read another",
+                format!("cat {}", quoted(given.join("loaded.js"))),
+            ),
+            (
+                "write another",
+                format!("echo x > {}", quoted(given.join("loaded.js"))),
+            ),
+            (
+                "unpack another",
+                format!("echo x > {}", quoted(unpacked.join("module"))),
+            ),
+        ]);
+    }
+    for (nth, (what, is_done)) in chat.tries(&all, json!({})).into_iter().enumerate() {
+        assert_eq!(is_done, nth < 2, "{what}: {}", all[nth].1);
+    }
+    drop(chat);
+    for given in places.iter().map(|one| &one.0).chain([&given]) {
+        let loaded = fs::read_to_string(given.join("loaded.js"));
+        assert_eq!(loaded.unwrap(), "given");
+    }
+}
+
+/// The copy of its account's sign-in that a CLI reads is where its session's are, or, where nothing
+/// holds it, where no fence reaches; no other session's CLI reads it, and it goes with the program
+/// that had it.
+#[test]
+fn a_copy_of_a_sign_in_is_read_by_its_own_cli_alone() {
+    for backend in each_backend() {
+        for permission in ["workspace-write", "danger-full-access"] {
+            is_read_by_its_own(Lab::of(backend), permission);
+        }
+    }
+}
+
+fn is_read_by_its_own(mut lab: Lab, permission: &str) {
+    let sign_in = json!({"refresh_token": "first"}).to_string();
+    let account = lab.account(&sign_in);
+    let work = lab.env.workspace.clone();
+    let mut theirs = lab.chat(permission, "double@work/m", None);
+    let told = theirs.lab.told();
+    let does = "cat \"$HOME/.double/auth.json\" > read.part; mv read.part read; \
+                until [ -e enough ]; do sleep 0.05; done";
+    let started = theirs.asks(&[("process.start", json!({"argv": ["double", does]}))]);
+    assert!(started[0]["refused"].is_null(), "{started:?}");
+    let left = theirs.leaves();
+    until("what it reads", || work.join("read").exists());
+    assert_eq!(fs::read_to_string(work.join("read")).unwrap(), sign_in);
+
+    // Every copy there is, but for the account's own and the one that it has just made.
+    let root = lab.at("");
+    let copies = || -> Vec<PathBuf> {
+        let all = walkdir::WalkDir::new(&root).into_iter().flatten();
+        let all = all.filter(|one| one.file_type().is_file());
+        let all = all.map(walkdir::DirEntry::into_path);
+        let all = all.filter(|one| fs::read_to_string(one).is_ok_and(|one| one == sign_in));
+        all.filter(|one| *one != account.join("auth.json") && *one != work.join("read"))
+            .collect()
+    };
+    let found = copies();
+    let staged = match permission {
+        "danger-full-access" => lab.env.runtime().join("hmz"),
+        _ => PathBuf::from(told["given"].as_str().unwrap()).with_file_name(""),
+    };
+    let staged = staged.join("staged").canonicalize().unwrap();
+    assert!(!found.is_empty(), "nothing is staged");
+    for one in &found {
+        let one = one.canonicalize().unwrap();
+        assert!(one.starts_with(&staged), "{one:?} is not in {staged:?}");
+    }
+    let mut chat = lab.chat("workspace-write", "double/m", None);
+    for one in &found {
+        let ran = chat.runs(&format!("cat {}", quoted(one)), json!({}));
+        assert!(!ran.is_done() && ran.out.is_empty(), "{ran:?}");
+        // While it was there to be read.
+        assert_eq!(fs::read_to_string(one).unwrap(), sign_in);
+    }
+    drop(chat);
+
+    fs::write(work.join("enough"), "").unwrap();
+    until("the end of the copy", || copies().is_empty());
+    assert_eq!(lab.again(left).says("echo on"), "on");
 }
 
 /// A session whose work is on another machine has

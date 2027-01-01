@@ -1,5 +1,4 @@
-//! Answering a fenced tree's `bind` and `listen` from outside it: loopback only. Port of
-//! `hmz.coganchor.fence.loopback`. [Unit 4]
+//! Answering a fenced tree's `bind` and `listen` from outside it: loopback only.
 //!
 //! Landlock decides which TCP ports a fenced program may bind, and cannot see the address, so
 //! every `bind` and `listen` inside a fence that cuts the network is stopped by the listen

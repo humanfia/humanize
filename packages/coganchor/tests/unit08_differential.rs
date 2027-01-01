@@ -1,5 +1,9 @@
-//! The Rust router answers every case of `fixtures/unit08_router.json` as Python's `Router`
-//! did when `fixtures/unit08_router.py` wrote it.
+//! The router answers every case of `fixtures/unit08_router.json`: a router's settings, the
+//! platform its target says (`""` for none yet), and what each path and each text comes to.
+//!
+//! The file was recorded on 2026-11-16 of the Python router that this one took the place of.
+//! Nothing writes it any more: a case is added or changed by hand. Changed so on 2027-01-01: what
+//! stays here by the mirror's own root is no reason to run a program of the mirror here.
 
 use coganchor::cog::router::{Layout, Router, RouterConfig};
 use serde_json::Value;
@@ -47,7 +51,7 @@ fn build(config: &Value, platform: &str) -> Router {
         local_paths: strings(&config["local_paths"]),
         local_programs: strings(&config["local_programs"]),
         redirects: pairs(&config["redirects"]),
-        maps: Vec::new(),
+        ..RouterConfig::default()
     });
     router.learn_platform(platform);
     router
@@ -95,4 +99,28 @@ fn every_case_is_answered_as_python_answered_it() {
         }
     }
     assert!(checked > 1000);
+}
+
+/// What stays here around a mirror says nothing of what is in it, for a program as for a path: of a
+/// mirror's own, only what is named by its whole path, or is below a directory named within it.
+#[test]
+fn a_program_in_a_mirror_is_local_only_by_what_is_named_within_it() {
+    let layouts = serde_json::json!([["/data/proj", "/data/proj"]]);
+    for (local, path, is_local) in [
+        ("/data", "/data/proj/tools/x", false),
+        ("/data", "/data/proj/.venv/bin/python", false),
+        ("/data/proj", "/data/proj/tools/x", false),
+        // Elsewhere in that directory.
+        ("/data", "/data/bin/x", true),
+        ("/data", "/data/project/x", true),
+        // A directory below the mirror's root, and a CLI that is installed in the work.
+        ("/data/proj/.cli", "/data/proj/.cli/bin/x", true),
+        ("/data/proj/.cli", "/data/proj/.client/x", false),
+        ("/data/proj/bin/cli", "/data/proj/bin/cli", true),
+        ("/data/proj/bin/cli", "/data/proj/bin/other", false),
+    ] {
+        let config = serde_json::json!({"layouts": layouts, "local_programs": [local]});
+        let router = build(&config, "linux");
+        assert_eq!(router.runs_locally(path), is_local, "{path} by {local}");
+    }
 }

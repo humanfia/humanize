@@ -172,7 +172,7 @@ pub fn is_name(name: &str) -> bool {
 mod tests {
     use super::*;
 
-    /// Vectors `hmz.trust.secrets` made, for the secret of the bytes 0, 1, ..., 19.
+    /// Vectors the SDK's Python made, for the secret of the bytes 0, 1, ..., 19.
     #[test]
     fn derives_as_python_does() {
         let secret = Secret::new(std::array::from_fn(|i| i as u8));

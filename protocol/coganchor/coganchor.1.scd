@@ -176,8 +176,8 @@ why and goes on.
 
 	A turn with a target runs its program with its work landing on the
 	target *--target* names. Paths the agent names inside the workspace are
-	answered from the target through a mirror directory; paths outside it,
-	*--local-path* paths and the harness's own state are answered locally.
+	answered from the target through a mirror directory; paths outside it and
+	*--local-path* paths are answered locally.
 	Every program the agent starts runs on the target in the counterpart of
 	its working directory, except the harness itself, the programs of its
 	package and its interpreter, and each *--local-exec*; it behaves as a

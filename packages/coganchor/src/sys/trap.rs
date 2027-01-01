@@ -1,6 +1,5 @@
 //! The trap filter: which syscalls stop for the tracer, and which fail because the tracer could
-//! not follow them. Port of `build_program` and `install` of `hmz.coganchor.linux.seccomp`.
-//! [Unit 6]
+//! not follow them.
 //!
 //! `SECCOMP_RET_TRACE` for the cold syscalls named, `SECCOMP_RET_ALLOW` for the rest, so hot
 //! syscalls never pay a ptrace stop. What the filter cannot judge fails instead of running

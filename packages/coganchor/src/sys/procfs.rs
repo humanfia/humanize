@@ -1,5 +1,4 @@
-//! Reaching into a stopped tracee: its memory, its `/proc` view, its descriptors. Port of
-//! `hmz.coganchor.linux.procfs`. [Unit 6]
+//! Reaching into a stopped tracee: its memory, its `/proc` view, its descriptors.
 //!
 //! Memory goes through `process_vm_readv`/`process_vm_writev`, which need no descriptor, and
 //! descriptors are duplicated with `pidfd_getfd`, which -- unlike opening `/proc/<pid>/fd/N`

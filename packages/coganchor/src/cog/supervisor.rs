@@ -1,5 +1,4 @@
-//! The ptrace event loop that keeps the agent honest about where it runs. Port of
-//! `hmz.coganchor.supervisor`. [Unit 10]
+//! The ptrace event loop that keeps the agent honest about where it runs.
 //!
 //! The agent is forked under the trap filter (and the fence's filters and walls), stops
 //! itself, and only then is the client started and the handshake made: no thread may exist
@@ -51,7 +50,7 @@ use crate::proto::{Meta, Op, RemoteError, hello_fences};
 use crate::sys::ptrace::{self, Regs, SyscallStop};
 use crate::sys::{procfs, syscalls};
 
-/// `hmz.coganchor.backends.SIGNS` classifies this prefix as `sandboxed`.
+/// A turn that failed with this prefix is known by it to be one no sandbox could hold.
 const PID_NAMESPACE_REFUSAL: &str = "cannot start the supervisor in this PID namespace";
 
 /// The agent to start.
@@ -1115,7 +1114,7 @@ impl Running {
                 self.launching = script(Path::new(&to_os(program)));
                 return true;
             }
-            return self.launching || self.router.runs_locally(program);
+            return self.launching || self.is_agents(program);
         }
         if self.launching
             && launched(pid, self.root, parent_of, |p| {
@@ -1124,7 +1123,12 @@ impl Running {
         {
             return true;
         }
-        self.router.runs_locally(program)
+        self.is_agents(program)
+    }
+
+    /// Whether a program is one named to run here, or one that the agent's own package brings.
+    fn is_agents(&self, program: &str) -> bool {
+        self.router.runs_locally(program) || self.router.is_packaged(program)
     }
 
     /// One of the tracee's standard descriptors, or `/dev/null` where it cannot be borrowed.
@@ -1494,9 +1498,7 @@ fn local(path: &str) -> PathBuf {
 impl LiveSession<'_> {
     fn mirror_operand(&self, path: &str) -> Option<(&ShadowTree, PathBuf)> {
         let shadow = self.shadow?;
-        let path = self
-            .router
-            .canonical(&crate::cog::statepaths::abspath(path));
+        let path = self.router.canonical(&crate::cog::ospath::abspath(path));
         self.router
             .layouts()
             .iter()

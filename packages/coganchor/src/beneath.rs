@@ -20,7 +20,7 @@ use nix::fcntl::{AtFlags, OFlag, open, openat, readlinkat, renameat};
 use nix::sys::stat::{FileStat, Mode, fstatat, mkdirat};
 use nix::unistd::{UnlinkatFlags, unlinkat};
 
-use crate::cog::statepaths::{dirname, join};
+use crate::cog::ospath::{dirname, join};
 use crate::fence::policy::search;
 use crate::proto::json::{from_os, to_os};
 

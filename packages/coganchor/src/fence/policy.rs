@@ -1,5 +1,4 @@
-//! A fence, as the JSON `hmz` hands it over. Port of `Fence` in `hmz.coganchor.fence`.
-//! [Unit 4]
+//! A fence, as the JSON `hmz` hands it over.
 //!
 //! Besides reading and writing the JSON, this is where a fence is drawn from last-wins rules
 //! ([`Fence::of`], for [`crate::fence::abroad`]), where a path's level is read off its grants and
