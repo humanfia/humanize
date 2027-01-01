@@ -158,7 +158,7 @@ def test_its_socket_is_this_users_alone_and_gone_with_the_session(here: Here) ->
 
 def test_its_socket_is_gone_as_soon_as_it_is_closed(here: Here) -> None:
     """Not a moment later: what comes next finds its directory as it was."""
-    left = []
+    left: list[Path] = []
     for _ in range(20):
         made = through(here, "true")
         made.close()
