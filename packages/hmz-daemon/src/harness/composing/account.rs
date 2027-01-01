@@ -195,4 +195,55 @@ mod tests {
             }
         }
     }
+
+    /// One whose sign-in is in two directories that a variable moves each goes there by both.
+    #[test]
+    fn an_account_goes_elsewhere_by_every_variable_that_moves_what_it_holds() {
+        let profile = json!({
+            "name": "cursor-agent", "aliases": ["cursor-agent"], "logs": [], "efforts": [],
+            "home_var": "CURSOR_CONFIG_DIR", "home_dir": ".cursor",
+            "creds": ["cli-config.json", "config/cursor/auth.json", "~/.cursor/auth.json"],
+        });
+        let profile: Profile = serde_json::from_value(profile).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        for name in ["home/cli-config.json", "config/cursor/auth.json"] {
+            let at = root.path().join(name);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, "{}").unwrap();
+        }
+        let account = json!({"name": "a", "cli": "cursor-agent", "directory": root.path()});
+        let account: Account = serde_json::from_value(account).unwrap();
+        let at = |name: &str| root.path().join(name).to_str().unwrap().to_owned();
+        let mut carried = projects(&profile, &account).unwrap();
+        carried.sort();
+        let moved = [
+            ("CURSOR_CONFIG_DIR".to_owned(), at("home")),
+            ("XDG_CONFIG_HOME".to_owned(), at("config")),
+        ];
+        assert_eq!(carried, moved);
+    }
+
+    /// Nor is it started where no file of the account that is there is known to sign it in and none
+    /// can be carried: it would be as whoever that machine is signed in as.
+    #[test]
+    fn an_account_nothing_of_which_can_be_carried_is_refused() {
+        let profile = json!({
+            "name": "opencode", "aliases": ["opencode"], "logs": [], "efforts": [],
+            "home_var": "XDG_DATA_HOME", "home_in": "opencode",
+            "home_dir": ".local/share/opencode", "creds": ["auth.json"],
+        });
+        let profile: Profile = serde_json::from_value(profile).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("home");
+        std::fs::create_dir(&home).unwrap();
+        let account = json!({"name": "a", "cli": "opencode", "directory": root.path()});
+        let account: Account = serde_json::from_value(account).unwrap();
+        // Of one that holds nothing there is nothing to carry.
+        assert_eq!(projects(&profile, &account).unwrap(), []);
+        std::fs::write(home.join("auth.json.lock"), "").unwrap();
+        let why = projects(&profile, &account).unwrap_err();
+        assert_eq!(why.kind(), ErrorKind::UnsupportedOperation.as_str());
+        let named = format!("{} to that", home.to_str().unwrap());
+        assert!(why.message.contains(&named), "{}", why.message);
+    }
 }

@@ -71,6 +71,7 @@ pub struct FakeController {
     pub(super) calls: Mutex<Vec<(String, Value)>>,
     pub(super) failing: Mutex<HashMap<String, VecDeque<Failure>>>,
     pub(super) unfenced: Mutex<bool>,
+    pub(super) untold: Mutex<bool>,
     pub(super) numbering: Mutex<Option<i32>>,
     pub(super) saying: Mutex<HashMap<String, Value>>,
     pub(super) keeping: Mutex<HashMap<String, Arc<Semaphore>>>,
@@ -89,6 +90,7 @@ impl FakeController {
             calls: Mutex::default(),
             failing: Mutex::default(),
             unfenced: Mutex::default(),
+            untold: Mutex::default(),
             numbering: Mutex::default(),
             saying: Mutex::default(),
             keeping: Mutex::default(),
@@ -140,6 +142,12 @@ impl FakeController {
     /// Puts no fence up from now on around a turn that is to have one, and says so.
     pub fn unfences(&self) {
         *lock(&self.unfenced) = true;
+    }
+
+    /// Says nothing from now on of what holds a turn elsewhere, as its machine does of one that
+    /// failed first.
+    pub fn leaves_untold(&self) {
+        *lock(&self.untold) = true;
     }
 
     /// Says a pid from now on of a turn of this machine, as is so of one that was started: one
