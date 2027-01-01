@@ -586,14 +586,17 @@ class StreamSessionBase(SessionBase):
                 except RuntimeError as gone:
                     # The process was up a moment ago and is not now. A turn that could not even
                     # be said is a failed turn, and it says so the way every other one does --
-                    # so that a flow catches turns rather than transports. One that is up and
-                    # reads no more is ended, as it holds its stderr open: what it said there is
-                    # the diagnostic, and the signal it is ended with here is not.
-                    status = proc.poll()
+                    # so that a flow catches turns rather than transports. One that ended says
+                    # what one whose output ended does: it may have read the prompt, and whether
+                    # its end or the answer to the write came first is nothing to tell. One that
+                    # is up and reads no more is ended, as it holds its stderr open: what it
+                    # said there is the diagnostic, and how it ends then is not.
+                    status = self._ended_alone(proc, watch)
                     self._shut()
-                    status = status or max(proc.poll() or 1, 1)
                     complained = self._complained(DRAIN_SECONDS)
-                    raise Failed(status, argv, "", complained or str(gone)) from gone
+                    if status is None:
+                        status, complained = 1, complained or str(gone)
+                    raise Failed(status or 1, argv, "", complained) from gone
                 for line in proc.stdout:
                     # Every line, whether or not it turns into anything: a backend writing
                     # protocol nobody shows is a backend that has not wedged.
@@ -694,6 +697,27 @@ class StreamSessionBase(SessionBase):
                 cut=cut,
                 models=models or {},
             )
+
+    def _ended_alone(self, proc: subprocess.Popen[str], watch: Watchdog) -> int | None:
+        """What a process that took no more was found to have ended with, waited for a while.
+
+        Waited for no longer than the turn goes on. None for one that is up still, and for one
+        that this may have ended: why is said before the process is told, so that a status
+        read while nothing had been said is its own.
+        """
+
+        def over() -> bool:
+            # A budget that is spent alone ends no process: that waits for the cut.
+            owner = self._standing_for
+            cut = self._cut or (owner is not None and owner._working and owner._cut)
+            return bool(cut or self._agent.stopped or watch.wedged() is not None)
+
+        until = time.monotonic() + DRAIN_SECONDS
+        while proc.poll() is None and not over() and time.monotonic() < until:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=0.05)
+        status = proc.poll()
+        return None if over() else status
 
     def _tells_answer(self, end: Event) -> None:
         """Tells the attempt what one answer of the turn cost, as the event it ends on says.

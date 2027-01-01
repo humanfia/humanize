@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from hmz.coganchor.agents import session_process
 from hmz.coganchor.agents.background import BackgroundWait
 from hmz.coganchor.agents.event import Failed, Unrecoverable
 from hmz.coganchor.agents.session_process import StreamSessionBase
@@ -164,6 +165,88 @@ def test_a_cli_its_owner_says_has_ended_is_reported_in_its_words(
         agent.new()("hello")
     assert said[0] == {"open": False}
     assert failed.value.returncode == 3
+
+
+class _Reading(_Refusing):
+    """One whose CLI reads its prompt and ends, or takes no more of it and stays."""
+
+    stays = False
+
+    def _command(self) -> list[str]:
+        does = "exec <&-; sleep 60" if self.stays else "read -r x; exit 9"
+        return ["sh", "-c", does]
+
+
+class _Staying(_Reading):
+    stays = True
+
+
+@pytest.mark.parametrize("spent", ["", "seconds"])
+def test_a_cli_that_read_its_prompt_and_ended_says_how_alone(
+    here: Here, monkeypatch: pytest.MonkeyPatch, spent: str
+) -> None:
+    """Whether the owner told first of its end or of the prompt, which it had read.
+
+    And where its budget is spent, which ends no CLI before the answer that it is at.
+    """
+    writes = here.on["process.write"]
+    said: list[dict[str, Any]] = []
+
+    def ended(asked: dict[str, Any]) -> dict[str, Any]:
+        writes(asked)
+        here.programs.last().ran.wait(20)
+        monkeypatch.setattr(talk, "_over", spent)
+        said.append({"open": False})
+        return said[-1]
+
+    here.on["process.write"] = ended
+    exited = here.owner.exited
+
+    def later(*told: Any) -> None:
+        until(lambda: said)
+        time.sleep(0.2)
+        exited(*told)
+
+    monkeypatch.setattr(here.owner, "exited", later)
+    agent = Scripted(session=cast("Any", _Reading))
+    agent.owned = here.session()
+    talk = agent.new()
+    with pytest.raises(Failed) as failed:
+        talk("hello")
+    assert failed.value.returncode == 9
+    assert str(failed.value).endswith("returned non-zero exit status 9.")
+
+
+def test_a_turn_cut_off_as_its_cli_takes_no_more_is_over_at_once(here: Here) -> None:
+    here.on["process.write"] = lambda _asked: {"open": False}
+    agent = Scripted(session=cast("Any", _Staying))
+    agent.owned = here.session()
+    talk = agent.new()
+    began: list[float] = []
+
+    def cuts() -> None:
+        until(lambda: here.of("process.write"))
+        began.append(time.monotonic())
+        talk.interrupt(why="enough")
+
+    cutting = threading.Thread(target=cuts)
+    cutting.start()
+    assert talk("hello") == ""
+    took = time.monotonic() - began[0]
+    cutting.join()
+    assert took < session_process.DRAIN_SECONDS / 2
+
+
+def test_a_cli_that_takes_no_more_and_stays_is_not_told_by_how_it_was_ended(
+    here: Here, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here.on["process.write"] = lambda _asked: {"open": False}
+    monkeypatch.setattr(session_process, "DRAIN_SECONDS", 0.5)
+    agent = Scripted(session=cast("Any", _Staying))
+    agent.owned = here.session()
+    with pytest.raises(Failed, match="the agent is no longer listening") as failed:
+        agent.new()("hello")
+    assert failed.value.returncode == 1
 
 
 def test_what_a_turn_leaves_running_is_waited_for(here: Here) -> None:
