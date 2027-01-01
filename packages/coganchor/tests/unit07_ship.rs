@@ -52,23 +52,11 @@ fn world() -> &'static World {
                  *) shift; break ;;\n\
                esac\n\
              done\n\
-             export REAL_HOME=\"$HOME\"\n\
              unset XDG_CACHE_HOME\n\
              HOME=\"$FAKE_HOME\" exec /bin/sh -c \"$1\"\n",
         );
-        // A build that is the Python anchor in disguise: `coganchor anchor ARGS` is
-        // `hmz internal anchor serve ARGS`, run from this checkout.
-        let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        common::write_executable(
-            &build,
-            &format!(
-                "#!/bin/sh\n\
-                 shift\n\
-                 HOME=\"$REAL_HOME\" exec uv run --quiet --project '{}' \
-                 python -m hmz internal anchor serve \"$@\"\n",
-                checkout.canonicalize().unwrap().display()
-            ),
-        );
+        // Shipped and never run.
+        common::write_executable(&build, "#!/bin/sh\nexit 1\n");
         let path = std::env::var("PATH").unwrap_or_default();
         // SAFETY: set once, before any test here reads the environment or starts a process.
         unsafe {

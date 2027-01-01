@@ -1,5 +1,8 @@
-//! The Rust router answers every case of `fixtures/unit08_router.json` as Python's `Router`
-//! did when `fixtures/unit08_router.py` wrote it.
+//! The router answers every case of `fixtures/unit08_router.json`: a router's settings, the
+//! platform its target says (`""` for none yet), and what each path and each text comes to.
+//!
+//! The file was recorded, until 2026-12-30, of the Python router that this one took the place of.
+//! Nothing writes it any more: a case is added or changed by hand.
 
 use coganchor::cog::router::{Layout, Router, RouterConfig};
 use serde_json::Value;
