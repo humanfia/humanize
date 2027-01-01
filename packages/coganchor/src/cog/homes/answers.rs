@@ -538,7 +538,9 @@ mod tests {
         }
         // Of what is not in the home, nothing more is answered and nothing otherwise.
         let of_users = |all: Pairs| {
-            let all = all.into_iter().filter(|(named, _)| !named.starts_with("/h/"));
+            let all = all
+                .into_iter()
+                .filter(|(named, _)| !named.starts_with("/h/"));
             all.collect::<std::collections::BTreeSet<_>>()
         };
         assert_eq!(of_users(all), of_users(spelled(&users)));
