@@ -595,7 +595,10 @@ fn a_checkout_that_is_passed_over_is_told_of() {
         std::fs::set_permissions(&own, std::fs::Permissions::from_mode(mode)).unwrap();
         let log = home.at("daemon.log");
         let file = std::fs::File::create(&log).unwrap();
-        drop(home.env.spawn_logging(command, file.into()));
+        let daemon = home.env.spawn_logging(command, file.into());
+        // It listens before it says so, and answers after.
+        RpcClient::connect(&home.env.sock()).hello();
+        drop(daemon);
         let said = std::fs::read_to_string(&log).unwrap();
         let why = format!("{} has the mode {mode:04o}", own.display());
         assert_eq!(said.contains(&why), mode != 0o755, "{said}");

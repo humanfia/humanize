@@ -5,13 +5,14 @@
 
 use std::io::{BufRead, BufReader, IoSlice, Read, Write};
 use std::net::{Shutdown, TcpListener};
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use coganchor::fence::relay;
+use nix::poll::{PollFd, PollFlags, poll};
 use nix::sys::socket::{ControlMessage, MsgFlags, sendmsg};
 
 #[path = "common/alone.rs"]
@@ -322,6 +323,9 @@ fn the_input_handed_to_the_relay_is_the_programs_alone() {
     write.write_all(b"typed\n").unwrap();
     assert_eq!(said.next().unwrap().unwrap(), "typed");
     assert_eq!(said.next().unwrap().unwrap(), "closed");
+    // The relay lets go of it once it started the program, which may have closed it before that.
+    let mut closes = [PollFd::new(write.as_fd(), PollFlags::empty())];
+    assert_eq!(poll(&mut closes, 30_000_u16), Ok(1), "it is held still");
     let refused = write.write_all(b"more").unwrap_err();
     assert_eq!(refused.kind(), std::io::ErrorKind::BrokenPipe);
     relay.kill().unwrap();
