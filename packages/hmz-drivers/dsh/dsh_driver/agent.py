@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol, Self, cast
 
 import yaml
 
-from hmz.harnessdrivers._shared.alone import handed
+from hmz.harnessdrivers._shared.alone import Refused, handed
 from hmz.harnessdrivers._shared.placed import directory, is_here, stays, writes
 from hmz.harnessdrivers.engine import (
     AgentBase,
@@ -644,7 +644,8 @@ class DshSession(SessionBase):
             self._failing(refused)
             yield self._shows(Event(kind="failed", text=_diagnostic(refused)))
             raise
-        except (ModuleNotFoundError, ValueError):
+        except (ModuleNotFoundError, ValueError, Refused):
+            # What no second try of the same turn changes.
             self._shut()
             raise
         except Exception as why:
@@ -921,6 +922,11 @@ class DshSession(SessionBase):
             # which would reclaim it at a moment nobody chose and warn about it on the way.
             with contextlib.suppress(Exception):
                 written.cleanup()
+            # Its owner's own word and kind, where that started none: the SDK has only that the
+            # runtime it was given is gone.
+            refused: Refused | None = getattr(launch, "refused", None)
+            if refused is not None:
+                raise refused from refused.__cause__
             raise
         # The two together, and only once the runtime is up: a cut puts down whatever runtime
         # this session holds from a thread of its own, and one that found a composition here

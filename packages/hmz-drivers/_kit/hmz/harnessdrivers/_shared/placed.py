@@ -9,24 +9,29 @@ drivers, and go with the last driver that starts its own.
 
 from __future__ import annotations
 
+import logging
 import os
 import posixpath
 import stat
 import tempfile
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.agents.hooks import UNTABLED
-from hmz.coganchor.beneath import brought, copied, unlinked
+from hmz.coganchor.beneath import brought, unlinked
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Sequence
+    from pathlib import Path
+
+    from hmz.coganchor.owned import Housed
     from hmz.harnessdrivers.engine import AgentBase, Fence, Permit
 
 __all__ = [
     "Grant",
     "directory",
+    "goes_back",
     "grant",
     "granted",
     "in_mirror",
@@ -40,11 +45,12 @@ __all__ = [
     "starts_in",
     "stays",
     "straight",
-    "takes_in",
     "trusts_own_sandbox",
     "work_of",
     "writes",
 ]
+
+_log = logging.getLogger(__name__)
 
 
 def directory(
@@ -88,29 +94,84 @@ def straight(path: str) -> int:
     return unlinked(path)
 
 
-def takes_in(agent: AgentBase, source: str, home: str, name: str) -> None:
-    """Copies what an agent may read of this machine into a home that its owner made.
+def goes_back(
+    agent: AgentBase, home: Housed, whence: str, names: Sequence[str]
+) -> None:
+    """Has what a program changes of what its home has a copy of go back as the home closes.
 
-    Reached through no link, with its times, and there whole or not at all, as what is changed
-    in a home may go back to where it came from. Of a directory, what the agent may not read is
-    left out.
+    Its owner copies and brings nothing back. What is new or changed goes to where it was copied
+    from, each file whole or not at all: out of no link and through none, only where the agent may
+    write, and never over what is newer by then. What cannot is logged and left.
 
     Args:
       agent: The agent.
-      source: The file or the directory, which is no link itself.
-      home: The home, where its CLI has not been started.
-      name: What it is to be in there, where nothing is yet.
+      home: The home, in which nothing has been started yet.
+      whence: The directory it stands for.
+      names: What is copied, each a file or a directory, as it is called in both.
 
     Raises:
-      OSError: It could not be.
+      OSError: Something on the way to one of them is a link, which nothing would go back through.
     """
-    readable = agent.permits(write=False)
-    beside = Path(home, ".hmz-taken")
-    if stat.S_ISDIR(os.lstat(source).st_mode):
-        copied(source, beside, readable)
+    assert home.at is not None  # noqa: S101 -- only a CLI of this machine is copied from here
+    root, held = os.path.realpath(whence), os.path.realpath(home.at)
+    was: dict[str, tuple[int, int]] = {}
+    for name in names:
+        if os.path.realpath(f"{root}/{name}") != f"{root}/{name}":
+            raise OSError(f"{name} is or is in a link")
+        was |= {file: _as(seen) for file, seen in _files(root, name)}
+
+    def does() -> None:
+        allowed = agent.permits(write=True)
+        for file, seen in (one for name in names for one in _files(held, name)):
+            if was.get(file) == _as(seen):
+                continue
+            try:
+                _returned(f"{held}/{file}", f"{root}/{file}", seen, allowed)
+            except OSError as why:
+                _log.warning("could not write %s back: %s", file, why)
+
+    home.ending(does)
+
+
+def _as(seen: os.stat_result) -> tuple[int, int]:
+    """What tells whether a file was changed, in a copy of it too, which keeps its times."""
+    return seen.st_mtime_ns, seen.st_size
+
+
+def _files(root: str, name: str) -> Iterator[tuple[str, os.stat_result]]:
+    """The files at a path in a directory and beneath it, by their path there, no link followed."""
+    try:
+        seen = os.lstat(f"{root}/{name}")
+        if stat.S_ISREG(seen.st_mode):
+            yield name, seen
+        elif stat.S_ISDIR(seen.st_mode):
+            for one in os.listdir(f"{root}/{name}"):  # noqa: PTH208 -- names
+                yield from _files(root, f"{name}/{one}")
+    except OSError:  # Which is gone, or is not this user's to read.
+        return
+
+
+def _returned(
+    source: str, into: str, seen: os.stat_result, allowed: Callable[[str], bool]
+) -> None:
+    """Writes one file to where its copy was taken from, unless what is there is newer."""
+    try:
+        there = os.lstat(into)
+    except FileNotFoundError:
+        pass
     else:
-        brought(source, beside, readable, lambda at: at == os.path.realpath(beside))
-    beside.rename(Path(home, name))
+        if _as(there) == _as(seen) or there.st_mtime_ns > seen.st_mtime_ns:
+            return
+        if not stat.S_ISREG(there.st_mode):
+            raise OSError("what is there is no file")
+    # Judged where links lead, which is elsewhere where there is any.
+    brought(
+        source,
+        into,
+        lambda at: at == source,
+        lambda at: (at == into or into.startswith(f"{at}/")) and allowed(at),
+        replace=True,
+    )
 
 
 def is_mirrored(agent: AgentBase) -> bool:

@@ -19,7 +19,7 @@ from hmz.coganchor.agents.event import Unrecoverable
 from hmz.coganchor.beneath import copied, unlinked
 from hmz.coganchor.homes import merged, named_merger
 from hmz.coganchor.launch import Launch, signalled, spawnable
-from hmz.coganchor.owned import Process
+from hmz.coganchor.owned import Process, Refused
 from hmz.coganchor.relaying import relayed
 
 if TYPE_CHECKING:
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 __all__ = [
+    "Refused",
     "answers",
     "binding",
     "ends",

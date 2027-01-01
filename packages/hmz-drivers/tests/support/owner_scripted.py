@@ -33,7 +33,7 @@ class Scripted:
       asked: What each program was asked for with, as `process.start` and `process.run` have it.
       files: What `work.read` answers, by the path it is asked: the bytes, or why it is refused,
         in words or as what is raised.
-      homes: Each home open, by what the owner calls it.
+      homes: Each home open, by what the owner calls it: empty until a program starts in it.
       user: The user's own home of the CLI, whose files a home is given a copy of.
     """
 
@@ -43,6 +43,7 @@ class Scripted:
         self.files: dict[str, bytes | str | Refused] = {}
         self.homes: dict[str, Path] = {}
         self._made = 0
+        self._laid: set[str] = set()
 
     def session(
         self,
@@ -111,16 +112,24 @@ class Scripted:
         id_ = f"h{self._made}"
         at = self.homes[id_] = self.at / "homes" / id_
         at.mkdir(parents=True)
-        held = (
-            [one for one in self.user.iterdir() if one.is_file()]
-            if self.user is not None and self.user.is_dir()
-            else []
-        )
-        for one in held:
-            shutil.copy(one, at)
-        texts = {one.name: one.read_text(encoding="utf-8") for one in held}
+        texts = {one.name: one.read_text(encoding="utf-8") for one in self._of_user()}
         files = {name: texts.get(name) for name in asked.get("reads", ())}
         return {"home": id_, "at": str(at), "files": files}
+
+    def _of_user(self) -> list[Path]:
+        if self.user is None or not self.user.is_dir():
+            return []
+        return [one for one in self.user.iterdir() if one.is_file()]
+
+    def _lays(self, home: str) -> None:
+        """Lays a home out for the first program started in it, which finds it empty."""
+        if home in self._laid:
+            return
+        self._laid.add(home)
+        if any(self.homes[home].iterdir()):
+            raise Refused(errno.EEXIST, f"{self.homes[home]} is not empty")
+        for one in self._of_user():
+            shutil.copy(one, self.homes[home])
 
     # ------------------------------------------------------------------- programs
 
@@ -136,6 +145,8 @@ class Scripted:
     ) -> Any:
         """Has one started, held open."""
         del lines
+        if start.home:
+            self._lays(start.home)
         self.asked.append(start.said(argv, env, cwd))
         return subprocess.Popen(list(argv), env=env, cwd=cwd or start.cwd, **streams)
 

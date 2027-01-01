@@ -32,6 +32,7 @@ from hmz.coganchor.agents import (
     session_process,
 )
 from hmz.coganchor.agents.watchdog import WATCHDOG
+from hmz.coganchor.owned import Refused
 from mcode_driver.mcode_agent import (
     MiniMaxCodeAgent,
 )
@@ -180,10 +181,16 @@ def _unchanged(data: Path) -> None:
     assert not [one for one in data.rglob("*") if ".hmz" in one.name]
 
 
-def _agent(here: Here, data: Path, name: str = "s1", **runs: Any) -> MiniMaxCodeAgent:
+def _agent(
+    here: Here,
+    data: Path,
+    name: str = "s1",
+    rules: tuple[tuple[str, str], ...] = (("/", "write"),),
+    **runs: Any,
+) -> MiniMaxCodeAgent:
     made = MiniMaxCodeAgent(replace(CONFIG, memory=False))
     said = {"home": str(data), "kept": str(data), **runs}
-    made.owned = here.session(name, (("/", "write"),), **said)
+    made.owned = here.session(name, rules, **said)
     return made
 
 
@@ -328,7 +335,42 @@ def test_a_turn_whose_cli_is_killed_leaves_the_session_to_go_on(
     _unchanged(data)
 
 
-def test_a_session_that_cannot_be_brought_in_starts_no_turn(
+def test_a_file_of_a_session_that_is_kept_from_a_turn_is_not_taken_in(
+    data: Path, tmp_path: Path, mcode: Standins
+) -> None:
+    here = Here(tmp_path, "mcode")
+    agent = _agent(here, data)
+    session = agent.new()
+    session("one")
+    (mine,) = _logs(data).keys() - {"00-00-01-000-session_b3Q"}
+    for name in ("secret", "plain"):
+        (data / DAY / mine / name).write_text(name)
+    mcode.install("mcode", LISTS + MCODE)
+    rules = (("/", "write"), (str(data / DAY / mine / "secret"), "none"))
+    agent.owned = here.session(
+        "s1", rules, home=str(data), kept=str(data), answers=False
+    )
+
+    assert session("two") == "two"
+
+    seen = json.loads((tmp_path / "home" / "seen").read_text())
+    assert seen == ["messages.jsonl", "plain"]
+    assert _logs(data)[mine] == "one\ntwo\n"
+    assert (data / DAY / mine / "secret").read_text() == "secret"
+
+
+@pytest.mark.parametrize("rules", [(), (("/", "read"),), (("/", "write"),)])
+def test_a_turn_its_owner_starts_asks_nobody_for_permission(
+    data: Path, tmp_path: Path, mcode: Standins, rules: tuple[tuple[str, str], ...]
+) -> None:
+    """Its owner holds it, or nothing does."""
+    here = Here(tmp_path, "mcode")
+    _agent(here, data, rules=rules, answers=True).new()("one")
+    (call,) = mcode.calls()
+    assert call.flag("--permission") == "full"
+
+
+def test_a_session_that_is_a_link_starts_no_turn(
     data: Path, tmp_path: Path, mcode: Standins
 ) -> None:
     here = Here(tmp_path, "mcode")
@@ -339,7 +381,7 @@ def test_a_session_that_cannot_be_brought_in_starts_no_turn(
     (data / DAY / mine).rename(elsewhere)
     (data / DAY / mine).symlink_to(elsewhere)
 
-    with pytest.raises(Failed, match="cannot be taken in as the agent may read it"):
+    with pytest.raises(Failed, match="is or is in a link"):
         session("two")
 
     assert (elsewhere / "messages.jsonl").read_text() == "one\n"
@@ -424,11 +466,12 @@ def test_settings_that_are_no_text_are_not_taken_for_missing(
     session = _agent(here, data).new()
     session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "x")])
 
-    with pytest.raises(Unrecoverable, match=f"user's {name} cannot be read as text"):
+    with pytest.raises(Refused, match=f"{name} is no text in UTF-8") as why:
         session("one")
+    assert why.value.kind == "HarnessUnrecoverable"
 
     assert not mcode.calls()
-    assert not list((tmp_path / "homes").iterdir())
+    assert not (tmp_path / "homes").exists()
 
 
 @pytest.mark.parametrize("where", ["there", "apart"])
@@ -472,6 +515,14 @@ _at = pathlib.Path(os.environ["MINIMAX_DATA_DIR"])
 with open(os.path.join(os.environ["HOME"], "seen"), "a") as _seen:
     print(json.dumps({"mcp.json": json.loads((_at / "mcp.json").read_text()),
                       "config.yaml": (_at / "config.yaml").read_text()}), file=_seen)
+"""
+
+#: Notes what it has of the session it carries on.
+LISTS = r"""
+_day = pathlib.Path(os.environ["MINIMAX_DATA_DIR"], "v2", "sessions", "2026", "12", "10")
+_has = sorted(one.name for at in _day.glob("*-session_bXZ*") for one in at.iterdir())
+with open(os.path.join(os.environ["HOME"], "seen"), "a") as _seen:
+    print(json.dumps(_has), file=_seen)
 """
 
 #: Has the user change things while a turn runs.

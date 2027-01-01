@@ -30,7 +30,6 @@ import subprocess
 import threading
 from collections import deque
 from dataclasses import dataclass, field
-from pathlib import Path
 from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Any, NamedTuple, Protocol, cast
 
@@ -271,16 +270,6 @@ def _opening(edits: Edits) -> dict[str, Any]:
     return {name: value for name, value in asked.items() if value}
 
 
-def _refuses_unread(at: str | None, read: Mapping[str, str | None]) -> None:
-    """Fails where a file that a home at `at` has could not be read, for want of being text."""
-    from hmz.coganchor.agents.event import Unrecoverable
-
-    for name, text in read.items():
-        if text is None and at is not None and Path(at, name).exists():
-            why = f"the user's {name} cannot be read as text: mend that file"
-            raise Unrecoverable(1, [], "", why)
-
-
 def _writing(edits: Edits, read: Mapping[str, str | None]) -> dict[str, Any]:
     """What `home.write` is asked of it, or nothing where there is nothing to write."""
     files = edits.files(read) if callable(edits.files) else edits.files
@@ -352,6 +341,8 @@ class Start:
       session: The session it is of, or "" for a program of this machine held to nothing.
       account: The account it runs under, for one of no session.
       settled: The variables the account sets itself, which are not said again.
+      placed: The variables its placement says, which the owner sets under what is said here: each
+        is said again or unset, so that none stands beside what the driver took another for.
       cwd: Where it starts where nothing else is said.
       given: The directory of this machine that is written for it to read, or "" for none.
       home: The home it is started in.
@@ -366,6 +357,7 @@ class Start:
     session: str = ""
     account: Mapping[str, Any] | None = None
     settled: Mapping[str, str] = field(default_factory=dict[str, str])
+    placed: Mapping[str, str | None] = field(default_factory=dict[str, str | None])
     cwd: str = ""
     given: str = ""
     home: str = ""
@@ -399,8 +391,12 @@ class Start:
             asked["cwd"] = os.fspath(cwd)
         if env is not None:
             has = {**os.environ, **self.settled}
-            asked["env"] = dict(env.items() - has.items())
-            asked["unset"] = [*(has.keys() - env.keys())]
+            asked["env"] = {
+                name: value
+                for name, value in env.items()
+                if name in self.placed or has.get(name) != value
+            }
+            asked["unset"] = [*((has.keys() | self.placed.keys()) - env.keys())]
         if self.home:
             asked["home"] = self.home
         if needs := self.needs.said():
@@ -439,6 +435,13 @@ class Housed:
     def environ(self, environ: Mapping[str, str] | None) -> dict[str, str] | None:
         """The environment a process is started in it with, which is the one it had."""
         return None if environ is None else dict(environ)
+
+    def ending(self, does: Callable[[], None]) -> None:
+        """Has something done as it is closed, whoever does that, while it is there still.
+
+        Its process has ended by then. Of this process: where that is killed, it is not done.
+        """
+        self._owner.ending(self.id, does)
 
     def drop(self) -> None:
         """Closes it, its process stopped first where that still runs. Once: a second does nothing.
@@ -498,15 +501,13 @@ class Owned:
         """Has a home built and edited for the next process of the session.
 
         Raises:
-          Refused: The CLI has no such home, or it could not be built.
-          Unrecoverable: A file that `edits` reads is there and cannot be read as text. It is
-            somebody's to mend, and never taken for one that is missing.
+          Refused: The CLI has no such home, it could not be built, or a file that `edits` reads is
+            there and cannot be read as text.
         """
         owner = self.owner
         opened = owner.asks("home.open", session_id=self.session, **_opening(edits))
         home = Housed(owner, opened["home"], opened["at"])
         try:
-            _refuses_unread(home.at, opened["files"])
             if asked := _writing(edits, opened["files"]):
                 owner.asks("home.write", home=home.id, **asked)
         except BaseException:
@@ -896,6 +897,8 @@ class Owner:
         self._running: dict[str, Process] = {}
         #: The process in each home.
         self._housed: dict[str, Process] = {}
+        #: What is done as each home is closed (:meth:`ending`).
+        self._ending: dict[str, Callable[[], None]] = {}
         #: How many starts are not answered yet, and what came of programs nobody has taken yet:
         #: what one says may come before whoever started it has read that it was started.
         self._starting = 0
@@ -1107,6 +1110,11 @@ class Owner:
 
     # --------------------------------------------------------------------------- homes
 
+    def ending(self, home: str, does: Callable[[], None]) -> None:
+        """Has something done as a home is closed, once its process has ended."""
+        with self._lock:
+            self._ending[home] = does
+
     def closes(self, home: str) -> None:
         """Closes a home, its process stopped first where that still runs.
 
@@ -1115,9 +1123,14 @@ class Owner:
         """
         with self._lock:
             one = self._housed.pop(home, None)
+            does = self._ending.pop(home, None)
         if one is not None and one.poll() is None:
             one.stops(_SWEEPING)
-        self.asks("home.close", home=home)
+        try:
+            if does is not None:
+                does()
+        finally:
+            self.asks("home.close", home=home)
 
     def later(self, what: Process | str) -> None:
         """Has a process ended or a home closed by another thread, waiting for nothing here.

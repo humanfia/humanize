@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -37,9 +38,9 @@ from tests.support.doubles_agents import (
 )
 from tests.support.homes import setting
 
-from ..support.harness_owner import BUILTIN, Owner
-from ..support.harness_programs import TOOLS, starting
-from ..support.harness_talk import Talk
+from ..support.harness_owner import BUILTIN, Owner, Refused
+from ..support.harness_programs import TOOLS, fault, starting
+from ..support.harness_talk import Talk, placement
 from ..support.harness_talk import agent as agent_
 from ..support.owner_here import Here
 
@@ -826,7 +827,9 @@ def test_a_tool_of_the_flow_s_is_reached_by_the_owner_s_command(
 
 
 @pytest.mark.parametrize("how", ["cut", "killed", "let go of"])
-def test_no_runtime_is_left_of_a_turn_that_does_not_end(here: Here, how: str) -> None:
+def test_no_runtime_is_left_of_a_turn_that_does_not_end(
+    here: Here, endpoint: Endpoint, how: str
+) -> None:
     agent = _owned(here)
     session: DshSession | None = agent.new()
     assert session is not None
@@ -849,7 +852,7 @@ def test_no_runtime_is_left_of_a_turn_that_does_not_end(here: Here, how: str) ->
 
         turning = threading.Thread(target=turns)
         turning.start()
-        time.sleep(0.5)
+        _until(lambda: len(endpoint.asked) > 1)
         if how == "cut":
             session.cut(why="stop")
         else:
@@ -866,6 +869,44 @@ def test_no_runtime_is_left_of_a_turn_that_does_not_end(here: Here, how: str) ->
             base64.b64decode(one.get("data", "")) for one in here.of("process.write")
         ]
         assert not any(b'"shutdown"' in one for one in said_to)
+
+
+def test_a_runtime_for_work_on_another_machine_ends_with_each_turn(here: Here) -> None:
+    """Its owner brings what it did to that work as it ends, and the next goes on from there."""
+    agent = _owned(here)
+    assert agent.owned is not None
+    agent.owned = replace(agent.owned, afar=True)
+    session = agent.new()
+
+    for turn, said in enumerate(("one", "two"), start=1):
+        assert session(said) == said
+        assert len(here.programs.running) == turn
+        assert here.programs.last().tree() == []
+    with pytest.raises(Failed):
+        session("unfinished")
+    assert not any(ran.tree() for ran in here.programs.running.values())
+    session.close()
+
+
+def test_what_its_owner_refuses_to_start_is_said_in_its_own_words_and_once(
+    endpoint: Endpoint, tmp_path: Path
+) -> None:
+    """And not as what the SDK makes of a runtime that is gone, which another try might mend."""
+    (tmp_path / "work").mkdir()
+    owner = starting(Owner(BUILTIN / "dsh"), tmp_path)
+    refusal = fault("HarnessSandboxed", "nothing here can hold it", 403)
+    owner.on["process.start"] = lambda _asked: refusal
+    of = agent_(harness="dsh", model=CONFIG.model, effort="high")
+    talk = Talk(owner, tmp_path / "work", agent=of)
+
+    why = talk.start(prompt="one").refused()
+
+    assert str(why) == "HarnessSandboxed: nothing here can hold it"
+    assert len(owner.of("process.start")) == 1
+    assert endpoint.asked == []
+    # Nor is there anything left of it, or in the way of the next.
+    assert list(tmp_path.glob("s1/given/*")) == []
+    owner.ends()
 
 
 def test_what_left_the_group_of_a_runtime_that_is_cut_ends_with_it(here: Here) -> None:
@@ -939,3 +980,46 @@ def test_a_driver_that_is_killed_in_a_turn_leaves_no_runtime(
     gone, left = psutil.wait_procs(relays, timeout=20)
     assert (len(gone), left) == (1, [])
     owner.lets_go()
+
+
+@pytest.mark.parametrize("address", [True, False])
+@pytest.mark.parametrize("says", [("address",), ("key",), ("address", "key")])
+def test_a_key_of_this_machine_s_is_sent_to_no_address_of_a_flow_s(
+    endpoint: Endpoint,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    address: bool,
+    says: tuple[str, ...],
+) -> None:
+    """A key and where it goes are one pair, which is this machine's whatever a flow says.
+
+    Whose own address is none where this machine has none: then dsh has one by itself.
+    """
+    (tmp_path / "work").mkdir()
+    if not address:
+        monkeypatch.delenv("DEEPSEEK_BASE_URL")
+        # Nothing listens there, so that dsh reaches none off this machine.
+        monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    for flows in serving():
+        said = {"address": flows.url, "key": "sk-flow"}
+        names = {"address": "DEEPSEEK_BASE_URL", "key": "DEEPSEEK_API_KEY"}
+        harness = {"kind": "auto", "env_vars": {names[one]: said[one] for one in says}}
+        owner = starting(Owner(BUILTIN / "dsh"), tmp_path)
+        talk = Talk(
+            owner,
+            tmp_path / "work",
+            agent=agent_(harness="dsh", model=CONFIG.model, effort="high"),
+            placement=placement(tmp_path / "work", harness=harness),
+        )
+
+        if address:
+            assert talk.turn(prompt="one")["text"] == "one"
+        else:
+            with pytest.raises(Refused):
+                talk.turn(prompt="one")
+
+        assert flows.keys == []
+        assert endpoint.keys == (["sk-stand-in"] if address else [])
+        owner.ends()
+        owner.lets_go()

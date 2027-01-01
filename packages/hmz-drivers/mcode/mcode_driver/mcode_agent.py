@@ -69,7 +69,7 @@ from hmz.harnessdrivers._shared.alone import (
     migrating,
     rewriting,
 )
-from hmz.harnessdrivers._shared.placed import stays, straight, takes_in, writes
+from hmz.harnessdrivers._shared.placed import goes_back, stays, straight, writes
 from hmz.harnessdrivers._shared.ways import AUTO
 from hmz.harnessdrivers._shared.yamlcore import CoreLoader
 from hmz.harnessdrivers.engine import (
@@ -180,6 +180,9 @@ _LOCKS = ("migration.lock", "migration.lock.reclaim")
 
 #: What it notes of the layout of its databases, which it neither reads nor writes through a link.
 _LAYOUT = f"{_STATE}/{_MIGRATED}/layout-receipt.json"
+
+#: The directories its sessions are in, by year, month and day.
+_DAYS = tuple(f"{_STATE}/{_SESSIONS}{'/*' * deep}" for deep in (1, 2, 3))
 
 #: The status a tool call is stated at once it has finished, as the CLI numbers them: `2` for
 #: one that succeeded and `3` for one that failed. The earlier ones are the call being written,
@@ -558,7 +561,7 @@ class MiniMaxCodeSession(CommandSessionBase):
                     PROFILE.home_var: str(auth.parent),
                 }
             elif not self._answers():
-                self._brings(home)
+                self._brings_back(home)
             launch = self._agent.spawned(argv, home=home, **self._starts_in(home.at))
         except BaseException:
             with contextlib.suppress(OSError):
@@ -620,28 +623,32 @@ class MiniMaxCodeSession(CommandSessionBase):
         runs = self._agent.runs
         return runs is not None and runs.answers
 
-    def _brings(self, home: Any) -> None:
-        """Has what no link may lead to copied into the home of a turn, as the agent may read it.
+    def _copies(self) -> tuple[str, ...]:
+        """What a home has a copy of where nothing is answered: what no link may lead to.
 
-        What is copied into a home as that is built does not go back. So this is beside that:
-        the note of the layout, and the directory of the session that the turn carries on. Of
-        what the turn then changes all goes back, and nothing of what it did not.
+        The note of the layout, and the directory of the session that the turn carries on.
+        """
+        if self._answers():
+            return ()
+        if self._id is None:
+            return (_LAYOUT,)
+        return _LAYOUT, f"{_DAYS[-1]}/*-{_folder(self._id)}"
+
+    def _brings_back(self, home: Any) -> None:
+        """Has what a turn changes of :meth:`_copies` be the user's once it has ended.
 
         Raises:
-          Unrecoverable: It could not all be.
+          Unrecoverable: One of them is a link, or in one, where the CLI itself writes nothing.
         """
         whence = Path(self._home())
-        found = [whence / _LAYOUT]
-        if self._id is not None:
-            found += whence.glob(f"{_STATE}/{_SESSIONS}/*/*/*/*-{_folder(self._id)}")
-        for one in found:
-            name = str(one.relative_to(whence))
-            try:
-                if one.exists() and not os.path.lexists(f"{home.at}/{name}"):
-                    takes_in(self._agent, str(one), home.at, name)
-            except OSError as why:
-                said = f"{name} cannot be taken in as the agent may read it: {why}"
-                raise _refused(said) from why
+        found = [_LAYOUT]
+        for path in self._copies():
+            if "*" in path:
+                found += [str(one.relative_to(whence)) for one in whence.glob(path)]
+        try:
+            goes_back(self._agent, home, str(whence), found)
+        except OSError as why:
+            raise _refused(f"{why}, through which MiniMax Code writes nothing") from why
 
     def _edits(self) -> Edits:
         """What is asked of the home each turn is started in.
@@ -657,7 +664,7 @@ class MiniMaxCodeSession(CommandSessionBase):
 
         Where a path can be answered with another, the sessions are where they are kept all the
         same (:meth:`_starts_in`). Where none can, each is a link but the one the turn carries
-        on, which is left out: :meth:`_brings` copies it in.
+        on, which is a copy (:meth:`_copies`).
 
         Beside that, the flow's callbacks, where any are offered -- asked of the agent's toolbox
         as each turn is started, so a turn after the flow changed what it offers is told what it
@@ -675,11 +682,7 @@ class MiniMaxCodeSession(CommandSessionBase):
         own = [_STATE, sessions, migrated, f"{migrated}/{_RECEIPTS}"]
         without = [f"{migrated}/{lock}" for lock in _LOCKS]
         if not self._answers():
-            days = [f"{sessions}{'/*' * deep}" for deep in (1, 2, 3)]
-            own += days
-            without.append(_LAYOUT)
-            if self._id is not None:
-                without.append(f"{days[-1]}/*-{_folder(self._id)}")
+            own += _DAYS
 
         def files(read: Mapping[str, str | None]) -> dict[str, str]:
             says: dict[str, str] = {}
@@ -694,6 +697,7 @@ class MiniMaxCodeSession(CommandSessionBase):
             files=files,
             without=tuple(without),
             own=tuple((path, True) for path in own),
+            copies=tuple((path, ()) for path in self._copies()),
             makes=(migrated, *(() if self._is_kept() else (f"{_STATE}/{_DATABASES}",))),
         )
 

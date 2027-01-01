@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -15,6 +16,7 @@ from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.owned import Permit
 from hmz.harnessdrivers._shared.placed import (
     Grant,
+    goes_back,
     grant,
     is_here,
     is_local,
@@ -27,7 +29,8 @@ from hmz.harnessdrivers._shared.placed import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
+    from pathlib import Path
 
 
 def _agent(where: str | None, *, afar: bool = False) -> Any:
@@ -279,3 +282,124 @@ def test_what_is_held_to_nothing_and_what_nobody_holds_are_told_apart() -> None:
     assert grant(_held(_permit(fenced=False))) == Grant(
         online=True, open=True, writes=True, outward=True, plain=True, roots=("/",)
     )
+
+
+class _Home:
+    """A home of an owner's, whose copy of the user's is made once what it is to have is said."""
+
+    def __init__(self, at: Path) -> None:
+        self.at = str(at)
+        self.closes: Callable[[], None] = lambda: None
+
+    def ending(self, does: Callable[[], None]) -> None:
+        self.closes = does
+
+
+def _says(at: Path, text: str, *, when: int) -> None:
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.write_text(text)
+    os.utime(at, (when, when))
+
+
+@pytest.fixture
+def copied(tmp_path: Path) -> tuple[Path, Path, _Home]:
+    """A directory of the user's, a home that is to have a copy of `s` and `note`, and that."""
+    users, home = tmp_path / "users", tmp_path / "home"
+    home.mkdir()
+    for name in ("s/log", "s/in/kept", "s/mine", "note"):
+        _says(users / name, "before", when=1_000)
+    return users, home, _Home(home)
+
+
+def _copies(users: Path, home: Path) -> None:
+    for name in ("s/log", "s/in/kept", "s/mine", "note"):
+        _says(home / name, (users / name).read_text(), when=1_000)
+
+
+def _free(*, write: bool) -> Callable[[str], bool]:
+    del write
+    return lambda _at: True
+
+
+def test_what_a_program_changes_of_a_copy_goes_back_and_nothing_else(
+    copied: tuple[Path, Path, _Home],
+) -> None:
+    users, home, housed = copied
+    goes_back(
+        cast("Any", SimpleNamespace(permits=_free)),
+        cast("Any", housed),
+        str(users),
+        ("s", "note"),
+    )
+    _copies(users, home)
+    _says(home / "s/log", "more", when=2_000)
+    _says(home / "s/in/new", "new", when=2_000)
+    _says(home / "s/mine", "ours", when=2_000)
+    _says(home / "beside", "beside", when=2_000)
+    # The user's by then, of what the program changed, and of what it did not.
+    _says(users / "s/mine", "theirs", when=3_000)
+    (users / "note").unlink()
+
+    housed.closes()
+
+    found = {
+        str(one.relative_to(users)): one.read_text()
+        for one in users.rglob("*")
+        if one.is_file()
+    }
+    assert found == {
+        "s/log": "more",
+        "s/in/kept": "before",
+        "s/in/new": "new",
+        "s/mine": "theirs",
+    }
+
+
+def test_what_goes_back_goes_through_no_link_and_nowhere_an_agent_may_not_write(
+    copied: tuple[Path, Path, _Home], tmp_path: Path
+) -> None:
+    users, home, housed = copied
+    _says(tmp_path / "secret", "secret", when=3_000)
+    (tmp_path / "elsewhere").mkdir()
+
+    def permits(*, write: bool) -> Callable[[str], bool]:
+        assert write
+        return lambda at: at != str(users / "s" / "log")
+
+    agent = cast("Any", SimpleNamespace(permits=permits))
+    goes_back(agent, cast("Any", housed), str(users), ("s", "note"))
+    _copies(users, home)
+    _says(home / "s/log", "more", when=2_000)
+    # A link in the home leads to nothing that is taken for the program's own.
+    (home / "s/stolen").symlink_to(tmp_path / "secret")
+    (home / "s/there").symlink_to(tmp_path)
+    # Nor does one of the user's lead what is the program's elsewhere.
+    _says(home / "s/in/kept", "more", when=2_000)
+    (users / "s/in/kept").unlink()
+    (users / "s/in").rmdir()
+    (users / "s/in").symlink_to(tmp_path / "elsewhere")
+    _says(home / "note", "more", when=2_000)
+    (users / "note").unlink()
+    (users / "note").symlink_to(tmp_path / "elsewhere" / "note")
+
+    housed.closes()
+
+    assert sorted(one.name for one in (users / "s").iterdir()) == ["in", "log", "mine"]
+    assert (users / "s/log").read_text() == "before"
+    assert list((tmp_path / "elsewhere").iterdir()) == []
+    assert (users / "note").is_symlink()
+
+
+def test_what_is_or_is_in_a_link_is_not_copied_to_go_back(
+    copied: tuple[Path, Path, _Home], tmp_path: Path
+) -> None:
+    users, _, housed = copied
+    (users / "s").rename(tmp_path / "s")
+    (users / "s").symlink_to(tmp_path / "s")
+    agent = cast("Any", SimpleNamespace(permits=_free))
+    for name in ("s", "s/in"):
+        with pytest.raises(OSError, match=f"{name} is or is in a link"):
+            goes_back(agent, cast("Any", housed), str(users), (name,))
+    # The directory itself may be one, as where somebody keeps it elsewhere.
+    (tmp_path / "linked").symlink_to(users)
+    goes_back(agent, cast("Any", housed), str(tmp_path / "linked"), ("note",))

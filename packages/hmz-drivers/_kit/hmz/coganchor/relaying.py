@@ -70,10 +70,13 @@ class Relayed(list[str]):
 
     Attributes:
       process: What the owner started last of it, or None before it has started any.
+      refused: Why the owner started none the last time it was asked, or None where it did. The
+        library is told that its harness ended, and has it in its own words.
     """
 
     def __init__(self, launch: Launch, start: Start, given: Path) -> None:
         self.process: Process | None = None
+        self.refused: Refused | None = None
         self._launch = launch
         self._start = start
         self._at = given / f"relay-{secrets.token_hex(4)}.sock"
@@ -120,6 +123,7 @@ class Relayed(list[str]):
             try:
                 process = self._starts(said)
             except OSError as why:
+                self.refused = why if isinstance(why, Refused) else None
                 os.close(reads)
                 with os.fdopen(writes[1], "wb", closefd=True) as err:
                     err.write(f"{self._launch[0]}: {why}\n".encode())
@@ -161,6 +165,7 @@ class Relayed(list[str]):
             cwd=None if cwd == str(Path.cwd()) else cwd,
             stdin=subprocess.PIPE,
         )
+        self.refused = None
         return self.process
 
     @staticmethod
