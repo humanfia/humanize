@@ -379,6 +379,18 @@ def test_a_copy_starts_none_on_another_machine_without_humanize_s_agents(
     assert not spawned
 
 
+def test_a_copy_takes_its_turns_on_another_machine_as_no_agent_of_humanize_s(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_answering(*_SAID))
+    agent = _agent(machine=afar(monkeypatch, tmp_path))
+    heard(agent)
+
+    assert _turn(agent.new(tmp_path))[-1].text == "done"
+
+    assert "--agent" not in spawned[0].args
+
+
 def test_humanize_s_agents_hold_it_on_another_machine_whose_home_carries_them(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

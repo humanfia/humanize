@@ -11,7 +11,10 @@ answering with what it said.
 
 from __future__ import annotations
 
+import gc
+import json
 import sys
+import tempfile
 from dataclasses import replace
 from itertools import pairwise
 from typing import TYPE_CHECKING
@@ -110,6 +113,11 @@ def turn(said):
              "response": "", "error": "it could not finish", "num_turns": 0,
              "usage": {"input_tokens": 1, "output_tokens": 0}}})
         sys.exit(0)
+    if said == "denied":
+        denied = [{"tool_name": "run_command", "reason": "held for review"}]
+        out({"event": "result", "result": {"conversation_id": talk, "status": "SUCCESS",
+             "response": said, "num_turns": 1, "denied_actions": denied}})
+        return
     step(0, "ACTIVE", "THINKING", text_delta="thinking about " + said)
     step(1, "ACTIVE", "TOOL", tool_name="run_command", tool_info={"command": "echo " + said})
     step(1, "DONE", "TOOL", tool_name="run_command")
@@ -326,18 +334,129 @@ def test_a_fence_pinned_for_a_conversation_is_no_sandbox_asked_of_agy(
 def test_tools_carried_where_agy_would_run_its_commands_are_refused(
     agy: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, afar: bool
 ) -> None:
-    """Naming where it works, and no mirror of Humanize's own of work that is elsewhere."""
+    """Naming where it works, and no mirror of Humanize's own of work that is elsewhere.
+
+    The temporary directory too sorts before that here.
+    """
     monkeypatch.setattr(AntigravityCLIAgent, "works_afar", afar)
+    (tmp_path / "t").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "t"))
     agent = AntigravityCLIAgent(CONFIG)
-    (tmp_path / "b").mkdir()
+    (tmp_path / "work").mkdir(exist_ok=True)
     _given(tmp_path / "a", monkeypatch)
-    session = agent.new(tmp_path / "b")
+    session = agent.new(tmp_path / "work")
     session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
 
     with pytest.raises(Unserved, match="first of its directories") as refused:
         session("call secret")
     assert ("the mirror of its work" in str(refused.value)) is afar
     assert agy.calls() == []
+    assert not list((tmp_path / "t").iterdir())
+
+
+@pytest.mark.parametrize("ends", ["closed", "stopped", "let go of", "failed"])
+def test_tools_carried_beside_what_it_is_given_are_gone_with_the_session(
+    agy: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ends: str
+) -> None:
+    """Where what it is given sorts first, as a project in `/srv` or `/tmp` does beside that."""
+    (tmp_path / "x").mkdir()
+    (tmp_path / "work").mkdir(exist_ok=True)
+    _given(tmp_path / "a", monkeypatch)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "x"))
+    agent = AntigravityCLIAgent(CONFIG)
+    session = agent.new(tmp_path / "work")
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "kiwi")])
+
+    assert session("hello") == "hello"
+
+    (made,) = (tmp_path / "x").iterdir()
+    assert made.name.startswith("~hmz.")
+    assert made.stat().st_mode & 0o777 == 0o700
+    assert list(made.glob(".agents/plugins/*/mcp_config.json"))
+    assert not list((tmp_path / "a").iterdir())
+    added = [
+        value for flag, value in pairwise(agy.calls()[-1].argv) if flag == "--add-dir"
+    ]
+    assert added[-1] == str(made)
+    match ends:
+        case "closed":
+            session.close()
+        case "stopped":
+            agent.stop()
+        case "failed":
+            with pytest.raises(Failed):
+                session("crash")
+            session.close()
+        case _:
+            del session, agent
+            gc.collect()
+    assert not list((tmp_path / "x").iterdir())
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_has_it_read_the_flows_tools_out_of_a_directory_of_their_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Made anew for each process, as what the agent runs may write where that is."""
+    (tmp_path / "t").mkdir()
+    (tmp_path / "srv").mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "t"))
+    here = Here(tmp_path, "agy")
+    agent = AntigravityCLIAgent(CONFIG)
+    agent.owned = here.session(
+        rules=[("/", "read")],
+        cwd=str(tmp_path / "srv"),
+        tools=(sys.executable, "-c", TOOLS, "secret"),
+    )
+    session = agent.new(tmp_path / "srv")
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
+
+    for _ in range(2):
+        assert session("call secret") == "{}"
+        (made,) = (tmp_path / "t").iterdir()
+        started = here.of("process.start")[-1]
+        assert started["needs"] == {"read": [str(made)]}
+        assert str(made) in started["argv"]
+        here.loses()
+    session.offers(None)
+    assert session("hello") == "hello"
+    assert "needs" not in here.of("process.start")[-1]
+    session.close()
+    assert not list((tmp_path / "t").iterdir())
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_is_told_what_agy_still_refuses_it(tmp_path: Path) -> None:
+    here = Here(tmp_path, "agy")
+    agent = AntigravityCLIAgent(CONFIG)
+    agent.owned = here.session(rules=[("/", "read"), (str(here.at / "work"), "write")])
+
+    (notice,) = [
+        one.text for one in agent.new().stream("denied") if one.kind == "notice"
+    ]
+
+    assert "run_command (held for review)" in notice
+    assert "admin controls" in notice
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_is_told_once_what_its_admin_settings_hold_it_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = tmp_path / "admin_settings.json"
+    controls = {"outsideWorkspaceFileAccessPolicy": "deny"}
+    admin.write_text(json.dumps({"adminControls": controls}))
+    monkeypatch.setattr(AntigravityCLIAgent, "admin", admin)
+    here = Here(tmp_path, "agy")
+    agent = AntigravityCLIAgent(CONFIG)
+    agent.owned = here.session(rules=[("/", "read"), (str(here.at / "work"), "write")])
+    session = agent.new()
+
+    said = [*session.stream("one"), *session.stream("two")]
+
+    (notice,) = [one.text for one in said if one.kind == "notice"]
+    assert "outside its workspace" in notice
+    assert str(admin) in notice
 
 
 @pytest.mark.usefixtures("standin")
@@ -459,9 +578,9 @@ def test_an_owner_that_runs_it_elsewhere_cannot_have_it_offered_the_flows_tools(
     agent.owned = here.session(where="there", given=None, unpacked=None)
     session = agent.new()
 
+    with pytest.raises(NotImplementedError, match="where this machine starts it"):
+        session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
+    session.offers(None)
     assert session("hello") == "hello"
     # Its own home there, which nothing but a flag of the target's would move.
     assert not here.of("home.write")
-    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
-    with pytest.raises(NotImplementedError, match="on this machine"):
-        session("call secret")

@@ -314,7 +314,14 @@ class Programs:
             return None
         # One of no session works anywhere.
         works = self.at / "work" if (self.at / "work").is_dir() else self.at
-        env |= {**account.get("env", {}), **asked.get("env", {})}
+        # What the placement says lies over the account's and under what the driver says.
+        harness: dict[str, Any] = opened.get("placement", {}).get("harness") or {}
+        placed: dict[str, Any] = harness.get("env_vars") or {}
+        for name, value in {**account.get("env", {}), **placed}.items():
+            env.pop(name, None)
+            if value is not None:
+                env[name] = value
+        env |= asked.get("env", {})
         if home := asked.get("home"):
             at = self.homes[home]["at"]
             if self.keeps.flag:
@@ -339,6 +346,8 @@ class Programs:
     def _start(self, asked: dict[str, Any]) -> dict[str, Any]:
         if ("session_id" in asked) == ("account" in asked):
             return fault("InvalidParams", "a session or an account", -32602)
+        if (why := _misnamed(asked)) is not None:
+            return why
         takes = asked.get("input", True)
         ran = self._spawned(asked, subprocess.PIPE if takes else subprocess.DEVNULL)
         if ran is None:
@@ -391,6 +400,8 @@ class Programs:
         one.told.set()
 
     def _run(self, asked: dict[str, Any]) -> dict[str, Any]:
+        if (why := _misnamed(asked)) is not None:
+            return why
         ran = self._spawned(asked, subprocess.PIPE)
         if ran is None:
             said = f"{asked['argv'][0]} is not installed here"
@@ -505,6 +516,17 @@ class Programs:
         held = self.homes[asked["home"]]
         if held["program"] is not None:
             return fault("Conflict", "its process was started")
+        opened = self.opened.get(held["asked"]["session_id"], {})
+        if opened.get("runs", {}).get("where") == "there":
+            named = {
+                "own": "directories of its own",
+                "copies": "copies",
+                "files": "files",
+            }
+            for name, what in named.items():
+                if asked.get(name):
+                    said = f"A home on another machine cannot be given {what}."
+                    return fault("UnsupportedOperation", said)
         at = held["at"]
         for one in asked.get("makes", []):
             (self._user() / one).mkdir(parents=True, exist_ok=True)
@@ -553,6 +575,17 @@ class Programs:
         if not at.is_file():
             return {"data": None}
         return {"data": base64.b64encode(at.read_bytes()).decode()}
+
+
+def _misnamed(asked: dict[str, Any]) -> dict[str, Any] | None:
+    """What refuses a program that is said to need a path that is not absolute, or None."""
+    needs: dict[str, list[str]] = asked.get("needs") or {}
+    for what in ("read", "write"):
+        for path in needs.get(what, []):
+            if not Path(path).is_absolute():
+                why = f"needs.{what}: {path!r} is no absolute path"
+                return fault("InvalidParams", why, -32602)
+    return None
 
 
 def _sends(one: psutil.Process, number: int) -> None:

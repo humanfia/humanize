@@ -62,6 +62,7 @@ from hmz.harnessdrivers._shared.placed import (
     is_permitted,
     ported,
     refuses_gate,
+    stays,
     users_said,
     work_of,
     writes,
@@ -1578,5 +1579,11 @@ class QwenCodeAgent(AgentBase):
         return spec
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> QwenCodeSession:
-        """Opens a new Qwen Code session, in the directory it is given or in this one."""
+        """Opens a new Qwen Code session, in the directory it is given or in this one.
+
+        Raises:
+          NotImplementedError: Its owner runs the CLI on another machine than this, which is given
+            no `settings.json` of a session's.
+        """
+        stays(self)
         return QwenCodeSession(self, cwd)

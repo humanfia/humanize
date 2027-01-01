@@ -79,7 +79,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.placed import is_permitted
+from hmz.harnessdrivers._shared.placed import is_permitted, is_there
 from hmz.harnessdrivers.engine import (
     EVERYWHERE,
     SUBAGENTS,
@@ -613,9 +613,17 @@ class CursorSession(CommandSessionBase):
 
         Raises:
           Unserved: If the agent is held to no fence (:func:`_unasked`).
+          NotImplementedError: If Cursor runs on the machine of its work, whose home is given no
+            file: its owner may open the session again with the CLI on this one.
         """
         if tools:
-            _unasked(self._agent)
+            agent = self._agent
+            if is_there(agent, agent.config):
+                raise NotImplementedError(
+                    f"{_COMMAND} is offered the flow's mcp-mode tools only where this machine "
+                    "starts it; pass no harness_env, or a LocalEnv"
+                )
+            _unasked(agent)
         super().offers(tools)
 
     def _edits(self) -> Edits | None:

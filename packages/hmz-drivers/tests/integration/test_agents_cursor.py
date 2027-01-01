@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
@@ -33,9 +33,6 @@ from tests.support.doubles_agents import MCP, Standins, kinds, standins
 from tests.support.homes import setting
 
 from ..support.owner_here import Here, owning
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 CONFIG = CursorAgentConfig(model="composer-2.5", effort="high")
 
@@ -287,6 +284,37 @@ def test_an_owner_that_holds_it_to_nothing_has_every_tool_run_unasked(
 
     assert session("servers") == "humanize"
     assert "--force" in here.of("process.start")[0]["argv"]
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_is_named_no_directory_by_a_relative_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", "rel")
+    here = Here(tmp_path, "cursor-agent")
+    agent = CursorAgent(CONFIG)
+    agent.owned = here.session(rules=[("/", "read")])
+
+    assert agent.new()("hello") == "hello"
+
+    (started,) = here.of("process.start")
+    assert started["needs"] == {"write": [str(Path.home() / ".config/cursor")]}
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_that_runs_it_elsewhere_cannot_have_it_offered_the_flows_tools(
+    tmp_path: Path,
+) -> None:
+    here = Here(tmp_path, "cursor-agent")
+    agent = CursorAgent(CONFIG)
+    agent.owned = here.session(where="there", given=None, unpacked=None)
+    session = agent.new()
+
+    with pytest.raises(NotImplementedError, match="where this machine starts it"):
+        session.offers([ReflectiveTool("shout", "Shouts a word.", _shouting, Word)])
+    session.offers(None)
+    assert session("hello") == "hello"
+    assert not here.of("home.write")
 
 
 #: A stand-in `cursor-agent --list-models`: the heading, a coloured line, and the tip.

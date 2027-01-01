@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.harnessdrivers._shared.placed import (
     account_of,
+    directory,
     is_here,
     is_online,
     is_permitted,
@@ -56,7 +57,8 @@ from hmz.harnessdrivers.engine import (
 from .agy_profile import PROFILE
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    import tempfile
+    from collections.abc import Iterable, Iterator, Mapping
 
     from pydantic import BaseModel
 
@@ -710,6 +712,8 @@ class AntigravityCLISession(StreamSessionBase):
         self._previous = Usage()
         self._announced: str | None = None
         self._launched: tuple[object, ...] | None = None
+        #: Where the plugin of the process started last is, where not among what it is given.
+        self._apart: tempfile.TemporaryDirectory[str] | None = None
         self._requested: tuple[object, ...] = ()
 
     def _stream(
@@ -898,7 +902,25 @@ class AntigravityCLISession(StreamSessionBase):
         # Asked where it runs first, as that has a machine of the work brought up that is to say.
         if _homes_itself(agent.node().args) or (not is_here(agent) and is_there(agent)):
             return None
+        if agent.runs is None and not is_here(agent):
+            # On a third machine, where only an owner writes into a home: nothing is asked of it
+            # where the turn is started as none of them.
+            return None if _defined(agent, agent.config) is None else _AGENTS
         return _AGENTS
+
+    def _starts(self) -> Mapping[str, Any]:
+        """With the plugin to read, where that is not among what the CLI is given."""
+        if self._apart is None or not self._offered():
+            return {}
+        return {"needs": {"read": [str(Path(self._apart.name).resolve())]}}
+
+    def close(self) -> None:
+        """Ends the conversation, and takes away the directory made for its plugin."""
+        super().close()
+        with cast("AntigravityCLIAgent", self._agent).plugging:
+            if self._apart is not None:
+                self._apart.cleanup()
+                self._apart = None
 
     def offers(self, tools: Iterable[Any] | None) -> None:
         """Says which of the flow's callbacks the agent may reach for, as every session does.
@@ -907,8 +929,15 @@ class AntigravityCLISession(StreamSessionBase):
           Unserved: If agy's admin settings turn off plugins or MCP servers, the way those
             callbacks reach it (:func:`_plug`): refused where they are offered rather than at
             a turn that would run without them.
+          NotImplementedError: If agy runs on another machine, which has no file of this one: its
+            owner may open the session again with the CLI on this one.
         """
         agent = cast("AntigravityCLIAgent", self._agent)
+        if tools and not is_here(agent, agent.config):
+            raise NotImplementedError(
+                f"{_COMMAND} is offered the flow's mcp-mode tools only where this machine "
+                "starts it; pass no harness_env, or a LocalEnv"
+            )
         admin = agent._policed(agent.config)  # noqa: SLF001 -- its own agent's
         if tools and admin is not None and (admin.plugins or admin.mcp):
             off = (
@@ -932,27 +961,39 @@ class AntigravityCLISession(StreamSessionBase):
         """The directory carrying the flow's callbacks, as it is added to the turn.
 
         agy runs the agent's commands in the first of its workspace directories by name, so
-        this one has to sort after the session's.
+        this one has to sort after the session's: among what the CLI is given to load, where that
+        does, and in a directory of its own under the temporary one otherwise, which is made anew
+        for each process, as the programs of the agent's may write there.
 
         Returns:
           Its path.
 
         Raises:
-          NotImplementedError: If agy runs on another machine, which has no file of this one.
           Unserved: If it would sort first, which is a turn whose commands would run in it
             rather than in the session's directory.
         """
         agent = cast("AntigravityCLIAgent", self._agent)
-        if not is_here(agent):
-            raise NotImplementedError(
-                f"{_COMMAND} is offered the flow's tools only where it runs on this machine"
-            )
-        root = agent.given().resolve() / _TOOLS
-        with agent.plugging:
-            _plug(root, agent.toolbox)
         working = Path(self._workspace())
-        # Both as said and as resolved: which of the two agy sorts is its own business.
-        if any(str(root) < str(one) for one in (working, working.resolve())):
+
+        def sorts_first(one: Path) -> bool:
+            # Both as said and as resolved: which of the two agy sorts is its own business.
+            return any(str(one) < str(at) for at in (working, working.resolve()))
+
+        with agent.plugging:
+            if self._apart is not None:
+                self._apart.cleanup()
+                self._apart = None
+            root = agent.given().resolve() / _TOOLS
+            if sorts_first(root):
+                made = directory(prefix="~hmz.")
+                root = Path(made.name).resolve()
+                if not sorts_first(root):
+                    self._apart = made
+                else:
+                    made.cleanup()
+            if not sorts_first(root):
+                _plug(root, agent.toolbox)
+        if sorts_first(root):
             # The mirror of work elsewhere is Humanize's own, which says nothing to anyone.
             where = "the mirror of its work" if agent.works_afar else str(working)
             raise Unserved(

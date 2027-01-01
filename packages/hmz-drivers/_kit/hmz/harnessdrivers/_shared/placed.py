@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import posixpath
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -29,6 +30,7 @@ __all__ = [
     "Grant",
     "Reach",
     "account_of",
+    "directory",
     "grant",
     "granted",
     "hosts_needed",
@@ -47,12 +49,40 @@ __all__ = [
     "sign_in",
     "signed",
     "starts_in",
+    "stays",
     "trusts_own_sandbox",
     "users_own",
     "users_said",
     "work_of",
     "writes",
 ]
+
+
+def directory(
+    among: str | Path | None = None, prefix: str = "hmz."
+) -> tempfile.TemporaryDirectory[str]:
+    """A directory that this user alone enters, gone once it is cleaned up or let go of.
+
+    Args:
+      among: The one that it is made in, or None for the temporary directory.
+      prefix: What its name begins with.
+    """
+    return tempfile.TemporaryDirectory(
+        prefix=prefix, dir=among, ignore_cleanup_errors=True
+    )
+
+
+def stays(agent: AgentBase) -> None:
+    """Refuses a session whose owner runs its CLI on another machine, for a CLI only driven here.
+
+    Raises:
+      NotImplementedError: For such a session, which its owner may open again with the CLI here.
+    """
+    if agent.runs is not None and agent.runs.where != "here":
+        raise NotImplementedError(
+            f"{agent.backend} is driven only where this machine starts it; "
+            "pass no harness_env, or a LocalEnv"
+        )
 
 
 def account_of(agent: AgentBase, config: AgentConfig) -> Provider | None:
