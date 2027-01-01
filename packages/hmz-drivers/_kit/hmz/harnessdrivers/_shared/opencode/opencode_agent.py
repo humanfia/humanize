@@ -27,6 +27,7 @@ turn's workspace and fence, never connected to the user's background service.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -40,10 +41,10 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from hmz.harnessdrivers._shared.clouds import place
 from hmz.harnessdrivers._shared.placed import (
     Reach,
+    hosts_needed,
     is_here,
     is_online,
     reach,
-    signed,
     starts_in,
     users_own,
     writes,
@@ -702,7 +703,8 @@ class OpencodeSession(CommandSessionBase):
 
     def _starts(self) -> Mapping[str, Any]:
         """What each process of it reaches beyond the session's permission: its model's host."""
-        hosts = cast("OpencodeAgent", self._agent).hosts(self._workspace())
+        agent = cast("OpencodeAgent", self._agent)
+        hosts = hosts_needed(agent, agent.hosts, self._workspace())
         return {"needs": {"hosts": hosts}} if hosts else {}
 
     def _environment(self) -> dict[str, str]:
@@ -1258,10 +1260,12 @@ class OpencodeAgent(AgentBase):
     def fenced(self) -> Any:
         """The fence of a CLI this process starts, with :meth:`hosts` let through."""
         fence = super().fenced()
-        return fence if fence is None else fence.granting(hosts=self.hosts())
+        if fence is None:
+            return None
+        return fence.granting(hosts=self.hosts(self._environ() or os.environ))
 
-    def hosts(self, work: str = "") -> list[str]:
-        """The host of the model API that its user's configuration points the model at.
+    def hosts(self, environ: Mapping[str, str], work: str | None = None) -> list[str]:
+        """The host of the model API that its configuration points the model at.
 
         What pi's `models.json` is to pi, its config is here: a provider of its own, at a
         `baseURL` written there and in no variable. A gateway declared there would be cut off at
@@ -1272,24 +1276,28 @@ class OpencodeAgent(AgentBase):
         let through is the one the CLI will use: `config.json`, `<name>.json` and
         `<name>.jsonc` in its directory under `$XDG_CONFIG_HOME`, the file `<NAME>_CONFIG`
         names, then `<NAME>_CONFIG_CONTENT` itself -- each JSON with comments, and with its
-        `{env:VAR}` said as the variable. By the variables of its account, or of this machine,
-        and never by one a flow sets. Nor a project's own config: a host a repository's file
+        `{env:VAR}` said as the variable. Not a project's own config: a host a repository's file
         named would be one the repository, or the agent writing into it, opened past a cut
-        network. So a file that any of those variables names and that is in `work` is not read.
+        network.
 
         Args:
-          work: Where the session works, or "" where that is not known.
+          environ: What the CLI finds its config by.
+          work: Where the session works, for what its user's own files say alone, or None for
+            whatever files those are.
         """
         import json5
 
-        environ = signed(self)
         named, variable = self.configured, self.configured.upper()
         at = Path(environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / named
         files = [at / "config.json", at / f"{named}.json", at / f"{named}.jsonc"]
         if chosen := environ.get(f"{variable}_CONFIG"):
             files.append(Path(chosen))
-        # A file that is not there is one the CLI skips too.
-        texts = [text for one in files if (text := users_own(one, work)) is not None]
+        texts: list[str] = []
+        for one in files:
+            # A file that is not there is one the CLI skips too.
+            with contextlib.suppress(OSError, UnicodeError):
+                if (text := users_own(one, work)) is not None:
+                    texts.append(text)
         if content := environ.get(f"{variable}_CONFIG_CONTENT"):
             texts.append(content)
         provider = self.config.model.partition("/")[0]

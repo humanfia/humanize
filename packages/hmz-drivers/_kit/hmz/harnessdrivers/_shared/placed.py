@@ -28,6 +28,7 @@ __all__ = [
     "Reach",
     "grant",
     "granted",
+    "hosts_needed",
     "in_mirror",
     "is_here",
     "is_local",
@@ -297,8 +298,12 @@ def reach(agent: AgentBase) -> Reach | None:
     if is_here(agent) and runs.kept:
         writes.append(runs.kept)
     fence = Fence.of(
-        # What a permission says of where the CLI works says nothing of the home that is in.
-        rules=[("." if path == runs.cwd else path, one) for path, one in permit.rules],
+        # What a permission says of where the CLI works says nothing of the home that is in, but
+        # for one that is said of the home itself.
+        rules=[
+            ("." if path == runs.cwd and not permit.whole else path, one)
+            for path, one in permit.rules
+        ],
         online=permit.online,
         workdir=runs.cwd,
         home=home,
@@ -401,15 +406,43 @@ def signed(agent: AgentBase) -> dict[str, str]:
     return composed(agent.provider, named(agent.backend))
 
 
-def users_own(path: str | os.PathLike[str], work: str = "") -> str | None:
+def hosts_needed(
+    agent: AgentBase,
+    hosts: Callable[[Mapping[str, str], str | None], list[str]],
+    work: str,
+) -> list[str]:
+    """The hosts that the owner of an agent's CLI is asked to let it reach.
+
+    Those that the CLI is configured to call, by all that it reads, and of them the ones that its
+    user configures it to call: never one that a flow or a project says alone, nor one that it is
+    configured away from.
+
+    Args:
+      agent: The agent.
+      hosts: Those that an environment has it call, by every file it names; or by its user's own
+        alone, given where the CLI works.
+      work: Where that is.
+    """
+    of: Any = agent
+    environ = of._environ() or os.environ  # noqa: SLF001
+    trusted = hosts(signed(agent), work)
+    return [one for one in hosts(environ, None) if one in trusted]
+
+
+def users_own(path: str | os.PathLike[str], work: str | None = "") -> str | None:
     """A file that its user configures a CLI by, as text, or None where there is none.
 
     None too for one that a relative path names, which is wherever the CLI works, and for one that
     lies in `work`, links followed, unless the user's home does as well: a project's, and so for
-    whoever writes in it to change, which is not to open a host.
+    whoever writes in it to change, which is not to open a host. With None for `work`, whoever's
+    it is.
+
+    Raises:
+      OSError: If it is there and cannot be read.
+      ValueError: If it is not text.
     """
     at = Path(path)
-    if not at.is_absolute():
+    if work is not None and not at.is_absolute():
         return None
     if work:
         real, root = at.resolve(), Path(work).resolve()
@@ -418,7 +451,7 @@ def users_own(path: str | os.PathLike[str], work: str = "") -> str | None:
             return None
     try:
         return at.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
+    except FileNotFoundError:
         return None
 
 

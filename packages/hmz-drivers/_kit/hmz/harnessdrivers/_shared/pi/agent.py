@@ -40,9 +40,9 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from hmz.harnessdrivers._shared.clouds import place
 from hmz.harnessdrivers._shared.host import places
 from hmz.harnessdrivers._shared.placed import (
+    hosts_needed,
     is_online,
     ported,
-    signed,
     starts_in,
     users_own,
     users_said,
@@ -780,7 +780,8 @@ class PiSession(StreamSessionBase):
 
     def _starts(self) -> Mapping[str, Any]:
         """What each process of it reaches beyond the session's permission: its model's host."""
-        hosts = cast("PiAgent", self._agent).hosts(self._workspace())
+        agent = cast("PiAgent", self._agent)
+        hosts = hosts_needed(agent, agent.hosts, self._workspace())
         return {"needs": {"hosts": hosts}} if hosts else {}
 
     #: The command a process is asked for its commands with, or "" for a fork that says them
@@ -1422,10 +1423,10 @@ class PiAgent(AgentBase):
         fence = super().fenced()
         if fence is None:
             return None
-        hosts = self.hosts()
+        hosts = self.hosts(self._environ() or os.environ)
         return fence.granting(hosts=hosts) if hosts else fence
 
-    def hosts(self, work: str = "") -> list[str]:
+    def hosts(self, environ: Mapping[str, str], work: str | None = None) -> list[str]:
         """The model APIs this machine's `models.json` points pi at.
 
         pi has no sandbox -- no mode, no flag, nothing its security notes will call one -- so
@@ -1442,14 +1443,16 @@ class PiAgent(AgentBase):
         of them, so every one declared is let through.
 
         Args:
-          work: Where the turn works, whose files are not the user's own to open a host by.
+          environ: What pi finds its home by.
+          work: Where the turn works, for what its user's own file says alone, or None for
+            whatever file that is.
         """
         from hmz.harnessdrivers.engine import backends
 
         profile = backends.named(self.backend)
         if profile is None:
             return []
-        home = profile.directory(signed(self))
+        home = profile.directory(environ)
         try:
             said = self._declared(lambda name: users_own(home / name, work))
             declared = cast("dict[str, dict[str, Any]]", said["providers"])
@@ -1468,7 +1471,7 @@ class PiAgent(AgentBase):
                 if isinstance(url, str) and "://" in url
             ]
         # A file that is not there, or not what pi reads, is one pi falls back from too.
-        except (ValueError, KeyError, TypeError, AttributeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return []
         return [host for host in dict.fromkeys(place(url) for url in urls) if host]
 
@@ -1485,6 +1488,7 @@ class PiAgent(AgentBase):
           The file, as read, or None where there is none.
 
         Raises:
+          OSError: If it cannot be read.
           ValueError: If it is not JSON.
         """
         text = read(_MODELS)

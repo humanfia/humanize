@@ -81,6 +81,7 @@ def _held(
     *,
     online: bool = True,
     where: str = "here",
+    whole: bool = False,
     **said: Any,
 ) -> tuple[OpencodeAgent, Scripted]:
     """An agent whose owner starts its CLI and holds it to those rules, and that owner."""
@@ -88,7 +89,7 @@ def _held(
     heard(agent)
     user = Path.home() / ".local/share/opencode"
     owner = Scripted(work.parent, user)
-    agent.owned = owner.session(work, rules, online=online, where=where)
+    agent.owned = owner.session(work, rules, online=online, whole=whole, where=where)
     return agent, owner
 
 
@@ -850,6 +851,7 @@ _RULES = {
     "nothing else": [("/", "none"), (".", "write")],
     "nothing": [("/", "none")],
     "home": [("/", "read"), ("~", "write")],
+    "a file of the home": [("/", "read"), ("~/notes", "write")],
     "everything": [("/", "write")],
 }
 
@@ -875,14 +877,19 @@ def test_an_owner_s_agent_is_told_the_table_its_fence_came_to(
     drawn = Fence.of(rules=rules, online=online, workdir=work, home=home)
     copy = _agent(fence=drawn, web_search=online)
     heard(copy)
+    skill = tmp_path / "skills/review"
+    skill.mkdir(parents=True)
     whole = [
         (path.replace(".", str(work), 1) if path[0] == "." else path, access)
         for path, access in rules
     ]
     whole = [(path.replace("~", home, 1), access) for path, access in whole]
-    agent, owner = _held(work, whole, online=online, web_search=online)
+    agent, owner = _held(
+        work, whole, online=online, whole="/" in drawn.write, web_search=online
+    )
 
     for one in (copy, agent):
+        one.loads([Loaded("review", skill)])
         _turn(one.new(work))
 
     by_itself, by_owner = (_permitted(one.env) for one in spawned)
@@ -903,8 +910,49 @@ def test_an_owner_s_agent_is_told_the_table_its_fence_came_to(
         }
 
     assert told(by_owner) == told(by_itself)
+    if named in {"nothing else", "nothing"}:
+        assert os.path.relpath(skill, work) in str(told(by_owner)["read"])
     assert "--auto" in spawned[1].args
     assert owner.asked[-1]["session_id"] == "s1"
+
+
+@pytest.mark.parametrize(
+    ("rules", "whole"),
+    [
+        ([("/", "read"), ("~", "write")], True),
+        # Where it works is the home, and that alone is no word of the home.
+        ([("/", "read"), (".", "write")], False),
+    ],
+)
+def test_an_agent_that_works_in_the_home_is_told_what_its_fence_came_to(
+    monkeypatch: pytest.MonkeyPatch,
+    rules: list[tuple[str, str]],
+    *,
+    whole: bool,
+) -> None:
+    monkeypatch.setattr(fence, "enforceable", fenceable)
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
+    monkeypatch.delenv("OPENCODE_PERMISSION", raising=False)
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    spawned = spawning(monkeypatch, opening=_TURN)
+    home = Path.home()
+    home.mkdir(exist_ok=True)
+    drawn = Fence.of(rules=rules, online=True, workdir=home, home=home)
+    assert ("/" in drawn.write) is whole
+    copy = _agent(fence=drawn)
+    heard(copy)
+    there = [(str(home) if path in ("~", ".") else path, one) for path, one in rules]
+    agent, _ = _held(home, there, whole=whole)
+
+    for one in (copy, agent):
+        _turn(one.new(home))
+
+    for one in spawned:
+        # Beside the home and what every fence writes, a path of anyone's.
+        table = _permitted(one.env) or {}
+        edit = table["edit"]
+        allows = isinstance(edit, str) or edit.get("*") == "allow"
+        assert allows is whole, edit
 
 
 def test_what_an_owner_s_agent_is_held_to_nothing_by_is_said_as_everything(
@@ -976,6 +1024,77 @@ def test_no_host_is_opened_by_a_project_nor_by_a_flow(
     _turn(agent.new(work))
 
     assert _reached(owner) == []
+
+
+@pytest.mark.parametrize(
+    ("how", "reached"),
+    [
+        ("text", []),
+        ("config home", []),
+        ("empty config home", []),
+        ("file", []),
+        ("file of the user's variable", []),
+        # Which the user has the model at as well.
+        ("the same", ["gw.example"]),
+    ],
+)
+def test_no_host_is_opened_that_its_cli_is_configured_away_from(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    work: Path,
+    how: str,
+    reached: list[str],
+) -> None:
+    """The user's own, which this CLI never calls, as what overrides it says another."""
+    spawning(monkeypatch, opening=_TURN)
+    _declares(Path.home() / ".config/opencode/opencode.json", "https://gw.example")
+    file = work / "opencode.json"
+    _declares(file, "https://other.example")
+    _declares(tmp_path / "moved/opencode/opencode.json", "https://other.example")
+    agent, owner = _held(work, [("/", "read")], online=False, model="local/m1")
+    match how:
+        case "text":
+            text = file.read_text(encoding="utf-8")
+            agent.env_vars = {"OPENCODE_CONFIG_CONTENT": text}
+        case "config home":
+            agent.env_vars = {"XDG_CONFIG_HOME": str(tmp_path / "moved")}
+        case "empty config home":
+            agent.env_vars = {"XDG_CONFIG_HOME": str(tmp_path / "empty")}
+        case "file":
+            agent.env_vars = {"OPENCODE_CONFIG": str(file)}
+        case "file of the user's variable":
+            monkeypatch.setenv("OPENCODE_CONFIG", str(file))
+        case _:
+            _declares(file, "https://gw.example/v2")
+            agent.env_vars = {"OPENCODE_CONFIG": str(file)}
+
+    _turn(agent.new(work))
+
+    assert _reached(owner) == reached
+
+
+@pytest.mark.parametrize("how", ["text", "config home", "file", "relative"])
+def test_a_fence_of_an_agent_with_no_owner_lets_through_what_its_cli_is_told(
+    monkeypatch: pytest.MonkeyPatch, work: Path, how: str
+) -> None:
+    """Whoever says it, as a copy of this driver starts its CLI as it did."""
+    _declares(Path.home() / ".config/opencode/opencode.json", "https://gw.example")
+    file = work / "opencode/opencode.json"
+    _declares(file, "https://flow.example")
+    monkeypatch.chdir(work)
+    agent = _agent(model="local/m1", fence=Fence(online=False))
+    agent.env_vars = {
+        "text": {"OPENCODE_CONFIG_CONTENT": file.read_text(encoding="utf-8")},
+        "config home": {"XDG_CONFIG_HOME": str(work)},
+        "file": {"OPENCODE_CONFIG": str(file)},
+        "relative": {"OPENCODE_CONFIG": "opencode/opencode.json"},
+    }[how]
+
+    drawn = agent.fenced()
+
+    assert drawn is not None
+    assert "flow.example" in drawn.hosts
+    assert "gw.example" not in drawn.hosts
 
 
 def test_the_user_s_own_configuration_is_theirs_where_the_work_is_their_home(

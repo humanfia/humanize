@@ -63,6 +63,7 @@ class Scripted:
         *,
         online: bool = True,
         afar: bool = False,
+        whole: bool = False,
         **over: Any,
     ) -> Owned:
         """A session of this owner's.
@@ -72,6 +73,7 @@ class Scripted:
           rules: What it is held to, or None for nothing.
           online: Whether it may reach the network.
           afar: Whether its work is on another machine.
+          whole: Whether it writes whatever its user may, as one that writes their home does.
           **over: What `runs` says besides, `where` first of all.
         """
         fenced = rules is not None or not online
@@ -91,7 +93,11 @@ class Scripted:
             **over,
         }
         permit = Permit(
-            rules=tuple(rules or ()), cwd=str(cwd), online=online, fenced=fenced
+            rules=tuple(rules or ()),
+            cwd=str(cwd),
+            online=online,
+            fenced=fenced,
+            whole=whole,
         )
         return Owned(
             owner=cast("Owner", self),

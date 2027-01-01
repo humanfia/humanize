@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.harnessdrivers._shared.clouds import FOUNDRY, hosts
 from hmz.harnessdrivers._shared.pi.agent import PiAgent, PiSession, listed
-from hmz.harnessdrivers._shared.placed import is_permitted, signed
+from hmz.harnessdrivers._shared.placed import is_permitted
 from hmz.harnessdrivers.engine import AgentConfig, Event, serve
 
 if TYPE_CHECKING:
@@ -513,9 +513,9 @@ class OhMyPiAgent(PiAgent):
     #: on this machine that an omp on another one cannot read.
     forgets_afar: ClassVar[bool] = False
 
-    def hosts(self, work: str = "") -> list[str]:
-        """What pi's asks for, and Azure's where the account is switched onto that cloud."""
-        return [*super().hosts(work), *hosts((FOUNDRY,), signed(self))]
+    def hosts(self, environ: Mapping[str, str], work: str | None = None) -> list[str]:
+        """What pi's are, and Azure's where it is switched onto that cloud."""
+        return [*super().hosts(environ, work), *hosts((FOUNDRY,), environ)]
 
     def _declared(self, read: Callable[[str], str | None]) -> Any:
         """What this machine's omp declares of its own providers, read out of `models.yml`.
@@ -527,6 +527,7 @@ class OhMyPiAgent(PiAgent):
           The file, as read, or None where there is neither spelling of it.
 
         Raises:
+          OSError: If it cannot be read.
           ValueError: If it is not YAML.
         """
         import yaml

@@ -192,6 +192,8 @@ For `opencode` and `mimo`, Humanize also allows the `baseURL` of the model's pro
 
 For `pi` and `omp`, Humanize also allows the `baseUrl` of the model's provider in `models.json` (`models.yml` or `models.yaml` for `omp`) in the CLI's home. Such a file in the directory the turn works in opens no host, unless your home is in that directory.
 
+For these four, such a host stays closed while something else, such as a variable a flow sets or a file of the project, has the CLI call another.
+
 See [The sandbox](../user/sandbox.md).
 
 ### Removed under an account

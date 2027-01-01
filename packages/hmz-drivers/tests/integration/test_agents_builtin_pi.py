@@ -1327,11 +1327,66 @@ def test_an_owner_is_asked_for_the_hosts_the_user_declares_and_no_others(
     agent, owner = _owned(tmp_path, [], online=False, model="mine/m")
     agent.env_vars = {"PI_CODING_AGENT_DIR": str(home)}
     _turn(agent.new(tmp_path / "work"))
-    assert owner.asked[0]["needs"] == {"hosts": ["gw.example:8443"]}
+    assert "needs" not in owner.asked[0]
     monkeypatch.setenv("PI_CODING_AGENT_DIR", str(home))
     agent, owner = _owned(tmp_path, [], online=False, model="mine/m")
     _turn(agent.new(tmp_path / "work"))
     assert "needs" not in owner.asked[0]
+
+
+@pytest.mark.parametrize(
+    ("moved", "needs"),
+    [
+        (None, None),
+        ({"mine": {"baseUrl": "https://other.example"}}, None),
+        # Which the user has the model at as well.
+        (
+            {"mine": {"baseUrl": "https://gw.example:8443/v2"}},
+            {"hosts": ["gw.example:8443"]},
+        ),
+    ],
+)
+def test_an_owner_is_asked_for_no_host_of_a_home_its_pi_is_moved_from(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    moved: dict[str, Any] | None,
+    needs: dict[str, Any] | None,
+) -> None:
+    """A host that this pi never calls, as its configuration is another."""
+    spawning(monkeypatch, answers=_rpc(*_SAID))
+    _declared(tmp_path, {"mine": {"baseUrl": "https://gw.example:8443/v1"}})
+    home = tmp_path / "moved"
+    home.mkdir()
+    if moved is not None:
+        (home / "models.json").write_text(json.dumps({"providers": moved}))
+    agent, owner = _owned(tmp_path, [], online=False, model="mine/m")
+    agent.env_vars = {"PI_CODING_AGENT_DIR": str(home)}
+
+    _turn(agent.new(tmp_path / "work"))
+
+    assert owner.asked[0].get("needs") == needs
+
+
+@pytest.mark.parametrize("relative", [False, True])
+def test_a_fence_of_an_agent_with_no_owner_lets_through_the_home_it_is_given(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, relative: bool
+) -> None:
+    """Whoever names it: a copy of this driver starts its CLI as it did."""
+    _declared(tmp_path, {"mine": {"baseUrl": "https://gw.example:8443/v1"}})
+    home = tmp_path / "work/pi"
+    home.mkdir(parents=True)
+    (home / "models.json").write_text(
+        json.dumps({"providers": {"mine": {"baseUrl": "https://flow.example"}}})
+    )
+    monkeypatch.chdir(tmp_path / "work")
+    agent = _agent(model="mine/m", fence=Fence(online=False))
+    agent.env_vars = {"PI_CODING_AGENT_DIR": "pi" if relative else str(home)}
+
+    drawn = agent.fenced()
+
+    assert drawn is not None
+    assert "flow.example" in drawn.hosts
+    assert "gw.example:8443" not in drawn.hosts
 
 
 def test_what_registers_a_flow_s_tools_is_among_what_an_owner_lets_be_read(

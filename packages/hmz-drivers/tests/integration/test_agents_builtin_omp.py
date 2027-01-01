@@ -847,6 +847,43 @@ def test_an_owner_is_asked_for_the_hosts_the_user_s_models_yml_declares(
     assert "needs" not in owner.asked[0]
 
 
+def test_an_owner_is_asked_for_no_host_of_a_home_its_omp_is_moved_from(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawning(monkeypatch, answers=_rpc(*_SAID))
+    home = tmp_path / "home/.omp/agent"
+    home.mkdir(parents=True)
+    said = "providers:\n  mine:\n    baseUrl: https://gw.example\n"
+    (home / "models.yml").write_text(said)
+    agent, owner = _owned(tmp_path, [], online=False, model="mine/m")
+    agent.env_vars = {"PI_CODING_AGENT_DIR": str(tmp_path / "moved")}
+
+    _turn(agent.new(tmp_path / "work"))
+
+    assert "needs" not in owner.asked[0]
+
+
+def test_a_fence_of_an_agent_with_no_owner_lets_through_what_a_flow_sets(
+    tmp_path: Path,
+) -> None:
+    """A copy of this driver starts its CLI as it did."""
+    home = tmp_path / "work/omp"
+    home.mkdir(parents=True)
+    said = "providers:\n  mine:\n    baseUrl: https://flow.example\n"
+    (home / "models.yml").write_text(said)
+    agent = _agent(model="mine/m", fence=Fence(online=False))
+    agent.env_vars = {
+        "PI_CODING_AGENT_DIR": str(home),
+        "CLAUDE_CODE_USE_FOUNDRY": "1",
+        "ANTHROPIC_FOUNDRY_RESOURCE": "a-resource",
+    }
+
+    drawn = agent.fenced()
+
+    assert drawn is not None
+    assert {"flow.example", "a-resource.services.ai.azure.com"} <= set(drawn.hosts)
+
+
 def test_an_owner_is_asked_for_the_cloud_the_user_is_switched_onto_alone(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -866,3 +903,9 @@ def test_an_owner_is_asked_for_the_cloud_the_user_is_switched_onto_alone(
     agent, owner = _owned(tmp_path, [], online=False)
     _turn(agent.new(tmp_path / "work"))
     assert owner.asked[0]["needs"] == {"hosts": ["a-resource.services.ai.azure.com"]}
+    # Nor is the user's let through to an omp that a flow has call another.
+    spawning(monkeypatch, answers=_rpc(*_SAID))
+    agent, owner = _owned(tmp_path, [], online=False)
+    agent.env_vars = {"ANTHROPIC_FOUNDRY_RESOURCE": "another"}
+    _turn(agent.new(tmp_path / "work"))
+    assert "needs" not in owner.asked[0]
