@@ -49,7 +49,7 @@ import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from http.cookiejar import CookieJar, DefaultCookiePolicy
-from typing import TYPE_CHECKING, ClassVar, Protocol, Self, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, Self, cast
 from urllib.parse import urlsplit
 
 from hmz.harnessdrivers.engine import (
@@ -79,12 +79,7 @@ if TYPE_CHECKING:
     import httpx
     from pydantic import BaseModel
 
-    from hmz.coganchor.types import (
-        ReflectiveToolProtocol as ReflectiveTool,
-    )
-    from hmz.harnessdrivers.engine import (
-        Fence,
-    )
+    from hmz.harnessdrivers._shared.host import ReflectiveToolProtocol as ReflectiveTool
 
 __all__ = ["LITELLM_SDK", "LiteLLMAgent", "LiteLLMAgentConfig", "LiteLLMSession"]
 
@@ -104,6 +99,10 @@ _OVER = object()
 #: What litellm says when the conversation no longer fits the model, which another try at the
 #: same length meets again.
 _TOO_LONG = "ContextWindowExceededError"
+
+#: The fewest characters of a key worth striking, as the daemon strikes one
+#: (``store/bundle/scrub.rs``): a placeholder's are in any other word.
+_ENOUGH = 8
 
 
 class _LiteLLM(Protocol):
@@ -148,7 +147,7 @@ class LiteLLMAgent(AgentBase):
     def __init__(self, config: LiteLLMAgentConfig, *, name: str | None = None) -> None:
         super().__init__(config, name=name)
 
-    def natively(self, fence: Fence) -> Fence:
+    def natively(self, fence: Any) -> Any:
         """The whole of it: a turn runs nothing, reads nothing and writes nothing.
 
         A turn is requests from this process to the model's endpoint, and the model has no
@@ -212,7 +211,7 @@ class LiteLLMSession(SessionBase):
         history: list[dict[str, object]] = []
         added: list[tuple[float, dict[str, object]]] = []
         asked: dict[str, object] = {"role": "user", "content": prompt}
-        text = reasoning = ""
+        text = reasoning = key = ""
         try:
             module = _litellm()
             history = self._history()
@@ -226,6 +225,7 @@ class LiteLLMSession(SessionBase):
                 "drop_params": True,
                 **self._credentials(module, model),
             }
+            key = str(call.get("api_key", "")).strip()
             if effort := self.effort:
                 call["reasoning_effort"] = effort
             if schema is not None:
@@ -296,14 +296,21 @@ class LiteLLMSession(SessionBase):
             if not self._agent._watchers:
                 say(result.text, sys.stdout)
             yield result
-        except (ModuleNotFoundError, ValueError, RuntimeError, Failed):
-            raise
         except Exception as why:
+            words = f"{type(why).__name__}: {why}"
+            # An endpoint may say back what it was sent, and this is kept in logs: so without the
+            # key, and without what was raised, which has it too.
+            is_known = len(key) >= _ENOUGH
+            said = words.replace(key, "[the account's key]") if is_known else words
+            cause = why if said == words else None
+            if isinstance(why, (ModuleNotFoundError, ValueError, RuntimeError, Failed)):
+                if cause is not None:
+                    raise
+                raise Unrecoverable(1, ["litellm", model], "", said) from None
             rest = saying.rest()
             for event in rest:
                 yield self._shows(event)
-            said = f"{type(why).__name__}: {why}"
-            kind = Unrecoverable if _TOO_LONG in said else Failed
+            kind = Unrecoverable if _TOO_LONG in words else Failed
             if self._cut:
                 # Taken away underneath its own reader, which is the cut rather than a
                 # failure of the turn's own: the turn answers with what had been said, and
@@ -311,14 +318,14 @@ class LiteLLMSession(SessionBase):
                 text = "".join(one.text for one in rest if one.kind == "text")
                 self._keep(session_id, history, asked, added, (text, "", spent), model)
                 self._adopt(session_id)
-                raise OSError(said) from why
+                raise OSError(said) from cause
             if added:
                 # Failed after tools of the flow's had run, which a turn taken again must
                 # not take for never having happened: they are kept, with no answer.
                 self._keep(session_id, history, asked, added, None, model)
                 self._adopt(session_id)
             yield self._shows(Event(kind="failed", text=said))
-            raise kind(1, ["litellm", model], output="", stderr=said) from why
+            raise kind(1, ["litellm", model], output="", stderr=said) from cause
         finally:
             self._live = None
             self._chunks = None

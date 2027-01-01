@@ -1435,9 +1435,9 @@ class AgentBase(ABC):
     def permitted(self) -> Fence | None:
         """What a CLI the owner starts touches of this machine, or None where nothing holds it.
 
-        Its :attr:`permit` with the directories the owner has for it, and none of Humanize's
-        stores. A CLI of another machine, whose paths its permit has, touches here only what the
-        owner copies from there.
+        Its :attr:`permit` with the directories the owner has for it and those of the skills it was
+        opened with, and nothing else of Humanize's stores. A CLI of another machine, whose paths
+        its permit has, touches here only what the owner copies from there.
         """
         from dataclasses import replace
 
@@ -1447,7 +1447,8 @@ class AgentBase(ABC):
         if permit is None or runs is None or not permit.fenced:
             return None
         here = runs.where == "here"
-        reads = (runs.given, runs.skills) if here else ()
+        skills = [str(one.at) for one in self._loads]
+        reads = (runs.given, runs.skills, *skills) if here else ()
         writes = (runs.kept, *((runs.home, runs.unpacked) if here else ()))
         fence = Fence.of(
             rules=permit.rules if here else (),

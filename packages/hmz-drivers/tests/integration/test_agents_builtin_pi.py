@@ -27,6 +27,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
+from hmz.coganchor.owned import Refused
 from hmz.harnessdrivers._shared.pi import agent as pi_agent
 from hmz.harnessdrivers._shared.pi.agent import (
     PiAgent,
@@ -1209,19 +1210,12 @@ def test_providers_an_owner_could_not_read_as_text_refuse_a_gateway(
     file.parent.mkdir(parents=True)
     file.write_bytes(b'{"a": "\xff"}' if mode else b"{}")
     file.chmod(mode)
-    agent, _ = _owned(tmp_path, model="served")
+    rules = None if lets else (("/", "write"), (str(file), "none"))
+    agent, _ = _owned(tmp_path, rules, model="served")
     agent.env_vars = _GATEWAY
 
-    def permits(*, write: bool) -> Callable[[str], bool]:
-        del write
-        return lambda path: bool(path) and lets
-
-    monkeypatch.setattr(agent, "permits", permits)
-
     if lets:
-        with pytest.raises(
-            ValueError, match=r"models\.json is not JSON Humanize can read"
-        ):
+        with pytest.raises(Refused, match=r"models\.json is no text in UTF-8"):
             _turn(agent.new(tmp_path / "work"))
         assert not spawned
     else:

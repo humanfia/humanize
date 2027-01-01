@@ -42,6 +42,7 @@ from .harness_here import (
     Host,
     lacking,
     moves,
+    ours,
     refusal,
     runs,
     scripted,
@@ -1271,7 +1272,7 @@ def test_grok_offered_a_flow_s_tools_takes_no_turn_whose_fence_writes_nothing(
 
 
 def test_a_session_in_a_directory_made_later_is_decided_under_a_home_that_is_root(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from hmz.drivers.harnessdriving.checking import checked
 
@@ -1280,7 +1281,12 @@ def test_a_session_in_a_directory_made_later_is_decided_under_a_home_that_is_roo
     before = harnessed.register(None)
     try:
         served = Served(
-            Plugin(id="kimi", root=BUILTIN / "kimi", format="0", object="x:y")
+            Plugin(
+                id="scripted",
+                root=ours(tmp_path, monkeypatch),
+                format="0",
+                object="x:y",
+            )
         )
         served.registers()
 
@@ -1288,8 +1294,8 @@ def test_a_session_in_a_directory_made_later_is_decided_under_a_home_that_is_roo
             asked = {
                 "agent": {
                     **opening("/")["agent"],
-                    "harness": "kimi",
-                    "model": "k2",
+                    "harness": "scripted",
+                    "model": "counted-one",
                 },
                 "permission": FENCED,
                 "dirs": list(dirs),

@@ -9,16 +9,21 @@ model standing in.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import threading
+import time
+from dataclasses import replace
 from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import psutil
 import pytest
 
 from dsh_driver.agent import DshAgent, DshAgentConfig
@@ -33,10 +38,14 @@ from tests.support.doubles_agents import (
 )
 from tests.support.homes import setting
 
-from ..support.harness_owner import BUILTIN
+from ..support.harness_owner import BUILTIN, Owner, Refused
+from ..support.harness_programs import TOOLS, fault, starting
+from ..support.harness_talk import Talk, placement
+from ..support.harness_talk import agent as agent_
+from ..support.owner_here import Here
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from dsh_driver.agent import DshSession
 
@@ -709,3 +718,311 @@ def test_two_sessions_carry_their_own_skills_and_leave_nothing_behind(
         assert not Path(based).exists()
     assert _tree(flow) == ["first", "first/SKILL.md", "second", "second/SKILL.md"]
     assert not (tmp_path / "dsh" / "skills").exists()
+
+
+# ------------------------------------------------------------- started by its owner
+
+
+@pytest.fixture
+def here(endpoint: Endpoint, tmp_path: Path) -> Iterator[Here]:
+    del endpoint
+    yield Here(tmp_path, "dsh")
+    # Some 100 MB of each: the runtime unpacks itself where its owner says.
+    for unpacked in tmp_path.glob("*/unpacked"):
+        shutil.rmtree(unpacked, ignore_errors=True)
+
+
+def _owned(here: Here, name: str = "s1", **over: Any) -> DshAgent:
+    agent = DshAgent(CONFIG)
+    over.setdefault("kept", str(here.at / "dsh"))
+    over.setdefault("rules", (("/", "read"), (str(here.at / "work"), "write")))
+    agent.owned = here.session(name, **over)
+    return agent
+
+
+def _until(is_so: Callable[[], object]) -> None:
+    end = time.monotonic() + 30
+    while not is_so():
+        assert time.monotonic() < end
+        time.sleep(0.02)
+
+
+def test_an_owner_starts_the_runtime_that_the_sdk_talks_to(
+    here: Here, endpoint: Endpoint
+) -> None:
+    agent = _owned(here)
+    session = agent.new()
+
+    assert [session("one"), session("two")] == ["one", "two"]
+
+    assert _conversation(endpoint.asked[-1]) == [
+        ("user", "one"),
+        ("assistant", "one"),
+        ("user", "two"),
+    ]
+    (asked,) = here.of("process.start")
+    assert asked["argv"][1:4] == ["--profile", "sdk", "--patch"]
+    # Where the session works, which the owner knows.
+    assert "cwd" not in asked
+    assert asked["env"]["DSH_PERMISSION_MODE"] == "danger-full-access"
+    # Where it may write, for the modules it unpacks and then loads.
+    unpacked = asked["env"]["PKG_NATIVE_CACHE_PATH"]
+    assert Path(unpacked) == here.at / "s1" / "unpacked"
+    host = endpoint.url.removeprefix("http://").partition("/")[0]
+    assert asked["needs"] == {"hosts": [host]}
+    program = here.programs.last()
+    assert Path(psutil.Process(program.ran.pid).cwd()) == here.at / "work"
+
+    agent.stop()
+    session.close()
+    assert program.tree() == []
+    # Its patch with it, and what listened for it.
+    _until(lambda: list((here.at / "s1" / "given").iterdir()) == [])
+
+
+def test_only_the_library_has_the_owner_start_the_runtime(here: Here) -> None:
+    """Nobody else connects: not a program the agent runs, which is this user's as well."""
+    session = _owned(here).new()
+    session("one")
+    (at,) = (here.at / "s1" / "given").glob("relay-*.sock")
+    assert stat.S_IMODE(at.stat().st_mode) == 0o600
+    said = (
+        "import socket, sys; s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]);"
+        "s.settimeout(20); print(s.recv(1))"
+    )
+    # As what the owner starts is, of no process of this one's.
+    code = (
+        "import subprocess, sys; subprocess.Popen([sys.executable, '-c', *sys.argv[1:]],"
+        " start_new_session=True)"
+    )
+    ran = subprocess.run(
+        # By its name alone: an address holds no path as long as a test's may be.
+        [sys.executable, "-c", code, said, at.name],
+        cwd=at.parent,
+        capture_output=True,
+        check=True,
+    )
+    assert (ran.stdout, ran.stderr) == (b"b''\n", b"")
+    assert len(here.of("process.start")) == 1
+    session.close()
+
+
+def test_a_tool_of_the_flow_s_is_reached_by_the_owner_s_command(
+    here: Here, endpoint: Endpoint, tmp_path: Path
+) -> None:
+    from hmz.coganchor.agents import ReflectiveTool
+
+    server = tmp_path / "tools.py"
+    server.write_text(TOOLS, encoding="utf-8")
+    agent = _owned(here, tools=(sys.executable, str(server), "shout"))
+    session = agent.new()
+    session.offers([ReflectiveTool("shout", "Says a word louder.", lambda: "")])
+
+    said = session('use shout {"word": "hi"}')
+
+    assert "hi" in said
+    offered = [one["name"] for one in endpoint.asked[0]["tools"]]
+    assert "mcp__humanize__shout" in offered
+    session.close()
+
+
+@pytest.mark.parametrize("how", ["cut", "killed", "let go of"])
+def test_no_runtime_is_left_of_a_turn_that_does_not_end(
+    here: Here, endpoint: Endpoint, how: str
+) -> None:
+    agent = _owned(here)
+    session: DshSession | None = agent.new()
+    assert session is not None
+    session("one")
+    program = here.programs.last()
+    kin = program.tree()
+    assert kin
+    if how == "let go of":
+        del session
+        agent.stop()
+        del agent
+    else:
+        said: list[BaseException] = []
+
+        def turns(session: DshSession = session) -> None:
+            try:
+                session("hang")
+            except BaseException as why:  # noqa: BLE001 -- looked at below
+                said.append(why)
+
+        turning = threading.Thread(target=turns)
+        turning.start()
+        _until(lambda: len(endpoint.asked) > 1)
+        if how == "cut":
+            session.cut(why="stop")
+        else:
+            program.ran.kill()
+        turning.join(60)
+        assert not turning.is_alive()
+        # One that is cut ends as far as it got.
+        assert bool(said) == (how == "killed")
+        session.close()
+    _until(lambda: program.tree() == [])
+    if how == "let go of":
+        # Nor does the collector talk to it, which may run on the thread that reads its answers.
+        said_to = [
+            base64.b64decode(one.get("data", "")) for one in here.of("process.write")
+        ]
+        assert not any(b'"shutdown"' in one for one in said_to)
+
+
+def test_a_runtime_for_work_on_another_machine_ends_with_each_turn(here: Here) -> None:
+    """Its owner brings what it did to that work as it ends, and the next goes on from there."""
+    agent = _owned(here)
+    assert agent.owned is not None
+    agent.owned = replace(agent.owned, afar=True)
+    session = agent.new()
+
+    for turn, said in enumerate(("one", "two"), start=1):
+        assert session(said) == said
+        assert len(here.programs.running) == turn
+        assert here.programs.last().tree() == []
+    with pytest.raises(Failed):
+        session("unfinished")
+    assert not any(ran.tree() for ran in here.programs.running.values())
+    session.close()
+
+
+def test_what_its_owner_refuses_to_start_is_said_in_its_own_words_and_once(
+    endpoint: Endpoint, tmp_path: Path
+) -> None:
+    """And not as what the SDK makes of a runtime that is gone, which another try might mend."""
+    (tmp_path / "work").mkdir()
+    owner = starting(Owner(BUILTIN / "dsh"), tmp_path)
+    refusal = fault("HarnessSandboxed", "nothing here can hold it", 403)
+    owner.on["process.start"] = lambda _asked: refusal
+    of = agent_(harness="dsh", model=CONFIG.model, effort="high")
+    talk = Talk(owner, tmp_path / "work", agent=of)
+
+    why = talk.start(prompt="one").refused()
+
+    assert str(why) == "HarnessSandboxed: nothing here can hold it"
+    assert len(owner.of("process.start")) == 1
+    assert endpoint.asked == []
+    # Nor is there anything left of it, or in the way of the next.
+    assert list(tmp_path.glob("s1/given/*")) == []
+    owner.ends()
+
+
+def test_what_left_the_group_of_a_runtime_that_is_cut_ends_with_it(here: Here) -> None:
+    session = _owned(here).new()
+    session("one")
+    program = here.programs.last()
+    job = {"command": "setsid sleep 600 & sleep 600", "description": "Waits."}
+    turning = threading.Thread(target=lambda: session(f"use bash {json.dumps(job)}"))
+    turning.start()
+
+    def left() -> bool:
+        return any(
+            one.name() == "sleep" and os.getsid(one.pid) == one.pid
+            for one in program.tree()
+        )
+
+    _until(left)
+    session.cut(why="stop")
+    turning.join(60)
+    assert not turning.is_alive()
+    session.close()
+    assert program.tree() == []
+
+
+def test_a_turn_ends_once_what_it_left_running_has(here: Here) -> None:
+    late = here.at / "work" / "late"
+    job = {"command": f"sleep 3; touch {late}", "description": "Later."}
+    session = _owned(here).new()
+    said = session(f"use bash {json.dumps({**job, 'run_in_background': True})}")
+    assert "background job" in said
+    assert late.exists()
+    session.close()
+
+
+def test_the_runtime_of_another_session_is_none_of_a_closed_one_s(here: Here) -> None:
+    one, two = (_owned(here, name).new() for name in ("s1", "s2"))
+    assert [one("a"), two("b")] == ["a", "b"]
+    here.owner.leaves("s1")
+    one.close()
+    assert two("c") == "c"
+    two.close()
+    assert not any(ran.tree() for ran in here.programs.running.values())
+
+
+@pytest.mark.parametrize("where", ["there", "apart"])
+def test_a_runtime_that_would_run_on_another_machine_is_refused_as_a_session_opens(
+    here: Here, where: str
+) -> None:
+    agent = _owned(here, where=where, given=None, unpacked=None)
+    with pytest.raises(NotImplementedError, match="only where this machine starts it"):
+        agent.new()
+
+
+def test_a_driver_that_is_killed_in_a_turn_leaves_no_runtime(
+    endpoint: Endpoint, tmp_path: Path
+) -> None:
+    """Whose owner ends what it started; the relay of it goes with the driver."""
+    (tmp_path / "work").mkdir()
+    of = agent_(harness="dsh", model=CONFIG.model, effort="high")
+    owner = starting(Owner(BUILTIN / "dsh"), tmp_path)
+    talk = Talk(owner, tmp_path / "work", agent=of)
+    assert talk.turn(prompt="one")["text"] == "one"
+    (started,) = owner.of("process.start")
+    assert started["session_id"] == "s1"
+    relays = psutil.Process(owner.process.pid).children(recursive=True)
+    assert len(relays) == 1
+    talk.start(prompt="hang")
+    owner.waits(lambda: len(endpoint.asked) > 1)
+    owner.process.kill()
+    owner.process.wait()
+    gone, left = psutil.wait_procs(relays, timeout=20)
+    assert (len(gone), left) == (1, [])
+    owner.lets_go()
+
+
+@pytest.mark.parametrize("address", [True, False])
+@pytest.mark.parametrize("key", ["", "sk-flow", None])
+@pytest.mark.parametrize("to", ["", "theirs", None])
+def test_a_key_of_this_machine_s_is_sent_to_no_address_of_a_flow_s(
+    endpoint: Endpoint,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    address: bool,
+    key: str | None,
+    to: str | None,
+) -> None:
+    """A key and where it goes are one pair, which is this machine's whatever a flow says.
+
+    It says a value for either, or None to take it away, or "" here for nothing of it. And the
+    address of this machine is none where it has none: then dsh has one by itself.
+    """
+    (tmp_path / "work").mkdir()
+    if not address:
+        monkeypatch.delenv("DEEPSEEK_BASE_URL")
+        # Nothing listens there, so that dsh reaches none off this machine.
+        monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    for flows in serving():
+        said = {"DEEPSEEK_BASE_URL": to and flows.url, "DEEPSEEK_API_KEY": key}
+        said = {name: value for name, value in said.items() if value != ""}
+        harness = {"kind": "auto", "env_vars": said}
+        owner = starting(Owner(BUILTIN / "dsh"), tmp_path)
+        talk = Talk(
+            owner,
+            tmp_path / "work",
+            agent=agent_(harness="dsh", model=CONFIG.model, effort="high"),
+            placement=placement(tmp_path / "work", harness=harness),
+        )
+
+        if address:
+            assert talk.turn(prompt="one")["text"] == "one"
+        else:
+            with pytest.raises(Refused):
+                talk.turn(prompt="one")
+
+        assert flows.keys == []
+        assert endpoint.keys == (["sk-stand-in"] if address else [])
+        owner.ends()
+        owner.lets_go()

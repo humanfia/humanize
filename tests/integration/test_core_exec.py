@@ -1262,30 +1262,21 @@ def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
 
 
 @pytest.mark.parametrize(
-    ("harness", "envs", "refused"),
+    "envs",
     [
-        # Elsewhere, its harness supervised from here, which cannot wall it in.
-        ("mcode", {"there": "ssh@[nowhere.invalid]/x"}, True),
-        # There at `/`, where its fence holds nothing.
-        ("mcode", {"there": "ssh@[nowhere.invalid]/"}, False),
-        # Here at `/`, whatever the other environment is.
-        ("mcode", {"files": "local/", "there": "ssh@[nowhere.invalid]/x"}, False),
-        # One whose CLI the daemon starts says that it must stay here as a session is placed.
-        ("qwen", {"there": "ssh@[nowhere.invalid]/x"}, False),
+        {"there": "ssh@[nowhere.invalid]/x"},
+        {"there": "ssh@[nowhere.invalid]/"},
+        {"files": "local/", "there": "ssh@[nowhere.invalid]/x"},
     ],
 )
-def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
-    tmp_path: Path,
-    project: Path,
-    harness: str,
-    envs: dict[str, str],
-    refused: bool,
+@pytest.mark.parametrize("harness", ["mcode", "qwen"])
+def test_a_role_that_must_stay_here_is_not_refused_before_its_work_is_reached(
+    tmp_path: Path, project: Path, harness: str, envs: dict[str, str]
 ) -> None:
+    """One that keeps its own memory out of a flow's turn only where this machine starts it."""
     # A machine that can neither fence nor supervise: no Landlock, no bubblewrap.
     cannot_fence()
     flow = write_flow(tmp_path / "flows", "mixed", MIXED)
-    # A harness that keeps its own memory out of a flow's turn only where this machine starts
-    # it, so that a session of it elsewhere is supervised from here.
     run = Hmz(project).run(
         flow,
         "work",
@@ -1293,11 +1284,6 @@ def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
         envs=envs,
         budget={"cost": 1},
     )
-    if refused:
-        with pytest.raises(Refused, match="cannot be held to its permission"):
-            run.start()
-        assert epics(project) == []
-        return
     # Started, and stopped by the machine there is none of, not by the permission.
     run.start()
     try:
@@ -1307,8 +1293,9 @@ def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
         run.close()
 
 
+@pytest.mark.parametrize("harness", ["mcode", "qwen"])
 def test_a_role_that_must_stay_here_is_refused_as_it_is_placed_where_nothing_holds_it(
-    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch, harness: str
 ) -> None:
     """One whose CLI the daemon starts, once its work is reached: nothing of it is started."""
     far = tmp_path / "far"
@@ -1316,8 +1303,8 @@ def test_a_role_that_must_stay_here_is_refused_as_it_is_placed_where_nothing_hol
     faked(far, monkeypatch)
     there = far / "work"
     there.mkdir()
-    log = tmp_path / "qwen.log"
-    cli = tmp_path / "bin/qwen"
+    log = tmp_path / f"{harness}.log"
+    cli = tmp_path / f"bin/{harness}"
     cli.write_text(f'#!/bin/sh\necho "$*" >> {log}\n')
     cli.chmod(0o755)
     cannot_fence()
@@ -1325,7 +1312,7 @@ def test_a_role_that_must_stay_here_is_refused_as_it_is_placed_where_nothing_hol
     run = Hmz(project).run(
         flow,
         "work",
-        agents={"worker": "qwen/a-model"},
+        agents={"worker": f"{harness}/a-model"},
         envs={"there": f"ssh@[box]{there}"},
         budget={"cost": 1},
     )
@@ -1336,7 +1323,7 @@ def test_a_role_that_must_stay_here_is_refused_as_it_is_placed_where_nothing_hol
     finally:
         run.close()
 
-    why = "qwen cannot be held to its permission on this machine"
+    why = f"{harness} cannot be held to its permission on this machine"
     assert str(run.raised).startswith(f"HarnessSandboxed: {why}")
     (epic,) = epics(project)
     last = lines(epic)[-1]

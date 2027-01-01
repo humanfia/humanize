@@ -201,10 +201,10 @@ Unless the flow chooses, and in every chat:
 
 | The CLI runs | When | Needs |
 | --- | --- | --- |
-| On the runtime's machine | The CLI is installed there, and the turn can be held there: the machine can fence the role's permission, and the turn has no hook that gates tools, does not carry on a kept session, and is not a flow's turn of Qwen Code, MiniMax Code, Oh My Pi, Grok Build or MiMo Code, whose memory Humanize keeps out only on this machine. | The CLI signed in there, or a named account sent when the CLI starts. |
+| On the runtime's machine | The CLI is installed there, and the turn can be held there: the machine can fence the role's permission, and the turn has no hook that gates tools, does not carry on a kept session, is not one of DeepSeek Harness, Kimi Code or MiniMax Code, which Humanize runs only on this machine, and is not a flow's turn of Qwen Code, Oh My Pi, Grok Build or MiMo Code, whose memory Humanize keeps out only on this machine. | The CLI signed in there, or a named account sent when the CLI starts. |
 | On this machine | Otherwise. Humanize runs its own CLI with your local sign-in, while the runtime handles its file reads and commands. | Linux on this machine. |
 
-So a CLI missing on the runtime does not fail the turn: the CLI runs on this machine instead, except on a Mac (see [Good to know](#good-to-know)). A flow can also ask for the CLI installed on the runtime, or for Humanize's CLI on another machine; such a turn fails rather than moving elsewhere.
+So a CLI missing on the runtime does not fail the turn: the CLI runs on this machine instead, except on a Mac (see [Good to know](#good-to-know)). A flow can also ask for the CLI installed on the runtime, or for Humanize's CLI on another machine; such a turn fails rather than moving elsewhere. DeepSeek Harness, Kimi Code and MiniMax Code can be asked for on neither.
 
 When the CLI runs on this machine for work on a runtime, Humanize keeps a local copy of the project at the same path on this machine. That local path must be empty, missing, or an earlier copy from the same host.
 
@@ -307,7 +307,7 @@ Find Apple container IDs with `container list --all` and your `humanize-…` Slu
 - Containers that Humanize starts are named `humanize-` followed by the runtime, the role, and eight characters.
 - Swarm work directories must exist at the same path on every node. Slurm work directories must sit on a shared filesystem at the same path locally and on every node.
 - Apple containers do not support GPUs and refuse roles that request one.
-- On a Mac, the CLI cannot run on this machine for work on a runtime, because its local copy of the project needs Linux: install the CLI on the runtime. For an Apple container, use an image with the CLI installed.
+- On a Mac, the CLI cannot run on this machine for work on a runtime, because its local copy of the project needs Linux: install the CLI on the runtime. For an Apple container, use an image with the CLI installed. DeepSeek Harness, Kimi Code and MiniMax Code run only on this machine, so on a Mac they cannot work on a runtime at all: use another CLI there.
 - Every container, swarm task and Apple container Humanize starts gets the `SYS_PTRACE` capability, so that a fence can cut the network inside it. See [The sandbox](sandbox.md).
 - In the app, **Falls back to** edits the list a row at a time: **Add** offers every other saved runtime of any driver as `DRIVER:NAME`, and each row has **Move down** and **Remove**. To name a runtime that is not saved yet, use the terminal's `Falls back to` row or `settings.toml`.
 - Runtimes with invalid `settings.toml` entries are hidden from lists and rejected by `-e`.

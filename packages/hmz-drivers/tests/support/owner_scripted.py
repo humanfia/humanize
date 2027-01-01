@@ -14,6 +14,7 @@ import subprocess
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor.owned import Owned, Owner, Permit, Refused, Runs
+from hmz.drivers.harnessdriving.faults import told
 
 if TYPE_CHECKING:
     import os
@@ -26,12 +27,13 @@ if TYPE_CHECKING:
 _NOTHING: dict[str, Any] = {}
 
 
-def _text(file: Path) -> str | None:
-    """What a file says, None for one not to be read as text, as an owner answers it."""
+def _text(file: Path) -> str:
+    """What a file says, as an owner answers it: one that it cannot read as text is refused."""
     try:
         return file.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        return None
+        said = f"{file} is no text in UTF-8: correct it."
+        raise Refused(errno.EIO, said) from told("HarnessUnrecoverable", said)
 
 
 class Scripted:
@@ -57,6 +59,7 @@ class Scripted:
         self.written: dict[str, str] = {}
         self._made = 0
         self._laid: set[str] = set()
+        self._permit: Permit | None = None
 
     def session(
         self,
@@ -101,6 +104,7 @@ class Scripted:
             fenced=fenced,
             whole=whole,
         )
+        self._permit = permit
         return Owned(
             owner=cast("Owner", self),
             session="s1",
@@ -135,9 +139,19 @@ class Scripted:
         id_ = f"h{self._made}"
         at = self.homes[id_] = self.at / "homes" / id_
         at.mkdir(parents=True)
-        texts = {one.name: _text(one) for one in self._held()}
-        files = {name: texts.get(name) for name in asked.get("reads", ())}
+        reads = asked.get("reads", ())
+        texts = {
+            one.name: _text(one)
+            for one in self._held()
+            if one.name in reads and self._reads(one)
+        }
+        files = {name: texts.get(name) for name in reads}
         return {"home": id_, "at": str(at), "files": files}
+
+    def _reads(self, file: Path) -> bool:
+        """Whether the permission of its session lets a file be read."""
+        permit = self._permit
+        return permit is None or not permit.fenced or permit.reads(str(file))
 
     def _held(self) -> list[Path]:
         """The files of the user's own home."""

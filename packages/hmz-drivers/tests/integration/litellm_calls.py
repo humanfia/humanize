@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import httpx
 
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.engine import backends, providers
+from hmz.harnessdrivers.engine import litellm_params, providers
 from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
@@ -52,7 +52,7 @@ def refusing(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
 
 def account(way: str, **env: str) -> Provider:
     """An account of `way`, whose answers are fake."""
-    held = next(one for one in backends.LITELLM_WAYS if one.name == way)
+    held = next(one for one in litellm_params.LITELLM_WAYS if one.name == way)
     return Provider(
         cli="litellm",
         name="mine",

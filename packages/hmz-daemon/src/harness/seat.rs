@@ -1009,7 +1009,12 @@ impl Route for Seat {
             // Whoever starts it knows where, whatever its driver says of it.
             let said = record.harness.filter(|_| state.composer.is_none());
             let holder = record.holder.as_ref().map(|one| json!(one));
-            (said.or(state.ran), holder.or_else(|| state.held()))
+            let holder = holder.or_else(|| state.held()).or_else(|| {
+                let starts_none = !self.plan.needs_environment();
+                let composer = state.composer.as_ref().filter(|_| starts_none)?;
+                Some(json!(composer.holder_of_none()))
+            });
+            (said.or(state.ran), holder)
         };
         let harness = ran_at(&placement, ran);
         let info = talk.who.harnesses.known(&self.plan.plugin);

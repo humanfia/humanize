@@ -195,7 +195,12 @@ impl Recorded {
     /// Where such a session is put, as its placement says.
     fn put(&self, place: Place) -> Put {
         if place == Place::Here {
-            return Put::nowhere();
+            return Put {
+                place,
+                far: Far::default(),
+                found: None,
+                is_left: false,
+            };
         }
         Put {
             place,
@@ -351,10 +356,15 @@ impl Recorded {
 
         let placing = Names::of(names.clone());
         let native = recorded["needs"]["native"] == true;
+        // What its driver says of the home alone, which the record of its engine has nothing of.
+        let mut own: Vec<Value> = Vec::new();
         let mut asked = json!({
             "session_id": session, "argv": placing.placed(&self.said(case, recorded)),
             "native": native,
-            "answered": placing.placed(&json!(self.asks(recorded))),
+            "answered": placing.placed(&match &recorded["answered"] {
+                Value::Null => json!(self.asks(recorded)),
+                answered => answered.clone(),
+            }),
         });
         if !native && !recorded["needs"].is_null() {
             asked["needs"] = placing.placed(&recorded["needs"]);
@@ -364,6 +374,13 @@ impl Recorded {
                 .asks("home.open", json!({ "session_id": session }))
                 .await?;
             asked["home"] = home["home"].clone();
+            if let Some(at) = home["at"].as_str() {
+                let named = asked["answered"].as_array().into_iter().flatten();
+                let named = named.filter(|one| one[0].as_str().unwrap().starts_with("{home}"));
+                let names = Names::of(vec![(at.to_owned(), "{home}")]);
+                own = named.map(|one| names.placed(one)).collect();
+                asked["answered"] = names.placed(&asked["answered"]);
+            }
         }
         let answer = pair.asks("process.start", asked).await?;
         let calls = pair.far.calls().into_iter().rev();
@@ -385,6 +402,12 @@ impl Recorded {
         assert_eq!(turn["preload"].as_str(), preload.as_deref());
 
         let mut started = turn.clone();
+        for pair in &own {
+            assert!(
+                takes(&mut started, pair),
+                "{session}: {pair} is not answered"
+            );
+        }
         if let Some(told) = started["cog"]["tell"].as_str().map(PathBuf::from) {
             let within = self.root.join("run/hmz/told");
             assert!(told.starts_with(within), "{}", told.display());
@@ -498,6 +521,30 @@ fn home_of(said: &Value) -> &Value {
         Value::Null => &said["home"],
         home => home,
     }
+}
+
+/// Takes what is answered of a path out of what a program is started with, where it is there.
+fn takes(started: &mut Value, pair: &Value) -> bool {
+    let joined = || {
+        Some(json!(format!(
+            "{}={}",
+            pair[0].as_str()?,
+            pair[1].as_str()?
+        )))
+    };
+    for (under, name, one) in [
+        ("cred", "keep", Some(pair.clone())),
+        ("cog", "redirect", joined()),
+    ] {
+        let Some(all) = started[under][name].as_array_mut() else {
+            continue;
+        };
+        if let Some(at) = all.iter().position(|had| Some(had) == one.as_ref()) {
+            all.remove(at);
+            return true;
+        }
+    }
+    false
 }
 
 fn each(said: &Value, does: &dyn Fn(&str) -> String) -> Value {

@@ -65,6 +65,7 @@ class Here:
         permit = Permit(
             rules=tuple(rules), cwd=said["cwd"], online=True, fenced=bool(rules)
         )
+        self.programs.permits[name] = permit
         return Owned(owner=self.owner, session=name, runs=Runs(**said), permit=permit)
 
     def loses(self) -> None:

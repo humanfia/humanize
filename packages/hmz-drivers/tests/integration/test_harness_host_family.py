@@ -16,7 +16,7 @@ from tests.support.doubles_agents import CHATTING, Standins, standins
 
 from ..support.harness_owner import BUILTIN, Owner
 from ..support.harness_programs import KEPT, fault, runs, starting
-from ..support.harness_talk import Talk, agent, opening, placement
+from ..support.harness_talk import Talk, agent, homed, opening, placement
 from .test_agents_omp import OMP
 from .test_agents_pi import PI
 from .test_agents_qwen import QWEN
@@ -255,6 +255,32 @@ def test_a_memory_of_the_run_s_refuses_a_harness_asked_to_run_elsewhere(
         "ssh@[box]: qwen's harness cannot run where harness_env (env) says: qwen scopes its "
         "own memory to this machine's run directory only where this machine starts it; pass no "
         "harness_env, or a LocalEnv"
+    )
+
+
+@pytest.mark.parametrize("harness", ["dsh", "kimi", "mcode"])
+@pytest.mark.parametrize("kind", ["env", "auto"])
+def test_a_cli_driven_only_here_refuses_to_run_elsewhere(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str, kind: str
+) -> None:
+    """In the same words, and in its own where nobody asked it to: its owner opens it again."""
+    homed(tmp_path, monkeypatch)
+    at = {"driver": "ssh", "provider": "box", "anchor": BOX, "harness": {"kind": kind}}
+    with starting(Owner(BUILTIN / harness), tmp_path) as owner:
+        refused = owner.refused(
+            "session.open",
+            **opening(
+                "/w",
+                agent=agent(harness=harness, model="a/b", effort="", memory=True),
+                placement=placement("/w", **at),
+                runs=runs(tmp_path, where="there", cwd="/w", given=None),
+            ),
+        )
+    asked = f"ssh@[box]: {harness}'s harness cannot run where harness_env (env) says: "
+    assert refused.kind == "UnsupportedOperation"
+    assert refused.message == (
+        f"{asked if kind == 'env' else ''}{harness} is driven only where this machine "
+        "starts it; pass no harness_env, or a LocalEnv"
     )
 
 

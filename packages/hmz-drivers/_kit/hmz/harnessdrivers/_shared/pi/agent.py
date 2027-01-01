@@ -45,7 +45,6 @@ from hmz.harnessdrivers._shared.placed import (
     ported,
     starts_in,
     users_own,
-    users_said,
     writes,
 )
 from hmz.harnessdrivers.engine import (
@@ -766,9 +765,7 @@ class PiSession(StreamSessionBase):
             return None
         return Edits(
             reads=(_MODELS,),
-            files=lambda read: {
-                _MODELS: _declare(given, lambda: users_said(self._agent, read, _MODELS))
-            },
+            files=lambda read: {_MODELS: _declare(given, lambda: read[_MODELS])},
         )
 
     def _gated(self) -> dict[str, Any] | None:

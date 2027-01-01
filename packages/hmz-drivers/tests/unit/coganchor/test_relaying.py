@@ -126,15 +126,45 @@ def test_a_program_that_does_not_start_fails_as_in_a_shell(
     assert b"it would not" in ran.stderr
 
 
+def test_what_its_owner_refused_is_kept_until_a_program_starts(here: Here) -> None:
+    starts = here.on["process.start"]
+    here.on["process.start"] = lambda _asked: {
+        "error": {"message": "no fence", "data": {"kind": "HarnessSandboxed"}}
+    }
+    made = relayed(Launch(["true"], owned=here.session().start({})))
+    assert made.refused is None
+    assert subprocess.run(made, capture_output=True, check=False).returncode != 0
+    assert made.refused is not None
+    assert (made.refused.kind, made.refused.strerror) == (
+        "HarnessSandboxed",
+        "no fence",
+    )
+    here.on["process.start"] = starts
+    assert subprocess.run(made, capture_output=True, check=False).returncode == 0
+    assert made.refused is None
+    made.close()
+
+
 def test_its_socket_is_this_users_alone_and_gone_with_the_session(here: Here) -> None:
     command = through(here, "true")
     (at,) = (here.at / "s1" / "given").iterdir()
     assert stat.S_IMODE(at.stat().st_mode) == 0o600
     here.owner.leaves("s1")
-    until(lambda: not at.exists())
+    assert not at.exists()
     ran = subprocess.run(command, capture_output=True, check=False)
     assert ran.returncode == 126
     assert b"nobody starts this program" in ran.stderr
+
+
+def test_its_socket_is_gone_as_soon_as_it_is_closed(here: Here) -> None:
+    """Not a moment later: what comes next finds its directory as it was."""
+    left: list[Path] = []
+    for _ in range(20):
+        made = through(here, "true")
+        made.close()
+        left += (here.at / "s1" / "given").iterdir()
+        made.close()
+    assert left == []
 
 
 def test_a_directory_of_any_length_holds_the_socket(here: Here, tmp_path: Path) -> None:

@@ -1043,16 +1043,11 @@ def test_settings_an_owner_could_not_read_as_text_refuse_the_turn(
     theirs.write_bytes(b'{"a": "\xff"}' if mode else b"{}")
     theirs.chmod(mode)
     spawned = spawning(monkeypatch, answers=_answering(*_TURN))
-    agent, _ = _owned(tmp_path)
-
-    def permits(*, write: bool) -> Callable[[str], bool]:
-        del write
-        return lambda path: bool(path) and lets
-
-    monkeypatch.setattr(agent, "permits", permits)
+    rules = None if lets else (("/", "write"), (str(theirs), "none"))
+    agent, _ = _owned(tmp_path, rules)
 
     if lets:
-        with pytest.raises(Unrecoverable, match="cannot be read as plain JSON"):
+        with pytest.raises(Refused, match=r"settings\.json is no text in UTF-8"):
             _turn(agent.new(tmp_path / "work"))
         assert not spawned
     else:

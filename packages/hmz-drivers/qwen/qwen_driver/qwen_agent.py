@@ -63,7 +63,6 @@ from hmz.harnessdrivers._shared.placed import (
     ported,
     refuses_gate,
     stays,
-    users_said,
     work_of,
     writes,
 )
@@ -1211,11 +1210,7 @@ class QwenCodeSession(StreamSessionBase):
             scoped = (("memories", str(config.memory_dir / "memories")),)
         return Edits(
             reads=(_SETTINGS,),
-            files=lambda read: {
-                _SETTINGS: _merged(
-                    given, lambda: users_said(self._agent, read, _SETTINGS)
-                )
-            },
+            files=lambda read: {_SETTINGS: _merged(given, lambda: read[_SETTINGS])},
             without=without,
             scoped=scoped,
         )

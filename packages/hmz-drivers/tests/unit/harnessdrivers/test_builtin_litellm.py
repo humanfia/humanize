@@ -392,6 +392,26 @@ def test_an_account_made_some_other_way_is_refused(
     assert litellm.calls == []
 
 
+def test_an_endpoint_that_says_the_key_back_has_it_said_to_nobody(
+    litellm: _LiteLLM,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    env = {"OPENAI_API_KEY": "sk-to-be-hushed"}
+    account = Provider(cli="litellm", name="acct", way="openai-key", env=env)
+    monkeypatch.setattr(providers, "find", _finding(account))
+    litellm.raising = RuntimeWarning("the key sk-to-be-hushed is refused")
+    said: list[str] = []
+    with pytest.raises(Failed, match="is refused") as refused:
+        said += [
+            one.text for one in _agent(tmp_path, provider="acct").new().stream("hi")
+        ]
+    told = [*said, str(refused.value), refused.value.stderr, *capfd.readouterr()]
+    is_said = any("sk-to-be-hushed" in one for one in told)
+    assert not is_said
+
+
 def test_a_fork_starts_from_the_conversation_it_was_cut_from(
     litellm: _LiteLLM, tmp_path: Path
 ) -> None:

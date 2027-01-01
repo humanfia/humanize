@@ -264,17 +264,21 @@ def test_an_agent_is_checked_with_no_cli_started(
 
 
 def test_a_grant_nothing_here_could_hold(work: Path) -> None:
-    """Of a driver that starts its CLI itself: an owner that does knows it by itself."""
+    """Of a driver of Humanize's own that starts its CLI itself: an owner that does knows it."""
     grant = {"preset": "workspace-write", "network": False}
-    kimi = agent(harness="kimi", model="m", effort="")
-    asked = checking(agent=kimi, permission=grant, dirs=[str(work)], probe=True)
-    with Owner(BUILTIN / "kimi") as owner:
+    asked = checking(permission=grant, dirs=[str(work)], probe=True)
+    ours = (
+        "from pathlib import Path\n"
+        "from hmz.drivers.harnessdriving import served\n"
+        "served.builtin = lambda: Path('/')\n"
+    )
+    with Owner(SCRIPTED, before=ours) as owner:
         assert owner.call("agent.check", **asked)["unheld"] == ""
     unfenced = (
         "from hmz.coganchor.agents import AgentBase\n"
         "AgentBase.unenforceable = lambda *_: 'nothing here fences'"
     )
-    with Owner(BUILTIN / "kimi", before=unfenced) as owner:
+    with Owner(SCRIPTED, before=ours + unfenced) as owner:
         said = owner.call("agent.check", **asked)
         assert "nothing here fences" in said["unheld"]
         unasked = {**asked, "probe": False}

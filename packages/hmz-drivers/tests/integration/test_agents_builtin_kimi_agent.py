@@ -50,6 +50,7 @@ from tests.support.homes import setting
 from tests.support.loopback import answering
 
 from ..support import client
+from ..support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -1632,3 +1633,149 @@ def test_a_model_named_as_its_endpoint_names_it_is_told_by_its_alias(
 
     (profile,) = daemon.posted(f"/sessions/{_SESSION}/profile")
     assert profile["agent_config"]["model"] == told
+
+
+# ------------------------------------------------------------- started by its owner
+
+
+#: What an agent may do that may read all and write its work, and one that may write nothing.
+_WRITING, _READING = (("/", "read"), ("/work", "write")), (("/", "read"),)
+
+
+@pytest.fixture
+def owner(tmp_path: Path) -> Scripted:
+    """Who starts the daemon of an agent, which a test gives a session of it."""
+    return Scripted(tmp_path, tmp_path / "home" / ".kimi-code")
+
+
+@pytest.mark.parametrize(
+    ("rules", "over", "told"),
+    [
+        (None, {}, {"permission_mode": "auto", "plan_mode": False}),
+        (_WRITING, {}, {"permission_mode": "auto", "plan_mode": False}),
+        (_WRITING, {"asks": True}, {"permission_mode": "yolo", "plan_mode": False}),
+    ],
+)
+def test_an_owner_s_permission_is_told_to_the_session_s_profile(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    owner: Scripted,
+    tmp_path: Path,
+    rules: tuple[tuple[str, str], ...] | None,
+    over: dict[str, Any],
+    told: dict[str, Any],
+) -> None:
+    del server
+    agent = made(**over)
+    agent.owned = owner.session(tmp_path, rules)
+
+    _turn(agent.new(tmp_path))
+
+    (post,) = daemon.posted(f"/sessions/{_SESSION}/profile")
+    assert post["agent_config"] == {"model": "kimi-k2", "swarm_mode": False, **told}
+
+
+@pytest.mark.parametrize(
+    ("rules", "online", "over", "withheld"),
+    [
+        (_WRITING, True, {}, []),
+        (_WRITING, True, {"web_search": False}, ["WebSearch", "FetchURL"]),
+        (_WRITING, False, {"web_search": True}, ["WebSearch", "FetchURL"]),
+        (_READING, True, {}, ["Write", "Edit"]),
+    ],
+)
+def test_what_an_owner_s_permission_leaves_out_is_said_on_the_prompt(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    owner: Scripted,
+    tmp_path: Path,
+    rules: tuple[tuple[str, str], ...],
+    online: bool,
+    over: dict[str, Any],
+    withheld: list[str],
+) -> None:
+    del server
+    agent = made(**over)
+    agent.owned = owner.session(tmp_path, rules, online=online)
+
+    _turn(agent.new(tmp_path))
+
+    (prompt,) = daemon.posted(f"/sessions/{_SESSION}/prompts")
+    assert prompt["disabled_tools"] == withheld
+
+
+def test_an_approval_is_granted_where_an_owner_holds_the_grant(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    owner: Scripted,
+    tmp_path: Path,
+) -> None:
+    del server
+    daemon.interactions = [_approval("ap1", "Shell", "rm -rf")]
+    agent = made()
+    agent.owned = owner.session(tmp_path, _WRITING)
+
+    _turn(agent.new(tmp_path))
+
+    (answer,) = daemon.posted(f"/sessions/{_SESSION}/interactions/ap1")
+    assert (answer["kind"], answer["decision"]) == ("approval", "approved")
+
+
+@pytest.mark.parametrize("port", [0, 8123])
+def test_an_owner_is_asked_for_the_port_of_a_daemon_with_no_network_and_no_other(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    owner: Scripted,
+    tmp_path: Path,
+    port: int,
+) -> None:
+    del daemon, server
+    for online in (True, False):
+        agent = made(port=port)
+        agent.owned = owner.session(tmp_path, _WRITING, online=online)
+        _turn(agent.new(tmp_path))
+
+    ports = [int(one["argv"][one["argv"].index("--port") + 1]) for one in owner.asked]
+    assert ports[0] == port
+    assert ports[1] == port or (port == 0 and ports[1] > 0)
+    asked = [one.get("needs", {}) for one in owner.asked]
+    assert asked == [{}, {"listen": [ports[1]]}]
+
+
+def test_the_home_an_owner_made_goes_with_the_daemon(
+    made: Callable[..., KimiCodeCLIAgent],
+    daemon: _Daemon,
+    server: list[Process],
+    owner: Scripted,
+    tmp_path: Path,
+) -> None:
+    del daemon, server
+    agent = made()
+    agent.owned = owner.session(tmp_path)
+    _turn(agent.new(tmp_path))
+
+    (asked,) = owner.asked
+    assert list(owner.homes) == [asked["home"]]
+
+    agent.stop()
+    assert owner.homes == {}
+
+
+@pytest.mark.parametrize("where", ["there", "apart"])
+def test_a_daemon_that_would_run_on_another_machine_is_refused_as_a_session_opens(
+    made: Callable[..., KimiCodeCLIAgent],
+    server: list[Process],
+    owner: Scripted,
+    tmp_path: Path,
+    where: str,
+) -> None:
+    agent = made()
+    agent.owned = owner.session(tmp_path, where=where, afar=True)
+
+    with pytest.raises(NotImplementedError, match="only where this machine starts it"):
+        agent.new(tmp_path)
+    assert (server, owner.asked) == ([], [])

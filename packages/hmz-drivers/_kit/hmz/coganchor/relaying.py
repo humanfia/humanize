@@ -67,9 +67,16 @@ class Relayed(list[str]):
     """The command to give the library, good for as many starts as it makes of it.
 
     It listens until it is closed, or the session of what it starts is.
+
+    Attributes:
+      process: What the owner started last of it, or None before it has started any.
+      refused: Why the owner started none the last time it was asked, or None where it did. The
+        library is told that its harness ended, and has it in its own words.
     """
 
     def __init__(self, launch: Launch, start: Start, given: Path) -> None:
+        self.process: Process | None = None
+        self.refused: Refused | None = None
         self._launch = launch
         self._start = start
         self._at = given / f"relay-{secrets.token_hex(4)}.sock"
@@ -81,8 +88,17 @@ class Relayed(list[str]):
         start.owner.with_session(start.session, self.close)
 
     def close(self) -> None:
-        """Listens no more. What was started goes on."""
+        """Listens no more, and has nothing left where it did. What was started goes on."""
+        # By who closes it: the thread that listens comes to hear of it only later.
+        with contextlib.suppress(OSError):
+            self._at.unlink()
         self._closes.close()
+
+    def forgets(self) -> None:
+        """Has what it started ended and listens no more, where the collector may say so."""
+        if self.process is not None:
+            self.process.forgets()
+        self.close()
 
     def _listens(self) -> None:
         with self._listener, self._over:
@@ -97,8 +113,6 @@ class Relayed(list[str]):
                 threading.Thread(
                     target=self._relays, args=(heard,), name="hmz-relay", daemon=True
                 ).start()
-            with contextlib.suppress(OSError):
-                self._at.unlink()
 
     def _relays(self, heard: socket.socket) -> None:
         with heard, contextlib.suppress(OSError, ValueError, EOFError):
@@ -110,6 +124,7 @@ class Relayed(list[str]):
             try:
                 process = self._starts(said)
             except OSError as why:
+                self.refused = why if isinstance(why, Refused) else None
                 os.close(reads)
                 with os.fdopen(writes[1], "wb", closefd=True) as err:
                     err.write(f"{self._launch[0]}: {why}\n".encode())
@@ -144,13 +159,15 @@ class Relayed(list[str]):
     def _starts(self, said: dict[str, Any]) -> Process:
         # The directory this process is in is one the library did not choose.
         cwd = said["cwd"]
-        return self._start.owner.starts(
+        self.process = self._start.owner.starts(
             self._start,
             [*self._launch, *said["args"]],
             env=said["env"],
             cwd=None if cwd == str(Path.cwd()) else cwd,
             stdin=subprocess.PIPE,
         )
+        self.refused = None
+        return self.process
 
     @staticmethod
     def _signals(heard: socket.socket, process: Process) -> None:

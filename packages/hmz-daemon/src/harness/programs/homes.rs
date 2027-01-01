@@ -242,19 +242,22 @@ pub(super) fn as_text(at: &str, held: Vec<u8>) -> Result<String, Fault> {
     })
 }
 
-/// What a file holds, or None where there is none, it cannot be read, or is not to be, by where it
-/// leads. One longer than `most` is refused, as is one that is no text.
+/// What a file holds, or None where there is none, or it is not to be read, by where it leads. One
+/// longer than `most` is refused, as is one that cannot be read or is no text.
 fn text(at: &Path, most: u64, may: &dyn Fn(&File, &Path) -> bool) -> Result<Option<String>, Fault> {
-    let Ok(Some((file, leads))) = opened(at) else {
+    let failed = |why: std::io::Error| {
+        let why = format!("{} cannot be read: {why}", at.display());
+        ErrorKind::HarnessUnrecoverable.fault(why)
+    };
+    let Some((file, leads)) = opened(at).map_err(failed)? else {
         return Ok(None);
     };
     if !may(&file, &leads) || !file.metadata().is_ok_and(|one| one.is_file()) {
         return Ok(None);
     }
     let mut held = Vec::new();
-    if file.take(most + 1).read_to_end(&mut held).is_err() {
-        return Ok(None);
-    }
+    let mut file = file.take(most + 1);
+    file.read_to_end(&mut held).map_err(failed)?;
     if held.len() as u64 > most {
         let at = at.display();
         let why = format!("With {at}, more than {READ} bytes of the home are read at once.");

@@ -10,14 +10,19 @@ notifications it cannot reach.
 from __future__ import annotations
 
 import contextlib
+import gc
 import json
+import sys
+import threading
+import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psutil
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import Failed, Question, ReflectiveTool
+from hmz.coganchor.agents import Failed, Question, ReflectiveTool, Unrecoverable
 from kimi_driver.kimi_agent import (
     KimiCodeCLIAgent,
     KimiCodeCLIAgentConfig,
@@ -29,21 +34,38 @@ from tests.support.doubles_agents import (
     kinds,
     standins,
 )
+from tests.support.homes import setting
+
+from ..support.harness_owner import BUILTIN, Owner
+from ..support.harness_programs import TOOLS, fault, starting
+from ..support.harness_talk import Talk
+from ..support.harness_talk import agent as agent_
+from ..support.owner_here import Here
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Callable
 
 
 CONFIG = KimiCodeCLIAgentConfig(model="kimi-code/stand-in", effort="high")
 
 KIMI = r"""
-import itertools, socketserver
+import itertools, socketserver, threading, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 note()
 SESSIONS = itertools.count(1)
 PROMPTS = {}
 ASKED = {}
+BUSY = {}
+
+
+def going(session):
+    return session in ASKED or time.monotonic() < BUSY.get(session, 0)
+
+
+def works(until):
+    while time.monotonic() < until:
+        pass
 
 
 def question(session):
@@ -60,7 +82,7 @@ def turns(session):
         last = n == len(said) - 1
         items = [{"type": "user_message", "item_id": "u-%d" % n, "status": "ended",
                   "text": text}]
-        if not (last and session in ASKED):
+        if not (last and going(session)):
             items += [
                 {"type": "reasoning", "item_id": "r-%d" % n, "status": "ended",
                  "text": "thinking about " + text},
@@ -69,7 +91,7 @@ def turns(session):
                 {"type": "assistant_message", "item_id": "a-%d" % n, "status": "ended",
                  "text": text}]
         out.append({"turn_id": "t-%d" % n, "ordinal": n, "kind": "agent",
-                    "status": "running" if last and session in ASKED else "ended",
+                    "status": "running" if last and going(session) else "ended",
                     "outcome": "completed",
                     "usage": {"input_other": 30, "output": 10, "input_cache_read": 0,
                               "input_cache_creation": 0},
@@ -116,6 +138,11 @@ class Handler(BaseHTTPRequestHandler):
             PROMPTS.setdefault(session, []).append(said)
             if said == "ask":
                 ASKED[session] = question(session)
+            if said == "hang":
+                BUSY[session] = time.monotonic() + 600
+            if said == "work":
+                BUSY[session] = time.monotonic() + 5
+                threading.Thread(target=works, args=(BUSY[session],), daemon=True).start()
             n = len(PROMPTS[session]) - 1
             self.reply({"prompt_id": "p-%d" % n, "user_message_id": "u-%d" % n,
                         "status": "running"})
@@ -144,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
             held = turns(session)
             self.reply({"turns": held[-size:], "has_more": len(held) > size})
         else:
-            self.reply({"id": session, "activity": "turn" if session in ASKED else "idle",
+            self.reply({"id": session, "activity": "turn" if going(session) else "idle",
                         "pending_interaction": "question" if session in ASKED else "none"})
 
     def log_message(self, *ignored):
@@ -288,3 +315,236 @@ def test_a_prompt_the_daemon_refuses_is_a_failed_turn_leaving_nothing_open(
     with pytest.raises(RuntimeError):
         _ = session.id
     assert agent.opened == []
+
+
+# ------------------------------------------------------------- started by its owner
+
+
+#: How `kimi fork` says which session it cut, in front of what serves.
+FORKS = r"""
+if sys.argv[1] == "fork":
+    note(json.dumps({"forked": sys.argv[2], "home": os.environ.get("KIMI_CODE_HOME")}))
+    print("Forked to session-9")
+    sys.exit()
+"""
+
+
+@pytest.fixture
+def here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Here:
+    held = standins(tmp_path, monkeypatch)
+    held.install("kimi", CHATTING + MCP + FORKS + KIMI)
+    return Here(tmp_path, "kimi")
+
+
+def _lookup(call: Callable[[_Word], str]) -> ReflectiveTool:
+    return ReflectiveTool(name="lookup", about="Looks up.", call=call, takes=_Word)
+
+
+def test_an_owner_starts_the_daemon_naming_the_flow_s_tools_beside_the_user_s(
+    here: Here, tmp_path: Path
+) -> None:
+    theirs = tmp_path / "home" / ".kimi-code" / "mcp.json"
+    theirs.parent.mkdir(parents=True)
+    mine = '{"mcpServers": {"theirs": {"command": "theirs"}}}'
+    theirs.write_text(mine, encoding="utf-8")
+    agent = KimiCodeCLIAgent(CONFIG)
+    agent.owned = here.session()
+    session = agent.new(tmp_path / "work")
+    try:
+        assert session("plain") == "plain"
+        session.offers([_lookup(lambda said: f"found {said.word}")])
+        assert session("again") == "again"
+        home = here.programs.homes[here.programs.last().asked["home"]]["at"]
+        said = json.loads((home / "mcp.json").read_text("utf-8"))["mcpServers"]
+    finally:
+        agent.stop()
+
+    assert said["theirs"] == {"command": "theirs"}
+    assert said["humanize"]["command"] == "tools"
+    assert theirs.read_text(encoding="utf-8") == mine
+    # One of each list, and nothing of either is left.
+    assert [one["argv"][:2] for one in here.of("process.start")] == [
+        ["kimi", "web"]
+    ] * 2
+    assert here.programs.closed == list(here.programs.homes)
+    assert not any(one.tree() for one in here.programs.running.values())
+
+
+@pytest.mark.parametrize("has", [False, True])
+def test_an_owner_has_it_keep_its_home_where_the_flow_runs_it_without_that_variable(
+    here: Here, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, has: bool
+) -> None:
+    """So that the flow's tool is found there, while another variable is gone as the flow says."""
+    if has:
+        monkeypatch.setenv("KIMI_CODE_HOME", str(tmp_path / "mine"))
+    monkeypatch.setenv("ANOTHER", "mine")
+    agent = KimiCodeCLIAgent(CONFIG)
+    agent.owned = here.session(tools=(sys.executable, "-c", TOOLS, "lookup"))
+    placed = {"KIMI_CODE_HOME": None, "ANOTHER": None}
+    here.programs.opened["s1"]["placement"] = {"harness": {"env_vars": placed}}
+    agent.env_vars = placed
+    session = agent.new(tmp_path / "work")
+    session.offers([_lookup(lambda said: f"found {said.word}")])
+    try:
+        answered = session('tool lookup {"word": "kiwi"}')
+        environ = here.programs.last().tree()[0].environ()
+    finally:
+        agent.stop()
+
+    assert answered == 'lookup: {"word": "kiwi"}'
+    assert Path(environ["KIMI_CODE_HOME"]).is_relative_to(tmp_path / "homes")
+    assert "ANOTHER" not in environ
+
+
+@pytest.mark.parametrize("wrong", ["{", "[]", '{"mcpServers": []}'])
+def test_an_mcp_file_kimi_would_not_read_fails_the_turn_and_starts_nothing(
+    here: Here, tmp_path: Path, wrong: str
+) -> None:
+    theirs = tmp_path / "home" / ".kimi-code" / "mcp.json"
+    theirs.parent.mkdir(parents=True)
+    theirs.write_text(wrong, encoding="utf-8")
+    agent = KimiCodeCLIAgent(CONFIG)
+    agent.owned = here.session(home=str(theirs.parent))
+    session = agent.new(tmp_path / "work")
+    session.offers([_lookup(lambda _said: "")])
+
+    with pytest.raises(Unrecoverable) as why:
+        session("one")
+
+    assert f"{theirs} " in why.value.stderr
+    assert here.of("process.start") == []
+    assert here.programs.closed == list(here.programs.homes)
+
+
+def test_an_owner_runs_the_fork_of_a_session_in_a_home_of_its_own(
+    here: Here, tmp_path: Path
+) -> None:
+    agent = KimiCodeCLIAgent(CONFIG)
+    agent.owned = here.session()
+    session = agent.new(tmp_path / "work")
+    try:
+        session("one")
+        child = session.fork()
+        assert child("two") == "two"
+        assert child.id == "session-9"
+        (asked,) = here.of("process.run")
+        assert asked["argv"][:3] == ["kimi", "fork", "session-1"]
+        assert here.programs.closed == [asked["home"]]
+    finally:
+        agent.stop()
+
+
+def test_a_fork_whose_home_cannot_be_closed_is_a_fork_all_the_same(
+    here: Here, tmp_path: Path
+) -> None:
+    here.on["home.close"] = lambda _: fault("HarnessUnrecoverable", "cannot be written")
+    agent = KimiCodeCLIAgent(CONFIG)
+    agent.owned = here.session()
+    session = agent.new(tmp_path / "work")
+    try:
+        session("one")
+        child = session.fork()
+        assert child("two") == "two"
+        assert child.id == "session-9"
+    finally:
+        agent.stop()
+
+
+def test_a_daemon_that_dies_in_a_turn_fails_it_and_leaves_no_home(
+    here: Here, tmp_path: Path
+) -> None:
+    agent = KimiCodeCLIAgent(CONFIG)
+    agent.owned = here.session()
+    session = agent.new(tmp_path / "work")
+
+    def dies(_question: Question) -> str:
+        here.programs.last().ran.kill()
+        here.programs.last().ran.wait()
+        return "left"
+
+    agent.ask = dies
+    try:
+        with pytest.raises(Failed):
+            session("ask")
+    finally:
+        agent.stop()
+    assert here.programs.closed == list(here.programs.homes)
+
+
+def test_a_daemon_that_never_listens_leaves_no_home(here: Here, tmp_path: Path) -> None:
+    stood = Standins(tmp_path / "bin", tmp_path / "calls.jsonl")
+    stood.install("kimi", "print('no room'); sys.exit(3)")
+    agent = KimiCodeCLIAgent(CONFIG)
+    agent.owned = here.session()
+
+    with pytest.raises(Failed) as why:
+        agent.new(tmp_path / "work")("one")
+
+    assert "no room" in str(why.value.stderr)
+    assert len(here.programs.homes) > 0
+    assert here.programs.closed == list(here.programs.homes)
+
+
+def test_an_agent_that_is_let_go_of_leaves_no_daemon_and_no_home(
+    here: Here, tmp_path: Path
+) -> None:
+    agent = KimiCodeCLIAgent(CONFIG)
+    agent.owned = here.session()
+    session = agent.new(tmp_path / "work")
+    session("one")
+    assert here.programs.last().tree()
+    asking: list[int] = []
+
+    def noted(
+        does: Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> Callable[[dict[str, Any]], dict[str, Any]]:
+        def notes(asked: dict[str, Any]) -> dict[str, Any]:
+            asking.append(threading.get_ident())
+            return does(asked)
+
+        return notes
+
+    here.on = {method: noted(does) for method, does in here.on.items()}
+    del session, agent
+    gc.collect()
+
+    until = time.monotonic() + 30
+    while here.programs.closed != list(here.programs.homes) or (
+        here.programs.last().tree()
+    ):
+        assert time.monotonic() < until
+        time.sleep(0.02)
+    # By a thread of its own: the one that collects may be the one that reads the answers.
+    assert asking
+    assert threading.get_ident() not in asking
+
+
+def test_the_watchdog_sees_whether_the_daemon_of_an_owner_works(
+    here: Here, tmp_path: Path
+) -> None:
+    # Of two seconds, for the first look at it to be over when it is judged.
+    setting("watchdog", value=2)
+    agent = KimiCodeCLIAgent(CONFIG)
+    agent.owned = here.session()
+    session = agent.new(tmp_path / "work")
+    try:
+        assert session("work") == "work"
+        with pytest.raises(Failed, match="the watchdog stopped this turn"):
+            session("hang")
+    finally:
+        agent.stop()
+
+
+@pytest.mark.usefixtures("here")
+def test_a_closed_session_leaves_no_daemon_and_no_home(tmp_path: Path) -> None:
+    of = agent_(harness="kimi", model=CONFIG.model, effort="high")
+    with starting(Owner(BUILTIN / "kimi"), tmp_path) as owner:
+        talk = Talk(owner, tmp_path / "work", agent=of)
+        assert talk.turn(prompt="one")["text"] == "one"
+        (started,) = owner.of("process.start")
+        assert started["argv"][:2] == ["kimi", "web"]
+        assert psutil.Process(owner.process.pid).children(recursive=True) == []
+        owner.call("session.close", session_id="s1")
+        owner.waits(lambda: len(owner.of("home.close")) == 1)
+        stopped = owner.of("process.stop")
+    assert len(stopped) == 1

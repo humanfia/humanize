@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor.types import Model
+from hmz.harnessdrivers.engine import Model
 
 if TYPE_CHECKING:
     from collections.abc import Callable

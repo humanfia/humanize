@@ -40,6 +40,7 @@ from tests.support.coganchor.doubles_u4 import fenceable
 from tests.support.coganchor.doubles_u5 import configured, heard
 
 from ..support import client
+from ..support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -189,6 +190,10 @@ def _option(argv: tuple[str, ...], flag: str) -> str:
     if argv[1:3] == ("-EPm", _CARRIER):
         # A runtime the controller holds, carried by a process the SDK spawns.
         argv = tuple(json.loads(argv[3])["argv"])
+    elif Path(argv[2]).name == "relay.py":
+        # One its owner starts, whose command is said to nobody else.
+        (patch,) = Path(argv[3]).parent.glob("hmz.*/humanize.patch.yml")
+        argv = ("--patch", str(patch))
     return argv[argv.index(flag) + 1]
 
 
@@ -1263,3 +1268,93 @@ def test_unsupported_skill_configuration_is_refused_without_enabling_defaults(
     with pytest.raises(ValueError, match="dsh skill provider"):
         _turn(agent.new(tmp_path))
     assert runtime.harnesses == []
+
+
+# ------------------------------------------------------------- started by its owner
+
+
+def _owned(tmp_path: Path, agent: DshAgent, **over: Any) -> Scripted:
+    """An agent whose owner starts its runtime, and that owner."""
+    owner = Scripted(tmp_path, tmp_path / "dsh-home")
+    for name in ("given", "unpacked"):
+        (tmp_path / name).mkdir(exist_ok=True)
+        over.setdefault(name, str(tmp_path / name))
+    cwd, rules = over.pop("cwd", tmp_path), over.pop("rules", None)
+    agent.owned = owner.session(cwd, rules, **over)
+    return owner
+
+
+@pytest.mark.parametrize("rules", [None, (("/", "read"),)])
+def test_the_sdk_is_given_what_has_the_owner_start_the_runtime(
+    made: Callable[..., DshAgent],
+    runtime: _Runtime,
+    tmp_path: Path,
+    rules: tuple[tuple[str, str], ...] | None,
+) -> None:
+    agent = made()
+    owner = _owned(tmp_path, agent, rules=rules)
+    session = agent.new()
+
+    _turn(session)
+
+    (harness,) = runtime.harnesses
+    assert harness.launch[1] == "-IS"
+    assert Path(harness.launch[2]).name == "relay.py"
+    assert Path(harness.launch[3]).parent == tmp_path / "given"
+    # Its command is nowhere but with the owner: whoever reads this one's learns no more.
+    assert len(harness.launch) == 4
+    started = harness.made
+    assert (started["cwd"], started["runtime_cwd"]) == (str(tmp_path), str(Path.cwd()))
+    assert started["env"]["PKG_NATIVE_CACHE_PATH"] == str(tmp_path / "unpacked")
+    assert harness.patch[0]["id"] == "permission"
+    assert owner.asked == []
+    session.close()
+    assert harness.closed
+
+
+@pytest.mark.parametrize(
+    ("where", "said", "host"),
+    [
+        ("settings.yaml", "llm-deepseek: {baseURL: 'https://mine.example/v1'}", True),
+        (".env", "DEEPSEEK_BASE_URL=https://mine.example/v1", True),
+        (None, "DEEPSEEK_BASE_URL=https://theirs.example/v1", False),
+    ],
+)
+def test_an_owner_is_asked_for_the_host_the_users_own_files_name_alone(
+    made: Callable[..., DshAgent],
+    dsh_home: Path,
+    tmp_path: Path,
+    where: str | None,
+    said: str,
+    host: bool,
+) -> None:
+    """And for none that a project's do."""
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".env" if where is None else dsh_home / where).write_text(said)
+    agent = made()
+    agent.env_vars = {"DEEPSEEK_BASE_URL": "https://flows.example/v1"}
+    _owned(tmp_path, agent, cwd=str(project), online=False)
+
+    assert agent.hosts() == (["mine.example"] if host else [])
+
+
+def test_an_owner_is_asked_for_no_host_of_an_account(
+    made: Callable[..., DshAgent],
+    dsh_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Which the owner lets through by itself."""
+    (dsh_home / ".env").write_text("DEEPSEEK_BASE_URL=https://mine.example/v1")
+    account = Provider(cli="dsh", name="mine", way="key", env={"DEEPSEEK_API_KEY": "k"})
+
+    def find(cli: str, name: str) -> Provider | None:
+        del cli
+        return account if name == account.name else None
+
+    monkeypatch.setattr("hmz.coganchor.providers.find", find)
+    agent = made(provider="mine")
+    _owned(tmp_path, agent, online=False)
+
+    assert agent.hosts() == []

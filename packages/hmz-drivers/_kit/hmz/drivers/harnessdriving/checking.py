@@ -57,8 +57,8 @@ def _checked(agent: Agent, asked: params.AgentCheck) -> dict[str, Any]:
         made = agent.asked(agent.config)
         return {**_counted(made), "unheld": "", "prediction": None}
     made = agent.asked(drawn)
-    if agent.served.starts:
-        # What else could hold it is its owner's to know.
+    if agent.served.starts and agent.served.works:
+        # What else could hold it is its owner's to know, but for one that starts no program.
         why = "" if drawn.fence is None else made.refuses(drawn.fence)
         return {
             **_counted(made),

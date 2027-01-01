@@ -18,7 +18,7 @@ import threading
 import time
 from dataclasses import dataclass
 from itertools import count
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 
 import psutil
@@ -26,6 +26,10 @@ import psutil
 from .harness_owner import BUILTIN, OWNED
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+    from hmz.coganchor.owned import Permit
+
     from .harness_owner import Owner
 
 #: The package of a harness whose owner starts its CLI.
@@ -77,7 +81,15 @@ KEPT = {
     "codex": Kept(".codex", "CODEX_HOME", "sessions", ("config.toml",)),
     "cursor-agent": Kept(".cursor", "CURSOR_CONFIG_DIR", "chats", ("mcp.json",)),
     "devin": Kept(".local/share/devin", "", "cli/sessions"),
+    "dsh": Kept(".dsh", "DSH_HOME", "sessions"),
     "grok": Kept(".grok", "GROK_HOME", "sessions", ("config.toml",)),
+    "kimi": Kept(".kimi-code", "KIMI_CODE_HOME", "sessions"),
+    "litellm": Kept(
+        ".local/state/hmz/litellm", "XDG_STATE_HOME", "sessions", within="hmz/litellm"
+    ),
+    "mcode": Kept(
+        ".minimax", "MINIMAX_DATA_DIR", "v2/sessions", ("config.yaml", "mcp.json")
+    ),
     "mimo": Kept(".local/share/mimocode", "XDG_DATA_HOME", ".", within="mimocode"),
     "omp": Kept(".omp/agent", "PI_CODING_AGENT_DIR", "sessions"),
     "opencode": Kept(".local/share/opencode", "XDG_DATA_HOME", ".", within="opencode"),
@@ -130,7 +142,9 @@ import json, sys
 for line in sys.stdin:
     asked = json.loads(line)
     answers = {
-        "initialize": lambda: {"protocolVersion": "2025-06-18", "capabilities": {}},
+        "initialize": lambda: {
+            "protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+            "serverInfo": {"name": named, "version": "1"}},
         "tools/list": lambda: {"tools": [{"name": named, "inputSchema": {"type": "object"}}]},
         "tools/call": lambda: {"content": [
             {"type": "text", "text": json.dumps(asked["params"]["arguments"])}]},
@@ -246,12 +260,14 @@ class Programs:
       afar: Whether to say that its programs run on another machine, whose processes are not seen.
       homes: Each home open, by its id.
       closed: The homes closed, in order.
+      permits: What a session is held to, where a test has one told of here.
     """
 
     def __init__(self, owner: Owner, tmp_path: Path, harness: str = "switched") -> None:
         self.owner, self.at = owner, tmp_path
         self.harness, self.keeps = harness, KEPT[harness]
         self.opened: dict[str, dict[str, Any]] = {}
+        self.permits: dict[str, Permit] = {}
         self.piece = 262_144
         self.early = self.afar = False
         self.running: dict[str, Program] = {}
@@ -282,7 +298,9 @@ class Programs:
             keeps = {"home": str(home), "kept": str(at)}
             if not self.keeps.home:
                 keeps = dict.fromkeys(keeps)
-            said = runs(self.at, id_, cwd=where, **keeps)
+            # One in a directory of its user's is answered, and not linked.
+            answers = kept is not None and "/" in self.keeps.sessions
+            said = runs(self.at, id_, cwd=where, **keeps, answers=answers)
             asked = {**asked, "runs": said}
         self.opened[id_] = {**self.opened.get(id_, {}), **asked}
         return asked
@@ -302,7 +320,8 @@ class Programs:
 
     def _spawned(
         self, asked: dict[str, Any], stdin: int
-    ) -> subprocess.Popen[bytes] | None:
+    ) -> subprocess.Popen[bytes] | dict[str, Any]:
+        """What was started, or what refuses it."""
         env = dict(os.environ)
         opened = self.opened.get(asked.get("session_id", ""), {})
         account: dict[str, Any] = (
@@ -311,7 +330,8 @@ class Programs:
         argv: list[str] = asked["argv"]
         found = shutil.which(argv[0])
         if found is None:
-            return None
+            said = f"{argv[0]} is not installed here"
+            return fault("HarnessNotInstalled", said, 502)
         # One of no session works anywhere.
         works = self.at / "work" if (self.at / "work").is_dir() else self.at
         # What the placement says lies over the account's and under what the driver says.
@@ -323,12 +343,15 @@ class Programs:
                 env[name] = value
         env |= asked.get("env", {})
         if home := asked.get("home"):
-            at = self.homes[home]["at"]
+            held = self.homes[home]
+            if (why := self._laid(held)) is not None:
+                return why
             if self.keeps.flag:
-                beside = os.path.relpath(at, self._user().parent)
+                beside = os.path.relpath(held["at"], self._user().parent)
                 argv = [argv[0], f"{self.keeps.flag}={beside}", *argv[1:]]
-            else:
-                env[self.keeps.variable] = str(at)
+            elif not held["asked"].get("bare"):
+                env[self.keeps.variable] = str(held["at"])
+            self._answered(held, asked, opened.get("runs", {}))
             if self.keeps.own:
                 env[self.keeps.own] = str(self._user())
         for name in asked.get("unset", []):
@@ -343,6 +366,27 @@ class Programs:
             start_new_session=True,
         )
 
+    def _answered(
+        self, home: dict[str, Any], asked: dict[str, Any], runs: dict[str, Any]
+    ) -> None:
+        """Has what the program finds at a path of its home be what is at another, by copying."""
+        pairs = [(Path(one), Path(to)) for one, to in asked.get("answered", [])]
+        nested = self.keeps.sessions
+        if runs.get("answers") and "/" in nested and runs["kept"] != runs["home"]:
+            pairs.append((home["at"] / nested, Path(runs["kept"]) / nested))
+        for one, to in pairs:
+            if one.is_relative_to(home["at"]) and one.suffix:
+                one.unlink(missing_ok=True)
+                if to.is_file():
+                    shutil.copy2(to, one)
+                home["answered"].append((one, to))
+            elif one.is_relative_to(home["at"]):
+                to.mkdir(parents=True, exist_ok=True)
+                if one.exists():
+                    shutil.rmtree(one)
+                shutil.copytree(to, one)
+                home["answered"].append((one, to))
+
     def _start(self, asked: dict[str, Any]) -> dict[str, Any]:
         if ("session_id" in asked) == ("account" in asked):
             return fault("InvalidParams", "a session or an account", -32602)
@@ -350,9 +394,8 @@ class Programs:
             return why
         takes = asked.get("input", True)
         ran = self._spawned(asked, subprocess.PIPE if takes else subprocess.DEVNULL)
-        if ran is None:
-            said = f"{asked['argv'][0]} is not installed here"
-            return fault("HarnessNotInstalled", said, 502)
+        if isinstance(ran, dict):
+            return ran
         one = Program(f"p{next(self._ids)}", asked, ran)
         self.running[one.id] = one
         if home := asked.get("home"):
@@ -403,9 +446,8 @@ class Programs:
         if (why := _misnamed(asked)) is not None:
             return why
         ran = self._spawned(asked, subprocess.PIPE)
-        if ran is None:
-            said = f"{asked['argv'][0]} is not installed here"
-            return fault("HarnessNotInstalled", said, 502)
+        if isinstance(ran, dict):
+            return ran
         fed = base64.b64decode(asked.get("stdin", ""))
         within = asked.get("timeout_ms")
         late = False
@@ -489,34 +531,37 @@ class Programs:
     # ----------------------------------------------------------------------- homes
 
     def _home_open(self, asked: dict[str, Any]) -> dict[str, Any]:
-        id_ = f"h{next(self._ids)}"
+        """Makes an empty directory: what is in a home is there from the first start in it on."""
         users = self._user()
+        files: dict[str, str | None] = {}
+        for name in asked.get("reads", []):
+            try:
+                files[name] = _text(users / name)
+            except (OSError, UnicodeError):
+                said = f"{users / name} is no text in UTF-8: correct it."
+                return fault("HarnessUnrecoverable", said, 502)
+        id_ = f"h{next(self._ids)}"
         # Another owner of the same test may have one of that name.
         (self.at / "homes").mkdir(exist_ok=True)
         at = Path(tempfile.mkdtemp(prefix=f"{id_}-", dir=self.at / "homes"))
-        for one in users.iterdir() if users.is_dir() else ():
-            if one.name in self.keeps.copied:
-                shutil.copy(one, at)
-            else:
-                (at / one.name).symlink_to(one)
-        opened = self.opened.get(asked["session_id"], {})
-        if (kept := opened.get("runs", {}).get("kept")) is not None:
-            sessions = Path(kept) / self.keeps.sessions
-            sessions.mkdir(parents=True, exist_ok=True)
-            (at / self.keeps.sessions).unlink(missing_ok=True)
-            (at / self.keeps.sessions).symlink_to(sessions)
-        self.homes[id_] = {"at": at, "program": None, "own": [], "asked": asked}
-        files = {
-            name: (users / name).read_text() if (users / name).is_file() else None
-            for name in asked.get("reads", [])
+        self.homes[id_] = {
+            "at": at,
+            "program": None,
+            "laid": False,
+            "writes": [],
+            "own": [],
+            "copies": [],
+            "answered": [],
+            "asked": asked,
         }
         return {"home": id_, "at": str(at), "files": files}
 
     def _home_write(self, asked: dict[str, Any]) -> dict[str, Any]:
+        """Takes down what it is to have, which is done as a program is started in it."""
         held = self.homes[asked["home"]]
-        if held["program"] is not None:
+        if held["laid"]:
             return fault("Conflict", "its process was started")
-        opened = self.opened.get(held["asked"]["session_id"], {})
+        opened = self.opened.get(held["asked"].get("session_id", ""), {})
         if opened.get("runs", {}).get("where") == "there":
             named = {
                 "own": "directories of its own",
@@ -527,27 +572,91 @@ class Programs:
                 if asked.get(name):
                     said = f"A home on another machine cannot be given {what}."
                     return fault("UnsupportedOperation", said)
-        at = held["at"]
+        held["writes"].append(asked)
+        return {}
+
+    def _laid(self, held: dict[str, Any]) -> dict[str, Any] | None:
+        """Lays a home out, once, or says what refuses it: whoever put anything there before."""
+        if held["laid"]:
+            return None
+        at, asked = held["at"], held["asked"]
+        if any(at.iterdir()):
+            return fault("HarnessUnrecoverable", f"{at} is not empty", 502)
+        held["laid"] = True
+        users = self._user()
+        without = asked.get("without", [])
+        for one in users.iterdir() if users.is_dir() else ():
+            if one.name in without or asked.get("bare"):
+                continue
+            if one.name in self.keeps.copied:
+                shutil.copy(one, at)
+            else:
+                (at / one.name).symlink_to(one)
+        opened = self.opened.get(asked["session_id"], {})
+        kept = opened.get("runs", {}).get("kept")
+        # One in a directory of the user's is what is there answered with, as its program starts.
+        if kept is not None and "/" not in self.keeps.sessions:
+            sessions = Path(kept) / self.keeps.sessions
+            sessions.mkdir(parents=True, exist_ok=True)
+            (at / self.keeps.sessions).unlink(missing_ok=True)
+            (at / self.keeps.sessions).symlink_to(sessions)
+        for one in asked.get("rewrites", []):
+            if (users / one).is_file():
+                (at / one).unlink(missing_ok=True)
+                shutil.copy(users / one, at / one)
+        for said in held["writes"]:
+            self._edited(held, said)
+        return None
+
+    def _edited(self, held: dict[str, Any], asked: dict[str, Any]) -> None:
+        """Does what one `home.write` said to a home."""
+        at, users = held["at"], self._user()
+        without = held["asked"].get("without", [])
         for one in asked.get("makes", []):
-            (self._user() / one).mkdir(parents=True, exist_ok=True)
-            if not (at / one).exists():
-                (at / one).symlink_to(self._user() / one)
+            (users / one).mkdir(parents=True, exist_ok=True)
+            # Linked as all that was there before is, by the first name of it.
+            first = PurePath(one).parts[0]
+            if not (at / first).exists() and first not in without:
+                (at / first).symlink_to(users / first)
         for one in asked.get("own", []):
-            own = at / one["path"]
-            if own.is_symlink():
-                linked = own.resolve()
-                own.unlink()
-                own.mkdir()
-                for inside in linked.iterdir():
-                    (own / inside.name).symlink_to(inside)
-            own.mkdir(exist_ok=True)
+            for own in _owned(at, one["path"]):
+                linked = users / own.relative_to(at)
+                own.unlink(missing_ok=True)
+                own.mkdir(parents=True)
+                for inside in linked.iterdir() if linked.is_dir() else ():
+                    named = str(inside.relative_to(users))
+                    if not any(PurePath(named).full_match(glob) for glob in without):
+                        (own / inside.name).symlink_to(inside)
             if one["back"]:
                 held["own"].append(one["path"])
+        for one in asked.get("copies", []):
+            for theirs in sorted(users.glob(one["path"])):
+                copy = at / theirs.relative_to(users)
+                assert not copy.parent.is_symlink(), f"{copy.parent} is not its own"
+                copy.unlink(missing_ok=True)
+                if theirs.is_dir():
+                    shutil.copytree(
+                        theirs, copy, symlinks=True, ignore=self._kept_from(held)
+                    )
+                elif not self._kept_from(held)(str(theirs.parent), [theirs.name]):
+                    shutil.copy2(theirs, copy)
+                for less in one.get("less", []):
+                    left = at / less
+                    shutil.rmtree(left) if left.is_dir() else left.unlink(
+                        missing_ok=True
+                    )
+                held["copies"].append(copy)
         for one in asked.get("files", []):
             # The home's own, whatever of the user's is linked there.
             (at / one["path"]).unlink(missing_ok=True)
             (at / one["path"]).write_text(one["text"])
-        return {}
+
+    def _kept_from(self, held: dict[str, Any]) -> Callable[[str, list[str]], list[str]]:
+        """What of a directory no copy has: what the permission of its session withholds."""
+        permit = self.permits.get(held["asked"].get("session_id", ""))
+        return lambda at, names: [
+            one for one in names if permit and not permit.reads(f"{at}/{one}")
+        ]
 
     def _home_close(self, asked: dict[str, Any]) -> dict[str, Any]:
         id_ = asked["home"]
@@ -558,11 +667,19 @@ class Programs:
         if program is not None and program.ran.poll() is None:
             return fault("Conflict", "its process runs")
         users = self._user()
-        for name in held["own"]:
-            for one in (held["at"] / name).iterdir():
-                if not one.is_symlink():
-                    (users / name).mkdir(parents=True, exist_ok=True)
-                    shutil.copy(one, users / name)
+        for path, theirs in held["answered"]:
+            if path.is_dir():
+                shutil.copytree(path, theirs, dirs_exist_ok=True)
+            elif path.is_file():
+                shutil.copy2(path, theirs)
+        for one in _written(held):
+            theirs = users / one.relative_to(held["at"])
+            if (
+                not theirs.exists()
+                or theirs.stat().st_mtime_ns < one.stat().st_mtime_ns
+            ):
+                theirs.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(one, theirs)
         shutil.rmtree(held["at"])
         self.closed.append(id_)
         return {}
@@ -575,6 +692,36 @@ class Programs:
         if not at.is_file():
             return {"data": None}
         return {"data": base64.b64encode(at.read_bytes()).decode()}
+
+
+def _owned(at: Path, glob: str) -> list[Path]:
+    """The links to directories of a home that are to be directories of its own."""
+    named = [at / glob] if "*" not in glob else sorted(at.glob(glob))
+    return [one for one in named if one.is_symlink() or not one.exists()]
+
+
+def _text(at: Path) -> str | None:
+    """What a file says, or None where it is missing."""
+    try:
+        return at.read_text("utf-8")
+    except FileNotFoundError:
+        return None
+
+
+def _written(held: dict[str, Any]) -> Iterator[Path]:
+    """The files of a home that go back: of its own directories, and of those made in them."""
+    apart = [*held["copies"], *(one for one, _ in held["answered"])]
+    seen: set[Path] = set()
+    for name in held["own"]:
+        for top in held["at"].glob(name):
+            for at, _, files in top.walk():
+                for file in files:
+                    one = at / file
+                    if one.is_symlink() or one in seen:
+                        continue
+                    seen.add(one)
+                    if not any(one.is_relative_to(copy) for copy in apart):
+                        yield one
 
 
 def _misnamed(asked: dict[str, Any]) -> dict[str, Any] | None:

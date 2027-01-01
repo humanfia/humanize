@@ -556,6 +556,10 @@ for at in (state, state / "sessions", kept.parent.parent.parent, kept.parent.par
         print(f"mcode exec failed: Unsafe v2 session artifact directory symlink: {at}",
               file=sys.stderr)
         raise SystemExit(4)
+if (kept / "messages.jsonl").is_symlink():
+    print(f"mcode exec failed: Unsafe v2 session artifact symlink target: {kept}",
+          file=sys.stderr)
+    raise SystemExit(4)
 kept.mkdir(parents=True, exist_ok=True)
 with (kept / "messages.jsonl").open("a") as log:
     log.write(prompt + "\n")

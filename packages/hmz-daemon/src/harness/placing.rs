@@ -118,13 +118,13 @@ pub struct Put {
 }
 
 impl Put {
-    /// Where one is that starts no program of its own.
-    pub fn nowhere() -> Self {
+    /// Where one is that starts no program of its own, whose work is at `placement`.
+    pub fn nowhere(placement: &Placement) -> Self {
         Self {
             place: Place::Here,
             far: Far::default(),
             found: None,
-            is_left: false,
+            is_left: is_left(placement),
         }
     }
 }
@@ -177,6 +177,11 @@ pub(super) fn ungated(hung: &[HookKind], blocks: bool) -> Result<(), Failure> {
 fn asked(at: &Placement) -> HarnessAt {
     let asked = at.harness.as_ref();
     asked.map_or(HarnessAt::Auto, |one| one.kind)
+}
+
+/// Whether which of two machines a CLI runs on is its owner's to say.
+fn is_left(at: &Placement) -> bool {
+    at.anchor.is_some() && asked(at) == HarnessAt::Auto
 }
 
 fn on(at: &Placement) -> Option<&Placement> {
@@ -236,7 +241,7 @@ impl Asks<'_> {
             place,
             far,
             found,
-            is_left: self.placement.anchor.is_some() && asked(self.placement) == HarnessAt::Auto,
+            is_left: is_left(self.placement),
         }
     }
 

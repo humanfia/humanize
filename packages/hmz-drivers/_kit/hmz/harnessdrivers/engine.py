@@ -42,7 +42,7 @@ importing it from here rather than from `hmz.coganchor` keeps working when the e
 modules move. The modules a driver reaches for whole -- the facts of every CLI
 (:mod:`~hmz.coganchor.backends`), the accounts (:mod:`~hmz.coganchor.providers`), the models
 (:mod:`~hmz.coganchor.models`), prices, settings and a litellm account as litellm's own
-parameters (:mod:`~hmz.coganchor.litellm_params`) -- are here as modules.
+parameters (:mod:`~hmz.harnessdrivers._shared.litellm_params`) -- are here as modules.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ import json
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
-    from hmz.coganchor import backends, litellm_params, models, prices, providers
+    from hmz.coganchor import backends, models, prices, providers
     from hmz.coganchor.agents import ReflectiveCommand, ReflectiveTool
     from hmz.coganchor.agents._inputs import snapshot
     from hmz.coganchor.agents.acp import (
@@ -176,6 +176,7 @@ if TYPE_CHECKING:
         truncate,
         wanted,
     )
+    from hmz.harnessdrivers._shared import litellm_params
     from hmz.harnessdrivers.profile import Profile
 
 __all__ = [
@@ -393,7 +394,7 @@ _WRITTEN = {
     "identifying": "hmz.coganchor.agents.base",
     "inside": "hmz.coganchor.fence",
     "label": "hmz.drivers.tracing.session",
-    "litellm_params": "hmz.coganchor.litellm_params",
+    "litellm_params": "hmz.harnessdrivers._shared.litellm_params",
     "mapping": "hmz.drivers.tracing.session",
     "merged": "hmz.coganchor.homes",
     "merger": "hmz.coganchor.homes",

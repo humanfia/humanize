@@ -3,8 +3,8 @@
 All of it, so that a driver itself imports nothing of Humanize's that is not public or shared
 between drivers: the machine directory a compile cache or a relay is kept in
 (:func:`~hmz.drivers._internal.places.machine`), how a length of time is said, the refusal of a
-word for a turn that is not open, and a merger the cog has a port of, by the name both know it by
-(:func:`~hmz.coganchor.homes.named_merger`).
+word for a turn that is not open, what a tool of a flow's is to a session, and a merger the cog
+has a port of, by the name both know it by (:func:`~hmz.coganchor.homes.named_merger`).
 
 And the merger of a driver whose owner starts its CLI, for a copy of its package, which starts it
 itself: it goes with the last driver that does.
@@ -16,6 +16,7 @@ import json
 from typing import TYPE_CHECKING
 
 from hmz.coganchor.homes import merged, named_merger
+from hmz.coganchor.types import ReflectiveToolProtocol
 from hmz.drivers._internal import places
 from hmz.drivers._internal.model.figures import lasting
 from hmz.drivers._internal.steering import NotOpenError
@@ -24,7 +25,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-__all__ = ["NotOpenError", "lasting", "named_merger", "places", "rules_merged"]
+__all__ = [
+    "NotOpenError",
+    "ReflectiveToolProtocol",
+    "lasting",
+    "named_merger",
+    "places",
+    "rules_merged",
+]
 
 #: The execpolicy file of Humanize's in the `rules/` of a virtual home of Codex's.
 _RULES = "hmz.rules"

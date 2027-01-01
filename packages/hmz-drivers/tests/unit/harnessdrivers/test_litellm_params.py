@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from hmz.coganchor import litellm_params
-from hmz.coganchor._internal.model.accounts import Provider
-from hmz.coganchor.backends import LITELLM_WAYS
+from hmz.harnessdrivers._shared.litellm_params import LITELLM_WAYS
+from hmz.harnessdrivers._shared.ways import Provider
+from hmz.harnessdrivers.engine import litellm_params
 
 
 def _account(way: str, **env: str) -> Provider:

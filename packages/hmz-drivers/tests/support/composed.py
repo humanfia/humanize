@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import Callable, Generator, Mapping
 
 __all__ = ["DRIVERS", "FIXTURES", "recorded", "spelled"]
 
@@ -407,25 +407,51 @@ def _needs(engine: Any) -> dict[str, Any]:
     return {name: one for name, one in said.items() if one}
 
 
-def _said(session: Any) -> dict[str, Any]:
+#: What a driver whose sessions do not say it themselves says that a CLI is started with besides.
+_STARTS: Final[Mapping[str, Callable[[Any], dict[str, Any]]]] = {
+    "kimi": lambda session: session._agent._starts_at(_LISTENS),  # noqa: SLF001
+    "mcode": lambda session: session._starts_in("{home}"),  # noqa: SLF001
+}
+
+
+def _said(id_: str, session: Any) -> dict[str, Any]:
     """What a driver whose owner starts its CLI says that each process of a session needs.
 
     Asked of it as of one with an owner, which the engine here has none of.
+
+    Returns:
+      Its `needs`, and the paths it has `answered`.
     """
     from hmz.coganchor.owned import Needs, Owned, Owner, Permit, Runs
+    from hmz.harnessdrivers.engine import named
 
     def asks(*_: object, **__: object) -> dict[str, Any]:
         return {}
 
     engine = session._agent  # noqa: SLF001
-    where: dict[str, Any] = dict.fromkeys(Runs.__slots__, "") | {"where": "here"}
-    held = Permit(rules=(), cwd="/", online=False, fenced=True)
+    profile, kept = named(engine.backend), engine.keeps
+    home = "" if profile is None else str(profile.directory(engine._environ()))  # noqa: SLF001
+    where: dict[str, Any] = dict.fromkeys(Runs.__slots__, "") | {
+        "where": "here",
+        "home": home,
+        "kept": home if kept is None else str(kept / engine.backend),
+        "answers": True,
+    }
+    fence = engine.config.fence
+    held = Permit(rules=(), cwd="/", online=fence.online, fenced=not fence.open)
     runs = Runs(**where)
     engine.owned = Owned(owner=Owner(asks), session="", runs=runs, permit=held)
     try:
-        return Needs.of(session._starts().get("needs", {})).said()  # noqa: SLF001
+        starts = _STARTS.get(id_)
+        said: dict[str, Any] = (
+            session._starts() if starts is None else starts(session)  # noqa: SLF001
+        )
     finally:
         engine.owned = None
+    return {
+        "needs": Needs.of(said.get("needs", {})).said(),
+        "answered": [list(one) for one in said.get("answered", ())],
+    }
 
 
 def _varied(root: Path, variant: str, profile: Any) -> dict[str, Any]:
@@ -497,6 +523,11 @@ def _case(
         engine._listening = _LISTENS  # noqa: SLF001
     try:
         conversation = session.conversation
+        asks = _said(host.served.id, conversation)
+        for one, to in asks["answered"]:
+            if one.endswith(".lock"):
+                # Where a copy of the driver has its CLI lock is not where its owner lets it.
+                engine._locks = lambda at=Path(to).parent: at  # noqa: SLF001
         starts = conversation._starts()  # noqa: SLF001
         # As a session of a driver that starts its CLI itself has it.
         edits = None if conversation._merges() else conversation._edits()  # noqa: SLF001
@@ -534,8 +565,13 @@ def _case(
             "cog": said["cog"],
             "home": None if home is None else _home(spec),
             "holder": str(launch.holding.kind) if launch.holding else None,
-            "needs": _needs(engine) | _said(session.conversation),
+            "needs": asks["needs"]
+            if host.served.id in _STARTS
+            else _needs(engine) | asks["needs"],
         }
+        # What it has answered in a home of this machine, and beside it.
+        if asks["answered"] and where in ("here", "mirror"):
+            made["answered"] = asks["answered"]
         if (fence := made["fence"]) is not None:
             made["fence"] = {**fence, "policy": _fence(fence["policy"])}
         if (cog := made["cog"]) is not None:

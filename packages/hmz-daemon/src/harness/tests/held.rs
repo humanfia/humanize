@@ -325,6 +325,33 @@ async fn a_file_of_a_home_that_is_no_text_is_not_told_as_missing() {
     assert_eq!(why, "HarnessUnrecoverable");
 }
 
+/// Nor is one that cannot be opened, but where its permission keeps it from the session: that is
+/// told as the CLI would find it.
+#[tokio::test]
+async fn a_file_of_a_home_that_cannot_be_opened_is_not_told_as_missing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    for is_withheld in [false, true] {
+        let world = World::new(acme());
+        let file = world.at("home/.x/config.toml");
+        let mut permission = written();
+        if is_withheld {
+            permission["granular"] = json!([{"path": file, "access": "none"}]);
+        }
+        let one = One::over(world, acme(), permission, echoes, |_, _| {});
+        std::fs::write(&file, "theirs").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let asked = json!({"session_id": "s", "reads": ["config.toml"]});
+        let said = one.pair.asks("home.open", asked).await;
+        match is_withheld {
+            true => assert_eq!(said.unwrap()["files"], json!({"config.toml": null})),
+            false => assert_eq!(said.unwrap_err(), "HarnessUnrecoverable"),
+        }
+    }
+}
+
 /// REQ-HRNDRV-050: the CLI's own sandbox holds a program only where that was chosen.
 #[tokio::test]
 async fn req_hrndrv_050_a_sandbox_of_the_clis_own_holds_only_where_it_was_chosen() {

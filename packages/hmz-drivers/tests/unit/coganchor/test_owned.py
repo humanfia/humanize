@@ -10,11 +10,13 @@ import signal
 import subprocess
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hmz.coganchor import owned
+from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence, inside, stores
 from hmz.coganchor.launch import Launch, popen, run, signalled, spawnable
 from hmz.coganchor.owned import (
@@ -35,7 +37,6 @@ from ...support.owner_here import Here
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 #: What is taken of a stream nobody reads before the program is held up.
 KEPT = 1 << 20
@@ -145,6 +146,25 @@ def test_nothing_of_humanizes_own_is_read_in_a_clis_place(here: Here) -> None:
     assert (here.at / "copied" / "SKILL.md").read_text() == "x"
 
 
+def test_a_skill_of_a_flow_that_humanize_keeps_is_given_and_nothing_beside_it(
+    here: Here,
+) -> None:
+    """Which its owner's fence lets the CLI read; and no more where it is a link by then."""
+    skill = here.at / "store" / "skill"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("x")
+    held = agent(here, (str(here.at / "store"), "none"))
+    with pytest.raises(PermissionError):
+        held.give(skill, here.at / "copied")
+
+    held.loads([Loaded("skill", skill, "this flow")])
+    held.give(skill, here.at / "copied")
+
+    assert (here.at / "copied" / "SKILL.md").read_text() == "x"
+    assert not held.permits(write=False)(str(here.at / "store" / "accounts"))
+    assert not held.permits(write=True)(str(skill / "SKILL.md"))
+
+
 @pytest.mark.parametrize("where", ["here", "there"])
 def test_no_copy_is_kept_through_a_link_that_a_held_program_may_have_made(
     here: Here, where: str
@@ -214,6 +234,22 @@ def test_only_what_differs_of_an_environment_is_said(
     said = start.said(["cli"], {"PATH": "/bin"}, None)
     assert "env" not in said
     assert sorted(said["unset"]) == ["HOME", "KEY"]
+    assert start.said(["cli"], None, None) == {"argv": ["cli"], "session_id": "s"}
+
+
+def test_what_its_placement_says_is_said_again_or_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under what is said here, its owner sets all that: also where this process has the same."""
+    monkeypatch.setattr(os, "environ", {"KEY": "mine", "GONE": "x", "ALIKE": "a"})
+    placed = {"KEY": "theirs", "URL": "theirs", "ALIKE": "a", "NEW": "n", "OFF": None}
+    start = Start(owner=_nobody(), session="s", placed=placed)
+    env = {"KEY": "mine", "GONE": "x", "ALIKE": "a", "NEW": "n"}
+    said = start.said(["cli"], env, None)
+    assert said["env"] == {"KEY": "mine", "ALIKE": "a", "NEW": "n"}
+    # But what its owner takes away by itself.
+    assert said["unset"] == ["URL"]
+    # All of it stands where nothing else is said.
     assert start.said(["cli"], None, None) == {"argv": ["cli"], "session_id": "s"}
 
 
@@ -653,6 +689,37 @@ def test_a_home_is_built_written_and_closed_once_after_its_process(here: Here) -
     home.drop()
     home.forgets()
     assert len(here.of("home.close")) == 1
+
+
+@pytest.mark.parametrize("by", ["drop", "forgets"])
+def test_what_is_to_be_done_as_a_home_closes_is_done_once_its_process_ended(
+    here: Here, by: str
+) -> None:
+    (here.at / "home" / ".switched").mkdir(parents=True)
+    session = here.session()
+    home = session.houses(Edits())
+    assert home.at is not None
+    # Nothing is in it until a program is started there.
+    assert list(Path(home.at).iterdir()) == []
+    started = popen(Launch(["sleep", "30"], owned=session.start({}, home=home.id)))
+    seen: list[tuple[bool, bool, int]] = []
+
+    def ends() -> None:
+        closed = len(here.of("home.close"))
+        seen.append((started.poll() is None, Path(str(home.at)).is_dir(), closed))
+        raise OSError("which keeps no home")
+
+    home.ending(ends)
+    if by == "drop":
+        with pytest.raises(OSError, match="which keeps no home"):
+            home.drop()
+    else:
+        home.forgets()
+    until = time.monotonic() + 10
+    while not here.programs.closed:
+        assert time.monotonic() < until
+        time.sleep(0.01)
+    assert seen == [(False, True, 0)]
 
 
 def test_a_home_nothing_is_written_in_is_only_opened(here: Here) -> None:
