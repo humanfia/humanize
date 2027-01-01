@@ -235,6 +235,8 @@ fn relay(
     loop {
         match (&*socket).read(&mut buffer) {
             Ok(0) => break,
+            // What had come before is still read then, and more for as long as the far side writes.
+            Ok(_) if shared.cut.load(Ordering::SeqCst) => break,
             Ok(n) => {
                 let _ = outbox.send(Frame::chunk(id, Stream::Data, buffer[..n].to_vec()));
             }

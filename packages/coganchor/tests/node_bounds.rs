@@ -965,3 +965,31 @@ fn a_tunnel_given_up_is_reset() {
     assert_eq!(end, Err(ErrorKind::ConnectionReset), "{}", came.len());
     assert!(came.len() < SENT);
 }
+
+/// A tunnel that is given up is closed though its far side goes on writing, and what that writes
+/// is told no more.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tunnel_given_up_is_closed_while_its_far_side_writes() {
+    let node = Node::new();
+    let far = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = far.local_addr().unwrap().port();
+    let mut channel = node.working();
+    let asked = json!({"scope": "s", "host": "127.0.0.1", "port": port});
+    let tunnel = channel.ok("tunnel.open", asked)["tunnel"].clone();
+    let mut side = far.accept().unwrap().0;
+    // Reads nothing.
+    let writes = std::thread::spawn(move || while side.write_all(&[b'x'; 1 << 16]).is_ok() {});
+    let lots = STANDARD.encode(vec![b'x'; 6 << 20]);
+    channel.ask("tunnel.send", json!({"tunnel": tunnel, "data": lots}));
+    channel.ask("scope.close", json!({"scope": "s"}));
+    let until = Instant::now() + Duration::from_secs(20);
+    // Slower than it writes, so that there is always more to read.
+    while channel.hears()["params"]["eof"] != true {
+        assert!(Instant::now() < until, "it is still there");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    writes.join().unwrap();
+    let gone = || node.threads("exchange-tunnel") + node.threads("tunnel-") == 0;
+    assert!(waits(Duration::from_secs(5), gone));
+}
