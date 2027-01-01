@@ -1,5 +1,4 @@
-//! Target spellings. Port of `Target`, `Endpoint` and `describe` in
-//! `hmz.coganchor.transport`. [Unit 7]
+//! Target spellings.
 //!
 //! What is read here is spelled back by [`Target::describe`] exactly as Python's
 //! `Target.describe` spells it, so a target logged by either half can be typed into the other.

@@ -1,5 +1,4 @@
-//! The POSIX shell a native turn runs on the target, ported from `hmz.coganchor.anchor`
-//! and `hmz.coganchor.homes`.
+//! The POSIX shell a native turn runs on the target.
 //!
 //! Each is run as `/bin/sh -c SCRIPT humanize ARG...`, so no argument is ever spliced into the
 //! script's text. `SCRIPT` and `BACK` are `homes`' own, re-exported here.

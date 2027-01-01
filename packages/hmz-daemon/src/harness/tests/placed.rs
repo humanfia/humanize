@@ -166,6 +166,151 @@ async fn no_file_of_the_work_is_kept_where_its_harness_is_put() {
     }
 }
 
+/// Work on one machine whose harness was asked for on another, held to nothing, as none could be.
+fn on_a_third(bench: &Bench) -> Opening {
+    let mut placement = afar("/work");
+    let on = json!({
+        "driver": "ssh", "provider": "gpu", "workdir": "/srv",
+        "anchor": {"target": "ssh://gpu"},
+    });
+    let harness = json!({"kind": "env", "on": on});
+    placement.spot.harness = Some(serde_json::from_value(harness).unwrap());
+    let free = json!({"preset": "danger-full-access", "network": true});
+    Opening {
+        placement,
+        permission: serde_json::from_value(free).unwrap(),
+        ..bench.opening()
+    }
+}
+
+/// Every question whether a machine has the CLI, by the machine and where it was asked.
+fn questions(far: &FakeController) -> Vec<(Value, Value)> {
+    let calls = far.calls().into_iter();
+    let asked = calls.filter(|one| one.0 == "turns.start" && one.1["argv"][0] == "/bin/sh");
+    let of = |one: Value| {
+        (
+            one["cog"]["target"].clone(),
+            one["cog"]["workspace"].clone(),
+        )
+    };
+    asked.map(|one| of(one.1)).collect()
+}
+
+/// What a CLI keeps on a machine that is neither this one nor that of its work is answered there,
+/// where its driver says and where that machine has moved its home to, and what is installed in it
+/// runs there: that machine is asked once, for however many sessions, and nowhere but there. What
+/// moves it in the environment of the session moves none there, as that is not given to it.
+#[tokio::test]
+async fn a_cli_on_a_third_machine_keeps_its_state_on_that_one() {
+    for (moved, own) in [("", "/home/there/.double"), ("/srv/double", "/srv/double")] {
+        let far = FakeController::new(move |asks| match has(asks) {
+            Does::Ends(0, _, _) => Does::ends(0, &format!("/home/there\0{moved}")),
+            other => other,
+        });
+        let bench = owned(&[], &far);
+        let keeps = json!(["~/.double", "~/.cache/double"]).to_string();
+        std::fs::write(bench.package("double").join("keeps.json"), keeps).unwrap();
+        let agent = bench.agent("double/m").await;
+        for _ in 0..2 {
+            let mut opening = on_a_third(&bench);
+            let harness = opening.placement.spot.harness.as_mut().unwrap();
+            let given = ("DOUBLE_HOME".to_owned(), Some("/given".to_owned()));
+            harness.env_vars = Some([given].into());
+            let session = agent.open(opening).await.unwrap();
+            let starts = json!([
+                {"owner": "process.start", "params": {"argv": ["cat"], "callbacks": false}},
+            ]);
+            bench.turn(&session, &does(starts)).await.unwrap();
+            let started = ran(&far).pop().unwrap();
+            let mut kept = vec!["/home/there/.double", "/home/there/.cache/double"];
+            kept.extend(Some(own).filter(|one| !kept.contains(one)));
+            for name in ["local-path", "local-exec"] {
+                assert_eq!(started["cog"][name], json!(kept), "{moved} {name}");
+            }
+            assert_eq!(started["cog"]["harness"], "ssh://gpu");
+            assert_eq!(started["cog"]["target"], "ssh://box");
+        }
+        assert_eq!(questions(&far), [(json!("ssh://gpu"), json!("/"))]);
+    }
+}
+
+/// What one machine says of a CLI for work that is there, asked in the directory of that work, is
+/// never taken for what it says of the CLI for work elsewhere, which is asked in none of it; nor the
+/// other way round.
+#[tokio::test]
+async fn what_a_machine_says_for_its_own_work_is_not_what_it_says_for_anothers() {
+    for is_third_first in [false, true] {
+        let far = FakeController::new(has);
+        let bench = owned(&[], &far);
+        let agent = bench.agent("double/m").await;
+        let gone = Failure::new("EnvConnectionError", "No such directory: /gone.");
+        for is_third in [is_third_first, !is_third_first] {
+            let mut opening = on_a_third(&bench);
+            if !is_third {
+                let gpu = opening.placement.spot.harness.take().unwrap().on.unwrap();
+                let anchor = json!({"target": "ssh://gpu", "workspace": "/gone"});
+                opening.placement.spot.provider = gpu.provider;
+                opening.placement.spot.workdir = "/gone".to_owned();
+                opening.placement.spot.anchor = Some(serde_json::from_value(anchor).unwrap());
+                let harness = json!({"kind": "env"});
+                opening.placement.spot.harness = Some(serde_json::from_value(harness).unwrap());
+                far.fails("turns.start", gone.clone());
+            }
+            let opened = agent.open(opening).await;
+            match opened {
+                Ok(_) => assert!(is_third, "{is_third_first}"),
+                Err(why) => assert!(
+                    !is_third && why.message.contains("/gone"),
+                    "{}",
+                    why.message
+                ),
+            }
+        }
+        let mut asked = vec![json!("/gone"), json!("/")];
+        if is_third_first {
+            asked.reverse();
+        }
+        let asked: Vec<_> = asked
+            .into_iter()
+            .map(|at| (json!("ssh://gpu"), at))
+            .collect();
+        assert_eq!(questions(&far), asked);
+    }
+}
+
+/// One that is not installed on the machine its CLI was asked for on, or where that cannot be asked,
+/// is refused before its session begins: that machine was named, so nowhere else is tried.
+#[tokio::test]
+async fn a_cli_that_a_third_machine_has_not_is_refused() {
+    let unreached = FakeController::new(has);
+    unreached.fails(
+        "turns.start",
+        Failure::new("EnvConnectionError", "No route to gpu."),
+    );
+    for (far, kind, says) in [
+        (
+            FakeController::new(lacks),
+            "HarnessNotInstalled",
+            "double is not installed on ssh@gpu: ",
+        ),
+        (
+            unreached,
+            "HarnessUnrecoverable",
+            "ssh@gpu could not be asked whether double is there: No route to gpu.",
+        ),
+    ] {
+        let bench = owned(&[], &far);
+        let agent = bench.agent("double/m").await;
+        let refused = agent.open(on_a_third(&bench)).await.err().unwrap();
+        assert_eq!(refused.kind, kind);
+        let asked = "double's harness cannot run where harness_env (ssh@gpu) says: ";
+        let why = &refused.message;
+        assert!(why.contains(&format!("{asked}{says}")), "{why}");
+        assert!(heard(&bench).is_empty());
+        assert!(ran(&far).is_empty());
+    }
+}
+
 /// A harness that starts no program works at the directory of its work, is recorded to have run
 /// here where that is on another machine, and is held by itself where its permission holds
 /// anything: none of it is its driver's to say.

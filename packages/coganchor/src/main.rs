@@ -65,10 +65,10 @@ fn kept_from_cores() {
 /// Drops the empty and relative entries of this process's `PATH`, which name the working
 /// directory or a directory relative to it, so that neither this process nor a program that
 /// inherits its `PATH` looks a program up by name through one
-/// ([`coganchor::cog::statepaths::kept_absolute`]); a `PATH` that is unset is taken as empty.
+/// ([`coganchor::cog::ospath::kept_absolute`]); a `PATH` that is unset is taken as empty.
 fn path_kept_absolute() {
     let given = std::env::var_os("PATH");
-    let kept = coganchor::cog::statepaths::kept_absolute(given.as_deref().unwrap_or_default());
+    let kept = coganchor::cog::ospath::kept_absolute(given.as_deref().unwrap_or_default());
     if given.as_ref() != Some(&kept) {
         // SAFETY: the first thing this process does: no other thread reads or writes its
         // environment yet.

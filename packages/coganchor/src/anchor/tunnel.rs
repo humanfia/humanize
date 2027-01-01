@@ -1,5 +1,4 @@
-//! TCP tunnels opened for a client. Port of the tunnel half of
-//! `hmz.coganchor.serve.sessions`. [Unit 2]
+//! TCP tunnels opened for a client.
 //!
 //! `CONNECT {host, port}` connects from this machine (30 s timeout, every address tried),
 //! relays the client's `CHUNK`s out and the socket's bytes back as `CHUNK`s on `Data`, shuts

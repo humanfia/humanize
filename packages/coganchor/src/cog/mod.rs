@@ -1,5 +1,4 @@
-//! The cog: beside the agent, on its harness machine. Port of `hmz internal anchor` (not
-//! `serve`): `hmz.coganchor.anchor` and everything it runs.
+//! The cog: beside the agent, on its harness machine.
 //!
 //! One cog per machine and user, shared and persistent ([`run`]): many controllers reach it,
 //! each over control channels of its own, and it runs every turn they start beside the others,
@@ -23,9 +22,11 @@ pub mod lending;
 pub mod mergers;
 pub mod netproxy;
 pub mod options;
+pub mod ospath;
 pub mod pathcalls;
 pub mod plain;
 pub mod policy;
+pub mod program;
 pub mod relay;
 pub mod router;
 pub mod run;
@@ -34,7 +35,6 @@ pub mod shadow;
 pub mod staging;
 #[cfg(target_os = "linux")]
 pub mod standin;
-pub mod statepaths;
 #[cfg(target_os = "linux")]
 pub mod supervisor;
 #[cfg(target_os = "linux")]

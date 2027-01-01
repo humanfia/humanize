@@ -1,5 +1,4 @@
-//! A lazily materialised mirror of the target's workspace. Port of `hmz.coganchor.shadow`.
-//! [Unit 9]
+//! A lazily materialised mirror of the target's workspace.
 //!
 //! Instead of forwarding every `read` and `getdents64`, the cog reproduces the target's
 //! structure here the first time a directory is touched: real directories, real symlinks, and
@@ -11,8 +10,7 @@
 //! generation that invalidates every cached listing.
 //!
 //! Several turns may share one mirror, each a cog of its own, through the ledger beside the
-//! mirror's registry entry (`<base>.journal` and `<base>.live`, `flock`ed), in the line format
-//! `hmz.coganchor.shadow._Ledger` writes: see [`ledger`].
+//! mirror's registry entry (`<base>.journal` and `<base>.live`, `flock`ed): see [`ledger`].
 //!
 //! Paths are kept as the wire spells them ([`crate::proto::json::from_os`]), the strings the
 //! ledger records and Python's surrogate-escaped `str`s stand for.
@@ -35,8 +33,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{Value, json};
 
 use crate::client::RemoteClient;
+use crate::cog::ospath::{join, normpath};
 use crate::cog::router::Router;
-use crate::cog::statepaths::{join, normpath};
 use crate::proto::json::from_os;
 use crate::proto::{Meta, Op, RemoteError};
 

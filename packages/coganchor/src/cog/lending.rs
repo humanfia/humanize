@@ -1,6 +1,4 @@
-//! A sign-in that refreshes itself, held by one machine's turns at a time. Port of
-//! `hmz.coganchor._lending` (the Python module stays for its other callers; the lock must
-//! interoperate with it). [Unit 12]
+//! A sign-in that refreshes itself, held by one machine's turns at a time.
 //!
 //! `flock` on the directory of each credential file holding a refresh token: shared for turns
 //! here, exclusive for the one copy lent away; never waited for (`EBUSY` instead).
@@ -9,8 +7,7 @@
 //! presented again gets the whole family revoked. So such a file is never in two places that
 //! refresh apart: every turn here shares it (one holder), and a copy sent to another machine is
 //! let out only while no turn here holds it. A lock rather than a note, so a turn killed
-//! outright gives it up with its process; the same `flock` on the same directory as Python
-//! takes, so a Rust cog and a Python turn exclude each other.
+//! outright gives it up with its process.
 
 use std::collections::BTreeSet;
 use std::fs::File;
@@ -18,11 +15,10 @@ use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
-/// What every refusal here says, which is also what a failed turn is known by
-/// (`hmz.coganchor.backends.SIGNS`).
+/// What every refusal here says, which is also what a failed turn is known by.
 pub const SAID: &str = "signs in with a token that refreshes itself";
 
-/// How much of a file is read to ask whether it is a sign-in (`_AT_MOST`).
+/// How much of a file is read to ask whether it is a sign-in.
 const AT_MOST: u64 = 1 << 20;
 
 /// The locks held for a session; released when dropped.
@@ -30,9 +26,8 @@ pub struct Lent {
     held: Vec<std::fs::File>,
 }
 
-/// Whether `content` holds a refresh token, in any spelling `REFRESHES` knows: the bytes
-/// pattern `refresh[_-]?token|["']refresh["']\s*:`, ASCII case ignored, as Python's
-/// `re.IGNORECASE` reads a bytes pattern.
+/// Whether `content` holds a refresh token: `refresh[_-]?token`, or `"refresh":` (either quote,
+/// any white space before the colon), any case.
 pub fn holds_refresh_token(content: &[u8]) -> bool {
     const WORD: &[u8] = b"refresh";
     let quote = |byte: Option<&u8>| matches!(byte, Some(b'"' | b'\''));
@@ -51,7 +46,6 @@ pub fn holds_refresh_token(content: &[u8]) -> bool {
             return true;
         }
         if at > 0 && quote(lower.get(at - 1)) && quote(rest.first()) {
-            // `\s` of a bytes pattern: space, \t, \n, \r, \f, \v.
             let colon = rest[1..]
                 .iter()
                 .find(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c));
@@ -64,8 +58,8 @@ pub fn holds_refresh_token(content: &[u8]) -> bool {
     false
 }
 
-/// Whether a file is a sign-in that refreshes itself (`refreshes`): its first MiB holds a
-/// refresh token. One that cannot be read is not.
+/// Whether a file is a sign-in that refreshes itself: its first MiB holds a refresh token. One that
+/// cannot be read is not.
 pub fn refreshes(path: &Path) -> bool {
     let mut content = Vec::new();
     match File::open(path).and_then(|file| file.take(AT_MOST).read_to_end(&mut content)) {
@@ -74,40 +68,14 @@ pub fn refreshes(path: &Path) -> bool {
     }
 }
 
-/// The sign-ins that refresh themselves among some credential paths (`refreshing`): each root
-/// a file, or -- `inside` -- a directory walked for them without following links into other
-/// directories. Not `inside` where a directory may be a CLI's sessions, which are thousands of
-/// files and a transcript may mention a refresh token.
-pub fn refreshing<P: AsRef<Path>>(roots: &[P], inside: bool) -> BTreeSet<PathBuf> {
-    let mut found = BTreeSet::new();
-    for root in roots {
-        let root = normalised(root.as_ref());
-        if root.is_file() {
-            if refreshes(&root) {
-                found.insert(root);
-            }
-        } else if inside && root.is_dir() {
-            walk(&root, &mut found);
-        }
-    }
-    found
-}
-
-fn walk(directory: &Path, found: &mut BTreeSet<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        // As `os.walk` sorts them: a link to a directory is a directory, and is not entered.
-        if path.is_dir() {
-            if entry.file_type().is_ok_and(|kind| !kind.is_symlink()) {
-                walk(&path, found);
-            }
-        } else if refreshes(&path) {
-            found.insert(path);
-        }
-    }
+/// The sign-ins that refresh themselves among some credential paths: each a file. What is in a
+/// directory is not looked at, which may be a CLI's sessions: thousands of files, and a transcript
+/// may mention a refresh token.
+pub fn refreshing<P: AsRef<Path>>(paths: &[P]) -> BTreeSet<PathBuf> {
+    let paths = paths.iter().map(|one| normalised(one.as_ref()));
+    paths
+        .filter(|one| one.is_file() && refreshes(one))
+        .collect()
 }
 
 /// `os.path.normpath` of a path that may be relative.
@@ -162,7 +130,7 @@ pub fn lent(files: &[PathBuf], away: bool) -> io::Result<Lent> {
     Ok(Lent { held })
 }
 
-/// The refusal, worded as Python words it: `[Errno 16] <why>: '<directory>'`.
+/// The refusal: `[Errno 16] <why>: '<directory>'`.
 fn busy(directory: &Path, away: bool) -> io::Error {
     let why = if away {
         format!(
@@ -201,9 +169,6 @@ impl Lent {
 
 #[cfg(test)]
 mod tests {
-    //! The lending cases, and the lock seen from both languages: a lock Rust takes is one
-    //! `hmz.coganchor._lending` finds busy, and the other way about.
-
     use super::*;
 
     /// Held by every test that locks: a child another test forks holds a copy of each
@@ -228,6 +193,7 @@ mod tests {
             r#"{"refresh_token": "x"}"#,
             r#"{"refreshToken": "x"}"#,
             "REFRESH-TOKEN=x",
+            r#"{"tokens": {"refresh_token": "x"}}"#,
             r#"{"refresh" : "x"}"#,
             "{'refresh':\n 'x'}",
         ] {
@@ -237,6 +203,9 @@ mod tests {
             r#"{"api_key": "x"}"#,
             r#"{"refresh" = true"#,
             "refresh token",
+            "refresh",
+            r#"{"refreshes": 1}"#,
+            r#"{"refresh""#,
             r#"refresh": 1"#,
             "",
         ] {
@@ -245,14 +214,13 @@ mod tests {
     }
 
     #[test]
-    fn only_files_that_refresh_are_found_and_directories_only_inside() {
+    fn only_files_that_refresh_are_found_and_none_in_a_directory() {
         let dir = tempfile::tempdir().unwrap();
         let auth = signed_in(dir.path(), "auth.json", r#"{"refresh_token":"x"}"#);
         signed_in(dir.path(), "key.json", r#"{"api_key":"x"}"#);
         let roots = [auth.clone(), dir.path().join("missing")];
-        assert_eq!(refreshing(&roots, false), BTreeSet::from([auth.clone()]));
-        assert!(refreshing(&[dir.path()], false).is_empty());
-        assert_eq!(refreshing(&[dir.path()], true), BTreeSet::from([auth]));
+        assert_eq!(refreshing(&roots), BTreeSet::from([auth]));
+        assert!(refreshing(&[dir.path()]).is_empty());
     }
 
     #[test]
@@ -289,108 +257,5 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let gone = dir.path().join("gone").join("auth.json");
         assert!(lent(&[gone], true).unwrap().is_empty());
-    }
-
-    /// The repository root, where `uv run` finds `hmz`.
-    fn repository() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-    }
-
-    /// The Python `uv run` gives this repository, asked once, where it imports `hmz`.
-    fn interpreter() -> Option<&'static PathBuf> {
-        use std::process::{Command, Stdio};
-        static FOUND: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-        FOUND
-            .get_or_init(|| {
-                let said = Command::new("uv")
-                    .args(["run", "--quiet", "python", "-c"])
-                    .arg("import sys, hmz.coganchor._lending; print(sys.executable)")
-                    .current_dir(repository())
-                    .stderr(Stdio::null())
-                    .output()
-                    .ok()
-                    .filter(|said| said.status.success())?;
-                let path = String::from_utf8(said.stdout).ok()?;
-                Some(PathBuf::from(path.trim()))
-            })
-            .as_ref()
-    }
-
-    /// Runs Python with `hmz` importable, or None where it cannot be (no `uv`, or no `hmz`).
-    fn python(script: &str) -> Option<std::process::Child> {
-        use std::process::{Command, Stdio};
-        let Some(interpreter) = interpreter() else {
-            eprintln!("skipped: hmz.coganchor._lending cannot be imported through uv here");
-            return None;
-        };
-        Command::new(interpreter)
-            .args(["-c", script])
-            .current_dir(repository())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .ok()
-    }
-
-    const TAKE: &str = r#"
-import sys
-from hmz.coganchor._lending import lent
-try:
-    with lent([sys.argv[1]], away=sys.argv[2] == "away"):
-        print("held", flush=True)
-        sys.stdin.read()
-except OSError as why:
-    print(f"busy {why.errno}", flush=True)
-"#;
-
-    fn ask_python(file: &Path, away: bool) -> Option<(std::process::Child, String)> {
-        use std::io::BufRead;
-        let script = format!(
-            "import sys; sys.argv[1:] = [{:?}, {:?}]\n{TAKE}",
-            file.to_str().unwrap(),
-            if away { "away" } else { "here" }
-        );
-        let mut child = python(&script)?;
-        let mut line = String::new();
-        io::BufReader::new(child.stdout.as_mut().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        Some((child, line.trim().to_owned()))
-    }
-
-    #[test]
-    fn a_lock_rust_takes_is_one_python_finds_busy() {
-        let _alone = alone();
-        let dir = tempfile::tempdir().unwrap();
-        let auth = signed_in(dir.path(), "auth.json", r#"{"refresh_token":"x"}"#);
-        let here = lent(std::slice::from_ref(&auth), false).unwrap();
-        let Some((mut child, said)) = ask_python(&auth, true) else {
-            return;
-        };
-        drop(child.stdin.take());
-        child.wait().unwrap();
-        assert_eq!(said, format!("busy {}", libc::EBUSY));
-        // Shared with shared is no conflict, in either language.
-        let (mut child, said) = ask_python(&auth, false).unwrap();
-        drop(child.stdin.take());
-        child.wait().unwrap();
-        assert_eq!(said, "held");
-        drop(here);
-    }
-
-    #[test]
-    fn a_lock_python_takes_is_one_rust_finds_busy() {
-        let _alone = alone();
-        let dir = tempfile::tempdir().unwrap();
-        let auth = signed_in(dir.path(), "auth.json", r#"{"refresh_token":"x"}"#);
-        let Some((mut child, said)) = ask_python(&auth, true) else {
-            return;
-        };
-        assert_eq!(said, "held");
-        let refused = lent(std::slice::from_ref(&auth), false).err();
-        drop(child.stdin.take());
-        child.wait().unwrap();
-        assert_eq!(refused.unwrap().kind(), io::ErrorKind::ResourceBusy);
-        lent(&[auth], true).unwrap();
     }
 }

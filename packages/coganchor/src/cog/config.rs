@@ -1,5 +1,4 @@
-//! A session's settings, checked. Port of `AnchorConfig` and `argv.settings` in
-//! `hmz.coganchor.{anchor,argv}`. [Unit 12]
+//! A session's settings, checked.
 //!
 //! What the command line says is read here and refused here, as `AnchorConfig.__post_init__`
 //! refuses it (anchor.py:276-371): settings no session could run under are bad arguments, and

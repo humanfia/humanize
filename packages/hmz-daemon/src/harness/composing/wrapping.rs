@@ -146,17 +146,20 @@ impl Held<'_> {
                 pairs(swaps.into_iter().chain(answered.iter().cloned()))?,
             );
         }
-        match self.place {
-            Place::Mirror => {
-                says("shadow", far.shadow.clone().into());
-                let all = |all: &[std::path::PathBuf]| -> Result<Vec<String>, Fault> {
-                    all.iter().map(|one| text(one)).collect()
-                };
-                says("local-path", all(&made.own.state)?.into());
-                says("local-exec", all(&made.own.programs)?.into());
-            }
-            Place::Apart => says("harness", far.harness.clone().into()),
-            Place::Here | Place::There => {}
+        if matches!(self.place, Place::Mirror | Place::Apart) {
+            says("shadow", far.shadow.clone().into());
+            says("harness", far.harness.clone().into());
+            let own = made.own;
+            let state = own.state.iter().map(|one| text(one));
+            let state = state.collect::<Result<Vec<_>, _>>()?;
+            // What a CLI keeps in its state runs where that is: it may start itself anew from there.
+            // Of its programs elsewhere only that machine could say which there are.
+            let programs = own.programs.iter().filter(|_| self.place == Place::Mirror);
+            let programs = programs
+                .map(|one| text(one))
+                .collect::<Result<Vec<_>, _>>()?;
+            says("local-exec", [&*state, &*programs].concat().into());
+            says("local-path", state.into());
         }
         Ok(Wrapped {
             cog,

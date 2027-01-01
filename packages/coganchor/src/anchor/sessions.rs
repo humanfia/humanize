@@ -1,5 +1,4 @@
-//! Commands run for a client. Port of the exec half of `hmz.coganchor.serve.sessions`.
-//! [Unit 2]
+//! Commands run for a client.
 //!
 //! `EXEC {argv, program, cwd, env, tty, winsize, fence}` starts a command in a new session
 //! (pipes, or a pty with the window size given), streams its output as `CHUNK`s on `Stdout`

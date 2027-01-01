@@ -1,5 +1,4 @@
-//! The filesystem operations, carried out here beneath the exports. Port of
-//! `hmz.coganchor.serve.fsops`. [Unit 1]
+//! The filesystem operations, carried out here beneath the exports.
 //!
 //! Each takes a request's metadata, resolves its virtual paths beneath the exports
 //! (`ExportTable::walk`), acts through the descriptors that leaves and never through a path

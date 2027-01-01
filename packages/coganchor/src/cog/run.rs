@@ -21,8 +21,8 @@ use crate::cog::homes::Lodgings;
 use crate::exit;
 use crate::fence::seat::Seat;
 
-/// What a copy of the workspace that could not be made is said as (`UNMIRRORED`), which is
-/// also what a turn that failed for one is known by (`hmz.coganchor.backends.SIGNS`).
+/// What a copy of the workspace that could not be made is said as, which is also what a turn that
+/// failed for one is known by.
 pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 
 /// What a harness on a machine other than Linux on x86-64 or aarch64 is refused with.
@@ -255,9 +255,9 @@ mod supervised {
     use crate::cog::lending;
     use crate::cog::netproxy::NetProxy;
     use crate::cog::policy::head;
+    use crate::cog::program::{Resolved, resolve};
     use crate::cog::router::{Layout, Router, RouterConfig};
     use crate::cog::shadow::{Root, ShadowTree, prepare_shadow_root};
-    use crate::cog::statepaths;
     use crate::cog::supervisor::{Launch, Options, Supervisor};
     use crate::cog::walls::{Walls, told};
     use crate::fence::seat::{Seat, overlay};
@@ -289,11 +289,11 @@ mod supervised {
         let mut line: Vec<OsString> = vec![program.clone()];
         line.extend_from_slice(home.map(Lodged::argv).unwrap_or_default());
         line.extend_from_slice(arguments);
-        let agent = statepaths::resolve(&line)?;
+        let (named, shadow_root) = mirror(config)?;
+        let agent = resolve(&line, &[workspace, &shadow_root, &named])?;
         let kept: Vec<String> = home
             .map(|home| vec![home.dir().to_string_lossy().into_owned()])
             .unwrap_or_default();
-        let (named, shadow_root) = mirror(config)?;
         let started_in = started_in(config, &shadow_root)?;
         let absolute = |pairs: &[(String, String)]| {
             pairs
@@ -310,7 +310,7 @@ mod supervised {
             }],
             aliases: aliases(&shadow_root, &named),
             local_paths: agent
-                .state
+                .own
                 .iter()
                 .chain(&kept)
                 .cloned()
@@ -381,7 +381,7 @@ mod supervised {
     #[allow(clippy::too_many_arguments)]
     fn turn(
         config: &AnchorConfig,
-        agent: &statepaths::Resolved,
+        agent: &Resolved,
         home: Option<&Lodged>,
         client: &Arc<RemoteClient>,
         router: Arc<Router>,
@@ -477,7 +477,6 @@ mod supervised {
                 .iter()
                 .map(|(_, instead)| PathBuf::from(instead))
                 .collect::<Vec<_>>(),
-            false,
         )
         .into_iter()
         .collect();

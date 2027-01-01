@@ -19,7 +19,7 @@ use crate::coganchor::target::LOCAL;
 use crate::coganchor::turns::{Taking, Turn};
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, ControllerSession};
-use crate::seam::spot::Spot;
+use crate::seam::spot::{Anchor, Spot};
 use crate::session::lock;
 use crate::wire::harness::{ErrorKind, HarnessAt, HookKind, Profile};
 
@@ -79,7 +79,10 @@ impl<T: Clone> Answers<T> {
 /// What the machines said, for every session.
 #[derive(Default)]
 pub struct Machines {
+    /// Of a CLI for work that is there, asked in the directory of that work.
     has: Answers<Found>,
+    /// Of a CLI for work that is elsewhere, asked in none of it.
+    thirds: Answers<Found>,
     fences: Answers<()>,
 }
 
@@ -113,7 +116,7 @@ pub(super) struct Asks<'a> {
 pub struct Put {
     pub place: Place,
     pub far: Far,
-    /// What its machine said, where that is the one of the work.
+    /// What its machine said, where that is another.
     pub found: Option<Found>,
     /// Whether that was left to be decided here.
     pub is_left: bool,
@@ -342,7 +345,22 @@ impl Asks<'_> {
             let why = "a fence cannot hold a harness that runs on another machine than its work";
             return Err(failed(ErrorKind::HarnessSandboxed, why));
         }
-        Ok(self.put(Place::Apart, far, None))
+        let named = runtime(&on.driver, &on.provider);
+        let there = third(anchor);
+        let found = machines.thirds.has(controller, self, &named, &there);
+        let found = found.await?;
+        Ok(self.put(Place::Apart, far, Some(found)))
+    }
+}
+
+/// How a machine that is neither this one nor that of the work is asked, in a directory that every
+/// machine has: where anything of the work would be there is nobody's to say.
+fn third(anchor: &Anchor) -> Far {
+    Far {
+        target: anchor.target.clone(),
+        workspace: Some("/".to_owned()),
+        target_paths: anchor.target_paths.clone().unwrap_or_default(),
+        ..Far::default()
     }
 }
 
@@ -354,6 +372,22 @@ async fn opened(
     controller.ok_or_else(none)?.open().await
 }
 
+impl Answers<Found> {
+    /// What the machine that `named` names says of the CLI, which is asked of it once.
+    async fn has(
+        &self,
+        controller: Option<&Arc<dyn Controller>>,
+        asks: &Asks<'_>,
+        named: &str,
+        far: &Far,
+    ) -> Result<Found, Failure> {
+        let mut of = vec![far.target.clone(), asks.program.to_owned()];
+        of.push(asks.profile.home_var.clone());
+        of.extend(far.target_paths.iter().cloned());
+        self.once(of, has(controller, asks, named, far)).await
+    }
+}
+
 impl Machines {
     /// What the machine of the work says of a CLI that is to run there, or why it cannot.
     async fn refuses(
@@ -362,10 +396,7 @@ impl Machines {
         asks: &Asks<'_>,
     ) -> Result<Found, Failure> {
         let far = asks.far();
-        let mut of = vec![far.target.clone(), asks.program.to_owned()];
-        of.push(asks.profile.home_var.clone());
-        of.extend(far.target_paths.iter().cloned());
-        let found = self.has.once(of, has(controller, asks, &far)).await?;
+        let found = self.has.has(controller, asks, &asks.there(), &far).await?;
         if asks.is_held {
             self.holds(controller, &asks.there(), &far.target, asks.online)
                 .await?;
@@ -422,9 +453,10 @@ fn is_plain(name: &str) -> bool {
 async fn has(
     controller: Option<&Arc<dyn Controller>>,
     asks: &Asks<'_>,
+    there: &str,
     far: &Far,
 ) -> Result<Found, Failure> {
-    let (named, there) = (asks.harness, asks.there());
+    let named = asks.harness;
     let unasked = |why: &str| {
         let why = format!("{there} could not be asked whether {named} is there: {why}");
         failed(ErrorKind::HarnessUnrecoverable, why)

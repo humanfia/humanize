@@ -1,5 +1,4 @@
-//! Where each path an agent names is answered: the mirror (and so the target), or this
-//! machine. Port of `Router`/`Layout` in `hmz.coganchor.policy`. [Unit 8]
+//! Where each path an agent names is answered: the mirror (and so the target), or this machine.
 //!
 //! Three independent questions:
 //!
@@ -19,8 +18,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use crate::cog::ospath::{abspath, expanduser, join};
 use crate::cog::policy;
-use crate::cog::statepaths::{abspath, expanduser, join};
 use crate::proto::{
     CASE_INSENSITIVE, path_key, path_spellings, path_within, rewrite_path_prefix, spelled_twice,
 };

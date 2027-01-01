@@ -1,5 +1,4 @@
-//! What the supervisor does with each trapped syscall. Port of `hmz.coganchor.handlers`.
-//! [Unit 10]
+//! What the supervisor does with each trapped syscall.
 //!
 //! Every handler sees the tracee at syscall *entry* and returns a [`Verdict`]: `Allow` lets
 //! the syscall run natively (reads and lookups, once the mirror has been made to tell the

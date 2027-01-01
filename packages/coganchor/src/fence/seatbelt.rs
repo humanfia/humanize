@@ -1,5 +1,4 @@
-//! Seatbelt: macOS's sandbox. Port of `hmz.coganchor.darwin.seatbelt` and the macOS branch
-//! of `hmz.coganchor.fence.wrap`. [Unit 5]
+//! Seatbelt: macOS's sandbox.
 //!
 //! The profile is built on every platform (so it can be tested anywhere); only a Mac runs it.
 //!

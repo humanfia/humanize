@@ -305,7 +305,7 @@ fn run(case: &Value, expected: &Value) -> Value {
 }
 
 #[test]
-fn a_home_built_and_dropped_here_is_the_one_python_builds_and_drops() {
+fn a_home_built_and_dropped_here_comes_to_what_was_recorded() {
     nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o022));
     let cases: Value =
         serde_json::from_str(&fs::read_to_string(fixtures().join("cases.json")).expect("cases"))

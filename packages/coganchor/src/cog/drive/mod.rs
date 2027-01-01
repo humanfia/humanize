@@ -1,5 +1,4 @@
-//! `--native`: the CLI installed on the target runs, and this side carries its streams. Port
-//! of `drive` and its helpers in `hmz.coganchor.anchor` (lines 885-1692). [Unit 13]
+//! `--native`: the CLI installed on the target runs, and this side carries its streams.
 //!
 //! Nothing runs here: the CLI is started on the target, in the target's own copy of the
 //! workspace, and this process is a pipe. Three things do not ride along on their own, and
@@ -933,15 +932,14 @@ fn projected(
     Ok(named)
 }
 
-/// The sign-ins that refresh themselves among what a turn projects (`_lending.refreshing`,
-/// looking inside), each by its path, found as [`projected`] finds and reads what it carries.
+/// The sign-ins that refresh themselves among what a turn projects, each by its path, found as [`projected`] finds and reads what it carries.
 fn refreshing(
     projects: &[(String, String)],
     here: Option<&Fence>,
 ) -> anyhow::Result<BTreeSet<PathBuf>> {
     let mut found = BTreeSet::new();
     carried(projects, here, |_, _, here, one| {
-        if local::refreshes(&one.said) {
+        if lending::holds_refresh_token(&one.said) {
             found.insert(here);
         }
         Ok(())
@@ -1137,7 +1135,7 @@ fn brought_back(remote: &dyn Remote, lent: &[Lent], workspace: &str, fence: Opti
             continue;
         }
         if status != 0
-            || !local::refreshes(&now)
+            || !lending::holds_refresh_token(&now)
             || (local::is_json(&one.sent) && !local::is_json(&now))
         {
             warn!(

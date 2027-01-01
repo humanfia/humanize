@@ -1,4 +1,4 @@
-//! Syscall numbers and the facts about an architecture the tracers need. [Unit 6]
+//! Syscall numbers and the facts about an architecture the tracers need.
 
 /// What differs between architectures, written down once.
 #[derive(Debug)]
@@ -32,8 +32,7 @@ pub const ARCH: Arch = Arch {
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 compile_error!("coganchor's tracers know the register maps of x86-64 and aarch64 only");
 
-/// x86-64's own table, from `<asm/unistd_64.h>`: every call the cog names, under the names
-/// `hmz.coganchor.linux.syscalls.Numbers` gives them (`X86_64_NUMBERS`).
+/// x86-64's own table, from `<asm/unistd_64.h>`: every call the cog names, by its name.
 #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 const X86_64: &[(&str, i64)] = &[
     ("execve", 59),

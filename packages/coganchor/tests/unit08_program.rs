@@ -1,5 +1,6 @@
-//! `hmz/tests/unit/coganchor/test_statepaths.py`, ported. Each case sets `HOME` and `PATH`,
-//! which are the process's, so the cases take turns.
+//! What of this machine stays with the program a turn starts here: Humanize's own paths, the
+//! program, what runs it and what its package brings, whatever the program is. Each case sets
+//! `HOME` and `PATH`, which are the process's, so the cases take turns.
 
 use std::ffi::OsString;
 use std::fs;
@@ -7,9 +8,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use coganchor::cog::statepaths::{
-    AgentProfile, COMMON_STATE_PATHS, PROFILES, Resolved, XDG_HOMES, profile_for, resolve,
-};
+use coganchor::cog::program::{OWN, Resolved, XDG_HOMES, resolve as resolved};
 
 #[path = "common/alone.rs"]
 mod alone;
@@ -72,63 +71,13 @@ fn argv(all: &[&str]) -> Vec<OsString> {
     all.iter().map(OsString::from).collect()
 }
 
+/// A program whose work is nowhere near it.
+fn resolve(argv: &[OsString]) -> std::io::Result<Resolved> {
+    resolved(argv, &["/srv/work"])
+}
+
 fn has(found: &Resolved, path: &Path) -> bool {
     found.programs.iter().any(|one| Path::new(one) == path)
-}
-
-#[test]
-fn every_profile_is_named_once_with_state_under_the_home() {
-    let mut names: Vec<_> = PROFILES.iter().map(|one| &*one.name).collect();
-    names.sort_unstable();
-    let all = names.len();
-    names.dedup();
-    assert_eq!(names.len(), all);
-    assert_eq!(
-        names,
-        [
-            "agy",
-            "claude",
-            "codex",
-            "cursor-agent",
-            "devin",
-            "dsh",
-            "grok",
-            "kimi",
-            "litellm",
-            "mcode",
-            "mimo",
-            "omp",
-            "opencode",
-            "pi",
-            "qwen"
-        ]
-    );
-    for one in PROFILES {
-        assert!(!one.state_paths.is_empty());
-        assert!(one.state_paths.iter().all(|path| path.starts_with("~/")));
-    }
-}
-
-#[test]
-fn profile_for_a_known_agent_and_a_generic_one() {
-    for (name, expected) in [
-        ("claude", "claude"),
-        ("/usr/local/bin/codex", "codex"),
-        ("cursor-agent", "cursor-agent"),
-        ("dsh-jsonrpc-agent-darwin-arm64", "dsh"),
-        ("/opt/x/dsh-jsonrpc-agent-linux", "dsh"),
-    ] {
-        let found = profile_for(name);
-        assert_eq!(found.name, expected);
-        assert!(!found.state_paths.is_empty());
-    }
-    assert_eq!(
-        profile_for("/somewhere/my-agent"),
-        AgentProfile {
-            name: "my-agent".into(),
-            state_paths: &[]
-        }
-    );
 }
 
 #[test]
@@ -145,44 +94,29 @@ fn resolve_refuses_no_command_and_an_agent_that_is_not_there() {
     drop(root);
 }
 
+/// What a harness keeps is for whoever starts the turn to name: a program's name says nothing.
 #[test]
-fn resolve_keeps_the_agents_own_state_and_humanizes_here() {
+fn resolve_keeps_humanizes_own_here_and_no_state_of_any_harness() {
     let root = Root::new();
     let program = program(&root.path("bin/claude"), "#!/bin/sh\n");
     set_path(&[root.path("bin")]);
 
     let found = resolve(&argv(&["claude", "-p", "hi"])).unwrap();
 
-    assert_eq!(found.profile.name, "claude");
     assert_eq!(found.program, program);
     assert_eq!(found.argv, argv(&[program.to_str().unwrap(), "-p", "hi"]));
-    let mut sorted = found.state.clone();
-    sorted.sort();
-    assert_eq!(found.state, sorted);
-    for kept in [
-        ".claude",
-        ".claude.json",
-        ".hmz",
-        ".cache/humanize",
+    let own = [
         ".cache/hmz",
+        ".cache/humanize",
         ".config/hmz",
+        ".hmz",
         ".local/share/hmz",
         ".local/state/hmz",
-    ] {
-        assert!(
-            found.state.contains(&root.s(&format!("home/{kept}"))),
-            "{kept}"
-        );
-    }
-    assert_eq!(
-        found.state.len(),
-        4 + COMMON_STATE_PATHS.len(),
-        "{:?}",
-        found.state
-    );
-    assert!(has(&found, &program));
-    assert!(has(&found, &root.path("home/.claude")));
-    assert!(has(&found, Path::new("/bin/sh"))); // the interpreter it names outright
+    ];
+    assert_eq!(own.len(), OWN.len());
+    assert_eq!(found.own, own.map(|one| root.s(&format!("home/{one}"))));
+    // And the interpreter it names outright.
+    assert_eq!(found.programs, ["/bin/sh", program.to_str().unwrap()]);
 }
 
 #[test]
@@ -200,13 +134,13 @@ fn resolve_keeps_humanizes_own_wherever_xdg_moves_it() {
 
     for under in ["conf", "data", "cache"] {
         assert!(
-            found.state.contains(&root.s(&format!("{under}/hmz"))),
+            found.own.contains(&root.s(&format!("{under}/hmz"))),
             "{under}"
         );
     }
-    assert!(!found.state.iter().any(|one| one.contains("relative")));
+    assert!(!found.own.iter().any(|one| one.contains("relative")));
     // And the defaults still, where an earlier process may have left something.
-    assert!(found.state.contains(&root.s("home/.local/state/hmz")));
+    assert!(found.own.contains(&root.s("home/.local/state/hmz")));
     for one in XDG_HOMES {
         // SAFETY: as in `set`.
         unsafe { std::env::remove_var(one) };
@@ -234,7 +168,6 @@ fn resolve_takes_a_path_as_it_is_written() {
     let root = Root::new();
     let program = program(&root.path("elsewhere/kimi"), "#!/bin/sh\n");
     let found = resolve(&argv(&[program.to_str().unwrap(), "--yolo"])).unwrap();
-    assert_eq!(found.profile.name, "kimi");
     assert_eq!(found.argv, argv(&[program.to_str().unwrap(), "--yolo"]));
 }
 
@@ -283,23 +216,6 @@ fn an_env_shebang_naming_a_path_keeps_that_path() {
 }
 
 #[test]
-fn mimos_launcher_keeps_the_native_binary_its_install_vendored() {
-    let root = Root::new();
-    let package = root.path("lib/node_modules/@mimo-ai/cli");
-    let launcher = program(&package.join("mimo.js"), "#!/usr/bin/env node\n");
-    let native = program(&package.join("vendor/mimo"), "#!/bin/sh\n");
-    let shims = root.path("bin");
-    fs::create_dir(&shims).unwrap();
-    symlink(&launcher, shims.join("mimo")).unwrap();
-    set_path(std::slice::from_ref(&shims));
-
-    let found = resolve(&argv(&["mimo"])).unwrap();
-
-    assert!(has(&found, &launcher));
-    assert!(has(&found, &native));
-}
-
-#[test]
 fn an_npm_package_keeps_the_programs_beside_its_own() {
     let root = Root::new();
     let package = root.path("lib/node_modules/@x/mimo/bin");
@@ -327,51 +243,132 @@ fn a_program_outside_a_package_keeps_no_neighbours() {
     assert!(!has(&resolve(&argv(&["pi"])).unwrap(), &neighbour));
 }
 
-#[test]
-fn codex_keeps_its_native_runtime_here() {
-    let root = Root::new();
-    let package = root.path("codex");
-    program(&package.join("bin/codex"), "#!/usr/bin/env node\n");
-    let vendor = package.join("vendor/x86_64-unknown-linux-musl/bin");
-    let native = program(&vendor.join("codex"), "#!/bin/sh\n");
-    let host = program(&vendor.join("codex-code-mode-host"), "#!/bin/sh\n");
-    let node = program(&root.path("tools/node"), "#!/bin/sh\n");
-    set_path(&[package.join("bin"), root.path("tools")]);
-
-    let found = resolve(&argv(&["codex"])).unwrap();
-
-    assert!(has(&found, &native));
-    assert!(has(&found, &host));
-    assert!(has(&found, &node));
-    let mut sorted = found.programs.clone();
-    sorted.sort();
-    sorted.dedup();
-    assert_eq!(found.programs, sorted);
+/// An npm package of the launcher `name`, started by a link to it, as npm installs one.
+fn installed(root: &Root, package: &str, launcher: &str, name: &str) -> PathBuf {
+    let modules = root.path("lib/node_modules");
+    let launcher = program(
+        &modules.join(package).join(launcher),
+        "#!/usr/bin/env node\n",
+    );
+    fs::create_dir(root.path("bin")).unwrap();
+    symlink(launcher, root.path("bin").join(name)).unwrap();
+    set_path(&[root.path("bin")]);
+    modules
 }
 
-/// As npm installs it: a launcher, and the native program in a package of the machine's own
-/// kind, beside the launcher's or under it.
+/// The program that a launcher starts is in its package, or in one of the machine's own kind
+/// that is installed beside the package or under it, with the helpers that go by its name.
 #[test]
-fn codex_keeps_its_native_runtime_here_on_either_architecture() {
-    for machine in ["x64/x86_64", "arm64/aarch64"] {
-        let (cpu, arch) = machine.split_once('/').unwrap();
-        for under in ["", "codex/node_modules/@openai/"] {
-            let root = Root::new();
-            let scope = root.path("lib/node_modules/@openai");
-            let launcher = program(&scope.join("codex/bin/codex.js"), "#!/usr/bin/env node\n");
-            let vendor = scope.join(format!(
-                "{under}codex-linux-{cpu}/vendor/{arch}-unknown-linux-musl/bin"
-            ));
-            let native = program(&vendor.join("codex"), "#!/bin/sh\n");
-            let host = program(&vendor.join("codex-code-mode-host"), "#!/bin/sh\n");
-            fs::create_dir(root.path("bin")).unwrap();
-            symlink(&launcher, root.path("bin/codex")).unwrap();
-            set_path(&[root.path("bin")]);
+fn a_package_keeps_the_programs_that_go_by_the_commands_name() {
+    for (package, launcher, native) in [
+        ("@mimo-ai/cli", "mimo.js", "@mimo-ai/cli/vendor/mimo"),
+        ("plain", "bin/mimo.js", "plain-linux-x64/bin/mimo"),
+        (
+            "plain",
+            "bin/mimo.js",
+            "plain/node_modules/plain-linux-x64/mimo",
+        ),
+        (
+            "@x/mimo",
+            "bin/mimo.js",
+            "@x/mimo-linux-arm64/vendor/arm/bin/mimo",
+        ),
+        (
+            "@x/mimo",
+            "bin/mimo.js",
+            "@x/mimo/node_modules/@x/mimo-linux-x64/mimo",
+        ),
+    ] {
+        let root = Root::new();
+        let modules = installed(&root, package, launcher, "mimo");
+        let native = program(&modules.join(native), "");
+        let helper = program(&native.with_file_name("mimo-code-host"), "");
+        let windows = program(&native.with_file_name("mimo.exe"), "");
+        let other = program(&native.with_file_name("rg"), "");
+        let alike = program(&native.with_file_name("mimosa"), "");
+        let text = native.with_file_name("mimo.md");
+        fs::write(&text, "not a program").unwrap();
 
-            let found = resolve(&argv(&["codex"])).unwrap();
+        let found = resolve(&argv(&["mimo"])).unwrap();
 
-            assert!(has(&found, &native), "{machine} {under}: {found:?}");
-            assert!(has(&found, &host), "{machine} {under}: {found:?}");
+        for one in [&native, &helper, &windows] {
+            assert!(has(&found, one), "{one:?}: {found:?}");
         }
+        for one in [&other, &alike, &text] {
+            assert!(!has(&found, one), "{one:?}: {found:?}");
+        }
+        let mut sorted = found.programs.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(found.programs, sorted);
     }
+}
+
+#[test]
+fn what_is_in_no_package_of_the_program_goes_to_the_work() {
+    let root = Root::new();
+    let modules = installed(&root, "@x/mimo", "bin/mimo.js", "mimo");
+    let elsewhere = program(&root.path("elsewhere/mimo"), "");
+    let linked = modules.join("@x/mimo/vendor/mimo");
+    fs::create_dir(linked.parent().unwrap()).unwrap();
+    symlink(&elsewhere, &linked).unwrap();
+    let others = [
+        "@x/mimos/mimo",
+        "@x/other/mimo",
+        "@y/mimo-linux-x64/mimo",
+        "mimo-linux-x64/mimo",
+        "@x/mimo/node_modules/other/mimo",
+        "@x/mimo/node_modules/mimo-linux-x64/mimo",
+    ];
+    let others = others.map(|one| program(&modules.join(one), ""));
+
+    let found = resolve(&argv(&["mimo"])).unwrap();
+
+    for one in others.iter().chain([&linked, &elsewhere]) {
+        assert!(!has(&found, one), "{one:?}: {found:?}");
+    }
+}
+
+/// As pnpm has it: a link to where the package is kept.
+#[test]
+fn a_package_that_is_linked_beside_the_programs_is_followed() {
+    let root = Root::new();
+    let modules = installed(&root, "@x/mimo", "bin/mimo.js", "mimo");
+    let native = program(&root.path("store/mimo-linux-x64/bin/mimo"), "");
+    let kind = modules.join("@x/mimo-linux-x64");
+    symlink(root.path("store/mimo-linux-x64"), &kind).unwrap();
+
+    let found = resolve(&argv(&["mimo"])).unwrap();
+
+    assert!(has(&found, &native), "{found:?}");
+    assert!(has(&found, &kind.join("bin/mimo")), "{found:?}");
+}
+
+/// What the work may have written says nothing of what is kept from it, but for a program that is
+/// of the work itself.
+#[test]
+fn a_package_in_the_work_counts_only_for_a_program_of_the_work() {
+    let root = Root::new();
+    let modules = installed(&root, "@x/mimo", "bin/mimo.js", "mimo");
+    let native = program(&root.path("work/mimo-linux-x64/mimo"), "");
+    symlink(native.parent().unwrap(), modules.join("@x/mimo-linux-x64")).unwrap();
+    let work = root.s("work");
+
+    let found = resolved(&argv(&["mimo"]), &["/srv/work", &work]).unwrap();
+    assert!(!has(&found, &native), "{found:?}");
+
+    // Nor where it is within the package, by whatever path it is named.
+    let native = program(&modules.join("@x/mimo/work/mimo"), "");
+    let within = native.parent().unwrap();
+    let linked = root.path("linked");
+    symlink(within, &linked).unwrap();
+    for work in [within, &linked] {
+        let found = resolved(&argv(&["mimo"]), &[work.to_str().unwrap()]).unwrap();
+        assert!(!has(&found, &native), "{work:?}: {found:?}");
+    }
+
+    let here = root.s("lib");
+    let inside = program(&modules.join("@x/mimo/vendor/mimo"), "");
+    let found = resolved(&argv(&["mimo"]), &[&here]).unwrap();
+    assert!(has(&found, &inside), "{found:?}");
 }
