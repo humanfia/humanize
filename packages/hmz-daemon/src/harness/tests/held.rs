@@ -441,6 +441,17 @@ async fn nothing_is_started_that_cannot_be_held() {
             let refused = one.pair.asks(method, asked).await;
             assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{place:?}");
         }
+        // Nor is one where the machine can fence, and not what this session is held to.
+        let why = "this session is held by nothing here";
+        let some = json!({"fs": true, "net": true, "unheld": why});
+        one.pair.far.says("fence.able", some);
+        for method in ["process.start", "process.run"] {
+            let asked = json!({"session_id": "s", "argv": ["sh"]});
+            let (kind, said) = one.pair.refuses(method, asked).await;
+            assert_eq!(kind, "HarnessSandboxed", "{place:?}");
+            assert!(said.contains(why), "{place:?}: {said}");
+        }
+        assert_eq!(turns(&one.pair.far).len(), 0, "{place:?}");
         // Nor is one where whoever would hold it does not say whether it can.
         let why = crate::seam::Failure::refused(500, "it does not answer");
         one.pair.far.fails("fence.able", why);
