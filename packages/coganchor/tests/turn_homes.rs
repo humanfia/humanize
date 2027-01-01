@@ -241,6 +241,64 @@ fn req_coganchor_022_what_the_program_may_not_read_is_left_out() {
     }
 }
 
+/// Whatever a program is held to, nothing its user's home has as a link into procfs is copied into
+/// a home built for it, nor written to as that goes. Every other link of the user's is followed,
+/// and the rest of the home is what it was.
+#[cfg(target_os = "linux")]
+#[test]
+fn nothing_of_procfs_is_in_a_home() {
+    let mut all = vec![("nothing", None)];
+    if fences() {
+        all.push(("a fence that lets all be written", Some(vec!["/"])));
+        all.push(("a fence", Some(vec![])));
+    }
+    for (held, writes) in all {
+        let machine = Machine::new();
+        let cli = machine.cli();
+        fs::create_dir_all(&cli).unwrap();
+        let dotfile = machine.root.join("dotfiles/l");
+        fs::create_dir(dotfile.parent().unwrap()).unwrap();
+        fs::write(&dotfile, "the user's").unwrap();
+        aged(&dotfile, 100);
+        machine.has("open.json", "open");
+        machine.has("d/open", "open");
+        for (name, to) in [
+            ("a.json", "/proc/self/status"),
+            ("b.json", "/proc/self/status"),
+            ("e", "/proc/sys/kernel/random"),
+            ("c.json", "/proc/self/status"),
+            ("l.json", dotfile.to_str().unwrap()),
+            ("m.json", dotfile.to_str().unwrap()),
+        ] {
+            symlink(to, cli.join(name)).unwrap();
+        }
+        // What no key names is a link to what the user has, which the program follows itself. What
+        // it puts in place of one goes back to there.
+        let script = "cd \"$CLI\"; echo *; cat l.json d/open; \
+                      for one in c m; do echo new > .new; mv .new $one.json; done";
+        let more = writes.map_or_else(
+            || json!({}),
+            |writes| {
+                let mut writes: Vec<&Path> = writes.into_iter().map(Path::new).collect();
+                writes.extend([&*cli, dotfile.parent().unwrap()]);
+                json!({"fence": machine.fence(&writes, &[])})
+            },
+        );
+        let keys = json!({
+            "rewrites": ["a.json", "l.json", "open.json"], "copies": ["b.json", "d", "e"],
+        });
+        let said = homed(&machine, script, keys, more);
+        assert_eq!(said.code(), 0, "{held}: {said:?}");
+        let text = "c.json d l.json m.json open.json\nthe user'sopen";
+        assert_eq!(said.text(), text, "{held}: {said:?}");
+        nothing_left(&machine);
+        assert_eq!(fs::read_to_string(&dotfile).unwrap(), "new\n", "{held}");
+        for name in ["a.json", "c.json", "l.json", "m.json"] {
+            assert!(cli.join(name).is_symlink(), "{held}: {name}");
+        }
+    }
+}
+
 /// REQ-COGANCHOR-022: what the program cannot list is not told by the names of links to it.
 #[test]
 fn req_coganchor_022_the_names_of_what_cannot_be_listed_are_kept() {
