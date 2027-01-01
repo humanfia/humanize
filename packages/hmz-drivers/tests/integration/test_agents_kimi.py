@@ -141,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
             if said == "hang":
                 BUSY[session] = time.monotonic() + 600
             if said == "work":
-                BUSY[session] = time.monotonic() + 5
+                BUSY[session] = time.monotonic() + 10
                 threading.Thread(target=works, args=(BUSY[session],), daemon=True).start()
             n = len(PROMPTS[session]) - 1
             self.reply({"prompt_id": "p-%d" % n, "user_message_id": "u-%d" % n,
@@ -522,8 +522,9 @@ def test_an_agent_that_is_let_go_of_leaves_no_daemon_and_no_home(
 def test_the_watchdog_sees_whether_the_daemon_of_an_owner_works(
     here: Here, tmp_path: Path
 ) -> None:
-    # Of two seconds, for the first look at it to be over when it is judged.
-    setting("watchdog", value=2)
+    # Of four seconds: what it has spent is counted from the first look at it, which may be late
+    # by a second or two and still leaves enough of them to see it work. Its work outlasts two.
+    setting("watchdog", value=4)
     agent = KimiCodeCLIAgent(CONFIG)
     agent.owned = here.session()
     session = agent.new(tmp_path / "work")
