@@ -193,6 +193,46 @@ pub fn realpath(path: &str) -> String {
     at
 }
 
+/// The links a path may lead through, as many as the kernel follows.
+const LINKS: usize = 40;
+
+/// The real path of the absolute `path`, where everything on the way is there and `may` be passed:
+/// each directory and each link, by its own real path, and what it ends at.
+pub(crate) fn followed(path: &str, may: impl Fn(&str) -> bool) -> Option<String> {
+    let parts = |path: &str| -> Vec<String> { path.split('/').rev().map(str::to_owned).collect() };
+    let (mut rest, mut at, mut links) = (parts(path), String::new(), 0);
+    while let Some(name) = rest.pop() {
+        match &*name {
+            "" | "." => continue,
+            ".." => {
+                at.truncate(at.rfind('/').unwrap_or(0));
+                continue;
+            }
+            _ => {}
+        }
+        let next = format!("{at}/{name}");
+        if !may(&next) {
+            return None;
+        }
+        if !fs::symlink_metadata(&next).ok()?.is_symlink() {
+            at = next;
+            continue;
+        }
+        links += 1;
+        if links > LINKS {
+            return None;
+        }
+        // A name that is not text cannot be told from another.
+        let target = fs::read_link(&next).ok()?.into_os_string().into_string();
+        let target = target.ok()?;
+        if target.starts_with('/') {
+            at.clear();
+        }
+        rest.extend(parts(&target));
+    }
+    Some(at)
+}
+
 /// Whether `path` is a regular file, through links (`os.path.isfile`).
 pub(crate) fn is_file(path: &str) -> bool {
     fs::metadata(path).is_ok_and(|one| one.is_file())

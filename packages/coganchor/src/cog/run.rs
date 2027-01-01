@@ -274,7 +274,7 @@ mod supervised {
         Ok((named, real))
     }
 
-    /// `_supervised` (anchor.py:599-750): the agent here, supervised.
+    /// The agent here, supervised.
     pub fn supervised(
         config: &AnchorConfig,
         home: Option<&Lodged>,
@@ -290,7 +290,7 @@ mod supervised {
         line.extend_from_slice(home.map(Lodged::argv).unwrap_or_default());
         line.extend_from_slice(arguments);
         let (named, shadow_root) = mirror(config)?;
-        let agent = resolve(&line, &[workspace, &shadow_root, &named])?;
+        let agent = resolve(&line)?;
         let kept: Vec<String> = home
             .map(|home| vec![home.dir().to_string_lossy().into_owned()])
             .unwrap_or_default();
@@ -341,6 +341,7 @@ mod supervised {
                         .collect::<io::Result<Vec<_>>>()?,
                 )
                 .collect(),
+            package: agent.package.clone(),
             redirects: redirects.clone(),
             maps: maps.clone(),
         }));
@@ -520,8 +521,8 @@ mod supervised {
         }
     }
 
-    /// `_aliases` (anchor.py:753-789): the mirror's given name where a link makes it another
-    /// name than the kernel's; nothing for one nested in the other.
+    /// The mirror's given name where a link makes it another name than the kernel's; nothing for
+    /// one nested in the other.
     fn aliases(shadow_root: &str, named: &str) -> Vec<(String, String)> {
         if path_within(shadow_root, named, false).is_none()
             && path_within(named, shadow_root, false).is_none()

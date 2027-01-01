@@ -1114,7 +1114,7 @@ impl Running {
                 self.launching = script(Path::new(&to_os(program)));
                 return true;
             }
-            return self.launching || self.router.runs_locally(program);
+            return self.launching || self.is_agents(program);
         }
         if self.launching
             && launched(pid, self.root, parent_of, |p| {
@@ -1123,7 +1123,12 @@ impl Running {
         {
             return true;
         }
-        self.router.runs_locally(program)
+        self.is_agents(program)
+    }
+
+    /// Whether a program is one named to run here, or one that the agent's own package brings.
+    fn is_agents(&self, program: &str) -> bool {
+        self.router.runs_locally(program) || self.router.is_packaged(program)
     }
 
     /// One of the tracee's standard descriptors, or `/dev/null` where it cannot be borrowed.

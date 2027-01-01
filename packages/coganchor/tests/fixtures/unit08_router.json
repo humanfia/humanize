@@ -8152,7 +8152,7 @@
    "/srv/mirror/a/B": {
     "canonical": "/srv/mirror/a/B",
     "virtual": "/work/a/B",
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/SRV/Mirror/a/B": {
@@ -8200,19 +8200,19 @@
    "/srv/mirror/.state/x": {
     "canonical": "/srv/mirror/.state/x",
     "virtual": null,
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/srv/mirror/.STATE/x": {
     "canonical": "/srv/mirror/.STATE/x",
     "virtual": "/work/.STATE/x",
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/srv/mirror/.cache": {
     "canonical": "/srv/mirror/.cache",
     "virtual": null,
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/home/me/proj": {
@@ -8509,7 +8509,7 @@
    "/srv/mirror/a/B": {
     "canonical": "/srv/mirror/a/B",
     "virtual": "/work/a/B",
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/SRV/Mirror/a/B": {
@@ -8557,19 +8557,19 @@
    "/srv/mirror/.state/x": {
     "canonical": "/srv/mirror/.state/x",
     "virtual": null,
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/srv/mirror/.STATE/x": {
     "canonical": "/srv/mirror/.STATE/x",
     "virtual": "/work/.STATE/x",
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/srv/mirror/.cache": {
     "canonical": "/srv/mirror/.cache",
     "virtual": null,
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/home/me/proj": {
@@ -8866,13 +8866,13 @@
    "/srv/mirror/a/B": {
     "canonical": "/srv/mirror/a/B",
     "virtual": "/work/a/B",
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/SRV/Mirror/a/B": {
     "canonical": "/srv/mirror/a/B",
     "virtual": "/work/a/B",
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/srv/mirrored": {
@@ -8914,19 +8914,19 @@
    "/srv/mirror/.state/x": {
     "canonical": "/srv/mirror/.state/x",
     "virtual": null,
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/srv/mirror/.STATE/x": {
     "canonical": "/srv/mirror/.STATE/x",
     "virtual": null,
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/srv/mirror/.cache": {
     "canonical": "/srv/mirror/.cache",
     "virtual": null,
-    "runs_locally": true,
+    "runs_locally": false,
     "swap": null
    },
    "/home/me/proj": {

@@ -1169,6 +1169,73 @@ fn a_harness_elsewhere_calls_its_tools_back() {
     assert_eq!(called[0]["kind"], "tools");
 }
 
+/// A CLI that npm installed on a machine of its own is a script that starts a native program of its
+/// package. That one runs beside it, whether or not the machine of the work has one of the name;
+/// any other program of the package runs on the machine of the work.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_native_program_of_a_harness_elsewhere_runs_beside_its_launcher() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let here = std::fs::canonicalize(dir.path()).unwrap();
+    let (ws, modules) = (here.join("ws"), here.join("lib/node_modules"));
+    std::fs::create_dir(&ws).unwrap();
+    let put = |at: PathBuf, text: &str| {
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, text).unwrap();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+        at
+    };
+    // No shell, as node is none: what a shell launcher starts is the agent's by another rule.
+    let launcher = put(
+        modules.join("@x/mimo/bin/mimo.js"),
+        "#!/usr/bin/env python3\n\
+         import os, subprocess, sys\n\
+         os.environ['LAUNCHER'] = str(os.getpid())\n\
+         sys.exit(subprocess.run(sys.argv[1:]).returncode)\n",
+    );
+    std::fs::create_dir(here.join("bin")).unwrap();
+    std::os::unix::fs::symlink(launcher, here.join("bin/mimo")).unwrap();
+    // Started by anything but its launcher, it is on the machine of the work.
+    let native = |there: &str| {
+        format!("#!/bin/sh\nif [ \"$PPID\" = \"$LAUNCHER\" ]; then echo beside; else {there}; fi\n")
+    };
+    let kind = modules.join("@x/mimo/node_modules/@x/mimo-linux-x64/bin");
+    let has_one = put(kind.join("mimo"), &native("echo there"));
+    let has_none = put(kind.join("mimo-host"), &native("exit 127"));
+    let other = put(kind.join("rg"), &native("echo there"));
+
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    for (program, ran) in [
+        (has_one, "beside\n"),
+        (has_none, "beside\n"),
+        (other, "there\n"),
+    ] {
+        let turn = client.ok(
+            "turns.start",
+            json!({
+                "cog": {"target": format!("local:{}", ws.display()), "harness": "exec://elsewhere",
+                        "workspace": "/w", "shadow": here.join("mirror").to_str().unwrap()},
+                "argv": [here.join("bin/mimo").to_str().unwrap(), program.to_str().unwrap()],
+                "env": {"PATH": "/usr/bin:/bin"},
+            }),
+        );
+        let (output, exited) = client.until("turns.exited", &turn["sub"]);
+        let out: Vec<u8> = output
+            .iter()
+            .filter(|one| one["stream"] == 1)
+            .flat_map(|one| unb64(&one["data"]))
+            .collect();
+        assert_eq!(String::from_utf8_lossy(&out), ran, "{program:?}: {exited}");
+        assert_eq!(exited["exit_code"], 0, "{program:?}");
+    }
+}
+
 /// `turns.start` says a pid only where the cog forked the program on this machine: the one the
 /// cog of another machine forked is that machine's, which nothing here may take for one of its
 /// own. A plain turn, forked by this machine's cog, says its own.

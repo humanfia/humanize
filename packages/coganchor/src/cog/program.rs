@@ -1,9 +1,8 @@
 //! What of this machine stays with the program a turn starts here while its work is on the
-//! target: Humanize's own paths, and the program itself with what runs it and what its package
-//! brings. Everything else it touches belongs to the target, but for the paths and the programs
-//! that whoever starts the turn names: a harness is known to them, and not here.
+//! target: Humanize's own paths, and the program itself with what runs it and the programs
+//! beside it in its package. Everything else it touches belongs to the target, but for the paths
+//! and the programs that whoever starts the turn names: a harness is known to them, and not here.
 
-use std::collections::{BTreeSet, VecDeque};
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -13,7 +12,6 @@ use super::ospath::{
     abspath, access, basename, dirname, env_string, expanduser, is_file, join, normpath, realpath,
     which,
 };
-use crate::proto::path_within;
 
 /// Humanize's own of each user, never mirrored: its configuration, data, state and cache where
 /// the XDG specification puts them by default (the providers a turn may run as among them), and
@@ -36,9 +34,6 @@ pub const XDG_HOMES: &[&str] = &[
     "XDG_CACHE_HOME",
 ];
 
-/// How many names are looked at for the programs of a package, those of its kin among them.
-const LOOKS: usize = 20_000;
-
 /// A program, found, with what stays here with it.
 #[derive(Clone, Debug)]
 pub struct Resolved {
@@ -48,14 +43,110 @@ pub struct Resolved {
     pub argv: Vec<OsString>,
     /// Humanize's own paths, which stay here (sorted, unique).
     pub own: Vec<String>,
-    /// The program, what runs it and its package's programs, which run here (sorted, unique).
+    /// The program, what runs it and those beside it in its package, which run here (sorted, unique).
     pub programs: Vec<String>,
+    /// The npm package the program is in, whose other programs run here too.
+    pub package: Option<Package>,
 }
 
-/// Finds `argv[0]` on `PATH` and what stays here with it, `work` being where the work is or is
-/// mirrored; `"X: not found on PATH"` (`NotFound`) otherwise, and `InvalidInput` for no command
-/// at all.
-pub fn resolve(argv: &[OsString], work: &[&str]) -> io::Result<Resolved> {
+/// An npm package with the command it was started by, which is often a script that starts a native
+/// program of its own: one in the package, or in the package for one kind of machine that is
+/// installed with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Package {
+    /// The program the package was found by.
+    program: String,
+    /// The `node_modules` the package is in.
+    modules: String,
+    scope: Option<String>,
+    name: String,
+    command: String,
+}
+
+impl Package {
+    /// The package `program` is in, where that is under `node_modules` and not in the `.bin` that
+    /// every package puts its commands in. It is started as `command`.
+    pub fn of(program: &str, command: &str) -> Option<Package> {
+        let parts: Vec<&str> = dirname(program).split('/').collect();
+        let last = parts.iter().rposition(|one| *one == "node_modules")?;
+        let (scope, name) = match parts[last + 1..] {
+            [".bin", ..] | [] => return None,
+            [scope, name, ..] if scope.starts_with('@') => (Some(scope), name),
+            [scope] if scope.starts_with('@') => return None,
+            [name, ..] => (None, name),
+        };
+        Some(Package {
+            program: program.to_owned(),
+            modules: parts[..=last].join("/"),
+            scope: scope.map(str::to_owned),
+            name: name.to_owned(),
+            command: command.to_owned(),
+        })
+    }
+
+    /// The program the package was found by.
+    pub fn program(&self) -> &str {
+        &self.program
+    }
+
+    /// Whether `path`, by its text alone, is a program that goes by the command's name in the
+    /// package, or in a `NAME-*` beside it or right under it.
+    pub fn brings(&self, path: &str) -> bool {
+        let of_command = basename(path)
+            .strip_prefix(&*self.command)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '.']));
+        of_command && !path.split('/').any(|one| one == "..") && self.holds(path)
+    }
+
+    fn holds(&self, path: &str) -> bool {
+        if let Some(rest) = below(path, &self.modules) {
+            let nested = rest
+                .strip_prefix(&*self.within())
+                .and_then(|rest| rest.strip_prefix("/node_modules/"));
+            return match nested {
+                Some(rest) => self.is_kin(rest, false),
+                None => self.is_kin(rest, true),
+            };
+        }
+        // pnpm keeps each package in a directory of its own, `.pnpm/ID/node_modules/PACKAGE`.
+        let store = dirname(dirname(&self.modules));
+        basename(store) == ".pnpm"
+            && below(path, store)
+                .and_then(|rest| rest.split_once('/'))
+                .and_then(|(_, rest)| rest.strip_prefix("node_modules/"))
+                .is_some_and(|rest| self.is_kin(rest, true))
+    }
+
+    /// The package's directory within its `node_modules`.
+    fn within(&self) -> String {
+        match &self.scope {
+            Some(scope) => format!("{scope}/{}", self.name),
+            None => self.name.clone(),
+        }
+    }
+
+    /// Whether `rest`, a path within a `node_modules`, is of a `NAME-*`, or of the package itself
+    /// where that `counts`, and of no other package within.
+    fn is_kin(&self, rest: &str, counts: bool) -> bool {
+        let Some(rest) = rest.strip_prefix(&*self.within()) else {
+            return false;
+        };
+        let Some((kind, file)) = rest.split_once('/') else {
+            return false;
+        };
+        (kind.starts_with('-') || (counts && kind.is_empty()))
+            && !file.split('/').any(|one| one == "node_modules")
+    }
+}
+
+/// What of `path` is below the directory `root`, compared exactly.
+fn below<'a>(path: &'a str, root: &str) -> Option<&'a str> {
+    path.strip_prefix(root)?.strip_prefix('/')
+}
+
+/// Finds `argv[0]` on `PATH` and what stays here with it; `"X: not found on PATH"` (`NotFound`)
+/// otherwise, and `InvalidInput` for no command at all.
+pub fn resolve(argv: &[OsString]) -> io::Result<Resolved> {
     let Some(first) = argv.first() else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -94,10 +185,8 @@ pub fn resolve(argv: &[OsString], work: &[&str]) -> io::Result<Resolved> {
         programs.push(first.clone());
         programs.extend(interpreter(&shebang));
     }
-    if let Some(package) = Package::of(&program) {
-        programs.extend(package.beside);
-        programs.extend(packaged(&package.at, basename(&name), &program, work));
-    }
+    programs.extend(beside(&program));
+    let package = Package::of(&program, basename(&name));
 
     // A path is kept as it was given, bytes and all; a name is what `PATH` found it as.
     let mut argv_out = vec![if is_path {
@@ -116,6 +205,7 @@ pub fn resolve(argv: &[OsString], work: &[&str]) -> io::Result<Resolved> {
         argv: argv_out,
         own,
         programs,
+        package,
     })
 }
 
@@ -184,124 +274,17 @@ fn interpreter(shebang: &[String]) -> Vec<String> {
     found
 }
 
-/// The npm package a program is in.
-struct Package {
-    /// Its directory, `<modules>/<name>` or `<modules>/@<scope>/<name>`.
-    at: String,
-    /// Every executable file in the directory of the program itself: a launcher hands over to a
-    /// native binary beside it, and that binary is the agent.
-    beside: Vec<String>,
-}
-
-impl Package {
-    /// The one a program is in, where that is under `node_modules` and not in the `.bin` that
-    /// every package puts its commands in.
-    fn of(program: &str) -> Option<Self> {
-        let directory = dirname(program);
-        let parts: Vec<&str> = directory.split('/').collect();
-        let last = parts.iter().rposition(|one| *one == "node_modules")?;
-        let within = &parts[last + 1..];
-        if within.first().is_none_or(|one| *one == ".bin") {
-            return None;
-        }
-        let width = if within[0].starts_with('@') { 2 } else { 1 };
-        let at = parts.iter().take(last + 1 + width);
-        Some(Self {
-            at: at.copied().collect::<Vec<_>>().join("/"),
-            beside: names(directory)
-                .into_iter()
-                .map(|one| join(directory, &one))
-                .filter(|one| runs(one))
-                .collect(),
-        })
+/// Every executable file in the directory of a program that is in an npm package, under
+/// `node_modules` and not in the `.bin` that every package puts its commands in: a launcher hands
+/// over to a native binary beside it, and that binary is the agent.
+fn beside(program: &str) -> Vec<String> {
+    if Package::of(program, "").is_none() {
+        return Vec::new();
     }
-}
-
-/// The names in a directory, in their order; none of one that cannot be read.
-fn names(directory: &str) -> Vec<String> {
+    let directory = dirname(program);
     let entries = fs::read_dir(directory).into_iter().flatten().flatten();
-    let names = entries.map(|one| one.file_name().to_string_lossy().into_owned());
-    let mut names: Vec<String> = names.collect();
-    names.sort();
-    names
-}
-
-/// Whether a path leads to a file that runs.
-fn runs(path: &str) -> bool {
-    is_file(path) && access(path, libc::X_OK)
-}
-
-/// The programs of the package at `package` that go by the name of the `command` it was started
-/// by, and those of its kin: what a launcher starts in its place may be anywhere in the package,
-/// or in one for this kind of machine, `<package>-<kind>` of the same scope, installed beside the
-/// package or under it.
-///
-/// Only files that are in those, whatever a link there leads to; and nothing that is in `work`,
-/// whose author may write there, unless the program is itself.
-fn packaged(package: &str, command: &str, program: &str, work: &[&str]) -> Vec<String> {
-    let real_work: Vec<String> = work.iter().map(|one| realpath(one)).collect();
-    let is_work = |path: &str| {
-        let work = work.iter().copied();
-        let mut work = work.chain(real_work.iter().map(String::as_str));
-        work.any(|one| path_within(path, one, false).is_some())
-    };
-    let may = |at: &String| is_work(program) || !(is_work(at) || is_work(&realpath(at)));
-    let (holder, name) = (dirname(package), basename(package));
-    let scope = Some(basename(holder)).filter(|one| one.starts_with('@'));
-    let nested = join(package, "node_modules");
-    let nested = scope.map_or(nested.clone(), |scope| join(&nested, scope));
-    let mut roots = vec![package.to_owned()];
-    for holder in [holder, &*nested] {
-        let kin = names(holder).into_iter();
-        let kin = kin.filter(|one| {
-            one.strip_prefix(name)
-                .is_some_and(|one| one.starts_with('-'))
-        });
-        roots.extend(kin.map(|one| join(holder, &one)));
-    }
-    let is_its = |one: &str| {
-        let rest = one.strip_prefix(command);
-        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '.']))
-    };
-
-    let (mut found, mut looked) = (Vec::new(), 0);
-    let mut seen = BTreeSet::new();
-    for root in roots.into_iter().filter(may) {
-        let real = realpath(&root);
-        if !seen.insert(real.clone()) {
-            continue;
-        }
-        let mut todo = VecDeque::from([real.clone()]);
-        while let Some(directory) = todo.pop_front() {
-            for name in names(&directory) {
-                looked += 1;
-                if looked > LOOKS {
-                    return found;
-                }
-                let at = join(&directory, &name);
-                let Ok(kind) = fs::symlink_metadata(&at).map(|one| one.file_type()) else {
-                    continue;
-                };
-                if !may(&at) {
-                    // The work may be in the package too.
-                    continue;
-                }
-                if kind.is_dir() {
-                    // Other packages are, each in one of its own.
-                    if name != "node_modules" {
-                        todo.push_back(at);
-                    }
-                } else if is_its(&name)
-                    && runs(&at)
-                    && path_within(&realpath(&at), &real, false).is_some()
-                {
-                    // By the name it is found by from the package too, which a link may be.
-                    let below = at.strip_prefix(&*real).unwrap_or_default();
-                    found.push(format!("{root}{below}"));
-                    found.push(at);
-                }
-            }
-        }
-    }
-    found
+    entries
+        .map(|one| join(directory, &one.file_name().to_string_lossy()))
+        .filter(|one| is_file(one) && access(one, libc::X_OK))
+        .collect()
 }

@@ -18,8 +18,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use crate::cog::ospath::{abspath, expanduser, join};
+use crate::cog::ospath::{abspath, expanduser, followed, join};
 use crate::cog::policy;
+use crate::cog::program::Package;
 use crate::proto::{
     CASE_INSENSITIVE, path_key, path_spellings, path_within, rewrite_path_prefix, spelled_twice,
 };
@@ -97,6 +98,8 @@ pub struct RouterConfig {
     pub local_paths: Vec<String>,
     /// Programs that run on this machine: the agent's own, `--local-exec`s.
     pub local_programs: Vec<String>,
+    /// The npm package of the agent's program, where it is in one.
+    pub package: Option<Package>,
     /// `--redirect FROM=TO`, absolute: kept, never answered with a copy.
     pub redirects: Vec<(String, String)>,
     /// `--map FROM=TO`, absolute: mapped, a read of which may be answered with a copy.
@@ -179,6 +182,7 @@ pub struct Router {
     aliases: Vec<(String, String)>,
     local_paths: Vec<String>,
     local_programs: Vec<String>,
+    package: Option<Package>,
     redirects: Table,
     /// The same, for what is mapped.
     maps: Table,
@@ -228,6 +232,7 @@ impl Router {
             aliases,
             local_paths,
             local_programs,
+            package: config.package,
             redirects,
             maps,
             platform: OnceLock::new(),
@@ -443,13 +448,50 @@ impl Router {
         text
     }
 
-    /// Whether the program at `path` runs here rather than on the target: it lies under one
-    /// of `local_programs`, compared as the target compares names.
+    /// Whether the program at `path` runs here rather than on the target: it is one of
+    /// `local_programs` or lies under one, compared as the target compares names. In a mirror,
+    /// one that it lies under counts only below the mirror's root, as for a path that is kept
+    /// here ([`Router::layout_for`]).
     pub fn runs_locally(&self, path: &str) -> bool {
         let insensitive = self.insensitive();
-        self.local_programs
+        let layout = self
+            .layouts
             .iter()
-            .any(|prefix| path_within(path, prefix, insensitive).is_some())
+            .find(|one| one.contains(path, insensitive));
+        let root = layout.map(Layout::local_root);
+        let is_below = |kept: &str| {
+            root.as_deref().is_none_or(|root| {
+                path_within(kept, root, insensitive).is_some_and(|below| !below.is_empty())
+            })
+        };
+        self.local_programs.iter().any(|kept| {
+            path_within(path, kept, insensitive)
+                .is_some_and(|below| below.is_empty() || is_below(kept))
+        })
+    }
+
+    /// Whether `path` is a program of the agent's own package ([`Package::brings`]), both as it is
+    /// named and where it really is, and nothing of a mirror, by either of the mirror's names, is
+    /// on the way there, unless the agent's program is in that mirror too.
+    ///
+    /// Where it really is, is looked up only for one that its name would keep here. It is about to
+    /// be started here, which follows the same links; what is not there is the target's to answer.
+    pub fn is_packaged(&self, path: &str) -> bool {
+        let Some(package) = &self.package else {
+            return false;
+        };
+        let insensitive = self.insensitive();
+        let is_in = |path: &str, one: &Layout| {
+            let mut roots = [one.local_root(), one.virtual_root()].into_iter();
+            roots.any(|root| path_within(path, &root, insensitive).is_some())
+        };
+        let is_work = |path: &str| {
+            let mut layouts = self.layouts.iter();
+            layouts.any(|one| is_in(path, one) && !is_in(package.program(), one))
+        };
+        package.brings(path)
+            && !is_work(path)
+            && followed(path, |step| !is_work(step)).is_some_and(|real| package.brings(&real))
     }
 }
 

@@ -1,6 +1,6 @@
 //! What of this machine stays with the program a turn starts here: Humanize's own paths, the
-//! program, what runs it and what its package brings, whatever the program is. Each case sets
-//! `HOME` and `PATH`, which are the process's, so the cases take turns.
+//! program, what runs it and what is beside it in its package, whatever the program is. Each case
+//! sets `HOME` and `PATH`, which are the process's, so the cases take turns.
 
 use std::ffi::OsString;
 use std::fs;
@@ -8,7 +8,8 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use coganchor::cog::program::{OWN, Resolved, XDG_HOMES, resolve as resolved};
+use coganchor::cog::program::{OWN, Resolved, XDG_HOMES, resolve};
+use coganchor::cog::router::{Layout, Router, RouterConfig};
 
 #[path = "common/alone.rs"]
 mod alone;
@@ -69,11 +70,6 @@ fn program(at: &Path, first: &str) -> PathBuf {
 
 fn argv(all: &[&str]) -> Vec<OsString> {
     all.iter().map(OsString::from).collect()
-}
-
-/// A program whose work is nowhere near it.
-fn resolve(argv: &[OsString]) -> std::io::Result<Resolved> {
-    resolved(argv, &["/srv/work"])
 }
 
 fn has(found: &Resolved, path: &Path) -> bool {
@@ -244,104 +240,195 @@ fn a_program_outside_a_package_keeps_no_neighbours() {
 }
 
 /// An npm package of the launcher `name`, started by a link to it, as npm installs one.
-fn installed(root: &Root, package: &str, launcher: &str, name: &str) -> PathBuf {
-    let modules = root.path("lib/node_modules");
-    let launcher = program(
-        &modules.join(package).join(launcher),
-        "#!/usr/bin/env node\n",
-    );
+fn installed(root: &Root, launcher: &str, name: &str) {
+    let launcher = program(&root.path(launcher), "#!/usr/bin/env node\n");
     fs::create_dir(root.path("bin")).unwrap();
     symlink(launcher, root.path("bin").join(name)).unwrap();
     set_path(&[root.path("bin")]);
-    modules
 }
 
-/// The program that a launcher starts is in its package, or in one of the machine's own kind
-/// that is installed beside the package or under it, with the helpers that go by its name.
+/// A router for the command `name`, whose work is at each of `work`: a mirror, and the workspace's
+/// own path.
+fn routed(name: &str, work: &[(&Path, &Path)]) -> Router {
+    let layouts = work.iter().map(|(shadow, workspace)| {
+        Layout::create(shadow.to_str().unwrap(), Some(workspace.to_str().unwrap()))
+    });
+    Router::new(RouterConfig {
+        layouts: layouts.collect(),
+        package: resolve(&argv(&[name])).unwrap().package,
+        ..RouterConfig::default()
+    })
+}
+
+fn is_packaged(router: &Router, at: &Path) -> bool {
+    router.is_packaged(at.to_str().unwrap())
+}
+
+/// The program that a launcher starts is in its package, or in one for the machine's own kind that
+/// is installed beside the package or right under it, with the helpers that go by its name.
 #[test]
-fn a_package_keeps_the_programs_that_go_by_the_commands_name() {
-    for (package, launcher, native) in [
-        ("@mimo-ai/cli", "mimo.js", "@mimo-ai/cli/vendor/mimo"),
-        ("plain", "bin/mimo.js", "plain-linux-x64/bin/mimo"),
+fn a_package_brings_the_programs_that_go_by_the_commands_name() {
+    for (launcher, native) in [
+        ("@mimo-ai/cli/mimo.js", "@mimo-ai/cli/vendor/mimo"),
+        ("plain/bin/mimo.js", "plain-linux-x64/bin/mimo"),
         (
-            "plain",
-            "bin/mimo.js",
+            "plain/bin/mimo.js",
             "plain/node_modules/plain-linux-x64/mimo",
         ),
         (
-            "@x/mimo",
-            "bin/mimo.js",
+            "@x/mimo/bin/mimo.js",
             "@x/mimo-linux-arm64/vendor/arm/bin/mimo",
         ),
         (
-            "@x/mimo",
-            "bin/mimo.js",
+            "@x/mimo/bin/mimo.js",
             "@x/mimo/node_modules/@x/mimo-linux-x64/mimo",
+        ),
+        // As pnpm has it, each package in a directory of its own.
+        (
+            ".pnpm/@x+mimo@1.0.0/node_modules/@x/mimo/bin/mimo.js",
+            ".pnpm/@x+mimo-linux-x64@1.0.0/node_modules/@x/mimo-linux-x64/bin/mimo",
+        ),
+        (
+            ".pnpm/@x+mimo@1.0.0/node_modules/@x/mimo/bin/mimo.js",
+            ".pnpm/@x+mimo@1.0.0-linux-x64/node_modules/@x/mimo/vendor/mimo",
         ),
     ] {
         let root = Root::new();
-        let modules = installed(&root, package, launcher, "mimo");
+        let modules = root.path("lib/node_modules");
+        installed(&root, &format!("lib/node_modules/{launcher}"), "mimo");
         let native = program(&modules.join(native), "");
-        let helper = program(&native.with_file_name("mimo-code-host"), "");
-        let windows = program(&native.with_file_name("mimo.exe"), "");
-        let other = program(&native.with_file_name("rg"), "");
-        let alike = program(&native.with_file_name("mimosa"), "");
-        let text = native.with_file_name("mimo.md");
-        fs::write(&text, "not a program").unwrap();
+        let router = routed("mimo", &[(&root.path("mirror"), Path::new("/w"))]);
 
-        let found = resolve(&argv(&["mimo"])).unwrap();
-
-        for one in [&native, &helper, &windows] {
-            assert!(has(&found, one), "{one:?}: {found:?}");
+        assert!(is_packaged(&router, &native), "{native:?}");
+        for (name, is_its) in [
+            ("mimo-code-host", true),
+            ("mimo.exe", true),
+            ("rg", false),
+            ("mimosa", false),
+        ] {
+            let one = program(&native.with_file_name(name), "");
+            assert_eq!(is_packaged(&router, &one), is_its, "{one:?}");
         }
-        for one in [&other, &alike, &text] {
-            assert!(!has(&found, one), "{one:?}: {found:?}");
-        }
-        let mut sorted = found.programs.clone();
-        sorted.sort();
-        sorted.dedup();
-        assert_eq!(found.programs, sorted);
+        // What is not there is the target's to answer, and so is a way round.
+        let none = native.with_file_name("mimo-none");
+        assert!(!is_packaged(&router, &none));
+        let name = native.parent().unwrap().file_name().unwrap();
+        let round = native.parent().unwrap().join("..").join(name).join("mimo");
+        assert!(!is_packaged(&router, &round), "{round:?}");
     }
 }
 
 #[test]
 fn what_is_in_no_package_of_the_program_goes_to_the_work() {
+    for (launcher, others) in [
+        (
+            "@x/mimo/bin/mimo.js",
+            &[
+                "@x/mimos/mimo",
+                "@x/other/mimo",
+                "@y/mimo-linux-x64/mimo",
+                "mimo-linux-x64/mimo",
+                "@x/mimo/node_modules/other/mimo",
+                "@x/mimo/node_modules/mimo-linux-x64/mimo",
+                "@x/mimo/node_modules/@x/mimo/mimo",
+                "@x/mimo/vendor/node_modules/@x/mimo-linux-x64/mimo",
+                "@x/mimo-linux-x64/node_modules/other/mimo",
+                ".pnpm/@x+mimo@1/node_modules/@x/mimo/mimo",
+            ][..],
+        ),
+        (
+            ".pnpm/@x+mimo@1/node_modules/@x/mimo/bin/mimo.js",
+            &[
+                ".pnpm/other@1/node_modules/other/mimo",
+                ".pnpm/@x+mimo@1/node_modules/other/mimo",
+                ".pnpm/@x/mimo-linux-x64/mimo",
+                ".pnpm/@x+mimo@1/lib/node_modules/@x/mimo/mimo",
+                "@x/mimo-linux-x64/mimo",
+            ],
+        ),
+    ] {
+        let root = Root::new();
+        let modules = root.path("lib/node_modules");
+        installed(&root, &format!("lib/node_modules/{launcher}"), "mimo");
+        let router = routed("mimo", &[(&root.path("mirror"), Path::new("/w"))]);
+        let elsewhere = ["elsewhere/mimo", "other/node_modules/@x/mimo/mimo"];
+        let elsewhere = elsewhere.map(|one| root.path(one));
+        for one in others.iter().map(|one| modules.join(one)).chain(elsewhere) {
+            let one = program(&one, "");
+            assert!(!is_packaged(&router, &one), "{one:?}");
+        }
+    }
+    // Nor is anything of a program that is in no package.
     let root = Root::new();
-    let modules = installed(&root, "@x/mimo", "bin/mimo.js", "mimo");
-    let elsewhere = program(&root.path("elsewhere/mimo"), "");
-    let linked = modules.join("@x/mimo/vendor/mimo");
-    fs::create_dir(linked.parent().unwrap()).unwrap();
-    symlink(&elsewhere, &linked).unwrap();
-    let others = [
-        "@x/mimos/mimo",
-        "@x/other/mimo",
-        "@y/mimo-linux-x64/mimo",
-        "mimo-linux-x64/mimo",
-        "@x/mimo/node_modules/other/mimo",
-        "@x/mimo/node_modules/mimo-linux-x64/mimo",
-    ];
-    let others = others.map(|one| program(&modules.join(one), ""));
+    let at = program(&root.path("bin/mimo"), "");
+    set_path(&[root.path("bin")]);
+    assert!(!is_packaged(&routed("mimo", &[]), &at));
+}
 
-    let found = resolve(&argv(&["mimo"])).unwrap();
-
-    for one in others.iter().chain([&linked, &elsewhere]) {
-        assert!(!has(&found, one), "{one:?}: {found:?}");
+/// A link in the package leads where it leads: what the work has written does not run here for
+/// being named by one, nor for being on the way.
+#[test]
+fn a_link_out_of_the_package_goes_to_the_work() {
+    let root = Root::new();
+    installed(&root, "lib/node_modules/@x/mimo/bin/mimo.js", "mimo");
+    let (package, mirror) = (root.path("lib/node_modules/@x/mimo"), root.path("mirror"));
+    let workspace = root.path("workspace");
+    let native = program(&package.join("vendor/mimo"), "");
+    let router = routed("mimo", &[(&mirror, &workspace)]);
+    let linked = |name: &str, to: &Path| {
+        let at = package.join(name);
+        symlink(to, &at).unwrap();
+        at
+    };
+    let back = mirror.join("back");
+    program(&mirror.join("dir/mimo"), "");
+    symlink(&native, &back).unwrap();
+    let out = linked("out", &mirror.join("dir"));
+    let second = root.path("second");
+    symlink(&back, &second).unwrap();
+    let round = PathBuf::from(format!("{}/dir/../../{}", mirror.display(), "lib"));
+    for at in [
+        linked("mimo-mirror", &program(&mirror.join("mimo"), "")),
+        linked("mimo-workspace", &program(&workspace.join("mimo"), "")),
+        linked("mimo-second", &linked("first", &mirror.join("mimo"))),
+        out.join("mimo"),
+        // Back to the program itself, by a link that the work can change.
+        linked("mimo-back", &back),
+        linked("mimo-further", &second),
+        linked(
+            "mimo-round",
+            &round.join("node_modules/@x/mimo/vendor/mimo"),
+        ),
+        linked(
+            "mimo-other",
+            &program(&root.path("lib/node_modules/other/mimo"), ""),
+        ),
+        linked("mimo-nowhere", &package.join("nowhere")),
+        linked("mimo-loop", &package.join("mimo-loop")),
+    ] {
+        assert!(!is_packaged(&router, &at), "{at:?}");
+    }
+    for at in [
+        linked("mimo-within", &native),
+        linked("mimo-beside", Path::new("vendor/mimo")),
+    ] {
+        assert!(is_packaged(&router, &at), "{at:?}");
     }
 }
 
-/// As pnpm has it: a link to where the package is kept.
+/// pnpm also links the package for a kind of machine beside the one that wants it, and the program
+/// is found by either path.
 #[test]
-fn a_package_that_is_linked_beside_the_programs_is_followed() {
+fn a_package_that_pnpm_links_beside_the_program_is_followed() {
     let root = Root::new();
-    let modules = installed(&root, "@x/mimo", "bin/mimo.js", "mimo");
-    let native = program(&root.path("store/mimo-linux-x64/bin/mimo"), "");
-    let kind = modules.join("@x/mimo-linux-x64");
-    symlink(root.path("store/mimo-linux-x64"), &kind).unwrap();
-
-    let found = resolve(&argv(&["mimo"])).unwrap();
-
-    assert!(has(&found, &native), "{found:?}");
-    assert!(has(&found, &kind.join("bin/mimo")), "{found:?}");
+    let store = root.path("store/.pnpm");
+    installed(&root, "store/.pnpm/a/node_modules/@x/mimo/mimo.js", "mimo");
+    let native = program(&store.join("b/node_modules/@x/mimo-linux-x64/mimo"), "");
+    let beside = store.join("a/node_modules/@x/mimo-linux-x64");
+    symlink(native.parent().unwrap(), &beside).unwrap();
+    let router = routed("mimo", &[]);
+    assert!(is_packaged(&router, &native));
+    assert!(is_packaged(&router, &beside.join("mimo")));
 }
 
 /// What the work may have written says nothing of what is kept from it, but for a program that is
@@ -349,26 +436,20 @@ fn a_package_that_is_linked_beside_the_programs_is_followed() {
 #[test]
 fn a_package_in_the_work_counts_only_for_a_program_of_the_work() {
     let root = Root::new();
-    let modules = installed(&root, "@x/mimo", "bin/mimo.js", "mimo");
-    let native = program(&root.path("work/mimo-linux-x64/mimo"), "");
-    symlink(native.parent().unwrap(), modules.join("@x/mimo-linux-x64")).unwrap();
-    let work = root.s("work");
-
-    let found = resolved(&argv(&["mimo"]), &["/srv/work", &work]).unwrap();
-    assert!(!has(&found, &native), "{found:?}");
-
-    // Nor where it is within the package, by whatever path it is named.
-    let native = program(&modules.join("@x/mimo/work/mimo"), "");
-    let within = native.parent().unwrap();
-    let linked = root.path("linked");
-    symlink(within, &linked).unwrap();
-    for work in [within, &linked] {
-        let found = resolved(&argv(&["mimo"]), &[work.to_str().unwrap()]).unwrap();
-        assert!(!has(&found, &native), "{work:?}: {found:?}");
+    installed(&root, "lib/node_modules/@x/mimo/bin/mimo.js", "mimo");
+    let modules = root.path("lib/node_modules");
+    let (away, lib) = (root.path("away"), root.path("lib"));
+    for native in ["@x/mimo/work/mimo", "@x/mimo-linux-x64/mimo"] {
+        let native = program(&modules.join(native), "");
+        let work = native.parent().unwrap();
+        for work in [(work, &*away), (&*away, work)] {
+            assert!(
+                !is_packaged(&routed("mimo", &[work]), &native),
+                "{native:?}"
+            );
+        }
+        for work in [(&*lib, &*away), (&*away, &*lib)] {
+            assert!(is_packaged(&routed("mimo", &[work]), &native), "{native:?}");
+        }
     }
-
-    let here = root.s("lib");
-    let inside = program(&modules.join("@x/mimo/vendor/mimo"), "");
-    let found = resolved(&argv(&["mimo"]), &[&here]).unwrap();
-    assert!(has(&found, &inside), "{found:?}");
 }
