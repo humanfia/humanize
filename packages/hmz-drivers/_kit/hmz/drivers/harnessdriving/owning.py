@@ -150,19 +150,19 @@ def held(
         tools=tuple(said.tools),
         hook=tuple(said.hook),
     )
+    home = _home(runs, profile)
+    # As a fence of it is drawn, whoever holds the CLI to it.
+    drawn = fencing.fenced(
+        permission, workdir=runs.cwd, home=home or "", profile=None, environ={}
+    )
     permit = Permit(
-        rules=_rules(permission, runs, profile),
+        rules=_rules(permission, runs, home),
         cwd=runs.cwd,
         online=permission.network,
-        # What the permission holds it to, by whomever: the CLI's own sandbox is made from this.
-        fenced=runs.fenced
-        or (
-            runs.native
-            and not fencing.unconfined(
-                permission,
-                home=os.path.expanduser("~"),  # noqa: PTH111
-            )
-        ),
+        # What the permission holds it to, by whomever: the CLI's own sandbox is made from this,
+        # and is told of nothing where a fence would hold nothing.
+        fenced=runs.fenced or (runs.native and not drawn.open),
+        whole=os.sep in drawn.write,
     )
     return Owned(
         owner=of,
@@ -185,19 +185,23 @@ def fence(owned: Owned) -> Fence | None:
     )
 
 
+def _home(runs: Runs, profile: Profile | None) -> str | None:
+    """The home of the user the CLI runs as, or None for one of another machine nobody has said."""
+    if runs.where == "here":
+        return os.path.expanduser("~")  # noqa: PTH111
+    inside = f"/{profile.home_dir}" if profile is not None else ""
+    known = runs.home is not None and inside and runs.home.endswith(inside)
+    return runs.home[: -len(inside)] if known and runs.home is not None else None
+
+
 def _rules(
-    permission: params.Permission, runs: Runs, profile: Profile | None
+    permission: params.Permission, runs: Runs, home: str | None
 ) -> tuple[tuple[str, str], ...]:
     """The rules of a permission, each path as the machine the CLI runs on names it.
 
     One under a home of that machine nobody has said is left as it is written, and holds no path.
     """
-    home = os.path.expanduser("~")  # noqa: PTH111
-    if runs.where != "here":
-        inside = f"/{profile.home_dir}" if profile is not None else ""
-        known = runs.home is not None and inside and runs.home.endswith(inside)
-        home = runs.home[: -len(inside)] if known and runs.home is not None else "~"
-    anchors = {"~": home, ".": runs.cwd}
+    anchors = {"~": "~" if home is None else home, ".": runs.cwd}
     rules: list[tuple[str, str]] = []
     for path, access in fencing.rules(permission):
         head, slash, rest = path.partition("/")

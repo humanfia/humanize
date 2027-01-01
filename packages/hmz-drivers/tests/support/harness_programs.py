@@ -70,6 +70,7 @@ KEPT = {
         ("remote-settings.json",),
         "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     ),
+    "codex": Kept(".codex", "CODEX_HOME", "sessions", ("config.toml",)),
     "mimo": Kept(".local/share/mimocode", "XDG_DATA_HOME", ".", within="mimocode"),
     "omp": Kept(".omp/agent", "PI_CODING_AGENT_DIR", "sessions"),
     "opencode": Kept(".local/share/opencode", "XDG_DATA_HOME", ".", within="opencode"),

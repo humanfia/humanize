@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -86,8 +87,47 @@ def test_a_permission_the_clis_own_sandbox_is_to_hold_is_said_as_it_is(
     assert not held.writes("/etc/hosts")
     assert not held.writes(tmp_path / "work" / "new")
     cut = permit(tmp_path, preset="danger-full-access", fenced=False, native=True)
+    # A home written writes all that its user may, so no fence of it holds anything.
+    whole = permit(
+        tmp_path,
+        ("~", "write"),
+        preset="read-only",
+        network=True,
+        fenced=False,
+        native=True,
+    )
+    assert whole.fenced is (os.geteuid() == 0)
+    assert whole.whole is (os.geteuid() != 0)
     assert cut.fenced
     assert not cut.online
+
+
+@pytest.mark.parametrize(
+    ("granular", "over", "whole"),
+    [
+        ((("~", "write"),), {}, True),
+        # Where it works is the home, and that alone is no word of the home.
+        ((), {"cwd": "/home/me"}, False),
+        ((("~", "write"),), {"cwd": "/home/me"}, True),
+        ((("~", "write"),), {"where": "there", "home": "/root/.it"}, True),
+        ((("~", "write"),), {"where": "there", "home": None}, False),
+        ((("~/x", "write"),), {}, False),
+        ((("~", "write"), ("~", "read")), {}, False),
+        ((("/", "write"),), {}, True),
+    ],
+)
+def test_one_that_writes_the_user_s_home_writes_whatever_its_user_may(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    granular: tuple[tuple[str, str], ...],
+    over: dict[str, Any],
+    *,
+    whole: bool,
+) -> None:
+    """As a fence of it is drawn."""
+    monkeypatch.setenv("HOME", "/home/me")
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
+    assert permit(tmp_path, *granular, network=True, **over).whole is whole
 
 
 @pytest.mark.parametrize(
