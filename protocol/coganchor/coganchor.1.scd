@@ -588,9 +588,9 @@ against the turn's *cwd* where it has one.
 
 *0*
 	*--version* or a help was written; *node --control* served until its
-	control channel ended or it was interrupted; *controller* or *node
-	--listen* is listening apart from its starter, or stopped; *attach node*
-	carried its channel to its end.
+	control channel ended or it was interrupted; *controller* or
+	*node --listen* is listening apart from its starter, or stopped;
+	*attach node* carried its channel to its end.
 
 *1*
 	A connection, protocol, operating-system or value error; the record is
