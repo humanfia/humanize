@@ -906,7 +906,7 @@ impl Fence {
             let led = leads.to(grant);
             let is = leads.judging.is(grant);
             let store = store.map(|one| leads.judging.is(one));
-            let inside = leads.under(led, real) && !store.iter().any(|one| is.is_under(one));
+            let inside = leads.under(led, real) && !store.iter().any(|one| is.is_granted_by(one));
             if store.contains(&is) || leads.judging.is(led) == store[1] || inside {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
@@ -1840,6 +1840,30 @@ mod tests {
 
         assert!(seen.allows(&path("real/x"), true));
         assert!(!seen.allows(&path("real/secret/x"), false));
+    }
+
+    /// A grant that leads into a store is refused but where its name is surely in that store too.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_link_in_what_may_be_another_directory_leads_into_no_store() {
+        use crate::fence::judged::told::{Disk, Finds, put, tree};
+
+        let held_in = tempfile::tempdir().unwrap();
+        let (_tree, root, _put) = tree(held_in.path(), None, &["store/x/y", "STORE"]);
+        let _told = put(Disk::new(root.clone().into(), None).by(Finds::Cased));
+        let at = |name: &str| format!("{root}/{name}");
+        std::os::unix::fs::symlink(at("store/x"), at("STORE/x")).unwrap();
+        for (grant, is_refused) in [("STORE/x", true), ("store/x", false)] {
+            let mut fence = Fence {
+                write: vec![at(grant)],
+                ..Fence::default()
+            };
+            let leads = Leads::of(&fence, &BTreeMap::new());
+            let store = at("store");
+            let mut withdrawn = Withdrawn::new();
+            let done = fence.exclude(&store, &store, Backend::Seatbelt, &leads, &mut withdrawn);
+            assert_eq!(done.is_err(), is_refused, "{grant}: {done:?}");
+        }
     }
 
     /// A store's way that passes another disk: `~/.local` is a link there, and on it a link to

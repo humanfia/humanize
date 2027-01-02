@@ -251,7 +251,7 @@ fn held(programs: &[String], own: &[String], asked: &[String]) -> Vec<String> {
         .filter(|path| {
             (roots.iter()).any(|root| path.is_under(root) && path != root)
                 && !roots.iter().any(|root| root.is_under(path))
-                && !asked.iter().any(|one| path.is_under(one))
+                && !asked.iter().any(|one| path.is_granted_by(one))
                 && std::fs::symlink_metadata(path.at()).is_ok()
         })
         .map(|path| path.at().to_owned())
@@ -557,6 +557,30 @@ mod tests {
             .unwrap();
             assert!(wide.keep.is_empty());
             assert!(wide.allows(&program, true));
+        }
+    }
+
+    /// What the rules ask to write lets a CLI's program be written where that is surely in it, and
+    /// not where it may be.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_clis_program_is_kept_beneath_a_name_that_may_be_another() {
+        use crate::fence::judged::told::{Disk, Finds, put, tree};
+
+        let held_in = tempfile::tempdir().unwrap();
+        let all = ["cli/Strasse/tool.x"];
+        let (_tree, root, _put) = tree(held_in.path(), Some(true), &all);
+        let _told = put(Disk::new(root.clone().into(), Some(true)).by(Finds::Simply));
+        let at = |name: &str| vec![format!("{root}/{name}")];
+        let program = at("cli/Strasse/tool.x");
+        for (asked, is_held) in [
+            ("cli/Stra\u{df}e", true),
+            ("cli/Strasse", false),
+            ("cli/STRASSE", false),
+        ] {
+            let kept = held(&program, &at("cli"), &at(asked));
+            assert_eq!(kept == program, is_held, "{asked}: {kept:?}");
+            assert_eq!(kept.is_empty(), !is_held, "{asked}: {kept:?}");
         }
     }
 
