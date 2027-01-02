@@ -14,6 +14,7 @@ import subprocess
 import types
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 import pytest
@@ -26,7 +27,6 @@ from ....support.settled import writes
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
 
 class Ran:
@@ -504,6 +504,34 @@ def test_a_backend_is_asked_by_what_the_caller_runs_it_with(
     found = models.listed(kimi, runs=own)
     assert found is not None
     assert (own.calls, ran.calls) == (1, 0)
+
+
+@pytest.mark.parametrize("cli", ["claude", "opencode", "omp"])
+def test_a_backend_is_asked_in_an_empty_directory_of_its_own(
+    cli: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not in whatever directory the process asking stands in, nor left behind."""
+    here = tmp_path / "here"
+    here.mkdir()
+    (here / "settings.json").write_text("{}")
+    monkeypatch.chdir(here)
+    seen: list[tuple[Path, list[str]]] = []
+
+    def run(argv: list[str], **given: Any) -> subprocess.CompletedProcess[str]:
+        where = Path(given["cwd"])
+        seen.append((where, sorted(one.name for one in where.iterdir())))
+        return subprocess.CompletedProcess(argv, 1, "", "not this time")
+
+    profile = backends.named(cli)
+    assert profile is not None
+    with pytest.raises(ValueError, match="exited 1"):
+        models.listed(profile, runs=run)
+
+    assert seen
+    for where, held in seen:
+        assert held == []
+        assert where.resolve() != here.resolve()
+        assert not where.exists()
 
 
 def test_a_backend_offers_what_the_owner_said_of_an_account() -> None:

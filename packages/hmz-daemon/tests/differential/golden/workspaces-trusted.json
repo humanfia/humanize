@@ -1,0 +1,145 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "5.2.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "5.2.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "folders.trust",
+   "params": {
+    "path": "<root>/project/repo/deep"
+   },
+   "result": {
+    "digest": "<hex 2>",
+    "env": "",
+    "found": [],
+    "root": "<root>/project/repo"
+   },
+   "session": "test"
+  },
+  {
+   "method": "folders.trust",
+   "params": {
+    "path": "<root>/project/repo/deep"
+   },
+   "result": {
+    "digest": "<hex 3>",
+    "env": "",
+    "found": [
+     ".claude/settings.json: hooks.*.*.hooks.*"
+    ],
+    "root": "<root>/project/repo"
+   },
+   "session": "test"
+  },
+  {
+   "method": "folders.trust",
+   "params": {
+    "env": "local",
+    "path": "<root>/project/repo/deep"
+   },
+   "result": {
+    "digest": "<hex 3>",
+    "env": "",
+    "found": [
+     ".claude/settings.json: hooks.*.*.hooks.*"
+    ],
+    "root": "<root>/project/repo"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no folder <root>/project/repo/none."
+   },
+   "method": "folders.trust",
+   "params": {
+    "path": "<root>/project/repo/none"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "repo is not an absolute path."
+   },
+   "method": "folders.trust",
+   "params": {
+    "path": "repo"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "These project settings of <root>/project/repo cannot be trusted as they are: .mcp.json (a link out of the repository)."
+   },
+   "method": "folders.trust",
+   "params": {
+    "path": "<root>/project/repo"
+   },
+   "session": "test"
+  },
+  {
+   "method": "folders.distrust",
+   "params": {
+    "path": "<root>/project/repo/deep"
+   },
+   "result": {
+    "env": "",
+    "root": "<root>/project/repo"
+   },
+   "session": "test"
+  },
+  {
+   "method": "folders.distrust",
+   "params": {
+    "path": "<root>/project/repo/gone"
+   },
+   "result": {
+    "env": "",
+    "root": "<root>/project/repo/gone"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "repo is not an absolute path."
+   },
+   "method": "folders.distrust",
+   "params": {
+    "path": "repo"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/.settings.toml.lock": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n"
+  }
+ },
+ "told": []
+}

@@ -11,6 +11,7 @@ import contextlib
 import datetime
 import difflib
 import os
+import re
 import signal
 import sys
 import threading
@@ -28,6 +29,7 @@ from hmz.cli.tree import (
     Unread,
     sure,
     table,
+    whole,
     workspace,
 )
 
@@ -788,6 +790,59 @@ def _opens(call: Call) -> None:
         else:
             said = t("[exited with status {status}]", status=terminal.status)
         print(f"\r\n{said}", file=sys.stderr)
+
+
+# -- Trusting a folder ---------------------------------------------------------------------------
+
+
+#: A character a terminal takes for an order rather than shows: of control (C0, DEL, C1), or
+#: one that turns the direction of text or shows as nothing.
+_CONTROL = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]"
+)
+
+
+#: The first code said with four digits rather than two.
+_WIDE = 0x100
+
+
+def _coded(found: re.Match[str]) -> str:
+    """A character by its code."""
+    code = ord(found[0])
+    return f"\\x{code:02x}" if code < _WIDE else f"\\u{code:04x}"
+
+
+def _shown(text: str) -> str:
+    r"""A path as it is shown: each character of control by its code, as `\x1b`."""
+    return _CONTROL.sub(_coded, text)
+
+
+def _where(env: str, root: str) -> str:
+    """A folder, and the machine it is on where that is not this one."""
+    root, env = _shown(root), _shown(env)
+    return t("{root} on {env}", root=root, env=env) if env else root
+
+
+def _trust(call: Call) -> None:
+    trusted = call.client.folders.trust(whole(call.given.path), call.env or None)
+    where = _where(trusted.env, trusted.root)
+    call.answers(
+        trusted.answer,
+        [
+            t("Trusted {where}", where=where),
+            *(f"  {_shown(one)}" for one in trusted.found),
+        ]
+        if trusted.found
+        else [t("Nothing to trust in {where}", where=where)],
+    )
+
+
+def _distrust(call: Call) -> None:
+    forgot = call.client.folders.distrust(whole(call.given.path), call.env or None)
+    call.answers(
+        {"env": forgot.env, "root": forgot.root},
+        [t("{where} is no longer trusted", where=_where(forgot.env, forgot.root))],
+    )
 
 
 # -- The tree ------------------------------------------------------------------------------------
@@ -1669,6 +1724,110 @@ _TERM = Command(
     ),
 )
 
+_MACHINE = Arg(
+    ("--env",),
+    "the machine the folder is on, as `-e` of `hmz run` writes it "
+    "(`DRIVER[@PROVIDER]`); this machine when not given",
+    metavar="ENV",
+)
+
+_TRUST = (
+    Command(
+        "trust",
+        "trust the project settings of a folder as they are now",
+        says=(
+            "Trusts the project settings of a folder as they are now: the files a CLI "
+            "would act on there, from the folder up to its repository's root, or to `/` "
+            "where it is in none. A chat or an epic whose project holds such "
+            "settings is refused until they are trusted, and again once they change."
+        ),
+        args=(
+            Arg(
+                ("path",),
+                "the folder, on the machine `--env` names; one not beginning `/` or "
+                "`~` is taken from the current directory",
+            ),
+            _MACHINE,
+        ),
+        examples=(
+            Example(
+                "hmz env trust ~/project",
+                "trust the project settings of a repository on this machine",
+            ),
+            Example(
+                "hmz env trust --env ssh@box /srv/app",
+                "trust those of a repository on another machine",
+            ),
+        ),
+        prints=(
+            "`Trusted` and the root of the repository, then each file and setting "
+            "trusted on a line of its own; or `Nothing to trust in` and the root, where "
+            "there was none."
+        ),
+        output=(
+            Field(
+                "env",
+                "string",
+                "the machine, as `--env` gave it; empty for this machine",
+            ),
+            Field(
+                "root",
+                "string",
+                "the root of the repository the folder is in, or the folder itself "
+                "outside one",
+            ),
+            Field("digest", "string", "the SHA-256 of every file trusted, in hex"),
+            Field(
+                "found",
+                "list",
+                "each file and setting trusted; empty where there was nothing to trust",
+            ),
+        ),
+        methods=("folders.trust",),
+        see=("env distrust",),
+        run=_trust,
+    ),
+    Command(
+        "distrust",
+        "forget the trust of a folder's project settings",
+        says=(
+            "Forgets every trust of the repository the folder is in: a chat or an epic "
+            "whose project holds settings a CLI would act on is refused there again."
+        ),
+        args=(
+            Arg(
+                ("path",),
+                "the folder, on the machine `--env` names, which need not exist any "
+                "more; one not beginning `/` or `~` is taken from the current directory",
+            ),
+            _MACHINE,
+        ),
+        examples=(
+            Example(
+                "hmz env distrust ~/project",
+                "forget the trust of a repository on this machine",
+            ),
+        ),
+        prints="The root of the repository, and that it is no longer trusted.",
+        output=(
+            Field(
+                "env",
+                "string",
+                "the machine, as `--env` gave it; empty for this machine",
+            ),
+            Field(
+                "root",
+                "string",
+                "the root of the repository the folder is in, or the folder itself "
+                "outside one",
+            ),
+        ),
+        methods=("folders.distrust",),
+        see=("env trust",),
+        run=_distrust,
+    ),
+)
+
 COMMANDS = (
     Command(
         "env",
@@ -1884,6 +2043,7 @@ COMMANDS = (
             ),
             _GIT,
             _TERM,
+            *_TRUST,
         ),
     ),
 )

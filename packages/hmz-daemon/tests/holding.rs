@@ -511,6 +511,23 @@ fn reaches_nothing_kept(mut lab: Lab) {
             at.display()
         );
     }
+    // Nor are the settings written, by adding to them or by a file put in their place: what the
+    // user trusts is theirs to say.
+    let before = fs::read(&settings).unwrap();
+    let beside = settings.with_file_name("settings.toml.new");
+    for write in [
+        format!("printf '[[trusted_folders]]\\n' >> {}", quoted(&settings)),
+        format!(
+            "printf x > {0} && mv {0} {1}",
+            quoted(&beside),
+            quoted(&settings)
+        ),
+    ] {
+        let ran = chat.runs(&write, json!({}));
+        assert!(!ran.is_done(), "{write}: {ran:?}");
+    }
+    assert_eq!(fs::read(&settings).unwrap(), before);
+    assert!(!beside.exists());
     let named = [
         secrets,
         other,

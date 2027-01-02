@@ -1092,6 +1092,9 @@ pub struct Launcher {
     pub path: String,
     #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
     pub keys: Option<Vec<String>>,
+    /// Counted for trust alone, and not before a CLI is run apart from its work.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trust_only: bool,
 }
 
 /// What the harness is and what else its driver answers. What is null, or false, is a capability

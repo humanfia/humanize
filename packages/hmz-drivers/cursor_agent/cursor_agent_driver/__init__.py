@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 from hmz.harnessdrivers import Launcher, Listing, Mirroring, Profile, Sign
 from hmz.harnessdrivers._shared import grokbuild
+from hmz.harnessdrivers._shared.apart import beside
 from hmz.harnessdrivers._shared.ways import Asked, Way
 
 if TYPE_CHECKING:
@@ -51,6 +52,13 @@ _GATEWAY = (
     "an endpoint speaking this CLI's own protocol -- a proxy, a router, another vendor"
 )
 
+#: What of a project's a CLI run apart from its work is refused on. The rest of what it
+#: reads counts for trust alone.
+_APART = (
+    Launcher(".cursor/hooks.json", ("hooks.*.*.command",)),
+    Launcher(".cursor/mcp.json", ("mcpServers.*.command",)),
+)
+
 PROFILE = Profile(
     # Installed under two names, `agent` being the one its installer calls primary and
     # `cursor-agent` the one it has always also written. The second, because `agent` is a
@@ -58,10 +66,14 @@ PROFILE = Profile(
     # this name, because a backend here is called what it is installed as, so that `-a`
     # takes the word somebody would type at a shell to run the thing itself.
     name="cursor-agent",
-    # Its hooks and its MCP servers, which it shares with the editor.
-    launchers=(
-        Launcher(".cursor/hooks.json", ("hooks.*.*.command",)),
-        Launcher(".cursor/mcp.json", ("mcpServers.*.command",)),
+    # Its hooks, its MCP servers and its plugins, which it shares with the editor.
+    launchers=beside(
+        _APART,
+        (
+            Launcher(".cursor/hooks.json"),
+            Launcher(".cursor/mcp.json", ("mcpServers.*.command",)),
+            Launcher(".cursor/settings.json", ("plugins",)),
+        ),
     ),
     # `api2.cursor.sh` signs in and configures; the host a turn then goes to is one the
     # server names at run time, under `cursor.sh` rather than written in the bundle. And

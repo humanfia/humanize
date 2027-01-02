@@ -106,3 +106,25 @@ def unsaved(on: Side) -> None:
     client = on.start()
     for env in ("docker@none", "docker@", "nope", "local@one", "ssh", "ssh@none"):
         client.call("paths.list", at="~", env=env)
+
+
+@case(drives=True)
+def trusted(on: Side) -> None:
+    """The project settings of a folder, trusted as they are and forgotten."""
+    repo = on.project / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "deep").mkdir()
+    client = on.start()
+    client.call("folders.trust", path=str(repo / "deep"))
+    hooks = {"Stop": [{"hooks": [{"type": "command", "command": "true"}]}]}
+    (repo / ".claude").mkdir()
+    (repo / ".claude/settings.json").write_text(json.dumps({"hooks": hooks}))
+    client.call("folders.trust", path=str(repo / "deep"))
+    client.call("folders.trust", path=str(repo / "deep"), env="local")
+    client.call("folders.trust", path=str(repo / "none"))
+    client.call("folders.trust", path="repo")
+    (repo / ".mcp.json").symlink_to(on.home)
+    client.call("folders.trust", path=str(repo))
+    client.call("folders.distrust", path=str(repo / "deep"))
+    client.call("folders.distrust", path=str(repo / "gone"))
+    client.call("folders.distrust", path="repo")

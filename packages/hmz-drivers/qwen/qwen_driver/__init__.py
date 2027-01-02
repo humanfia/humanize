@@ -26,6 +26,7 @@ from hmz.harnessdrivers import (
     Mirroring,
     Profile,
 )
+from hmz.harnessdrivers._shared.apart import beside
 from hmz.harnessdrivers._shared.ways import Asked, Way
 from hmz.harnessdrivers.engine import Model
 
@@ -52,21 +53,46 @@ _QWEN = ("max", "xhigh", "high", "medium", "low", "none")
 #: answered by that endpoint, which is where its catalogue was all along.
 _QWEN_MODELS = ("qwen3-coder-plus", "qwen3-coder-flash")
 
+#: What of a project's a CLI run apart from its work is refused on. The rest of what it
+#: reads counts for trust alone.
+_APART = (
+    Launcher(
+        ".qwen/settings.json",
+        (
+            "hooks.*.*.hooks.*.command",
+            "mcpServers.*.command",
+            "tools.discoveryCommand",
+            "tools.callCommand",
+            "ui.statusLine.command",
+        ),
+    ),
+)
+
 #: What Qwen Code is, as everything outside its driver needs to know it.
 PROFILE = Profile(
     name="qwen",
-    # Its hooks, MCP servers, the commands that discover and call a project's own tools,
-    # and its status line: read unless the folder is untrusted, which by default none is.
-    launchers=(
-        Launcher(
-            ".qwen/settings.json",
-            (
-                "hooks.*.*.hooks.*.command",
-                "mcpServers.*.command",
-                "tools.discoveryCommand",
-                "tools.callCommand",
-                "ui.statusLine.command",
+    # Its hooks, MCP servers, model providers and environment, the commands that discover
+    # and call a project's own tools, and its status line: read unless the folder is
+    # untrusted, which by default none is. And the MCP servers of a `.mcp.json`; and, for
+    # trust alone, its commands, whose prompts run the shell they quote where the work is.
+    launchers=beside(
+        _APART,
+        (
+            Launcher(
+                ".qwen/settings.json",
+                (
+                    "hooks",
+                    "mcpServers",
+                    "modelProviders",
+                    "fastModel",
+                    "env",
+                    "tools.discoveryCommand",
+                    "tools.callCommand",
+                    "ui.statusLine.command",
+                ),
             ),
+            Launcher(".mcp.json", ("mcpServers.*.command",)),
+            Launcher(".qwen/commands/"),
         ),
     ),
     # Where a turn goes when no variable says where: the DashScope API in either region,

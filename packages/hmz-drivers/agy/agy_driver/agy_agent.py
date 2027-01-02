@@ -53,7 +53,7 @@ from hmz.harnessdrivers.engine import (
     snapshot,
 )
 
-from .agy_profile import PROFILE
+from .agy_profile import PROFILE, ROOTS
 
 if TYPE_CHECKING:
     import tempfile
@@ -520,8 +520,7 @@ def _native(
     native = _home(environment, args)
     roots = {home / ".gemini/config", native}
     ancestors = (cwd, *cwd.parents, *extra)
-    roots.update(parent / ".agents" for parent in ancestors)
-    roots.update(parent / ".agent" for parent in ancestors)
+    roots.update(parent / name for parent in ancestors for name in ROOTS)
     paths = {
         parent / name
         for parent in (*ancestors, home / ".gemini")

@@ -52,6 +52,7 @@ import { bar, choice, dragged, keep, kept, menu, section as heading, sidePanel, 
 import { epicMenu } from '../sidebar.js'
 import { copy, menuOn, toast } from '../ui.js'
 import { saidTraced, sayer, tracedLines, walked } from '../transcript.js'
+import { offers } from '../trusting.js'
 import { completions, pathItems, pathParts, preferSaid, RESERVED, route, typing } from '../natives.js'
 import { barButton, paneButtons } from './chatbar.js'
 import { strip } from './epicnav.js'
@@ -213,6 +214,8 @@ export function mount(root, { parts, query }) {
       return
     }
     const run = going && going.started ? going : null
+    // A session refused for a folder not trusted asks, once, whether to trust it.
+    if (run) offers(on, run.records)
     // What is said in it is drawn as it was kept until its host says it again.
     const said = run || keptRun(detail)
     const chat = isChat(detail)

@@ -237,13 +237,13 @@ def test_the_type_of_a_process_is_none() -> None:
 @pytest.mark.parametrize(
     ("package", "shares"),
     [
-        ("claude", {"clouds"}),
+        ("claude", {"clouds", "apart"}),
         ("mimo", {"clouds", "opencode"}),
-        ("omp", {"clouds", "pi"}),
+        ("omp", {"clouds", "pi", "apart"}),
         ("opencode", {"clouds", "opencode"}),
         ("pi", {"clouds", "pi"}),
-        ("qwen", set[str]()),
-        ("grok", {"grokbuild"}),
+        ("qwen", {"apart"}),
+        ("grok", {"grokbuild", "apart"}),
     ],
 )
 def test_what_a_driver_shares_with_others_is_looked_at_with_it(

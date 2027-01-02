@@ -127,6 +127,25 @@ async fn what_is_handed_out_is_answered_once() {
     assert_eq!(ran.await.unwrap(), done(json!([1, 2])));
 }
 
+/// REQ-DAEMON-168: a flow has no way to trust the project settings of a folder, nor to write the
+/// settings that keep what the user trusts.
+#[tokio::test(flavor = "multi_thread")]
+async fn req_daemon_168_a_flow_cannot_trust_a_folder() {
+    let bench = Bench::new(json!({}));
+    let ran = bench.runs(|wire: Wire| async move {
+        for method in ["folders.trust", "folders.distrust", "settings.set"] {
+            let why = wire.call(method, json!({"path": "/"})).await.unwrap_err();
+            assert_eq!(
+                (why.code, why.kind()),
+                (-32601, "MethodNotFound"),
+                "{method}"
+            );
+        }
+        Ok(json!({"value": null}))
+    });
+    assert_eq!(ran.await.unwrap(), done(Value::Null));
+}
+
 /// One `worker.take` at a time. Not over a socket, where nothing says when the
 /// first is under way.
 #[tokio::test]

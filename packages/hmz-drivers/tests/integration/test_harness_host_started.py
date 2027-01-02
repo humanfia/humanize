@@ -13,6 +13,7 @@ import signal
 import threading
 import time
 import tomllib
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psutil
@@ -25,7 +26,6 @@ from ..support.harness_talk import Talk, agent, homed, opening, placement
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 
 @pytest.fixture
@@ -123,6 +123,29 @@ def test_what_a_cli_is_said_to_run_is_asked_with_no_session(
     assert asked["account"] is None
     assert asked["argv"] == ["switched", "models"]
     assert children(owner) == []
+
+
+def test_what_a_cli_is_said_to_run_is_asked_in_an_empty_directory_of_its_own(
+    owner: Owner,
+    programs: Programs,
+    work: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Neither the owner's directory nor the host's, and none left behind."""
+    del programs
+    (work / "settings.json").write_text("{}")
+    where = tmp_path / "where.json"
+    monkeypatch.setenv("SWITCHED_WHERE", str(where))
+    said = owner.call("models.list", account=None)
+    assert [one["name"] for one in said["models"]] == ["small", "large"]
+    (asked,) = owner.of("process.run")
+    ran = json.loads(where.read_text())
+    assert ran["held"] == []
+    assert Path(ran["cwd"]).resolve() == Path(asked["cwd"]).resolve()
+    host = Path(f"/proc/{owner.process.pid}/cwd").resolve()
+    assert Path(ran["cwd"]).resolve() not in {work.resolve(), host}
+    assert not Path(asked["cwd"]).exists()
 
 
 def test_what_an_account_runs_is_asked_under_it(

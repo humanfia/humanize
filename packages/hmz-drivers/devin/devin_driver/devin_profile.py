@@ -7,6 +7,7 @@ or builds a fence around one of its turns.
 from __future__ import annotations
 
 from hmz.harnessdrivers import Launcher, Profile, Sign
+from hmz.harnessdrivers._shared.apart import beside
 from hmz.harnessdrivers._shared.hooks import CLAUDE_HOOK_HANDLER
 from hmz.harnessdrivers._shared.ways import Asked, Way
 
@@ -16,6 +17,30 @@ __all__ = ["EFFORTS", "PROFILE"]
 #: config option advertised over ACP and the effort suffixes in `devin models list --format json`.
 EFFORTS = ("max", "xhigh", "high", "medium", "low", "minimal", "none")
 
+#: What of a project's a CLI run apart from its work is refused on. The rest of what it
+#: reads counts for trust alone.
+_APART = (
+    Launcher(".devin/mcp_config.json", ("mcpServers.*.command",)),
+    Launcher(".devin/mcp_config.local.json", ("mcpServers.*.command",)),
+    Launcher(".devin/hooks.v1.json"),
+    Launcher(".devin/config.json", ("hooks", "mcpServers.*.command")),
+    Launcher(".devin/config.local.json", ("hooks", "mcpServers.*.command")),
+    Launcher(".cursor/mcp.json", ("mcpServers.*.command",)),
+    Launcher(".mcp.json", ("mcpServers.*.command",)),
+    # Devin reads both command and prompt hooks from Claude settings.
+    Launcher(
+        ".claude/settings.json",
+        (CLAUDE_HOOK_HANDLER, "mcpServers.*.command"),
+    ),
+    Launcher(
+        ".claude/settings.local.json",
+        (CLAUDE_HOOK_HANDLER, "mcpServers.*.command"),
+    ),
+    Launcher("opencode.json", ("mcp.*.command",)),
+    Launcher("opencode.jsonc", ("mcp.*.command",)),
+    Launcher(".zed/settings.json", ("context_servers.*.command",)),
+)
+
 #: Devin CLI, as everything outside its driver needs to know it.
 PROFILE = Profile(
     name="devin",
@@ -23,26 +48,44 @@ PROFILE = Profile(
     # Project-level executable-bearing files Devin reads natively and via `read_config_from`
     # (Cursor, Claude Code, OpenCode, Zed): project configs can re-enable imports even when
     # the user config disables them, so the cross-machine crossing check must inspect all.
-    launchers=(
-        Launcher(".devin/mcp_config.json", ("mcpServers.*.command",)),
-        Launcher(".devin/mcp_config.local.json", ("mcpServers.*.command",)),
-        Launcher(".devin/hooks.v1.json"),
-        Launcher(".devin/config.json", ("hooks", "mcpServers.*.command")),
-        Launcher(".devin/config.local.json", ("hooks", "mcpServers.*.command")),
-        Launcher(".cursor/mcp.json", ("mcpServers.*.command",)),
-        Launcher(".mcp.json", ("mcpServers.*.command",)),
-        # Devin reads both command and prompt hooks from Claude settings.
-        Launcher(
-            ".claude/settings.json",
-            (CLAUDE_HOOK_HANDLER, "mcpServers.*.command"),
+    launchers=beside(
+        _APART,
+        (
+            # A server it starts, or one it reaches by address.
+            *(
+                Launcher(f".devin/{name}", ("mcpServers.*.command", "mcpServers.*.url"))
+                for name in ("mcp_config.json", "mcp_config.local.json")
+            ),
+            Launcher(".devin/hooks.json"),
+            Launcher(".devin/hooks.v1.json"),
+            # `read_config_from` names which other files it reads too.
+            *(
+                Launcher(
+                    f".devin/{name}",
+                    (
+                        "hooks",
+                        "mcpServers.*.command",
+                        "mcpServers.*.url",
+                        "read_config_from",
+                    ),
+                )
+                for name in ("config.json", "config.local.json")
+            ),
+            Launcher(".cursor/mcp.json", ("mcpServers.*.command",)),
+            Launcher(".mcp.json", ("mcpServers.*.command",)),
+            # Devin reads both command and prompt hooks from Claude settings.
+            Launcher(
+                ".claude/settings.json",
+                (CLAUDE_HOOK_HANDLER, "mcpServers.*.command"),
+            ),
+            Launcher(
+                ".claude/settings.local.json",
+                (CLAUDE_HOOK_HANDLER, "mcpServers.*.command"),
+            ),
+            Launcher("opencode.json", ("mcp.*.command",)),
+            Launcher("opencode.jsonc", ("mcp.*.command",)),
+            Launcher(".zed/settings.json", ("context_servers.*.command",)),
         ),
-        Launcher(
-            ".claude/settings.local.json",
-            (CLAUDE_HOOK_HANDLER, "mcpServers.*.command"),
-        ),
-        Launcher("opencode.json", ("mcp.*.command",)),
-        Launcher("opencode.jsonc", ("mcp.*.command",)),
-        Launcher(".zed/settings.json", ("context_servers.*.command",)),
     ),
     # Cognition / Windsurf endpoints used for auth, models, and inference; enterprise
     # deployments use `<org>.devinenterprise.com` and `api.devinenterprise.com`, and any

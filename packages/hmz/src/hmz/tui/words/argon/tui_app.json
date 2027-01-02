@@ -846,6 +846,38 @@
    "wants": "mark on the line of one outworlder: it is asking a question now",
    "where": "one lower-case word after a middle dot on a line above the prompt of the terminal interface, beside the marks `reading` and `unread` of the agents' lines",
    "text": "asking"
+  },
+  {
+   "wants": "the question over the screen when a chat or an epic was refused because the project settings of its folder are not trusted as they are now",
+   "where": "heading of a small box asking a question over the terminal interface; a short question, sentence case",
+   "text": "Trust this folder?"
+  },
+  {
+   "wants": "the answer that trusts the folder's project settings as they are now",
+   "where": "label of a button in a small box over the terminal interface, sentence case, no full stop",
+   "text": "Trust this folder"
+  },
+  {
+   "wants": "beside the answer `Trust this folder`: it trusts the folder's project settings as they are now",
+   "where": "what a button does, beside it; lower case start, no full stop",
+   "text": "trusts its project settings as they are now"
+  },
+  {
+   "wants": "beside the answer `Not now` to `Trust this folder?`: the folder is not asked about again while the interface is open",
+   "where": "what a button does, beside it; lower case start, no full stop",
+   "text": "asks no more about it while the interface is open"
+  },
+  {
+   "wants": "said once a folder was trusted: {where} is the folder, and the flow can be run or the message sent again",
+   "where": "line in the transcript of the terminal interface, two short sentences, sentence case",
+   "text": "Trusted {where}. Run it or send it again."
+  },
+  {
+   "wants": "the answer to `Trust this folder?` that leaves the folder untrusted for now: not now, and it is not asked again while the interface is open",
+   "where": "label of a button in a small box over the terminal interface, sentence case, no full stop",
+   "text": "Not now@@trust",
+   "zh-Hans": "暂不信任",
+   "zh-Hant": "暫不信任"
   }
  ]
 }

@@ -920,6 +920,27 @@ async fn req_daemon_101_a_session_is_not_opened_where_settings_would_act_elsewhe
     let far = FakeController::new(has);
     let bench = launching(&far);
     hangs_one(&far);
+    // The user has trusted them as they are: else nothing is started for them there either.
+    let launchers = [serde_json::from_value(
+        json!({"path": ".acme/settings.json", "keys": ["hooks"]}),
+    )];
+    let controller: Arc<dyn crate::seam::reach::Controller> = far.clone();
+    let settings = Places::under(bench.home.path()).settings_toml();
+    let spot = placing(HarnessAt::Auto).spot;
+    let runs = serde_json::from_value(json!({
+        "where": "there", "cwd": "/work", "home": null, "kept": null, "given": null,
+        "unpacked": null, "skills": null, "answers": false, "fenced": true, "native": false,
+        "tools": ["tools"], "hook": ["hook"],
+    }));
+    let trusts = crate::harness::trusting::trusts_as_they_are;
+    let at = (&spot, &runs.unwrap(), None);
+    trusts(
+        Some(&controller),
+        &launchers.map(Result::unwrap),
+        at,
+        &settings,
+    )
+    .await;
     let agent = bench.agent("double/m").await;
     let opening = Opening {
         placement: placing(HarnessAt::Auto),
@@ -927,6 +948,27 @@ async fn req_daemon_101_a_session_is_not_opened_where_settings_would_act_elsewhe
     };
     agent.open(opening).await.unwrap();
     assert_eq!(heard(&bench), ["there"]);
+}
+
+/// REQ-DAEMON-168: a session whose CLI runs apart from its work is asked no trust: what is named
+/// for trust alone does not keep it from opening.
+#[tokio::test]
+async fn req_daemon_168_a_cli_apart_from_its_work_is_asked_no_trust() {
+    let far = FakeController::new(lacks);
+    let bench = owned(&[], &far);
+    let says = json!({"launchers": [
+        {"path": ".acme/commands/", "trust_only": true},
+        {"path": ".acme/settings.json", "keys": ["hooks"]},
+    ]});
+    let at = bench.package("double").join("profile.json");
+    std::fs::write(at, says.to_string()).unwrap();
+    far.puts("/work/.acme/commands/x.md", b"Say `!ls`.");
+    let agent = bench.agent("double/m").await;
+    let opening = Opening {
+        placement: placing(HarnessAt::Auto),
+        ..bench.opening()
+    };
+    agent.open(opening).await.unwrap();
 }
 
 /// REQ-DAEMON-101: nor is one moved to such a project, and it goes on where it was.

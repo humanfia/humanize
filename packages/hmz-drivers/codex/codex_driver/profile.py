@@ -7,6 +7,7 @@ fails, what it reaches, and the ways an account of it is made.
 from __future__ import annotations
 
 from hmz.harnessdrivers import Launcher, Profile, Sign
+from hmz.harnessdrivers._shared.apart import beside
 from hmz.harnessdrivers._shared.ways import Asked, Way
 
 __all__ = ["PROFILE"]
@@ -15,21 +16,41 @@ __all__ = ["PROFILE"]
 #: models, and codex says which where it says what it runs.
 _LADDER = ("ultra", "max", "xhigh", "high", "medium", "low")
 
+#: What of a project's a CLI run apart from its work is refused on. The rest of what it
+#: reads counts for trust alone.
+_APART = (
+    Launcher(
+        ".codex/config.toml",
+        ("mcp_servers.*.command", "mcp_servers.*.http_headers_helper", "hooks"),
+    ),
+    Launcher(".codex/hooks.json", ("hooks.*.*.hooks.*.command",)),
+)
+
 #: Codex's profile.
 PROFILE = Profile(
     name="codex",
     # What a trusted project's `.codex` has it start: its MCP servers, the command one
-    # over HTTP asks for its headers, and its hooks, in its config or a file of their own.
+    # over HTTP asks for its headers and the variables it sends them from, and its hooks,
+    # in its config or a file of their own.
     # The rest that would -- `notify`, a provider's auth command -- it ignores there, as it
     # does its provider settings: codex 0.175.0 warns "Ignored unsupported project-local
     # config keys" for `model_provider`, `model_providers`, `openai_base_url`,
     # `chatgpt_base_url` and the realtime base URLs, and keeps its own provider.
-    launchers=(
-        Launcher(
-            ".codex/config.toml",
-            ("mcp_servers.*.command", "mcp_servers.*.http_headers_helper", "hooks"),
+    launchers=beside(
+        _APART,
+        (
+            Launcher(
+                ".codex/config.toml",
+                (
+                    "mcp_servers.*.command",
+                    "mcp_servers.*.http_headers_helper",
+                    "mcp_servers.*.bearer_token_env_var",
+                    "mcp_servers.*.env_http_headers",
+                    "hooks",
+                ),
+            ),
+            Launcher(".codex/hooks.json", ("hooks.*.*.hooks.*.command",)),
         ),
-        Launcher(".codex/hooks.json", ("hooks.*.*.hooks.*.command",)),
     ),
     # A ChatGPT sign-in's turns go to `chatgpt.com/backend-api/codex` and are refreshed
     # at `auth.openai.com/oauth/token`; a key's go to the API.

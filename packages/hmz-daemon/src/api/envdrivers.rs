@@ -256,3 +256,21 @@ fn declared(places: &Places, one: &Driver, python: Option<&Python>) -> Value {
     said["site"] = json!(site.unwrap_or_default().to_string_lossy());
     said
 }
+
+/// The launchers of each harness driver installed, each loaded to say them; one that cannot be
+/// loaded says none.
+pub(super) async fn launchers(
+    ask: &Ask,
+) -> Result<Vec<Vec<crate::wire::harness::Launcher>>, RpcError> {
+    let Looked { found, python, .. } = looked(ask, Kind::Harness, None).await?;
+    let pool = ask.app.part::<Drivers>();
+    let each = found
+        .drivers
+        .iter()
+        .map(|one| pool.profiled(&ask.app.places, one, &python));
+    let all = join_all(each).await;
+    let profiles = all.into_iter().flatten();
+    Ok(profiles
+        .map(|info| info.profile.launchers.clone().unwrap_or_default())
+        .collect())
+}

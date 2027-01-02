@@ -800,6 +800,6 @@ def test_every_cli_s_launchers_are_files_of_a_kind_that_is_read() -> None:
         kinds = (
             (".json", ".jsonc", ".toml", ".yml")
             if launcher.keys
-            else ("/", ".json", ".npmrc")
+            else ("/", ".json", ".npmrc", ".env", ".envrc")
         )
         assert launcher.path.endswith(kinds), launcher

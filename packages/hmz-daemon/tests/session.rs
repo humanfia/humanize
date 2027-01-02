@@ -157,18 +157,18 @@ fn a_protocol_it_does_not_speak_is_refused() {
     let named = nix::unistd::gethostname().unwrap();
     let named = named.to_str().unwrap().split('.').next().unwrap();
     assert_eq!(hello("5.0.0")["result"]["machine"], json!(named));
-    for good in ["5.0.0", "5.0.9", "5.1.0", "5.1.9"] {
+    for good in ["5.0.0", "5.0.9", "5.1.0", "5.2.0", "5.2.9"] {
         assert!(hello(good).get("result").is_some(), "{good}");
     }
     for (bad, why) in [
         ("1.0.0", OLDER),
         ("4.0.0", OLDER),
         ("4.16.0", OLDER),
-        ("5.2.0", newer.as_str()),
+        ("5.3.0", newer.as_str()),
         ("6.0.0", newer.as_str()),
     ] {
         let said = hello(bad);
-        let refused = json!({"code": 426, "message": why, "data": {"protocol": "5.1.0"}});
+        let refused = json!({"code": 426, "message": why, "data": {"protocol": "5.2.0"}});
         assert_eq!(said["error"], refused, "{bad}");
     }
     for bad in ["", "five", "5", "5.0", "v5.0.0"] {
@@ -201,7 +201,7 @@ fn a_refused_client_calls_nothing_more() {
     let second = json!({"code": -32600, "message": "This session has already said hello."});
     for (code, protocol, client) in [
         (426, "4.16.0", json!({"name": "x", "kind": "cli"})),
-        (426, "5.2.0", json!({"name": "x", "kind": "cli"})),
+        (426, "5.3.0", json!({"name": "x", "kind": "cli"})),
         (-32602, "four", json!({"name": "x", "kind": "cli"})),
         (-32602, "5.0.0", json!({"name": 1, "kind": "cli"})),
         (403, "5.0.0", json!({"name": "x", "kind": "ai-chan"})),

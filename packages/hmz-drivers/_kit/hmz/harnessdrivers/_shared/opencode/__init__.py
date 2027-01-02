@@ -55,17 +55,23 @@ def opencoded(name: str) -> tuple[Launcher, ...]:
     Its config, and the directories whose modules it imports into its own process: plugins, and
     tools, which mimocode read until 0.1.15. And the settings of the npm that opencode installs
     that directory's packages with (1.19.6), which can name the programs an install runs;
-    mimocode's is held as its fork's, though 0.1.18 installs without reading it.
+    mimocode's is held as its fork's, though 0.1.18 installs without reading it. For trust
+    alone, its commands, in its config and in directories of their own, whose templates run
+    the shell they quote where the work is.
     """
+    configs = tuple(
+        f"{where}{name}.{kind}"
+        for where in ("", f".{name}/")
+        for kind in ("json", "jsonc")
+    )
     return (
-        *(
-            Launcher(f"{where}{name}.{kind}", KEYS)
-            for where in ("", f".{name}/")
-            for kind in ("json", "jsonc")
-        ),
+        *(Launcher(config, KEYS) for config in configs),
+        *(Launcher(config, ("command",), trust_only=True) for config in configs),
         Launcher(f".{name}/plugins/"),
         Launcher(f".{name}/plugin/"),
         Launcher(f".{name}/tools/"),
         Launcher(f".{name}/tool/"),
+        Launcher(f".{name}/commands/", trust_only=True),
+        Launcher(f".{name}/command/", trust_only=True),
         Launcher(f".{name}/.npmrc"),
     )

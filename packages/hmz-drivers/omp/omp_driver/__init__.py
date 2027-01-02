@@ -18,6 +18,7 @@ import os
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.harnessdrivers import Adoption, Launcher, Listing, Mirroring, Profile
+from hmz.harnessdrivers._shared.apart import beside
 from hmz.harnessdrivers._shared.pi import LADDER, dated, traces
 from hmz.harnessdrivers._shared.ways import Asked, Way
 from hmz.harnessdrivers.engine import Model, loaded, rungs
@@ -30,25 +31,56 @@ if TYPE_CHECKING:
 
     from .agent import OhMyPiAgent, OhMyPiAgentConfig
 
+#: What of a project's a CLI run apart from its work is refused on. The rest of what it
+#: reads counts for trust alone.
+_APART = (
+    Launcher(".omp/settings.json", ("extensions",)),
+    Launcher(".omp/config.yml", ("extensions",)),
+    Launcher(".omp/mcp.json", ("mcpServers.*.command",)),
+    Launcher(".omp/.mcp.json", ("mcpServers.*.command",)),
+    Launcher("mcp.json", ("mcpServers.*.command",)),
+    # A project's own `.mcp.json`, as Claude Code reads it.
+    Launcher(".mcp.json", ("mcpServers.*.command", "mcpServers.*.headersHelper")),
+    *(
+        Launcher(f".{under}/{kind}/")
+        for under in ("omp", "claude", "codex", "gemini")
+        for kind in ("hooks", "tools")
+    ),
+    Launcher(".omp/extensions/"),
+)
+
 #: What omp is, as everything outside its driver needs to know it.
 PROFILE = Profile(
     name="omp",
     # The extensions its settings name, the ones it loads -- with hooks and tools -- out of
     # `.omp` and the other CLIs' directories it reads, and the MCP servers it spawns.
-    launchers=(
-        Launcher(".omp/settings.json", ("extensions",)),
-        Launcher(".omp/config.yml", ("extensions",)),
-        Launcher(".omp/mcp.json", ("mcpServers.*.command",)),
-        Launcher(".omp/.mcp.json", ("mcpServers.*.command",)),
-        Launcher("mcp.json", ("mcpServers.*.command",)),
-        # A project's own `.mcp.json`, as Claude Code reads it.
-        Launcher(".mcp.json", ("mcpServers.*.command", "mcpServers.*.headersHelper")),
-        *(
-            Launcher(f".{under}/{kind}/")
-            for under in ("omp", "claude", "codex", "gemini")
-            for kind in ("hooks", "tools")
+    launchers=beside(
+        _APART,
+        (
+            Launcher(".omp/settings.json", ("extensions",)),
+            Launcher(".omp/config.yml", ("extensions",)),
+            Launcher(".omp/mcp.json", ("mcpServers.*.command",)),
+            Launcher(".omp/.mcp.json", ("mcpServers.*.command",)),
+            Launcher("mcp.json", ("mcpServers.*.command",)),
+            # A project's own `.mcp.json`, as Claude Code reads it, and the MCP servers it
+            # reads of Claude's, Codex's and OpenCode's.
+            Launcher(
+                ".mcp.json", ("mcpServers.*.command", "mcpServers.*.headersHelper")
+            ),
+            Launcher(".claude/.mcp.json", ("mcpServers.*.command",)),
+            Launcher(".claude/mcp.json", ("mcpServers.*.command",)),
+            Launcher(".codex/config.toml", ("mcp_servers.*.command",)),
+            Launcher("opencode.json", ("mcp.*.command",)),
+            Launcher("opencode.jsonc", ("mcp.*.command",)),
+            # Read into its environment from the directory it starts in, which is its work.
+            Launcher(".env"),
+            *(
+                Launcher(f".{under}/{kind}/")
+                for under in ("omp", "claude", "codex", "gemini")
+                for kind in ("hooks", "tools")
+            ),
+            Launcher(".omp/extensions/"),
         ),
-        Launcher(".omp/extensions/"),
     ),
     # pi's hosts, being pi's providers: omp signs in to the same ones and takes the same
     # vendors' keys, and a provider of its own declared in `models.yml` is let through by

@@ -31,6 +31,7 @@ from hmz.tui.monitoring.model import BoardSeen
 from hmz.tui.pick.calls import _UNREACHED, LOCAL_DAEMON, _rpc, remotes
 from hmz.tui.pick.runs import ran_of
 from hmz.tui.selecting import Transcript
+from hmz.tui.trusting import FOLDER_UNTRUSTED, untrusted
 from hmz.tui.words import t
 
 from .prompt import _PREFERS, _SAID, _YOU, _Prompt
@@ -720,6 +721,11 @@ class _Hosts(_Prompt):
             said = str(message.get("text") or "")
             self._said_ahead.append((said, self._by(message)))
         if kind == "event":
+            said = str(message.get("text") or "")
+            if message.get("kind") == "failed" and untrusted(said):
+                # A turn that could not be taken, as the daemon said why: a folder not
+                # trusted, which its message names, and which is asked about.
+                self._trusting.asks(self._daemon_of(), said)
             self._heard(message)
         elif kind == "opened":
             self._opened(message)
@@ -1005,6 +1011,10 @@ class _Hosts(_Prompt):
             )
             self.show(f"[dim]— {told} —[/dim]")
 
+    def _daemon_of(self) -> str:
+        """The daemon whose host this follows, by name."""
+        return self._afar[0] if self._afar is not None else LOCAL_DAEMON
+
     def _ended(self, record: dict[str, Any]) -> None:
         """Says how a run went.
 
@@ -1014,6 +1024,8 @@ class _Hosts(_Prompt):
         why = record["why"]
         if record["how"] in ("refused", "failed", "crashed"):
             self.show(f"hmz: {why}", "red")
+        if record.get("error") == FOLDER_UNTRUSTED:
+            self._trusting.asks(self._daemon_of(), why)
         elif record["how"] == "budget":
             self.show(f"hmz: stopped -- {why}", "yellow")
         self._following.ended(record)

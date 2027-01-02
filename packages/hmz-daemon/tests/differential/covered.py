@@ -116,6 +116,10 @@ NEVER = {
     "history or a client that reads none of it (tests/runners.rs, src/host/tests.rs)",
     r"gone\.why is never \"out of Ai-chan's scope\"": "told only over her own link, whose "
     "tools attach to nothing (src/hosts/tests/attaching.rs)",
+    r"folders\.(trust|distrust) is never refused 503": "only of a machine `env` names that cannot "
+    "be reached, which no case has",
+    r"folders\.(trust|distrust) is never refused 403": "only to Ai-chan, whose cases need "
+    "bubblewrap to be recorded (tests/aichan.rs: a_conversation_is_held_to_its_workspace)",
 }
 
 #: What Ai-chan is told of a call refused her, 403 over the link her tools ask it on.

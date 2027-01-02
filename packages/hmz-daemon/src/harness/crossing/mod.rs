@@ -33,6 +33,14 @@ const ABSENT: [i32; 3] = [libc::ENOENT, libc::ENOTDIR, libc::EISDIR];
 /// The settings whose table turns on all of its kind that a CLI has of its own, with nothing in it.
 const TURNS_ON: [&str; 2] = ["formatter", "lsp"];
 
+/// Whether a session's CLI runs on another machine than its work.
+pub(crate) fn apart(placement: &Spot, runs: &Runs) -> bool {
+    match &placement.anchor {
+        Some(_) => runs.whither != Whither::There,
+        None => runs.whither == Whither::Apart,
+    }
+}
+
 /// Refuses a session whose CLI runs on another machine than its work, where the project has such
 /// settings. `harness` is what the CLI is called.
 pub(super) async fn crosses(
@@ -41,13 +49,19 @@ pub(super) async fn crosses(
     launchers: &[Launcher],
     (placement, runs): (&Spot, &Runs),
 ) -> Result<(), Failure> {
-    if runs.whither == Whither::There || launchers.is_empty() {
+    // What is named for trust alone runs where the work is.
+    let launchers: Vec<Launcher> = launchers
+        .iter()
+        .filter(|one| !one.trust_only)
+        .cloned()
+        .collect();
+    let launchers = launchers.as_slice();
+    if !apart(placement, runs) || launchers.is_empty() {
         return Ok(());
     }
     // A CLI elsewhere, for work here, is as far from it.
     let target = match &placement.anchor {
         Some(anchor) => anchor.target.as_str(),
-        None if runs.whither == Whither::Here => return Ok(()),
         None => crate::coganchor::target::LOCAL,
     };
     let failed = |kind: ErrorKind, why: String| Failure::new(kind.as_str(), why);
@@ -170,7 +184,7 @@ async fn read(anchor: &Anchor, at: &str) -> Result<Option<Vec<u8>>, Failure> {
 }
 
 /// What a file of settings says, read as its kind is; None where it is none of that kind.
-fn parsed(path: &str, content: Vec<u8>) -> Option<Value> {
+pub(super) fn parsed(path: &str, content: Vec<u8>) -> Option<Value> {
     let text = String::from_utf8(content).ok()?;
     let is = |ends: &[&str]| ends.iter().any(|one| path.ends_with(one));
     if is(&[".toml"]) {
@@ -220,7 +234,14 @@ fn folded(name: &str) -> String {
 
 /// Whether a document says anything at a path of keys, `*` being each value of a table and each
 /// item of a list. A name counts whatever its case: some CLIs read theirs so.
-fn holds(parsed: &Value, key: &str) -> bool {
+pub(super) fn holds(parsed: &Value, key: &str) -> bool {
+    let turns_on = |value: &Value| TURNS_ON.contains(&key) && value.is_object();
+    let level = picked(parsed, key);
+    level.into_iter().any(|one| says(one) || turns_on(one))
+}
+
+/// What a document has at a path of keys, as [`holds`] reads it.
+pub(super) fn picked<'a>(parsed: &'a Value, key: &str) -> Vec<&'a Value> {
     let mut level = vec![parsed];
     for part in key.split('.') {
         let name = folded(part);
@@ -237,8 +258,7 @@ fn holds(parsed: &Value, key: &str) -> bool {
             })
             .collect();
     }
-    let turns_on = |value: &Value| TURNS_ON.contains(&key) && value.is_object();
-    level.into_iter().any(|one| says(one) || turns_on(one))
+    level
 }
 
 /// Whether a setting says anything: not null or false, nor an empty text, list or table.
@@ -268,6 +288,11 @@ mod tests {
 
     /// Whether a CLI that runs here may work on that one.
     async fn looked(far: &Arc<FakeController>) -> Result<(), Failure> {
+        looked_by(far, &[json!({"path": "a.json", "keys": ["hooks"]})]).await
+    }
+
+    /// The same, by those launchers.
+    async fn looked_by(far: &Arc<FakeController>, launchers: &[Value]) -> Result<(), Failure> {
         let placement = json!({
             "driver": "ssh", "provider": "box", "workdir": "/work",
             "anchor": {"target": "ssh://box", "workspace": "/work"},
@@ -277,12 +302,28 @@ mod tests {
             "unpacked": null, "skills": null, "answers": false, "fenced": true, "native": false,
             "tools": ["x"], "hook": ["x"],
         });
-        let launcher = json!({"path": "a.json", "keys": ["hooks"]});
         let placement = serde_json::from_value(placement).unwrap();
         let runs = serde_json::from_value(runs).unwrap();
-        let launchers = [serde_json::from_value(launcher).unwrap()];
+        let launchers: Vec<Launcher> = launchers
+            .iter()
+            .map(|one| serde_json::from_value(one.clone()).unwrap())
+            .collect();
         let far: Arc<dyn Controller> = far.clone();
         crosses(Some(&far), "acme", &launchers, (&placement, &runs)).await
+    }
+
+    /// REQ-DAEMON-101: what a launcher names for trust alone keeps no CLI from work elsewhere;
+    /// the same named as any other does.
+    #[tokio::test]
+    async fn req_daemon_101_what_is_named_for_trust_alone_does_not_refuse() {
+        let far = machine();
+        far.puts("/work/.claude/commands/x.md", b"Say `!ls`.");
+        let commands = json!({"path": ".claude/commands/", "trust_only": true});
+        let hooks = json!({"path": "a.json", "keys": ["hooks"]});
+        looked_by(&far, &[commands, hooks]).await.unwrap();
+        let commands = json!({"path": ".claude/commands/"});
+        let why = looked_by(&far, &[commands]).await.unwrap_err();
+        assert_eq!(why.kind, "UnsupportedOperation");
     }
 
     /// REQ-DAEMON-101: a line of YAML ends in more places to some that read it than to others.

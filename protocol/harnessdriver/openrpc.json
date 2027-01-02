@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize HarnessDriver Wire Protocol",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "description": "JSON-RPC 2.0, one object per line, that hmz and a harness-driver process speak over the process's standard input and output (transport: asyncapi.yaml). The owner -- the hmz process that drives agents of the harness -- starts the process. `x-direction` says who calls each method: `owner-to-driver`, or `driver-to-owner` for what a turn needs of the flow and the run. The process is the `[exec].command` of a format 1 package, or hmz's Python driver host for a format 0 package, and speaks this document alike in both cases. The owner starts every CLI, by process.start and process.run. Every error is {code, message, data} with data.kind one of ErrorKind; a caller decides by kind and data, never by code or message.",
     "license": {
       "name": "Apache-2.0"
@@ -4238,6 +4238,11 @@
                     "type": "string"
                   },
                   "default": []
+                },
+                "trust_only": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Counted only for whether the user trusts the project's settings, and not before the CLI is run apart from its work."
                 }
               }
             },

@@ -9,7 +9,7 @@ export const WRITES = new Set([
   'workspaces.forget', 'flowverses.add', 'flowverses.fetch', 'flowverses.remove',
   'flowverses.install', 'flowverses.uninstall', 'envdrivers.install', 'envdrivers.remove',
   'harnessdrivers.install', 'harnessdrivers.remove',
-  'settings.set', 'settings.forget',
+  'settings.set', 'settings.forget', 'folders.trust', 'folders.distrust',
   'accounts.create', 'accounts.login', 'accounts.correct', 'accounts.remove', 'accounts.models', 'accounts.copy',
   'nous.scan', 'nous.set', 'nous.rename', 'nous.clear',
   'machines.set', 'machines.remove',
