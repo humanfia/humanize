@@ -119,6 +119,17 @@ impl User {
         }
         at
     }
+
+    /// Where the setup of the flow `goal` at a commit holds what it makes a copy in.
+    fn held(&self, repository: &str, commit: &str) -> PathBuf {
+        let key = Command::new("sh")
+            .args(["-c", "printf goal | git hash-object --stdin"])
+            .output()
+            .unwrap();
+        let key = String::from_utf8(key.stdout).unwrap();
+        let copy = format!("-setup-{commit}-{}.new", key.trim());
+        self.base(repository).join(copy)
+    }
 }
 
 impl Drop for User {
@@ -458,4 +469,50 @@ fn what_it_makes_no_other_user_may_write() {
         assert_eq!(mode & 0o022, 0, "{}: {mode:o}", at.display());
         at.push(name);
     }
+}
+
+/// A setup is refused while another holds what it makes its copy in, and that is left to it; what
+/// a setup cut short long ago held is taken over, and let go of when done. What was made while
+/// another took it over is not taken for done, and what that one holds is left to it.
+#[test]
+fn one_setup_at_a_time_and_what_one_cut_short_held_taken_over() {
+    let user = User::new();
+    let commit = user.repository("a");
+    answered(&user.fetches("a", "main"));
+    let held = user.held("a", &commit);
+    let done = held.with_extension("done");
+    let setup = |argv: &[&str]| {
+        let mut args = vec!["setup", "git.test", "a", "goal", &commit, "--"];
+        args.extend(argv);
+        user.runs(Path::new("/"), &args)
+    };
+    let holder = || std::fs::read_link(&held).ok();
+
+    std::os::unix::fs::symlink("another", &held).unwrap();
+    let why = refused(&setup(&["true"]));
+    assert!(why.contains("hmz-refused being-set-up"), "{why}");
+    assert_eq!(holder(), Some(PathBuf::from("another")));
+
+    let long_ago = user.at("long-ago");
+    std::fs::write(&long_ago, "").unwrap();
+    let then = SystemTime::now() - Duration::from_secs(30 * 60);
+    let file = std::fs::File::options().write(true).open(&long_ago);
+    file.unwrap().set_modified(then).unwrap();
+    let touched = Command::new("touch")
+        .arg("-h")
+        .arg("-r")
+        .arg(&long_ago)
+        .arg(&held)
+        .status();
+    assert!(touched.unwrap().success());
+    answered(&setup(&["true"]));
+    assert_eq!(holder(), None, "what it held is left");
+    assert!(done.exists());
+
+    std::fs::remove_file(&done).unwrap();
+    let takes = format!("rm -f '{0}' && ln -s another '{0}'", held.display());
+    let why = refused(&setup(&["sh", "-c", &takes]));
+    assert!(why.contains("hmz-refused being-set-up"), "{why}");
+    assert_eq!(holder(), Some(PathBuf::from("another")));
+    assert!(!done.exists());
 }

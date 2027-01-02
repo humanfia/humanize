@@ -211,13 +211,32 @@ if [ "$mode" = setup ]; then
   within "$base/$commit"
   key=$(printf '%s' "$directory" | git hash-object --stdin)
   copy="$base/-setup-$commit-$key"
+  # Held until the setup is done or has failed, as another would take away the copy it runs in: a
+  # link, made at once with what it holds, to a name of this setup's own.
+  token=$(mktemp -u "$base/-held.XXXXXXXXXX")
+  token=held.${token##*/-held.}
+  holds() { [ "$(readlink "$copy.new" 2>/dev/null)" = "$token" ]; }
   # A copy is as its setup left it, or it is made again.
   if ! is_whole "$copy" "$copy.done"; then
-    # Held until the setup is done or has failed, as another would take away the copy it runs in.
-    # One left by a setup cut short, which takes 15 minutes at most, is no setup going on.
-    [ -z "$(find "$copy.new" -prune -mmin +16 2>/dev/null)" ] || rm -rf "$copy.new"
-    mkdir "$copy.new" 2>/dev/null || refused being-set-up "$copy"
-    trap 'rm -rf "$copy.new"' EXIT
+    if ! ln -s -- "$token" "$copy.new" 2>/dev/null; then
+      # One left by a setup cut short, which takes 15 minutes at most, is no setup going on. It is
+      # moved away, and taken for that one only where what was moved is what was found: of two
+      # that found it, one moves it, and the other what the first then made.
+      was=$(readlink "$copy.new" 2>/dev/null) || refused being-set-up "$copy"
+      [ -n "$(find "$copy.new" -prune -mmin +16 2>/dev/null)" ] || refused being-set-up "$copy"
+      gone=$(mktemp -u "$base/-gone.XXXXXX")
+      mv "$copy.new" "$gone" 2>/dev/null || refused being-set-up "$copy"
+      if [ "$(readlink "$gone" 2>/dev/null)" != "$was" ]; then
+        # Another's, made meanwhile: put back where nothing was made since.
+        [ -e "$copy.new" ] || [ -L "$copy.new" ] || mv "$gone" "$copy.new" 2>/dev/null || :
+        rm -f "$gone"
+        refused being-set-up "$copy"
+      fi
+      rm -f "$gone"
+      ln -s -- "$token" "$copy.new" 2>/dev/null || refused being-set-up "$copy"
+    fi
+    # What another holds is left to it.
+    trap '! holds || rm -f "$copy.new"' EXIT
   fi
   # Done by another meanwhile, it is not done again.
   if ! is_whole "$copy" "$copy.done"; then
@@ -247,8 +266,11 @@ if [ "$mode" = setup ]; then
     rm -f "$copy.said"
     chmod -R a-w "$copy"
     tree=$(hashed "$copy") || refused unhashed "$copy"
-    printf '%s\n' "$tree" >"$copy.new/tree"
-    mv "$copy.new/tree" "$copy.done"
+    # Held no more, as another took it for one cut short: what was made is not taken for done.
+    holds || refused being-set-up "$copy"
+    done=$(mktemp "$base/-new.XXXXXX")
+    printf '%s\n' "$tree" >"$done"
+    mv "$done" "$copy.done"
   fi
   within "$copy"
   printf 'hmz-fetched\ncommit %s\nroot %s\nat %s\nfirst 0\nbefore \n' "$commit" "$copy" "$at"
