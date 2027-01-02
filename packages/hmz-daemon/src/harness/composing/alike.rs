@@ -1,0 +1,363 @@
+//! Rules said by any names of their paths come to what they come to as the disk has those.
+
+use std::path::{Path, PathBuf};
+
+use super::fence::{Fence, Machine};
+use super::judged::told::{
+    self, Disk, Finds, GIVEN, Plainly, Random, Said, TREE, VOLUME, World, placed, said, tree,
+};
+use super::session::{Seen, level};
+use crate::wire::harness::Access;
+
+/// The two are mended together.
+#[test]
+fn what_judges_a_path_is_one_text_with_the_controllers() {
+    macro_rules! both {
+        ($name:literal) => {
+            [
+                include_str!($name),
+                include_str!(concat!("../../../../coganchor/src/fence/", $name)),
+            ]
+        };
+    }
+    for [ours, theirs] in [both!("judged.rs"), both!("told.rs")] {
+        assert!(
+            ours == theirs,
+            "copy the one that was mended over the other"
+        );
+    }
+}
+
+fn drawn(said: &Said) -> Result<Seen, String> {
+    Ok(Seen::of(&fenced(said)?))
+}
+
+fn fenced(said: &Said) -> Result<Fence, String> {
+    let mut machine = Machine::known();
+    machine.home = Some(PathBuf::from(&said.home));
+    let access = |one: &str| match one {
+        "none" => Access::None,
+        "read" => Access::Read,
+        _ => Access::Write,
+    };
+    let rules = said.rules.iter();
+    let rules = rules
+        .map(|(path, one)| (path.clone(), access(one)))
+        .collect();
+    let fence = Fence::of(rules, true, Path::new(&said.work), Vec::new(), &machine);
+    let mut fence = fence.map_err(|why| format!("{why:?}"))?;
+    fence.grants(&[], std::slice::from_ref(&said.state));
+    Ok(fence)
+}
+
+/// All that was asked, and what of that was answered otherwise than for the rules as on disk.
+fn counted(sets: usize, seed: u64) -> ([usize; 3], Vec<String>) {
+    let within = &within();
+    let mut random = Random(seed);
+    let (mut asked, mut wrong) = ([0; 3], Vec::new());
+    for _ in 0..sets / 20 {
+        let world = World::new(within, &mut random);
+        for _ in 0..20 {
+            let [plain, other] = world.draws(&mut random);
+            let (is, again) = match (drawn(&plain), drawn(&other)) {
+                (Ok(is), Ok(again)) => (is, again),
+                (Err(_), Err(_)) => continue,
+                (is, again) => {
+                    let (is, again) = (is.err(), again.err());
+                    wrong.push(format!("{other:?}: {again:?}, and {is:?} as on disk"));
+                    continue;
+                }
+            };
+            let rules = [Plainly::of(&plain, &plain), Plainly::of(&plain, &other)];
+            for (path, way) in world
+                .asked()
+                .iter()
+                .flat_map(|at| [(at, false), (at, true)])
+            {
+                let volume = if way { VOLUME } else { "" };
+                let at = world.at(path);
+                let by = world.other(&mut random, path, way);
+                let want = level(Some(&is), Path::new(&format!("{volume}{at}")));
+                let found = level(Some(&again), Path::new(&by));
+                asked[want as usize] += 1;
+                if !way && want != found {
+                    wrong.push(format!("{by}: {found:?} for {want:?} by {other:?}"));
+                }
+                // By the rules alone: no more than they give, and all of it where the volume is
+                // known to take for one what it does.
+                for (found, rules) in [want, found].into_iter().zip(&rules) {
+                    let (found, most) = match way {
+                        false => (found as usize, rules.level(&at)),
+                        // What a Mac is granted for what it has on the way is not in the rules.
+                        true if cfg!(target_os = "macos") => continue,
+                        true => (found as usize, rules.by_volume(&at)),
+                    };
+                    let is_less = |most| world.is_known() && found < most;
+                    let most = most.filter(|_| world.tells(path));
+                    if let Some(most) = most.filter(|most| found > *most || is_less(*most)) {
+                        wrong.push(format!("{by}: {found} for {most} of {other:?}"));
+                    }
+                }
+            }
+        }
+    }
+    (asked, wrong)
+}
+
+/// How many sets of rules are drawn.
+const SETS: usize = 600;
+
+fn holds_what_is_drawn() {
+    let all =
+        (1..=4).map(|seed| std::thread::spawn(move || counted(SETS / 4, seed << 32 | 0x5eed)));
+    let all: Vec<_> = all
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|one| one.join().unwrap())
+        .collect();
+    let given = [0, 1, 2].map(|at| all.iter().map(|(asked, _)| asked[at]).sum::<usize>());
+    let asked: usize = given.iter().sum();
+    let wrong: Vec<String> = all.into_iter().flat_map(|(_, wrong)| wrong).collect();
+    let first = wrong.iter().take(5).cloned().collect::<Vec<_>>().join("\n");
+    let first = first.replace(within().to_str().unwrap(), "");
+    assert!(wrong.is_empty(), "{} of {asked}:\n{first}", wrong.len());
+    assert!(
+        given.iter().all(|one| one * 20 > asked),
+        "{given:?} says little of each level"
+    );
+    println!("{asked} answers ({given:?}), each as on disk");
+}
+
+/// REQ-HRNDRV-050.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn rules_come_to_what_they_do_as_on_disk_whatever_they_are_said_as() {
+    holds_what_is_drawn();
+}
+
+/// A directory no fence grants, or keeps, for what it is.
+fn within() -> PathBuf {
+    let program = std::env::current_exe().unwrap();
+    program.ancestors().nth(2).unwrap().to_owned()
+}
+
+fn named(level: Access) -> &'static str {
+    match level {
+        Access::None => "none",
+        Access::Read => "read",
+        Access::Write => "write",
+    }
+}
+
+fn holds_what_is_given() {
+    let (_tree, root, _put) = tree(&within(), Some(true), TREE);
+    for (case, rules, given) in GIVEN {
+        let seen = drawn(&said(&root, rules, "elsewhere")).unwrap();
+        for (path, want) in *given {
+            assert_eq!(
+                given_of(&seen, &placed(&root, path)),
+                *want,
+                "{case}: {path}"
+            );
+        }
+    }
+}
+
+fn given_of(seen: &Seen, at: &str) -> &'static str {
+    named(level(Some(seen), Path::new(at)))
+}
+
+/// REQ-HRNDRV-050.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn each_rule_is_held_by_any_name_of_its_path() {
+    holds_what_is_given();
+}
+
+/// A rule that gives nothing more than the one above it grants nothing where a link of it leads.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_rule_through_a_link_grants_nothing_of_its_own() {
+    grants_nothing_through_a_link();
+}
+
+fn grants_nothing_through_a_link() {
+    let (_tree, root, _put) = tree(&within(), Some(true), &["u/p/q/real/x"]);
+    std::os::unix::fs::symlink(format!("{root}/u/p/q/real"), format!("{root}/u/p/q/link")).unwrap();
+    for said_as in ["@/u/p/q/link/x", "@/u/P/q/link/x", "%/u/p/q/link/x"] {
+        let rules = [
+            ("/", "read"),
+            ("@/u/p", "none"),
+            ("@/u/p/q", "read"),
+            (said_as, "read"),
+            ("@/u/p/q/real", "none"),
+        ];
+        let seen = drawn(&said(&root, &rules, "elsewhere")).unwrap();
+        let at = |name: &str| given_of(&seen, &format!("{root}/u/p/q/{name}"));
+        assert_eq!([at("real/x"), at("other")], ["none", "read"], "{said_as}");
+    }
+}
+
+/// Names that differ in case alone are two where a volume says so, and there each has its own: of
+/// directories, and of files.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_volume_that_tells_cases_apart_has_a_rule_for_each() {
+    let (_tree, root, _put) = tree(&within(), Some(false), &[]);
+    tells_cases_apart(&root);
+}
+
+fn tells_cases_apart(root: &str) {
+    for name in ["u/CAF\u{c9}", "u/caf\u{e9}", "u/file"] {
+        std::fs::create_dir_all(format!("{root}/{name}")).unwrap();
+    }
+    for name in ["CAF\u{c9}", "caf\u{e9}"] {
+        std::fs::write(format!("{root}/u/file/{name}"), "held").unwrap();
+    }
+    for (kept, upper, lower) in [
+        ("CAFE\u{301}", "none", "write"),
+        ("cafe\u{301}", "write", "none"),
+    ] {
+        let (one, other) = (format!("@/u/{kept}"), format!("@/u/file/{kept}"));
+        let rules = [
+            ("/", "read"),
+            ("@/u", "write"),
+            (one.as_str(), "none"),
+            (other.as_str(), "none"),
+        ];
+        let seen = drawn(&said(root, &rules, "elsewhere")).unwrap();
+        for (name, want) in [
+            ("CAF\u{c9}/x", upper),
+            ("caf\u{e9}/x", lower),
+            ("file/CAFE\u{301}", upper),
+            ("file/cafe\u{301}", lower),
+        ] {
+            assert_eq!(
+                given_of(&seen, &format!("{root}/u/{name}")),
+                want,
+                "{kept}: {name}"
+            );
+        }
+    }
+}
+
+/// Names that a volume tells apart, where it does not say so or not all that it does: a rule that
+/// gives the one takes nothing from a rule that keeps the other, and gives none of that.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn what_is_kept_is_given_by_no_rule_of_a_name_beside_it() {
+    for (folds, finds, [kept, given]) in [
+        (None, Finds::Cased, ["a", "A"]),
+        (Some(true), Finds::Simply, ["Masse", "Ma\u{df}e"]),
+        (Some(true), Finds::Simply, ["\u{1c90}", "\u{10d0}"]),
+        (Some(false), Finds::Exact, ["caf\u{e9}", "cafe\u{301}"]),
+    ] {
+        for [kept, given] in [[kept, given], [given, kept]] {
+            let all = [kept, given].map(|one| format!("p/{one}"));
+            let (_tree, root, _put) = tree(&within(), folds, &all.each_ref().map(String::as_str));
+            let _told = told::put(Disk::new(root.clone().into(), folds).by(finds));
+            let [shut, open] = [kept, given].map(|one| format!("@/p/{one}"));
+            let rules = [
+                ("/", "read"),
+                ("@/p", "write"),
+                (&shut, "none"),
+                (&open, "write"),
+            ];
+            let seen = drawn(&said(&root, &rules, "elsewhere")).unwrap();
+            let of = |name: &str| given_of(&seen, &format!("{root}/p/{name}/x"));
+            assert_eq!(
+                [of(kept), of(given)],
+                ["none", "write"],
+                "{kept} and {given}"
+            );
+            // What is kept to reading beneath the other is so for itself, in a program's wall too.
+            let (of, at) = (format!("{open}/x"), format!("{root}/p/{given}/x"));
+            let rules = [("/", "write"), (shut.as_str(), "none"), (&of, "read")];
+            let fence = fenced(&said(&root, &rules, "elsewhere")).unwrap();
+            assert_eq!(given_of(&Seen::of(&fence), &at), "read", "{given}");
+            assert!(fence.keep.contains(&at), "{given}");
+            // The work is in the one, and the other is given to write.
+            let rules = [("/", "read"), (open.as_str(), "write")];
+            let work = format!("{root}/p/{kept}");
+            let said_of = Said {
+                work,
+                ..said(&root, &rules, "elsewhere")
+            };
+            let seen = drawn(&said_of).unwrap();
+            assert_eq!(
+                [
+                    given_of(&seen, &format!("{root}/p/{kept}/x")),
+                    given_of(&seen, &at)
+                ],
+                ["read", "write"],
+                "{kept}"
+            );
+            // The work is in the one, and the other kept.
+            let rules = [("/", "read"), (".", "write"), (shut.as_str(), "none")];
+            let work = format!("{root}/p/{given}");
+            let said = Said {
+                work,
+                ..said(&root, &rules, "elsewhere")
+            };
+            let seen = drawn(&said).unwrap();
+            assert_eq!(
+                given_of(&seen, &format!("{root}/p/{kept}/x")),
+                "none",
+                "{kept}"
+            );
+        }
+    }
+}
+
+/// The same of a volume of a Mac itself, by what the system says of it.
+#[cfg(target_os = "macos")]
+mod on_a_mac {
+    use super::*;
+
+    /// REQ-HRNDRV-050.
+    #[test]
+    fn rules_come_to_what_they_do_as_on_disk_whatever_they_are_said_as() {
+        holds_what_is_drawn();
+    }
+
+    /// REQ-HRNDRV-050.
+    #[test]
+    fn each_rule_is_held_by_any_name_of_its_path() {
+        holds_what_is_given();
+    }
+
+    #[test]
+    fn a_rule_through_a_link_grants_nothing_of_its_own() {
+        grants_nothing_through_a_link();
+    }
+
+    #[test]
+    fn a_volume_that_tells_cases_apart_has_a_rule_for_each() {
+        let volume = told::Image::new(&within());
+        tells_cases_apart(&volume.root());
+    }
+}
+
+/// Where the system says of a path what cannot be of it, a fence with a rule on it is refused, and
+/// so is what is asked for by it.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn what_the_system_does_not_tell_of_is_refused() {
+    for other in ["/.vol/1/2", "/elsewhere/else", "no/path"] {
+        let (_tree, root, _put) = tree(&within(), Some(true), &["u/astray", "u/shut"]);
+        let mut disk = Disk::new(root.clone().into(), Some(true));
+        disk.astray = Some((format!("{root}/u/astray").into(), other.into()));
+        let _told = told::put(disk);
+        let rules = [("/", "write"), ("@/u/astray", "none")];
+        let why = drawn(&said(&root, &rules, "elsewhere")).err();
+        assert!(why.is_some_and(|why| why.contains("u/astray")), "{other}");
+        let rules = [("/", "write"), ("@/u/shut", "none")];
+        let seen = drawn(&said(&root, &rules, "elsewhere")).unwrap();
+        let level = |at: &str| named(level(Some(&seen), Path::new(&format!("{root}/u/{at}/x"))));
+        assert_eq!(
+            [level("astray"), level("other")],
+            ["none", "write"],
+            "{other}"
+        );
+    }
+}

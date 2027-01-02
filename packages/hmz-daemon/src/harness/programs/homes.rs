@@ -19,7 +19,8 @@ use crate::accounts::profile::{credentials, directory};
 use crate::coganchor::homes::Home as Kept;
 use crate::harness::composing::Place;
 use crate::harness::composing::grants::straight as unlinked;
-use crate::harness::composing::paths::{entries, made, opened, real};
+use crate::harness::composing::judged::asks;
+use crate::harness::composing::paths::{entries, judged, leads, led, made, opened, real};
 use crate::harness::composing::session::{level, reads, reads_opened};
 use crate::session::lock;
 use crate::wire::Fault;
@@ -221,12 +222,15 @@ fn answered(at: PathBuf, profile: &Profile, account: Option<&Account>) -> PathBu
     let Some(theirs) = theirs else {
         return at;
     };
+    // Where a thing has more than one path, by any that leads to one of them.
+    let (is, to) = (judged(&at), asks().then(|| led(&at)));
     for (real, instead) in credentials(profile) {
-        if let Ok(rest) = at.strip_prefix(&real) {
+        let by_link = || to.as_ref()?.beneath(&led(&real));
+        if let Some(rest) = is.beneath(&judged(&real)).or_else(by_link) {
             let instead = Path::new(theirs).join(instead);
-            return match rest.as_os_str().is_empty() {
+            return match rest.is_empty() {
                 true => instead,
-                false => instead.join(rest),
+                false => instead.join(rest.join("/")),
             };
         }
     }
@@ -376,7 +380,8 @@ pub(super) fn read(
         });
         let is_led = Cell::new(false);
         let may = |_: &File, leads: &Path| {
-            is_led.set(within.as_ref().is_some_and(|within| within != leads));
+            let is_it = |within: &PathBuf| judged(within) == judged(leads);
+            is_led.set(!within.as_ref().is_none_or(is_it));
             !is_led.get()
         };
         let held = text(&at, left, &may)?;
@@ -426,7 +431,7 @@ pub(super) fn read_for(
             _ => own.join(name),
         };
         // By the name the CLI has for it as well, where the account's own is in its place.
-        let found = match reads(sees.as_ref(), &real(&at)) {
+        let found = match reads(sees.as_ref(), &leads(&at)) {
             true => text(
                 &answered(at, profile, composer.account.as_ref()),
                 left,
@@ -630,7 +635,7 @@ impl Home {
             let own = PathBuf::from(of.composer.runs.home.as_deref().unwrap_or("/"));
             for one in all {
                 let at = own.join(one);
-                let leads = real(&at);
+                let leads = leads(&at);
                 let is_free = level(sees.as_ref(), &leads) == Access::Write;
                 let said = leads.to_string_lossy();
                 if at.is_dir() || !is_free || of.composer.refuses("makes", &said, &[]).is_err() {
@@ -638,7 +643,7 @@ impl Home {
                 }
                 let done = match &sees {
                     Some(fence) => {
-                        let written = entries(fence.write.iter().map(String::as_str));
+                        let written = entries(fence.writes.iter().map(String::as_str));
                         made(&at, Some(&written))
                     }
                     None => std::fs::create_dir_all(&at),
@@ -907,6 +912,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::composing::judged::told::tree;
 
     #[test]
     fn a_glob_names_what_it_says_and_all_beneath() {
@@ -925,6 +931,47 @@ mod tests {
             ("[a", "[a", true),
         ] {
             assert_eq!(globbed(path, glob), is, "{path} {glob}");
+        }
+    }
+
+    /// A session on an account is answered its sign-in from that, by any name of the file.
+    #[test]
+    fn a_sign_in_is_answered_from_its_account_by_any_name() {
+        let here = tempfile::tempdir().unwrap();
+        let (_tree, root, _put) = tree(here.path(), Some(true), &["home/.x", "account"]);
+        let profile: Profile = serde_json::from_value(serde_json::json!({
+            "name": "x", "aliases": ["x"], "home_var": "X_HOME", "home_dir": ".x", "logs": [],
+            "efforts": [], "creds": [format!("{root}/home/.x/auth.json")],
+        }))
+        .unwrap();
+        let real = credentials(&profile).pop().unwrap().0;
+        let account = Account {
+            directory: Some(format!("{root}/account")),
+            ..Account::default()
+        };
+        let other = PathBuf::from(real.to_str().unwrap().to_uppercase());
+        for one in [real, other] {
+            let found = answered(one.clone(), &profile, Some(&account));
+            assert!(
+                found.starts_with(format!("{root}/account")),
+                "{}",
+                one.display()
+            );
+        }
+        let beside = PathBuf::from(format!("{root}/home/.x/other"));
+        assert_eq!(answered(beside.clone(), &profile, Some(&account)), beside);
+
+        // By where a link leads too: that of the profile, and that of what is asked for.
+        std::os::unix::fs::symlink(format!("{root}/home"), format!("{root}/link")).unwrap();
+        let account_of = |creds: &str, asked: &str| {
+            let mut profile = profile.clone();
+            profile.creds = Some(vec![format!("{root}/{creds}/.x/auth.json")]);
+            let asked = PathBuf::from(format!("{root}/{asked}"));
+            answered(asked, &profile, Some(&account)).starts_with(format!("{root}/account"))
+        };
+        for (creds, asked) in [("link", "home"), ("home", "link"), ("link", "HOME")] {
+            assert!(account_of(creds, &format!("{asked}/.x/auth.json")));
+            assert!(!account_of(creds, &format!("{asked}/.x/other")));
         }
     }
 

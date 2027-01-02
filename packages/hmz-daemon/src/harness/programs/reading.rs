@@ -17,7 +17,8 @@ use crate::coganchor::fence::{Access as Reach, Fence};
 use crate::coganchor::running::Status;
 use crate::envs::paths;
 use crate::harness::composing::Place;
-use crate::harness::composing::paths::{opened, real};
+use crate::harness::composing::judged::folded;
+use crate::harness::composing::paths::{judged, leads, led, opened};
 use crate::harness::composing::session::{reads, reads_opened};
 use crate::seam::Failure;
 use crate::wire::harness::{Access, ErrorKind, HomeOpenParams, Profile, WorkReadParams};
@@ -161,7 +162,7 @@ impl Programs {
         let mut files = BTreeMap::new();
         for name in asked.reads.iter().flatten() {
             // One of a directory of them as well, which that machine's user may have too.
-            let is_signing = creds.iter().any(|one| Path::new(name).starts_with(one));
+            let is_signing = creds.iter().any(|one| is_named(name, one));
             let theirs = account.as_ref().filter(|_| is_signing);
             if let Some(theirs) = theirs {
                 // The account's own, which is here and is carried there.
@@ -253,6 +254,12 @@ fn fence(rules: &[(String, Access)], first: Option<&[(String, Access)]>) -> Fenc
     }
 }
 
+/// Whether `name`, in a home of another machine, is `root` or in it: by any name that machine may
+/// have it by, a Mac as it may be.
+fn is_named(name: &str, root: &str) -> bool {
+    Path::new(&folded(name)).starts_with(folded(root))
+}
+
 /// What a file in the home of an account holds. No link is to be on the way to it from the
 /// account's directory: an earlier turn on that account may have left one, to anywhere.
 fn bytes(account: &Path, name: &str) -> Result<Found, Fault> {
@@ -260,10 +267,11 @@ fn bytes(account: &Path, name: &str) -> Result<Found, Fault> {
 
     let at = account.join("home").join(name);
     // One that cannot be read is told as one that is not there, as it is here.
-    let Ok(Some((file, leads))) = opened(&at) else {
+    let Ok(Some((file, to))) = opened(&at) else {
         return Ok(Found::Nothing);
     };
-    if leads != real(account).join("home").join(name) {
+    let home = led(account).join("home");
+    if judged(&to) != judged(&Path::new(home.at()).join(name)) {
         let why = format!(
             "cannot read the selected sign-in: {} is or is in a link",
             at.display()
@@ -294,7 +302,7 @@ fn reads_here(of: &Of, at: &str) -> Result<Found, Fault> {
     let composer = &of.composer;
     let sees = composer.sees(&of.own)?;
     let path = Path::new(at);
-    if !reads(sees.as_ref(), &real(path)) {
+    if !reads(sees.as_ref(), &leads(path)) {
         return Ok(Found::Denied);
     }
     composer.refuses("path", at, &[])?;
@@ -321,6 +329,22 @@ fn reads_here(of: &Of, at: &str) -> Result<Found, Fault> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sign-in of another machine is known by any name that may have it there.
+    #[test]
+    fn a_sign_in_elsewhere_is_known_by_any_name() {
+        for (name, is) in [
+            ("auth.json", true),
+            ("AUTH.json", true),
+            ("keys/a", true),
+            ("Keys/a", true),
+            ("auth.json.bak", false),
+            ("keysets", false),
+        ] {
+            let found = ["auth.json", "keys"].iter().any(|one| is_named(name, one));
+            assert_eq!(found, is, "{name}");
+        }
+    }
 
     /// REQ-HRNDRV-052: what an earlier turn left in the place of a sign-in is not read through.
     #[test]

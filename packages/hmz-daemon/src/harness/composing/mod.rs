@@ -10,6 +10,8 @@
 //! - `paths` is where paths lead, which every judgement here is of.
 
 pub mod account;
+#[cfg(test)]
+mod alike;
 mod clearing;
 pub mod fence;
 pub mod grants;
@@ -38,7 +40,8 @@ use crate::wire::Fault;
 use crate::wire::harness::{Access, Account, ErrorKind, Needs, Profile};
 use fence::{Fence, Machine};
 use install::{Installed, Own};
-use paths::{text, under};
+use judged::Judged;
+use paths::text;
 
 pub type Environment = BTreeMap<String, String>;
 
@@ -134,7 +137,12 @@ impl Held<'_> {
         let rules = self.rules.to_vec();
         // A variable of its placement is the flow's to say, and opens no host.
         let hosts = hosts::reached(profile, self.signed);
-        let mut fence = Fence::of(rules, self.online, &self.at, hosts, machine)?;
+        let there = machine.elsewhere();
+        let drawn_on = match self.place.is_here() {
+            true => machine,
+            false => &there,
+        };
+        let mut fence = Fence::of(rules, self.online, &self.at, hosts, drawn_on)?;
         let (reads, writes) = self.needed(made.own)?;
         let ruled = fence.write.clone();
         let here = (self.place.is_here(), machine);
@@ -178,11 +186,12 @@ impl Held<'_> {
         {
             self.machine.home()?;
         }
-        let roots = writes.clone();
+        let roots: Vec<_> = writes.iter().map(|one| Judged::of(one)).collect();
         for (one, _) in credentials(profile) {
             let one = text(&one)?;
             // One named beside the directory it is in could not be put in place of anew.
-            if !roots.iter().any(|root| under(&one, root)) {
+            let is = Judged::of(&one);
+            if !roots.iter().any(|root| is.is_under(root)) {
                 writes.push(one);
             }
         }
@@ -230,7 +239,14 @@ impl Held<'_> {
         // all that is said, what the rules let be written already among it.
         let here = (self.place.is_here(), self.machine);
         let kept = install::kept(made.cli, made.own, &writes, fence, here)?;
-        writes.retain(|one| !is_all || fence.level(one) != Access::Write);
+        if is_all {
+            let judge = match self.place.is_here() {
+                true => Judged::of,
+                false => Judged::elsewhere,
+            };
+            let levels = fence.levels_by(judge);
+            writes.retain(|one| fence::granted(&levels, &judge(one)) != Access::Write);
+        }
         fence.grants(&[], &writes);
         fence.keeps(&kept);
         fence.reaches(

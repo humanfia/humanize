@@ -12,6 +12,7 @@ use nix::errno::Errno;
 use nix::fcntl::{AtFlags, OFlag, openat, readlinkat};
 use nix::sys::stat::{FileStat, Mode, SFlag, fstat, fstatat, mkdirat, stat};
 
+use super::judged::Judged;
 use crate::accounts::profile::normal;
 use crate::wire::Fault;
 use crate::wire::harness::ErrorKind;
@@ -85,14 +86,23 @@ pub fn is_there(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
 }
 
-/// How many names deep a path is.
-pub fn depth(path: &str) -> usize {
-    names(Path::new(path)).count()
+/// A path as the system judges it, no link of it followed.
+pub(crate) fn judged(path: &Path) -> Judged {
+    Judged::of(&normal(path).to_string_lossy())
 }
 
-/// Whether a path, neither of them with a link followed, is another or beneath it.
-pub fn under(path: &str, root: &str) -> bool {
-    Path::new(path).starts_with(root)
+/// Where a path leads, for that to be judged. What is named by its number is told by its path
+/// first: a link there may lead back out of the directory it is in, which has no name there.
+pub fn leads(path: &Path) -> PathBuf {
+    match path.starts_with("/.vol") {
+        true => real(Path::new(judged(path).at())),
+        false => real(path),
+    }
+}
+
+/// The same, as the system judges it.
+pub(crate) fn led(path: &Path) -> Judged {
+    judged(&leads(path))
 }
 
 /// A path as a fence holds it, which is said in text.
@@ -234,9 +244,10 @@ pub fn opened(path: &Path) -> io::Result<Option<(File, PathBuf)>> {
                 };
             }
         };
-        let at = real(path);
+        let at = leads(path);
         let seen = fstat(&file).map_err(io::Error::from)?;
-        if entry(&at) == Some(identity(&seen)) && at.canonicalize().is_ok_and(|one| one == at) {
+        let is_it = |one: PathBuf| one == at || judged(&one) == judged(&at);
+        if entry(&at) == Some(identity(&seen)) && at.canonicalize().is_ok_and(is_it) {
             return Ok(Some((file, at)));
         }
     }

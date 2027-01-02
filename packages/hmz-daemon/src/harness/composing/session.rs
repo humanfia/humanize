@@ -14,7 +14,8 @@ use super::fence::{self, Fence, Machine, rules};
 use super::grants::straight;
 use super::guard::Guard;
 use super::install::{Installed, Own, found, placed};
-use super::paths::{entries, is_of_processes, is_there, made, reached, real, said};
+use super::judged::{Judged, Levels};
+use super::paths::{entries, is_of_processes, is_there, judged, led, made, reached, said};
 use super::rooms::Lodging;
 use super::serving::{Served, served};
 use super::wrapping::{Beside, Wrapped};
@@ -563,7 +564,8 @@ impl Composer {
     /// what Humanize keeps besides those: each was looked at once, as its epic began, and may be
     /// where a session writes.
     fn led(&self, one: &Skill) -> Result<(), Fault> {
-        if !real(&one.at).starts_with(&one.root) {
+        let root = judged(&one.root);
+        if leads_out(one) {
             let why = format!("the skill {} leads out of {}", one.name, one.root.display());
             return Err(ErrorKind::HarnessSandboxed.fault(why));
         }
@@ -580,7 +582,7 @@ impl Composer {
         // One of a project, which in the user's home is beside what earlier releases kept.
         let mut above = one.root.ancestors();
         let is_brought = above.any(|at| at.ends_with(".hmz/flows"))
-            || brought.iter().any(|at| one.root.starts_with(real(at)));
+            || brought.iter().any(|at| root.is_granted_by(&led(at)));
         let root = is_brought.then(|| one.root.clone());
         let what = format!("the skill {}", one.name);
         self.guard.refuses(&what, &one.at, root.as_slice())
@@ -717,13 +719,15 @@ impl Composer {
         let outside = self.profile.outside.iter().flatten();
         let outside = outside.map(|(_, at)| theirs.join(at));
         let home = self.runs.home.iter().map(PathBuf::from);
-        let whole = home.chain(outside).flat_map(|one| [real(&one), one]);
+        let whole = home
+            .chain(outside)
+            .flat_map(|one| [led(&one), judged(&one)]);
         let whole: Vec<_> = whole.collect();
         let mut carved = ruled.deny.iter().chain(&ruled.keep).chain(&ruled.read);
         let within = |cut: &&String| {
-            let names = [PathBuf::from(cut), real(Path::new(cut))];
-            let mut names = names.iter();
-            names.any(|cut| whole.iter().any(|one| cut.starts_with(one)))
+            let cut = Path::new(cut);
+            let names = [judged(cut), led(cut)];
+            (names.iter()).any(|cut| whole.iter().any(|one| cut.is_under(one)))
         };
         match carved.find(within) {
             None => Ok(()),
@@ -784,7 +788,7 @@ impl Composer {
 
     /// The fence of the session itself, as what of it may be read here is judged by. None where
     /// nothing holds it to anything here. A skill that none would be started with is not of it.
-    pub fn sees(&self, own: &Own) -> Result<Option<Fence>, Fault> {
+    pub fn sees(&self, own: &Own) -> Result<Option<Seen>, Fault> {
         if self.is_free() || !self.place.is_here() {
             return Ok(None);
         }
@@ -795,60 +799,85 @@ impl Composer {
             skills: &skills,
             ..self.held()
         };
-        Ok(Some(held.draws(made)?.fence))
+        Ok(Some(Seen::of(&held.draws(made)?.fence)))
+    }
+}
+
+/// Whether a skill is by now of something else than the flow, or the repository, it was found in.
+fn leads_out(one: &Skill) -> bool {
+    !led(&one.at).is_granted_by(&judged(&one.root))
+}
+
+/// A fence as what may be read and written here is judged by, its paths judged once for all of it.
+///
+/// What it grants is so where that leads as well, but for one that leads there by a link the fenced
+/// program may have made; and what it carves out is carved out wherever that leads.
+#[derive(Debug)]
+pub struct Seen {
+    levels: Levels,
+    /// What it writes, as it says that.
+    pub writes: Vec<String>,
+}
+
+impl Seen {
+    pub fn of(fence: &Fence) -> Self {
+        let is_all = fence.write.iter().any(|one| one == "/");
+        let is_carved = !(fence.keep.is_empty() && fence.deny.is_empty());
+        let machine = Machine::known();
+        let own = fence.write.iter().chain([&fence.tmp]);
+        let own = own.chain(&fence.temporary).chain(machine.temporary());
+        let own = own.filter(|one| !one.is_empty()).map(String::as_str);
+        let written = (!is_all).then(|| entries(own));
+        let levels = (is_all && is_carved).then(|| fence.levels());
+        let leads = |all: &mut dyn Iterator<Item = &String>| -> Vec<Judged> {
+            let mut found = Vec::new();
+            for one in all.filter(|one| !one.is_empty()) {
+                let is = Judged::of(one);
+                let to = reached(Path::new(is.at()), written.as_ref()).map(|at| judged(&at));
+                found.push(is);
+                // Where all may be written, so may a link that leads into what is carved out of it.
+                let levels = levels.as_ref();
+                let is_kept = |at: &Judged| levels.is_some_and(|all| !all.allows(at, true));
+                found.extend(to.filter(|at| !is_kept(at)));
+            }
+            found
+        };
+        let carves = |all: &[String]| -> Vec<Judged> {
+            let all = all.iter().map(Path::new);
+            all.flat_map(|one| [judged(one), led(one)]).collect()
+        };
+        let levels = Levels::of(
+            (carves(&fence.deny), carves(&fence.keep)),
+            (
+                leads(&mut fence.read.iter()),
+                leads(&mut fence.write.iter().chain([&fence.tmp])),
+            ),
+        );
+        Self {
+            levels,
+            writes: fence.write.clone(),
+        }
     }
 }
 
 /// What a fence lets be done with a path that has no link left in it, `None` holding nothing.
-///
-/// What it grants is so where that leads as well, but for one that leads there by a link the fenced
-/// program may have made; and what it carves out is carved out wherever that leads.
-pub fn level(fence: Option<&Fence>, at: &Path) -> Access {
+pub fn level(fence: Option<&Seen>, at: &Path) -> Access {
     let Some(fence) = fence else {
         return Access::Write;
     };
-    let said = |one: PathBuf| one.to_string_lossy().into_owned();
-    let is_all = fence.write.iter().any(|one| one == "/");
-    let is_carved = !(fence.keep.is_empty() && fence.deny.is_empty());
-    let machine = Machine::known();
-    let own = fence.write.iter().chain([&fence.tmp]);
-    let own = own.chain(&fence.temporary).chain(machine.temporary());
-    let own = own.filter(|one| !one.is_empty()).map(String::as_str);
-    let written = (!is_all).then(|| entries(own));
-    let leads = |all: &mut dyn Iterator<Item = &String>| -> Vec<String> {
-        let mut found = Vec::new();
-        for one in all.filter(|one| !one.is_empty()) {
-            found.push(one.clone());
-            let led = reached(Path::new(one), written.as_ref()).map(said);
-            // Where all may be written, so may a link that leads into what is carved out of it.
-            let is_kept = |at: &String| is_all && is_carved && fence.level(at) != Access::Write;
-            found.extend(led.filter(|at| !is_kept(at)));
-        }
-        found
-    };
-    let carves = |all: &[String]| -> Vec<String> {
-        let led = all.iter().map(|one| said(real(Path::new(one))));
-        all.iter().cloned().chain(led).collect()
-    };
-    let led = Fence {
-        read: leads(&mut fence.read.iter()),
-        write: leads(&mut fence.write.iter().chain([&fence.tmp])),
-        keep: carves(&fence.keep),
-        deny: carves(&fence.deny),
-        ..Fence::default()
-    };
-    at.to_str().map_or(Access::None, |at| led.level(at))
+    let at = at.to_str().map(Judged::of);
+    at.map_or(Access::None, |at| fence::granted(&fence.levels, &at))
 }
 
 /// Whether a fence lets a path be read, as [`level`] says: and nothing of what the system says of
 /// its processes, which it grants for a program to read of its own, and which by the same path is
 /// another's to whoever reads for it.
-pub fn reads(fence: Option<&Fence>, at: &Path) -> bool {
+pub fn reads(fence: Option<&Seen>, at: &Path) -> bool {
     fence.is_none() || !at.starts_with(PROCESSES) && level(fence, at) != Access::None
 }
 
 /// The same of a file that was opened, which is of that wherever it is mounted.
-pub fn reads_opened(fence: Option<&Fence>, file: &File, at: &Path) -> bool {
+pub fn reads_opened(fence: Option<&Seen>, file: &File, at: &Path) -> bool {
     reads(fence, at) && (fence.is_none() || !is_of_processes(file))
 }
 
@@ -856,7 +885,42 @@ pub fn reads_opened(fence: Option<&Fence>, file: &File, at: &Path) -> bool {
 mod tests {
     use std::os::unix::fs::symlink;
 
+    use super::super::judged::told::{VOLUME, tree};
     use super::*;
+
+    /// REQ-HRNDRV-052: a skill is of its flow by any name of it, and by none once it leads elsewhere.
+    #[test]
+    fn a_skill_is_of_its_flow_by_any_name_of_it() {
+        let here = tempfile::tempdir().unwrap();
+        let all = ["me/flow/skills/note", "me/Flows", "me/other/note"];
+        let (_tree, root, _put) = tree(here.path(), Some(true), &all);
+        for (to, link) in [("skills/note", "in"), ("../other/note", "out")] {
+            symlink(to, format!("{root}/me/flow/{link}")).unwrap();
+        }
+        let flow = PathBuf::from(format!("{root}/me/flow"));
+        for (at, is_out) in [
+            ("me/flow/skills/note", false),
+            ("ME/Flow/Skills/NOTE", false),
+            ("me/flow/in", false),
+            ("me/flow/out", true),
+            ("me/other/note", true),
+            ("ME/Other/note", true),
+            ("me/Flows/note", true),
+        ] {
+            let plain = format!("{root}/{at}");
+            // What a link of it leads to is asked of the disk, which here has no such volume.
+            let is_linked = at.ends_with("/out") && !cfg!(target_os = "macos");
+            let other = (!is_linked).then(|| format!("{VOLUME}{plain}"));
+            for at in [plain].into_iter().chain(other) {
+                let one = Skill {
+                    name: "note".to_owned(),
+                    at: at.clone().into(),
+                    root: flow.clone(),
+                };
+                assert_eq!(leads_out(&one), is_out, "{at}");
+            }
+        }
+    }
 
     /// A link the CLI may have put in the place of what its fence
     /// grants leads nowhere, and one the user has there where that leads.
@@ -872,11 +936,11 @@ mod tests {
         }
         symlink(root.join("kept"), root.join("home/.x")).unwrap();
         symlink(root.join("ssh"), root.join("work/.y")).unwrap();
-        let fence = Fence {
+        let fence = Seen::of(&Fence {
             write: vec![said("work"), said("work/.y"), said("home/.x")],
             deny: vec![said("ssh")],
             ..Fence::default()
-        };
+        });
         let level = |name: &str| level(Some(&fence), &root.join(name));
         assert_eq!(level("work/a"), Access::Write);
         assert_eq!(level("kept/a"), Access::Write);

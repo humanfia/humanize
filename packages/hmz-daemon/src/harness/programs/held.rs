@@ -16,8 +16,8 @@ use crate::coganchor::turns::{Taking, Turn};
 use crate::harness::composing::Place;
 use crate::harness::composing::fence::Fence;
 use crate::harness::composing::install::{Installed, Own, placed};
-use crate::harness::composing::paths::real;
-use crate::harness::composing::session::{Composer, Wants};
+use crate::harness::composing::paths::{leads, real};
+use crate::harness::composing::session::{Composer, Seen, Wants, reads};
 use crate::session::lock;
 use crate::wire::harness::{
     ErrorKind, Holder, HolderKind, Limit, Limitation, MirrorProgramsParams, MirrorProgramsResult,
@@ -183,8 +183,9 @@ impl Asked {
 /// Refuses what is answered from where the program itself could not read: whoever answers it may
 /// be held to less than it is.
 fn reached<'a>(fence: &Fence, answered: impl Iterator<Item = &'a Path>) -> Result<(), Fault> {
+    let fence = Seen::of(fence);
     for from in answered {
-        if !crate::harness::composing::session::reads(Some(fence), &real(from)) {
+        if !reads(Some(&fence), &leads(from)) {
             let why = format!(
                 "answered names {}, which the permission of the session keeps",
                 from.display()
