@@ -304,8 +304,6 @@ def _asks(
     root: str,
     went: Went,
     at: int,
-    *,
-    strict: bool,
 ) -> None:
     params = names.looked_up(one.params, one.session, root)
     if one.method == "session.cancel":
@@ -317,8 +315,7 @@ def _asks(
     went.took[at] = time.monotonic() - began
     went.answers[at] = kind(answer)
     went.said[at] = str(answer.get("error", {}).get("message", ""))
-    if strict:
-        went.wrong += [f"step {at}: {why}" for why in _judged(one, params, answer)]
+    went.wrong += [f"step {at}: {why}" for why in _judged(one, params, answer)]
 
 
 def _begins(prologue: str, lines: list[Line], names: Names, root: str) -> None:
@@ -342,17 +339,11 @@ def _begins(prologue: str, lines: list[Line], names: Names, root: str) -> None:
         lines[1].waits(prologue)
 
 
-def plays(
-    side: str, prologue: str, sequence: list[Asked], *, together: bool = False
-) -> Went:
-    """Asks a daemon of its own everything, one after another or both sessions at once.
-
-    Only the answers of `rust` are held to the contract.
-    """
-    strict = side == "rust"
+def plays(prologue: str, sequence: list[Asked], *, together: bool = False) -> Went:
+    """Asks a daemon of its own everything, one after another or both sessions at once."""
     many = len(sequence)
     went = Went(["unasked"] * many, [""] * many, [0.0] * many)
-    with Side(side) as on:
+    with Side() as on:
         scene.laid(on)
         on.start().close()
         before = scene.elsewhere(on)
@@ -362,12 +353,12 @@ def plays(
             lines += [Line(on, names, number) for number in (0, 1)]
             _begins(prologue, lines, names, root)
             if together:
-                _at_once(lines, sequence, names, root, went, strict=strict)
+                _at_once(lines, sequence, names, root, went)
             else:
                 for at, one in enumerate(sequence):
                     # What it was told since it last asked, some of which it may name.
                     lines[one.session].settles(0.001)
-                    _asks(lines[one.session], one, names, root, went, at, strict=strict)
+                    _asks(lines[one.session], one, names, root, went, at)
                     lines[one.session].settles(
                         STIRRED if one.method in STIRS else STILL
                     )
@@ -375,9 +366,8 @@ def plays(
                 line.settles(STILL)
         except Hung as why:
             went.wrong.append(f"hung: {why}")
-        if strict:
-            went.wrong += [f"told: {why}" for line in lines for why in line.wrong]
-            went.wrong += _outlives(on, before, Names())
+        went.wrong += [f"told: {why}" for line in lines for why in line.wrong]
+        went.wrong += _outlives(on, before, Names())
     return went
 
 
@@ -387,8 +377,6 @@ def _at_once(
     names: Names,
     root: str,
     went: Went,
-    *,
-    strict: bool,
 ) -> None:
     failures: list[Hung] = []
 
@@ -396,7 +384,7 @@ def _at_once(
         try:
             for at, one in enumerate(sequence):
                 if one.session == number:
-                    _asks(lines[number], one, names, root, went, at, strict=strict)
+                    _asks(lines[number], one, names, root, went, at)
         except Hung as why:
             failures.append(why)
 

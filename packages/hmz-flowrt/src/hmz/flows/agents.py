@@ -6,7 +6,7 @@ sessions of and takes turns in. A flow declares the agents it needs as an
 the role's type carries::
 
     class Worker(Agent, GoalCommandAgentMixin, SteeringAgentMixin):
-        _permission = Permission(granular=(deny("~/.ssh"),))
+        permission = Permission(granular=(deny("~/.ssh"),))
 
     class Agents(AgentCollection):
         worker: Worker
@@ -532,10 +532,6 @@ class Agent(Protocol):
     skills: ClassVar[tuple[str, ...]] = ()
     tools: ClassVar[tuple[ReflectiveTool, ...]] = ()
     default_agent: ClassVar[str | None] = None
-    #: The names the first two above had before; still read, and refused where both are set
-    #: to different things.
-    _permission: ClassVar[Permission] = Permission()
-    _skills: ClassVar[tuple[str, ...]] = ()
 
     @property
     def effort(self) -> str:

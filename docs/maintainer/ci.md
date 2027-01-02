@@ -212,7 +212,7 @@ compiled there, and compiles the workspace's own crates and what its lockfile ch
   third says first what of `protocol/daemon` no record holds (`covered.py` there: record a case of it,
   or say in its `NEVER` why none can be had), and prints `DIFFERS` before each record that is not
   met; go through one alone with
-  `python3 packages/hmz-daemon/tests/differential --left golden <case>`. A process that a test
+  `python3 packages/hmz-daemon/tests/differential <case>`. A process that a test
   leaves running fails any of them.
 - `gh pr checks --watch` follows a PR run, and `gh run view --log-failed` prints what failed. In
   `full-check.yml`, `analyze`'s step summary lists every failed or missing task across all

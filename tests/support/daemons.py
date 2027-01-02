@@ -1,14 +1,8 @@
-"""Which daemon the black-box tests run, and the parts of the Rust one they still wait for.
+"""What the black-box tests run the daemon with, and how every process of one ends with it.
 
 `hmz`, the page's server and the SDK each find `hmz-daemon` by themselves: in the programs
-directory of the home a test has, in this checkout's `target/`, else on `PATH`. A run of the suite
-is over the Rust one in `target/`: no home has another. `--daemon=python` puts in each home a
-program of the same name that starts the Python daemon of `target/oracle`, which says what the
-Rust one is to do.
-
-`due.tsv` beside this names each test the Rust daemon does not pass yet and the part it waits
-for. Each is run all the same and expected to fail, strictly: one that passes fails the run until
-its row is taken out, which a run given `--settle` does by itself.
+directory of the home a test has, in this checkout's `target/`, else on `PATH`. No home has one
+unless its test puts one there, so that a run of the suite is over the one in `target/`.
 """
 
 from __future__ import annotations
@@ -27,47 +21,19 @@ import pytest
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-RUST = "rust"
-PYTHON = "python"
-
-#: The program `--daemon=python` runs, by the name the clients look for.
-_PYTHON_AT = Path(__file__).parent / "daemon" / PYTHON / "hmz-daemon"
-_ORACLE = Path(__file__).parents[2] / "target" / "oracle" / ".venv" / "bin" / "python3"
-
-#: The tests the Rust daemon does not pass yet: a node id, a tab, and what it waits for.
-DUE = Path(__file__).parent / "due.tsv"
-
-#: How long a test of :data:`DUE` is given, in seconds: most of them would wait their whole
-#: patience for what the daemon cannot say yet.
-_DUE_WITHIN = 20
-
-#: What pytest says of a test that passed though it was strictly expected to fail.
-_PASSED = "[XPASS(strict)]"
-
 #: How long what puts chats away is given to stop.
 _PATIENCE = 30.0
 
-_chosen: str = RUST
-
-#: The tests of :data:`DUE` that passed in this run, where `--settle` was given.
-_settled: set[str] = set()
-
-
-def chosen() -> str:
-    """Which daemon this run of the suite is over: :data:`RUST` or :data:`PYTHON`."""
-    return _chosen
-
 
 def path(*directories: Path | str) -> str:
-    """A `PATH` of these directories, on which the daemon of this run finds its Python.
+    """A `PATH` of these directories, on which the daemon finds its Python.
 
-    A test that names a whole `PATH` makes it with this. The Rust daemon is told the
-    interpreter flows and drivers run on by the `hmz` on `PATH`, which is last
-    here: this environment's.
+    A test that names a whole `PATH` makes it with this. The daemon is told the interpreter
+    flows and drivers run on by the `hmz` on `PATH`, which is last here: this environment's.
     """
     named = list(map(str, directories))
     environment = str(Path(sys.executable).parent)
-    if _chosen == RUST and environment not in named:
+    if environment not in named:
         named.append(environment)
     return os.pathsep.join(named)
 
@@ -83,86 +49,6 @@ def program(data: Path | str) -> Path:
     """
     # The version a checkout's packages say.
     return Path(data) / "hmz" / "programs" / "0.0.0" / "hmz-daemon"
-
-
-def begins(data: Path | str) -> None:
-    """Has the clients of a home start the daemon of this run.
-
-    A test that makes a home does this, as every one of `tests.support.homes` is: one without
-    it finds the Rust daemon whatever the suite was told.
-
-    Args:
-      data: What its `XDG_DATA_HOME` names.
-    """
-    at = program(data)
-    if _chosen == PYTHON and not at.exists():
-        at.parent.mkdir(parents=True, exist_ok=True)
-        at.symlink_to(_PYTHON_AT)
-
-
-def pytest_addoption(parser: pytest.Parser) -> None:
-    parser.addoption(
-        "--daemon",
-        choices=(RUST, PYTHON),
-        default=RUST,
-        help="the daemon the black-box tests run: this checkout's Rust one, or the Python "
-        "one of target/oracle, which it is held to",
-    )
-    parser.addoption(
-        "--settle",
-        action="store_true",
-        help="take the rows of the tests that passed out of tests/support/due.tsv",
-    )
-
-
-@pytest.hookimpl(tryfirst=True)
-def pytest_configure(config: pytest.Config) -> None:
-    global _chosen  # noqa: PLW0603 -- one run is over one daemon
-    _chosen = str(config.getoption("--daemon"))
-    if _chosen == PYTHON and not _ORACLE.exists():
-        raise pytest.UsageError(
-            f"--daemon=python needs the Python daemon's checkout, with its environment, at "
-            f"{_ORACLE.parents[2]}"
-        )
-
-
-def due() -> dict[str, str]:
-    """What each test the Rust daemon does not pass yet waits for, by its node id."""
-    said: dict[str, str] = {}
-    for line in DUE.read_text().splitlines():
-        if line and not line.startswith("#"):
-            node, _, why = line.rpartition("\t")
-            said[node] = why
-    return said
-
-
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    if _chosen != RUST:
-        return
-    waiting = due()
-    for item in items:
-        if why := waiting.get(item.nodeid):
-            item.add_marker(pytest.mark.xfail(strict=True, reason=why))
-            # Ahead of a limit of its own, and raised in the test: `thread`, as CI asks for,
-            # would end the process, which is no failure pytest can have expected.
-            limit = pytest.mark.timeout(_DUE_WITHIN, method="signal", func_only=True)
-            item.add_marker(limit, append=False)
-
-
-def pytest_runtest_logreport(report: pytest.TestReport) -> None:
-    if report.when == "call" and str(report.longrepr or "").startswith(_PASSED):
-        _settled.add(report.nodeid)
-
-
-def pytest_sessionfinish(session: pytest.Session) -> None:
-    # The workers of `-n` tell the process that started them, which alone writes.
-    if session.config.getoption("--settle") and not hasattr(
-        session.config, "workerinput"
-    ):
-        rows = DUE.read_text().splitlines(keepends=True)
-        DUE.write_text(
-            "".join(one for one in rows if one.rpartition("\t")[0] not in _settled)
-        )
 
 
 #: What a process finds its machine directory by, and so is told apart from another test's by.
@@ -252,12 +138,6 @@ def _daemons_end_with_their_test(
     for pid, _ in left:
         with contextlib.suppress(OSError):
             os.kill(pid, signal.SIGKILL)
-    if _chosen == PYTHON and any(name.startswith("hmz-daemon") for _, name in left):
-        pytest.fail(
-            "this test started the Rust daemon, not the Python one the run is over: make "
-            "its home with tests.support.daemons.begins",
-            pytrace=False,
-        )
 
 
 @pytest.fixture

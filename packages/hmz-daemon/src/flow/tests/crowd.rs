@@ -1,5 +1,5 @@
-//! Many calls at once, three deep, whose budget runs out among them: what Python made of the same
-//! flow is `tests/oracle/golden/crowd.json`, which `tests/oracle/crowd.py` writes.
+//! Many calls at once, three deep, whose budget runs out among them: what comes of the flow is
+//! `tests/tables/crowd.json`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -19,7 +19,7 @@ use crate::seam::flow::Declares;
 use crate::seam::money::{Budget, Limit};
 use crate::seam::run::{Outcome, Running};
 
-const GOLDEN: &str = include_str!("../../../tests/oracle/golden/crowd.json");
+const GOLDEN: &str = include_str!("../../../tests/tables/crowd.json");
 /// How many turns are under way before the first is let go.
 const WIDE: usize = 100;
 
@@ -28,7 +28,7 @@ fn parts(prompt: &str) -> [u32; 3] {
     all.try_into().unwrap()
 }
 
-/// What the turn of a prompt spends, as `crowd.py` says it too.
+/// What the turn of a prompt spends.
 fn costs(prompt: &str) -> f64 {
     let [mid, leaf, turn] = parts(prompt);
     f64::from(1 + (7 * mid + 3 * leaf + turn) % 5) / 100.0
@@ -143,9 +143,9 @@ fn subs(epic: &Path) -> Value {
 }
 
 /// Every turn is counted once, in each call around it, whichever
-/// runs the budget out, and each call is told the same as by Python.
+/// runs the budget out, and each call is told what the table has.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_budget_that_runs_out_among_many_calls_is_counted_as_python_does() {
+async fn a_budget_that_runs_out_among_many_calls_is_counted_as_the_table_has_it() {
     let golden: Value = serde_json::from_str(GOLDEN).unwrap();
     let golden = &golden;
     let cases = golden["cases"].as_object().unwrap().iter();

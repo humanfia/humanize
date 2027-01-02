@@ -26799,26 +26799,14 @@
    "session": "test"
   },
   {
+   "error": {
+    "code": -32602,
+    "message": "workspaces.add takes idem as 1 to 64 characters."
+   },
    "method": "workspaces.add",
    "params": {
     "idem": "",
     "workspace": "<root>/home"
-   },
-   "result": {
-    "here": "",
-    "kept": "<root>/home",
-    "workspaces": [
-     {
-      "chats": 0,
-      "epics": 0,
-      "here": false,
-      "last": "",
-      "name": "home",
-      "path": "<root>/home",
-      "running": false,
-      "there": true
-     }
-    ]
    },
    "session": "test"
   },
@@ -26847,26 +26835,14 @@
    "session": "test"
   },
   {
+   "error": {
+    "code": -32602,
+    "message": "workspaces.add takes idem as 1 to 64 characters."
+   },
    "method": "workspaces.add",
    "params": {
     "idem": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
     "workspace": "<root>/home"
-   },
-   "result": {
-    "here": "",
-    "kept": "<root>/home",
-    "workspaces": [
-     {
-      "chats": 0,
-      "epics": 0,
-      "here": false,
-      "last": "",
-      "name": "home",
-      "path": "<root>/home",
-      "running": false,
-      "there": true
-     }
-    ]
    },
    "session": "test"
   },

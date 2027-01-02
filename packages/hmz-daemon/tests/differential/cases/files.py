@@ -19,14 +19,7 @@ def coded(said: bytes) -> str:
     return base64.b64encode(said).decode()
 
 
-@case(
-    differs={
-        "/calls/8/error/code": (
-            "bytes that are no base64 are bad params",
-            "-32602",
-        )
-    }
-)
+@case()
 def refusals(on: Side) -> None:
     client = on.start()
     for size in (-1, 0, LARGEST, LARGEST + 1):

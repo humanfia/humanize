@@ -1,6 +1,9 @@
 use super::*;
 use crate::catalog::skills::{Skill, named};
 
+/// A role type, up to what it sets.
+const HEAD: &str = "from hmz.flows import Agent\nclass A(Agent):\n";
+
 fn skill(at: &Path, name: &str) {
     let at = at.join("skills").join(name);
     fs::create_dir_all(&at).unwrap();
@@ -85,9 +88,9 @@ fn an_installed_flow_holds_the_skills_it_names() {
     let url = format!("{}#x", skills.url());
     flow(&theirs.join("inner"), "inner");
     skill(&theirs.join("inner"), "own");
-    let text = format!("class A:\n    _skills = ('{url}', 'own')\n");
+    let text = format!("{HEAD}    skills = ('{url}', 'own')\n");
     fs::write(theirs.join("inner/roles.py"), text).unwrap();
-    assert_eq!(named(&theirs.join("inner")), std::slice::from_ref(&url));
+    assert_eq!(named(&theirs.join("inner")).0, std::slice::from_ref(&url));
     let done = held.catalog.install("@theirs/inner", "").unwrap();
     assert_eq!(done.skills[&url], ["x"]);
     let at = held.catalog.kept("theirs").join("installed/inner");
@@ -116,7 +119,7 @@ fn a_flow_whose_skills_are_elsewhere_is_given_none() {
     fs::create_dir(&own).unwrap();
     let at = theirs.join("inner");
     flow(&at, "inner");
-    let text = format!("class A:\n    _skills = ('{}',)\n", skills.url());
+    let text = format!("{HEAD}    skills = ('{}',)\n", skills.url());
     fs::write(at.join("roles.py"), text).unwrap();
     std::os::unix::fs::symlink(&own, at.join("skills")).unwrap();
     let why = held.catalog.install("@theirs/inner", "").unwrap_err();

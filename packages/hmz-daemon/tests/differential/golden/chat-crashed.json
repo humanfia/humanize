@@ -185,6 +185,10 @@
    "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"crash\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 2>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 2>\", \"name\": \"<agent 2>-claude@local-<uuid 2>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n"
   },
+  "data/hmz/chats/<root>-project/<stamp 2>/host.log": {
+   "mode": "0o600",
+   "text": "hmz-daemon: the chat ended failed: HarnessUnrecoverable: Command 'claude' returned non-zero exit status 9.\n"
+  },
   "data/hmz/chats/<root>-project/<stamp 2>/sessions/claude/projects/<root>-project/<uuid 2>.jsonl": {
    "mode": "0o644",
    "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 2>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 10>\", \"message\": {\"role\": \"user\", \"content\": \"crash\"}}\n"

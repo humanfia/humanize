@@ -380,7 +380,7 @@
   },
   "data/hmz/ai/<hex 4>/forgotten.yaml": {
    "mode": "0o600",
-   "text": "- <stamp 4>\n"
+   "text": "- \"<stamp 4>\"\n"
   },
   "data/hmz/chats/<root>-project/<stamp 3>/chat.jsonl": {
    "mode": "0o644",
@@ -980,7 +980,7 @@
      "seq": 27,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: runs.get takes no epic.",
+     "text": "failed: Refused: runs.get takes no epic.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1085,7 +1085,7 @@
      "seq": 33,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: runs.get takes no epic.",
+     "text": "failed: Refused: runs.get takes no epic.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1190,7 +1190,7 @@
      "seq": 39,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: chat.list is out of Ai-chan's scope: the daemon.",
+     "text": "failed: Refused: chat.list is out of Ai-chan's scope: the daemon.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1426,7 +1426,7 @@
      "seq": 51,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: chat.get is out of Ai-chan's scope: the daemon.",
+     "text": "failed: Refused: chat.get is out of Ai-chan's scope: the daemon.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1531,7 +1531,7 @@
      "seq": 57,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: chat.archive is out of Ai-chan's scope: the daemon.",
+     "text": "failed: Refused: chat.archive is out of Ai-chan's scope: the daemon.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1636,7 +1636,7 @@
      "seq": 63,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: runs.usage is out of Ai-chan's scope: the daemon.",
+     "text": "failed: Refused: runs.usage is out of Ai-chan's scope: the daemon.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1880,7 +1880,7 @@
      "seq": 75,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: settings.get is out of Ai-chan's scope: the workspace <root>/other.",
+     "text": "failed: Refused: settings.get is out of Ai-chan's scope: the workspace <root>/other.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1985,7 +1985,7 @@
      "seq": 81,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: settings.set is out of Ai-chan's scope: the daemon.",
+     "text": "failed: Refused: settings.set is out of Ai-chan's scope: the daemon.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -2090,7 +2090,7 @@
      "seq": 87,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: files.write takes no workspace, path, text.",
+     "text": "failed: Refused: files.write takes no workspace, path, text.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -2195,7 +2195,7 @@
      "seq": 93,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: chat.start is out of Ai-chan's scope: the workspace <root>/other.",
+     "text": "failed: Refused: chat.start is out of Ai-chan's scope: the workspace <root>/other.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -2300,7 +2300,7 @@
      "seq": 99,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: Ai-chan cannot call aichan.list.",
+     "text": "failed: Refused: Ai-chan cannot call aichan.list.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -2405,7 +2405,7 @@
      "seq": 105,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: Ai-chan cannot reach an Ai-chan conversation.",
+     "text": "failed: Refused: Ai-chan cannot reach an Ai-chan conversation.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -2510,7 +2510,7 @@
      "seq": 111,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: There is no method no.such.",
+     "text": "failed: Refused: There is no method no.such.",
      "tokens": {},
      "type": "event",
      "whose": ""

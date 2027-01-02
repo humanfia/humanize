@@ -34,11 +34,21 @@ fn the_skills_roles_name_are_read_off_every_file_of_a_flow() {
     let of = |name: &str, text: &str| fs::write(root.path().join(name), text).unwrap();
     of(
         "a.py",
-        "class R:\n    _skills = ('https://h/s#x', 'local-one')\n\
-         class S:\n    _skills: tuple[str, ...] = ('https://h/s', 'https://h/s#x')\n",
+        "from hmz.flows import Agent\n\
+         class R(Agent):\n    skills = ('https://h/s#x', 'local-one')\n\
+         class S(Agent):\n    skills: tuple[str, ...] = ('https://h/s', 'https://h/s#x')\n",
     );
     of("b.py", "this is not python(");
-    of("c.py", "class T:\n    _skills: tuple[str, ...]\n");
-    of("d.txt", "class T:\n    _skills = 'https://h/no'\n");
-    assert_eq!(named(root.path()), ["https://h/s#x", "https://h/s"]);
+    of(
+        "c.py",
+        "from hmz.flows import Agent\nclass T(Agent):\n    skills: tuple[str, ...]\n    _skills = ('https://h/old',)\n",
+    );
+    of(
+        "d.txt",
+        "from hmz.flows import Agent\nclass T(Agent):\n    skills = 'https://h/no'\n",
+    );
+    let (skills, gone) = named(root.path());
+    assert_eq!(skills, ["https://h/s#x", "https://h/s"]);
+    let said = "'c.py' sets _skills, which is no longer read: name it skills";
+    assert_eq!(gone, [said]);
 }

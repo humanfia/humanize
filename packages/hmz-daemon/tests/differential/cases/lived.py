@@ -20,14 +20,11 @@ from typing import TYPE_CHECKING, Any
 from homes import ECHO, VERSIONS, lays, things
 from sides import PATIENCE
 
-from . import case, puts
+from . import case
 from .backups import went
 from .chat import AGENT, codex, ended, listens, talker
-from .drivers import NAMED, OWN
 from .epic import attached, rests
-from .flows import ADDING
-from .flowverses import commit, put
-from .written import MADE, carries
+from .written import carries
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -38,133 +35,9 @@ if TYPE_CHECKING:
 #: What a home has that is none of hmz's, and is there because a case runs in it.
 _OURS = ("bin", "tmp", "daemon.out", "claude/standin.log", "claude/heard.log")
 
-#: What a home with drivers of somebody else's differs in as it is read.
-KINDS = {
-    r"/calls/\d+/result/envs": (
-        "a driver somebody installed is an env kind too: an environment can be put on it",
-        r'\["local", "ssh", "docker", "swarm", "apple-container", "slurm", "skybox"\]',
-    )
-}
-#: What is said of a driver that will not load any more.
-UNLOADED = {
-    r"/calls/\d+/result/((harness_drivers/\d+|touched)/)?error": (
-        "why a driver does not load is said by its process, which has no exception's name first",
-        puts((r"^ValueError: ", "the harness driver echo-cli cannot be loaded: ")),
-    ),
-}
-#: And of a chat with it, begun or carried on. Whoever asks for one is refused by the same code,
-#: 400, which is compared, and in other words: Python says "unknown CLI 'echo-cli'" of a driver
-#: that is installed, and Rust why it does not load.
-MISSING = {
-    r"/calls/\d+/error/message": (
-        "an agent whose driver does not load is refused with why it does not",
-        r"echo-cli/echo-small: the harness driver echo-cli cannot be loaded: .* 'hmz\.model'",
-    ),
-    r"/calls/\d+/found/run/hmz/hosts/\d+\.json(\.lock)?": (
-        "the runner of the chat finds that, and waits a minute for another, as after any refusal",
-        "new, -rw-------",
-    ),
-}
-#: What of a package is the user's alone, where a URL may be kept that says how it signs in.
-PRIVATE = {
-    r"/calls/\d+/found/(data/hmz/flowverses/theirs/(clones|installed)|run/hmz/pinned/<hex \d+>)"
-    r"/[^/]+": (
-        "a clone, a checkout and what is installed of one are their user's alone",
-        r"(new, |drwxr-xr-x to )drwx------",
-    )
-}
-
-#: The index of a clone, which git writes anew where it is asked what was changed there.
-_INDEX = "data/hmz/flowverses/(more|theirs)/clones/<hex \\d+>/\\.git/index"
-_UNWRITTEN = "nothing is written in a clone that is only asked of"
-#: The log of a run that an earlier hmz left going, which says that its runner died.
-_LOG = r"data/hmz/(chats|epics)/<root>-project/<stamp \d+>/host\.log"
-_OWNED = "what a run says as it goes is its user's alone, whoever writes it down"
-#: What is told of both by the files that a daemon left, and by what is not as it was before.
-UNWRITTEN = {f"/files/{_INDEX}": (_UNWRITTEN, "<absent>")}
-UNCHANGED = {rf"/calls/\d+/found/{_INDEX}": (_UNWRITTEN, "as it was")}
-#: What of a daemon is written down once something came of a run.
-NOTICED = {
-    r"/calls/\d+/found/state/hmz/notices\.last": (
-        "the number of the last notice is kept, so that no daemon gives it to another",
-        "new, -rw-------",
-    )
-}
-#: What a runner that ended before it had a run to go on with wrote of that.
-LOGGED = {
-    r"/calls/\d+/found/run/hmz/daemon\.log": (
-        "hmz-daemon(1): what a runner wrote ahead of its run is in daemon.log",
-        "written",
-    )
-}
-#: What the controller leaves that started a worker of a flow here: the node of this machine, which
-#: stays for whoever asks next.
-_NODE = "coganchor(1): the node on this machine starts the workers of flows here"
-_NODES = {
-    r"/calls/\d+/found/run/hmz/flow\.(json|json\.lock|log)": (_NODE, "new, -rw-------"),
-    r"/calls/\d+/found/run/hmz/flow\.sock": (_NODE, "new, srw-------"),
-}
-#: What a chat leaves beside the files of an earlier hmz, whose shared cog had another name.
-_COG = "coganchor(1): the node that runs agents is `harness`; the files of an earlier one are left"
-TALKED = {
-    r"/calls/\d+/found/run/hmz/cog\.(json|sock)": (_COG, "<absent>"),
-    r"/calls/\d+/found/run/hmz/harness\.(json|json\.lock|log)": (
-        _COG,
-        "new, -rw-------",
-    ),
-    r"/calls/\d+/found/run/hmz/harness\.sock": (_COG, "new, srw-------"),
-}
-#: What a runner leaves beside: what it started, which whoever finds it gone waits for.
-STARTED = _NODES | {
-    r"/calls/\d+/found/run/hmz/hosts/\d+\.json\.lock": (
-        "REQ-DAEMON-026: what a runner started is written down beside its lock",
-        "written",
-    ),
-}
-#: What a daemon leaves that asked what a flow declares, for which it had no controller before.
-_ASKED = "whoever asks what a flow declares has the controller start its worker"
-ASKED = _NODES | {
-    r"/calls/\d+/found/run/hmz/coganchor\.json": (_ASKED, "written"),
-    r"/calls/\d+/found/run/hmz/coganchor\.sock": (
-        _ASKED,
-        "srwxr-xr-x to srw-------",
-    ),
-}
-#: The same of a home that has none yet.
-IDENTIFIED = {r"/calls/\d+/found/state/hmz/machine-id": (_NODE, "new, -rw-------")}
-#: What an earlier hmz installed out of a flowverse, once that is fetched again as a daemon starts.
-CLOSED = {
-    r"/calls/\d+/found/data/hmz/flowverses/(more|theirs)/installed/[^/]+": (
-        "what is installed out of a flowverse is its user's alone, whoever installed it",
-        "drwxr-xr-x to drwx------",
-    )
-}
-OWNED = {f"/files/{_LOG}/mode": (_OWNED, "0o600")}
-MADE_OWNED = {rf"/calls/\d+/found/{_LOG}": (_OWNED, "new, -rw-------")}
-
-
-#: What the driver of somebody else's in the home of a version imports of what is no more, and where
-#: that is now. The homes of the earlier ones are as they were: what becomes of a driver that loads
-#: no more is seen there.
-_MENDED = {
-    "3c92922b0": (
-        "from hmz.coganchor.types import Model",
-        "from hmz.harnessdrivers.engine import Model",
-    ),
-}
-
 
 def laid(on: Side, version: str) -> None:
     lays(on, version)
-    if version in _MENDED and on.side == "rust":
-        was, now = _MENDED[version]
-        # The one installed, and what it was installed from.
-        for at in (on.data / "hmz/harnessdrivers", on.root / "srv"):
-            driver = at / "echo-cli/echo_cli_driver.py"
-            text = driver.read_text()
-            assert was in text
-            driver.write_text(text.replace(was, now))
-            on.had[driver] = driver.read_bytes()
     on.program("claude", talker())
     on.program("codex", codex())
     on.program("echo-cli", ECHO)
@@ -306,7 +179,7 @@ def changed(
         elif was != is_:
             into[name] = "written" if was[0] == is_[0] else f"{was[0]} to {is_[0]}"
         elif is_index:
-            # Said by both, or what else is called by a digest would be told by another number.
+            # Said too, or what else is called by a digest would be told by another number.
             into[name] = "as it was"
     on.says("not as it was", said)
     on.says("not as it was of the indexes of clones", indexes)
@@ -316,14 +189,6 @@ def settles(client: Session) -> None:
     """Waits for a daemon to have done what it does as it starts."""
     del client
     time.sleep(3)
-
-
-def idles(on: Side) -> None:
-    """The daemon starts, is asked nothing, and ends."""
-    before = stands(on)
-    settles(on.start())
-    on.stop()
-    changed(on, before)
 
 
 def names(on: Side, kind: str) -> list[tuple[str, str]]:
@@ -424,90 +289,6 @@ def recorded(on: Side, kind: str, task: str) -> Path:
     raise AssertionError(f"no {kind} began with {task}")
 
 
-def keeps(on: Side) -> None:
-    """Accounts, nous, machines, settings, workspaces and secrets, each made, changed, removed."""
-    before = stands(on)
-    client = on.start()
-    where = str(on.project)
-    env = {"way": "env", "answers": {"ANTHROPIC_API_KEY": "sk-of-nobody-new"}}
-    for method, params in (
-        ("accounts.create", {"cli": "claude", "name": "new", **env}),
-        (
-            "accounts.correct",
-            {"cli": "claude", "name": "work", "answers": env["answers"]},
-        ),
-        ("accounts.copy", {"cli": "claude", "name": "new", "into": "opencode"}),
-        ("accounts.remove", {"cli": "codex", "name": "own"}),
-        ("accounts.list", {}),
-        ("nous.set", {"name": "smart", "tries": 3}),
-        (
-            "nous.set",
-            {"name": "new", "graph": ["claude@new/claude-haiku-4-5"], "tries": 1},
-        ),
-        ("nous.rename", {"name": "cheap", "to": "cheaper"}),
-        ("nous.list", {}),
-        (
-            "machines.set",
-            {"driver": "ssh", "name": "gpu", "config": {"host": "g.example"}},
-        ),
-        (
-            "machines.set",
-            {"driver": "ssh", "name": "new", "config": {"host": "n.example"}},
-        ),
-        ("machines.remove", {"driver": "docker", "name": "box"}),
-        ("machines.check", {"driver": "skybox", "name": "sky"}),
-        ("machines.remove", {"driver": "ssh", "name": "lab"}),
-        ("machines.list", {}),
-        ("settings.set", {"details": False, "look": {"appearance": "light"}}),
-        (
-            "settings.set",
-            {"notifications": {"kinds": {"done": False}}, "every_epic": True},
-        ),
-        ("settings.set", {"workspace": where, "chat": "claude@new/claude-haiku-4-5"}),
-        ("settings.get", {"workspace": where}),
-        ("settings.forget", {"workspace": str(on.root / "one")}),
-        ("workspaces.add", {"workspace": str(on.root / "two")}),
-        ("workspaces.forget", {"workspace": str(on.root / "gone")}),
-        ("workspaces.list", {}),
-        ("secrets.generate", {"name": "new"}),
-        ("secrets.rotate", {"name": "phone"}),
-        ("secrets.revoke", {"name": "laptop"}),
-        ("secrets.list", {}),
-    ):
-        client.call(method, **params)
-    on.stop()
-    changed(on, before)
-
-
-def brings(on: Side) -> None:
-    """Flowverses fetched, a flow installed again and one taken away, drivers brought."""
-    before = stands(on)
-    client = on.start()
-    settles(client)
-    where = {"workspace": str(on.project)}
-    theirs = on.root / "srv/theirs"
-    put(theirs / "flows/inner/new.md", "new\n")
-    commit(theirs, "v1.1.0")
-    client.call("flowverses.fetch", name="theirs")
-    client.call("flowverses.get", name="theirs")
-    client.call("flowverses.install", flow="@theirs/inner")
-    client.call("flowverses.install", flow="@theirs/other")
-    client.call("flowverses.fetch", name="more")
-    client.call("flowverses.install", flow="@more/other")
-    client.call("flowverses.uninstall", flow="@more/other")
-    client.call("flowverses.remove", name="more")
-    client.call("flowverses.list", **where)
-    client.call("flows.list", **where)
-    client.call("flows.setup", **where, flow="@theirs/inner:one")
-    client.call("envdrivers.install", source=str(on.root / "srv/skybox"))
-    client.call("harnessdrivers.install", source=str(on.root / "srv/echo-cli"))
-    client.call("envdrivers.remove", id="skybox")
-    client.call("harnessdrivers.remove", id="echo-cli")
-    client.call("machines.list")
-    on.stop()
-    changed(on, before)
-
-
 def talks(on: Side) -> None:
     """Its chats carried on, whose agents say what they were told, renamed, put away and deleted."""
     before = stands(on)
@@ -567,13 +348,13 @@ def backed(epic: Path) -> int:
 
 
 def lasts(client: Session) -> None:
-    """Has a run go on for long enough that both sides say of it what they look at each second."""
+    """Has a run go on for long enough to be told of what is looked at each second."""
     del client
     time.sleep(2.5)
 
 
 def drops(on: Side) -> None:
-    """Takes away a driver that does not load, which Python tells whoever follows a run of."""
+    """Takes away the driver that does not load, for what follows to be had with the others."""
     at = on.data / "hmz/harnessdrivers/echo-cli"
     if at.exists() and "hmz.model" in (at / "echo_cli_driver.py").read_text():
         shutil.rmtree(at)
@@ -629,24 +410,5 @@ def of(version: str, does: Callable[[Side], None]) -> Callable[[Side], None]:
 
 
 for _version in VERSIONS:
-    # Its guide's driver imports `hmz.model`, which is no more; that of the last is `_MENDED`.
-    _unloaded, _missing = UNLOADED, MISSING
-    _started, _asked = STARTED | IDENTIFIED, ASKED | IDENTIFIED
-    if _version == "3c92922b0":
-        _unloaded = _missing = {}
-        _started, _asked = STARTED, ASKED
-    # Whoever held a run of 0.4.5 wrote its log beside the record of it already.
-    _files, _found = OWNED, OWNED | MADE_OWNED
-    if _version == "0.4.5":
-        _files = _found = {}
-    _left = _found | UNWRITTEN | UNCHANGED | CLOSED
-    case(drives=True, differs=_left)(of(_version, idles))
-    _read = _left | OWN | NAMED | ADDING | KINDS | _asked | _unloaded
-    case(drives=True, differs=_read)(of(_version, read))
-    case(drives=True, differs=_left)(of(_version, keeps))
-    case(drives=True, differs=_found | OWN | PRIVATE | _asked | _unloaded)(
-        of(_version, brings)
-    )
-    _over = _files | _left | NOTICED
-    case(drives=True, differs=_over | LOGGED | TALKED | _missing)(of(_version, talks))
-    case(drives=True, differs=_over | MADE | _started)(of(_version, runs))
+    for _does in (read, talks, runs):
+        case(drives=True)(of(_version, _does))

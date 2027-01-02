@@ -266,19 +266,15 @@ class Reader(Agent):
     tools = (ReflectiveTool("look", "Looks.", look),)
 class Fenced(Agent):
     permission = Permission(granular=(deny("~/.ssh"), read_only("."), allow("./out")))
-class Earlier(Agent):
-    _permission = Permission(preset="read-only")
-    _skills = ("review",)
 class Agents(AgentCollection):
     reader: Reader
     fenced: Fenced
-    earlier: Earlier
     plain: Agent
     many: tuple[Reader, ...]
 @flow
 async def main(task, *, agents: Agents, envs: EnvCollection, params: FlowParams, ctx):
     reader, fenced, plain = agents["reader"], agents["fenced"], agents["plain"]
-    earlier, (one,) = agents["earlier"], agents["many"]
+    (one,) = agents["many"]
     narrower = Permission(preset="read-only", network=False, granular=(deny("./x"),))
     narrow = reader.derive(permission=narrower, skills=("build",))
     # What an agent says is what may be asked of it, and what one may ask less than.
@@ -296,18 +292,18 @@ async def main(task, *, agents: Agents, envs: EnvCollection, params: FlowParams,
         "one derived from less": again.permission == less,
         "that it was derived from": reader.permission == Reader.permission,
         "its type": Reader.permission == Permission(preset="read-only", network=False),
-        "by the names before": earlier.permission == Earlier._permission
-        and (reader._permission, reader._skills) == (reader.permission, reader.skills),
-        "skills": [reader.skills, narrow.skills, fenced.skills, earlier.skills]
-        == [("review", "build"), ("build",), (), ("review",)],
+        "nothing by the names before": not hasattr(reader, "_permission")
+        and not hasattr(reader, "_skills"),
+        "skills": [reader.skills, narrow.skills, fenced.skills]
+        == [("review", "build"), ("build",), ()],
         "tools": [reader.tools, narrow.tools, plain.tools]
         == [Reader.tools, Reader.tools, ()],
     }
 """,
     )
-    given = {"reader": "A1", "fenced": "A2", "earlier": "A3", "plain": "A4"}
+    given = {"reader": "A1", "fenced": "A2", "plain": "A3"}
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
-        run = started(daemon, at, agents={**given, "many": ["A5"]})
+        run = started(daemon, at, agents={**given, "many": ["A4"]})
         said = run.result()["value"]
         assert [one for one, is_so in said.items() if not is_so] == []
         assert len(said) == 12

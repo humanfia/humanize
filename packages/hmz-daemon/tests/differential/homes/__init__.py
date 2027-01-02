@@ -1,9 +1,8 @@
 """Whole homes, each as an earlier hmz left it when it was killed, laid out where a case runs.
 
-`<version>.tar.xz` was made by :mod:`homes.make`, by the code of that version, at a path, on a
-machine and by a user that are nobody's. Laid out, it is the home of whoever runs this: the path
-is that of the case, wherever a file or a name of one says it, and so is what is named after a
-digest of it.
+`<version>.tar.xz` was made by the code of that version, at a path, on a machine and by a user
+that are nobody's. Laid out, it is the home of whoever runs this: the path is that of the case,
+wherever a file or a name of one says it, and so is what is named after a digest of it.
 """
 
 from __future__ import annotations
@@ -21,7 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cases.flowverses import commit
-from sides import ORACLE, PYTHON
+from sides import PYTHON
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -29,7 +28,7 @@ if TYPE_CHECKING:
     from sides import Side
 
 __all__ = [
-    "AT", "ECHO", "HERE", "HOST", "MACHINE", "SOCKETS", "VERSIONS", "flat", "lays", "machine",
+    "AT", "ECHO", "HERE", "MACHINE", "SOCKETS", "VERSIONS", "flat", "lays", "machine",
     "moves", "things",
 ]  # fmt: skip
 
@@ -40,7 +39,6 @@ VERSIONS = tuple(
 #: Where each was made, as long as the path of a case's own home; on which machine, by its name
 #: and its id.
 AT = "/srv/somebody/home-of-an-older1"
-HOST = "their-machine"
 MACHINE = "0123456789abcdef0123456789abcdef"
 #: The file that names its sockets, which no archive holds.
 SOCKETS = "sockets"
@@ -203,13 +201,12 @@ def _digests(on: Side, root: str) -> None:
 
 
 def _site(on: Side, driver: str) -> str:
-    """What the environment of a driver is called for the Python this side runs drivers on."""
+    """What the environment of a driver is called for the Python drivers are run on."""
     (manifest,) = on.data.glob(f"hmz/*drivers/{driver}/hmz.toml")
     needs = tomllib.loads(manifest.read_text())["dependencies"]
     asks = """import json, platform, sys
 print(json.dumps({"python": "%d.%d" % sys.version_info[:2], "implementation":
 sys.implementation.name, "platform": f"{sys.platform}-{platform.machine()}"}))"""
-    runs = ORACLE / ".venv/bin/python" if on.side == "python" else PYTHON
-    said = subprocess.run([str(runs), "-c", asks], capture_output=True, check=True)
+    said = subprocess.run([str(PYTHON), "-c", asks], capture_output=True, check=True)
     wanted = {**json.loads(said.stdout), "dependencies": needs}
     return hashlib.sha256(json.dumps(wanted, sort_keys=True).encode()).hexdigest()[:16]

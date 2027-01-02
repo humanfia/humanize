@@ -561,6 +561,17 @@
      {
       "client": "c1",
       "said": {
+       "do": "start",
+       "flow": "one",
+       "task": "it"
+      }
+     }
+    ],
+    [
+     "ask",
+     {
+      "client": "c1",
+      "said": {
        "do": "say",
        "text": "hello"
       }

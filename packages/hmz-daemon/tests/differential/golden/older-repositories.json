@@ -672,9 +672,9 @@
         "manifest.json"
        ],
        "humanize": "0.0.0",
-       "machine": "<machine>-with-glibc2.43",
+       "machine": "<machine>",
        "made": "<time>",
-       "python": "<version>",
+       "python": "",
        "redacted": [
         "every account's own variables, by value, less what the run says it ran",
         "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -745,9 +745,9 @@
         "manifest.json"
        ],
        "humanize": "0.0.0",
-       "machine": "<machine>-with-glibc2.43",
+       "machine": "<machine>",
        "made": "<time>",
-       "python": "<version>",
+       "python": "",
        "redacted": [
         "every account's own variables, by value, less what the run says it ran",
         "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -875,9 +875,9 @@
         "manifest.json"
        ],
        "humanize": "0.0.0",
-       "machine": "<machine>-with-glibc2.43",
+       "machine": "<machine>",
        "made": "<time>",
-       "python": "<version>",
+       "python": "",
        "redacted": [
         "every account's own variables, by value, less what the run says it ran",
         "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -2013,9 +2013,9 @@
         "manifest.json"
        ],
        "humanize": "0.0.0",
-       "machine": "<machine>-with-glibc2.43",
+       "machine": "<machine>",
        "made": "<time>",
-       "python": "<version>",
+       "python": "",
        "redacted": [
         "every account's own variables, by value, less what the run says it ran",
         "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -2086,9 +2086,9 @@
         "manifest.json"
        ],
        "humanize": "0.0.0",
-       "machine": "<machine>-with-glibc2.43",
+       "machine": "<machine>",
        "made": "<time>",
-       "python": "<version>",
+       "python": "",
        "redacted": [
         "every account's own variables, by value, less what the run says it ran",
         "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -2216,9 +2216,9 @@
         "manifest.json"
        ],
        "humanize": "0.0.0",
-       "machine": "<machine>-with-glibc2.43",
+       "machine": "<machine>",
        "made": "<time>",
-       "python": "<version>",
+       "python": "",
        "redacted": [
         "every account's own variables, by value, less what the run says it ran",
         "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",

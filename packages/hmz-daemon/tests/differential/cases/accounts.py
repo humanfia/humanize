@@ -5,25 +5,13 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from . import case, puts
+from . import case
 from .chat import standin
 
 if TYPE_CHECKING:
     from sides import Side
 
 KEY = "sk-of-nobody"
-#: What is said where the CLI asked is on no `PATH`.
-_MISSING = (
-    "the daemon starts it, and says itself that it is not there",
-    r"claude would not say what it runs: claude is not installed on this machine\.",
-)
-
-#: What signs a CLI in under the swaps of its account, where `accounts.login` names it.
-_PLAIN = "what runs a program as it is, held to swaps, is a mode of coganchor's own now"
-LOGIN = {
-    r"/calls/\d+/result/argv/1": (_PLAIN, puts(("^cog$", "internal"))),
-    r"/calls/\d+/result/argv/2": (_PLAIN, puts(("^--plain$", "plain"))),
-}
 
 
 def later() -> None:
@@ -36,7 +24,7 @@ def none(on: Side) -> None:
     on.start().call("accounts.list")
 
 
-@case(drives=True, differs={"/calls/5/error/message": _MISSING})
+@case(drives=True)
 def kept(on: Side) -> None:
     client = on.start()
     mine = {"cli": "claude", "name": "mine"}
@@ -59,7 +47,7 @@ def kept(on: Side) -> None:
     client.call("accounts.list")
 
 
-@case(drives=True, differs={"/calls/24/error/message": _MISSING} | LOGIN)
+@case(drives=True)
 def refused(on: Side) -> None:
     client = on.start()
     for said in (
@@ -81,7 +69,7 @@ def refused(on: Side) -> None:
     client.call("accounts.models", cli="nobody", name="a")
 
 
-@case(drives=True, differs=LOGIN)
+@case(drives=True)
 def signed_into(on: Side) -> None:
     on.program("claude", standin())
     client = on.start()

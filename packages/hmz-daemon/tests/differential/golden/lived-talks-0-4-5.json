@@ -23,7 +23,7 @@
   {
    "error": {
     "code": 400,
-    "message": "-a 'assistant=echo-cli/echo-small': unknown CLI 'echo-cli'; see the CLI reference for supported names"
+    "message": "echo-cli/echo-small: the harness driver echo-cli cannot be loaded: echo_cli_driver:EchoCliDriver will not load: ModuleNotFoundError: No module named 'hmz.model'"
    },
    "method": "chat.start",
    "params": {
@@ -658,6 +658,8 @@
     "data/hmz/chats/<root>-project/<stamp 9>/sessions/claude/projects": "gone",
     "data/hmz/chats/<root>-project/<stamp 9>/sessions/claude/projects/<root>-project": "gone",
     "data/hmz/chats/<root>-project/<stamp 9>/sessions/claude/projects/<root>-project/<uuid 3>.jsonl": "gone",
+    "data/hmz/flowverses/more/installed/other": "drwxr-xr-x to drwx------",
+    "data/hmz/flowverses/theirs/installed/inner": "drwxr-xr-x to drwx------",
     "data/hmz/harnessdrivers/echo-cli": "gone",
     "data/hmz/harnessdrivers/echo-cli/.installed.json": "gone",
     "data/hmz/harnessdrivers/echo-cli/echo_cli_driver.py": "gone",
@@ -723,6 +725,7 @@
     "run/hmz/coganchor.json": "written",
     "run/hmz/coganchor.sock": "srwxr-xr-x to srw-------",
     "run/hmz/daemon.json": "gone",
+    "run/hmz/daemon.log": "written",
     "run/hmz/daemon.sock": "gone",
     "run/hmz/homes/<home 1>": "gone",
     "run/hmz/homes/<home 1>/given": "gone",
@@ -759,17 +762,20 @@
     "run/hmz/hosts/13.json.lock": "new, -rw-------",
     "run/hmz/hosts/14.json": "new, -rw-------",
     "run/hmz/hosts/14.json.lock": "new, -rw-------",
+    "run/hmz/hosts/15.json": "new, -rw-------",
+    "run/hmz/hosts/15.json.lock": "new, -rw-------",
     "run/hmz/name": "new, -rw-------",
     "srv/own.git/refs/heads/main": "written",
     "state/hmz/envs/project-<hex 4>/worktrees/head-<hex 8>/landed.txt": "written",
-    "state/hmz/machine-id": "new, -rw-------"
+    "state/hmz/machine-id": "new, -rw-------",
+    "state/hmz/notices.last": "new, -rw-------"
    }
   },
   {
    "case": "not as it was of the indexes of clones",
    "found": {
-    "data/hmz/flowverses/more/clones/<hex 11>/.git/index": "written",
-    "data/hmz/flowverses/theirs/clones/<hex 12>/.git/index": "written",
+    "data/hmz/flowverses/more/clones/<hex 11>/.git/index": "as it was",
+    "data/hmz/flowverses/theirs/clones/<hex 12>/.git/index": "as it was",
     "project/.git/index": "as it was",
     "run/hmz/backup/own/.git/index": "written",
     "run/hmz/pinned/<hex 13>/<hex 14>/.git/index": "as it was",
@@ -785,7 +791,7 @@
   },
   "data/hmz/ai/<hex 10>/forgotten.yaml": {
    "mode": "0o600",
-   "text": "- <stamp 10>\n"
+   "text": "- \"<stamp 10>\"\n"
   },
   "data/hmz/chats/<root>-project/<stamp 2>/chat.jsonl": {
    "mode": "0o644",
@@ -834,12 +840,6 @@
   "data/hmz/chats/<root>-project/<stamp 8>/sessions/claude/projects/<root>-project/<uuid 5>.jsonl": {
    "mode": "0o644",
    "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 5>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 8>\", \"message\": {\"role\": \"user\", \"content\": \"one\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 5>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 9>\", \"message\": {\"id\": \"<uuid 10>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: one\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 5>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 11>\", \"message\": {\"role\": \"user\", \"content\": \"two\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 5>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 12>\", \"message\": {\"id\": \"<uuid 13>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: two\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
-  },
-  "data/hmz/flowverses/more/clones/<hex 11>/.git/index": {
-   "bytes": 489
-  },
-  "data/hmz/flowverses/theirs/clones/<hex 12>/.git/index": {
-   "bytes": 579
   }
  },
  "heard": {

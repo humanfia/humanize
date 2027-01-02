@@ -360,7 +360,7 @@
   },
   "data/hmz/flowverses/theirs/clones/<hex 3>/flows/inner/roles.py": {
    "mode": "0o644",
-   "text": "class A:\n    _skills = ('file://<root>/srv/acme/skills#none',)\n"
+   "text": "from hmz.flows import Agent\n\n\nclass A(Agent):\n    skills = ('file://<root>/srv/acme/skills#none',)\n"
   },
   "data/hmz/flowverses/theirs/clones/<hex 3>/flows/inner/version": {
    "mode": "0o644",
@@ -387,7 +387,7 @@
    "text": "format = \"0\"\ntype = \"flow\"\nid = \"inner\"\nname = \"The inner\"\ndescription = \"About inner\"\n[entries.main]\nfunction = \"__init__:main\"\nname = \"main\"\n"
   },
   "data/hmz/flowverses/theirs/tags.json": {
-   "mode": "0o644",
+   "mode": "0o600",
    "text": "{\n  \"file://<root>/srv/flows\": {\n    \"tags\": [\n      [\n        \"v1.0.0\",\n        \"<hex 4>\"\n      ]\n    ],\n    \"error\": \"\",\n    \"bad\": {},\n    \"refs\": {}\n  }\n}"
   }
  },

@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 from . import case
 from .chat import ended, listens
-from .drivers import OWN
 from .flowverses import put
 
 if TYPE_CHECKING:
@@ -89,7 +88,7 @@ print(json.dumps({"session": mine, "answer": " | ".join(told)}))
 AGENT = "nested/any"
 
 
-@case(drives=True, differs=OWN)
+@case(drives=True)
 def nested(on: Side) -> None:
     """A chat with it is had, gone on with once it has ended, and asked of while it is not going."""
     source = on.root / "srv/nested"

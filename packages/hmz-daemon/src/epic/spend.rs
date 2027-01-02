@@ -306,7 +306,7 @@ mod tests {
     }
 
     /// Each run on the day it was begun on, over midnights that end a month, a year and a leap
-    /// day, as the Python daemon says it, from its own `tests/tables/usage.py`.
+    /// day, as `tests/tables/usage.json` has it.
     #[test]
     fn what_was_spent_is_said_of_its_day() {
         let table: Value =

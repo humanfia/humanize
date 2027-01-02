@@ -72,7 +72,7 @@
    "case": "left",
    "found": [
     "CancelledError",
-    "did: more",
+    "SessionError: <agent 1> was stopped",
     "ran"
    ]
   },
@@ -135,23 +135,19 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./unwinds:unwinds\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 1>\", \"ref\": \"unwinds:unwinds\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"another\": true}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 2>\", \"name\": \"<agent 1>-claude@local-<uuid 2>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./unwinds:unwinds\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": true, \"attempt\": \"<attempt 1>\", \"ref\": \"unwinds:unwinds\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"another\": true}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/resume.jsonl": {
    "mode": "0o644",
-   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"unwinds:unwinds\"}\n{\"t\":\"session\",\"id\":1,\"role\":\"worker\",\"harness\":\"claude\",\"model\":\"claude-haiku-4-5\",\"session\":\"<uuid 1>\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"said\",\"value\":\"did: first\"}\n{\"t\":\"session\",\"id\":1,\"role\":\"worker\",\"harness\":\"claude\",\"model\":\"claude-haiku-4-5\",\"session\":\"<uuid 2>\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"session\",\"value\":{\"\\u0000session\":{\"harness\":\"claude\",\"id\":\"<uuid 1>\",\"at\":\"<root>/data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/.kept/<hex 4>\",\"role\":\"worker\"}}}\n{\"t\":\"set\",\"id\":1,\"key\":\"left\",\"value\":[\"CancelledError\",\"did: more\",\"ran\\n\"]}\n{\"t\":\"end\",\"id\":1,\"ok\":false}\n"
+   "text": "{\"t\":\"journal\",\"v\":1}\n{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"<top>\",\"seq\":0,\"ref\":\"unwinds:unwinds\"}\n{\"t\":\"session\",\"id\":1,\"role\":\"worker\",\"harness\":\"claude\",\"model\":\"claude-haiku-4-5\",\"session\":\"<uuid 1>\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"said\",\"value\":\"did: first\"}\n{\"t\":\"set\",\"id\":1,\"key\":\"session\",\"value\":{\"\\u0000session\":{\"harness\":\"claude\",\"id\":\"<uuid 1>\",\"at\":\"<root>/data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/.kept/<hex 4>\",\"role\":\"worker\"}}}\n{\"t\":\"set\",\"id\":1,\"key\":\"left\",\"value\":[\"CancelledError\",\"SessionError: <agent 1> was stopped\",\"ran\\n\"]}\n{\"t\":\"end\",\"id\":1,\"ok\":false}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/.kept/<hex 4>/projects/<root>-project/<uuid 1>.jsonl": {
    "mode": "0o644",
-   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 3>\", \"message\": {\"role\": \"user\", \"content\": \"first\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 4>\", \"message\": {\"id\": \"<uuid 5>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: first\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 2>\", \"message\": {\"role\": \"user\", \"content\": \"first\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 3>\", \"message\": {\"id\": \"<uuid 4>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: first\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
    "mode": "0o644",
-   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 3>\", \"message\": {\"role\": \"user\", \"content\": \"first\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 4>\", \"message\": {\"id\": \"<uuid 5>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: first\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
-  },
-  "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 2>.jsonl": {
-   "mode": "0o644",
-   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 2>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 6>\", \"message\": {\"role\": \"user\", \"content\": \"more\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 2>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 7>\", \"message\": {\"id\": \"<uuid 8>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: more\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 2>\", \"message\": {\"role\": \"user\", \"content\": \"first\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 3>\", \"message\": {\"id\": \"<uuid 4>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: first\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
   }
  },
  "heard": {
@@ -160,11 +156,6 @@
     "model": "claude-haiku-4-5",
     "said": "first",
     "session": "<uuid 1>"
-   },
-   {
-    "model": "claude-haiku-4-5",
-    "said": "more",
-    "session": "<uuid 2>"
    }
   ],
   "standin.log": [
@@ -190,29 +181,6 @@
     ],
     "cwd": "<root>/project",
     "session": "<uuid 1>"
-   },
-   {
-    "argv": [
-     "--print",
-     "--input-format",
-     "stream-json",
-     "--output-format",
-     "stream-json",
-     "--verbose",
-     "--include-partial-messages",
-     "--session-id",
-     "<uuid 2>",
-     "--permission-mode",
-     "bypassPermissions",
-     "--permission-prompt-tool",
-     "stdio",
-     "--settings",
-     "{}",
-     "--model",
-     "claude-haiku-4-5"
-    ],
-    "cwd": "<root>/project",
-    "session": "<uuid 2>"
    }
   ]
  },
@@ -410,147 +378,13 @@
      "type": "stopping"
     },
     {
-     "agent": "<agent 1>",
-     "cli": "claude",
-     "counts": [
-      "cache_read",
-      "cache_write",
-      "input",
-      "output"
-     ],
-     "env": {
-      "anchored": false,
-      "kind": "local",
-      "role": "",
-      "target": "",
-      "workdir": "<root>/project"
-     },
-     "forks": true,
-     "harness": "",
-     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 1>/sessions/claude",
-     "key": "<agent 1>/2",
-     "model": "claude-haiku-4-5",
-     "mono": "<float>",
-     "person": false,
-     "role": "worker",
-     "run": 1,
-     "seq": 9,
-     "type": "opened",
-     "wall": "<float>"
-    },
-    {
-     "agent": "<agent 1>",
-     "at": "<float>",
-     "cli": "claude",
-     "cost": null,
-     "ident": "",
-     "key": "<agent 1>/2",
-     "kind": "begins",
-     "model": "claude-haiku-4-5",
-     "money": "",
-     "mono": "<float>",
-     "run": 1,
-     "seq": 10,
-     "session": "<agent 1>/2",
-     "spent": {},
-     "text": "more",
-     "tokens": {},
-     "type": "event",
-     "whose": ""
-    },
-    {
-     "agent": "<agent 1>",
-     "at": "<float>",
-     "cli": "claude",
-     "cost": null,
-     "ident": "",
-     "key": "<agent 1>/2",
-     "kind": "notice",
-     "model": "claude-haiku-4-5",
-     "money": "",
-     "mono": "<float>",
-     "run": 1,
-     "seq": 11,
-     "session": "<agent 1>/2",
-     "spent": {},
-     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
-     "tokens": {},
-     "type": "event",
-     "whose": ""
-    },
-    {
-     "agent": "<agent 1>",
-     "at": "<float>",
-     "cli": "claude",
-     "cost": null,
-     "ident": "<uuid 2>",
-     "key": "<agent 1>/2",
-     "kind": "text",
-     "model": "claude-haiku-4-5",
-     "money": "",
-     "mono": "<float>",
-     "run": 1,
-     "seq": 12,
-     "session": "<agent 1>/2",
-     "spent": {},
-     "text": "did: more",
-     "tokens": {},
-     "type": "event",
-     "whose": ""
-    },
-    {
-     "agent": "<agent 1>",
-     "at": "<float>",
-     "cli": "claude",
-     "cost": null,
-     "ident": "<uuid 2>",
-     "key": "<agent 1>/2",
-     "kind": "result",
-     "model": "claude-haiku-4-5",
-     "money": "",
-     "mono": "<float>",
-     "run": 1,
-     "seq": 13,
-     "session": "<agent 1>/2",
-     "spent": {
-      "input": 10.0,
-      "output": 7.0
-     },
-     "text": "did: more",
-     "tokens": {
-      "claude-haiku-4-5": 17
-     },
-     "type": "event",
-     "whose": ""
-    },
-    {
-     "agent": "<agent 1>",
-     "at": "<float>",
-     "cli": "claude",
-     "cost": null,
-     "ident": "<uuid 2>",
-     "key": "<agent 1>/2",
-     "kind": "ends",
-     "model": "claude-haiku-4-5",
-     "money": "",
-     "mono": "<float>",
-     "run": 1,
-     "seq": 14,
-     "session": "<agent 1>/2",
-     "spent": {},
-     "text": "",
-     "tokens": {},
-     "type": "event",
-     "whose": ""
-    },
-    {
      "error": "",
      "fields": {},
      "how": "stopped",
      "mono": "<float>",
      "result": null,
      "run": 1,
-     "seq": 15,
+     "seq": 9,
      "type": "ended",
      "why": ""
     }
@@ -694,7 +528,7 @@
      "usage": {
       "cost": 0.0,
       "duration": "<lasting>",
-      "output_tokens": 14
+      "output_tokens": 7
      }
     },
     "waiting": {

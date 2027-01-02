@@ -2,79 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from . import case, puts
+from . import case
 from .flowverses import commit, put, ref, verse
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from sides import Side
-
-#: Where a driver of Humanize's own is, in the package Rust has it of.
-ITS_PACKAGE = puts(
-    (
-        "^<daemon>/packages/hmz-daemon/src/hmz/(env|harness)drivers/builtin/",
-        "<repo>/packages/hmz-drivers/",
-    )
-)
-#: Each side has Humanize's own drivers where its own Python has them, among those a call answers.
-OWN = {
-    r"/calls/\d+/result/(env|harness)_drivers/\d+/at": (
-        "Humanize's own drivers are in the package of each side",
-        ITS_PACKAGE,
-    ),
-}
-
-
-def _described(said: Any) -> object:
-    """What an env driver of Humanize's own said of its settings, as it says it now."""
-    named = puts((r"`runtimes\.", "`machines."))(said)
-    if not isinstance(named, str) or "`machines.slurm." not in named:
-        return named
-    return puts(
-        (
-            r"The fields a runtime under (\S+) has always had, read as they were\.",
-            (
-                r"The settings of a runtime under \1. A `python` or a `via` saved in one\n"
-                r"says nothing, and is read as if it were not there."
-            ),
-        ),
-        (r"(?s)  python: Accepted.*?(?=  run_args: )", ""),
-    )(named)
-
-
-#: What each env driver of Humanize's own says of its settings, by the name they are written under,
-#: and the two the Slurm one has no more.
-NAMED = {
-    r"/calls/\d+/result/env_drivers/\d+/schema/description": (
-        "the settings of a machine are named by `machines`: Python's still said `runtimes`",
-        _described,
-    ),
-    r"/calls/\d+/result/env_drivers/\d+/schema/properties/(python|via)": (
-        "a Slurm machine has no `python` and no `via`, which did nothing",
-        lambda said: "<absent>" if isinstance(said, dict) else None,
-    ),
-}
-#: What the listings of harness drivers differ in besides.
-_LISTED = OWN | {
-    r"/calls/\d+/result/((harness_drivers/\d+|touched)/)?error": (
-        "why a driver does not load is said by its process, which has no exception's name first",
-        puts(
-            (
-                r"^ValueError: (?=(\w+)_driver:)",
-                r"the harness driver \1 cannot be loaded: ",
-            )
-        ),
-    ),
-}
-_LOADED = _LISTED | {
-    r"/calls/3/result/at": (
-        "one of Humanize's own is asked for by its id",
-        ITS_PACKAGE,
-    ),
-}
 
 
 def package(
@@ -87,7 +23,7 @@ def package(
     put(at / f"{driver_id}_driver.py", "raise RuntimeError('not to be run')\n")
 
 
-@case(drives=True, differs=OWN)
+@case(drives=True)
 def env(on: Side) -> None:
     """One env driver installed from everywhere, hidden, and removed."""
     one = on.root / "from"
@@ -145,7 +81,7 @@ def refusals(on: Side) -> None:
     client.call("envdrivers.get", id="none")
 
 
-@case(drives=True, differs=_LOADED)
+@case(drives=True)
 def harness(on: Side) -> None:
     """One harness driver whose code raises, among Humanize's own."""
     one = on.root / "one"
@@ -168,7 +104,7 @@ def skills(on: Side) -> None:
     client.call("harnesses.skills")
 
 
-@case(drives=True, differs=_LISTED)
+@case(drives=True)
 def of_a_workspace(on: Side) -> None:
     """What a project refers to is installed, looked at and removed for it."""
     one, two = on.root / "one", on.root / "two"

@@ -40,6 +40,9 @@
    "found": {
     "error": {
      "code": 409,
+     "data": {
+      "lost": true
+     },
      "message": "this host has closed"
     },
     "result": null
@@ -52,6 +55,9 @@
   {
    "error": {
     "code": 409,
+    "data": {
+     "lost": true
+    },
     "message": "this host has closed"
    },
    "method": "epic.start",

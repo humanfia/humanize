@@ -384,7 +384,7 @@
       ],
       [
        "kept",
-       "refs/hmz/snapshots/first"
+       "refs/hmz/snapshots/<stamp 1>/first"
       ],
       [
        "rewrote",
@@ -413,7 +413,7 @@
       [
        "snapshots",
        [
-        "refs/hmz/snapshots/first"
+        "refs/hmz/snapshots/<stamp 1>/first"
        ]
       ],
       [
@@ -427,7 +427,7 @@
        "bad name",
        [
         "RewindError",
-        "could not snapshot <root>/project: a..b is not a name git keeps a ref under"
+        "could not snapshot <root>/project: <stamp 1>/a..b is not a name git keeps a ref under"
        ]
       ],
       [
@@ -453,13 +453,13 @@
       ],
       [
        "kept there",
-       "refs/hmz/snapshots/second"
+       "refs/hmz/snapshots/<stamp 1>/second"
       ],
       [
        "shared",
        [
-        "refs/hmz/snapshots/first",
-        "refs/hmz/snapshots/second"
+        "refs/hmz/snapshots/<stamp 1>/first",
+        "refs/hmz/snapshots/<stamp 1>/second"
        ]
       ],
       [
@@ -526,13 +526,13 @@
       ],
       [
        "copy",
-       "<root>/state/hmz/envs/project-<hex 3>/clones/copy-<hex 6>"
+       "<root>/state/hmz/envs/project-<hex 3>/clones/copy-<stamp 1>-<hex 6>"
       ],
       [
        "copied",
        [
         0,
-        "<root>/state/hmz/envs/project-<hex 3>/clones/copy-<hex 6>\n.git\n.gitignore\na.txt\nled\nmade\n?? led\n?? made/\n/etc\n",
+        "<root>/state/hmz/envs/project-<hex 3>/clones/copy-<stamp 1>-<hex 6>\n.git\n.gitignore\na.txt\nled\nmade\n?? led\n?? made/\n/etc\n",
         ""
        ]
       ],
@@ -554,7 +554,7 @@
       ],
       [
        "scratch",
-       "<root>/state/hmz/envs/project-<hex 3>/scratch/notes-<hex 7>"
+       "<root>/state/hmz/envs/project-<hex 3>/scratch/notes-<stamp 1>-<hex 7>"
       ],
       [
        "noted",
@@ -564,7 +564,7 @@
        "notes",
        [
         0,
-        "<root>/state/hmz/envs/project-<hex 3>/scratch/notes-<hex 7>\nn\n",
+        "<root>/state/hmz/envs/project-<hex 3>/scratch/notes-<stamp 1>-<hex 7>\nn\n",
         ""
        ]
       ],
@@ -576,7 +576,7 @@
        "released",
        [
         "EnvUnavailable",
-        "the workdir <root>/state/hmz/envs/project-<hex 3>/scratch/notes-<hex 7> is not there"
+        "the workdir <root>/state/hmz/envs/project-<hex 3>/scratch/notes-<stamp 1>-<hex 7> is not there"
        ]
       ],
       [

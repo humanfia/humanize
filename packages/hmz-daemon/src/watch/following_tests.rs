@@ -66,7 +66,7 @@ impl Logs for Rows {
     }
 }
 
-/// The prices `tests/golden/record.py` has.
+/// The prices that `tests/golden` was made with.
 struct Recorded;
 
 impl Pricing for Recorded {

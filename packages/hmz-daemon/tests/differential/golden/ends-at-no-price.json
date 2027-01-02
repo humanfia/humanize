@@ -174,6 +174,10 @@
    "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./ends:ends\", \"task\": \"cached\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"ends:ends\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"how\": \"cached\"}, \"budget\": {\"duration\": null, \"cost\": 5.0, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\", \"error\": \"CostUnknown\"}\n"
   },
+  "data/hmz/epics/<root>-project/<stamp 1>/host.log": {
+   "mode": "0o600",
+   "text": "hmz-daemon: the epic ended refused: worker: what its turn spent cannot be counted, so cost=5 cannot hold it\n"
+  },
   "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
    "mode": "0o644",
    "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 2>\", \"message\": {\"role\": \"user\", \"content\": \"cached: 0\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 3>\", \"message\": {\"id\": \"<uuid 4>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: cached: 0\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
@@ -381,22 +385,16 @@
      "cost": null,
      "ident": "<uuid 1>",
      "key": "<agent 1>/1",
-     "kind": "result",
+     "kind": "notice",
      "model": "claude-haiku-4-5",
-     "money": "$0.02+",
+     "money": "",
      "mono": "<float>",
      "run": 1,
      "seq": 7,
      "session": "<agent 1>/1",
-     "spent": {
-      "cache_read": 3.0,
-      "input": 10.0,
-      "output": 7.0
-     },
-     "text": "did: cached: 0",
-     "tokens": {
-      "claude-haiku-4-5": 20
-     },
+     "spent": {},
+     "text": "turn cut off: interrupted",
+     "tokens": {},
      "type": "event",
      "whose": ""
     },
@@ -407,16 +405,22 @@
      "cost": null,
      "ident": "<uuid 1>",
      "key": "<agent 1>/1",
-     "kind": "notice",
+     "kind": "result",
      "model": "claude-haiku-4-5",
-     "money": "",
+     "money": "$0.02+",
      "mono": "<float>",
      "run": 1,
      "seq": 8,
      "session": "<agent 1>/1",
-     "spent": {},
-     "text": "turn cut off: interrupted",
-     "tokens": {},
+     "spent": {
+      "cache_read": 3.0,
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "did: cached: 0",
+     "tokens": {
+      "claude-haiku-4-5": 20
+     },
      "type": "event",
      "whose": ""
     },

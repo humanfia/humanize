@@ -55,11 +55,7 @@ def listed(on: Side) -> None:
     client.call("workspaces.forget", workspace="/gone")
 
 
-#: The one refusal openrpc.json states for `paths.list`.
-UNLISTED = ("openrpc.json: `paths.list` refuses with `NotFound` alone", "404")
-
-
-@case(drives=True, differs={"/calls/32/error/code": UNLISTED})
+@case(drives=True)
 def paths(on: Side) -> None:
     """Directories listed and completed, as they are typed."""
     tree = on.home / "tree"
@@ -104,7 +100,7 @@ def paths(on: Side) -> None:
     client.call("paths.list", at="~/tree", env="docker@box")
 
 
-@case(drives=True, differs={r"/calls/\d+/error/code": UNLISTED})
+@case(drives=True)
 def unsaved(on: Side) -> None:
     """The directories of machines that are not saved, or are no machine."""
     client = on.start()

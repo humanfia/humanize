@@ -174,7 +174,7 @@
   {
    "error": {
     "code": 400,
-    "message": "git+file://<root>/srv/flows#x at v1.1.0 holds no flow: hmz.toml is not TOML: Invalid value (at line 1, column 8)"
+    "message": "git+file://<root>/srv/flows#x at v1.1.0 holds no flow: hmz.toml is not TOML: invalid string, expected `\"`, `'` (at line 1, column 8)"
    },
    "method": "flowverses.install",
    "params": {
@@ -318,7 +318,7 @@
   {
    "error": {
     "code": 400,
-    "message": "git+file://<root>/srv/flows#x at v1.1.0 holds no flow: hmz.toml is not TOML: Invalid value (at line 1, column 8)"
+    "message": "git+file://<root>/srv/flows#x at v1.1.0 holds no flow: hmz.toml is not TOML: invalid string, expected `\"`, `'` (at line 1, column 8)"
    },
    "method": "flowverses.install",
    "params": {
@@ -472,7 +472,7 @@
   {
    "error": {
     "code": 400,
-    "message": "git+file://<root>/srv/flows#x at v1.4.0 holds no flow: hmz.toml (flow): format: Input should be '0'"
+    "message": "git+file://<root>/srv/flows#x at v1.4.0 holds no flow: hmz.toml (flow): format: Input should be '0' or '1'"
    },
    "method": "flowverses.install",
    "params": {
@@ -567,7 +567,7 @@
   {
    "error": {
     "code": 400,
-    "message": "git+file://<root>/srv/flows#x at v1.4.0 holds no flow: hmz.toml (flow): format: Input should be '0'"
+    "message": "git+file://<root>/srv/flows#x at v1.4.0 holds no flow: hmz.toml (flow): format: Input should be '0' or '1'"
    },
    "method": "flowverses.install",
    "params": {
@@ -880,7 +880,7 @@
      },
      {
       "edited": false,
-      "error": "hmz.toml is not TOML: Invalid value (at line 1, column 8)",
+      "error": "hmz.toml is not TOML: invalid string, expected `\"`, `'` (at line 1, column 8)",
       "fetched": true,
       "fixed": false,
       "installed": 1,
@@ -896,7 +896,7 @@
   {
    "error": {
     "code": 400,
-    "message": "theirs: hmz.toml is not TOML: Invalid value (at line 1, column 8)"
+    "message": "theirs: hmz.toml is not TOML: invalid string, expected `\"`, `'` (at line 1, column 8)"
    },
    "method": "flowverses.install",
    "params": {
@@ -939,7 +939,7 @@
    },
    "result": {
     "edited": false,
-    "error": "hmz.toml is not TOML: Invalid value (at line 1, column 8)",
+    "error": "hmz.toml is not TOML: invalid string, expected `\"`, `'` (at line 1, column 8)",
     "fetched": true,
     "fixed": false,
     "flows": [],

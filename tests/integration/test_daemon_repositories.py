@@ -265,7 +265,8 @@ def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
 def _flow(at: Path, *, body: str = "return 'said'", skill: str = "") -> Path:
     source = SAYS.format(id=at.name, body=body)
     if skill:
-        source += f"\n\nclass Worker:\n    _skills = ({skill!r},)\n"
+        source += "\n\nfrom hmz.flows import Agent\n\n"
+        source += f"\nclass Worker(Agent):\n    skills = ({skill!r},)\n"
     write_flow(at.parent, at.name, source)
     return at
 

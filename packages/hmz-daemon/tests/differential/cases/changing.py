@@ -7,10 +7,8 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from . import case
-from .accounts import LOGIN
 from .chat import listens
 from .routes import (
-    NAMED,
     as_accounts,
     balanced,
     flowed,
@@ -79,7 +77,7 @@ def chatted(on: Side, first: list[Callable[[Session], object]], *turns: object) 
     taken(on)
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def removed(on: Side) -> None:
     """An agent goes on as the accounts it took turns as; another is refused for want of one."""
     as_accounts()
@@ -94,7 +92,7 @@ def removed(on: Side) -> None:
     )  # fmt: skip
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def put_right(on: Side) -> None:
     """A key corrected is the next agent's, and one removed and made again too."""
     as_accounts()
@@ -113,7 +111,7 @@ def put_right(on: Side) -> None:
     taken(on)
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def balanced_among(on: Side) -> None:
     """One that is limited is left for last a while, by whatever the others are picked."""
     as_accounts()
@@ -131,7 +129,7 @@ def balanced_among(on: Side) -> None:
     taken(on)
 
 
-@case(drives=True, differs=NAMED | LOGIN)
+@case(drives=True)
 def signed_into_again(on: Side) -> None:
     """A sign-in of the CLI's own that expires in a turn, is had again, and is taken away."""
     as_accounts()

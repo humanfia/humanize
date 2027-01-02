@@ -7,7 +7,6 @@ import functools
 import itertools
 import json
 import os
-import re
 import secrets
 import shutil
 import signal
@@ -24,8 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 REPO = Path(__file__).resolve().parents[4]
-ORACLE = REPO / "target/oracle"
-RUST = Path(os.environ.get("HMZ_DAEMON", REPO / "target/debug/hmz-daemon"))
+DAEMON = Path(os.environ.get("HMZ_DAEMON", REPO / "target/debug/hmz-daemon"))
 PYTHON = Path(os.environ.get("HMZ_PYTHON", REPO / ".venv/bin/python3"))
 HAS_PYTHON = PYTHON.exists()
 #: What stand-ins are run by: the system's own, which a fence lets a coding agent read wherever this
@@ -40,7 +38,6 @@ HOMES = Path(os.environ.get("HMZ_TEST_HOMES", Path.home() / ".cache/hd"))
 #: How long the path of a home is wherever it is made: as those the goldens were recorded in, for
 #: the sizes of the links and traces that name it.
 LONG = 31
-SIDES = ("python", "rust")
 
 #: Messages of a subscription that say how things now stand, each in place of the last: how many
 #: there are is a matter of time.
@@ -69,7 +66,7 @@ PATIENCE = 300.0
 #: How long what a run held may be open once it is over: a daemon looks twice a second.
 LETS_GO = 3.0
 
-#: What each side starts under, and writes its files' modes by, whoever runs this.
+#: What a daemon starts under, and writes its files' modes by, whoever runs this.
 UMASK = 0o022
 
 
@@ -301,16 +298,14 @@ class Session:
 
 
 class Side:
-    """One daemon, `python` or `rust`, ended with everything it started."""
+    """One daemon in a home of its own, ended with everything it started."""
 
-    def __init__(self, side: str) -> None:
-        self.side = side
+    def __init__(self) -> None:
         HOMES.mkdir(parents=True, exist_ok=True)
         self.root = self._made(HOMES.resolve())
         self.home, self.project = self.root / "home", self.root / "project"
         self.config, self.data = self.root / "config", self.root / "data"
-        # What drivers are hosted on, which the Python daemon kept nowhere: what is there is held by
-        # tests/driver_python.rs.
+        # What drivers are hosted on: what is there is held by tests/driver_python.rs.
         self.hosted = self.data / "hmz/python"
         self.runtime, self.bin = self.root / "run", self.root / "bin"
         self.kept: list[Any] = []
@@ -396,9 +391,7 @@ class Side:
         if kind not in {None, Elsewhere}:
             for one in ("state/hmz/daemon.log", "daemon.out"):
                 with contextlib.suppress(OSError):
-                    print(
-                        f"{self.side}: {one}:\n{(self.root / one).read_text()[-4000:]}"
-                    )
+                    print(f"{one}:\n{(self.root / one).read_text()[-4000:]}")
         # Until there is none: one may start another as it is looked for, which would go on with no
         # runtime directory, and so make the one of this machine in its temporary directory. One
         # that is just becoming another program is seen with no variables: so it is looked twice.
@@ -459,10 +452,8 @@ class Side:
 
     def runs(self) -> tuple[list[str], dict[str, str]]:
         """The command of its daemon, and what it is run with."""
-        if self.side == "python":
-            return [str(ORACLE / ".venv/bin/hmz"), "ctl", "run"], self.env
         env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
-        return [str(RUST), "run"], env
+        return [str(DAEMON), "run"], env
 
     def speaks(self) -> str:
         """The protocol its daemon is greeted with."""
@@ -487,12 +478,6 @@ class Side:
                 raise AssertionError((self.root / "daemon.out").read_text())
             time.sleep(0.02)
 
-    def swaps(self) -> Session:
-        """Puts the other daemon in place of the one there, in this very home, and starts it."""
-        self.stop()
-        self.side = "rust" if self.side == "python" else "python"
-        return self.start()
-
     def stop(self) -> int | None:
         """Ends the daemon as a service manager does, leaving its runners.
 
@@ -501,8 +486,7 @@ class Side:
         """
         for one in self._sessions:
             if not one.closed:
-                if self.side == "rust":
-                    one.closes()
+                one.closes()
                 one.lets_go()
             one.close()
         self._sessions.clear()
@@ -560,16 +544,14 @@ class Side:
         """Everything asked and told, and every file left."""
         self.stop()
         calls = [one for one in self.kept if "told" not in one]
-        python = self.side == "python"
         subs: dict[str, dict[str, Any]] = {}
-        # The environments of a run that is closing them: whether either daemon looks in that
+        # The environments of a run that is closing them: whether the daemon looks in that
         # moment is a matter of time, so once the run is over they are as they stood before it.
         shut: dict[str, dict[str, Any]] = {}
         for one in self.kept:
             if "told" in one:
                 sub = subs.setdefault(one["sub"], {"records": [], "stands": {}})
                 message = one["told"]
-                over = any(told.get("type") == "ended" for told in sub["records"])
                 if message.get("type") in {"envs", "ended"}:
                     shut.pop(one["sub"], None)
                 if message.get("type") == "envs" and shuts(
@@ -577,19 +559,6 @@ class Side:
                 ):
                     shut[one["sub"]] = message
                     continue
-                if message.get("type") == "sessions" and python and over:
-                    # Once a run is over, Python says a conversation of it open for as long as no
-                    # garbage is collected; and before that, whether it closed is a matter of time.
-                    message = {**message, "open": []}
-                if (
-                    message.get("type") == "ended"
-                    and python
-                    and "sessions" in sub["stands"]
-                ):
-                    sub["stands"]["sessions"] = {
-                        **sub["stands"]["sessions"],
-                        "open": [],
-                    }
                 if message.get("type") in SNAPSHOTS:
                     sub["stands"][message["type"]] = message
                 elif message.get("type") == "live":
@@ -639,9 +608,6 @@ class Side:
             text = at.read_text()
         except UnicodeDecodeError:
             return {"bytes": at.stat().st_size}
-        if at.is_relative_to(self.data / "hmz/ai") and at.suffix == ".yaml":
-            # Python quotes what it must, and Rust every string.
-            text = re.sub(r"""(?m)(?<=[:-] )(['"])(.*)\1$""", r"\2", text)
         # A record is written by several at once, in no order between them; its lines are held to
         # their text, which says the order of the keys too.
         return {"mode": oct(at.stat().st_mode & 0o777), "text": text}

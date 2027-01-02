@@ -37,9 +37,10 @@ pub fn is_remote(said: &str) -> bool {
     said.contains('#') || said.contains("://")
 }
 
-/// Every skill the roles of a flow name by a URL, in the order they are written. Read off its
-/// source, none of which is run.
-pub fn named(at: &Path) -> Vec<String> {
+/// Every skill the roles of a flow name by a URL, in the order they are written, and what is wrong
+/// with the names they set their fields by, a line for each. Read off its source, none of which is
+/// run.
+pub fn named(at: &Path) -> (Vec<String>, Vec<String>) {
     let files = walk(at).sort_by_file_name().into_iter().flatten();
     let files = files.filter(|one| one.path().extension().is_some_and(|end| end == "py"));
     let files = files.filter(|one| one.path().is_file());
@@ -51,13 +52,18 @@ pub fn named(at: &Path) -> Vec<String> {
         Some(declared::Source { module, text })
     });
     let sources: Vec<_> = read.collect();
+    let said = declared::said(&sources);
     let mut all = Vec::new();
-    for one in declared::skills(&sources) {
+    for one in said.skills {
         if is_remote(&one) && !all.contains(&one) {
             all.push(one);
         }
     }
-    all
+    let gone = said.gone.into_iter().map(|(file, old, new)| {
+        let file = super::names::quoted(&format!("{}.py", sources[file].module.join("/")));
+        format!("{file} sets {old}, which is no longer read: name it {new}")
+    });
+    (all, gone.collect())
 }
 
 impl Catalog {
@@ -120,10 +126,21 @@ impl Catalog {
     ///
     /// Two repositories may hold a skill of one name, and two roles name one each, while the flow
     /// has room for one. The second is then left out of the record, and fetched as the flow runs.
-    pub(super) fn packed(&self, at: &Path) -> Result<BTreeMap<String, Vec<String>>, String> {
+    ///
+    /// A flow whose roles set a field by a name no longer read is refused as it is loaded, which
+    /// the log says beforehand, of the flow by this name.
+    pub(super) fn packed(
+        &self,
+        at: &Path,
+        called: &str,
+    ) -> Result<BTreeMap<String, Vec<String>>, String> {
         // Each by itself, before any is put into the flow: what two bring is of both.
         let mut brought = Vec::new();
-        for said in named(at) {
+        let (declared, gone) = named(at);
+        for why in gone {
+            logs(format_args!("{called}: {why}"));
+        }
+        for said in declared {
             let mut all = self.skills(at, std::slice::from_ref(&said))?;
             all.retain(|one| one.whose == said);
             brought.push((said, all));

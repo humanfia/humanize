@@ -1,15 +1,14 @@
 r"""Says how long a short flow takes on two daemons, side by side.
 
-    python3 packages/hmz-daemon/tests/differential/short.py                # Python against Rust
-    python3 packages/hmz-daemon/tests/differential/short.py rust rust      # what is noise here
     python3 packages/hmz-daemon/tests/differential/short.py --minutes 3 \
         ../old/target/release/hmz-daemon target/release/hmz-daemon         # before and after
+    python3 packages/hmz-daemon/tests/differential/short.py \
+        target/release/hmz-daemon target/release/hmz-daemon                # what is noise here
 
-Run by hand, and by no check. A daemon is `python` or `rust`, as `__main__.py` says, or the path
-of a built `hmz-daemon`. One that lies in the `target/` of a checkout with a `.venv` runs flows and
-drivers on that one's interpreter, so that what is compared is the whole of two checkouts; any
-other on what `rust` does. A release build is to be held to a release build; for `python` that is a
-`coganchor` built with `--release` in `target/oracle`, which it takes before one that is not.
+Run by hand, and by no check. Each daemon is the path of a built `hmz-daemon`. One that lies in the
+`target/` of a checkout with a `.venv` runs flows and drivers on that one's interpreter, so that
+what is compared is the whole of two checkouts; any other on the one that `__main__.py` says. A
+release build is to be held to a release build.
 
 Each daemon has a home of its own, with a stand-in of the coding agent, which answers at once. In
 each round both do the same, one after the other and each first in turn: whatever else the machine
@@ -25,8 +24,8 @@ With `--fresh` each epic is on a host of its own, as `hmz run start --slot exec:
 
 What the first rounds took is left out. The last columns are what the right one took more than the
 left one in the same round: the middle one of all rounds, and between what the middle half of them
-lies. Where that range has 0 in it, one round says one thing and the next another: `rust rust` shows
-how far apart the same daemon is from itself here, and more minutes narrow it down.
+lies. Where that range has 0 in it, one round says one thing and the next another: one daemon twice
+shows how far apart the same daemon is from itself here, and more minutes narrow it down.
 
 Exit status: 0 where every epic ended well, 1 where one did not.
 """
@@ -48,7 +47,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import sides
 from cases import chat
 from load import p95, slot
-from sides import SIDES, UMASK, Session, Side
+from sides import UMASK, Session, Side
 
 #: How long both are left alone before each step, in seconds: a host looks at what it holds twice
 #: a second, and what a daemon does ahead of the next epic is not to fall on the other's time.
@@ -98,24 +97,19 @@ FLOWS: dict[str, dict[str, Any]] = {
 
 
 class Daemon(Side):
-    """One of the two: a side of the cases, or a built `hmz-daemon` of any checkout."""
+    """One of the two: a built `hmz-daemon` of any checkout."""
 
     def __init__(self, named: str) -> None:
-        self.built, self.python = sides.RUST, sides.PYTHON
-        self.checkout = sides.REPO
-        if named not in SIDES:
-            self.built = Path(named).resolve()
-            # <checkout>/target/<profile>/hmz-daemon
-            self.checkout = self.built.parent.parent.parent
-            own = self.checkout / ".venv/bin/python3"
-            self.python = own if own.exists() else self.python
+        self.built = Path(named).resolve()
+        # <checkout>/target/<profile>/hmz-daemon
+        self.checkout = self.built.parent.parent.parent
+        own = self.checkout / ".venv/bin/python3"
+        self.python = own if own.exists() else sides.PYTHON
         #: How many epics it had on a host of their own.
         self.hosts = 0
-        super().__init__("python" if named == "python" else "rust")
+        super().__init__()
 
     def runs(self) -> tuple[list[str], dict[str, str]]:
-        if self.side == "python":
-            return super().runs()
         env = {**self.env, "HMZ_PYTHON": str(self.python)}
         return [str(self.built), "run"], env
 
@@ -233,8 +227,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         prog="short", description=(__doc__ or "").splitlines()[0]
     )
-    parser.add_argument("left", nargs="?", default="python", help="one daemon")
-    parser.add_argument("right", nargs="?", default="rust", help="the other")
+    parser.add_argument("left", help="one daemon")
+    parser.add_argument("right", help="the other")
     parser.add_argument(
         "--minutes", type=float, default=1.0, help="how long, once both are warm"
     )

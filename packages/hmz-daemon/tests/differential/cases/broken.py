@@ -19,9 +19,9 @@ from typing import TYPE_CHECKING, Any
 from shutting import small
 from sides import PATIENCE, Elsewhere, real_git
 
-from . import UNREAD, case
+from . import case
 from .drivers import package
-from .flowverses import commit, flow, put, ref, verse
+from .flowverses import ROLE, commit, flow, put, ref, verse
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator
@@ -228,17 +228,10 @@ def drives(on: Side, client: Session, method: str, **params: Any) -> None:
 
 
 def said_of(on: Side, client: Session, method: str, **params: Any) -> None:
-    """Asks for what is refused, and keeps why, with no name drawn by chance in it.
-
-    A clone is made in a directory of such a name in Python, and beneath one here; one for a
-    pinned commit is called by the name alone there.
-    """
+    """Asks for what is refused, and keeps why, with no name drawn by chance in it."""
     said = quietly(on, client, method, **params)
     why = said.get("error", {}).get("message", "done")
-    why = re.sub(
-        r"(/pinned/\w+/\.)(?:clone\.\w+/clone|[0-9a-f]+)(?=/)", r"\1<other>", why
-    )
-    on.says(method, re.sub(r"(/\.[\w-]+)\.\w+(?:/clone)?(?=['/])", r"\1.<other>", why))
+    on.says(method, re.sub(r"(/\.[\w-]+)\.\w+(?=['/])", r"\1.<other>", why))
 
 
 def theirs(on: Side) -> tuple[Path, str]:
@@ -260,15 +253,7 @@ def tags(on: Side, version: str) -> None:
     commit(held, f"v{version}")
 
 
-@case(
-    differs=UNREAD
-    | {
-        r"/calls/\d+/found": (
-            "a clone's hidden directory, swept once it is old, is there before its git is started",
-            r'\["data/hmz/flowverses/theirs/clones/\.<hex \d+>\.<other>"\]',
-        )
-    }
-)
+@case()
 def adding(on: Side) -> None:
     """Killed while a flowverse is cloned for the first time."""
     _, url = theirs(on)
@@ -282,7 +267,7 @@ def adding(on: Side) -> None:
     tidies(on)
 
 
-@case(differs=UNREAD)
+@case()
 def fetching(on: Side) -> None:
     """Killed while one is fetched again, and while what was fetched is put in place."""
     there, url = theirs(on)
@@ -295,7 +280,7 @@ def fetching(on: Side) -> None:
         flow(there / "flows" / word.split()[0], word.split()[0])
         commit(there)
         client = held.killed(client, word, "flowverses.fetch", name="theirs")
-        # As the daemon starts it fetches it by itself, which Python lets another run into.
+        # As the daemon starts it fetches it by itself.
         new = f"*/flows/{word.split()[0]}/hmz.toml"
         until(lambda new=new: any(clones.glob(new)), "it was not fetched on")
         time.sleep(0.5)
@@ -304,7 +289,7 @@ def fetching(on: Side) -> None:
     tidies(on)
 
 
-@case(differs=UNREAD)
+@case()
 def installing(on: Side) -> None:
     """Killed while a flow is fetched to be installed, and to be switched to another version."""
     _, url = theirs(on)
@@ -324,7 +309,7 @@ def installing(on: Side) -> None:
     tidies(on)
 
 
-@case(differs=UNREAD)
+@case()
 def skills(on: Side) -> None:
     """Killed while a skill of the next version of a flow is fetched, which it then has not."""
     there, url = theirs(on)
@@ -336,7 +321,7 @@ def skills(on: Side) -> None:
     client.call("flowverses.add", url=url)
     client.call("flowverses.install", flow="@theirs/inner")
     put(there / "flows/inner/version", "2")
-    named = f"class A:\n    _skills = ('file://{kept}#y',)\n"
+    named = f"{ROLE}    skills = ('file://{kept}#y',)\n"
     put(there / "flows/inner/roles.py", named)
     commit(there)
     client.call("flowverses.fetch", name="theirs")
@@ -383,7 +368,7 @@ def drivers(on: Side) -> None:
     tidies(on)
 
 
-@case(differs=UNREAD)
+@case()
 def flows_at_once(on: Side) -> None:
     """Two clients add, fetch, install, switch and remove the same at once."""
     _, url = theirs(on)
@@ -452,16 +437,7 @@ def taken_meanwhile(on: Side) -> None:
     tidies(on)
 
 
-#: What meant to differ of a manifest that is none.
-_WORDS = {
-    r".*/(message|error)": (
-        "the words of each side's own reader of TOML, and of the formats it reads",
-        r"(.*hmz\.toml is not TOML: .* \(at line 1, column 8\)|.*Input should be '0' or '1')",
-    ),
-}
-
-
-@case(differs=_WORDS)
+@case()
 def flows_that_load_not(on: Side) -> None:
     """A newer version that holds no flow, another, or none that is whole."""
     there, url = theirs(on)
@@ -499,7 +475,7 @@ def flows_that_load_not(on: Side) -> None:
     tidies(on)
 
 
-@case(drives=True, differs=_WORDS)
+@case(drives=True)
 def drivers_that_load_not(on: Side) -> None:
     """A newer version of a driver that is none, another's, or whose code raises."""
     Held(on)
@@ -579,12 +555,11 @@ def read_only(on: Side) -> None:
     tidies(on)
 
 
-@case(drives=True, differs=UNREAD)
+@case(drives=True)
 def full(on: Side) -> None:
     """A disk that fills while a flowverse, a flow or a driver is brought to it.
 
-    Asked of one side after the other, as they would fill one disk for each other: recorded, and
-    that against Rust.
+    To be run one at a time, as two of them would fill one disk for each other.
     """
     small(on)
     there, url = theirs(on)

@@ -10,18 +10,22 @@ import json
 import os
 import subprocess
 import tarfile
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
 from hmz.cli import main
 from hmz.sdk import Hmz, Refused
-from tests.support.doubles_core import AGENT, hmz_run, install, priced, started
+from tests.support.doubles_core import (
+    AGENT,
+    hmz_run,
+    install,
+    priced,
+    started,
+    write_flow,
+)
 from tests.support.homes import rehome
 from tests.support.records import Epic, logs, sessions, under
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 #: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
@@ -171,6 +175,64 @@ def test_resume_of_a_flow_that_cannot_be_picked_up_is_refused(
     assert stopped.value.code == 2
     assert "resum" in capsys.readouterr().err
     assert not started(tmp_path)
+
+
+GRANTS = """
+from hmz.flows import (
+    Agent,
+    AgentCollection,
+    EnvCollection,
+    FlowParams,
+    LocalEnv,
+    Permission,
+    flow,
+)
+
+
+class Coder(Agent):
+    permission = Permission()
+
+
+class Agents(AgentCollection):
+    coder: Coder
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+
+
+@flow(agents=Agents, envs=Envs, params=FlowParams, resumable=True)
+async def grants(task, *, agents, envs, params, ctx):
+    ctx.state["turn"] = 1
+    coder = agents["coder"]
+    return await coder.run(task, session=await coder.spawn(), env=envs["workspace"])
+"""
+
+
+def test_a_flow_of_an_earlier_name_starts_and_resumes_no_epic(
+    project: Path, tmp_path: Path
+) -> None:
+    """Neither anew nor from an epic before, which is read as ever."""
+    at = write_flow(project / ".hmz" / "flows", "grants", GRANTS)
+    line = ("-f", "@local/grants", "-a", f"coder={AGENT}", "-p", "budget.duration=1m")
+    ran = hmz_run(*line, "work")
+    assert ran.returncode == 0, ran.stderr
+    epics = Hmz(project).epics
+    (first,) = epics.all()
+    begun = len(started(tmp_path))
+
+    old = GRANTS.replace("    permission = ", "    _permission = ")
+    Path(at, "__init__.py").write_text(old)
+    for more in ((), ("--resume",)):
+        ran = hmz_run(*line, *more, "work")
+        assert ran.returncode != 0
+        said = " ".join(ran.stderr.split())
+        assert "coder: Coder._permission is no longer read: name it permission" in said
+    assert epics.all() == [first]
+    assert len(started(tmp_path)) == begun
+    kept = epics.read(first)
+    assert kept is not None
+    assert (kept.unread, epics.state(first)) == ("", {"turn": 1})
 
 
 def test_an_epic_exports_whole_with_an_accounts_values_struck_out(

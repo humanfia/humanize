@@ -2985,7 +2985,7 @@
   },
   {
    "error": {
-    "code": 409,
+    "code": 404,
     "message": "The directories of docker@box cannot be listed from here; write the path."
    },
    "method": "paths.list",

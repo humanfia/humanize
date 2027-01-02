@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 
-from sides import ORACLE, REPO, Session, Side
+from sides import REPO, Session, Side
 
 from . import case
 from .chat import ended, had, standin, waits
@@ -66,9 +66,9 @@ def hello(on: Side) -> None:
     odd.call("session.hello", protocol="5.0.0")
     odd.call("session.hello", protocol="5.0.0", client="x")
     odd.call("session.hello", protocol="5.0.0", client={"name": 1, "kind": "cli"})
-    # Refused by the method itself, that was its hello. What else it may call then is not
-    # compared: Python carries it out, which asyncapi.yaml forbids.
+    # Refused by the method itself, that was its hello: whether it may call anything else then.
     odd.call("session.hello", protocol="5.0.0", client={"name": "x", "kind": "cli"})
+    odd.call("hosts.list")
     ai = on.session("ai", hello=False)
     ai.call("session.hello", protocol="5.0.0", client={"name": "x", "kind": "ai-chan"})
     twice = on.session("twice")
@@ -141,10 +141,9 @@ def secrets(on: Side) -> None:
 
 @case()
 def discovered(on: Side) -> None:
-    """The document of the contract, served as the repository of each has it."""
+    """The document of the contract, served as the repository has it."""
     client = on.start()
-    at = REPO if on.side == "rust" else ORACLE
-    kept = json.loads((at / "protocol/daemon/openrpc.json").read_text())
+    kept = json.loads((REPO / "protocol/daemon/openrpc.json").read_text())
     served = client.call("rpc.discover")
     # Said by which of its members are the same: whole, it is half a megabyte of what is reviewed.
     on.kept.pop()

@@ -393,8 +393,8 @@
   },
   {
    "error": {
-    "code": 400,
-    "message": "No backup target is named nope."
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
    },
    "method": "chat.backup",
    "params": {

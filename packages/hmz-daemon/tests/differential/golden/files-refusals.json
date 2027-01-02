@@ -102,7 +102,7 @@
   },
   {
    "error": {
-    "code": 400,
+    "code": -32602,
     "message": "data is not base64."
    },
    "method": "files.write",

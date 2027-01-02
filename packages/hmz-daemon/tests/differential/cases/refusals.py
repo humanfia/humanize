@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -22,7 +21,6 @@ if TYPE_CHECKING:
 
     from sides import Side
 
-    from . import Meant
 
 #: What each case asks, by how a method's name begins: the last asks whatever no other does. What a
 #: session is refused before it calls anything is held by the cases of `session`.
@@ -32,43 +30,6 @@ FAMILIES = {
 }  # fmt: skip
 HELD = ("session.",)
 
-#: What is meant to differ in what each case asks, and what the Rust daemon says there.
-_SINCE = {
-    r"/calls/\d+/found/epic\.attach/since: (empty|of others)": (
-        "a `since` without its epoch and seq is bad params",
-        r"-32602 epic\.attach takes since as \{epoch, seq\}\.",
-    ),
-}
-_UNSAID = {
-    r"/calls/\d+/found/epic\.unsay/id: empty": (
-        "openrpc.json: epic.unsay states no 400",
-        r"409 a line id is required",
-    ),
-}
-_READ = {
-    r"/calls/\d+/found/files\.write/data: odd": (
-        "bytes that are no base64 are bad params",
-        r"-32602 data is not base64\.",
-    ),
-    r"/calls/\d+/found/files\.write/offset: past its minimum": (
-        "an offset below 0 is bad params",
-        r"-32602 files\.write takes offset as integer from 0\.",
-    ),
-    r"/calls/\d+/found/flows\.check/flow_env: odd": (
-        "openrpc.json: a check refuses with what a start does, which reads flow_env first",
-        (
-            r"400 -e 'flow_env=no such/': 'no such' is not a driver; "
-            "one of apple-container, docker, local, slurm, ssh, swarm"
-        ),
-    ),
-    r"/calls/\d+/found/paths\.list/env: odd": (
-        "openrpc.json: `paths.list` refuses with `NotFound` alone",
-        (
-            r"404 -e 'workspace=no such/\\n/~': expected "
-            r"<role>=<driver>\[@<provider>\]\[/<workdir>\]"
-        ),
-    ),
-}
 
 #: A value of each JSON type, given where a parameter is of another.
 VALUES: dict[str, object] = {
@@ -117,6 +78,9 @@ NEEDED = {"epic.attach": ("workspace",)}
 #: Calls that end a subscription, or what it is of.
 ENDS = ("epic.detach", "epic.quit", "hosts.stop", "hosts.detach")
 
+#: An `idem` that another method was given before any of these is called.
+ANOTHERS = "another-method's"
+
 SCHEMA = json.loads((REPO / "protocol/daemon/openrpc.json").read_text())
 
 
@@ -131,23 +95,6 @@ def methods(asked: str) -> Iterator[dict[str, Any]]:
             continue
         if asked not in FAMILIES or name.startswith(FAMILIES[asked]):
             yield method
-
-
-def idem(asked: str) -> dict[str, Meant]:
-    """What a key too short or too long is refused with, by each method of a case with one."""
-    names = [
-        re.escape(method["name"])
-        for method in methods(asked)
-        if any(one["name"] == "idem" for one in method["params"])
-    ]
-    return {
-        rf"/calls/\d+/found/{name}/idem: {how}": (
-            "an idem key is of 1 to 64 characters",
-            rf"-32602 {name} takes idem as 1 to 64 characters\.",
-        )
-        for name in names
-        for how in ("empty", "long")
-    }
 
 
 def types(schema: dict[str, Any]) -> list[str]:
@@ -233,6 +180,8 @@ def calls(
             # One is good for a single method.
             only = method["name"] if (name, how) == ("idem", "odd") else ""
             yield f"{name}: {how}", {**base, name: f"{value}{only}" if only else value}
+        if name == "idem":
+            yield "idem: another method's", {**base, name: ANOTHERS}
 
 
 def kept(on: Side) -> dict[str, tuple[int, int]]:
@@ -275,6 +224,7 @@ def asks(on: Side, asked: str) -> None:
     client = on.start()
     settles(on)
     sub = client.call("epic.attach", workspace=str(on.project), slot="")["sub"]
+    client.call("workspaces.forget", workspace=str(on.root / "gone"), idem=ANOTHERS)
     everything: dict[str, dict[str, object]] = {}
     for method in methods(asked):
         name = method["name"]
@@ -303,16 +253,16 @@ def asks(on: Side, asked: str) -> None:
     on.says("refused", everything)
 
 
-@case(drives=True, differs=idem("talk") | _SINCE | _UNSAID)
+@case(drives=True)
 def of_talk(on: Side) -> None:
     asks(on, "talk")
 
 
-@case(drives=True, differs=idem("places"))
+@case(drives=True)
 def of_places(on: Side) -> None:
     asks(on, "places")
 
 
-@case(drives=True, differs=idem("rest") | _READ)
+@case(drives=True)
 def of_the_rest(on: Side) -> None:
     asks(on, "rest")

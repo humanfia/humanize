@@ -261,7 +261,7 @@
   },
   {
    "case": "flowverses.add",
-   "found": "Cloning into '<root>/data/hmz/flowverses/other/clones/.<hex 6>.<other>'...\nfatal: write error: No space left on device\nfatal: fetch-pack: invalid index-pack output"
+   "found": "Cloning into '<root>/data/hmz/flowverses/other/clones/.<hex 6>.<other>/clone'...\nfatal: write error: No space left on device\nfatal: fetch-pack: invalid index-pack output"
   },
   {
    "case": "held",
@@ -557,7 +557,7 @@
   },
   {
    "case": "flowverses.add",
-   "found": "Cloning into '<root>/data/hmz/flowverses/other/clones/.<hex 6>.<other>'...\nerror: unable to write file flows/inner/large\nerror: unable to write file flows/inner/version\nerror: unable to write file flows/x/hmz.toml\nerror: unable to write file hmz.toml\nfatal: unable to checkout working tree\nwarning: Clone succeeded, but checkout failed.\nYou can inspect what was checked out with 'git status'\nand retry with 'git restore --source=HEAD :/'"
+   "found": "Cloning into '<root>/data/hmz/flowverses/other/clones/.<hex 6>.<other>/clone'...\nerror: unable to write file flows/inner/large\nerror: unable to write file flows/inner/version\nerror: unable to write file flows/x/hmz.toml\nerror: unable to write file hmz.toml\nfatal: unable to checkout working tree\nwarning: Clone succeeded, but checkout failed.\nYou can inspect what was checked out with 'git status'\nand retry with 'git restore --source=HEAD :/'"
   },
   {
    "case": "held",
@@ -706,7 +706,7 @@
   },
   {
    "case": "flowverses.install",
-   "found": "file://<root>/srv/flows@<hex 5> could not be fetched: error: unable to write file x/large\nerror: unable to write file x/version\nfatal: sha1 file '<root>/run/hmz/pinned/<hex 7>/.<other>/.git/index.lock' write error. Out of diskspace"
+   "found": "file://<root>/srv/flows@<hex 5> could not be fetched: error: unable to write file x/large\nerror: unable to write file x/version\nfatal: sha1 file '<root>/run/hmz/pinned/<hex 7>/.clone.<other>/clone/.git/index.lock' write error. Out of diskspace"
   },
   {
    "case": "held",
@@ -1067,7 +1067,7 @@
    "text": "2"
   },
   "data/hmz/flowverses/theirs/tags.json": {
-   "mode": "0o644",
+   "mode": "0o600",
    "text": "{\n  \"file://<root>/srv/flows\": {\n    \"tags\": [\n      [\n        \"v1.0.0\",\n        \"<hex 2>\"\n      ],\n      [\n        \"v2.0.0\",\n        \"<hex 5>\"\n      ]\n    ],\n    \"error\": \"\",\n    \"bad\": {},\n    \"refs\": {}\n  }\n}"
   }
  },

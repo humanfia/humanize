@@ -8,7 +8,7 @@ import re
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from . import Meant, case
+from . import case
 from .chat import AGENT, standin
 from .epic import attached, rests
 
@@ -262,7 +262,7 @@ def held(on: Side) -> list[list[str]]:
         "echo >>.git/config",
         "exec 3<>/dev/tcp/127.0.0.1/9",
     )
-    # Which program says so, and where in it, is neither side's.
+    # Which program says so, and where in it, is the machine's.
     said = "2>&1 | sed -E 's/^.*: ([A-Z][^:]*)$/\\1/'; echo ${PIPESTATUS[0]}"
     return [["bash", "-c", f"({one}) {said}"] for one in asked]
 
@@ -317,29 +317,7 @@ def over(on: Side, client: Session, sub: str) -> None:
     on.kept[:] = [one for one in on.kept if one.get("told", {}).get("type") != "calls"]
 
 
-def _of_its_line(said: Any) -> object:
-    """What names what a flow keeps, with the first epic of its line in it."""
-    if not isinstance(said, str):
-        return None
-    for name, put in (
-        (r"(refs/hmz/snapshots/)", r"\1<stamp 1>/"),
-        (r"(clones/copy-|scratch/notes-)", r"\1<stamp 1>-"),
-        (r": (a\.\.b is not a name)", r": <stamp 1>/\1"),
-    ):
-        said = re.sub(name, put, said)
-    return said
-
-
-#: Python kept what epics called alike in one directory as one, each over the other's.
-LINES: dict[str, Meant] = {
-    r"/told/0/records/2/result/.*": (
-        "each line of epics has its own (REQ-DAEMON-135)",
-        _of_its_line,
-    )
-}
-
-
-@case(drives=True, differs=LINES)
+@case(drives=True)
 def derives(on: Side) -> None:
     given = ready(on)
     client = on.start()
@@ -354,7 +332,7 @@ def derives(on: Side) -> None:
     client.call("runs.list", workspace=str(on.project))
 
 
-@case(drives=True, differs=LINES)
+@case(drives=True)
 def gives_up(on: Side) -> None:
     given = ready(on)
     client = on.start()

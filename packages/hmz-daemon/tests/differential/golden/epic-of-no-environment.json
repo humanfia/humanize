@@ -79,17 +79,17 @@
     "ended": {
      "at": "<float>",
      "chat": "",
-     "epic": "<stamp 1>",
-     "error": "",
+     "epic": "",
+     "error": "EnvConnectionError",
      "fields": {},
      "flow": "./works:works",
-     "how": "done",
+     "how": "refused",
      "kind": "flow",
      "run": 1,
      "task": "hi",
-     "why": ""
+     "why": "could not reach lab over the ssh driver: ssh://lab.example cannot be reached from here: cannot put coganchor there: could not tell what ssh://lab.example is: `uname -sm` said \"\" (ssh: no route to it)"
     },
-    "epic": "<stamp 1>",
+    "epic": "",
     "epic_kind": "flow",
     "flow": "./works:works",
     "flows": [],
@@ -108,14 +108,6 @@
   "config/hmz/settings.toml": {
    "mode": "0o644",
    "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[machines.ssh.lab]\nhost = \"lab.example\"\n"
-  },
-  "data/hmz/epics/<root>-project/<stamp 1>/.held": {
-   "mode": "0o600",
-   "text": ""
-  },
-  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
-   "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"hi\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"works:works\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"how\": \"returns\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
   }
  },
  "told": [
@@ -174,17 +166,15 @@
      "type": "started"
     },
     {
-     "error": "",
+     "error": "EnvConnectionError",
      "fields": {},
-     "how": "done",
+     "how": "refused",
      "mono": "<float>",
-     "result": {
-      "task": "hi"
-     },
+     "result": null,
      "run": 1,
      "seq": 3,
      "type": "ended",
-     "why": ""
+     "why": "could not reach lab over the ssh driver: ssh://lab.example cannot be reached from here: cannot put coganchor there: could not tell what ssh://lab.example is: `uname -sm` said \"\" (ssh: no route to it)"
     }
    ],
    "stands": {
@@ -246,7 +236,7 @@
      "chat": "",
      "client": "c1",
      "envs": {},
-     "epic": "<stamp 1>",
+     "epic": "",
      "flow": "./works:works",
      "kind": "flow",
      "names": {
