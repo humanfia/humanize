@@ -16,7 +16,8 @@
 //! changed since; a path written as given too -- it is what the fence reached, every link on
 //! the way already followed. Nor may a link be put at one, nor a directory written be taken
 //! from its name. A carve-out is named as given and as it resolves, which can only deny more.
-//! Metadata is readable everywhere, as is `/` itself.
+//! Each is named as the system judges it ([`crate::fence::judged`]), by which its depth is told
+//! too. Metadata is readable everywhere, as is `/` itself.
 //!
 //! Where the network is cut the profile says only as near as Seatbelt can: a host is
 //! `localhost` or `*`, and a Mach service that reaches the network for whoever asks is a way
@@ -27,7 +28,8 @@ use std::ffi::OsString;
 use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
 
-use crate::fence::policy::{depth, machine_dev, under};
+use crate::fence::judged::Judged;
+use crate::fence::policy::machine_dev;
 use crate::fence::{Able, Fence};
 use crate::transport::road::Allocated;
 
@@ -151,18 +153,17 @@ impl Sockets {
         let mut callbacks: Vec<String> = Vec::new();
         if let Some(socket) = callback {
             let resolved = socket.path().to_string_lossy();
+            let is = Judged::of(&resolved);
             for machine in &named {
-                let real = realpath(machine);
-                let Some(rest) = resolved
-                    .strip_prefix(real.trim_end_matches('/'))
-                    .filter(|rest| rest.starts_with('/'))
-                else {
+                let real = Judged::of(&realpath(machine));
+                let Some(rest) = is.beneath(&real).filter(|rest| !rest.is_empty()) else {
                     continue;
                 };
+                let rest = rest.join("/");
                 // Named beneath every spelling of its machine directory, whichever a program
                 // uses.
                 for root in held(std::slice::from_ref(machine), true) {
-                    let one = format!("{}{rest}", root.trim_end_matches('/'));
+                    let one = format!("{}/{rest}", root.trim_end_matches('/'));
                     if !callbacks.contains(&one) {
                         callbacks.push(one);
                     }
@@ -203,20 +204,15 @@ fn homes(write: &[String], machines: &[String]) -> Vec<String> {
             .iter()
             .all(|name| crate::cog::homes::homed(std::ffi::OsStr::new(name)))
     };
+    let machines: Vec<Judged> = machines.iter().map(|one| Judged::of(one)).collect();
     let home = |path: &str| {
-        machines.iter().any(|machine| {
-            let Some(rest) = path
-                .strip_prefix(machine.trim_end_matches('/'))
-                .and_then(|rest| rest.strip_prefix('/'))
-            else {
-                return false;
-            };
-            match rest.split('/').collect::<Vec<_>>().as_slice() {
-                ["homes", agent, home] => homed(&[agent, home]),
-                ["sdk", daemons, "homes", agent, home] => homed(&[daemons, agent, home]),
-                ["native", turn] => homed(&[turn]),
-                _ => false,
-            }
+        let is = Judged::of(path);
+        let mut beneath = machines.iter().filter_map(|machine| is.beneath(machine));
+        beneath.any(|names| match names.as_slice() {
+            ["homes", agent, home] => homed(&[agent, home]),
+            ["sdk", daemons, "homes", agent, home] => homed(&[daemons, agent, home]),
+            ["native", turn] => homed(&[turn]),
+            _ => false,
         })
     };
     let found: Vec<String> = write
@@ -369,18 +365,19 @@ pub fn rules_with_terminals(
     own_terminals: &[String],
 ) -> (String, Vec<(String, String)>) {
     let mut params = Vec::new();
-    let mut named = |paths: &[String], prefix: &str, resolved: bool| -> Vec<String> {
-        held(paths, resolved)
-            .into_iter()
+    let mut named = |paths: &[String], prefix: &str| -> Vec<String> {
+        paths
+            .iter()
             .enumerate()
             .map(|(index, path)| {
-                params.push((format!("{prefix}{index}"), path));
+                params.push((format!("{prefix}{index}"), path.clone()));
                 format!("(param \"{prefix}{index}\")")
             })
             .collect()
     };
-    let reading = named(read, "R", false);
-    let writing = named(write, "W", false);
+    let (read_held, write_held) = (held(read, false), held(write, false));
+    let reading = named(&read_held, "R");
+    let writing = named(&write_held, "W");
     let mut lines: Vec<String> = vec![
         "(version 1)".into(),
         "(allow default)".into(),
@@ -408,8 +405,6 @@ pub fn rules_with_terminals(
         ));
     }
     lines.extend(carved(read, write, keep, deny, &mut named));
-    let read_held = held(read, false);
-    let write_held = held(write, false);
     if !machine_dev(write_held.iter().map(String::as_str), &read_held) {
         lines.push(format!(
             "(deny file-read* file-write* (regex #\"{TERMINALS}\"))"
@@ -454,57 +449,49 @@ fn carved(
     write: &[String],
     keep: &[String],
     deny: &[String],
-    named: &mut impl FnMut(&[String], &str, bool) -> Vec<String>,
+    named: &mut impl FnMut(&[String], &str) -> Vec<String>,
 ) -> Vec<String> {
-    let deny = held(deny, true);
-    let keep = held(keep, true);
-    let cuts: Vec<&String> = deny.iter().chain(&keep).collect();
+    let (deny, keep) = (places(deny, true), places(keep, true));
+    let cuts: Vec<&Place> = deny.iter().chain(&keep).collect();
     if cuts.is_empty() {
         return Vec::new();
     }
-    let beneath = |one: &String| cuts.iter().any(|cut| under(one, cut));
-    let mut said: Vec<(String, u8, &str)> = deny
-        .iter()
-        .map(|one| (one.clone(), 0, DENY))
-        .chain(keep.iter().map(|one| (one.clone(), 0, KEEP)))
-        .chain(
-            held(read, false)
-                .into_iter()
-                .filter(|one| beneath(one))
-                .map(|one| (one, 1, READ)),
-        )
-        .chain(
-            held(write, false)
-                .into_iter()
-                .filter(|one| beneath(one))
-                .map(|one| (one, 1, WRITE)),
-        )
-        .collect();
-    said.sort_by_key(|(path, again, _)| (depth(path), *again));
+    let beneath = |one: &Place| cuts.iter().any(|cut| one.is.is_under(&cut.is));
+    let again = |paths: &[String]| places(paths, false).into_iter().filter(beneath);
+    let mut said: Vec<(&Place, u8, &str)> = Vec::new();
+    let (read, write): (Vec<Place>, Vec<Place>) = (again(read).collect(), again(write).collect());
+    for (all, order, rule) in [
+        (&deny, 0, DENY),
+        (&keep, 0, KEEP),
+        (&read, 1, READ),
+        (&write, 1, WRITE),
+    ] {
+        said.extend(all.iter().map(|one| (one, order, rule)));
+    }
+    said.sort_by_key(|(place, again, _)| (place.is.depth(), *again));
     let mut lines: Vec<String> = said
         .iter()
         .enumerate()
-        .map(|(index, (path, _, rule))| {
-            let param = named(std::slice::from_ref(path), &format!("C{index}_"), false);
+        .map(|(index, (place, _, rule))| {
+            let param = named(std::slice::from_ref(&place.at), &format!("C{index}_"));
             rule.replace("{}", &format!("(subpath {})", param[0]))
         })
         .collect();
     let mut ways: Vec<String> = Vec::new();
-    for path in &cuts {
+    for path in cuts.iter().map(|cut| &cut.at) {
         let walked = crate::fence::ways::walk(path)
             .into_iter()
             .map(|step| step.at);
-        for one in above(path)
-            .into_iter()
-            .chain([(*path).clone()])
-            .chain(walked)
-        {
-            if !ways.contains(&one) {
-                ways.push(one);
+        for one in above(path).into_iter().chain([path.clone()]).chain(walked) {
+            let is = Judged::of(&one).at().to_owned();
+            for one in [is, one] {
+                if !ways.contains(&one) {
+                    ways.push(one);
+                }
             }
         }
     }
-    let held_at = joined(&named(&ways, "A", false), "literal");
+    let held_at = joined(&named(&ways, "A"), "literal");
     lines.push("(allow file-read-metadata)".into());
     lines.push(format!("(deny file-write-unlink (require-any {held_at}))"));
     // Nothing made there either -- a directory moved in among it, as Seatbelt is taken to judge
@@ -515,10 +502,10 @@ fn carved(
     let again: Vec<String> = said
         .iter()
         .filter(|(_, _, rule)| *rule == WRITE)
-        .map(|(path, _, _)| path.clone())
+        .map(|(place, _, _)| place.at.clone())
         .collect();
     if !again.is_empty() {
-        let itself = joined(&named(&again, "G", false), "literal");
+        let itself = joined(&named(&again, "G"), "literal");
         lines.push(format!(
             "(deny file-write-create (require-all (vnode-type SYMLINK) (require-any {itself})))"
         ));
@@ -548,23 +535,37 @@ fn joined(params: &[String], kind: &str) -> String {
         .join(" ")
 }
 
-/// Each path as given (normalised) and, where `resolved`, as the kernel resolves it, each
-/// once, in order (`_held`).
-fn held(paths: &[String], resolved: bool) -> Vec<String> {
+/// A path the profile names, and the one the system judges it by, which says how deep its rule is.
+struct Place {
+    at: String,
+    is: Judged,
+}
+
+/// Each path as the system judges it and, where `resolved`, as given (normalised) and as the
+/// kernel resolves it too, either form of an accent in it alike, each once, in order (`_held`).
+/// What is `resolved` is what is kept, and is said in each way there is ([`Judged::forms`]).
+fn places(paths: &[String], resolved: bool) -> Vec<Place> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for path in paths {
-        let mut ones = vec![normal(path)];
-        if resolved {
-            ones.push(realpath(path));
-        }
-        for one in ones {
-            if seen.insert(one.clone()) {
-                out.push(one);
+        let is = Judged::of(&normal(path));
+        let led = resolved.then(|| Judged::of(&realpath(is.at())));
+        for is in std::iter::once(is).chain(led) {
+            let said = resolved.then(|| is.said().to_owned());
+            for at in is.forms(resolved).into_iter().chain(said) {
+                if seen.insert(at.clone()) {
+                    out.push(Place { at, is: is.clone() });
+                }
             }
         }
     }
     out
+}
+
+/// What [`places`] names.
+fn held(paths: &[String], resolved: bool) -> Vec<String> {
+    let places = places(paths, resolved).into_iter();
+    places.map(|one| one.at).collect()
 }
 
 /// A path normalised lexically, always absolute, as `os.sep + normpath(path).lstrip(os.sep)`.

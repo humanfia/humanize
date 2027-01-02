@@ -8,6 +8,7 @@
 //! ([`Outside`]). The same protection keeps the machine's crash stores out of a fence's wider
 //! grants ([`CRASHES`]).
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::io;
@@ -17,7 +18,8 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
-use super::policy::{PROC, absolute, spelled, under};
+use super::judged::{Judged, Levels};
+use super::policy::{Judging, PROC, absolute, spelled, spelled_under};
 use super::seatbelt::realpath;
 use super::{Backend, Fence, Prepared, Sandbox, bubblewrap, seat, ways, wrap};
 use crate::transport::{road, ship};
@@ -146,11 +148,14 @@ pub(crate) fn guarded() -> io::Result<Vec<String>> {
     guarded_by(&stores(|name| seat::var_os(name))?)
 }
 
-/// The paths of `stores`, made absolute.
+/// The paths of `stores`, made absolute, each as the system judges it.
 fn guarded_by(stores: &[Store]) -> io::Result<Vec<String>> {
     stores
         .iter()
-        .map(|store| Ok(absolute(as_text(&store.path())?)))
+        .map(|store| {
+            let at = absolute(as_text(&store.path())?);
+            Ok(Judged::of(&at).at().to_owned())
+        })
         .collect()
 }
 
@@ -243,19 +248,26 @@ pub(crate) type Withdrawn = BTreeMap<String, String>;
 /// (`read`, from [`Fence::lead`]). Bubblewrap mounts a grant where it leads and Landlock opens
 /// one following its links, so every store is judged there, as resolved once when the fence is
 /// protected. Procfs is held as named: `/proc/self` would lead to this process, not the fenced
-/// one.
-struct Leads(BTreeMap<String, String>);
+/// one. With them, each path as the system judges it, as it is compared.
+struct Leads {
+    to: BTreeMap<String, String>,
+    judging: Judging,
+}
 
 impl Leads {
     fn of(fence: &Fence, read: &BTreeMap<String, String>) -> Leads {
         let tmp = (!fence.tmp.is_empty()).then_some(&fence.tmp);
         let led = |path: &String| {
             let real = read.get(path).cloned().unwrap_or_else(|| realpath(path));
-            let held = if under(&real, PROC) { path } else { &real };
+            let held = if spelled_under(&real, PROC) {
+                path
+            } else {
+                &real
+            };
             (path.clone(), held.clone())
         };
-        Leads(
-            fence
+        Leads {
+            to: fence
                 .read
                 .iter()
                 .chain(&fence.write)
@@ -264,12 +276,23 @@ impl Leads {
                 .chain(tmp)
                 .map(led)
                 .collect(),
-        )
+            judging: Judging::default(),
+        }
     }
 
     /// Where a path the fence names leads; any other path, such as a store, as it is.
     fn to<'a>(&'a self, path: &'a str) -> &'a str {
-        self.0.get(path).map_or(path, String::as_str)
+        self.to.get(path).map_or(path, String::as_str)
+    }
+
+    /// Whether `path` is `root`, or beneath it, as the system judges the two.
+    fn under(&self, path: &str, root: &str) -> bool {
+        self.judging.is_under(path, root)
+    }
+
+    /// Whether `path` is beneath `root`, as it is named or where it leads.
+    fn holds(&self, root: &str, path: &str) -> bool {
+        self.under(path, root) || self.under(path, self.to(root))
     }
 }
 
@@ -561,7 +584,7 @@ impl Fence {
             let ours = ours.to_string_lossy();
             let named = std::env::var("XDG_RUNTIME_DIR")
                 .ok()
-                .filter(|run| under(&ours, run) || under(&ours, &realpath(run)));
+                .filter(|run| spelled_under(&ours, run) || spelled_under(&ours, &realpath(run)));
             said.push(match named {
                 Some(run) => format!(
                     "This Humanize keeps it there because XDG_RUNTIME_DIR names {run}, which \
@@ -607,15 +630,15 @@ impl Fence {
         };
         let mut apart = Withdrawn::new();
         for root in &self.write {
-            if asked.iter().any(|one| under(root, one))
-                || !granted.iter().any(|one| under(one, root) && one != root)
+            if asked.iter().any(|one| spelled_under(root, one))
+                || !(granted.iter()).any(|one| spelled_under(one, root) && one != root)
             {
                 continue;
             }
             if let Some(kept) = self
                 .keep
                 .iter()
-                .find(|kept| under(kept, root) && *kept != root)
+                .find(|kept| spelled_under(kept, root) && *kept != root)
             {
                 apart.insert(root.clone(), kept.clone());
             }
@@ -628,15 +651,17 @@ impl Fence {
         if self.open() {
             return Ok((self.clone(), withdrawn));
         }
+        let drawn = self.judged()?;
         let stores = stores(|name| seat::var_os(name))?;
         let guarded = guarded_by(&stores)?;
         // A read is granted where it leads only through links no program this fence holds
         // could have made ([`Fence::lead`]); one that leads through any other is not granted at
         // all, neither as named nor where it led.
         let mut read = BTreeMap::new();
-        let mut trusted = self.clone();
+        let mut trusted = drawn.clone();
         trusted.read.retain(|one| {
-            self.lead(one, &guarded)
+            drawn
+                .lead(one, &guarded)
                 .map(|to| read.insert(one.clone(), to))
                 .is_some()
         });
@@ -644,6 +669,7 @@ impl Fence {
         let mut held = trusted.clone();
         let mut leads = Leads::of(this, &read);
         let led = this.led(&leads);
+        let reaching = [this, &led].map(|one| leads.judging.levels(one));
         // Caller-supplied paths never authorize mkdir. These include the
         // SDK's existing private stores and the user's original machine.
         for path in &this.private {
@@ -675,13 +701,13 @@ impl Fence {
             let named = as_text(&path)?;
             // A relative name taken against the working directory held for this thread, as
             // every lookup of it below is: the program's, where a helper stands for it.
-            let at = absolute(named);
+            let at = Judged::of(&absolute(named)).at().to_owned();
             let legacy = store.kind.legacy();
             // As named, or through a grant whose links lead above it.
             let reaches = |write: bool| {
-                this.allows(&at, write)
-                    || led.allows(&at, write)
-                    || led.allows(&realpath(&at), write)
+                let [named, led] = &reaching;
+                let (is, real) = (Judged::of(&at), Judged::of(&realpath(&at)));
+                named.allows(&is, write) || led.allows(&is, write) || led.allows(&real, write)
             };
             let real = match Path::new(&at).canonicalize() {
                 Ok(real) => as_text(&real)?.to_owned(),
@@ -695,13 +721,14 @@ impl Fence {
                 // as carved so far: the catalogue lists a store before the entries named in it,
                 // which are not made.
                 Err(_) if backend == Backend::Seatbelt => {
-                    let judged = held.led(&leads);
-                    if held.could_make(&at, &judged)?.is_some() {
-                        let made = bubblewrap::made(&held, &judged, &at, false)?
+                    let led = held.led(&leads);
+                    let could_make = |at: &str| held.could_make(at, &led, &leads);
+                    if could_make(&at)?.is_some() {
+                        let made = bubblewrap::made(&held, &led, &at, false)?
                             .unwrap_or_else(|| realpath(&at));
                         // Made where it leads, it may still lie past a missing name a program
                         // could make: one that a link's target steps back over with `..`.
-                        if let Some(missing) = held.could_make(&at, &judged)? {
+                        if let Some(missing) = could_make(&at)? {
                             return Err(io::Error::new(
                                 io::ErrorKind::PermissionDenied,
                                 format!(
@@ -747,12 +774,12 @@ impl Fence {
         for root in withdrawn_reads {
             match this.lead(&root, &guarded) {
                 Some(to) => {
-                    leads.0.insert(root, to);
+                    leads.to.insert(root, to);
                 }
                 None => held.read.retain(|one| *one != root),
             }
         }
-        Ok((held.with_leads(&leads), withdrawn))
+        Ok((held.with_leads(&leads).judged()?, withdrawn))
     }
 
     /// Keep each of `crashes` out of this fence, whatever its rules say: each that is a
@@ -785,7 +812,7 @@ impl Fence {
             let overlaps = |tmp: &String| {
                 store
                     .iter()
-                    .any(|one| under(tmp, one) || (!made && under(one, tmp)))
+                    .any(|one| leads.under(tmp, one) || (!made && leads.under(one, tmp)))
             };
             if let Some(tmp) = scratch.iter().find(|tmp| overlaps(tmp)) {
                 return Err(io::Error::new(
@@ -797,16 +824,18 @@ impl Fence {
                 ));
             }
             let inside = |grant: &String| {
-                let led = leads.to(grant);
-                store.iter().any(|one| under(grant, one) || under(led, one))
+                store
+                    .iter()
+                    .any(|one| leads.under(grant, one) || leads.under(leads.to(grant), one))
             };
             self.read.retain(|grant| !inside(grant));
             self.write.retain(|grant| !inside(grant));
-            let led = self.led(leads);
+            let led = leads.judging.levels(&self.led(leads));
             for path in store {
-                if (self.allows(path, false) || led.allows(path, false))
-                    && !self.deny.iter().any(|one| one == path)
-                {
+                let is = leads.judging.is(path);
+                let reached =
+                    leads.judging.levels(self).allows(&is, false) || led.allows(&is, false);
+                if reached && !self.deny.iter().any(|one| one == path) {
                     self.deny.push(path.to_owned());
                 }
             }
@@ -862,8 +891,10 @@ impl Fence {
         // that leads into it from outside could open another account's part of it.
         for grant in grants.chain(tmp) {
             let led = leads.to(grant);
-            let inside = under(led, real) && !store.iter().any(|one| under(grant, one));
-            if store.contains(&grant.as_str()) || led == real || inside {
+            let is = leads.judging.is(grant);
+            let store = store.map(|one| leads.judging.is(one));
+            let inside = leads.under(led, real) && !store.iter().any(|one| is.is_granted_by(one));
+            if store.contains(&is) || leads.judging.is(led) == store[1] || inside {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     Refused {
@@ -874,9 +905,7 @@ impl Fence {
             }
         }
         if let Some(tmp) = tmp
-            && store
-                .iter()
-                .any(|one| under(one, tmp) || under(one, leads.to(tmp)))
+            && store.iter().any(|one| leads.holds(tmp, one))
         {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -887,9 +916,9 @@ impl Fence {
             // A write that holds the store as it is named, or where it leads, wherever the
             // write itself leads: Landlock grants a write where it leads.
             self.write.retain(|root| {
-                let cause = if under(at, root) || under(at, leads.to(root)) {
+                let cause = if leads.holds(root, at) {
                     at
-                } else if under(real, root) || under(real, leads.to(root)) {
+                } else if leads.holds(root, real) {
                     real
                 } else {
                     return true;
@@ -904,10 +933,9 @@ impl Fence {
         // Wherever a grant reaches it, as named or where its links lead -- and under Seatbelt
         // wherever it is, so that the profile holds the way to it as it holds every carve-out's.
         for path in store {
-            if backend == Backend::Seatbelt
-                || self.allows(path, false)
-                || self.led(leads).allows(path, false)
-            {
+            let is = || leads.judging.is(path);
+            let reached = |fence: &Fence| leads.judging.levels(fence).allows(&is(), false);
+            if backend == Backend::Seatbelt || reached(self) || reached(&self.led(leads)) {
                 self.deny.push(path.to_owned());
             }
         }
@@ -917,13 +945,19 @@ impl Fence {
     /// The first name missing on the way to the missing place `at` ([`ways`]), where a program
     /// this fence holds could make it, under some name, in a directory it could change. `led` is
     /// this fence with every path where it leads.
-    fn could_make(&self, at: &str, led: &Fence) -> io::Result<Option<String>> {
-        match ways::walk(at).pop() {
-            Some(first) if Path::new(&first.at).symlink_metadata().is_err() => {
-                Ok(bubblewrap::replaceable(self, led, Path::new(&first.at))?.then_some(first.at))
-            }
-            _ => Ok(None),
-        }
+    fn could_make(&self, at: &str, led: &Fence, leads: &Leads) -> io::Result<Option<String>> {
+        let first = match ways::walk(at).pop() {
+            Some(first) if Path::new(&first.at).symlink_metadata().is_err() => first.at,
+            _ => return Ok(None),
+        };
+        let fences = [self, led].map(|one| (leads.judging.levels(one), &one.tmp));
+        let changes = |path: &str| {
+            let is = leads.judging.is(path);
+            (fences.iter()).any(|(levels, tmp)| {
+                levels.allows(&is, true) || !tmp.is_empty() && leads.under(path, tmp)
+            })
+        };
+        Ok(bubblewrap::replaceable_by(&changes, Path::new(&first))?.then_some(first))
     }
 
     /// Hold the way to each of `places` -- Humanize's stores and the paths kept private -- every
@@ -955,9 +989,7 @@ impl Fence {
                     // A program writes its scratch, which no withdrawal takes from it: an entry
                     // of a way there refuses the fence, as a store there does.
                     if let Some(tmp) = &tmp
-                        && let Some(step) = way
-                            .iter()
-                            .find(|step| under(&step.at, tmp) || under(&step.at, leads.to(tmp)))
+                        && let Some(step) = way.iter().find(|step| leads.holds(tmp, &step.at))
                     {
                         return Err(io::Error::new(
                             io::ErrorKind::PermissionDenied,
@@ -969,8 +1001,7 @@ impl Fence {
                         ));
                     }
                     self.write.retain(|root| {
-                        let holds = |one: &str| under(one, root) || under(one, leads.to(root));
-                        if !way.iter().any(|step| holds(&step.at)) {
+                        if !way.iter().any(|step| leads.holds(root, &step.at)) {
                             return true;
                         }
                         withdrawn.entry(root.clone()).or_insert_with(|| at.clone());
@@ -992,7 +1023,7 @@ impl Fence {
                     .collect();
                 for at in places {
                     for step in ways::walk(at) {
-                        let pinned = cuts.iter().any(|cut| under(cut, &step.at));
+                        let pinned = cuts.iter().any(|cut| spelled_under(cut, &step.at));
                         if !pinned && bubblewrap::replaceable(self, &led, Path::new(&step.at))? {
                             return Err(io::Error::new(
                                 io::ErrorKind::PermissionDenied,
@@ -1015,10 +1046,10 @@ impl Fence {
 /// lead, by the fence as [`seen`], and clear of Humanize's stores.
 #[derive(Debug)]
 pub(crate) struct Outside {
-    seen: Fence,
+    levels: Levels,
     /// Every store, the caller's own among them, as named and where it leads; none where the
     /// fence is open.
-    stores: Vec<String>,
+    stores: Vec<Judged>,
 }
 
 /// `fence` as a path is judged where its links lead (`_within` in
@@ -1026,10 +1057,11 @@ pub(crate) struct Outside {
 /// ([`Fence::reach`]), its scratch among what it writes, and every carve-out also where it
 /// resolves, which can only keep out more.
 fn seen(fence: &Fence) -> Fence {
+    let levels = OnceCell::new();
     let reached = |roots: Vec<String>| -> Vec<String> {
         let led: Vec<String> = roots
             .iter()
-            .filter_map(|root| fence.reach(root, false).ok())
+            .filter_map(|root| fence.reach_by(root, false, &levels).ok())
             .map(|(_, at)| at)
             .collect();
         roots.into_iter().chain(led).collect()
@@ -1062,13 +1094,13 @@ impl Outside {
                     .map(|store| store.path()),
             );
             for path in named {
-                let at = absolute(as_text(&path)?);
-                stores.push(realpath(&at));
+                let at = Judged::of(&absolute(as_text(&path)?));
+                stores.push(Judged::of(&realpath(at.at())));
                 stores.push(at);
             }
         }
         Ok(Outside {
-            seen: seen(fence),
+            levels: seen(&fence.judged()?).levels(),
             stores,
         })
     }
@@ -1080,10 +1112,11 @@ impl Outside {
     #[cfg(target_os = "linux")]
     pub(crate) fn unwalled() -> &'static Outside {
         static UNWALLED: LazyLock<Outside> = LazyLock::new(|| Outside {
-            seen: Fence {
+            levels: Fence {
                 write: vec!["/".into()],
                 ..Fence::default()
-            },
+            }
+            .levels(),
             stores: Vec::new(),
         });
         &UNWALLED
@@ -1108,16 +1141,16 @@ impl Outside {
         else {
             return false;
         };
-        let parent = Path::new(at).parent().and_then(Path::to_str);
+        let is = Judged::of(at);
         // Never a store, a directory on the way to one, or anything in a store's directory;
         // and nothing on procfs, whose entries are those of the process that reads them.
-        self.seen.allows(at, write)
-            && !under(at, PROC)
+        self.levels.asked(&is) >= if write { 2 } else { 1 }
+            && !spelled_under(at, PROC)
             && held.iter().all(|(_, proc)| !proc)
             && !self.stores.iter().any(|store| {
-                under(store, at)
-                    || parent == Some(store.as_str())
-                    || match stat(store.as_str()) {
+                store.is_under(&is)
+                    || is.is_under(store) && is.depth() == store.depth() + 1
+                    || match stat(store.at()) {
                         Ok(seen) => held.iter().any(|(one, _)| *one == identity(&seen)),
                         // One that cannot be looked at could be what is held.
                         Err(errno) => !matches!(errno, nix::Error::ENOENT | nix::Error::ENOTDIR),
@@ -1711,12 +1744,13 @@ mod tests {
         )
         .unwrap();
         let outside = Outside {
-            seen: Fence {
+            levels: Fence {
                 write: vec!["/".into()],
                 ..Fence::default()
-            },
+            }
+            .levels(),
             stores: ["share/hmz", "share/hmz/secrets.json", "share/hmz/providers"]
-                .map(path)
+                .map(|store| Judged::of(&path(store)))
                 .to_vec(),
         };
         let held = |name: &str| fs::File::open(root.join(name)).unwrap();
@@ -1742,7 +1776,7 @@ mod tests {
         assert!(!allows("work/new.json", &[&held("share/hmz")]));
         // A store that cannot be looked at could be what is held.
         let locked = Outside {
-            stores: vec![path("locked/hmz")],
+            stores: vec![Judged::of(&path("locked/hmz"))],
             ..outside
         };
         fs::set_permissions(root.join("locked"), fs::Permissions::from_mode(0o000)).unwrap();
@@ -1829,6 +1863,30 @@ mod tests {
 
         assert!(seen.allows(&path("real/x"), true));
         assert!(!seen.allows(&path("real/secret/x"), false));
+    }
+
+    /// A grant that leads into a store is refused but where its name is surely in that store too.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn a_link_in_what_may_be_another_directory_leads_into_no_store() {
+        use crate::fence::judged::told::{Disk, Finds, put, tree};
+
+        let held_in = tempfile::tempdir().unwrap();
+        let (_tree, root, _put) = tree(held_in.path(), None, &["store/x/y", "STORE"]);
+        let _told = put(Disk::new(root.clone().into(), None).by(Finds::Cased));
+        let at = |name: &str| format!("{root}/{name}");
+        std::os::unix::fs::symlink(at("store/x"), at("STORE/x")).unwrap();
+        for (grant, is_refused) in [("STORE/x", true), ("store/x", false)] {
+            let mut fence = Fence {
+                write: vec![at(grant)],
+                ..Fence::default()
+            };
+            let leads = Leads::of(&fence, &BTreeMap::new());
+            let store = at("store");
+            let mut withdrawn = Withdrawn::new();
+            let done = fence.exclude(&store, &store, Backend::Seatbelt, &leads, &mut withdrawn);
+            assert_eq!(done.is_err(), is_refused, "{grant}: {done:?}");
+        }
     }
 
     /// A store's way that passes another disk: `~/.local` is a link there, and on it a link to

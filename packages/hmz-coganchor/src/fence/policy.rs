@@ -7,7 +7,8 @@
 //! through no link a fenced program could have made ([`Fence::reach`]), just before a program is
 //! walled in.
 
-use std::collections::{HashSet, VecDeque};
+use std::cell::{OnceCell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io;
@@ -20,6 +21,7 @@ use nix::sys::stat::{FileStat, Mode, fstat, fstatat, mkdirat};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::judged::{Judged, Levels, asks};
 use super::seatbelt::realpath;
 
 /// How much of a path a fence grants, narrowest first (`NONE`, `READ`, `WRITE`): the words a
@@ -500,22 +502,28 @@ impl Fence {
             dots.push(cwd.to_owned());
         }
         let dots = normal(&dots);
+        let dots_is: Vec<Judged> = dots.iter().map(|dot| Judged::of(dot)).collect();
         let homed = if home.is_empty() {
             String::new()
         } else {
             absolute(home)
         };
         let held = compiled(&drawn, &dots, &homed)?;
+        if let Some((one, _)) = held.iter().find(|(one, _)| !one.is_told()) {
+            return Err(untold(one.said()));
+        }
         // Even where the workdir inherits its write, keep it independent
         // of any containing grant Landlock has to withdraw.
+        let is_written = |dot: &Judged| deepest(&held, dot) == WRITE;
         let mut writing: Vec<String> = dots
             .iter()
-            .filter(|dot| deepest(&held, dot) == WRITE)
-            .cloned()
+            .zip(&dots_is)
+            .filter(|(_, is)| is_written(is))
+            .map(|(dot, _)| dot.clone())
             .collect();
         let requested = writing.clone();
         let temporary = temporary();
-        if writing.contains(&dots[0]) {
+        if is_written(&dots_is[0]) {
             writing.extend(temporary.iter().cloned());
         }
         if writes_home(&drawn, &dots, &homed)? {
@@ -542,42 +550,67 @@ impl Fence {
             let real = std::fs::canonicalize(&exe).unwrap_or(exe);
             reading.push(real.to_string_lossy().into_owned());
         }
-        reading.extend(read.iter().cloned());
         let mut writing: Vec<String> = DEVICES.iter().map(|one| (*one).to_owned()).collect();
         writing.extend(accelerators());
+        reading.extend(read.iter().cloned());
         writing.extend(write.iter().cloned());
-        Ok(fence.at(&held).granting(&reading, &writing, &[], &[]))
+        let besides = reading.iter().chain(&writing);
+        let besides = besides.flat_map(|one| ways_to(Judged::of(&absolute(one))));
+        let fence = fence.at(&held, &besides.collect::<Vec<_>>());
+        Ok(fence.granting(&reading, &writing, &[], &[]))
     }
 
     /// This fence with each path compiled rules land on held at their access (`Fence._at`).
     ///
     /// Shallowest first, so that each is set against what those above it already gave: a level
     /// wider than that is granted and one narrower carved out. Retain explicit writes
-    /// even under another write: Landlock may have to withdraw that ancestor.
-    fn at(&self, held: &[(String, String)]) -> Fence {
-        let mut order: Vec<&(String, String)> = held.iter().collect();
-        order.sort_by_key(|(path, _)| depth(path));
+    /// even under another write: Landlock may have to withdraw that ancestor. What a rule keeps out
+    /// of reach beneath one of `besides`, granted whatever the rules, is carved out of that too.
+    fn at(&self, held: &[Laid], besides: &[Judged]) -> Fence {
+        let mut order: Vec<&Laid> = held.iter().collect();
+        order.sort_by_key(|(is, _)| is.depth());
+        // Whether what comes by way of a volume, as this does, is held to less than `want` there.
+        let is_shut = |is: &Judged, want: usize| {
+            let way = is.way();
+            let mut held = held.iter().filter(|(one, _)| way.contains(one));
+            held.any(|(_, access)| rank(access).unwrap_or(0) < want)
+        };
+        // Beneath, and not there itself: at one path the grant decides.
+        let is_opened = |is: &Judged| {
+            let mut ways = ways_to(is.clone()).into_iter();
+            ways.any(|is| besides.iter().any(|one| is != *one && is.is_under(one)))
+        };
         let mut fence = self.clone();
-        for (path, access) in order {
+        let mut levels = fence.levels();
+        for (is, access) in order {
             let want = rank(access).unwrap_or(0);
-            let now = rank(fence.level(path)).unwrap_or(0);
-            let one = std::slice::from_ref(path);
-            if LEVELS[want] == WRITE {
+            let (now, most) = (levels.rank(is), levels.most(is));
+            let path = is.said().to_owned();
+            if !is.is_told() {
+                // Nothing tells what it holds: carved out, so that the fence is refused.
+                fence.deny.push(path);
+                levels.carve(is, 0);
+            } else if LEVELS[want] == WRITE {
                 fence.requested.push(path.clone());
-                fence = fence.granting(&[], one, &[], &[]);
-            } else if want > now {
-                fence = fence.granting(one, &[], &[], &[]);
-            } else if fence.write.contains(path) {
+                fence.write.push(path);
+                levels.grant(is, 2);
+            } else if levels.writes(is) {
                 // Written at that very path, which a carve-out there could not take back.
-            } else if want < now && LEVELS[want] == READ {
-                fence.keep.push(path.clone());
-                fence = fence.settled().expect("a fence carved keeps its rules");
-            } else if want < now {
-                fence.deny.push(path.clone());
-                fence = fence.settled().expect("a fence carved keeps its rules");
+            } else if LEVELS[want] == READ {
+                if want > now || is_shut(is, want) {
+                    fence.read.push(path.clone());
+                    levels.grant(is, 1);
+                }
+                if want < most {
+                    fence.keep.push(path);
+                    levels.carve(is, 1);
+                }
+            } else if want < most || is_opened(is) {
+                fence.deny.push(path);
+                levels.carve(is, 0);
             }
         }
-        fence
+        fence.settled().expect("a fence carved keeps its rules")
     }
 
     /// This fence with another directory drawn as its workdir is, too (`Fence.beside`): the
@@ -596,17 +629,19 @@ impl Fence {
         };
         let held = compiled(&self.drawn, std::slice::from_ref(&at), &homed)
             .expect("a fence's rules are settled");
-        let mut beneath: Vec<(String, String)> = held
+        let at = Judged::of(&at);
+        let mut beneath: Vec<Laid> = held
             .iter()
-            .filter(|(one, _)| under(one, &at))
+            .filter(|(one, _)| one.is_under(&at) || !one.is_told())
             .cloned()
             .collect();
         let level = deepest(&held, &at).to_owned();
-        match beneath.iter_mut().find(|(one, _)| *one == at) {
+        match beneath.iter_mut().find(|(one, _)| one.is_surely(&at)) {
             Some(slot) => slot.1 = level,
             None => beneath.push((at, level)),
         }
-        self.at(&beneath)
+        // Drawn over what is granted whatever the rules.
+        self.at(&beneath, &[])
     }
 
     /// Whether this fences nothing at all: the whole filesystem to write, nothing carved out
@@ -637,42 +672,70 @@ impl Fence {
             .expect("a fence widened keeps the rules it had")
     }
 
-    /// How much of a path this fence grants, carve-outs and all (`Fence.level`): the paths in
-    /// all four it is at or beneath, shallowest first and at one depth a carve-out before a
-    /// grant, each grant raising it and each carve-out holding it down. The path is taken as it
-    /// is written: a link in it is not followed.
+    /// How much of a path this fence grants, carve-outs and all (`Fence.level`): [`Levels`]
+    /// reads it, of each path as the system judges it. The path is taken as it is written: a link
+    /// in it is not followed.
     pub fn level(&self, path: &str) -> &'static str {
-        let held = absolute(path);
-        let mut over: Vec<(usize, bool, usize)> = [
-            (&self.deny, false, 0),
-            (&self.keep, false, 1),
-            (&self.read, true, 1),
-            (&self.write, true, 2),
-        ]
-        .into_iter()
-        .flat_map(|(roots, granted, given)| {
-            roots
-                .iter()
-                .filter(|root| under(&held, root))
-                .map(move |root| (depth(root), granted, given))
-        })
-        .collect();
-        over.sort_by_key(|(depth, granted, _)| (*depth, *granted));
-        let mut level = 0;
-        for (_, granted, given) in over {
-            level = if granted {
-                level.max(given)
-            } else {
-                level.min(given)
-            };
-        }
-        LEVELS[level]
+        LEVELS[self.levels().asked(&Judged::of(&absolute(path)))]
     }
 
     /// Whether a path, taken as it is written, is inside what this fence grants and not carved
     /// out of it (`Fence.allows`).
     pub fn allows(&self, path: &str, write: bool) -> bool {
-        rank(self.level(path)).unwrap_or(0) >= if write { 2 } else { 1 }
+        self.levels().asked(&Judged::of(&absolute(path))) >= if write { 2 } else { 1 }
+    }
+
+    /// What the levels of this fence are read off.
+    pub(crate) fn levels(&self) -> Levels {
+        levels_by(self, Judged::of)
+    }
+
+    /// This fence with each path as the system judges it, and each carve-out besides as it is
+    /// said, which can only deny more.
+    ///
+    /// # Errors
+    /// Where the system does not say by what it judges one that is carved out, or that is not there
+    /// yet and has more names than can be said: nothing could hold what is there.
+    pub(crate) fn judged(&self) -> io::Result<Fence> {
+        let is = |one: &String| Judged::of(&absolute(one));
+        let cuts: Vec<Judged> = self.keep.iter().chain(&self.deny).map(is).collect();
+        let all = |all: &[String]| -> Vec<String> {
+            let all = all.iter().map(is).flat_map(|one| {
+                // What is carved out on the way it was said by gives way to it by that alone.
+                let is_shut = one.way().iter().any(|way| cuts.contains(way));
+                let said = is_shut.then(|| one.said().to_owned());
+                [one.at().to_owned()].into_iter().chain(said)
+            });
+            all.collect()
+        };
+        let cut = |cuts: &[String]| -> io::Result<Vec<String>> {
+            let mut all = Vec::with_capacity(cuts.len());
+            for one in cuts.iter().map(is) {
+                if !one.is_told() {
+                    return Err(io::Error::other(untold(one.said())));
+                }
+                // It is judged where it leads, past whatever link it is said by.
+                if asks() && !Judged::of(&realpath(one.at())).is_sayable() {
+                    return Err(io::Error::other(unsayable(one.said())));
+                }
+                all.push(one.at().to_owned());
+                all.push(one.said().to_owned());
+            }
+            Ok(all)
+        };
+        let tmp = (!self.tmp.is_empty()).then(|| is(&self.tmp).at().to_owned());
+        let judged = Fence {
+            read: all(&self.read),
+            write: all(&self.write),
+            keep: cut(&self.keep)?,
+            deny: cut(&self.deny)?,
+            requested: all(&self.requested),
+            temporary: all(&self.temporary),
+            private: all(&self.private),
+            tmp: tmp.unwrap_or_default(),
+            ..self.clone()
+        };
+        judged.settled().map_err(io::Error::other)
     }
 
     /// Whether this fence keeps this machine's `/dev` ([`machine_dev`]), its writes taken
@@ -689,7 +752,7 @@ impl Fence {
         let kept = |granted: &[String]| -> Vec<String> {
             granted
                 .iter()
-                .filter(|one| !paths.iter().any(|path| under(one, path)))
+                .filter(|one| !paths.iter().any(|path| spelled_under(one, path)))
                 .cloned()
                 .collect()
         };
@@ -726,27 +789,15 @@ impl Fence {
     /// where it is missing, and must be reached. A fence that writes `/` reaches `/`, and what
     /// is granted again beneath a carve-out.
     pub fn reached(&self, paths: Option<&[String]>) -> io::Result<Vec<(String, Option<OwnedFd>)>> {
-        let granted = paths.map_or_else(|| self.write.clone(), normal);
-        let carved: Vec<&String> = self.keep.iter().chain(&self.deny).collect();
-        let mut paths: Vec<&str> = if granted.iter().any(|one| one == "/") {
-            std::iter::once("/")
-                .chain(
-                    granted
-                        .iter()
-                        .filter(|one| carved.iter().any(|cut| under(one, cut)))
-                        .map(String::as_str),
-                )
-                .collect()
-        } else {
-            granted.iter().map(String::as_str).collect()
-        };
+        let mut paths = self.to_reach(paths);
         if !self.tmp.is_empty() {
-            paths.push(&self.tmp);
+            paths.push(self.tmp.clone());
         }
+        let levels = OnceCell::new();
         let mut reached: Vec<(String, Option<OwnedFd>)> = Vec::new();
         for path in paths {
             let scratch = path == self.tmp;
-            let (fd, at) = match self.reach(path, scratch) {
+            let (fd, at) = match self.reach_by(&path, scratch, &levels) {
                 Ok(done) => done,
                 Err(why) => {
                     if scratch || !errno_of(&why).is_some_and(|errno| UNREACHED.contains(&errno)) {
@@ -763,6 +814,22 @@ impl Fence {
         Ok(reached)
     }
 
+    /// What of the paths this fence writes, or of `paths` in their place, is to be reached: all,
+    /// or, where `/` is among them, that and what is granted again beneath a carve-out.
+    pub(crate) fn to_reach(&self, paths: Option<&[String]>) -> Vec<String> {
+        let mut granted = paths.map_or_else(|| self.write.clone(), normal);
+        if granted.iter().any(|one| one == "/") {
+            let cuts = self.keep.iter().chain(&self.deny);
+            let cuts: Vec<Judged> = cuts.map(|cut| Judged::of(cut)).collect();
+            granted.retain(|one| {
+                let is = Judged::of(one);
+                one != "/" && cuts.iter().any(|cut| is.is_under(cut))
+            });
+            granted.insert(0, "/".into());
+        }
+        granted
+    }
+
     /// Reaches a path this fence writes from `/`, one name at a time (`Fence.reach`).
     ///
     /// A symbolic link is followed only where no fenced program could have made it: in a directory
@@ -775,10 +842,20 @@ impl Fence {
     /// Returns a descriptor holding what was reached (`O_PATH`, Linux only; `None` elsewhere
     /// or where the last name is not there) and the path it was reached at.
     pub fn reach(&self, path: &str, make: bool) -> io::Result<(Option<OwnedFd>, String)> {
+        self.reach_by(path, make, &OnceCell::new())
+    }
+
+    /// [`Fence::reach`], with the levels of this fence kept in `levels` for the next path.
+    pub(crate) fn reach_by(
+        &self,
+        path: &str,
+        make: bool,
+        levels: &OnceCell<Levels>,
+    ) -> io::Result<(Option<OwnedFd>, String)> {
         let (fd, at) = self.reached_at(path, make)?;
         if self.write.iter().any(|one| one == "/")
             && !(self.keep.is_empty() && self.deny.is_empty())
-            && self.level(&at) != WRITE
+            && !(levels.get_or_init(|| self.levels())).allows(&Judged::of(&at), true)
         {
             return Err(io::Error::other(format!(
                 "{path}: it leads to {at}, which is carved out of this fence"
@@ -1060,6 +1137,52 @@ impl Fence {
     }
 }
 
+/// What the levels of `fence` are read off, `is` judging each of its paths.
+fn levels_by(fence: &Fence, is: impl Fn(&str) -> Judged) -> Levels {
+    let all = |all: &[String]| all.iter().map(|one| is(one)).collect();
+    Levels::of(
+        (all(&fence.deny), all(&fence.keep)),
+        (all(&fence.read), all(&fence.write)),
+    )
+}
+
+/// The paths of one drawing of a fence, each judged once however often it is compared.
+#[derive(Debug, Default)]
+pub(crate) struct Judging(RefCell<HashMap<String, Judged>>);
+
+impl Judging {
+    pub(crate) fn is(&self, path: &str) -> Judged {
+        if let Some(is) = self.0.borrow().get(path) {
+            return is.clone();
+        }
+        let is = Judged::of(path);
+        self.0.borrow_mut().insert(path.to_owned(), is.clone());
+        is
+    }
+
+    /// Whether `path` is `root`, or beneath it.
+    pub(crate) fn is_under(&self, path: &str, root: &str) -> bool {
+        self.is(path).is_under(&self.is(root))
+    }
+
+    pub(crate) fn levels(&self, fence: &Fence) -> Levels {
+        levels_by(fence, |one| self.is(one))
+    }
+}
+
+/// Why a fence with a rule of `path` is refused.
+fn untold(path: &str) -> String {
+    format!("{path}: this machine does not say where that is, so nothing could hold it")
+}
+
+/// The same of one whose name could be written in too many ways.
+fn unsayable(path: &str) -> String {
+    format!(
+        "{path}: that is not there yet, and a volume of this machine may find it by too many names \
+         to hold each: make it first, or let the rule be of a directory above it"
+    )
+}
+
 /// Where a level stands among [`LEVELS`], or a refusal of what is not one (`_rank`).
 pub fn rank(level: &str) -> Result<usize, String> {
     LEVELS.iter().position(|one| *one == level).ok_or_else(|| {
@@ -1122,11 +1245,6 @@ fn resolved(path: &str, dots: &[String], home: &str) -> Vec<String> {
         .collect()
 }
 
-/// How many names deep a path is (`_depth`).
-pub(crate) fn depth(path: &str) -> usize {
-    names(OsStr::new(path)).len()
-}
-
 /// Whether last-wins `rules` write the home `home` as the home: by a rule at it or above it,
 /// and not only as part of a workdir among `dots` it is inside -- which writes everything the
 /// user may change ([`users`]).
@@ -1143,36 +1261,52 @@ pub(crate) fn writes_home(
         .filter(|(path, _)| anchor_of(path) != WORKDIR)
         .cloned()
         .collect();
-    Ok(deepest(&compiled(rules, dots, home)?, home) == WRITE
-        && deepest(&compiled(&homed, dots, home)?, home) == WRITE)
+    let is = Judged::of(home);
+    Ok(deepest(&compiled(rules, dots, home)?, &is) == WRITE
+        && deepest(&compiled(&homed, dots, home)?, &is) == WRITE)
 }
+
+/// A path a rule lands on, and the rule's access.
+type Laid = (Judged, String);
 
 /// What last-wins rules come to: each path a rule lands on, with its access, in the order
 /// they were last set (`_compiled`). A rule decides its path and everything beneath it, so a
-/// later one takes away every earlier one at or beneath where it lands.
-fn compiled(
-    rules: &[(String, String)],
-    dots: &[String],
-    home: &str,
-) -> Result<Vec<(String, String)>, String> {
-    let mut held: Vec<(String, String)> = Vec::new();
+/// later one takes away every earlier one at or beneath where it lands; but none that gives no
+/// more, where the two are not surely of one path.
+fn compiled(rules: &[(String, String)], dots: &[String], home: &str) -> Result<Vec<Laid>, String> {
+    let mut held: Vec<Laid> = Vec::new();
     for (path, access) in rules {
-        rank(access)?;
+        let gives = rank(access)?;
         for root in resolved(path, dots, home) {
-            held.retain(|(one, _)| !under(one, &root));
-            held.push((root, access.clone()));
+            let is = Judged::of(&root);
+            held.retain(|(one, to)| {
+                let is_no_more = || rank(to).is_ok_and(|to| to <= gives);
+                !one.is_under(&is) || !one.is_granted_by(&is) && is_no_more()
+            });
+            held.push((is, access.clone()));
         }
     }
     Ok(held)
 }
 
+/// A path, and where its links lead, which may be beneath another than it is itself.
+fn ways_to(is: Judged) -> Vec<Judged> {
+    let led = Judged::of(&realpath(is.at()));
+    if led == is { vec![is] } else { vec![is, led] }
+}
+
 /// The access compiled rules give a path: that of the deepest one it is at or beneath, and
-/// none beneath none (`_deepest`).
-fn deepest<'a>(held: &'a [(String, String)], path: &str) -> &'a str {
-    held.iter()
-        .filter(|(one, _)| under(path, one))
-        .max_by_key(|(one, _)| depth(one))
-        .map_or(NONE, |(_, access)| access.as_str())
+/// none beneath none (`_deepest`). One that it is not surely beneath gives it no more.
+fn deepest<'a>(held: &'a [Laid], path: &Judged) -> &'a str {
+    let mut over: Vec<&Laid> = held.iter().filter(|(one, _)| path.is_under(one)).collect();
+    over.sort_by_key(|(one, _)| one.depth());
+    over.into_iter().fold(NONE, |level, (one, access)| {
+        let is_less = || rank(access).unwrap_or(0) < rank(level).unwrap_or(0);
+        match path.is_granted_by(one) || is_less() {
+            true => access,
+            false => level,
+        }
+    })
 }
 
 /// Rules as JSON says them, `[[path, access], ...]`; None for anything else.
@@ -1456,8 +1590,9 @@ fn once<T: PartialEq>(items: Vec<T>) -> Vec<T> {
     kept
 }
 
-/// Whether `path` is `root` or beneath it (`_under`).
-pub fn under(path: &str, root: &str) -> bool {
+/// Whether `path` is `root` or beneath it (`_under`) as the two are spelled: for a system that
+/// judges a path as it is said. What a Mac is to hold is compared by [`Judged`].
+pub fn spelled_under(path: &str, root: &str) -> bool {
     path == root || path.starts_with(&format!("{}/", root.trim_end_matches('/')))
 }
 
@@ -1528,7 +1663,7 @@ fn developer() -> Vec<String> {
         return Vec::new();
     };
     let chosen = chosen.to_string_lossy().into_owned();
-    if DARWIN_SYSTEM.iter().any(|one| under(&chosen, one)) {
+    if DARWIN_SYSTEM.iter().any(|one| spelled_under(&chosen, one)) {
         return Vec::new();
     }
     match chosen.split_once(".app/") {
