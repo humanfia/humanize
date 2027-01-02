@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 
 use super::fence::{Fence, Machine};
 use super::judged::Judged;
-use super::judged::told::{GIVEN, Plainly, Random, Said, TREE, VOLUME, World, placed, said, tree};
+use super::judged::told::{
+    self, GIVEN, MISSING, Missing, Plainly, Random, Said, TREE, VOLUME, World, placed, said, tree,
+};
 use super::session::{Seen, level};
 use crate::wire::harness::Access;
 
@@ -253,7 +255,7 @@ fn tells_cases_apart(root: &str) {
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn what_is_kept_is_given_by_no_rule_of_a_name_beside_it() {
-    use super::judged::told::{self, Disk, Finds};
+    use super::judged::told::{Disk, Finds};
 
     for (folds, finds, [kept, given]) in [
         (None, Finds::Cased, ["a", "A"]),
@@ -325,26 +327,28 @@ fn what_is_kept_is_given_by_no_rule_of_a_name_beside_it() {
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn what_is_not_there_yet_is_given_by_no_name_that_may_be_another() {
-    use super::judged::told::{self, Disk, MISSING};
+    use super::judged::told::Disk;
 
-    for (folds, finds, [name, other], is_one) in MISSING {
+    for case in MISSING {
         for is_there in [false, true] {
-            let there = if is_there {
-                format!("p/{other}")
-            } else {
-                "p".to_owned()
-            };
-            let (_tree, root, _put) = tree(&within(), *folds, &[&there]);
-            let _told = told::put(Disk::new(root.clone().into(), *folds).by(*finds));
-            let rule = format!("@/p/{name}");
-            let rules = [("/", "read"), ("@/p", "read"), (rule.as_str(), "write")];
-            let seen = drawn(&said(&root, &rules, "elsewhere")).unwrap();
-            let of = |name: &str| given_of(&seen, &format!("{root}/p/{name}/x"));
-            let want = if *is_one { "write" } else { "read" };
-            let case = format!("{finds:?}: {other} for {name}, {is_there}");
-            assert_eq!([of(name), of(other)], ["write", want], "{case}");
+            let (_tree, root, _put) = tree(&within(), case.0, &[]);
+            let _told = told::put(Disk::new(root.clone().into(), case.0).by(case.1));
+            gives_no_name_that_may_be_another(&root, case, is_there);
         }
     }
+}
+
+fn gives_no_name_that_may_be_another(root: &str, case: &Missing, is_there: bool) {
+    let (_, finds, [name, other], is_one) = *case;
+    let there = if is_there { other } else { "" };
+    std::fs::create_dir_all(format!("{root}/p/{there}")).unwrap();
+    let rule = format!("@/p/{name}");
+    let rules = [("/", "read"), ("@/p", "read"), (rule.as_str(), "write")];
+    let seen = drawn(&said(root, &rules, "elsewhere")).unwrap();
+    let of = |name: &str| given_of(&seen, &format!("{root}/p/{name}/x"));
+    let want = if is_one { "write" } else { "read" };
+    let case = format!("{finds:?}: {other} for {name}, {is_there}");
+    assert_eq!([of(name), of(other)], ["write", want], "{case}");
 }
 
 /// A path of another machine is what it is said as: nothing of it is asked of this one, beneath it
@@ -370,7 +374,31 @@ fn tells_another_machine_by_what_is_said() {
 /// The same of a volume of a Mac itself, by what the system says of it.
 #[cfg(target_os = "macos")]
 mod on_a_mac {
+    use super::super::judged::told::Finds;
     use super::*;
+
+    /// What a name that is not there yet is given by is asked of a volume of each kind.
+    #[test]
+    fn what_is_not_there_yet_is_given_by_no_name_that_may_be_another() {
+        for (made, by) in [
+            (None, Finds::Folded),
+            (Some(told::Image::CASED), Finds::Cased),
+            (Some(told::Image::HFS), Finds::Simply),
+            (Some(told::Image::EXFAT), Finds::Letters),
+        ] {
+            let image = made.map(|made| told::Image::new(&within(), made));
+            let (_tree, here, _put) = tree(&within(), None, &[]);
+            let root = image.as_ref().map_or(here, told::Image::root);
+            // What one of elsewhere says of cases is its own to say.
+            let of = MISSING.iter().filter(|one| one.1 == by);
+            let of = of.filter(|one| by != Finds::Letters || !one.3);
+            for (at, case) in of.enumerate() {
+                let root = format!("{root}/{at}");
+                std::fs::create_dir(&root).unwrap();
+                gives_no_name_that_may_be_another(&root, case, false);
+            }
+        }
+    }
 
     #[test]
     fn a_path_of_another_machine_is_compared_as_it_is_said() {
@@ -401,7 +429,7 @@ mod on_a_mac {
 
     #[test]
     fn a_volume_that_tells_cases_apart_has_a_rule_for_each() {
-        let volume = super::super::judged::told::Image::new(&within());
+        let volume = told::Image::new(&within(), told::Image::CASED);
         tells_cases_apart(&volume.root());
     }
 }
@@ -411,7 +439,7 @@ mod on_a_mac {
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn what_the_system_does_not_tell_of_is_refused() {
-    use super::judged::told::{self, Disk};
+    use super::judged::told::Disk;
 
     for other in ["/.vol/1/2", "/elsewhere/else", "no/path"] {
         let (_tree, root, _put) = tree(&within(), Some(true), &["u/astray", "u/shut"]);

@@ -56,6 +56,20 @@ enum Kind {
     Other,
 }
 
+impl Kind {
+    /// By the name that a Mac has for what a volume is of, which ends in NUL.
+    #[cfg(any(test, target_os = "macos"))]
+    fn named(name: &[libc::c_char]) -> Self {
+        let name = name.iter().flat_map(|one| one.to_ne_bytes());
+        let name: Vec<u8> = name.take_while(|one| *one != 0).collect();
+        match &name[..] {
+            b"apfs" => Self::Apfs,
+            b"hfs" => Self::Hfs,
+            _ => Self::Other,
+        }
+    }
+}
+
 impl Volume {
     /// One that takes no two names for one.
     const EXACT: Self = Self {
@@ -708,12 +722,9 @@ mod system {
         let mut seen: libc::statfs = unsafe { std::mem::zeroed() };
         // SAFETY: `at` ends in NUL, and `seen` is what the call fills in.
         let is_seen = unsafe { libc::statfs(at.as_ptr(), &raw mut seen) } == 0;
-        let name = seen.f_fstypename.iter().flat_map(|one| one.to_ne_bytes());
-        let name: Vec<u8> = name.take_while(|one| *one != 0).collect();
-        let kind = match &name[..] {
-            b"apfs" if is_seen => Kind::Apfs,
-            b"hfs" if is_seen => Kind::Hfs,
-            _ => Kind::Other,
+        let kind = match is_seen {
+            true => Kind::named(&seen.f_fstypename),
+            false => Kind::Other,
         };
         Volume { folds, kind }
     }

@@ -854,7 +854,10 @@ pub(crate) const GIVEN: &[Given] = &[
 
 /// What a volume says and what it finds names by, a name that a rule gives to write before it is
 /// there, another, and whether that is given too.
-pub(crate) const MISSING: &[(Option<bool>, Finds, [&str; 2], bool)] = &[
+pub(crate) type Missing = (Option<bool>, Finds, [&'static str; 2], bool);
+
+/// Of volumes of each kind.
+pub(crate) const MISSING: &[Missing] = &[
     (
         Some(false),
         Finds::Exact,
@@ -941,27 +944,65 @@ pub(crate) fn said(root: &str, rules: &[(&str, &str)], second: &str) -> Said {
     }
 }
 
-/// A volume of a test's own, which tells the cases of a name apart.
+/// A volume is of what its system has for it, by all of that name, and of no other that begins so.
+#[test]
+fn a_volume_is_of_the_kind_that_its_system_names() {
+    for (name, kind) in [
+        ("apfs\0", Kind::Apfs),
+        ("apfs\0hfs\0", Kind::Apfs),
+        ("hfs\0\0\0", Kind::Hfs),
+        ("hfs", Kind::Hfs),
+        ("apfsx\0", Kind::Other),
+        ("ap\0fs", Kind::Other),
+        ("APFS\0", Kind::Other),
+        ("exfat\0", Kind::Other),
+        ("nfs\0", Kind::Other),
+        ("\0apfs\0", Kind::Other),
+        ("\u{e9}\0", Kind::Other),
+        ("", Kind::Other),
+    ] {
+        let said = name.bytes().map(|one| libc::c_char::from_ne_bytes([one]));
+        assert_eq!(Kind::named(&said.collect::<Vec<_>>()), kind, "{name:?}");
+    }
+}
+
+/// And so a Mac has each volume: its own, and one of each kind that was made on it.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn a_volume_of_a_mac_is_of_the_kind_that_it_was_made_as() {
+    let program = std::env::current_exe().unwrap();
+    let within = program.ancestors().nth(2).unwrap();
+    assert_eq!(super::volume(Path::new("/")).kind, Kind::Apfs);
+    for (made, kind, folds) in [
+        (Image::CASED, Kind::Apfs, Some(false)),
+        (Image::HFS, Kind::Hfs, Some(true)),
+        (Image::EXFAT, Kind::Other, None),
+    ] {
+        let image = Image::new(within, made);
+        let is = super::volume(Path::new(&image.root()));
+        assert_eq!(is.kind, kind, "{made}");
+        // What one of elsewhere says of cases is its own to say.
+        assert!(folds.is_none() || is.folds == folds, "{made}: {is:?}");
+    }
+}
+
+/// A volume of a test's own, made as one of these.
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) struct Image(tempfile::TempDir);
 
 #[cfg(all(test, target_os = "macos"))]
 impl Image {
-    pub(crate) fn new(within: &Path) -> Self {
+    /// One that tells the cases of a name apart.
+    pub(crate) const CASED: &str = "Case-sensitive APFS";
+    pub(crate) const HFS: &str = "HFS+";
+    pub(crate) const EXFAT: &str = "ExFAT";
+
+    pub(crate) fn new(within: &Path, kind: &str) -> Self {
         let at = Self(tempfile::tempdir_in(within).unwrap());
         std::fs::create_dir(at.0.path().join("on")).unwrap();
         let made = [
-            "create",
-            "-quiet",
-            "-size",
-            "16m",
-            "-type",
-            "SPARSE",
-            "-fs",
-            "Case-sensitive APFS",
-            "-volname",
-            "hmz-case",
-            "one",
+            "create", "-quiet", "-size", "16m", "-type", "SPARSE", "-fs", kind, "-volname",
+            "hmz-case", "one",
         ];
         let put = [
             "attach",

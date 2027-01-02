@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use super::judged::told::{
-    self, Finds, GIVEN, Plainly, Random, Said, TREE, VOLUME, World, placed, said, tree,
+    self, Finds, GIVEN, MISSING, Missing, Plainly, Random, Said, TREE, VOLUME, World, placed, said,
+    tree,
 };
 use super::private::Outside;
 use super::seatbelt::{Sockets, profile};
@@ -444,10 +445,34 @@ mod on_a_mac {
         refuses_what_has_too_many_names();
     }
 
+    /// What a name that is not there yet is given by is asked of a volume of each kind.
+    #[test]
+    fn what_is_not_there_yet_is_given_by_no_name_that_may_be_another() {
+        let _held = seat::hold(Some(Vec::new()), None);
+        for (made, by) in [
+            (None, Finds::Folded),
+            (Some(told::Image::CASED), Finds::Cased),
+            (Some(told::Image::HFS), Finds::Simply),
+            (Some(told::Image::EXFAT), Finds::Letters),
+        ] {
+            let image = made.map(|made| told::Image::new(&within(), made));
+            let (_tree, here, _put) = tree(&within(), None, &[]);
+            let root = image.as_ref().map_or(here, told::Image::root);
+            // What one of elsewhere says of cases is its own to say.
+            let of = MISSING.iter().filter(|one| one.1 == by);
+            let of = of.filter(|one| by != Finds::Letters || !one.3);
+            for (at, case) in of.enumerate() {
+                let root = format!("{root}/{at}");
+                std::fs::create_dir(&root).unwrap();
+                gives_no_name_that_may_be_another(&root, case, false);
+            }
+        }
+    }
+
     #[test]
     fn what_is_kept_past_a_link_is_kept_by_the_names_it_has_there() {
         let _held = seat::hold(Some(Vec::new()), None);
-        let image = told::Image::new(&within());
+        let image = told::Image::new(&within(), told::Image::CASED);
         let (_tree, folds, _put) = tree(&within(), Some(true), &[]);
         keeps_past_a_link(&image.root(), &folds);
     }
@@ -467,7 +492,7 @@ mod on_a_mac {
     #[test]
     fn a_volume_that_tells_cases_apart_has_a_rule_for_each() {
         let _held = seat::hold(Some(Vec::new()), None);
-        let volume = told::Image::new(&within());
+        let volume = told::Image::new(&within(), told::Image::CASED);
         tells_cases_apart(&volume.root());
     }
 
@@ -675,42 +700,42 @@ fn what_is_kept_is_given_by_no_rule_of_a_name_beside_it() {
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn what_is_not_there_yet_is_given_by_no_name_that_may_be_another() {
-    use super::judged::told::{Disk, MISSING};
+    use super::judged::told::Disk;
 
     let _held = seat::hold(Some(Vec::new()), None);
-    for (folds, finds, [name, other], is_one) in MISSING {
+    for case in MISSING {
         for is_there in [false, true] {
-            let there = if is_there {
-                format!("p/{other}")
-            } else {
-                "p".to_owned()
-            };
-            let (_tree, root, _put) = tree(&within(), *folds, &[&there]);
-            let _told = told::put(Disk::new(root.clone().into(), *folds).by(*finds));
-            let rule = format!("@/p/{name}");
-            let rules = [("/", "read"), ("@/p", "read"), (rule.as_str(), "write")];
-            let drawn = drawn(&said(&root, &rules, "elsewhere"), *finds).unwrap();
-            let of = |name: &str| {
-                let at = format!("{root}/p/{name}/x");
-                levels(&drawn, &at, &at)
-            };
-            let want = if *is_one { "write" } else { "read" };
-            let case = format!("{finds:?}: {other} for {name}, {is_there}");
-            assert_eq!(of(other), [want; 2], "{case}");
-            if !(*is_one && is_there) {
-                assert_eq!(of(name), ["write"; 2], "{case}");
-            }
-            // Nor is another that is there kept by the profile for being near to what is not.
-            if !*is_one && is_there {
-                let rules = [("/", "read"), ("@/p", "write"), (rule.as_str(), "none")];
-                let drawn = super::alike::drawn(&said(&root, &rules, "elsewhere"), *finds).unwrap();
-                let of = |name: &str| {
-                    let at = format!("{root}/p/{name}/x");
-                    levels(&drawn, &at, &at)
-                };
-                assert_eq!([of(name)[1], of(other)[1]], ["none", "write"], "{case}");
-            }
+            let (_tree, root, _put) = tree(&within(), case.0, &[]);
+            let _told = told::put(Disk::new(root.clone().into(), case.0).by(case.1));
+            gives_no_name_that_may_be_another(&root, case, is_there);
         }
+    }
+}
+
+fn gives_no_name_that_may_be_another(root: &str, case: &Missing, is_there: bool) {
+    let (_, finds, [name, other], is_one) = *case;
+    let there = if is_there { other } else { "" };
+    std::fs::create_dir_all(format!("{root}/p/{there}")).unwrap();
+    let case = format!("{finds:?}: {other} for {name}, {is_there}");
+    let rule = format!("@/p/{name}");
+    let of = |p: &str, access: &str| {
+        let rules = [("/", "read"), ("@/p", p), (rule.as_str(), access)];
+        let drawn = drawn(&said(root, &rules, "elsewhere"), finds).unwrap();
+        [name, other].map(|name| {
+            let at = format!("{root}/p/{name}/x");
+            levels(&drawn, &at, &at)
+        })
+    };
+    let [own, others] = of("read", "write");
+    let want = if is_one { "write" } else { "read" };
+    assert_eq!(others, [want; 2], "{case}");
+    if !(is_one && is_there) {
+        assert_eq!(own, ["write"; 2], "{case}");
+    }
+    // Nor is another that is there kept by the profile for being near to what is not.
+    if !is_one && is_there {
+        let [own, others] = of("write", "none");
+        assert_eq!([own[1], others[1]], ["none", "write"], "{case}");
     }
 }
 
