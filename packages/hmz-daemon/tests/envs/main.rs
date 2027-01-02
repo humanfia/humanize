@@ -20,3 +20,4 @@ mod reached;
 mod rewinding;
 mod screens;
 mod spelled;
+mod worktrees;
