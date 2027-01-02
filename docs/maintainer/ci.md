@@ -11,8 +11,11 @@ Two standalone workflows run the repository's checks, sharing one atomic task ex
 | Workflow | Runs on | Topology & scope |
 | --- | --- | --- |
 | `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | 3 stages on `ubuntu-latest` alone: `dispatch` (Conventional Commit PR title check + path filters) → every matched check 1-to-1 (`static`, `docs`, matched `hmz-*`, matched `integration/*`), in `run` or, after `debug-bins` has warmed the musl debug-bin cache, in `run-built` → **`merge-ready`** (the one check that gates a merge) |
-| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 11 runtimes (`ubuntu-0` to `ubuntu-8` on `ubuntu-latest`, `macos-0` on `macos-latest`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
+| `full-check.yml` | every night on `main`; on every push to `release/*`; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 11 runtimes (`ubuntu-0` to `ubuntu-8` on `ubuntu-latest`, `macos-0` on `macos-latest`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
 | `publish.yml` | a maintainer's dispatch of a release, with its line and stage, on `main`, which sends all but an alpha on to `release/X.Y` | plans the release, calls `full-check.yml` (`post_issue: false`) on the commit released, and only then builds and publishes ([Releasing](releasing.md)) |
+
+Neither `pr-check.yml` nor `full-check.yml` can be started by hand: they have no `workflow_dispatch`,
+and `publish.yml` alone calls `full-check.yml`, which `tests/integration/test_core_ci_filters.py` holds.
 
 ## `pr-check.yml` (pull requests, `ubuntu-latest` only)
 
@@ -97,19 +100,11 @@ for the tag itself, so its task may be of a newer one.
 
 macOS, Windows, and the 5-kernel QEMU Landlock matrix are not in `pr-check.yml`, so a pull request
 merges after Linux alone passes. `full-check.yml` runs everything every night on `main` (at 10:17
-UTC), on every push to `release/*`, and from `publish.yml` before a release is built. Where a
-change is likely to break macOS, Windows, or a Landlock kernel, run `full-check.yml` on its branch
-before merging:
-
-```sh
-gh workflow run full-check.yml --ref <branch>
-gh workflow run full-check.yml --ref <branch> -f runtimes='macos-0 windows-0'  # those alone
-```
+UTC), on every push to `release/*`, and from `publish.yml` before a release is built. It cannot be
+started by hand, on `main` or on any other branch.
 
 The documentation's scenes and the web page's tests gate a release with the rest, so one that fails
 now and then holds one up and is to be mended.
-
-A run of some runtimes alone passes on those alone, and neither opens nor closes the issue below.
 
 `dispatch` holds a single declarative `RUNTIMES` YAML map assigning atomic tasks to generic
 runtimes (`ubuntu-latest`, `macos-latest`, and `windows-latest`):
@@ -166,8 +161,8 @@ status. On `main` (non-`workflow_call`), `analyze` also directly manages the sin
 `(run <id> attempt <attempt>)` with sanitized failure details when red, and commenting and closing
 the issue once `main` passes again.
 
-`full-check.yml` uses per-branch concurrency (`cancel-in-progress: true`), so a newer push or
-dispatch on the same branch replaces an earlier run. The checks of a release are in a group apart, so
+`full-check.yml` uses per-branch concurrency (`cancel-in-progress: true`), so a newer run on
+the same branch replaces an earlier one. The checks of a release are in a group apart, so
 they and those of the branch replace neither. `publish.yml` runs in its own concurrency
 group (`queue: max`). All macOS jobs in `full-check.yml` and `publish.yml` run on GitHub's
 `macos-latest` runners.

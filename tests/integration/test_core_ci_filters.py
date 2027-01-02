@@ -1180,6 +1180,33 @@ def test_no_check_is_merged_without() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("workflow", "events"),
+    [
+        (PR_CHECK, {"pull_request"}),
+        (FULL_CHECK, {"push", "schedule", "workflow_call"}),
+    ],
+    ids=["pr-check", "full-check"],
+)
+def test_no_check_is_started_by_hand(workflow: Path, events: set[str]) -> None:
+    """Neither workflow has `workflow_dispatch`, or any other event that one could ask for."""
+    # `on` is a boolean to YAML 1.1.
+    assert set(yaml.safe_load(workflow.read_text())[True]) == events
+
+
+def test_the_full_check_is_called_by_a_release_alone() -> None:
+    """Another workflow that calls it would be a way to start it by hand."""
+    callers = {
+        workflow.name
+        for workflow in WORKFLOWS.glob("*.yml")
+        for job in yaml.safe_load(workflow.read_text())["jobs"].values()
+        if job.get("uses", "")
+        .split("@")[0]
+        .endswith("/.github/workflows/full-check.yml")
+    }
+    assert callers == {"publish.yml"}
+
+
 @pytest.mark.skipif(YQ is None or JQ is None, reason="needs yq and jq")
 @pytest.mark.parametrize("left_out", [None, "hmz", "hmz-web", "integration/core"])
 def test_full_check_is_planned_unless_a_suite_is_left_out(
@@ -1202,7 +1229,6 @@ def test_full_check_is_planned_unless_a_suite_is_left_out(
             **os.environ,
             "PATH": os.pathsep.join([*sorted(reads), os.environ["PATH"]]),
             "RUNTIMES": yaml.safe_dump(runtimes),
-            "ONLY": "",
             "GITHUB_OUTPUT": str(output),
         },
         capture_output=True,
