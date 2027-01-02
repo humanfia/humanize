@@ -507,31 +507,7 @@ def _within(fence: Fence | None, *, write: bool) -> Callable[[str], bool]:
     """
     if fence is None:
         return lambda _path: True
-    from dataclasses import replace
-
-    def reached(roots: tuple[str, ...]) -> list[str]:
-        held = list(roots)
-        for root in roots:
-            # And as the fence reaches it: a root kept elsewhere through a link holds where
-            # it leads, unless that is a link the agent could have made, which leads nowhere.
-            with contextlib.suppress(ValueError, OSError):
-                fd, at = fence.reach(root)
-                if fd is not None:
-                    os.close(fd)
-                held.append(at)
-        return held
-
-    # With its scratch, which the wall lets be written beside the paths it names; and what it
-    # carves out, as given and as it resolves, which can only keep out more.
-    writes = (*fence.write, fence.tmp) if fence.tmp else fence.write
-    seen = replace(
-        fence,
-        read=tuple(reached(fence.read)),
-        write=tuple(reached(writes)),
-        keep=(*fence.keep, *(os.path.realpath(one) for one in fence.keep)),
-        deny=(*fence.deny, *(os.path.realpath(one) for one in fence.deny)),
-    )
-    return lambda path: seen.allows(os.path.realpath(path), write=write)
+    return fence.outside(write=write)
 
 
 def _swept(scratch: str) -> None:
