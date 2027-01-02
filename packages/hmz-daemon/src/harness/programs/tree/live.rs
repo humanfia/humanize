@@ -40,9 +40,15 @@ fn value() -> String {
     format!("{}{}:/run/s", half(), half())
 }
 
+/// Asked again while it shows nothing yet, as `program::learns` does: it may be just on its way from
+/// the shell to what that becomes.
 fn learnt(ran: &Ran, marks: &Marks) -> Tree {
     let mut tree = Tree::new(ran.pid(), "none");
-    assert!(tree.learns(marks));
+    let since = Instant::now();
+    while !tree.learns(marks) {
+        assert!(since.elapsed() < Duration::from_secs(20), "it never says");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     tree
 }
 
