@@ -716,17 +716,17 @@ fn is_signed_in_as_its_account(mut lab: Lab) {
     // One that renews itself: any other is only read.
     let auth = |of: &str| json!({"refresh_token": of}).to_string();
     let own = lab.account(&auth("first"));
-    let says = "echo \"$DOUBLE_KEY,$DOUBLE_TOKEN,$HMZ_FLOW_CALLBACK,$HMZ_PYTHON_FOUND\"; \
+    let says = "echo \"$DOUBLE_KEY,$DOUBLE_TOKEN,$HMZ_FLOW_CALLBACK\"; \
                 cat \"$HOME/.double/auth.json\"";
 
     let mut chat = lab.chat("workspace-write", "double/m", None);
     let ran = chat.runs(says, json!({}));
-    assert_eq!(ran.out, "the daemon's,,,\n", "{ran:?}");
+    assert_eq!(ran.out, "the daemon's,,\n", "{ran:?}");
     drop(chat);
 
     let mut chat = lab.chat("workspace-write", "double@work/m", None);
     let ran = chat.runs(says, json!({}));
-    assert_eq!(ran.out, format!(",ours,,\n{}", auth("first")), "{ran:?}");
+    assert_eq!(ran.out, format!(",ours,\n{}", auth("first")), "{ran:?}");
     let renews = format!("printf '{}' > \"$HOME/.double/auth.json\"", auth("second"));
     let ran = chat.runs(&renews, json!({}));
     assert!(ran.is_done() && ran.err.is_empty(), "{ran:?}");

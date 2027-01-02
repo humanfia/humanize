@@ -24,8 +24,6 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "hmz-drivers",
-    # Beside the drivers, which import nothing of it: a daemon runs both on one Python.
     "hmz-flowrt",
     "hmz-sdk",
     "packaging>=26.2",
@@ -44,10 +42,7 @@ dependencies = [
 # The highlighting of the text an environment's editor shows, and nothing else of the interface.
 tui = ["textual[syntax]>=8.2.8"]
 web = ["hmz-web"]
-dsh = ["hmz-drivers[dsh]"]
-kimi = ["hmz-drivers[kimi]"]
-litellm = ["hmz-drivers[litellm]"]
-all = ["hmz[tui,web,dsh,kimi,litellm]"]
+all = ["hmz[tui,web]"]
 
 [project.urls]
 Homepage = "https://github.com/humanfia/humanize"

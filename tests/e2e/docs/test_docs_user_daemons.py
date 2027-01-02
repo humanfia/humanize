@@ -94,7 +94,7 @@ def _devbox(world: World, port: int = _LISTENS) -> Generator[_Devbox]:
         PYTHONPATH=str(site),
         TMPDIR=short,
         XDG_RUNTIME_DIR=short,
-        HMZ_PYTHON_FOUND=sys.executable,
+        HMZ_PYTHON=sys.executable,
     )
     serving = subprocess.Popen(
         [

@@ -721,9 +721,7 @@ async fn req_daemon_102_a_program_is_signed_in_as_its_session_is() {
     let turn = one.starts(json!({"env": {"MORE": "1"}})).await.unwrap();
     assert_eq!(turn["env"]["X_TOKEN"], "ours");
     assert_eq!(turn["env"]["MORE"], "1");
-    for never in ["HMZ_FLOW_CALLBACK", "HMZ_PYTHON_FOUND"] {
-        assert_eq!(turn["env"][never], Value::Null, "{never}");
-    }
+    assert_eq!(turn["env"]["HMZ_FLOW_CALLBACK"], Value::Null);
     let at = one.at("data/hmz/providers/x/a/home/auth.json");
     let maps = turn["cred"]["map"].as_array().unwrap();
     assert!(maps.iter().any(|one| one[1] == json!(at)), "{maps:?}");

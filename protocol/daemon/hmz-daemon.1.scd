@@ -59,8 +59,7 @@ for that.
 	elsewhere than on Linux, and its place is taken once it has gone; *daemon*
 	does the same. With no terminal, as under a service
 	manager, it first takes the environment the user's login shell exports,
-	keeping its own *XDG_\** locations, *HUMANIZE_HOME*, *HMZ_PYTHON* and
-	*HMZ_PYTHON_FOUND*; a shell
+	keeping its own *XDG_\** locations, *HUMANIZE_HOME* and *HMZ_PYTHON*; a shell
 	that has not answered within 5 seconds, or fails, leaves its own environment
 	in use.
 
@@ -266,11 +265,6 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 	drivers is made on and, where it has *hmz-flowrt*, what flows on this machine
 	run on. Only the user sets it, and what runs under the daemon has it as the
 	daemon does. See *PYTHON*.
-
-*HMZ_PYTHON_FOUND*
-	The same, as filled in where the user named none: by the client that starts
-	the daemon, to its own Python, and by *hmz-daemon* for its runners. Handed
-	to nothing else.
 
 *HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
 	The proxies *git*, the price list, the news of releases and the archive of

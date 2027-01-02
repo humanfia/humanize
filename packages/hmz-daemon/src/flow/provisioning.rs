@@ -17,7 +17,7 @@ use crate::catalog::names::{plain, signed_out};
 use crate::catalog::offloaded;
 use crate::catalog::program::run_whole;
 use crate::lifecycle::apart;
-use crate::plugins::for_flows::{self, Base, FlowPython};
+use crate::plugins::for_flows::{self, Base, FlowPython, Named};
 use crate::seam::Failure;
 
 /// The Python a flow written in it runs on there, and the release of its package.
@@ -88,6 +88,12 @@ if "/uv/python/" in sys.base_prefix:
             py_compile.compile(at, kept)
 ' >/dev/null 2>&1 || :
 else
+  "$makes" -c '
+import sys
+if sys.version_info < (3, 13):
+    sys.exit("%s is Python %d.%d, and there is no uv: a flow needs uv, or a Python of 3.13 or later"
+             % (sys.executable, *sys.version_info[:2]))
+' >&2
   "$makes" -m venv "$making/venv" >&2
   "$making/venv/bin/python" -m pip install --no-input --no-cache-dir "$@" >&2
 fi
@@ -227,10 +233,7 @@ impl Provision {
         let script = self.script();
         let script = format!("set -eu\nroot=\"$1\"\nshift\n{script}");
         command.args(["-c", &script, "sh"]).arg(root);
-        // Not whichever is first on PATH, which may be too old for the package.
-        let makes = for_flows::find().map(|one| one.program);
-        let makes = makes.unwrap_or_else(|_| MAKES.into());
-        command.args(self.args(&makes.to_string_lossy()));
+        command.args(self.args(MAKES));
         let ran = run_whole(&mut command, PROVISIONING);
         // The script does as much itself, unless it was killed.
         let _ = fs::remove_dir_all(root.join(&self.beside));
@@ -277,23 +280,30 @@ fn shortened(said: &str) -> String {
     [first, &["..."], last].concat().join("\n")
 }
 
-/// The Python of a worker on this machine for a flow that depends on this much, under the `cache`
-/// directory of Humanize's: made where there is none yet, on the `base` the user names where they
-/// do, which is given up where nobody waits for it any more.
-pub async fn here(
-    cache: &Path,
-    dependencies: &[String],
-    base: Option<Base>,
-) -> Result<FlowPython, Failure> {
-    let (provision, root) = (Provision::on(dependencies, base), cache.join(DIRECTORY));
+/// The Python of the worker Humanize brings on this machine, for a flow that depends on this much:
+/// the one the user names where it has the package, for which nothing is installed, and else that of
+/// an environment under the `cache` directory of Humanize's, made where there is none yet, on the one
+/// the user names where they do.
+pub fn here(cache: &Path, dependencies: &[String]) -> Result<FlowPython, String> {
+    // The first time, the one the user names is started to ask.
+    let base = match for_flows::asked_named()? {
+        Some(Named::Has(python)) => return Ok(python),
+        Some(Named::Lacks(base)) => Some(base),
+        None => None,
+    };
+    let made = Provision::on(dependencies, base).made(&cache.join(DIRECTORY));
+    made.map_err(|why| {
+        format!("the Python environment of the flow's worker could not be made, {FIRST}: {why}")
+    })
+}
+
+/// The same for one that serves, given up where nobody waits for it any more.
+pub async fn waited(cache: &Path, dependencies: &[String]) -> Result<FlowPython, Failure> {
+    let (cache, dependencies) = (cache.to_owned(), dependencies.to_owned());
     let over = CancellationToken::new();
     let _gives_up = over.clone().drop_guard();
-    let made = offloaded(&over, move || provision.made(&root)).await;
-    made.map_err(|why| {
-        unstarted(format!(
-            "the Python environment of the flow's worker could not be made, {FIRST}: {why}"
-        ))
-    })
+    let made = offloaded(&over, move || here(&cache, &dependencies)).await;
+    made.map_err(unstarted)
 }
 
 #[cfg(test)]

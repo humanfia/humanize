@@ -109,10 +109,7 @@ print(json.dumps(json.loads(sys.argv[1]) | {"path": path}))"#;
 
     fn command(&self) -> Command {
         let (mut command, _) = checked_out(&self.at("checkout"), &self.env.cmd());
-        command
-            .env("PATH", self.at("bin"))
-            .env_remove("HMZ_PYTHON")
-            .env_remove("HMZ_PYTHON_FOUND");
+        command.env("PATH", self.at("bin")).env_remove("HMZ_PYTHON");
         command
     }
 

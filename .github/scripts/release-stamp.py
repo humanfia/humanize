@@ -8,7 +8,6 @@ from pathlib import Path
 pep440 = os.environ["PEP440"]
 first_party = {
     "hmz-flowrt",
-    "hmz-drivers",
     "hmz-sdk",
     "hmz-web",
 }

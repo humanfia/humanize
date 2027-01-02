@@ -9,6 +9,10 @@ authors = [
 requires-python = ">=3.13"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+# Published nowhere: `hmz-daemon` fetches the drivers from the repository, at the tag of its own
+# release. It is a package for a checkout, whose `uv.lock` holds what the drivers need and whose
+# tests run on it. PyPI refuses an upload that says so.
+classifiers = ["Private :: Do Not Upload"]
 dependencies = [
     # Not for a driver: `hmz-daemon`, which is no package of Python, reads the times a person
     # gives with it, on the Python that has the drivers.

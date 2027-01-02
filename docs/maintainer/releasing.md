@@ -14,9 +14,10 @@ never replaced: a broken one is yanked, and the next one fixes it.
 
 ## How it works
 
-Each thing goes out by one channel: the Python packages by PyPI, the JavaScript SDK
-[by npm](#npm), and the programs, `hmz-daemon`, `coganchor` and `hmz-connector`, and the desktop app
-by the GitHub release.
+Each thing goes out by one channel: the Python packages `hmz`, `hmz-web`, `hmz-sdk` and `hmz-flowrt`
+by PyPI, the JavaScript SDK [by npm](#npm), the programs, `hmz-daemon`, `coganchor` and
+`hmz-connector`, and the desktop app by the GitHub release. The drivers, `packages/hmz-drivers/`, are
+published nowhere: `hmz-daemon` fetches them from the repository, at the tag of its release.
 
 `main`'s `packages/hmz*/pyproject.toml`, `packages/hmz-desktop/src-tauri/tauri.conf.json`, the
 `Cargo.toml` of `packages/coganchor`, `packages/hmz-connector` and `packages/hmz-daemon`, and
@@ -72,19 +73,19 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
 4. **assemble**: every file of the GitHub release, `latest.json` checked against the version, the
    archives of `hmz-daemon` against what `hmz-sdk` states of them, and the sha256 of these and of
    every wheel and sdist. Nothing is uploaded anywhere before all of it exists.
-5. **publish to PyPI** (environment `pypi`), every package but `hmz`: every file PyPI already
+5. **publish to PyPI (hmz-flowrt)** (environment `pypi`): every file PyPI already
    holds of the version must be one of this run's, byte for byte; then the missing ones are
    uploaded by trusted publishing, with attestations, and the run checks that PyPI holds exactly
-   this run's files. It is one job after another, each package after all it depends on:
-   `hmz-flowrt` and `hmz-sdk`; then `hmz-drivers` and `hmz-web`. From here on the version is taken.
+   this run's files. It goes before the release, whose daemon installs it for a flow. From here on
+   the version is taken.
 6. **publish the release** (environment `release`, authenticated as the `humanfia-release` GitHub
    App): a draft release holding exactly this run's files, each checked by its sha256; the
    annotated tag `vX.Y.Z` on the commit, its message its name; and, last, the release out of
    draft. A version with a `-` is a pre-release and never the latest release; a stable version is
    the latest when no published stable release is newer.
-7. **publish to PyPI (hmz)** (environment `pypi`): `hmz`, by the same steps as the others. It is
-   last because an installed `hmz` fetches its programs from the GitHub release, which is to be there
-   by then.
+7. **publish to PyPI** (environment `pypi`), the rest by the same steps, one job after another, each
+   package after all it depends on: `hmz-sdk`, `hmz-web` and `hmz`. None starts before GitHub has the
+   release out of draft with this run's files, as `hmz-sdk` fetches its programs from there.
 
 The `Release Tag Creation` ruleset blocks creating `v*` tags for everyone except the
 `humanfia-release` GitHub App, and the `Release Tags` ruleset blocks updating or deleting any `v*`
@@ -208,9 +209,9 @@ A version that is broken is deprecated on npm, beside being yanked on PyPI:
 
    The run's summary says which version it is.
 
-   Once `plan`, `suite`, the builds and `assemble` pass, `publish.yml` uploads to PyPI, creates
-   the tag `vX.Y.Z`, publishes the GitHub release, and uploads `hmz`, without requiring manual
-   approval.
+   Once `plan`, `suite`, the builds and `assemble` pass, `publish.yml` uploads `hmz-flowrt`, creates
+   the tag `vX.Y.Z`, publishes the GitHub release, and uploads `hmz-sdk`, `hmz-web` and `hmz`, without
+   requiring manual approval.
 4. **Check it worked:**
 
    ```sh
@@ -299,8 +300,8 @@ unfinished.
 | `plan` | nothing was built, and the log says why. A line that follows none, a stage the line is past, a stable release before any beta, or a branch other than `main` that it does not go from: dispatch it right. No `release/X.Y` of a line that is past its first beta: push the branch again from the line's last tag. A commit released at that stage already: there is nothing new to release. A version that exists already, which the clone or PyPI's list did not have yet: dispatch it again in a few minutes |
 | `send` | nothing was released: rerun it, and it goes on from a branch it cut. `Unexpected inputs`: the `publish.yml` of that branch is an older one, and needs [the newer backported](#release-a-version) |
 | `suite` or a build | nothing is out: fix it on `main`, bring the fix onto `release/X.Y`, and dispatch again |
-| `publish to PyPI`, of any package | PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing, and `hmz` only once all the others are there and the GitHub release is out. Where only `hmz` is missing, the version is on GitHub and cannot be installed yet: rerun it soon. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi`. Each of the seven packages has a publisher of its own there; a package new to PyPI needs a pending one before its first release |
-| `publish the release` | PyPI has the version of every package but `hmz`: rerun it, as a new dispatch is another version; `hmz` is uploaded after it, in the same rerun. A draft or a tag that is not this run's, or a published release that differs stops it: find out who made it before anything else |
+| `publish to PyPI`, of any package | PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing. Where the GitHub release is out and a package is missing, the version is on GitHub and cannot be installed yet: rerun it soon. `The release of vX.Y.Z is not published with this run's files`: GitHub did not have the release yet, or somebody changed it since: look at it, and rerun. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi`. Each of the four packages has a publisher of its own there; a package new to PyPI needs a pending one before its first release |
+| `publish the release` | PyPI has the version of `hmz-flowrt` alone: rerun it, as a new dispatch is another version; the other packages are uploaded after it, in the same rerun. A draft or a tag that is not this run's, or a published release that differs stops it: find out who made it before anything else |
 
 GitHub reruns a run for 30 days. A version that reached PyPI but whose run could not be finished
 in that time is abandoned: yank it on PyPI with a reason naming the next version, say so at the top

@@ -113,7 +113,7 @@ states() {
 wheels() {
   .github/scripts/release-stamp.py
   programs daemons > "packages/hmz-sdk-python/src/$stated"
-  for pkg in hmz hmz-flowrt hmz-drivers hmz-sdk hmz-web; do
+  for pkg in hmz hmz-flowrt hmz-sdk hmz-web; do
     uv build --package "$pkg" --no-sources --out-dir dist
   done
 }
@@ -150,7 +150,12 @@ installed() {
   unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME
   mkdir -p "$XDG_DATA_HOME" && mkdir -m 700 "$XDG_RUNTIME_DIR"
   [[ "$("$env/bin/hmz" version)" == "hmz $PEP440" ]]
-  "$env/bin/python3" -c 'import hmz.flows, hmz.harnessdrivers, hmz.envdrivers, dateparser'
+  "$env/bin/python3" -c 'import hmz.flows'
+  # The drivers are in no package: the daemon fetches them, as below.
+  if "$env/bin/python3" -c 'import hmz.drivers' 2> /dev/null; then
+    echo "::error::A package of hmz $PEP440 has the drivers."
+    exit 1
+  fi
   programs="$XDG_DATA_HOME/hmz/programs/$VERSION"
   mkdir -p "$programs"
   tar -C "$programs" -xzf "daemons/hmz-daemon-$VERSION-linux-x86_64.tar.gz"
@@ -340,12 +345,12 @@ files() {
   names() { find "$1" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | xargs; }
   held="$(names release)" built="$(names dist)"
   expected="$(
-    for pkg in hmz hmz_flowrt hmz_drivers hmz_sdk hmz_web; do
+    for pkg in hmz hmz_flowrt hmz_sdk hmz_web; do
       printf '%s\n' "$pkg-$PEP440-py3-none-any.whl" "$pkg-$PEP440.tar.gz"
     done | sort | xargs
   )"
   if [[ "$built" != "$expected" ]]; then
-    echo "::error::The Python distributions are not exactly the 5 packages at $PEP440: $built"
+    echo "::error::The Python distributions are not exactly the 4 packages at $PEP440: $built"
     exit 1
   fi
   if [[ "$held" != "$(tr ' ' '\n' <<< "$files" | sort | xargs)" \

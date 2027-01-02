@@ -270,6 +270,29 @@ def _unheld(files: set[Path], filters: list[re.Pattern[str]]) -> list[str]:
     return sorted(path for path in read if not any(f.fullmatch(path) for f in filters))
 
 
+def test_every_filter_names_what_is_there() -> None:
+    """One of a file that is gone holds nothing to a change of it, and says that it does.
+
+    But one that begins with `**/` waits for a file that may be put anywhere.
+    """
+    listed = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    there = "\n".join(one for one in listed if (ROOT / one).exists())
+    gone = {
+        (name, one.pattern)
+        for name, filters in _filters().items()
+        for one in filters
+        if not one.pattern.startswith("(?:.*/)?")
+        and not re.search(f"^(?:{one.pattern})$", there, re.MULTILINE)
+    }
+    assert not gone
+
+
 def test_the_core_topic_runs_when_a_page_changed() -> None:
     """`test_core_cli_reference.py` reads every page, and the README."""
     filters = _filters()["integration-core"]

@@ -336,44 +336,39 @@ def test_every_client_finds_it_the_same_way() -> None:
     assert len(said) == 1
 
 
-#: A daemon that says which Python it was handed as the user's and which as filled in, and is up.
+#: A daemon that says which Python it was handed, by whatever variable begins so, and is up.
 _SAYS_WHICH = """#!{python}
 import os, pathlib, sys
 if sys.argv[1:] == ["--version"]:
     sys.exit(print("hmz-daemon {version} (protocol 5.0.0)"))
-said = [os.environ.get(name) for name in ("HMZ_PYTHON", "HMZ_PYTHON_FOUND")]
-pathlib.Path(os.environ["HOME"], "handed").write_text(repr([__file__, *said]))
+said = {{name: it for name, it in os.environ.items() if name.startswith("HMZ_PYTHON")}}
+pathlib.Path(os.environ["HOME"], "handed").write_text(repr([__file__, said]))
 os.write(int(sys.argv[3]), b"listening\\n")
 """
 
 
-def _starts(
-    at: Path, client: str, *, runs: str = "python3", without: str = "", **told: str
-) -> tuple[Path, subprocess.CompletedProcess[str]]:
+def _starts(at: Path, client: str, **told: str) -> subprocess.CompletedProcess[str]:
     """Has a client of 0.6.0b1 start the daemon of the machine whose home is `at`.
 
     Args:
       at: The home.
       client: The client.
-      runs: What the program it runs on is called.
-      without: A package of this checkout that is not installed there.
       told: What its environment has besides.
 
     Returns:
-      The program it ran on, and how it ended.
+      How it ended.
     """
-    program = at / "bin" / runs
+    program = at / "bin" / "python3"
     program.parent.mkdir(exist_ok=True)
     program.symlink_to(sys.executable)
-    modules = [one for one in sys.path if not without or without not in Path(one).parts]
     script = f"from hmz.{client}._internal.reach import local; local._spawns(['daemon'], 20.0)"
-    ended = subprocess.run(
+    return subprocess.run(
         [program, "-c", script],
         env={
             "HOME": str(at),
             "PATH": f"{at / 'path'}:/usr/bin:/bin",
             "PYTHONPATH": os.pathsep.join(
-                [str(_packages(at / "packages", "0.6.0b1")), *modules]
+                [str(_packages(at / "packages", "0.6.0b1")), *sys.path]
             ),
             "XDG_RUNTIME_DIR": os.environ["XDG_RUNTIME_DIR"],
             "TMPDIR": str(at),
@@ -383,7 +378,6 @@ def _starts(
         text=True,
         check=False,
     )
-    return program, ended
 
 
 def _put(directory: Path, version: str) -> Path:
@@ -402,39 +396,16 @@ _ON_PATH = "path"
 
 @pytest.mark.parametrize("client", STARTING)
 @pytest.mark.parametrize("where", [_PROGRAMS, _ON_PATH])
-@pytest.mark.parametrize(
-    ("named", "runs", "without", "told"),
-    [
-        pytest.param("", "python3", "", True, id="named by nobody"),
-        pytest.param("/opt/python3", "python3", "", False, id="named by the user"),
-        # A program with Python inside it, which can run nothing for the daemon.
-        pytest.param("", "serves-apps", "", False, id="no Python"),
-        # Nor can one with no flows or no drivers: the daemon looks for another.
-        pytest.param("", "python3", "hmz-flowrt", False, id="no flows"),
-        pytest.param("", "python3", "hmz-drivers", False, id="no drivers"),
-    ],
-)
-def test_the_daemon_is_handed_the_python_its_client_runs_on(
-    tmp_path: Path,
-    client: str,
-    where: str,
-    named: str,
-    runs: str,
-    without: str,
-    told: bool,
+@pytest.mark.parametrize("named", ["", "/opt/python3"])
+def test_the_daemon_is_told_of_the_users_python_alone(
+    tmp_path: Path, client: str, where: str, named: str
 ) -> None:
-    """No `python3` is beside it, wherever it is: it is told of one."""
+    """protocol/sdk/effects.yaml: of none that its client runs on."""
     daemon = _put(tmp_path / where, "0.6.0-beta.1")
-    python, ended = _starts(
-        tmp_path,
-        client,
-        runs=runs,
-        without=without,
-        **({"HMZ_PYTHON": named} if named else {}),
-    )
+    told = {"HMZ_PYTHON": named} if named else {}
+    ended = _starts(tmp_path, client, **told)
     assert ended.returncode == 0, ended.stderr
-    said = [str(daemon), named or None, str(python) if told else None]
-    assert (tmp_path / "handed").read_text() == repr(said)
+    assert (tmp_path / "handed").read_text() == repr([str(daemon), told])
 
 
 @pytest.mark.parametrize("client", STARTING)
@@ -444,10 +415,9 @@ def test_the_daemon_of_another_version_on_path_is_not_the_one_started(
     """REQ-SDK-010, first scenario."""
     _put(tmp_path / _ON_PATH, "0.5.0-beta.1")
     ours = _put(tmp_path / _PROGRAMS, "0.6.0-beta.1")
-    python, ended = _starts(tmp_path, client)
+    ended = _starts(tmp_path, client)
     assert ended.returncode == 0, ended.stderr
-    said = [str(ours), None, str(python)]
-    assert (tmp_path / "handed").read_text() == repr(said)
+    assert (tmp_path / "handed").read_text() == f"[{str(ours)!r}, {{}}]"
 
 
 @pytest.mark.parametrize("client", STARTING)
@@ -457,7 +427,7 @@ def test_the_daemon_of_another_version_alone_is_not_started(
     """REQ-SDK-010, second scenario."""
     _put(tmp_path / _ON_PATH, "0.5.0-beta.1")
     _put(tmp_path / "bin", "0.5.0-beta.1")
-    _, ended = _starts(tmp_path, client)
+    ended = _starts(tmp_path, client)
     assert ended.returncode == 1
     assert "FileNotFoundError: hmz-daemon is not installed; " in ended.stderr
     assert not (tmp_path / "handed").exists()

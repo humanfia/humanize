@@ -214,8 +214,12 @@ daemon, or finds one, is `sdk`'s alone: `cli`, `tui` and `web` take it from `hmz
   there when it is imported. The first ask before anything imported it imports it by name,
   `DEFAULT` in `harnessdrivers/_engine/harnessed.py`.
 - **Importing `hmz.flows` loads nothing else of Humanize.**
-- **Nothing `hmz-drivers` ships imports `hmz.flows`**: the process of a driver runs on a Python that
-  need not have it.
+- **Nothing under the daemon knows of what is above it**: no source of `hmz-daemon`, `coganchor`,
+  `hmz-flowrt` or the drivers names `hmz.sdk`, and none of the drivers names `hmz.flows`, which the
+  Python of a driver need not have, or `hmz.coganchor`. The one place that looks for `hmz.sdk` is
+  listed in `TELLS`: a flow may refuse its run by an `hmz.sdk.Refused`, and its worker says so.
+- **A client takes public names of the SDK alone**: those that the stubs of `hmz.sdk` and
+  `hmz.sdk.frontend` state, and the classes of `hmz.sdk.families`.
 - **A layer's front door loads no other layer.**
 - **Every top-level package is in the table**, and every layer ships in one distribution; under
   no layer is `hmz/__main__.py`, which imports the command line alone.
@@ -240,14 +244,14 @@ this.
 
 ### The split
 
-Humanize ships as five PyPI packages, the programs `hmz-daemon`, `coganchor` and
+Humanize ships as four PyPI packages, the programs `hmz-daemon`, `coganchor` and
 `hmz-connector`, `@humanfia/hmz-sdk` and Humanize Desktop. Each goes out by one channel: the
-Python packages by PyPI, the JavaScript SDK by npm, and the programs and the desktop app by the
-GitHub release. No wheel carries a program. `hmz` is the command line and the terminal interface, and
-installing it installs `hmz-sdk` and what the daemon's flows and drivers run on, `hmz-drivers` and
-`hmz-flowrt`. Its extras are `tui`, `web`, `dsh`, `kimi`, `litellm` and
-`all`; `tui` is the grammars that the interface highlights files with; `dsh`, `kimi` and `litellm` are what the driver of that harness needs, declared by
-`hmz-drivers` and handed on by `hmz`. `SPLIT` and `DEPENDS` in
+Python packages by PyPI, the JavaScript SDK by npm, the programs and the desktop app by the
+GitHub release, and the drivers by the repository itself, at the release's tag: `hmz-drivers` is a
+package of a checkout alone. No wheel carries a program. `hmz` is the command line and the terminal
+interface, and installing it installs `hmz-sdk` and `hmz-flowrt`, which flows are written against. Its
+extras are `tui`, `web` and `all`; `tui` is the grammars that the interface highlights files with.
+`SPLIT` and `DEPENDS` in
 `tests/integration/test_core_layering.py` hold which distribution may import which:
 `hmz` and `hmz-web` import `hmz-sdk`, and no other imports any. What a flow
 worker and a driver's process both speak, `hmz-drivers` ships its own copy of: `wire_shapes.py`
@@ -263,7 +267,7 @@ one. What 0.5 had and is a program's now is no command: it is refused as any unk
 | `hmz-web` | `packages/hmz-web/` | `web` and the page |
 | `hmz-sdk` | `packages/hmz-sdk-python/` | `sdk` |
 | `hmz-flowrt` | `packages/hmz-flowrt/` | `flows` |
-| `hmz-drivers` | `packages/hmz-drivers/` | `drivers`, `envdrivers`, `harnessdrivers`: `_kit/` alone. The daemon fetches that with the drivers and takes nothing from the wheel, but for the names in its `dependencies`, which the lock file is of; `dateparser` is among them, which the daemon reads times with on the Python of the drivers |
+| `hmz-drivers` | `packages/hmz-drivers/` | nothing: it is on no package index. It holds `drivers`, `envdrivers` and `harnessdrivers` in `_kit/`, which the daemon fetches with the drivers, and its `dependencies` are what the lock file is of; `dateparser` is among them, which the daemon reads times with on the Python of the drivers |
 | `hmz-daemon` | `packages/hmz-daemon/` | the `hmz-daemon` program, on GitHub Releases alone: an archive for each platform, with the `hmz-connector` of that platform and the `coganchor` program of every platform in it, as the daemon ships one to each machine it reaches |
 | `hmz-connector` | `packages/hmz-connector/` | the `hmz-connector` program, on GitHub Releases alone: a tarball of its own for each platform, and in the archive of `hmz-daemon` |
 
@@ -298,8 +302,8 @@ wherever a command fails for want of one.
 
 A distribution that nothing depends on any more pip and uv leave where it is, as they do the
 `hmz-cli` and `hmz-tui` of 0.5.0-beta.1, whose files `hmz` has now, and its `hmz-daemon`, which had
-the drivers that `hmz-drivers` has now. That loses nothing. Uninstalling one later does: it takes
-those files along, and `hmz` or `hmz-drivers` is to be installed again, which `hmz` says where the
+drivers of its own. That loses nothing. Uninstalling one later does: it takes
+those files along, and `hmz` or `hmz-flowrt` is to be installed again, which `hmz` says where the
 command line is what is gone.
 
 The daemon listens on Unix sockets alone. TCP and P2P listeners are processes of `hmz-connector`

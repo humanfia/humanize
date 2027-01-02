@@ -24,7 +24,7 @@ mod opening;
 mod outworlders;
 pub(crate) mod permission;
 mod pools;
-mod provisioning;
+pub mod provisioning;
 mod ready;
 mod remote;
 mod resolving;

@@ -46,8 +46,8 @@ _MACHINES = {
     "arm64": "aarch64",
 }
 
-#: What a Python has to have for the daemon to run flows and drivers on it: the packages
-#: `hmz-flowrt` and `hmz-drivers`.
+#: What a Python has to have for a daemon of a checkout to run flows and drivers on it as they
+#: are there.
 _RUNS = ("hmz.flows", "hmz.drivers")
 
 #: How long, in seconds, one on `PATH` is given to say its version, which it does at once.

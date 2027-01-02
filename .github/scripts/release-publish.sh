@@ -3,14 +3,15 @@
 # assembled/. All of them look first at what an attempt that failed left there.
 #
 #   release-publish.sh ready      dist/ is what was assembled, and PyPI holds no file of VERSION but these
-#   release-publish.sh after      PyPI holds all of the packages AFTER, which go before
-#   release-publish.sh uploaded   PyPI holds the files of PACKAGES, once its index has caught up
+#   release-publish.sh after      what goes before this upload is there: PyPI holds all of each package in
+#                                 AFTER, and, where `release` is in it, GitHub has published the release
+#   release-publish.sh uploaded   PyPI holds the files of PACKAGE, once its index has caught up
 #   release-publish.sh draft      the draft release of VERSION on SHA holds this run's files and no others;
 #                                 writes `done` to $GITHUB_OUTPUT where it is published already
 #   release-publish.sh tag        the annotated tag of VERSION is on SHA
 #   release-publish.sh release    the release is out of draft
 #
-# The last three need GH_TOKEN and GITHUB_REPOSITORY.
+# The last three need GH_TOKEN and GITHUB_REPOSITORY, and so does `after` for `release`.
 #
 # No `pipefail`: what PyPI does not say, release-line.sh says in the place of a file's name, which is
 # then no file of this run's: it is shown, and `uploaded` looks again.
@@ -36,6 +37,10 @@ ready() {
 # The uploads run in the order they are listed in; this is what holds them to it.
 after() {
   for pkg in $AFTER; do
+    if [[ "$pkg" == release ]]; then
+      published
+      continue
+    fi
     want="$(grep -E "^[0-9a-f]+  ${pkg//-/_}-" assembled/dist.sha256 | sort)"
     held="$(.github/scripts/release-line.sh pypi "$VERSION" "$pkg" | sort)"
     if [[ "$held" != "$want" ]]; then
@@ -45,19 +50,24 @@ after() {
   done
 }
 
+# The release of VERSION is out of draft, with this run's files: `hmz-sdk` fetches its programs from it.
+published() {
+  # Of a draft, or of none, GitHub says there is no release by that tag, which is shown.
+  held="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" \
+    --jq '.assets[] | select(.state == "uploaded") | "\(.digest // "" | sub("^sha256:"; ""))  \(.name)"' | sort)"
+  if [[ "$held" != "$(sort assembled/release.sha256)" ]]; then
+    echo "::error::The release of v$VERSION is not published with this run's files, and goes before this upload."
+    exit 1
+  fi
+}
+
 # For five minutes at most.
 uploaded() {
-  want="$(for pkg in $PACKAGES; do
-    grep -E "^[0-9a-f]+  ${pkg//-/_}-" assembled/dist.sha256
-  done | sort)"
+  want="$(grep -E "^[0-9a-f]+  ${PACKAGE//-/_}-" assembled/dist.sha256 | sort)"
   for attempt in 1 2 3 4 5 6 7 8 9 10; do
-    held="$(
-      for pkg in $PACKAGES; do
-        .github/scripts/release-line.sh pypi "$VERSION" "$pkg"
-      done | sed '/^$/d' | sort
-    )"
+    held="$(.github/scripts/release-line.sh pypi "$VERSION" "$PACKAGE" | sed '/^$/d' | sort)"
     if [[ "$held" == "$want" ]]; then
-      echo "PyPI holds exactly this run's files of $PACKAGES $VERSION."
+      echo "PyPI holds exactly this run's files of $PACKAGE $VERSION."
       exit 0
     fi
     echo "Attempt $attempt: PyPI lists other files of $VERSION than this run's; looking again in 30 s."

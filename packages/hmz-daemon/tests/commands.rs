@@ -798,17 +798,12 @@ fn a_connector_has_the_environment_of_serve() {
     script(&shell, "export FROM=profile\nexec /bin/sh -c \"$2\"");
     let mut command = env.cmd();
     command.env("SHELL", &shell).env("FROM", "caller");
-    command.env("HMZ_PYTHON_FOUND", "/of/the/caller");
     command.env("PATH", "relative:/usr/bin::/bin");
     let serving = Serving::by(&env, command, &["--listen", "p2p"]);
     comes_up(&env, 0);
     connector.comes_up(1);
     let all = processes::environ(connector.starts()[0].0 as i32);
-    for (name, value) in [
-        ("FROM", "caller"),
-        ("HMZ_PYTHON_FOUND", "/of/the/caller"),
-        ("PATH", "/usr/bin:/bin"),
-    ] {
+    for (name, value) in [("FROM", "caller"), ("PATH", "/usr/bin:/bin")] {
         // Nothing else it has is told where this fails.
         let mut held = all
             .iter()

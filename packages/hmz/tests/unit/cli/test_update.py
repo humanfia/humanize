@@ -29,23 +29,18 @@ if TYPE_CHECKING:
 #: What `hmz` requires, as its installed metadata says.
 _REQUIRES = [
     "pyyaml>=6",
-    "hmz-daemon",
-    "hmz-drivers",
-    "hmz-tui ; extra == 'tui'",
-    "hmz-drivers[dsh] ; extra == 'dsh'",
-    "hmz-drivers[kimi] ; extra == 'kimi'",
-    "hmz-drivers[litellm] ; extra == 'litellm'",
-    "hmz[tui,dsh,kimi,litellm] ; extra == 'all'",
+    "hmz-sdk",
+    "textual>=8",
+    "textual[syntax]>=8 ; extra == 'tui'",
+    "hmz-web ; extra == 'web'",
+    "hmz[tui,web] ; extra == 'all'",
 ]
 
-#: And what `hmz-drivers` does, which has what each harness needs.
+#: And what another of them does, which is there with the extra and without.
 _THEIRS = {
-    "hmz-drivers": [
-        "hmz-daemon",
-        "pyyaml>=6",
-        "python-dotenv>=1 ; extra == 'dsh'",
-        "websockets>=15 ; extra == 'kimi'",
-        "litellm>=1 ; extra == 'litellm'",
+    "textual": [
+        "rich>=14",
+        "tree-sitter>=0.25 ; extra == 'syntax'",
     ],
 }
 
@@ -61,7 +56,7 @@ def _released(monkeypatch: pytest.MonkeyPatch, number: str) -> None:
 
 
 def _extras(_: str) -> list[str]:
-    return ["all", "dsh", "kimi", "litellm", "tui"]
+    return ["all", "tui", "web"]
 
 
 def _on_path(name: str) -> str | None:
@@ -95,7 +90,7 @@ class _World:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, prefix: Path) -> None:
         self.ran: list[list[str]] = []
         self.installed: _Installed | None = _Installed()
-        self.there = {"hmz", "hmz-daemon", "hmz-drivers", "pyyaml", "websockets"}
+        self.there = {"hmz", "hmz-sdk", "pyyaml", "textual", "tree-sitter"}
         self.after = "0.3.0"
         self.mends = ""
         self.exits = 0
@@ -185,7 +180,7 @@ def test_an_environment_is_upgraded_with_the_extras_it_has(
     monkeypatch.setattr(importlib.util, "find_spec", _pip)
     assert main(["update"]) == 0
     assert world.ran == [
-        [sys.executable, "-Pm", "pip", "install", "--upgrade", "hmz[kimi]"]
+        [sys.executable, "-Pm", "pip", "install", "--upgrade", "hmz[tui]"]
     ]
 
 
@@ -195,7 +190,7 @@ def test_an_extra_nobody_installed_is_not_brought_by_an_update(
     import importlib.util
 
     monkeypatch.setattr(importlib.util, "find_spec", _pip)
-    world.there -= {"websockets"}
+    world.there -= {"tree-sitter"}
     assert main(["update"]) == 0
     assert world.ran == [[sys.executable, "-Pm", "pip", "install", "--upgrade", "hmz"]]
 
@@ -206,7 +201,7 @@ def test_an_environment_without_pip_is_upgraded_by_uv(
     import importlib.util
 
     monkeypatch.setattr(importlib.util, "find_spec", _nowhere)
-    world.there |= {"python-dotenv", "litellm"}
+    world.there |= {"hmz-web"}
     assert main(["update"]) == 0
     assert world.ran == [
         [
@@ -216,7 +211,7 @@ def test_an_environment_without_pip_is_upgraded_by_uv(
             "--python",
             sys.executable,
             "--upgrade",
-            "hmz[dsh,kimi,litellm]",
+            "hmz[tui,web]",
         ]
     ]
 

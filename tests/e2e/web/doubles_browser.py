@@ -549,7 +549,7 @@ def another(under: Path) -> Generator[Another]:
         **places(under / "another"),
         TMPDIR=short,
         XDG_RUNTIME_DIR=short,
-        HMZ_PYTHON_FOUND=sys.executable,
+        HMZ_PYTHON=sys.executable,
     )
     serving = subprocess.Popen(
         [

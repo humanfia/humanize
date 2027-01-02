@@ -18,7 +18,7 @@ use crate::wire::harness::{
 };
 
 /// What of its own surroundings this process hands to nobody.
-pub(crate) const OURS: [&str; 3] = [MARK, "HMZ_FLOW_CALLBACK", crate::plugins::FILLED_IN];
+pub(crate) const OURS: [&str; 2] = [MARK, "HMZ_FLOW_CALLBACK"];
 
 /// What `process.start` and `process.run` both ask.
 #[derive(Default)]

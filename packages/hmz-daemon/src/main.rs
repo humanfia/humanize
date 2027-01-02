@@ -14,7 +14,7 @@ use hmz_daemon::api::{self, workspace};
 use hmz_daemon::commands::{self, Doing};
 use hmz_daemon::lifecycle::telemetry;
 use hmz_daemon::places::Places;
-use hmz_daemon::{lifecycle, plugins, reach, runner, server};
+use hmz_daemon::{lifecycle, reach, runner, server};
 
 #[derive(Parser)]
 #[command(
@@ -180,13 +180,7 @@ fn main() -> ExitCode {
     // As it was given, for the service that is to have it.
     let path = std::env::var_os("PATH");
     // SAFETY: nothing has started another thread.
-    unsafe {
-        // What `serve` starts has the environment of `serve`, and takes it from its own.
-        if !matches!(command, Commands::Serve { .. }) {
-            plugins::takes_filled_in();
-        }
-        reach::path_kept_absolute();
-    }
+    unsafe { reach::path_kept_absolute() };
     let mut telling = Telling(None);
     let said = match command {
         Commands::Status(how) => {
