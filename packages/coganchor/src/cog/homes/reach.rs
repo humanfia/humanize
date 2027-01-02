@@ -36,7 +36,7 @@ impl Judge {
     pub(super) fn of(drawn: Fence, held: &Fence) -> io::Result<Judge> {
         Ok(Judge {
             outside: Outside::of(held)?,
-            drawn,
+            drawn: drawn.judged()?,
             guarded: guarded()?,
         })
     }

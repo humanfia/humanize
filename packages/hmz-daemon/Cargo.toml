@@ -22,6 +22,7 @@ anyhow = "1"
 async-trait = "0.1"
 base64 = "0.23"
 bzip2 = "0.6"
+caseless = "0.2"
 clap = { version = "4", features = ["derive"] }
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
