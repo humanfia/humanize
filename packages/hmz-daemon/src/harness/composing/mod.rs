@@ -16,6 +16,11 @@ pub mod grants;
 pub mod guard;
 mod hosts;
 pub mod install;
+#[allow(
+    dead_code,
+    reason = "one text with the controller's, which takes more of it"
+)]
+pub(crate) mod judged;
 pub mod paths;
 pub mod rooms;
 pub mod serving;

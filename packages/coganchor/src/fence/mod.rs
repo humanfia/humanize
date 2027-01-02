@@ -14,6 +14,11 @@ pub mod abroad;
 pub mod bubblewrap;
 #[cfg(target_os = "linux")]
 pub mod hidden;
+#[allow(
+    dead_code,
+    reason = "one text with the daemon's, which takes more of it"
+)]
+pub(crate) mod judged;
 #[cfg(target_os = "linux")]
 pub mod landlock;
 #[cfg(target_os = "linux")]
