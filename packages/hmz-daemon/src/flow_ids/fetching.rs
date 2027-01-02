@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::{Address, FlowId, escaped, is_commit, is_version};
-use crate::catalog::git::told_for_an_id;
+use crate::catalog::git::{told_for_an_id, untold_for_an_id};
 use crate::catalog::names::signed_out;
 use crate::catalog::offloaded;
 use crate::catalog::program::run_whole;
@@ -108,7 +108,6 @@ pub async fn fetch(
     if let Some(why) = id.unfetched() {
         return Err(Failure::new("FlowRefError", why));
     }
-    let github = if id.is_githubs() { "1" } else { "" };
     let args = [
         "fetch",
         &id.host,
@@ -116,7 +115,6 @@ pub async fn fetch(
         id.within(),
         id.version.as_deref().unwrap_or(""),
         known.unwrap_or(""),
-        github,
     ];
     let args: Vec<String> = args.iter().map(|one| (*one).to_owned()).collect();
     let said = runs(machine, args, FETCHING, id.is_githubs()).await;
@@ -164,6 +162,10 @@ async fn runs(
     is_githubs: bool,
 ) -> Result<Said, Failure> {
     let script = format!("set -eu\n{SCRIPT}");
+    let args: Vec<String> = [untold_for_an_id(is_githubs).join(" ")]
+        .into_iter()
+        .chain(args)
+        .collect();
     match machine {
         Machine::Here => {
             let given_up = CancellationToken::new();

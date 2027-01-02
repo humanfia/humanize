@@ -1,16 +1,18 @@
 # Fetches the repository of a flow named by an id into the cache of the machine it runs on, or finds
 # the checkout of it there, and answers where. Run by /bin/sh, with `set -eu`, as:
-#   fetch HOST REPOSITORY DIRECTORY VERSION KNOWN GITHUB
-#   setup HOST REPOSITORY DIRECTORY COMMIT -- ARGV...
-# VERSION is "" for the default branch; KNOWN the commit it is to be, or "". GITHUB is 1 where a
-# token of GitHub's signs in there. What it answers, on its last lines:
+#   UNTOLD fetch HOST REPOSITORY DIRECTORY VERSION KNOWN
+#   UNTOLD setup HOST REPOSITORY DIRECTORY COMMIT -- ARGV...
+# UNTOLD names, one word each, what of the environment no git here is to have: what answers
+# whatever host asks, git's settings given by variables, and GitHub's tokens where GitHub does not
+# have the repository. VERSION is "" for the default branch; KNOWN the commit it is to be, or "".
+# What it answers, on its last lines:
 #   hmz-fetched / commit C / root DIR / at DIR / first 0|1 / before C-or-nothing
 # What it refuses, on standard error, with status 3: `hmz-refused KIND`, then lines that say more.
 # No git it starts runs a hook, a filter or a file watcher, fetches a submodule, or reads a setting
 # of the repository's own: every repository it works in is one it made, and the checkout is none.
 
-mode=$1 host=$2 repository=$3 directory=$4
-shift 4
+untold=$1 mode=$2 host=$3 repository=$4 directory=$5
+shift 5
 # Away from wherever it was started, as in an environment's working directory: no git here finds a
 # repository of somebody else's there, or reads its settings.
 cd /
@@ -29,8 +31,12 @@ command -v git >/dev/null 2>&1 || refused git-missing
 for one in $(env | sed -n 's/^\(GIT_CONFIG_KEY_[0-9]*\)=.*/\1/p; s/^\(GIT_CONFIG_VALUE_[0-9]*\)=.*/\1/p'); do
   unset "$one" 2>/dev/null || :
 done
-unset GIT_ASKPASS SSH_ASKPASS GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN DISPLAY WAYLAND_DISPLAY \
-  XAUTHORITY GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
+set -f
+for one in $untold; do
+  unset "$one" 2>/dev/null || :
+done
+set +f
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
   GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE \
   GIT_TEMPLATE_DIR GIT_NO_LAZY_FETCH GIT_ATTR_SOURCE 2>/dev/null || :
 export GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0
@@ -143,7 +149,6 @@ unasked() {
 if [ "$mode" = setup ]; then
   commit=$1
   shift 2
-  unset GH_TOKEN GITHUB_TOKEN
   private
   whole "$base/$commit" "$base/-tree-$commit" || refused unplaced "$base/$commit"
   within "$base/$commit"
@@ -192,8 +197,7 @@ if [ "$mode" = setup ]; then
   exit 0
 fi
 
-version=$1 known=$2 github=$3
-[ "$github" = 1 ] || unset GH_TOKEN GITHUB_TOKEN
+version=$1 known=$2
 url="https://$host/$repository"
 private
 

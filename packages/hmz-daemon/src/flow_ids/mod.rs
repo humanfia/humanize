@@ -186,41 +186,39 @@ mod tests {
             "/srv/x",
             "~/x",
             "3.20/M",
-            "git+https://a.b/c",
+            "git+https://a.test/c",
             "flows/mine",
             "goal:main",
         ] {
             assert!(read(said).is_none(), "{said}");
         }
-        let (id, entry) = read("git.example/team/flows//goal@v1:main")
-            .unwrap()
-            .unwrap();
+        let (id, entry) = read("git.test/team/flows//goal@v1:main").unwrap().unwrap();
         assert_eq!((id.within(), entry.as_deref()), ("goal", Some("main")));
-        assert_eq!(id.url(), "https://git.example/team/flows");
-        assert_eq!(id.written(), "git.example/team/flows//goal@v1");
+        assert_eq!(id.url(), "https://git.test/team/flows");
+        assert_eq!(id.written(), "git.test/team/flows//goal@v1");
     }
 
     #[test]
     fn an_id_the_grammar_refuses_is_said_why_and_shown_escaped() {
         for said in [
             "github.com/a/b.git",
-            "git.example/a/../b",
-            "git.example/a@-x",
-            "git.example/a@v1\u{202e}",
-            "git.example@v1/a",
+            "git.test/a/../b",
+            "git.test/a@-x",
+            "git.test/a@v1\u{202e}",
+            "git.test@v1/a",
         ] {
             let why = read(said).unwrap().unwrap_err();
             assert!(!why.contains(['\u{202e}', '\u{85}']), "{why}");
         }
         for port in ["0", "70000", "99999"] {
-            let (id, _) = read(&format!("git.example:{port}/a/b")).unwrap().unwrap();
+            let (id, _) = read(&format!("git.test:{port}/a/b")).unwrap().unwrap();
             let why = id.unfetched().unwrap_or_else(|| panic!("{port}"));
             assert!(why.contains(&format!("{port} is no port")), "{why}");
         }
-        let (id, _) = read("git.example:65535/a/b").unwrap().unwrap();
+        let (id, _) = read("git.test:65535/a/b").unwrap().unwrap();
         assert_eq!(id.unfetched(), None);
         // A version may hold what the grammar does not refuse, and is shown escaped.
-        let (id, _) = read("git.example/a@v\u{85}1").unwrap().unwrap();
+        let (id, _) = read("git.test/a@v\u{85}1").unwrap().unwrap();
         assert_eq!(id.version_shown(), "v\\u{85}1");
         assert!(!id.written().is_empty() && !escaped(&id.written()).contains('\u{85}'));
         assert_eq!(
@@ -233,14 +231,14 @@ mod tests {
     fn a_part_that_names_the_git_directory_in_any_case_is_refused() {
         for said in [
             "github.com/o/r/.GIT",
-            "git.example/a//x/.Git/y",
-            "git.example/a/.gIT//x",
+            "git.test/a//x/.Git/y",
+            "git.test/a/.gIT//x",
         ] {
             let (id, _) = read(said).unwrap().unwrap();
             let why = id.names_git().unwrap_or_else(|| panic!("{said}"));
             assert!(why.contains("git directory"), "{why}");
         }
-        let (id, _) = read("git.example/a//x/.gitlab").unwrap().unwrap();
+        let (id, _) = read("git.test/a//x/.gitlab").unwrap().unwrap();
         assert_eq!(id.names_git(), None);
         assert!(is_version("v1.2.0") && !is_version("-x") && !is_version("a..b"));
     }

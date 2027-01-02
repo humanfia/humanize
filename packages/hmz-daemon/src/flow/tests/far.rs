@@ -737,11 +737,32 @@ async fn a_flow_named_by_an_id_is_fetched_there_at_its_commit() {
     let [first, _] = repository(&at);
     // Only that machine's user knows where the repository is.
     let settings = format!(
-        "[url \"file://{}\"]\n\tinsteadOf = https://git.example/team/flows\n",
+        "[url \"file://{}\"]\n\tinsteadOf = https://git.test/team/flows\n",
         at.display()
     );
     std::fs::write(there.join(".gitconfig"), settings).unwrap();
-    let (id, _) = read("git.example/team/flows//goal@main").unwrap().unwrap();
+    // What answers whatever host asks there, git settings by variables, and GitHub's tokens.
+    let path = std::env::var_os("PATH").unwrap();
+    let git = std::env::split_paths(&path)
+        .map(|one| one.join("git"))
+        .find(|one| one.is_file())
+        .unwrap();
+    std::fs::create_dir_all(there.join("bin")).unwrap();
+    let noted = format!(
+        "#!/bin/sh\nenv >>\"$HOME/git.env\"\nexec '{}' \"$@\"\n",
+        git.display()
+    );
+    std::fs::write(there.join("bin/git"), noted).unwrap();
+    std::fs::set_permissions(
+        there.join("bin/git"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let tells = "PATH=\"$HOME/bin:$PATH\"\nexport GIT_ASKPASS=/says SSH_ASKPASS=/says GH_TOKEN=t \
+                 GITHUB_TOKEN=t GH_ENTERPRISE_TOKEN=t DISPLAY=:9 WAYLAND_DISPLAY=w \
+                 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x\n";
+    std::fs::write(there.join(".profile"), tells).unwrap();
+    let (id, _) = read("git.test/team/flows//goal@main").unwrap().unwrap();
     let pinned = Pinned {
         fetched: Fetched {
             id,
@@ -758,7 +779,7 @@ async fn a_flow_named_by_an_id_is_fetched_there_at_its_commit() {
     let far = Far::new(env, CancellationToken::new());
     let (put, fetched) = far.fetches(&pinned).await.unwrap();
     let checkout = there
-        .join(".cache/hmz/flows/git.example/team/flows")
+        .join(".cache/hmz/flows/git.test/team/flows")
         .join(&first);
     assert_eq!(PathBuf::from(&put), checkout.join("goal"));
     assert_eq!(
@@ -776,6 +797,23 @@ async fn a_flow_named_by_an_id_is_fetched_there_at_its_commit() {
         .permissions()
         .mode();
     assert_eq!(mode & 0o222, 0, "a checkout is written to by nobody");
+    let told = std::fs::read_to_string(there.join("git.env")).unwrap();
+    assert!(told.contains("GIT_TERMINAL_PROMPT=0"), "{told}");
+    for name in [
+        "GIT_ASKPASS=",
+        "SSH_ASKPASS=",
+        "GH_TOKEN=",
+        "GITHUB_TOKEN=",
+        "GH_ENTERPRISE_TOKEN=",
+        "DISPLAY=",
+        "WAYLAND_DISPLAY=",
+        "GIT_CONFIG_",
+    ] {
+        assert!(
+            !told.lines().any(|one| one.starts_with(name)),
+            "{name}: {told}"
+        );
+    }
     // Once for an epic: told of once.
     let (again, fetched) = far.fetches(&pinned).await.unwrap();
     assert_eq!((again, fetched), (put, None));

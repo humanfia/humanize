@@ -323,6 +323,18 @@ pub fn told_for_an_id(command: &mut Command, is_githubs: bool) -> &mut Command {
     told(command, &names).env("GIT_TERMINAL_PROMPT", "0")
 }
 
+/// What of its environment a git for a flow named by an id is not to have on another machine, where
+/// nothing of this process's is handed on (REQ-DAEMON-053): what answers whatever host asks, git's
+/// settings given by variables, and GitHub's tokens where GitHub does not have the repository.
+pub fn untold_for_an_id(is_githubs: bool) -> Vec<&'static str> {
+    let given = [SETTINGS, PARAMETERS];
+    let mut names = [ANSWERS.as_slice(), ASKS.as_slice(), given.as_slice()].concat();
+    if !is_githubs {
+        names.extend(GITHUB);
+    }
+    names
+}
+
 /// A `git` for a repository the user named, or for one here, told no more of this process's
 /// environment than it may be.
 pub fn git_told() -> Command {
