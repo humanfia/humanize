@@ -334,6 +334,13 @@ fn refusal(kind: &str, more: &[&str], id: &FlowId, on: &str, setup: Option<&str>
                 escaped(more.first().copied().unwrap_or(""))
             ),
         ),
+        "unjudged" => (
+            "FlowRuntimeError",
+            format!(
+                "{shown} cannot be fetched on {on}: whether another user may write {} could not be judged, as its `ls` shows no access list",
+                escaped(more.first().copied().unwrap_or(""))
+            ),
+        ),
         "unhashed" => (
             "FlowRuntimeError",
             format!(

@@ -77,9 +77,16 @@ alone() {
   [ -z "${group##*:}" ] || [ "${group##*:}" = "${group%%:*}" ]
 }
 
-# Whether a directory, a link to one followed, has an access list, as `ls` marks one: whom it lets
-# write it, or passes on to what is made in it, is not read, and any is taken for one that may.
+# Whether a directory, a link to one followed, has an access list: whom it lets write it, or passes
+# on to what is made in it, is not read, and any is taken for one that may. Where `ls` marks none,
+# as BusyBox's does not, whether there is one cannot be judged, and the directory is refused.
 listed() {
+  if [ "$(uname -s 2>/dev/null)" = Darwin ]; then
+    # A mode marked `@` for other attributes is not marked `+` for a list: its entries are read.
+    [ -n "$(ls -lde -- "$1/" 2>/dev/null | sed -n '/^ *[0-9][0-9]*: /p')" ]
+    return
+  fi
+  if ls --help 2>&1 | grep -q BusyBox; then refused unjudged "$1"; fi
   case $(ls -ld -- "$1/" 2>/dev/null | awk '{ print $1 }') in *+) return 0 ;; esac
   return 1
 }

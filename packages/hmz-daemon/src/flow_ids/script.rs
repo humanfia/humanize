@@ -548,6 +548,55 @@ fn one_setup_at_a_time_and_what_one_cut_short_held_taken_over() {
     assert!(!done.exists());
 }
 
+/// On a Mac, whose `ls` marks a mode `@` in place of `+` where a file has other attributes too, the
+/// entries of an access list are read: one on what holds the cache is refused, and a mode marked
+/// `@` alone is taken.
+#[test]
+fn on_a_mac_the_entries_of_an_access_list_are_read() {
+    let user = User::new();
+    user.repository("a");
+    let holds = user.home().join(".cache");
+    std::fs::create_dir_all(&holds).unwrap();
+    set_mode(&holds, 0o700);
+    let marked = user.at("marked");
+    let marks = format!(
+        "if [ \"$1\" = -lde ]; then\n\
+           shift; [ \"$1\" != -- ] || shift\n\
+           printf 'drwx------@ 3 u staff 96 Jan  1 00:00 %s\\n' \"$1\"\n\
+           [ \"$1\" != \"$(cat '{}')\" ] || printf ' 0: group:staff allow add_file,delete_child\\n'\n\
+           exit 0\n\
+         fi\n\
+         exec {} \"$@\"",
+        marked.display(),
+        real("ls")
+    );
+    let stand_ins = user.stand_ins(&[("uname", "echo Darwin"), ("ls", &marks)]);
+    std::fs::write(&marked, format!("{}/", holds.display())).unwrap();
+    let why = refused(&user.fetches_with(&stand_ins, "a"));
+    assert!(why.contains("hmz-refused not-private"), "{why}");
+    assert!(why.contains(&format!("{}\n", holds.display())), "{why}");
+    std::fs::write(&marked, "nowhere").unwrap();
+    answered(&user.fetches_with(&stand_ins, "a"));
+}
+
+/// Where `ls` marks no access list, as BusyBox's does not, what holds the cache is refused, saying
+/// that whether another may write it could not be judged.
+#[test]
+fn where_ls_marks_no_access_list_the_cache_is_refused() {
+    let user = User::new();
+    user.repository("a");
+    let busybox = format!(
+        "[ \"$1\" != --help ] || {{ echo 'BusyBox v1.36.1 multi-call binary.' >&2; exit 1; }}\n\
+         exec {} \"$@\"",
+        real("ls")
+    );
+    let stand_ins = user.stand_ins(&[("ls", &busybox)]);
+    let why = refused(&user.fetches_with(&stand_ins, "a"));
+    assert!(why.contains("hmz-refused unjudged"), "{why}");
+    let holds = user.home().join(".cache");
+    assert!(why.contains(&format!("{}\n", holds.display())), "{why}");
+}
+
 /// What a setup cut short held is taken over by the setup that first claims it: another that
 /// claims it between the judgement and the taking over keeps it, whether or not it has taken it
 /// over yet, and nothing is set up.
