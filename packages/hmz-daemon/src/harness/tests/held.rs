@@ -13,7 +13,9 @@ use super::*;
 use crate::coganchor::fake::{Asks, Does, FakeController};
 use crate::harness::composing::Place;
 use crate::harness::composing::fence::Machine;
-use crate::harness::composing::session::Opened;
+use crate::harness::composing::install::Own;
+use crate::harness::composing::session::{Opened, Wants};
+use crate::wire::harness::Needs;
 
 pub(super) fn echoes(_: &Asks) -> Does {
     Does::Echoes
@@ -1653,5 +1655,60 @@ async fn a_session_at_the_root_elsewhere_is_held() {
         });
         let turn = one.starts(json!({})).await.unwrap();
         assert_eq!(turn["cog"]["fence"].is_string(), is_held, "{permission}");
+    }
+}
+
+/// What a CLI is made of on another machine is kept by its name there, whatever this one would take
+/// for that: a rule on the same in another case is of another directory, as is a sign-in in one.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_program_of_another_machine_is_kept_by_its_name_there() {
+    use crate::harness::composing::judged::told::{Disk, put};
+
+    let _told = put(Disk::new("/".into(), Some(true)));
+    keeps_a_program_by_its_name_there();
+}
+
+/// The same on a Mac, which would take the two for one by itself.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_program_of_another_machine_is_kept_by_its_name_there_on_a_mac() {
+    keeps_a_program_by_its_name_there();
+}
+
+fn keeps_a_program_by_its_name_there() {
+    let world = World::new(json!({"creds": ["~/.X/auth.json"]}));
+    let home = Machine::known().home.unwrap();
+    let said = |name: &str| home.join(name).to_str().unwrap().to_owned();
+    let own = Own {
+        state: vec![home.join(".x")],
+        anywhere: vec![home.join(".x/packages"), home.join(".more/packages")],
+        ..Own::default()
+    };
+    let needs = Needs {
+        write: Some(vec![said(".more")]),
+        ..Needs::default()
+    };
+    for (rules, is_kept) in [(["~/.X", "~/.More"], true), (["~/.x", "~/.more"], false)] {
+        let ruled = rules.map(|path| json!({"path": path, "access": "write"}));
+        let permission = json!({
+            "preset": "workspace-write", "network": true, "granular": ruled,
+        });
+        let composer = world.composes(permission, |opened| {
+            elsewhere(opened, "ssh://box", Place::There);
+        });
+        let wants = Wants {
+            needs: &needs,
+            answered: &[],
+            installed: None,
+            native: false,
+        };
+        let fence = composer.draws(&own, &wants, None).unwrap().unwrap();
+        for name in [".x/packages", ".more/packages"] {
+            let is = fence.keep.contains(&said(name));
+            assert_eq!(is, is_kept, "{name} by {rules:?}: {:?}", fence.keep);
+        }
+        let creds = said(".X/auth.json");
+        assert!(fence.write.contains(&creds), "{:?}", fence.write);
     }
 }

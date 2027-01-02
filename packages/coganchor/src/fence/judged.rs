@@ -31,6 +31,8 @@ pub(crate) struct Judged {
     volume: Volume,
     /// Whether the system said by what path it judges it.
     is_told: bool,
+    /// Whether it is of this machine, and this one asks: of any other it is as it is said.
+    is_asked: bool,
 }
 
 /// What is known of how a volume compares names. Where that is not enough to tell, a rule that
@@ -87,6 +89,7 @@ impl Judged {
             there: 0,
             volume: Volume::EXACT,
             is_told: is_one(&found, path, rest),
+            is_asked: true,
         };
         let mut at = PathBuf::from("/");
         for name in found.iter().skip(1) {
@@ -136,17 +139,18 @@ impl Judged {
             there: said.len(),
             volume: Volume::EXACT,
             is_told: true,
+            is_asked: false,
         }
     }
 
     /// `rest` beneath it, of which nothing is asked.
     pub(crate) fn join(&self, rest: &str) -> Self {
-        let volume = match asks() {
+        let volume = match self.is_asked {
             true => volume(Path::new(&self.at)),
             false => Volume::EXACT,
         };
         let named = |at: &str, rest: &str| format!("{}/{rest}", at.trim_end_matches('/'));
-        let key = match asks() {
+        let key = match self.is_asked {
             true => compared(rest, volume.folds),
             false => rest.to_owned(),
         };
@@ -157,6 +161,7 @@ impl Judged {
             there: self.there,
             volume,
             is_told: self.is_told,
+            is_asked: self.is_asked,
         }
     }
 
@@ -173,7 +178,7 @@ impl Judged {
     pub(crate) fn forms(&self, is_kept: bool) -> Vec<String> {
         let (there, rest) = self.at.split_at(self.there.min(self.at.len()));
         let mut all = vec![self.at.clone()];
-        if !asks() {
+        if !self.is_asked {
             return all;
         }
         let rests = match is_kept && self.volume.folds != Some(false) {
@@ -279,7 +284,7 @@ impl Judged {
                 .get(at)
                 .is_some_and(|one| compared(one, Some(true)) == name)
         };
-        if !(asks() && names.len() > 3 && is(0, "system") && is(1, "volumes")) {
+        if !(self.is_asked && names.len() > 3 && is(0, "system") && is(1, "volumes")) {
             return Vec::new();
         }
         let way = (1..=3).map(|to| Self::of(&format!("/{}", names[..to].join("/"))));

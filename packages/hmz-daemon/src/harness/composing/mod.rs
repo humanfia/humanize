@@ -63,6 +63,14 @@ impl Place {
     pub fn is_here(self) -> bool {
         matches!(self, Self::Here | Self::Mirror)
     }
+
+    /// What tells a path of its programs: this machine knows nothing of one of another.
+    fn judge(self) -> fn(&str) -> Judged {
+        match self.is_here() {
+            true => Judged::of,
+            false => Judged::elsewhere,
+        }
+    }
 }
 
 /// The directories of this machine that a session has of its own.
@@ -145,8 +153,8 @@ impl Held<'_> {
         let mut fence = Fence::of(rules, self.online, &self.at, hosts, drawn_on)?;
         let (reads, writes) = self.needed(made.own)?;
         let ruled = fence.write.clone();
-        let here = (self.place.is_here(), machine);
-        let kept = install::kept(made.cli, made.own, &writes, &fence, here)?;
+        let on = (self.place, machine);
+        let kept = install::kept(made.cli, made.own, &writes, &fence, on)?;
         fence.grants(&reads, &writes);
         fence.keeps(&kept);
         fence.tmp = text(&self.rooms.scratch)?;
@@ -186,11 +194,12 @@ impl Held<'_> {
         {
             self.machine.home()?;
         }
-        let roots: Vec<_> = writes.iter().map(|one| Judged::of(one)).collect();
+        let judge = self.place.judge();
+        let roots: Vec<_> = writes.iter().map(|one| judge(one)).collect();
         for (one, _) in credentials(profile) {
             let one = text(&one)?;
             // One named beside the directory it is in could not be put in place of anew.
-            let is = Judged::of(&one);
+            let is = judge(&one);
             if !roots.iter().any(|root| is.is_under(root)) {
                 writes.push(one);
             }
@@ -237,13 +246,10 @@ impl Held<'_> {
         let mut writes = listed(&needs.write);
         // What the CLI is made of stays as it is there too, as in the state that is known of it: in
         // all that is said, what the rules let be written already among it.
-        let here = (self.place.is_here(), self.machine);
-        let kept = install::kept(made.cli, made.own, &writes, fence, here)?;
+        let on = (self.place, self.machine);
+        let kept = install::kept(made.cli, made.own, &writes, fence, on)?;
         if is_all {
-            let judge = match self.place.is_here() {
-                true => Judged::of,
-                false => Judged::elsewhere,
-            };
+            let judge = self.place.judge();
             let levels = fence.levels_by(judge);
             writes.retain(|one| fence::granted(&levels, &judge(one)) != Access::Write);
         }

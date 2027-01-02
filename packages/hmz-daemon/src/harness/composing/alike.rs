@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::fence::{Fence, Machine};
+use super::judged::Judged;
 use super::judged::told::{GIVEN, Plainly, Random, Said, TREE, VOLUME, World, placed, said, tree};
 use super::session::{Seen, level};
 use crate::wire::harness::Access;
@@ -346,10 +347,35 @@ fn what_is_not_there_yet_is_given_by_no_name_that_may_be_another() {
     }
 }
 
+/// A path of another machine is what it is said as: nothing of it is asked of this one, beneath it
+/// or on the way to it.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_path_of_another_machine_is_compared_as_it_is_said() {
+    tells_another_machine_by_what_is_said();
+}
+
+fn tells_another_machine_by_what_is_said() {
+    let (_tree, root, _put) = tree(&within(), Some(true), &["u"]);
+    let there = |at: &str| Judged::elsewhere(&format!("{root}/{at}"));
+    for (one, other) in [("u", "U"), ("u/caf\u{e9}", "u/cafe\u{301}")] {
+        assert!(!there(&format!("{one}/x")).is_under(&there(other)));
+        assert!(!there(one).join("a/x").is_under(&there(one).join("A")));
+    }
+    let by_volume = Judged::elsewhere(&format!("{VOLUME}{root}/u"));
+    assert!(by_volume.way().is_empty());
+    assert!(!by_volume.is_under(&there("u")));
+}
+
 /// The same of a volume of a Mac itself, by what the system says of it.
 #[cfg(target_os = "macos")]
 mod on_a_mac {
     use super::*;
+
+    #[test]
+    fn a_path_of_another_machine_is_compared_as_it_is_said() {
+        tells_another_machine_by_what_is_said();
+    }
 
     /// REQ-HRNDRV-050.
     #[test]

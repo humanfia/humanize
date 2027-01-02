@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use super::Place;
 use super::fence::{Fence, Machine};
 use super::judged::Judged;
 use super::paths::{is_there, judged, led, links, real, said, text};
@@ -193,8 +194,11 @@ fn spelled<'a>(all: impl IntoIterator<Item = &'a Path>) -> BTreeSet<PathBuf> {
     named.flat_map(|one| [real(&one), one]).collect()
 }
 
-/// The same, each as the system judges it.
-fn all_judged<'a>(all: impl IntoIterator<Item = &'a Path>) -> Vec<Judged> {
+/// The same, each as it is judged.
+fn all_judged<'a>(
+    all: impl IntoIterator<Item = &'a Path>,
+    judged: impl Fn(&Path) -> Judged,
+) -> Vec<Judged> {
     spelled(all).iter().map(|one| judged(one)).collect()
 }
 
@@ -212,7 +216,7 @@ pub fn read(
 ) -> Result<Vec<String>, Fault> {
     let written = fence.write.iter().chain([&fence.tmp]);
     let written = written.filter(|one| !one.is_empty()).map(Path::new);
-    let written = all_judged(written);
+    let written = all_judged(written, judged);
     let free = |one: &PathBuf| !reached(&judged(one), &written);
     let state = own.state.iter().filter(|one| free(one)).cloned();
     let programs = installed.programs(own).into_iter().filter(free);
@@ -224,15 +228,18 @@ pub fn read(
 /// reading. What the rules themselves ask to write is not, where they name it or a directory it is
 /// in.
 ///
-/// `owned` is what the fence writes for the CLI whatever its rules. `here` where it is put up on
-/// this machine: another has what its CLI is made of elsewhere, so what might be is held as well.
+/// `owned` is what the fence writes for the CLI whatever its rules. Where it is put up on
+/// another machine, that has what its CLI is made of elsewhere, so what might be is held as well,
+/// and each path is compared as it is said, as all of that fence is.
 pub fn kept(
     installed: Option<&Installed>,
     own: &Own,
     owned: &[String],
     fence: &Fence,
-    (here, machine): (bool, &Machine),
+    (place, machine): (Place, &Machine),
 ) -> Result<Vec<String>, Fault> {
+    let (here, judge) = (place.is_here(), place.judge());
+    let judged = |one: &Path| judge(&one.to_string_lossy());
     let mut all = match installed {
         Some(one) => {
             let stores = own.programs.iter().filter(|one| !is_there(one));
@@ -253,8 +260,8 @@ pub fn kept(
     let on_the_way: Vec<_> = all.iter().flat_map(|one| links(one)).collect();
     all.extend(on_the_way);
 
-    let roots = all_judged(owned.iter().map(Path::new));
-    let asked = all_judged(fence.requested.iter().map(Path::new));
+    let roots = all_judged(owned.iter().map(Path::new), judged);
+    let asked = all_judged(fence.requested.iter().map(Path::new), judged);
     let mut found = Vec::new();
     for one in spelled(all.iter().map(PathBuf::as_path)) {
         let is = judged(&one);
