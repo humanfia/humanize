@@ -783,6 +783,28 @@ pub(crate) const GIVEN: &[Given] = &[
         ],
     ),
     (
+        "a name with many a sharp s, each written in a way of its own",
+        &[
+            ("/", "read"),
+            ("@/u", "write"),
+            ("@/u/ssassbssc\u{df}d", "none"),
+        ],
+        &[
+            ("@/u/\u{df}assb\u{1e9e}cSSd/x", "none"),
+            ("@/u/SSa\u{1e9e}b\u{df}c\u{df}d/x", "none"),
+            ("@/u/ssasbsscssd/x", "write"),
+        ],
+    ),
+    (
+        "and one beside another letter s",
+        &[("/", "read"), ("@/u", "write"), ("@/u/asssb", "none")],
+        &[
+            ("@/u/a\u{df}sb/x", "none"),
+            ("@/u/as\u{df}b/x", "none"),
+            ("@/u/assb/x", "write"),
+        ],
+    ),
+    (
         "what every program needs opens nothing that is kept beneath it",
         &[("/", "none"), (".", "write"), ("/usr/lib/kept", "none")],
         &[

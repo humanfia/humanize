@@ -251,10 +251,17 @@ fn what_is_not_there_yet_is_made_by_no_letters_of_its_name() {
         return;
     }
     let sharp = ["Stra\u{df}e", "STRASSE", "strasse", "Stra\u{1e9e}e"];
+    // Each written in a way of its own.
+    let mixed = [
+        "ssassbssc\u{df}d",
+        "\u{df}assb\u{1e9e}cssd",
+        "SSa\u{df}bSSc\u{1e9e}d",
+    ];
     let accents = ["caf\u{e9}", "cafe\u{301}", "CAF\u{c9}", "CAFE\u{301}"];
     let dotless = ["private", "PRIVATE"];
     for (names, near) in [
         (&sharp[..], "strase"),
+        (&mixed, "ssasbsscssd"),
         (&accents, "cafe"),
         (&dotless, "pr\u{131}vate"),
     ] {

@@ -696,8 +696,8 @@ impl Fence {
     /// said, which can only deny more.
     ///
     /// # Errors
-    /// Where the system does not say by what it judges one that is carved out: nothing could hold
-    /// what is there.
+    /// Where the system does not say by what it judges one that is carved out, or that is not there
+    /// yet and has more names than can be said: nothing could hold what is there.
     pub(crate) fn judged(&self) -> io::Result<Fence> {
         let is = |one: &String| Judged::of(&absolute(one));
         let cuts: Vec<Judged> = self.keep.iter().chain(&self.deny).map(is).collect();
@@ -715,6 +715,9 @@ impl Fence {
             for one in cuts.iter().map(is) {
                 if !one.is_told() {
                     return Err(io::Error::other(untold(one.said())));
+                }
+                if !one.is_sayable() {
+                    return Err(io::Error::other(unsayable(one.said())));
                 }
                 all.push(one.at().to_owned());
                 all.push(one.said().to_owned());
@@ -1171,6 +1174,14 @@ impl Judging {
 /// Why a fence with a rule of `path` is refused.
 fn untold(path: &str) -> String {
     format!("{path}: this machine does not say where that is, so nothing could hold it")
+}
+
+/// The same of one whose name could be written in too many ways.
+fn unsayable(path: &str) -> String {
+    format!(
+        "{path}: that is not there yet, and a volume of this machine may find it by too many names \
+         to hold each: make it first, or let the rule be of a directory above it"
+    )
 }
 
 /// Where a level stands among [`LEVELS`], or a refusal of what is not one (`_rank`).

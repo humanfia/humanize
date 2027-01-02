@@ -200,6 +200,13 @@ impl Judged {
         all
     }
 
+    /// Whether a rule that keeps it can be said by all that [`Self::forms`] is to say it by: of a name
+    /// that is not there yet, and has many a sharp s, those are too many.
+    pub(crate) fn is_sayable(&self) -> bool {
+        let (_, rest) = self.at.split_at(self.there.min(self.at.len()));
+        self.volume.folds == Some(false) || ways(rest) <= WAYS
+    }
+
     /// The path it came in as.
     pub(crate) fn said(&self) -> &str {
         &self.said
@@ -485,38 +492,72 @@ fn parted(name: &str) -> String {
     all
 }
 
-/// A path by each way to write what a volume may take for a sharp s, which has one letter in either
-/// case and is two without: every mix of them, and of many only those with all alike.
-fn sharpened(path: &str) -> Vec<String> {
-    const ALL: [&str; 3] = ["ss", "\u{df}", "\u{1e9e}"];
-    let mut parts = vec![String::new()];
-    let mut rest = path;
-    while let Some(one) = rest.chars().next() {
-        let two = rest.get(..2).filter(|two| two.eq_ignore_ascii_case("ss"));
-        let sharp = two.or_else(|| {
-            ALL[1..]
-                .iter()
-                .find_map(|one| rest.get(..one.len())?.eq(*one).then_some(*one))
-        });
-        match sharp {
-            Some(_) => parts.push(String::new()),
-            None => parts.last_mut().unwrap().push(one),
+/// By how many ways to write its sharp s a path may be said, which are those of five of them.
+const WAYS: usize = 243;
+
+/// A path in parts: each run of the letter s, with how long it is where a sharp one is the two that
+/// a volume may take it for, and what is between those, which has none.
+fn runs(path: &str) -> Vec<(String, usize)> {
+    let mut all: Vec<(String, usize)> = Vec::new();
+    for one in path.chars() {
+        let long = match one {
+            's' | 'S' => 1,
+            '\u{df}' | '\u{1e9e}' => 2,
+            _ => 0,
+        };
+        match all.last_mut().filter(|last| (last.1 > 0) == (long > 0)) {
+            Some(last) => {
+                last.0.push(one);
+                last.1 += long;
+            }
+            None => all.push((one.to_string(), long)),
         }
-        rest = &rest[sharp.map_or(one.len_utf8(), str::len)..];
     }
-    let many = parts.len() - 1;
-    if many > 3 {
-        return [path.to_owned()]
-            .into_iter()
-            .chain(ALL.map(|one| parts.join(one)))
-            .collect();
+    all
+}
+
+/// How many ways there are to write a run of the letter s with sharp ones, each in either case.
+fn many(long: usize) -> usize {
+    let next = |(last, now): (usize, usize), _| (now, now.saturating_add(last.saturating_mul(2)));
+    (1..long).fold((1, 1), next).1
+}
+
+/// A path by every way to write a sharp s, which has one letter in either case and is two without;
+/// of more ways than [`WAYS`] as it is alone.
+fn sharpened(path: &str) -> Vec<String> {
+    fn written(head: &str, long: usize, all: &mut Vec<String>) {
+        if long == 0 {
+            all.push(head.to_owned());
+            return;
+        }
+        written(&format!("{head}s"), long - 1, all);
+        for one in ["\u{df}", "\u{1e9e}"].iter().filter(|_| long > 1) {
+            written(&format!("{head}{one}"), long - 2, all);
+        }
     }
-    let mut all = vec![parts.remove(0)];
-    for part in parts {
-        let longer = |head: &String| ALL.map(|one| format!("{head}{one}{part}"));
+    if ways(path) > WAYS {
+        return vec![path.to_owned()];
+    }
+    let mut all = vec![String::new()];
+    for (part, long) in runs(path) {
+        let mut each = Vec::new();
+        match long {
+            0 | 1 => each.push(part),
+            _ => written("", long, &mut each),
+        }
+        let longer = |head: &String| -> Vec<String> {
+            let each = each.iter();
+            each.map(|part| format!("{head}{part}")).collect()
+        };
         all = all.iter().flat_map(longer).collect();
     }
     all
+}
+
+/// How many [`sharpened`] comes to.
+fn ways(path: &str) -> usize {
+    let runs = runs(path).into_iter();
+    runs.fold(1, |all, (_, long)| all.saturating_mul(many(long)))
 }
 
 /// A name as a volume compares it with another: with its accents in one form, and, but where the

@@ -440,6 +440,11 @@ mod on_a_mac {
     }
 
     #[test]
+    fn what_has_more_names_than_can_be_said_is_refused() {
+        refuses_what_has_too_many_names();
+    }
+
+    #[test]
     fn a_second_directory_is_held_to_the_rules_beneath_it() {
         holds_a_second_directory();
     }
@@ -697,6 +702,37 @@ fn what_is_not_there_yet_is_given_by_no_name_that_may_be_another() {
                 };
                 assert_eq!([of(name)[1], of(other)[1]], ["none", "write"], "{case}");
             }
+        }
+    }
+}
+
+/// A rule that keeps what is not there yet, by more names than a wall could be told, has its fence
+/// refused; once that is there it has one.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn what_has_more_names_than_can_be_said_is_refused() {
+    refuses_what_has_too_many_names();
+}
+
+fn refuses_what_has_too_many_names() {
+    let _held = seat::hold(Some(Vec::new()), None);
+    let (_tree, root, _put) = tree(&within(), Some(true), &["u/ssassassassassass"]);
+    for (name, is_held) in [
+        ("ssassassassass", true),
+        ("ssassassassassass", true),
+        ("ssassassassassassb", false),
+        ("sssssssssssssssssssssssssssssssssssssssssssss", false),
+    ] {
+        for access in ["none", "read"] {
+            let rule = format!("@/u/{name}");
+            let rules = [("/", "read"), ("@/u", "write"), (rule.as_str(), access)];
+            let why = drawn(&said(&root, &rules, "elsewhere"), Finds::Folded).err();
+            let is_why = |why: &String| why.contains(name) && why.contains("too many names");
+            assert_eq!(
+                why.as_ref().map(is_why),
+                (!is_held).then_some(true),
+                "{name}"
+            );
         }
     }
 }
