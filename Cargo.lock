@@ -999,6 +999,7 @@ dependencies = [
  "tower-service",
  "tracing",
  "tracing-subscriber",
+ "unicode-normalization",
  "url",
  "webrtc",
 ]
@@ -2460,6 +2461,7 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "bzip2",
+ "caseless",
  "clap",
  "flate2",
  "futures-util",

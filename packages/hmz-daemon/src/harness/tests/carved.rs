@@ -12,8 +12,10 @@ use super::held::{One, account, acme, echoes, listed, policy, turns, written};
 use super::*;
 use crate::coganchor::fake::Does;
 use crate::harness::composing::Place;
+use crate::harness::composing::judged::told;
 use crate::harness::composing::session::Opened;
 use crate::harness::process::Route;
+use crate::places::Places;
 use crate::seam::agent::Skill;
 
 /// Has it be mirrored here from another machine.
@@ -240,6 +242,76 @@ async fn a_skill_of_a_fetched_repository_is_read() {
         ] {
             let kept = starts(at, is_mirrored, None).await;
             assert_eq!(kept.unwrap_err(), "HarnessSandboxed", "{at} {is_mirrored}");
+        }
+    }
+}
+
+/// REQ-HRNDRV-052: a skill of what Humanize fetched is used by any name that its flow, and it, are
+/// said by, and wherever a link has Humanize keep that; one of what it keeps besides is used by none,
+/// nor is one that leads there.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn req_hrndrv_052_a_skill_is_of_what_was_fetched_by_any_name_of_that() {
+    tells_what_was_fetched();
+}
+
+/// The same on a Mac, by what the system says of each path.
+#[cfg(target_os = "macos")]
+#[test]
+fn req_hrndrv_052_a_skill_is_of_what_was_fetched_on_a_mac() {
+    tells_what_was_fetched();
+}
+
+fn tells_what_was_fetched() {
+    let mut world = World::new(acme());
+    let root = world.at("work").strip_suffix("/work").unwrap().to_owned();
+    let is_mac = cfg!(target_os = "macos");
+    let _told = (!is_mac).then(|| told::put(told::Disk::new(root.clone().into(), Some(true))));
+    symlink(".", world.at("by")).unwrap();
+    for is_linked in [false, true] {
+        if is_linked {
+            world.places = Places::under(Path::new(&world.at("by")));
+        }
+        for (flow, is_used) in [
+            ("run/hmz/skills/one", true),
+            ("run/hmz/pinned/one/two", true),
+            ("cache/hmz/archives/one/x", true),
+            ("data/hmz/flows/x", true),
+            ("data/hmz/flowverses/x", true),
+            ("data/hmz/programs/x", true),
+            ("run/hmz", false),
+            ("cache/hmz", false),
+            ("data/hmz", false),
+            ("data/hmz/providers/x", false),
+        ] {
+            let skills = format!("{flow}/skills");
+            fs::create_dir_all(world.at(&format!("{skills}/note"))).unwrap();
+            let out = world.at(&format!("{skills}/out"));
+            if !Path::new(&out).exists() {
+                symlink(world.at("data/hmz/providers"), out).unwrap();
+            }
+            let plain = world.at(flow);
+            let cased = format!("{root}/{}", flow.to_uppercase());
+            let by_volume = format!("{}{plain}", told::VOLUME);
+            let linked = world.at(&format!("by/{flow}"));
+            let loads = |of: &str, at: String| {
+                let skill = Skill {
+                    name: "note".into(),
+                    at: at.into(),
+                    root: of.into(),
+                };
+                let composer = world.composes(written(), |opened| opened.skills = vec![skill]);
+                composer.loads().map_err(|why| why.to_string())
+            };
+            let said = [&plain, &cased, &by_volume];
+            for of in said {
+                for by in said.into_iter().chain([&linked]) {
+                    let done = loads(of, format!("{by}/skills/note"));
+                    assert_eq!(done.is_ok(), is_used, "{by} of {of}, {is_linked}: {done:?}");
+                }
+                let done = loads(of, format!("{plain}/skills/out"));
+                assert!(done.is_err(), "{of}, {is_linked}");
+            }
         }
     }
 }

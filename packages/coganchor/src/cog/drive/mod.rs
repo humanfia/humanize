@@ -42,6 +42,7 @@ use crate::client::RemoteClient;
 use crate::cog::config::AnchorConfig;
 use crate::cog::lending;
 use crate::fence::Fence;
+use crate::fence::judged::Judged;
 use crate::proto::{Meta, RemoteError, hello_fences, json};
 
 use local::{AT_MOST, Carried, Source, join, joined, normpath};
@@ -746,13 +747,12 @@ fn told(fence: &Fence, home: &str) -> anyhow::Result<Meta> {
     if fence.drawn.is_empty() {
         anyhow::bail!("a fence drawn path by path cannot be drawn again on another machine");
     }
-    let root = normpath(home);
-    let under = format!("{}/", root.trim_end_matches('/'));
+    let root = Judged::of(&normpath(home));
     let tilded = |paths: &[String]| -> Vec<String> {
-        paths
-            .iter()
-            .filter(|one| one.starts_with(&under))
-            .map(|one| format!("{TILDE}{}", local::relpath(one, &root)))
+        let all = paths.iter().map(|one| Judged::of(&normpath(one)));
+        all.filter_map(|one| Some(one.beneath(&root)?.join("/")))
+            .filter(|one| !one.is_empty())
+            .map(|one| format!("{TILDE}{one}"))
             .collect()
     };
     let mut said = Meta::new();

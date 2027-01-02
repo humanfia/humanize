@@ -144,12 +144,13 @@ WHILE a session working in an environment has a turn open, the daemon SHALL refu
 
 ### Requirement: REQ-DAEMON-036 Bundles without credentials
 
-WHEN the daemon writes a bundle or a backup, the daemon SHALL put `[redacted]` for every text shaped as a credential and account value of 8 or more characters, but in artifacts asked for.
+WHEN the daemon writes a bundle or a backup, the daemon SHALL put `[redacted]` for every text shaped as a credential and every account value of 8 or more characters that is no name of the flow, harness, model, effort or account that ran, but in artifacts asked for.
 
 #### Scenario: A key in an agent's log
-- **GIVEN** an epic whose session log holds the API key of its account
+- **GIVEN** an epic whose session log holds the API key of its account, another value of which is the name of the epic's flow or harness
 - **WHEN** a client calls `runs.bundle` for it
 - **THEN** no file of the bundle holds that key, its manifest included
+- **AND** that name is left as it is
 
 #### Scenario: Asking for artifacts
 - **GIVEN** an epic with published artifacts
@@ -244,7 +245,7 @@ IF what a CLI wrote holds a text shaped as a credential or an account value of 8
 
 ### Requirement: REQ-DAEMON-075 Rights of a session admitted by a secret
 
-The daemon SHALL refuse a session admitted by a secret, for that alone, only `secrets.*`, `runners.hello` and, unless `envs.paired_terminals` is true, `env.term.open` and `env.term.input`.
+The daemon SHALL refuse a session admitted by a secret, for that alone, only `secrets.*`, `runners.hello`, a `session.hello` of kind `runner` and, unless `envs.paired_terminals` is true, `env.term.open` and `env.term.input`.
 
 #### Scenario: Acting as the user
 - **GIVEN** a session admitted by a secret
@@ -253,7 +254,7 @@ The daemon SHALL refuse a session admitted by a secret, for that alone, only `se
 
 #### Scenario: A runner's hello
 - **GIVEN** a session admitted by a secret
-- **WHEN** it calls `runners.hello`
+- **WHEN** it calls `runners.hello`, or `session.hello` of kind `runner`
 - **THEN** the daemon answers `403`
 
 ### Requirement: REQ-DAEMON-086 Drivers that are not the release's

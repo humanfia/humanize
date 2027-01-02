@@ -1783,7 +1783,7 @@
     {
       "name": "tool.invoke",
       "summary": "The agent called one of the role's tools, or ran one of its programs.",
-      "description": "The driver waits without limit, and cancels the call where the CLI gave it up. A driver that says starts sends only what its CLI asks for in its own stream: what comes by `runs.tools` or `clis` the owner answers itself.",
+      "description": "The driver waits without limit, and cancels the call where the CLI gave it up. A driver sends only what its CLI asks for in its own stream: what comes by `runs.tools` or `clis` the owner answers itself.",
       "paramStructure": "by-name",
       "params": [
         {

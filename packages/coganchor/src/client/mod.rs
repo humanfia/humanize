@@ -244,7 +244,7 @@ impl RemoteClient {
         let timeout = self.timeout;
         let (edge, hello) = handle.block_on(async move {
             let request = pb::HelloRequest {
-                protocol: crate::node::control::PROTOCOL.to_owned(),
+                protocol: crate::node::control::SPOKEN.to_owned(),
             };
             let hello = tokio::time::timeout(timeout, edge.node().hello(request))
                 .await
@@ -435,11 +435,19 @@ impl RemoteClient {
         events: Receiver<Event>,
         taken: watch::Receiver<u64>,
     ) -> Exchange {
+        let protocol = self
+            .info()
+            .get("protocol")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         Exchange {
             id: self.ids.fetch_add(1, Ordering::SeqCst),
             events,
             taken,
             outlet,
+            unreads: protocol
+                .as_deref()
+                .is_some_and(crate::node::control::hears_unread),
         }
     }
 
@@ -512,6 +520,8 @@ pub struct Exchange {
     /// events wait; the most there can be where nothing says it. Closed once the command is over.
     pub taken: watch::Receiver<u64>,
     outlet: Outlet,
+    /// Whether the node takes `ExecIn.unread`.
+    unreads: bool,
 }
 
 impl Exchange {
@@ -582,6 +592,22 @@ impl Exchange {
     /// Stops (or resumes) passing the command's terminal output on.
     pub fn hold(&self, held: bool) -> Result<(), RemoteError> {
         self.exec(pb::exec_in::Msg::Hold(pb::ExecHold { held }))
+    }
+
+    /// Says that nobody reads the command's output `stream` (`Stdout` or `Stderr`) any more. A
+    /// node of before 4.1, which has no such message, is not told: it reads the output on.
+    pub fn unread(&self, stream: Stream) -> Result<(), RemoteError> {
+        if !self.unreads {
+            return Ok(());
+        }
+        let stream = match stream {
+            Stream::Stdout => 1,
+            Stream::Stderr => 2,
+            Stream::Stdin | Stream::Data => {
+                return Err(RemoteError::new(libc::EINVAL, "only an output is read"));
+            }
+        };
+        self.exec(pb::exec_in::Msg::Unread(pb::ExecUnread { stream }))
     }
 }
 
@@ -955,7 +981,7 @@ fn exec_start(meta: &Meta) -> Result<pb::ExecStart, RemoteError> {
 /// time the server gives it. Answers how many files were copied.
 pub async fn pull_state(edge: &Edge, into: &[std::path::PathBuf]) -> Result<u64, RemoteError> {
     let request = pb::HelloRequest {
-        protocol: crate::node::control::PROTOCOL.to_owned(),
+        protocol: crate::node::control::SPOKEN.to_owned(),
     };
     let hello = edge
         .node()

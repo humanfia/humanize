@@ -46,6 +46,8 @@ struct Seen {
     parts: usize,
     /// Whether it is a node of protocol 3.9.0, which refuses a client of another major version.
     older: bool,
+    /// The protocol it answers with, where not this build's.
+    protocol: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -69,9 +71,10 @@ impl pb::node_server::Node for Fake {
                 "the target speaks protocol 3.9.0, this Humanize speaks {theirs}"
             )));
         }
+        let protocol = self.0.lock().unwrap().protocol.clone();
         Ok(Response::new(pb::HelloReply {
             version: "coganchor 0.0.0".into(),
-            protocol: coganchor::node::control::PROTOCOL.into(),
+            protocol: protocol.unwrap_or_else(|| coganchor::node::control::PROTOCOL.into()),
             hostname: "far".into(),
             platform: "linux".into(),
             pid: 7,
@@ -263,6 +266,12 @@ impl pb::exec_server::Exec for Fake {
                     }
                     Some(pb::exec_in::Msg::Signal(signal)) => {
                         Some(pb::exec_exited::How::Signal(signal.sig))
+                    }
+                    // Said on standard error, for the tests to see that it came.
+                    Some(pb::exec_in::Msg::Unread(unread)) => {
+                        let said = format!(" unread {}", unread.stream);
+                        let _ = tx.send(output(2, said.into_bytes())).await;
+                        None
                     }
                     _ => None,
                 };
@@ -702,7 +711,26 @@ fn an_older_node_is_not_served_by() {
     let refused = client.start().unwrap_err();
     let why = refused.to_string();
     assert!(why.contains("the target speaks protocol 3.9.0"), "{why}");
-    assert!(why.contains(coganchor::node::control::PROTOCOL), "{why}");
+    assert!(why.contains(coganchor::node::control::SPOKEN), "{why}");
+}
+
+/// `ExecUnread` goes only to a node whose protocol has it: one of 4.0 is never sent it.
+#[test]
+fn an_unread_goes_only_to_a_node_that_knows_it() {
+    for (protocol, told) in [("4.0.0", false), (coganchor::node::control::PROTOCOL, true)] {
+        let (client, node) = fake();
+        node.0.lock().unwrap().protocol = Some(protocol.into());
+        client.start().unwrap();
+        let running = exec(&client, &["yes"]);
+        running.unread(Stream::Stdout).unwrap();
+        running.unread(Stream::Stderr).unwrap();
+        running.end(Stream::Stdin).unwrap();
+        let (_, err, done, _) = drain(&running.events);
+        let err = String::from_utf8(err).unwrap();
+        let said = if told { "yes unread 1 unread 2" } else { "yes" };
+        assert_eq!(err, said, "{protocol}");
+        assert_eq!(done, Some(meta! {"exit_code" => 0}));
+    }
 }
 
 #[test]

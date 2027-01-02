@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 use super::server::{Fault, locked};
 use crate::net::lines::{CallError, Incoming, Peer};
 use crate::net::{Secret, psk};
-use crate::node::control::PROTOCOL;
+use crate::node::control::SPOKEN;
 
 /// How long an ending node is given to go of itself before it is killed.
 const ENDING: Duration = Duration::from_secs(5);
@@ -175,7 +175,7 @@ impl Node {
             routes,
             callee,
         };
-        let hello = node.call("node.hello", json!({"protocol": PROTOCOL})).await;
+        let hello = node.call("node.hello", json!({"protocol": SPOKEN})).await;
         match hello {
             Ok(hello) => {
                 node.hello = hello;

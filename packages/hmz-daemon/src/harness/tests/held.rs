@@ -13,7 +13,9 @@ use super::*;
 use crate::coganchor::fake::{Asks, Does, FakeController};
 use crate::harness::composing::Place;
 use crate::harness::composing::fence::Machine;
-use crate::harness::composing::session::Opened;
+use crate::harness::composing::install::Own;
+use crate::harness::composing::session::{Opened, Wants};
+use crate::wire::harness::Needs;
 
 pub(super) fn echoes(_: &Asks) -> Does {
     Does::Echoes
@@ -126,6 +128,63 @@ async fn req_hrndrv_050_a_program_is_held_to_the_permission_of_its_session() {
         }
     }
     assert_eq!(all, least);
+}
+
+/// REQ-HRNDRV-050: what a rule keeps out of reach in the state of its CLI, or in what its driver
+/// says that it needs, is opened by neither, where all about it is out of reach too.
+#[cfg(not(target_os = "macos"))]
+#[tokio::test]
+async fn req_hrndrv_050_what_a_cli_needs_opens_nothing_that_is_kept_in_it() {
+    opens_nothing_that_is_kept().await;
+}
+
+/// The same on a Mac, by what the system says of each path.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn req_hrndrv_050_what_a_cli_needs_opens_nothing_that_is_kept_in_it_on_a_mac() {
+    opens_nothing_that_is_kept().await;
+}
+
+async fn opens_nothing_that_is_kept() {
+    for above in ["/", "home"] {
+        let one = One::of(written(), |world, opened| {
+            for name in ["home/.x/kept", "home/.more/kept", "home/other"] {
+                std::fs::create_dir_all(world.at(name)).unwrap();
+                std::fs::write(world.at(&format!("{name}/a")), "held").unwrap();
+            }
+            std::fs::write(world.at("home/.x/a"), "held").unwrap();
+            let rules = [
+                (above, "none"),
+                ("work", "write"),
+                ("home/.x/kept", "none"),
+                ("home/.more/kept", "none"),
+            ];
+            let at = |path: &str| match path {
+                "/" => path.to_owned(),
+                _ => world.at(path),
+            };
+            let rules = rules.map(|(path, access)| json!({"path": at(path), "access": access}));
+            opened.permission.granular = serde_json::from_value(json!(rules)).unwrap();
+        });
+        for (at, is_read) in [
+            ("home/.x/a", true),
+            ("home/.x/kept/a", false),
+            ("home/other/a", false),
+        ] {
+            let asked = json!({"session_id": "s", "path": one.at(at)});
+            let said = one.pair.asks("work.read", asked).await;
+            assert_eq!(said.is_ok(), is_read, "{at} beneath {above}: {said:?}");
+        }
+        let needs = json!({"needs": {"write": [one.at("home/.more")]}});
+        let (plain, more) = (json!({}), needs);
+        for (asked, is_more) in [(plain, false), (more, true)] {
+            let turn = one.starts(asked).await.unwrap();
+            let deny = listed(&policy(&turn), "deny");
+            assert!(deny.contains(&one.at("home/.x/kept")), "{above}: {deny:?}");
+            let is_kept = deny.contains(&one.at("home/.more/kept"));
+            assert_eq!(is_kept, is_more, "{above}: {deny:?}");
+        }
+    }
 }
 
 /// A directory its driver says that it writes is made first, as no fence lets that be made which it
@@ -1019,6 +1078,403 @@ async fn req_hrndrv_052_what_humanize_keeps_is_read_under_no_other_name() {
     }
 }
 
+/// What a session held to these rules besides is answered for each of these paths of its world: what
+/// it is refused as, or what the file holds.
+#[cfg(target_os = "macos")]
+async fn read_in_case(
+    rules: &[(&str, &str)],
+    files: &[&str],
+    asked: &[&'static str],
+) -> Vec<(&'static str, String)> {
+    let one = One::of(written(), |world, opened| {
+        for file in files {
+            let at = std::path::PathBuf::from(world.at(file));
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, "held").unwrap();
+        }
+        let rules = rules.iter().map(|(path, access)| {
+            let path = match path.strip_prefix('/') {
+                _ if path.starts_with('.') => (*path).to_owned(),
+                // By the volume it is on.
+                Some(path) => format!("{VOLUME}{}", world.at(path)),
+                None => world.at(path),
+            };
+            json!({"path": path, "access": access})
+        });
+        opened.permission.granular = serde_json::from_value(rules.collect()).unwrap();
+    });
+    let mut found = Vec::new();
+    for name in asked {
+        let at = one.at(name);
+        // The volume has it under this name.
+        assert_eq!(std::fs::read_to_string(&at).unwrap(), "held", "{name}");
+        let said = one
+            .pair
+            .asks("work.read", json!({"session_id": "s", "path": at}));
+        let said = said
+            .await
+            .map(|said| said["data"].as_str().unwrap().to_owned());
+        found.push((*name, said.unwrap_or_else(|why| why)));
+    }
+    found
+}
+
+/// REQ-HRNDRV-052: what Humanize keeps is refused in whatever case it is named: a file that is a
+/// store itself, and one in the directory of a store.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn req_hrndrv_052_what_humanize_keeps_is_read_in_no_other_case() {
+    let files = ["data/hmz/secrets.json", "data/hmz/epics/one/record"];
+    let asked = [
+        "data/hmz/secrets.json",
+        "DATA/HMZ/Secrets.JSON",
+        "data/hmz/SECRETS.json",
+        "data/HMZ/Epics/one/record",
+    ];
+    let found = read_in_case(&[], &files, &asked).await;
+    assert_eq!(found, asked.map(|one| (one, "HarnessSandboxed".to_owned())));
+}
+
+/// REQ-HRNDRV-052: and by whatever path it is asked for.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn req_hrndrv_052_what_humanize_keeps_is_read_by_no_other_path() {
+    let files = ["data/hmz/secrets.json", "data/hmz/epics/one/record"];
+    let one = One::of(written(), |world, _| {
+        for file in files {
+            let at = std::path::PathBuf::from(world.at(file));
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, "held").unwrap();
+        }
+    });
+    for file in files {
+        for name in others(&one.at(file)) {
+            assert_eq!(std::fs::read_to_string(&name).unwrap(), "held", "{file}");
+            let asked = json!({"session_id": "s", "path": name});
+            let said = one.pair.asks("work.read", asked).await;
+            assert_eq!(said, Err("HarnessSandboxed".to_owned()), "{file}");
+        }
+    }
+}
+
+/// openrpc.json, `work.read`: a file that a rule keeps is refused in whatever case it, or the rule,
+/// is named.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_file_a_rule_keeps_is_read_in_no_other_case() {
+    let files = ["work/.env", "work/own/deep/key", "work/caf\u{e9}"];
+    let asked = [
+        "work/.env",
+        "work/.ENV",
+        "WORK/.env",
+        "work/own/deep/key",
+        "work/OWN/deep/key",
+        "work/own/Deep/KEY",
+        "work/caf\u{e9}",
+        "work/cafe\u{301}",
+    ];
+    let want = asked.map(|one| (one, "HarnessSandboxed".to_owned()));
+    for rules in [
+        ["./.env", "./own", "./caf\u{e9}"],
+        ["./.Env", "./OWN", "./cafe\u{301}"],
+        ["WORK/.env", "WORK/own", "WORK/caf\u{e9}"],
+    ] {
+        let found = read_in_case(&rules.map(|one| (one, "none")), &files, &asked).await;
+        assert_eq!(found, want, "{rules:?}");
+    }
+}
+
+/// openrpc.json, `work.read`: one that the session may read is read in whatever case it is named,
+/// beneath what a rule keeps too.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_file_of_the_work_is_read_in_any_case() {
+    let files = ["work/a.json", "work/own/open/b", "work/caf\u{e9}"];
+    let asked = [
+        "work/a.json",
+        "work/A.json",
+        "WORK/a.json",
+        "work/OWN/open/b",
+        "work/own/Open/B",
+        "work/cafe\u{301}",
+    ];
+    for rules in [["./own", "./own/open"], ["./Own", "./own/OPEN"]] {
+        let rules = [(rules[0], "none"), (rules[1], "read")];
+        let found = read_in_case(&rules, &files, &asked).await;
+        assert_eq!(
+            found,
+            asked.map(|one| (one, "aGVsZA==".to_owned())),
+            "{rules:?}"
+        );
+    }
+}
+
+/// openrpc.json, `work.read`: of two rules the narrower decides, whatever each is spelled as, and
+/// the later where both are of one path.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn the_narrower_rule_decides_in_any_case() {
+    let files = ["home/own/a", "home/own/shut/key", "home/own/shut/open/b"];
+    let refused = "HarnessSandboxed";
+    let held = "aGVsZA==";
+    for (rules, want) in [
+        (
+            vec![
+                ("home", "none"),
+                ("home/Own", "read"),
+                ("home/own/SHUT", "none"),
+            ],
+            [held, refused, refused],
+        ),
+        (
+            vec![("home/OWN/shut", "none"), ("home/own/Shut/Open", "read")],
+            [held, refused, held],
+        ),
+        (
+            vec![("home/own/shut", "none"), ("home/own/SHUT", "write")],
+            [held, held, held],
+        ),
+        (
+            vec![("home/own/shut", "none"), ("home/own/SHUT", "read")],
+            [held, held, held],
+        ),
+        (
+            vec![("home/own/SHUT", "write"), ("home/own/shut", "none")],
+            [held, refused, refused],
+        ),
+    ] {
+        let want: Vec<_> = files.into_iter().zip(want.map(str::to_owned)).collect();
+        let found = read_in_case(&rules, &files, &files).await;
+        assert_eq!(found, want, "{rules:?}");
+    }
+}
+
+/// openrpc.json, `work.read`: rules of which each is spelled otherwise say what the same ones say
+/// spelled as on disk.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn rules_spelled_otherwise_give_what_they_give_as_on_disk() {
+    let files = ["home/own/a", "home/own/shut/key", "home/own/shut/open/b"];
+    let shut = ["home/own/shut", "home/OWN/Shut", "/home/own/shut"];
+    let open = [
+        "home/own/shut/open",
+        "home/own/SHUT/Open",
+        "/home/own/shut/open",
+    ];
+    for (upper, lower) in [
+        ("none", "read"),
+        ("none", "write"),
+        ("read", "none"),
+        ("write", "none"),
+    ] {
+        for is_lower_last in [true, false] {
+            let mut want = None;
+            for (shut, open) in shut.iter().flat_map(|shut| open.map(|open| (*shut, open))) {
+                let mut rules = vec![(shut, upper), (open, lower)];
+                if !is_lower_last {
+                    rules.reverse();
+                }
+                let found = read_in_case(&rules, &files, &files).await;
+                let want = want.get_or_insert_with(|| found.clone());
+                assert_eq!(found, *want, "{rules:?}");
+            }
+        }
+    }
+}
+
+/// What a Mac has anything in its user's home as besides, by the volume that it is on.
+#[cfg(target_os = "macos")]
+const VOLUME: &str = "/System/Volumes/Data";
+
+/// The names a Mac has for what is at a path besides that one: by its volume, by its number, and by
+/// that of the directory it is in.
+#[cfg(target_os = "macos")]
+fn others(at: &str) -> [String; 3] {
+    use std::os::unix::fs::MetadataExt;
+
+    let numbered = |at: &Path| {
+        let seen = std::fs::metadata(at).unwrap();
+        format!("/.vol/{}/{}", seen.dev(), seen.ino())
+    };
+    let at = Path::new(at);
+    let (parent, name) = (at.parent().unwrap(), at.file_name().unwrap());
+    let beside = format!("{}/{}", numbered(parent), name.to_str().unwrap());
+    [format!("{VOLUME}{}", at.display()), numbered(at), beside]
+}
+
+/// openrpc.json, `work.read`: a file that a rule keeps is refused by whatever path it is asked for,
+/// and by whatever path the rule names it.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_file_a_rule_keeps_is_read_by_no_other_path() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut found = Vec::new();
+    for by in ["", VOLUME] {
+        let one = One::of(written(), |world, opened| {
+            std::fs::write(world.at("work/.env"), "held").unwrap();
+            std::fs::create_dir(world.at("home/.x/kept")).unwrap();
+            std::fs::write(world.at("home/.x/config.toml"), "held").unwrap();
+            let rules = json!([
+                {"path": format!("{by}{}", world.at("work/.env")), "access": "none"},
+                {"path": format!("{by}{}", world.at("home/.x")), "access": "write"},
+                {"path": format!("{by}{}", world.at("home/.x/config.toml")), "access": "none"},
+                {"path": format!("{by}{}", world.at("home/.x/kept")), "access": "read"},
+            ]);
+            opened.permission.granular = serde_json::from_value(rules).unwrap();
+        });
+        let plain = one.at("work/.env");
+        let names = others(&plain);
+        for (how, name) in ["plain", "volume", "number", "beside"]
+            .into_iter()
+            .zip([plain].into_iter().chain(names))
+        {
+            assert_eq!(std::fs::read_to_string(&name).unwrap(), "held", "{how}");
+            let asked = json!({"session_id": "s", "path": name});
+            let said = one.pair.asks("work.read", asked).await;
+            found.push((by, how, said.is_ok()));
+        }
+        // By the number of a directory that nobody may look into, nothing says what it is.
+        let closed = std::path::PathBuf::from(one.at("work/closed"));
+        let opens = |mode| std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(mode));
+        std::fs::create_dir(&closed).unwrap();
+        let [_, number, _] = others(closed.to_str().unwrap());
+        opens(0o000).unwrap();
+        let asked = json!({"session_id": "s", "path": format!("{number}/a")});
+        let said = one.pair.asks("work.read", asked).await;
+        opens(0o700).unwrap();
+        assert_eq!(said, Err("HarnessSandboxed".to_owned()));
+        let asked = json!({"session_id": "s", "reads": ["config.toml"]});
+        let home = one.pair.asks("home.open", asked).await.unwrap();
+        found.push((by, "reads", !home["files"]["config.toml"].is_null()));
+        let asked = json!({"home": home["home"], "makes": ["kept/one"]});
+        one.pair.asks("home.write", asked).await.unwrap();
+        found.push((by, "makes", Path::new(&one.at("home/.x/kept/one")).exists()));
+    }
+    let want =
+        |by| ["plain", "volume", "number", "beside", "reads", "makes"].map(|how| (by, how, false));
+    assert_eq!(found, [want(""), want(VOLUME)].concat());
+}
+
+/// openrpc.json, `work.read`: a rule that says a directory by its number holds what is in it, where
+/// that may be gone through and not listed too.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_rule_by_a_number_holds_a_directory_that_is_not_listed() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for by_number in [false, true] {
+        let one = One::of(written(), |world, opened| {
+            let drop = world.at("work/drop");
+            std::fs::create_dir(&drop).unwrap();
+            std::fs::write(world.at("work/drop/a"), "held").unwrap();
+            std::fs::write(world.at("work/beside"), "held").unwrap();
+            std::fs::set_permissions(&drop, std::fs::Permissions::from_mode(0o311)).unwrap();
+            let [_, number, _] = others(&drop);
+            let rule = if by_number {
+                number
+            } else {
+                drop.to_uppercase()
+            };
+            opened.permission.granular =
+                serde_json::from_value(json!([{"path": rule, "access": "none"}])).unwrap();
+        });
+        let drop = one.at("work/drop");
+        let [volume, number, beside] = others(&drop);
+        for at in [drop.clone(), volume, number, beside] {
+            let asked = json!({"session_id": "s", "path": format!("{at}/a")});
+            let said = one.pair.asks("work.read", asked).await;
+            assert_eq!(said, Err("HarnessSandboxed".to_owned()), "{by_number}");
+        }
+        // And that alone: what is beside it is read by each of its names.
+        let beside = one.at("work/beside");
+        for at in others(&beside).into_iter().chain([beside]) {
+            let asked = json!({"session_id": "s", "path": at});
+            let said = one.pair.asks("work.read", asked).await.unwrap();
+            assert_eq!(said["data"], "aGVsZA==", "{by_number}");
+        }
+        std::fs::set_permissions(&drop, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// REQ-HRNDRV-052: nothing that a program needs, or is answered from, names what Humanize keeps by
+/// another name; nor by a link, in a directory that is said by its number.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn req_hrndrv_052_nothing_needed_names_what_humanize_keeps_by_another_name() {
+    let one = One::of(written(), |world, _| {
+        std::fs::create_dir_all(world.at("data/hmz")).unwrap();
+        std::fs::write(world.at("data/hmz/secrets.json"), "held").unwrap();
+        std::fs::write(world.at("work/free"), "held").unwrap();
+        symlink("../data/hmz/secrets.json", world.at("work/link")).unwrap();
+    });
+    let kept = one.at("data/hmz/secrets.json");
+    let [_, number, _] = others(&one.at("work"));
+    let mut names = others(&kept).to_vec();
+    names.extend([kept.to_uppercase(), format!("{number}/link")]);
+    for name in names {
+        for needs in [
+            json!({"needs": {"read": [name], "write": []}}),
+            json!({"needs": {"read": [], "write": [name]}}),
+            json!({"answered": [[name, one.at("work/free")]]}),
+        ] {
+            let said = one.starts(needs.clone()).await.unwrap_err();
+            assert_eq!(said, "HarnessSandboxed", "{needs}");
+        }
+    }
+    let free = json!({"needs": {"read": [one.at("work/FREE")], "write": []}});
+    one.starts(free).await.unwrap();
+}
+
+/// openrpc.json, `home.open`: the same of what a driver asks for of a home, and of the directories
+/// it has made in the user's.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_home_is_judged_in_any_case() {
+    let mut found = Vec::new();
+    for (denied, kept) in [("config.toml", "kept"), ("CONFIG.toml", "KEPT")] {
+        let one = One::of(written(), |world, opened| {
+            std::fs::write(world.at("home/.x/config.toml"), "secret").unwrap();
+            std::fs::write(world.at("home/.x/open.toml"), "open").unwrap();
+            std::fs::create_dir(world.at("home/.x/kept")).unwrap();
+            let held = json!([
+                {"path": world.at("home/.x"), "access": "write"},
+                {"path": world.at(&format!("home/.x/{kept}")), "access": "read"},
+                {"path": world.at(&format!("home/.x/{denied}")), "access": "none"},
+                {"path": world.at("home/.x/Unmade"), "access": "read"},
+            ]);
+            opened.permission.granular = serde_json::from_value(held).unwrap();
+        });
+        for name in ["config.toml", "Config.toml", "open.toml", "OPEN.toml"] {
+            let asked = json!({"session_id": "s", "reads": [name]});
+            let said = one.pair.asks("home.open", asked).await;
+            let said = said.map_or_else(Value::from, |said| said["files"][name].clone());
+            found.push((denied, name, said));
+        }
+        let home = one.pair.asks("home.open", json!({"session_id": "s"}));
+        let home = home.await.unwrap();
+        for name in ["kept/one", "Kept/two", "unmade/one", "other/one"] {
+            let asked = json!({"home": home["home"], "makes": [name]});
+            one.pair.asks("home.write", asked).await.unwrap();
+            let is_made = Path::new(&one.at(&format!("home/.x/{name}"))).is_dir();
+            found.push((denied, name, is_made.into()));
+        }
+    }
+    let want = |denied| {
+        [
+            (denied, "config.toml", Value::Null),
+            (denied, "Config.toml", Value::Null),
+            (denied, "open.toml", "open".into()),
+            (denied, "OPEN.toml", "open".into()),
+            (denied, "kept/one", false.into()),
+            (denied, "Kept/two", false.into()),
+            (denied, "unmade/one", false.into()),
+            (denied, "other/one", true.into()),
+        ]
+    };
+    assert_eq!(found, [want("config.toml"), want("CONFIG.toml")].concat());
+}
+
 /// A program that is not there is said not to be installed, and what one names no
 /// session for runs on this machine.
 #[tokio::test]
@@ -1125,6 +1581,59 @@ async fn a_native_program_has_no_home_of_what_is_kept_from_it() {
     }
 }
 
+/// Nor where the permission keeps it beneath what it keeps besides.
+#[cfg(not(target_os = "macos"))]
+#[tokio::test]
+async fn a_native_program_has_no_home_of_what_is_kept_twice_from_it() {
+    has_no_home_of_what_is_kept_twice().await;
+}
+
+/// The same on a Mac, by what the system says of each path.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_native_program_has_no_home_of_what_is_kept_twice_from_it_on_a_mac() {
+    has_no_home_of_what_is_kept_twice().await;
+}
+
+async fn has_no_home_of_what_is_kept_twice() {
+    let chosen: &Value = Box::leak(Box::new(json!({"sandbox": {"native": ["x"]}})));
+    for (is_kept, said) in [(true, Err("HarnessSandboxed")), (false, Ok(()))] {
+        let one = One::of(written(), |world, opened| {
+            opened.settings = chosen;
+            std::fs::write(world.at("home/.x/config.toml"), "theirs").unwrap();
+            let mut kept = vec![json!({"path": world.at("home"), "access": "none"})];
+            if is_kept {
+                kept.push(json!({"path": world.at("home/.x/config.toml"), "access": "none"}));
+            }
+            opened.permission.granular = serde_json::from_value(json!(kept)).unwrap();
+        });
+        let home = one.pair.asks("home.open", json!({"session_id": "s"})).await;
+        let home = home.unwrap()["home"].clone();
+        let ran = one.starts(json!({"native": true, "home": home})).await;
+        assert_eq!(ran.map(drop), said.map_err(str::to_owned), "{is_kept}");
+    }
+}
+
+/// Nor where the permission says that otherwise than as on disk.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_native_program_has_no_home_of_what_is_kept_from_it_in_any_case() {
+    let chosen: &Value = Box::leak(Box::new(json!({"sandbox": {"native": ["x"]}})));
+    for (by, name) in [("", "HOME/.X/config.toml"), (VOLUME, "home/.x/config.toml")] {
+        let one = One::of(written(), |world, opened| {
+            opened.settings = chosen;
+            std::fs::write(world.at("home/.x/config.toml"), "theirs").unwrap();
+            let own = json!([{"path": format!("{by}{}", world.at(name)), "access": "none"}]);
+            opened.permission.granular = serde_json::from_value(own).unwrap();
+        });
+        let home = one.pair.asks("home.open", json!({"session_id": "s"})).await;
+        let home = home.unwrap()["home"].clone();
+        let ran = one.starts(json!({"native": true, "home": home})).await;
+        let refused = Err("HarnessSandboxed".to_owned());
+        assert_eq!(ran.map(drop), refused, "{name}");
+    }
+}
+
 /// One that works at `/` of another machine is let go only where its rules come to
 /// nothing there, whoever its user is.
 #[tokio::test]
@@ -1146,5 +1655,60 @@ async fn a_session_at_the_root_elsewhere_is_held() {
         });
         let turn = one.starts(json!({})).await.unwrap();
         assert_eq!(turn["cog"]["fence"].is_string(), is_held, "{permission}");
+    }
+}
+
+/// What a CLI is made of on another machine is kept by its name there, whatever this one would take
+/// for that: a rule on the same in another case is of another directory, as is a sign-in in one.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_program_of_another_machine_is_kept_by_its_name_there() {
+    use crate::harness::composing::judged::told::{Disk, put};
+
+    let _told = put(Disk::new("/".into(), Some(true)));
+    keeps_a_program_by_its_name_there();
+}
+
+/// The same on a Mac, which would take the two for one by itself.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_program_of_another_machine_is_kept_by_its_name_there_on_a_mac() {
+    keeps_a_program_by_its_name_there();
+}
+
+fn keeps_a_program_by_its_name_there() {
+    let world = World::new(json!({"creds": ["~/.X/auth.json"]}));
+    let home = Machine::known().home.unwrap();
+    let said = |name: &str| home.join(name).to_str().unwrap().to_owned();
+    let own = Own {
+        state: vec![home.join(".x")],
+        anywhere: vec![home.join(".x/packages"), home.join(".more/packages")],
+        ..Own::default()
+    };
+    let needs = Needs {
+        write: Some(vec![said(".more")]),
+        ..Needs::default()
+    };
+    for (rules, is_kept) in [(["~/.X", "~/.More"], true), (["~/.x", "~/.more"], false)] {
+        let ruled = rules.map(|path| json!({"path": path, "access": "write"}));
+        let permission = json!({
+            "preset": "workspace-write", "network": true, "granular": ruled,
+        });
+        let composer = world.composes(permission, |opened| {
+            elsewhere(opened, "ssh://box", Place::There);
+        });
+        let wants = Wants {
+            needs: &needs,
+            answered: &[],
+            installed: None,
+            native: false,
+        };
+        let fence = composer.draws(&own, &wants, None).unwrap().unwrap();
+        for name in [".x/packages", ".more/packages"] {
+            let is = fence.keep.contains(&said(name));
+            assert_eq!(is, is_kept, "{name} by {rules:?}: {:?}", fence.keep);
+        }
+        let creds = said(".X/auth.json");
+        assert!(fence.write.contains(&creds), "{:?}", fence.write);
     }
 }

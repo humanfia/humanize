@@ -49,7 +49,17 @@ use crate::node::queue::{Line, Queue};
 use crate::node::relay;
 
 /// The node protocol.
-pub const PROTOCOL: &str = "4.0.0";
+pub const PROTOCOL: &str = "4.1.0";
+
+/// The node protocol this build says it speaks where it calls a node: the oldest whose nodes
+/// serve it, since a node refuses a client newer than itself. What a later one added is asked
+/// only of a node that says it has it by its own version ([`hears_unread`]).
+pub const SPOKEN: &str = "4.0.0";
+
+/// Whether a node of `protocol` takes `ExecIn.unread`: one of 4.1 or later.
+pub fn hears_unread(protocol: &str) -> bool {
+    version(protocol).is_some_and(|said| said >= (4, 1))
+}
 
 /// The longest line read, and so the longest written.
 const MAX_LINE: usize = 32 * 1024 * 1024;

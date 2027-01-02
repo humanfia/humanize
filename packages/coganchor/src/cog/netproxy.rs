@@ -37,6 +37,8 @@ pub(crate) trait Outlet: Send + Sync {
     fn send(&self, stream: Stream, body: &[u8]) -> Result<(), RemoteError>;
     fn end(&self, stream: Stream) -> Result<(), RemoteError>;
     fn signal(&self, signal: i32) -> Result<(), RemoteError>;
+    /// Says that nobody reads a command's output `stream` any more.
+    fn unread(&self, stream: Stream) -> Result<(), RemoteError>;
 }
 
 /// An exchange split in two, so one thread can send on it while another reads its events.
@@ -65,6 +67,10 @@ impl Outlet for Mutex<Exchange> {
 
     fn signal(&self, signal: i32) -> Result<(), RemoteError> {
         lock(self).signal(signal)
+    }
+
+    fn unread(&self, stream: Stream) -> Result<(), RemoteError> {
+        lock(self).unread(stream)
     }
 }
 
@@ -407,6 +413,7 @@ pub(crate) mod fake {
         Chunk(Stream, Vec<u8>),
         End(Stream),
         Signal(i32),
+        Unread(Stream),
     }
 
     /// One exchange the proxy opened: its request, what it sends, and the anchor's side.
@@ -484,6 +491,10 @@ pub(crate) mod fake {
 
         fn signal(&self, signal: i32) -> Result<(), RemoteError> {
             self.put(Sent::Signal(signal))
+        }
+
+        fn unread(&self, stream: Stream) -> Result<(), RemoteError> {
+            self.put(Sent::Unread(stream))
         }
     }
 }

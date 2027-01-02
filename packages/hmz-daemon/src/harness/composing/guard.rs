@@ -4,8 +4,8 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use super::paths::{Entry, entry, held, is_there, real};
-use crate::accounts::profile::normal;
+use super::judged::Judged;
+use super::paths::{Entry, entry, held, is_there, judged, leads, led, real};
 use crate::places::Places;
 use crate::wire::Fault;
 use crate::wire::harness::ErrorKind;
@@ -17,13 +17,13 @@ pub struct Guard {
     kept: Vec<Kept>,
     /// Each store by its name, which a file of another name may be too.
     stores: Vec<PathBuf>,
-    own: Vec<PathBuf>,
+    own: Vec<Judged>,
 }
 
 /// One of those, by each name it has, and as itself: another may lead to it with no link.
 #[derive(Debug, Clone)]
 struct Kept {
-    named: [PathBuf; 2],
+    named: [Judged; 2],
     /// It, and each directory it is in.
     entries: Vec<Entry>,
 }
@@ -56,6 +56,21 @@ const MAC: &[&str] = match cfg!(target_os = "macos") {
     ],
     false => &[],
 };
+
+/// The home of the user as it is said, and where that leads.
+fn homes(home: &Path) -> [Judged; 2] {
+    [judged(home), led(home)]
+}
+
+/// Whether one of these is in what the application keeps in one of these homes. Nothing of that is
+/// looked at, nor is one that holds it taken for it.
+fn is_of_mac(homes: &[Judged], named: &[&Judged]) -> bool {
+    homes.iter().any(|home| {
+        let mut all = MAC.iter().map(|one| home.join(one));
+        all.any(|kept| named.iter().any(|one| one.is_under(&kept)))
+    })
+}
+
 /// Those settings themselves.
 const MAC_FILE: &str = "Library/Application Support/ai.humanfia.hmz/config.json";
 
@@ -149,70 +164,71 @@ impl Guard {
             let to = real(one);
             Kept {
                 entries: entries(&to).collect(),
-                named: [normal(one), to],
+                named: [judged(one), judged(&to)],
             }
         });
         Self {
             kept: kept.collect(),
             stores: named(places),
-            own: own
-                .iter()
-                .flat_map(|one| [normal(one), real(one)])
-                .collect(),
+            own: own.iter().flat_map(|one| [judged(one), led(one)]).collect(),
         }
     }
 
     /// Refuses a path that is one of them, holds one or leads to one, as it leads now. `also` is
     /// more that is the session's by now: the homes it has open.
     pub fn refuses(&self, what: &str, path: &Path, also: &[PathBuf]) -> Result<(), Fault> {
-        self.judges(what, path, entry(&real(path)), also)
+        self.judges(what, path, &[entry(path), entry(&leads(path))], also)
     }
 
     /// The same of a file that was opened, by what it is as well as by the path it was found at.
     pub fn refuses_opened(&self, what: &str, file: &File, at: &Path) -> Result<(), Fault> {
-        self.judges(what, at, held(file), &[])
+        self.judges(what, at, &[held(file)], &[])
     }
 
     fn judges(
         &self,
         what: &str,
         path: &Path,
-        itself: Option<Entry>,
+        itself: &[Option<Entry>],
         also: &[PathBuf],
     ) -> Result<(), Fault> {
-        let leads = real(path);
-        let home = crate::places::home();
-        // Nothing of these is looked at here, nor is one that holds them taken for one of them.
-        let of_mac = MAC.iter().filter_map(|one| Some(home.as_ref()?.join(one)));
-        // As a Mac names files, in whatever case.
-        let small = |one: &Path| PathBuf::from(one.to_string_lossy().to_lowercase());
-        let named = [small(&leads), small(&normal(path))];
-        let is_of_mac = { of_mac }.any(|one| {
-            let kept = small(&one);
-            named.iter().any(|one| one.starts_with(&kept))
-        });
-        let also = also.iter().map(|one| real(one));
+        let (to, is) = (leads(path), judged(path));
+        let leads = judged(&to);
+        if !(leads.is_told() && is.is_told()) {
+            let why = format!(
+                "{what} names {}, and this machine does not say where that is",
+                path.display()
+            );
+            return Err(ErrorKind::HarnessSandboxed.fault(why));
+        }
+        let named = [&leads, &is];
+        let home = crate::places::home().filter(|_| !MAC.is_empty());
+        let is_of_mac = home.is_some_and(|home| is_of_mac(&homes(&home), &named));
+        let also = also.iter().map(|one| led(one));
         let own = self.own.iter().cloned().chain(also);
-        let own: Vec<_> = own.filter(|one| leads.starts_with(one)).collect();
+        let own: Vec<_> = own.filter(|one| leads.is_granted_by(one)).collect();
         let is_kept = |kept: &Kept| {
             // What is the session's in it. One that is in what is the session's stays kept: a
             // session may work in the user's home.
-            if own.iter().any(|one| one.starts_with(&kept.named[1])) {
+            if own.iter().any(|one| one.is_granted_by(&kept.named[1])) {
                 return false;
             }
-            let mut named = kept.named.iter();
-            let is_named = named.any(|kept| {
-                let overlaps = |one: &Path| one.starts_with(kept) || kept.starts_with(one);
-                overlaps(&leads) || overlaps(&normal(path))
+            let is_named = (kept.named.iter()).any(|kept| {
+                let overlaps = |one: &Judged| one.is_under(kept) || kept.is_under(one);
+                named.iter().any(|one| overlaps(one))
             });
             let is_in = || {
                 let first = kept.entries.first();
-                let there = first.filter(|_| entry(&kept.named[1]).is_some());
-                there.is_some_and(|kept| entries(&leads).any(|one| one == *kept))
+                let there = first.filter(|_| entry(Path::new(kept.named[1].at())).is_some());
+                there.is_some_and(|kept| entries(&to).any(|one| one == *kept))
             };
-            is_named || itself.is_some_and(|one| kept.entries.contains(&one)) || is_in()
+            let is_itself = |one: &Entry| kept.entries.contains(one);
+            is_named || itself.iter().flatten().any(is_itself) || is_in()
         };
-        let is_store = || itself.is_some() && self.stores.iter().any(|one| entry(one) == itself);
+        let is_store = || {
+            let mut stores = self.stores.iter().filter_map(|one| entry(one));
+            itself.iter().any(Option::is_some) && stores.any(|one| itself.contains(&Some(one)))
+        };
         if is_of_mac || self.kept.iter().any(is_kept) || is_store() {
             let why = format!(
                 "{what} names {}, which Humanize keeps to itself",
@@ -228,6 +244,7 @@ impl Guard {
 mod tests {
     use std::os::unix::fs::symlink;
 
+    use super::super::judged::told::{VOLUME, tree};
     use super::*;
 
     /// REQ-HRNDRV-052.
@@ -282,6 +299,64 @@ mod tests {
         }
         assert!(!refused(&accounts.join("work/home/auth.json")));
         assert!(!refused(&root.join("free")));
+    }
+
+    /// REQ-HRNDRV-052: by no name of it, before it is there too.
+    #[test]
+    fn nothing_humanize_keeps_is_named_by_any_name_of_it() {
+        let here = tempfile::tempdir().unwrap();
+        let (_tree, root, _put) = tree(here.path(), Some(true), &["config", "data/hmz", "work"]);
+        let places = Places::under(Path::new(&root));
+        let guard = Guard::new(&places, vec![Path::new(&root).join("WORK")]);
+        for what in ["needs.read", "needs.write", "answered"] {
+            for (kept, other) in [
+                ("config/hmz", "config/HMZ"),
+                ("config/hmz/settings.toml", "Config/HMZ/Settings.TOML"),
+                ("data/hmz/secrets.json", "data/hmz/Secrets.json"),
+                ("data/hmz/epics/one/record", "DATA/hmz/Epics/one/record"),
+            ] {
+                for one in [kept, other].map(|one| format!("{root}/{one}")) {
+                    for one in [format!("{VOLUME}{one}"), one] {
+                        assert!(guard.refuses(what, Path::new(&one), &[]).is_err(), "{one}");
+                    }
+                }
+            }
+            for free in ["work/a", "Work/a", "WORK", "other"] {
+                let free = format!("{root}/{free}");
+                assert!(guard.refuses(what, Path::new(&free), &[]).is_ok(), "{free}");
+            }
+        }
+    }
+
+    /// REQ-HRNDRV-052: what the application of a Mac keeps, where the home is said otherwise, or
+    /// is a link.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn what_the_application_keeps_is_named_by_no_name_of_the_home() {
+        let here = tempfile::tempdir().unwrap();
+        let root = here.path().canonicalize().unwrap();
+        let home = root.join("user");
+        let kept = "Library/WebKit/ai.humanfia.hmz/a";
+        std::fs::create_dir_all(home.join(kept)).unwrap();
+        symlink(&home, root.join("link")).unwrap();
+        let by_volume = |one: &PathBuf| PathBuf::from(format!("{VOLUME}{}", one.display()));
+        let named = ["user", "USER", "link"].map(|one| root.join(one));
+        let named = [named.each_ref().map(by_volume), named].concat();
+        for said in &named {
+            let homes = homes(said);
+            for one in &named {
+                let at = one.join(kept);
+                let is = [&judged(&at), &led(&at)];
+                assert!(
+                    is_of_mac(&homes, &is),
+                    "{} by {}",
+                    at.display(),
+                    said.display()
+                );
+                let beside = one.join("Library/WebKit/other");
+                assert!(!is_of_mac(&homes, &[&judged(&beside), &led(&beside)]));
+            }
+        }
     }
 
     /// REQ-HRNDRV-052: a fence is told of each store there is by its name, and of

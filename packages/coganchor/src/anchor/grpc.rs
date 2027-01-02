@@ -459,6 +459,7 @@ enum Control {
     Signal(i32),
     Resize(u16, u16),
     Hold(bool),
+    Unread(Stream),
 }
 
 /// One exchange's sink, shared by the thread feeding it, the guard that shuts it down and
@@ -506,6 +507,10 @@ impl Slot {
             }
             Control::Hold(held) => {
                 sink.hold(held);
+                Ok(())
+            }
+            Control::Unread(stream) => {
+                sink.unread(stream);
                 Ok(())
             }
         };
@@ -759,6 +764,12 @@ fn exec_control(request: Option<pb::ExecIn>) -> Vec<Control> {
             _ => Vec::new(),
         },
         Some(Msg::Hold(hold)) => vec![Control::Hold(hold.held)],
+        // Another stream than an output is nothing that is read.
+        Some(Msg::Unread(unread)) => match unread.stream {
+            1 => vec![Control::Unread(Stream::Stdout)],
+            2 => vec![Control::Unread(Stream::Stderr)],
+            _ => Vec::new(),
+        },
     }
 }
 

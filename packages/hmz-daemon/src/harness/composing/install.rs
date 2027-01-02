@@ -5,8 +5,10 @@ use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use super::Place;
 use super::fence::{Fence, Machine};
-use super::paths::{is_there, links, real, said, text};
+use super::judged::Judged;
+use super::paths::{is_there, judged, led, links, real, said, text};
 use crate::accounts::profile::{normal, program_on};
 use crate::wire::Fault;
 use crate::wire::harness::MirrorProgramsParams;
@@ -139,9 +141,12 @@ impl Installed {
 /// npm package it is in, the prefix whose `bin` it is in, or else the directory it is in. Never the
 /// user's home, nor a directory that is in.
 fn trees(all: impl IntoIterator<Item = PathBuf>, machine: &Machine) -> Vec<PathBuf> {
-    let homes = machine.home.iter().flat_map(|one| [one.clone(), real(one)]);
+    let homes = machine.home.iter().flat_map(|one| [judged(one), led(one)]);
     let homes: Vec<_> = homes.collect();
-    let holds_home = |at: &Path| homes.iter().any(|home| home.starts_with(at));
+    let holds_home = |at: &Path| {
+        let at = judged(at);
+        homes.iter().any(|home| home.is_under(&at))
+    };
     let mut found = Vec::new();
     for one in all.into_iter().filter(|one| is_there(one)) {
         let program = real(&one);
@@ -189,8 +194,16 @@ fn spelled<'a>(all: impl IntoIterator<Item = &'a Path>) -> BTreeSet<PathBuf> {
     named.flat_map(|one| [real(&one), one]).collect()
 }
 
-fn reached(path: &Path, roots: &BTreeSet<PathBuf>) -> bool {
-    path.ancestors().any(|one| roots.contains(one))
+/// The same, each as it is judged.
+fn all_judged<'a>(
+    all: impl IntoIterator<Item = &'a Path>,
+    judged: impl Fn(&Path) -> Judged,
+) -> Vec<Judged> {
+    spelled(all).iter().map(|one| judged(one)).collect()
+}
+
+fn reached(path: &Judged, roots: &[Judged]) -> bool {
+    roots.iter().any(|root| path.is_under(root))
 }
 
 /// What a fence lets a CLI read for it to run at all: what of its programs, and of its state, it
@@ -203,8 +216,8 @@ pub fn read(
 ) -> Result<Vec<String>, Fault> {
     let written = fence.write.iter().chain([&fence.tmp]);
     let written = written.filter(|one| !one.is_empty()).map(Path::new);
-    let written = spelled(written);
-    let free = |one: &PathBuf| !reached(one, &written);
+    let written = all_judged(written, judged);
+    let free = |one: &PathBuf| !reached(&judged(one), &written);
     let state = own.state.iter().filter(|one| free(one)).cloned();
     let programs = installed.programs(own).into_iter().filter(free);
     let programs = trees(programs, machine).into_iter().filter(free);
@@ -215,15 +228,18 @@ pub fn read(
 /// reading. What the rules themselves ask to write is not, where they name it or a directory it is
 /// in.
 ///
-/// `owned` is what the fence writes for the CLI whatever its rules. `here` where it is put up on
-/// this machine: another has what its CLI is made of elsewhere, so what might be is held as well.
+/// `owned` is what the fence writes for the CLI whatever its rules. Where it is put up on
+/// another machine, that has what its CLI is made of elsewhere, so what might be is held as well,
+/// and each path is compared as it is said, as all of that fence is.
 pub fn kept(
     installed: Option<&Installed>,
     own: &Own,
     owned: &[String],
     fence: &Fence,
-    (here, machine): (bool, &Machine),
+    (place, machine): (Place, &Machine),
 ) -> Result<Vec<String>, Fault> {
+    let (here, judge) = (place.is_here(), place.judge());
+    let judged = |one: &Path| judge(&one.to_string_lossy());
     let mut all = match installed {
         Some(one) => {
             let stores = own.programs.iter().filter(|one| !is_there(one));
@@ -244,17 +260,18 @@ pub fn kept(
     let on_the_way: Vec<_> = all.iter().flat_map(|one| links(one)).collect();
     all.extend(on_the_way);
 
-    let roots = spelled(owned.iter().map(Path::new));
-    let asked = spelled(fence.requested.iter().map(Path::new));
+    let roots = all_judged(owned.iter().map(Path::new), judged);
+    let asked = all_judged(fence.requested.iter().map(Path::new), judged);
     let mut found = Vec::new();
     for one in spelled(all.iter().map(PathBuf::as_path)) {
-        let is_beneath = one.ancestors().skip(1).any(|one| roots.contains(one));
-        let holds_one = roots.iter().any(|root| root.starts_with(&one));
-        let is_held = |one: &Path| {
-            // One yet to be made is only where it lies directly in what the CLI may write.
-            !here || is_there(one) || one.parent().is_some_and(|one| roots.contains(one))
+        let is = judged(&one);
+        let holds_one = roots.iter().any(|root| root.is_under(&is));
+        // One yet to be made is only where it lies directly in what the CLI may write.
+        let is_held = || {
+            let is_in = || one.parent().is_some_and(|one| roots.contains(&judged(one)));
+            !here || is_there(&one) || is_in()
         };
-        if is_beneath && !holds_one && !reached(&one, &asked) && is_held(&one) {
+        if reached(&is, &roots) && !holds_one && !reached(&is, &asked) && is_held() {
             found.push(text(&one)?);
         }
     }
@@ -279,4 +296,39 @@ pub fn placed(all: &[String], machine: &Machine) -> Result<Vec<PathBuf>, Fault> 
 pub fn found(command: &str, path: Option<&str>) -> Option<Installed> {
     let at = program_on(command, path.unwrap_or_default().as_ref())?;
     Some(Installed::of(&at, path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::judged::told::{VOLUME, tree};
+    use super::*;
+
+    /// What a CLI is installed as a part of never holds the home of the user, however that is said.
+    #[test]
+    fn no_home_is_read_for_what_is_installed_in_it() {
+        let here = tempfile::tempdir().unwrap();
+        let (_tree, root, _put) = tree(here.path(), Some(true), &["users/me/bin", "users/me/lib"]);
+        let program = PathBuf::from(format!("{root}/users/me/bin/acme"));
+        std::fs::write(&program, "").unwrap();
+        std::os::unix::fs::symlink("users", format!("{root}/link")).unwrap();
+        let homes = ["/users/me", "/Users/ME", "/link/me"];
+        for home in homes.map(|one| format!("{root}{one}")) {
+            // Where a link leads is asked of the disk, which has that volume on a Mac alone.
+            let by_volume = cfg!(target_os = "macos") || !home.contains("/link/");
+            let by_volume = by_volume.then(|| format!("{VOLUME}{home}"));
+            for home in by_volume.into_iter().chain([home]) {
+                let mut machine = Machine::known();
+                machine.home = Some(home.clone().into());
+                let found = trees([program.clone()], &machine);
+                assert!(
+                    !found.contains(&PathBuf::from(format!("{root}/users/me"))),
+                    "{home}"
+                );
+            }
+        }
+        let mut machine = Machine::known();
+        machine.home = Some(format!("{root}/users/other").into());
+        let prefix = PathBuf::from(format!("{root}/users/me/lib"));
+        assert!(trees([program], &machine).contains(&prefix));
+    }
 }
