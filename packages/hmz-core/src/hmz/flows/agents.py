@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import functools
 import itertools
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -38,6 +39,7 @@ from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
+    Final,
     Literal,
     Protocol,
     Self,
@@ -380,21 +382,130 @@ class Permission:
         or beneath any one of those paths not anchored at itself -- every way the rules of
         either could fall one beneath another once resolved.
 
+        On any machine: on a Mac too, which takes names for one that are spelled otherwise.
+        Which machine it is for is not known here.
+
         Args:
           other: The permission asked for.
 
         Returns:
           True if no path, and not the network, is granted `other` more than this.
         """
-        return other.network <= self.network and (
-            self.rules == other.rules or _covers(self, other)
+        if not other.network <= self.network:
+            return False
+        if self.rules == other.rules:
+            return True
+        ours = tuple((rule.path, rule.access) for rule in self.rules)
+        theirs = tuple((rule.path, rule.access) for rule in other.rules)
+        return (
+            _stands(ours, theirs)
+            and _covers(ours, theirs)
+            and all(
+                _covers(_as_a_mac(ours, folds=folds), _as_a_mac(theirs, folds=folds))
+                for folds in (False, True)
+            )
         )
 
 
+_Rules = tuple[tuple[str, "Access"], ...]
+
+
+def _taken(path: str, *, folds: bool) -> str:
+    """A path as a Mac may take it for another, its names in one case where a volume `folds`.
+
+    With its accents in one form, and not by way of the volume of its users.
+    """
+    if not path.isascii():
+        path = unicodedata.normalize("NFD", path)
+        if folds:
+            path = unicodedata.normalize("NFD", path.casefold())
+    elif folds:
+        path = path.lower()
+    users = "/system/volumes/data"
+    head = "".join(one.lower() if one.isascii() else one for one in path[: len(users)])
+    rest = path[len(users) :]
+    if head != users:
+        return path
+    if not rest:
+        return "/"
+    return rest if rest.startswith("/") else path
+
+
+def _on_a_mac(path: str, *, folds: bool) -> str:
+    """A path as a Mac may take it for another, where its volume `folds` names or does not.
+
+    By way of the links that each Mac has for what is in `/private` too.
+    """
+    path = _taken(path, folds=folds)
+    way, rest = path[: len("/private")], path[len("/private") :]
+    parts = rest.split("/")
+    name = parts[1] if len(parts) > 1 else ""
+    linked = name.isascii() and name.lower() in ("tmp", "var", "etc")
+    if way.isascii() and way.lower() == "/private" and rest.startswith("/") and linked:
+        return rest
+    return path
+
+
+def _as_a_mac(rules: _Rules, *, folds: bool) -> _Rules:
+    return tuple((_on_a_mac(path, folds=folds), access) for path, access in rules)
+
+
+_GIVES: Final = {"none": 0, "read": 1, "write": 2}
+
+
+def _stands(ours: _Rules, theirs: _Rules) -> bool:
+    """Whether nothing is granted more by a path that may be one that `ours` holds to less.
+
+    Nor held by such a path without being said so, unless `theirs` says that again after it.
+    That may be so of each name by itself, as one path may be of two volumes that compare names
+    otherwise; and of any path that is said by a number alone, by which a Mac has each thing.
+    """
+
+    def is_number(path: str) -> bool:
+        return _taken(path, folds=True).startswith("/.vol/")
+
+    def is_in(path: str, root: str) -> bool:
+        root = root.rstrip("/")
+        return path.startswith(root) and (
+            len(path) == len(root) or path[len(root)] == "/"
+        )
+
+    def meets(one: str, other: str) -> tuple[bool, bool]:
+        return is_in(one, other), is_in(other, one)
+
+    def may_be(path: str, held: str) -> bool:
+        mac = meets(_on_a_mac(path, folds=True), _on_a_mac(held, folds=True))
+        return is_number(path) or is_number(held) or mac != meets(path, held)
+
+    def gives(access: Access) -> int:
+        return _GIVES[access.value]
+
+    for at, (path, access) in enumerate(theirs):
+        for start, (held, to) in enumerate(ours):
+            if (
+                gives(access) <= gives(to)
+                or not may_be(path, held)
+                or any(
+                    one == path and gives(given) >= gives(access)
+                    for one, given in ours[start:]
+                )
+                or any(
+                    one == held and gives(given) <= gives(to)
+                    for one, given in theirs[at:]
+                )
+            ):
+                continue
+            return False
+    return True
+
+
 @functools.lru_cache(maxsize=1024)
-def _covers(wide: Permission, narrow: Permission) -> bool:
-    """:meth:`Permission.covers` on the paths alone, kept: a flow asks it of every call."""
-    paths = {rule.path for rule in (*wide.rules, *narrow.rules)}
+def _covers(wide: _Rules, narrow: _Rules) -> bool:
+    """Whether the first rules grant at least what the second do, each path as it is said.
+
+    Kept: a flow asks it of every call.
+    """
+    paths = {path for path, _ in (*wide, *narrow)}
     # Where no rule says `~`, where the home lies changes nothing; and beneath `/` is
     # beneath nothing.
     anchors = [".", _TMPDIR, *(["~"] if any(p[0] == "~" for p in paths) else [])]
@@ -432,10 +543,10 @@ def _placed(chosen: Mapping[str, str | None]) -> dict[str, _Laid] | None:
 
 
 def _resolved(
-    permission: Permission, where: Mapping[str, _Laid]
+    permission: _Rules, where: Mapping[str, _Laid]
 ) -> tuple[list[tuple[_Laid, Access]], list[_Laid]]:
     """A permission's rules laid out, and the temporary directories it writes besides."""
-    rules = [(_at(rule.path, where), rule.access) for rule in permission.rules]
+    rules = [(_at(path, where), access) for path, access in permission]
     writes = _held(rules, [], where["."]) is Access.WRITE
     return rules, [_at(path, where) for path in _TEMPORARY] if writes else []
 

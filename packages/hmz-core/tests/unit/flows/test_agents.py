@@ -355,6 +355,75 @@ def test_the_temporary_directories_are_compared_as_the_workdir_grants_them(
     assert wide.covers(narrow) is covers
 
 
+def _of(*rules: tuple[str, Access]) -> Permission:
+    return Permission(granular=tuple(Rule(path, access) for path, access in rules))
+
+
+@pytest.mark.parametrize("path", ["./secrets/key", "./Secrets/key", "./SECRETS"])
+def test_no_more_is_asked_for_by_another_name_of_a_path(path: str) -> None:
+    """The machine a narrower permission is for may take another name for the one kept."""
+    wide = _of(("./secrets", NONE))
+    assert not wide.covers(_of(("./secrets", NONE), (path, READ)))
+    assert wide.covers(_of(("./secrets", NONE), ("./other", READ)))
+
+
+@pytest.mark.parametrize(
+    "path", ["/srv/STRASSE/key", "/System/Volumes/Data/srv/stra\u1e9ee", "/.vol/1/2"]
+)
+def test_no_more_is_asked_for_by_a_sharp_s_the_volume_or_a_number(path: str) -> None:
+    wide = _of(("/srv/stra\u00dfe", NONE))
+    assert not wide.covers(_of(("/srv/stra\u00dfe", NONE), (path, READ)))
+
+
+def test_no_more_is_asked_for_by_either_form_of_an_accent_or_another_case() -> None:
+    # On a volume that tells cases apart, and takes either form of an accent for the other.
+    narrow = _of(("./caf\u00e9", NONE), ("./cafe\u0301", READ), ("./CAF\u00c9", NONE))
+    assert not _of(("./caf\u00e9", NONE)).covers(narrow)
+    # And where that is in a home, wherever that may be.
+    wide = (("/Users/me", READ), ("/Users/me/caf\u00e9", NONE))
+    more = (("~/cafe\u0301", READ), ("/Users/me/CAF\u00c9", NONE))
+    assert not _of(*wide).covers(_of(*wide, *more))
+    # Its users' volume too, and one that is found in a directory of one that does not.
+    me = _of(("/Users/me/secrets", NONE))
+    for path in ("/System/Volumes/Data/Users/me/secrets", "/users/me/secrets"):
+        narrow = _of(
+            ("/Users/me/secrets", NONE), (path, READ), ("/Users/me/SECRETS", NONE)
+        )
+        assert not me.covers(narrow), path
+
+
+@pytest.mark.parametrize(
+    ("kept", "path"),
+    [
+        ("/private/tmp/k", "/tmp/k"),
+        ("/tmp/k", "/private/tmp/k"),
+        ("/private/var/k", "/var/k/a"),
+        ("/private/etc", "/etc/k"),
+    ],
+)
+def test_no_more_is_asked_for_by_the_links_each_mac_has(kept: str, path: str) -> None:
+    wide = _of((kept, NONE))
+    for access in (READ, WRITE):
+        assert not wide.covers(_of((kept, NONE), (path, access))), access
+    assert wide.covers(_of((path, READ), (kept, NONE)))
+
+
+def test_what_is_usual_is_still_covered() -> None:
+    # What the wider one gives by another name is given by that, with less beside it.
+    wide = (("./secrets", NONE), ("./Secrets/open", READ))
+    assert _of(*wide).covers(_of(*wide, ("./other", NONE)))
+    # What is kept by its number alone is said again, or may be given.
+    numbered = _of(("/.vol/1/2", NONE))
+    read, kept = ("/srv/a", READ), ("/.vol/1/2", NONE)
+    assert not numbered.covers(_of(("/srv/a", WRITE)))
+    assert numbered.covers(_of(read, kept))
+    assert not numbered.covers(_of(kept, read))
+    # And nothing usual is refused: the same rules, and more of them kept.
+    usual = _of(("~/.ssh", NONE), ("~/Notes", WRITE))
+    assert usual.covers(usual)
+    assert usual.covers(_of(("~/.ssh", NONE), ("~/Notes", READ), ("./Own", NONE)))
+
+
 # ------------------------------------------------------------------- the harness protocols
 
 EVERY_MIXIN = (
