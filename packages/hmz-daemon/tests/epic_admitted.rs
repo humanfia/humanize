@@ -192,7 +192,7 @@ impl Home {
     fn processes(&self) -> Vec<(i32, String)> {
         let mut all = those_of(&self.env.tmp.path().to_string_lossy());
         let stays = |line: &str| {
-            let of = ["controller", "node", "attach node", "cog", "attach cog"];
+            let of = ["controller", "node", "attach node"];
             of.iter()
                 .any(|one| format!("{line} ").contains(&format!("/coganchor {one} ")))
         };

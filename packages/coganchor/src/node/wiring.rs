@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::net::p2p::{self, IceServer, IceServers, Signal};
 use crate::net::{Secret, psk};
-use crate::node::edges::{BoxFuture, Carrier, Lookup, P2p, Psk, Signals};
+use crate::node::edges::{BoxFuture, Carrier, Lookup, P2p, Psk, Signals, Wiring};
 
 /// TLS-PSK under an edge secret.
 pub fn psk() -> Arc<dyn Psk> {
@@ -19,6 +19,16 @@ pub fn psk() -> Arc<dyn Psk> {
 /// The p2p carrier: one WebRTC data channel.
 pub fn p2p() -> Arc<dyn P2p> {
     Arc::new(DataChannel)
+}
+
+/// What a node is wired with each of whose channels has its edges delivered to operations of its
+/// own: to nothing, until a channel is made ([`crate::node::control::Many::wired`]).
+pub fn of_channels() -> Wiring {
+    Wiring {
+        psk: psk(),
+        p2p: Some(p2p()),
+        deliver: Arc::new(|_| Box::pin(async {})),
+    }
 }
 
 struct Tls;

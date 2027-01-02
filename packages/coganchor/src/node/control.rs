@@ -1,14 +1,14 @@
 //! A node's control channel.
 //!
 //! The controller speaks JSON-RPC 2.0 to the node, one object a line, as its client; the node
-//! answers calls and sends notifications, and makes one call of its own: a cog's
-//! `turn.callback`, which hands the controller a line a turn's callback connection sent
-//! ([`Caller`]). `coganchor anchor --control stdio`
-//! serves one channel on standard input and output, a carrier the controller trusts;
-//! `coganchor anchor --control tcp:…` serves one per TCP connection, inside TLS-PSK under the
-//! secret of its first line ([`serve_tcp`]), and `coganchor anchor|cog --listen unix:…` one per
-//! connection to its Unix-domain socket ([`crate::node::daemon`]): all through [`Many`], each
-//! channel with operations, edges and scopes of its own.
+//! answers calls and sends notifications, and makes calls of its own: a cog's `turn.callback`
+//! and a flow node's `flow.callback`, each of which hands the controller a line a callback
+//! connection sent ([`Caller`]). `coganchor node --control stdio` serves one channel on standard
+//! input and output, a carrier the controller trusts; `coganchor node --cap work --control tcp:…`
+//! serves one per TCP connection, inside TLS-PSK under the secret of its first line
+//! ([`serve_tcp`]), and `coganchor node --listen unix:…` one per connection to its Unix-domain
+//! socket ([`crate::node::daemon`]): all through [`Many`], each channel with operations, edges
+//! and scopes of its own.
 //!
 //! One channel carries many turns and sessions at once: every call names the turn, the scope
 //! or the edge it is of, and ending one ends nothing else of the channel's. A **scope** of an
@@ -18,8 +18,8 @@
 //!
 //! This module serves `node.hello`, `node.configure`, `link.listen`, `link.dial`,
 //! `link.signal`, `link.splice` and `link.close`, and sends `node.status` and `link.signal`.
-//! The operations an anchor serves on its channel (`scope.*`, `fs.*`, `exec.*`, `tunnel.*`) and
-//! the turns a cog runs (`turn.*`, `state.*`) go to the [`Ops`] of the channel.
+//! What the node's one [`Capability`] serves beside these goes to the [`Ops`] of the channel, and
+//! a call outside it is no method here ([`Capability::serves`]).
 
 use std::collections::HashMap;
 use std::io;
@@ -40,34 +40,16 @@ use tokio::time::timeout;
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
 use crate::anchor::ExportTable;
+use crate::node::Capability;
 use crate::node::edges::{
-    BoxFuture, Carrier, Delivered, Edge, Edges, Lookup, Role, Scopes, Side, Signals, State, Way,
-    Wiring, claim_socket, is_edge_name, release_socket,
+    BoxFuture, Carrier, Delivered, Edge, Edges, Lookup, Scopes, Side, Signals, State, Way, Wiring,
+    claim_socket, is_edge_name, release_socket,
 };
 use crate::node::queue::{Line, Queue};
 use crate::node::relay;
 
 /// The node protocol.
-pub const PROTOCOL: &str = "3.9.0";
-
-/// The node protocol this build says it speaks where it calls a node: the oldest whose nodes
-/// serve it, since a node refuses a client newer than itself. What a later one added, a node says
-/// it has by its own version ([`says_taken`]).
-pub const SPOKEN: &str = "3.8.0";
-
-/// The minor version from which on a controller has what a call hands on answered once it is
-/// taken. One of before hands a turn one call after another, each once the last is answered: to it
-/// each is answered as it is read, for a signal not to wait behind input nobody reads.
-const WAITING: u64 = 8;
-
-/// The minor version from which on a node says how much of its standard input a command's pipe
-/// took (`ExecOut.taken`).
-const TAKING: u64 = 9;
-
-/// Whether a node of `protocol` says that.
-pub fn says_taken(protocol: &str) -> bool {
-    version(protocol).is_some_and(|(_, minor)| minor >= TAKING)
-}
+pub const PROTOCOL: &str = "4.0.0";
 
 /// The longest line read, and so the longest written.
 const MAX_LINE: usize = 32 * 1024 * 1024;
@@ -142,12 +124,10 @@ pub enum Handed {
     Now(Answer),
     /// What its answer is waited for with, apart from every other call.
     Later(BoxFuture<Answer>),
-    /// The same of one that takes a while to carry out, whose answer every controller waits for.
-    Soon(BoxFuture<Answer>),
 }
 
-/// The operations served on a control channel beside the node's own methods: an anchor's
-/// `fs.*`, `exec.*` and `tunnel.*`, a cog's `turn.*`.
+/// The operations served on a control channel beside the node's own methods, those of its
+/// capability.
 pub trait Ops: Send + Sync {
     /// Answers one call; `notify` sends the notifications it gives rise to.
     fn call(
@@ -169,11 +149,12 @@ pub trait Ops: Send + Sync {
 /// What a node is started as.
 #[derive(Clone)]
 pub struct Start {
-    /// `Cog` or `Anchor`: the program it runs as.
-    pub kind: Role,
+    /// The one capability it serves.
+    pub capability: Capability,
     /// The exports given as `--export`, which then are all it serves.
     pub exports: Option<Arc<ExportTable>>,
-    /// What it says of itself in `node.hello` beside its version, pid and role.
+    /// What it says of itself in `node.hello` beside its version, pid and
+    /// capability.
     pub about: Value,
     pub ops: Option<Arc<dyn Ops>>,
 }
@@ -193,8 +174,6 @@ pub struct Node {
     /// The scopes open on this channel.
     scopes: Scopes,
     stage: AtomicU8,
-    /// Whether the controller has what is handed on answered once it is taken ([`WAITING`]).
-    waiting: AtomicBool,
     /// Set once the control channel has ended: nothing more is begun or brought up.
     over: AtomicBool,
     inner: Mutex<Inner>,
@@ -205,8 +184,6 @@ pub struct Node {
 
 #[derive(Default)]
 struct Inner {
-    role: Option<Role>,
-    capabilities: Option<Vec<String>>,
     ice_servers: Vec<String>,
     /// Pairs carried as one: a hop and the edge riding it, or two spliced hops.
     rides: HashMap<String, String>,
@@ -374,7 +351,7 @@ impl Many {
     }
 }
 
-/// `coganchor anchor --control tcp:…`: serves a control channel on every connection to
+/// `coganchor node --control tcp:…`: serves a control channel on every connection to
 /// `listener`, each inside TLS-PSK under `secret` and with operations and edges of its own,
 /// until interrupted.
 pub fn serve_tcp(many: Many, listener: std::net::TcpListener, secret: String) -> i32 {
@@ -442,7 +419,6 @@ where
         edges: Edges::default(),
         scopes,
         stage: AtomicU8::new(NEW),
-        waiting: AtomicBool::new(false),
         over: AtomicBool::new(false),
         inner: Mutex::default(),
         calls: Mutex::default(),
@@ -553,10 +529,6 @@ impl Node {
         );
     }
 
-    fn role(&self) -> Role {
-        self.inner().role.unwrap_or(self.start.kind)
-    }
-
     /// Takes one line from the controller; false where it ends the channel.
     fn take(self: &Arc<Self>, line: &str) -> bool {
         let Ok(message) = serde_json::from_str::<Value>(line) else {
@@ -615,16 +587,13 @@ impl Node {
                 self.answer(id, configured);
             }
             (_, CONFIGURED) => {
-                if self.served(&method)
+                if self.start.capability.serves(&method)
                     && let Some(ops) = &self.start.ops
                     && let Some(handed) = ops.at_once(&method, &params)
                 {
                     match handed {
                         Handed::Now(answer) => self.answer(id, answer),
-                        Handed::Later(_) if !self.waiting.load(Ordering::SeqCst) => {
-                            self.answer(id, Ok(json!({})));
-                        }
-                        Handed::Later(answer) | Handed::Soon(answer) => {
+                        Handed::Later(answer) => {
                             let node = self.clone();
                             tokio::spawn(async move { node.answer(id, answer.await) });
                         }
@@ -724,7 +693,7 @@ impl Node {
             "link.splice" => self.splice(&params),
             "link.close" => self.close(&params),
             _ => {
-                let served = self.served(method);
+                let served = self.start.capability.serves(method);
                 match (&self.start.ops, served) {
                     (Some(ops), true) => {
                         let (out, queue) = (self.out.clone(), Arc::clone(&self.queue));
@@ -743,61 +712,6 @@ impl Node {
                     _ => Err(refuse(-32601, format!("There is no method {method}."))),
                 }
             }
-        }
-    }
-
-    /// Whether this node's configured capabilities or role serve `method` on its operations.
-    fn served(&self, method: &str) -> bool {
-        if let Some(caps) = self.inner().capabilities.as_ref() {
-            if ["scope.", "fs.", "exec.", "tunnel."]
-                .iter()
-                .any(|prefix| method.starts_with(prefix))
-            {
-                return caps.iter().any(|c| c == "work");
-            }
-            if ["turn.", "state.", "home."]
-                .iter()
-                .any(|one| method.starts_with(one))
-            {
-                return caps.iter().any(|c| c == "harness");
-            }
-            if method.starts_with("flow.") {
-                return caps.iter().any(|c| c == "flow");
-            }
-            return false;
-        }
-        match self.role() {
-            Role::Anchor => ["scope.", "fs.", "exec.", "tunnel."]
-                .iter()
-                .any(|prefix| method.starts_with(prefix)),
-            Role::Cog => ["turn.", "state.", "home."]
-                .iter()
-                .any(|one| method.starts_with(one)),
-            Role::Relay => false,
-        }
-    }
-
-    /// Capabilities advertised by this node in `node.hello`.
-    fn advertised_capabilities(&self) -> Vec<String> {
-        if let Some(arr) = self
-            .start
-            .about
-            .get("capabilities")
-            .and_then(Value::as_array)
-        {
-            let caps: Vec<String> = arr
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect();
-            if !caps.is_empty() {
-                return caps;
-            }
-        }
-        match self.start.kind {
-            Role::Anchor => vec!["work".to_owned()],
-            Role::Cog => vec!["harness".to_owned()],
-            Role::Relay => Vec::new(),
         }
     }
 
@@ -823,7 +737,6 @@ impl Node {
                 data: Some(json!({"protocol": PROTOCOL})),
             });
         }
-        self.waiting.store(minor >= WAITING, Ordering::SeqCst);
         let _ = self
             .stage
             .compare_exchange(NEW, GREETED, Ordering::SeqCst, Ordering::SeqCst);
@@ -835,8 +748,7 @@ impl Node {
             "version": concat!("coganchor ", env!("CARGO_PKG_VERSION")),
             "protocol": PROTOCOL,
             "pid": std::process::id(),
-            "role": self.role().name(),
-            "capabilities": self.advertised_capabilities(),
+            "capability": self.start.capability.name(),
             "exports": exports,
             "machine_id": machine_id(),
             "uid": nix::unistd::geteuid().as_raw(),
@@ -851,122 +763,7 @@ impl Node {
 
     fn configure(&self, params: &Map<String, Value>) -> Answer {
         const METHOD: &str = "node.configure";
-        takes(
-            METHOD,
-            params,
-            &["role", "capabilities", "edge_secrets", "ice_servers"],
-        )?;
-        let advertised = self.advertised_capabilities();
-        let is_unified = self
-            .start
-            .about
-            .get("capabilities")
-            .and_then(Value::as_array)
-            .is_some();
-
-        let parsed_caps: Option<Vec<String>> = match params.get("capabilities") {
-            None | Some(Value::Null) => None,
-            Some(Value::Array(arr)) => {
-                if arr.is_empty() {
-                    return Err(refuse(
-                        -32602,
-                        "node.configure takes capabilities as a non-empty array.",
-                    ));
-                }
-                let mut caps = Vec::with_capacity(arr.len());
-                for item in arr {
-                    let Some(cap) = item.as_str() else {
-                        return Err(typed(
-                            METHOD,
-                            "capabilities",
-                            "an array of capability names",
-                        ));
-                    };
-                    if !matches!(cap, "work" | "harness" | "flow") {
-                        return Err(refuse(400, format!("Unknown capability {cap:?}.")));
-                    }
-                    if caps.iter().any(|existing: &String| existing == cap) {
-                        return Err(refuse(
-                            -32602,
-                            format!("Duplicate capability {cap:?} in node.configure."),
-                        ));
-                    }
-                    if !advertised.iter().any(|allowed| allowed == cap) {
-                        return Err(refuse(
-                            400,
-                            format!("This node does not support capability {cap:?}."),
-                        ));
-                    }
-                    caps.push(cap.to_owned());
-                }
-                Some(caps)
-            }
-            Some(_) => return Err(typed(METHOD, "capabilities", "array")),
-        };
-
-        let parsed_role: Option<Role> = match params.get("role") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(said)) => {
-                let role = Role::named(said)
-                    .filter(|role| {
-                        if is_unified {
-                            match role {
-                                Role::Anchor => advertised.iter().any(|c| c == "work"),
-                                Role::Cog => advertised.iter().any(|c| c == "harness"),
-                                Role::Relay => true,
-                            }
-                        } else {
-                            match self.start.kind {
-                                Role::Cog => *role == Role::Cog,
-                                _ => *role != Role::Cog,
-                            }
-                        }
-                    })
-                    .ok_or_else(|| refuse(400, format!("This node cannot be a {said}.")))?;
-                Some(role)
-            }
-            Some(_) => return Err(typed(METHOD, "role", "text")),
-        };
-
-        if parsed_caps.is_none() && parsed_role.is_none() {
-            return Err(refuse(-32602, "node.configure needs capabilities or role."));
-        }
-
-        let effective_caps: Vec<String> = match parsed_caps {
-            Some(caps) => caps,
-            None => match parsed_role.unwrap() {
-                Role::Anchor => vec!["work".to_owned()],
-                Role::Cog => vec!["harness".to_owned()],
-                Role::Relay => Vec::new(),
-            },
-        };
-        let effective_role: Role = match parsed_role {
-            Some(role) => role,
-            None => {
-                if effective_caps.iter().any(|c| c == "work") {
-                    Role::Anchor
-                } else {
-                    Role::Cog
-                }
-            }
-        };
-
-        {
-            let inner = self.inner();
-            if let Some(first_caps) = inner.capabilities.as_ref() {
-                let mut a = first_caps.clone();
-                let mut b = effective_caps.clone();
-                a.sort();
-                b.sort();
-                if a != b {
-                    return Err(refuse(409, "A node keeps its role."));
-                }
-            }
-            if inner.role.is_some_and(|first| first != effective_role) {
-                return Err(refuse(409, "A node keeps its role."));
-            }
-        }
-        let role = effective_role;
+        takes(METHOD, params, &["edge_secrets", "ice_servers"])?;
         let mut secrets = Vec::new();
         match params.get("edge_secrets") {
             None | Some(Value::Null) => {}
@@ -1027,13 +824,8 @@ impl Node {
                 }
             }
         }
-        {
-            let mut inner = self.inner();
-            inner.role = Some(role);
-            inner.capabilities = Some(effective_caps);
-            if let Some(ice_servers) = ice_servers {
-                inner.ice_servers = ice_servers;
-            }
+        if let Some(ice_servers) = ice_servers {
+            self.inner().ice_servers = ice_servers;
         }
         for name in forgotten {
             self.closed(&name, "The controller forgot its secret.");
@@ -1054,7 +846,7 @@ impl Node {
 
     /// Starts `way` on `edge` as `side`.
     fn begin(&self, edge: &str, way: Way, side: Side, hop: bool) -> Result<(), Refusal> {
-        let relay = self.role() == Role::Relay;
+        let relay = self.start.capability == Capability::Relay;
         let mut edges = self.edges.lock();
         if self.over.load(Ordering::SeqCst) {
             return Err(refuse(503, "The control channel has ended."));
@@ -1131,7 +923,6 @@ impl Node {
         let moved_on =
             || io::Error::new(io::ErrorKind::ConnectionAborted, "it was closed meanwhile");
         let scopes = self.scopes.clone();
-        let role = self.role();
         let ready = {
             let mut edges = self.edges.lock();
             let Some(known) = edges.get_mut(edge) else {
@@ -1148,7 +939,6 @@ impl Node {
                 let (ready, readied) = oneshot::channel();
                 let serving = (self.wiring.deliver)(Delivered {
                     edge: edge.to_owned(),
-                    role,
                     side: known.side,
                     way,
                     carrier,

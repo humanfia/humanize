@@ -32,13 +32,15 @@ fn now() -> f64 {
 }
 
 /// What `args` starts writes the record `name` of its machine directory, or in
-/// `R` where `args` name it, as `kind`'s schema states, and what it says there is so.
+/// `R` where `args` name it, as the schema of `kind` states, and what it says there is so.
 fn is_as_its_schema_states(kind: &str, args: &[&str]) {
     let at = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../protocol/coganchor/schemas"
     );
-    let schema = Path::new(at).join(format!("{kind}-record.schema.json"));
+    // The nodes, each by its capability, share the one schema.
+    let schema = if kind == "controller" { kind } else { "node" };
+    let schema = Path::new(at).join(format!("{schema}-record.schema.json"));
     let schema: Value = serde_json::from_slice(&fs::read(schema).unwrap()).unwrap();
     let schema = jsonschema::draft202012::new(&schema).unwrap();
     let machine = Machine::new();
@@ -108,15 +110,15 @@ fn a_controllers_record_is_as_its_schema_states() {
 
 #[test]
 fn a_cogs_record_is_as_its_schema_states() {
-    is_as_its_schema_states("cog", &["attach", "cog"]);
+    is_as_its_schema_states("harness", &["attach", "node", "--cap", "harness"]);
 }
 
 #[test]
 fn an_anchors_record_is_as_its_schema_states() {
-    is_as_its_schema_states("anchor", &["attach", "anchor"]);
+    is_as_its_schema_states("work", &["attach", "node", "--cap", "work"]);
 }
 
 #[test]
-fn a_nodes_record_is_as_its_schema_states() {
-    is_as_its_schema_states("node", &["attach", "node"]);
+fn a_flow_nodes_record_is_as_its_schema_states() {
+    is_as_its_schema_states("flow", &["attach", "node", "--cap", "flow"]);
 }

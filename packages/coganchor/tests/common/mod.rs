@@ -33,14 +33,14 @@ pub fn copy_executable(from: &str, to: &Path) {
     assert!(copied.success());
 }
 
-/// A new directory in `under` where the `hmz/cog.sock` of a machine directory has a path too long
-/// for a Unix socket address: an `XDG_RUNTIME_DIR` whose shared cog is reached only the long way.
+/// A new directory in `under` where the `hmz/harness.sock` of a machine directory has a path too
+/// long for a Unix socket address: an `XDG_RUNTIME_DIR` whose shared cog is reached only the long way.
 pub fn deep(under: &Path) -> PathBuf {
     let under = fs::canonicalize(under).unwrap();
-    let taken = under.as_os_str().len() + "/hmz/cog.sock".len() + 1;
+    let taken = under.as_os_str().len() + "/hmz/harness.sock".len() + 1;
     let deep = under.join("r".repeat(110usize.saturating_sub(taken).max(1)));
     fs::create_dir(&deep).unwrap();
-    assert!(deep.join("hmz/cog.sock").as_os_str().len() >= 108);
+    assert!(deep.join("hmz/harness.sock").as_os_str().len() >= 108);
     deep
 }
 

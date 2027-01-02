@@ -44,8 +44,7 @@ struct Seen {
     objects: HashMap<(String, String), (Vec<u8>, String)>,
     uploads: HashMap<String, Vec<(i32, Vec<u8>)>>,
     parts: usize,
-    /// Whether it is a node of protocol 3.8.0, which refuses a newer client, and says nothing of
-    /// what a command's pipe took.
+    /// Whether it is a node of protocol 3.9.0, which refuses a client of another major version.
     older: bool,
 }
 
@@ -65,23 +64,18 @@ impl pb::node_server::Node for Fake {
         request: Request<pb::HelloRequest>,
     ) -> Result<Response<pb::HelloReply>, Status> {
         let theirs = request.into_inner().protocol;
-        let protocol = if self.0.lock().unwrap().older {
-            if !["3.7.0", "3.8.0"].contains(&theirs.as_str()) {
-                return Err(Status::failed_precondition(format!(
-                    "the target speaks protocol 3.8.0, this Humanize speaks {theirs}"
-                )));
-            }
-            "3.8.0"
-        } else {
-            coganchor::node::control::PROTOCOL
-        };
+        if self.0.lock().unwrap().older && !theirs.starts_with("3.") {
+            return Err(Status::failed_precondition(format!(
+                "the target speaks protocol 3.9.0, this Humanize speaks {theirs}"
+            )));
+        }
         Ok(Response::new(pb::HelloReply {
             version: "coganchor 0.0.0".into(),
-            protocol: protocol.into(),
+            protocol: coganchor::node::control::PROTOCOL.into(),
             hostname: "far".into(),
             platform: "linux".into(),
             pid: 7,
-            role: "anchor".into(),
+            capability: "work".into(),
             exe: "/far/coganchor".into(),
             exports: vec![
                 pb::Export {
@@ -251,7 +245,6 @@ impl pb::exec_server::Exec for Fake {
         if start.argv[0] == b"/no/such" {
             return Err(os_error(libc::ENOENT, "/no/such"));
         }
-        let older = self.0.lock().unwrap().older;
         let (tx, rx) = tokio::sync::mpsc::channel(16);
         tokio::spawn(async move {
             let mut count = 0;
@@ -262,10 +255,8 @@ impl pb::exec_server::Exec for Fake {
                     Some(pb::exec_in::Msg::Stdin(stdin)) => {
                         if !stdin.data.is_empty() {
                             count += stdin.data.len() as u64;
-                            if !older {
-                                let taken = pb::exec_out::Msg::Taken(pb::ExecTaken { count });
-                                let _ = tx.send(Ok(pb::ExecOut { msg: Some(taken) })).await;
-                            }
+                            let taken = pb::exec_out::Msg::Taken(pb::ExecTaken { count });
+                            let _ = tx.send(Ok(pb::ExecOut { msg: Some(taken) })).await;
                             let _ = tx.send(output(1, stdin.data.to_ascii_uppercase())).await;
                         }
                         stdin.eof.then_some(pb::exec_exited::How::ExitCode(0))
@@ -703,21 +694,15 @@ fn what_the_commands_pipe_took_is_heard() {
     assert_eq!(drain(&command.events).0, b"ONETHREE");
 }
 
-/// A node of 3.8.0, which has no `ExecTaken`, serves this client still: what it is sent counts as
-/// taken.
+/// A node of 3.9.0 is asked as 4.0.0, which it refuses, and never served by with less.
 #[test]
-fn an_older_node_that_never_says_what_was_taken_is_served_by() {
+fn an_older_node_is_not_served_by() {
     let (client, node) = fake();
     node.0.lock().unwrap().older = true;
-    client.start().unwrap();
-    assert_eq!(client.info()["protocol"], "3.8.0");
-    let command = exec(&client, &["up"]);
-    assert_eq!(*command.taken.borrow(), u64::MAX);
-    command.send(Stream::Stdin, b"words").unwrap();
-    command.end(Stream::Stdin).unwrap();
-    let (out, _, result, _) = drain(&command.events);
-    assert_eq!(out, b"WORDS");
-    assert_eq!(result, Some(meta! {"exit_code" => 0}));
+    let refused = client.start().unwrap_err();
+    let why = refused.to_string();
+    assert!(why.contains("the target speaks protocol 3.9.0"), "{why}");
+    assert!(why.contains(coganchor::node::control::PROTOCOL), "{why}");
 }
 
 #[test]

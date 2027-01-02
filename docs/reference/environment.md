@@ -381,7 +381,7 @@ Humanize sets these variables for the programs it starts. A token, a mirror dire
 
 | Variable | Set for | Value |
 | --- | --- | --- |
-| `HUMANIZE` | a harness started through `coganchor cog` | Humanize's version |
+| `HUMANIZE` | a harness a cog of `coganchor` started | Humanize's version |
 | `HUMANIZE_TARGET` | the same | the target |
 | `HUMANIZE_WORKSPACE` | the same | the workspace as the target names it |
 | `HUMANIZE_AICHAN_LINK` | [Ai-chan](../user/ai-chan.md)'s conversation, which refuses to start without it | the path of her scoped link to the daemon |

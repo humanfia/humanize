@@ -169,7 +169,7 @@ impl Machine {
 
 impl Drop for Machine {
     fn drop(&mut self) {
-        for one in ["anchor.json", "cog.json"] {
+        for one in ["work.json", "harness.json", "flow.json"] {
             if let Some(pid) = self.node(one) {
                 ends(pid);
             }

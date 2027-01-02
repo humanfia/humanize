@@ -41,10 +41,3 @@ pub mod swaps;
 pub mod turn;
 #[cfg(target_os = "linux")]
 pub mod walls;
-
-use crate::cli::CogMode;
-
-/// `coganchor cog`: the shared cog, or one program run as it is; returns its status.
-pub fn main(mode: CogMode) -> i32 {
-    run::main(mode)
-}

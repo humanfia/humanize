@@ -13,10 +13,10 @@
 // reaches another scope's. A request naming no open scope is a gRPC call's UNAVAILABLE `There is
 // no scope "<scope>" here.`, or an S3 request's HTTP 503.
 //
-// Services by role: `anchor` serves Node, Fs, Exec, Tunnel, and S3 on its exports; `cog` serves
-// Node, and S3 on the directories `--project` and `--tell` name, in that order; `relay` serves no
-// direct edge. Any other call is UNIMPLEMENTED. A node ends every program and tunnel an edge's
-// calls started when that call's stream, or the edge's connection, ends.
+// Services by capability: `work` (an anchor) serves Node, Fs, Exec, Tunnel, and S3 on its exports;
+// `harness` (a cog) serves Node, and S3 on the directories `--project` and `--tell` name, in that
+// order; `flow` and `relay` serve none. Any other call is UNIMPLEMENTED. A node ends every program
+// and tunnel an edge's calls started when that call's stream, or the edge's connection, ends.
 //
 // Paths are virtual: absolute, carried as bytes so that a path that is not UTF-8 crosses
 // unchanged, resolved through the server's exports longest virtual path first. A path outside
@@ -152,8 +152,8 @@ message HelloReply {
   // `darwin` or `linux`.
   string platform = 4;
   int64 pid = 5;
-  // `cog`, `anchor` or `relay`.
-  string role = 6;
+  // The one capability the server was started with: `work` or `harness`.
+  string capability = 6;
   // Longest virtual path first, measured as paths are matched (a leading `/private` before
   // `/etc`, `/tmp` or `/var` not counted): the first export holding a path is the one that serves
   // it, for its gRPC calls and its S3 bucket alike.

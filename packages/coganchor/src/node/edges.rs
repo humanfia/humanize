@@ -94,30 +94,6 @@ pub fn unbuilt_psk() -> Arc<dyn Psk> {
     Arc::new(Unbuilt)
 }
 
-/// The role of a node.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    Cog,
-    Anchor,
-    Relay,
-}
-
-impl Role {
-    pub fn name(self) -> &'static str {
-        match self {
-            Role::Cog => "cog",
-            Role::Anchor => "anchor",
-            Role::Relay => "relay",
-        }
-    }
-
-    pub fn named(name: &str) -> Option<Role> {
-        [Role::Cog, Role::Anchor, Role::Relay]
-            .into_iter()
-            .find(|role| role.name() == name)
-    }
-}
-
 /// The side of an edge a node is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -170,7 +146,6 @@ pub enum State {
 /// An established direct edge as it is handed on.
 pub struct Delivered {
     pub edge: String,
-    pub role: Role,
     pub side: Side,
     pub way: Way,
     pub carrier: Carrier,
@@ -180,6 +155,45 @@ pub struct Delivered {
     /// Sent once the edge's HTTP/2 connection is established, which makes the edge up;
     /// dropped unsent, the edge fails.
     pub ready: oneshot::Sender<()>,
+}
+
+/// The edges one control channel is the client side of and has opened HTTP/2 on, by name.
+#[derive(Default)]
+pub struct Opened(Mutex<HashMap<String, crate::client::edge::Edge>>);
+
+impl Opened {
+    /// Opens HTTP/2 on `edge`, whose client side this is, and keeps it until it ends, `ready`
+    /// sent once it is up.
+    pub async fn keep(&self, edge: Delivered) {
+        use crate::client::edge::Edge;
+        match Edge::watched(edge.carrier).await {
+            Ok((opened, driving)) => {
+                self.held().insert(edge.edge.clone(), opened);
+                let _ = edge.ready.send(());
+                let _ = driving.await;
+                // An edge brought up again meanwhile has replaced this one: it stays.
+                let mut held = self.held();
+                if held.get(&edge.edge).is_some_and(Edge::is_closed) {
+                    held.remove(&edge.edge);
+                }
+            }
+            Err(error) => tracing::warn!("edge {}: HTTP/2 did not start: {error}", edge.edge),
+        }
+    }
+
+    /// The edge `name`, where it is up.
+    pub fn get(&self, name: &str) -> Option<crate::client::edge::Edge> {
+        self.held().get(name).cloned()
+    }
+
+    /// Lets every edge go.
+    pub fn clear(&self) {
+        self.held().clear();
+    }
+
+    fn held(&self) -> std::sync::MutexGuard<'_, HashMap<String, crate::client::edge::Edge>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 /// The scopes of one control channel, by name: each the exports (none, for a scope of no
@@ -654,7 +668,6 @@ mod tests {
     async fn a_cog_edge_waits_for_its_taker() {
         let delivered = |name: &str| Delivered {
             edge: name.into(),
-            role: Role::Cog,
             side: Side::Client,
             way: Way::Tcp,
             carrier: Box::new(tokio::io::duplex(1).0),

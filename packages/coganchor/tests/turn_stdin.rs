@@ -167,6 +167,29 @@ fn what_a_program_does_not_read_is_not_answered_until_it_does() {
     }
 }
 
+/// What no pipe takes is never answered to a program that reads nothing, before it ends: of a
+/// program here, and of a command on an edge, whose anchor says what its pipe took.
+#[test]
+fn what_a_program_never_reads_is_unanswered_until_it_ends() {
+    let machine = Machine::new();
+    let mut client = machine.client();
+    for (which, way) in [
+        ("plain", json!({})),
+        ("native", native(&machine, json!({}))),
+    ] {
+        let turn = client.turn(&machine, "echo up; exec sleep 60", way);
+        client.wrote(&turn["sub"], "up\n");
+        let all = types(&mut client, &turn, &"x".repeat(4 * LOTS), false);
+        assert!(
+            !answers(&mut client, all, Duration::from_secs(3)),
+            "{which}"
+        );
+        client.ok("turns.signal", json!({"turn": turn["turn"], "sig": 15}));
+        assert!(answers(&mut client, all, SOON), "{which}");
+        client.ended(&turn["sub"]);
+    }
+}
+
 /// What a pipe holds is answered though the program never reads it, and so is an end alone.
 #[test]
 fn what_the_pipe_takes_is_answered_at_once() {

@@ -1,14 +1,13 @@
-//! `coganchor attach anchor|cog`: run on a machine down its road, this user's shared anchor or
-//! cog there as a control channel on standard input and output.
+//! `coganchor attach node --cap work|harness|flow`: run on a machine down its road, this user's
+//! shared node of that capability there as a control channel on standard input and output.
 //!
-//! The node listens on `<kind>.sock` in the machine directory
-//! ([`crate::transport::road::machine`]), its record `<kind>.json` beside it
+//! The node listens on `<cap>.sock` in the machine directory
+//! ([`crate::transport::road::machine`]), its record `<cap>.json` beside it
 //! ([`crate::node::daemon`]). One of this very build (the record's `digest` is this
-//! program's, [`crate::transport::ship::own`]) is spliced to at once, or refused where it was
-//! started without a capability that is asked for. One of another build is
+//! program's, [`crate::transport::ship::own`]) is spliced to at once. One of another build is
 //! told `SIGUSR1`, to drain: it stops listening and gives up its lock, serving the channels it
 //! has to their end, while this starts one of its own build in its place. Where none listens,
-//! one is started (`coganchor <kind> --listen unix:… --record … --idle …`, held apart from
+//! one is started (`coganchor node --cap <cap> --listen unix:… --record … --idle …`, apart from
 //! this); a race with another `attach` starting one at the same time is lost quietly, and the
 //! winner's is used. Only a socket that is not there, or that nobody listens on, is taken for
 //! none listening: any other failure to connect is tried again until it gives way or time is
@@ -27,46 +26,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::cli::{AttachArgs, AttachNodeArgs, parse_capabilities};
+use crate::cli::AttachArgs;
 use crate::exit;
-
-/// A shared node `attach` reaches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Node,
-    Anchor,
-    Cog,
-}
-
-impl Kind {
-    /// Its mode of `coganchor`, which also names its files in the machine directory.
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Node => "node",
-            Kind::Anchor => "anchor",
-            Kind::Cog => "cog",
-        }
-    }
-
-    /// Its socket in the machine directory: `node.sock`, `anchor.sock`, or `cog.sock`.
-    pub fn socket(self) -> String {
-        format!("{}.sock", self.name())
-    }
-
-    /// Its record in the machine directory, `<kind>.json`; `<kind>.json.lock` is its lock.
-    pub fn record(self) -> String {
-        format!("{}.json", self.name())
-    }
-
-    /// Its name with its article, as a sentence says it.
-    fn spoken(self) -> &'static str {
-        match self {
-            Kind::Node => "a node",
-            Kind::Anchor => "an anchor",
-            Kind::Cog => "a cog",
-        }
-    }
-}
+use crate::node::Capability;
 
 /// How long a node is given to come to listen.
 const STARTING: Duration = Duration::from_secs(30);
@@ -76,24 +38,9 @@ const AGAIN: Duration = Duration::from_millis(100);
 /// The longest path a Unix socket is reached by, in bytes: macOS's, the shorter of the two.
 pub(crate) const LONGEST: usize = 103;
 
-/// Runs `coganchor attach anchor` or `coganchor attach cog`.
-pub fn main(kind: Kind, args: AttachArgs) -> i32 {
-    run_attach(kind, None, args.idle, args.log_level.as_deref())
-}
-
-/// Runs `coganchor attach node --cap ...`.
-pub fn main_node(args: AttachNodeArgs) -> i32 {
-    let caps = match parse_capabilities(&args.cap) {
-        Ok(caps) => caps.join(","),
-        Err(why) => {
-            eprintln!("hmz: {why}");
-            return exit::USAGE;
-        }
-    };
-    run_attach(Kind::Node, Some(caps), args.idle, args.log_level.as_deref())
-}
-
-fn run_attach(kind: Kind, cap: Option<String>, idle: f64, log_level: Option<&str>) -> i32 {
+/// Runs `coganchor attach node`.
+pub fn main(args: AttachArgs) -> i32 {
+    let (cap, idle, log_level) = (args.cap, args.idle, args.log_level.as_deref());
     crate::log::init(log_level, "warning");
     if !(idle > 0.0 && idle.is_finite()) {
         eprintln!("hmz: --idle must be a positive number of seconds");
@@ -107,12 +54,12 @@ fn run_attach(kind: Kind, cap: Option<String>, idle: f64, log_level: Option<&str
         Ok(digest) => digest,
         Err(error) => return exit::failed(format!("cannot tell which build this is: {error}")),
     };
-    let socket = machine.join(kind.socket());
-    let record = machine.join(kind.record());
-    let held = format!("it is held by another {}", kind.name());
+    let socket = machine.join(cap.socket());
+    let record = machine.join(cap.record());
+    let held = "it is held by another node";
     let deadline = Instant::now() + STARTING;
     let mut drained: Option<i32> = None;
-    let mut last = held.clone();
+    let mut last = held.to_owned();
     loop {
         match connect(&socket) {
             Ok(stream) => {
@@ -125,33 +72,20 @@ fn run_attach(kind: Kind, cap: Option<String>, idle: f64, log_level: Option<&str
                 // Connected, so the record is that of the node holding the lock: it is written
                 // before the socket is bound.
                 match running(&record) {
-                    (Some(digest), _, offered) if digest == mine => {
-                        let lacks: Vec<&str> = (cap.iter().flat_map(|cap| cap.split(',')))
-                            .filter(|one| !offered.iter().any(|cap| cap == one))
-                            .collect();
-                        if lacks.is_empty() {
-                            return splice(stream);
-                        }
-                        return exit::failed(format!(
-                            "the {} that listens on {} was started without --cap {}",
-                            kind.name(),
-                            socket.display(),
-                            lacks.join(",")
-                        ));
-                    }
-                    (_, Some(pid), _) => {
+                    (Some(digest), _) if digest == mine => return splice(stream),
+                    (_, Some(pid)) => {
                         drop(stream);
                         drain(pid, &mut drained);
                     }
                     // A record not readable yet: asked again.
-                    (_, None, _) => drop(stream),
+                    (_, None) => drop(stream),
                 }
             }
             Err(error) if none_listens(&error) => {
-                match start(kind, cap.as_deref(), &socket, &record, idle, log_level) {
+                match start(cap, &socket, &record, idle, log_level) {
                     Started::Listening => continue,
                     // Held by a node starting this moment, or one draining.
-                    Started::Held => last = held.clone(),
+                    Started::Held => last = held.to_owned(),
                     Started::Failed(why) => return exit::failed(why),
                 }
             }
@@ -159,8 +93,7 @@ fn run_attach(kind: Kind, cap: Option<String>, idle: f64, log_level: Option<&str
         }
         if Instant::now() >= deadline {
             return exit::failed(format!(
-                "no {} came to listen on {}: {last}",
-                kind.name(),
+                "no node came to listen on {}: {last}",
                 socket.display()
             ));
         }
@@ -176,8 +109,8 @@ fn none_listens(error: &io::Error) -> bool {
     )
 }
 
-/// What the record says of the node: the digest of its build, its pid and its capabilities.
-fn running(record: &Path) -> (Option<String>, Option<i32>, Vec<String>) {
+/// What the record says of the node: the digest of its build and its pid.
+fn running(record: &Path) -> (Option<String>, Option<i32>) {
     let said = std::fs::read(record)
         .ok()
         .and_then(|raw| serde_json::from_slice::<serde_json::Value>(&raw).ok())
@@ -191,11 +124,7 @@ fn running(record: &Path) -> (Option<String>, Option<i32>, Vec<String>) {
         .and_then(serde_json::Value::as_i64)
         .and_then(|pid| i32::try_from(pid).ok())
         .filter(|pid| *pid > 1);
-    let offered = said
-        .get("capabilities")
-        .and_then(|listed| serde_json::from_value(listed.clone()).ok())
-        .unwrap_or_default();
-    (digest, pid, offered)
+    (digest, pid)
 }
 
 /// Tells the node `pid` to drain, once.
@@ -220,8 +149,7 @@ enum Started {
 
 /// Starts a node of this build on `socket`, held apart from this.
 fn start(
-    kind: Kind,
-    cap: Option<&str>,
+    cap: Capability,
     socket: &Path,
     record: &Path,
     idle: f64,
@@ -232,11 +160,8 @@ fn start(
         Err(error) => return Started::Failed(format!("cannot find this program: {error}")),
     };
     let mut command = Command::new(program);
-    command.arg(kind.name());
-    if let Some(cap) = cap {
-        command.arg("--cap").arg(cap);
-    }
     command
+        .args(["node", "--cap", cap.name()])
         .arg(format!("--listen=unix:{}", socket.display()))
         .arg("--record")
         .arg(record)
@@ -252,7 +177,7 @@ fn start(
     let done = match done {
         Ok(done) => done,
         Err(error) => {
-            return Started::Failed(format!("cannot start {}: {error}", kind.spoken()));
+            return Started::Failed(format!("cannot start a node: {error}"));
         }
     };
     let said = String::from_utf8_lossy(&done.stdout);
@@ -266,7 +191,7 @@ fn start(
     }
     let why = why.strip_prefix("hmz: ").unwrap_or(why);
     Started::Failed(if why.is_empty() {
-        format!("the {} could not be started", kind.name())
+        "the node could not be started".to_owned()
     } else {
         why.to_owned()
     })

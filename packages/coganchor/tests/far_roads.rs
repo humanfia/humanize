@@ -83,13 +83,13 @@ fn the_shared_anchors_socket_is_reached_however_long_its_path() {
     let mut command = machine.command(BIN);
     let kept = in_temporary(&cramped(&machine, &mut command));
     let mut attached = command
-        .args(["attach", "anchor", "--idle", "30"])
+        .args(["attach", "node", "--cap", "work", "--idle", "30"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     let hello = json!({
-        "jsonrpc": "2.0", "id": 1, "method": "node.hello", "params": {"protocol": "3.0.0"},
+        "jsonrpc": "2.0", "id": 1, "method": "node.hello", "params": {"protocol": "4.0.0"},
     });
     let mut stdin = attached.stdin.take().unwrap();
     stdin.write_all(format!("{hello}\n").as_bytes()).unwrap();
@@ -99,16 +99,15 @@ fn the_shared_anchors_socket_is_reached_however_long_its_path() {
     drop(stdin);
     attached.wait().unwrap();
     // Before it is ended, which takes the socket away.
-    let socket = kept.join("anchor.sock");
+    let socket = kept.join("work.sock");
     assert!(socket.as_os_str().len() > LONGEST);
     assert!(fs::metadata(socket).unwrap().file_type().is_socket());
-    let record: Value =
-        serde_json::from_slice(&fs::read(kept.join("anchor.json")).unwrap()).unwrap();
+    let record: Value = serde_json::from_slice(&fs::read(kept.join("work.json")).unwrap()).unwrap();
     let pid = nix::unistd::Pid::from_raw(record["pid"].as_i64().unwrap() as i32);
     nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
 
     let said: Value = serde_json::from_str(&said).unwrap();
-    assert_eq!(said["result"]["role"], "anchor", "{said}");
+    assert_eq!(said["result"]["capability"], "work", "{said}");
 }
 
 /// Every argv that a controller of `machine`'s started ssh with, to a target whose sessions the

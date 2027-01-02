@@ -57,7 +57,7 @@ async fn hello_names_the_node_and_its_exports() {
     let mut node = NodeClient::new(anchor(dir.path()).await);
     let hello = node
         .hello(pb::HelloRequest {
-            protocol: "3.0.0".into(),
+            protocol: "4.0.0".into(),
         })
         .await
         .unwrap()
@@ -65,8 +65,8 @@ async fn hello_names_the_node_and_its_exports() {
     assert_eq!(hello.pid, i64::from(std::process::id()));
     assert!(hello.version.starts_with("coganchor "));
     assert_eq!(
-        (hello.protocol.as_str(), hello.role.as_str()),
-        (coganchor::node::control::PROTOCOL, "anchor")
+        (hello.protocol.as_str(), hello.capability.as_str()),
+        (coganchor::node::control::PROTOCOL, "work")
     );
     assert!(["linux", "darwin"].contains(&hello.platform.as_str()));
     assert_eq!(hello.exports.len(), 1);

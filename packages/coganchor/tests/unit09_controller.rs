@@ -80,7 +80,7 @@ impl Started {
 
 impl Drop for Started {
     fn drop(&mut self) {
-        let nodes = [self.node("anchor.json"), self.node("cog.json")];
+        let nodes = ["work.json", "harness.json", "flow.json"].map(|name| self.node(name));
         for pid in [Some(i64::from(self.pid))]
             .into_iter()
             .chain(nodes)
@@ -1547,7 +1547,7 @@ fn a_turn_whose_harness_is_another_machine_says_what_walls_its_agent_in() {
     assert_eq!(far["backend"], "landlock", "{far}");
 }
 
-/// Starts the shared anchor of the machine directory under `runtime`, as `attach anchor` would,
+/// Starts the shared anchor of the machine directory under `runtime`, as `attach node --cap work` would,
 /// with `own` as its own `XDG_RUNTIME_DIR`, where it makes the sockets of its edges.
 fn anchor_in(runtime: &Path, own: &Path) {
     use std::os::unix::fs::DirBuilderExt as _;
@@ -1557,11 +1557,10 @@ fn anchor_in(runtime: &Path, own: &Path) {
         .create(&machine)
         .unwrap();
     let done = Command::new(BIN)
-        .arg("anchor")
-        .arg("--listen")
-        .arg(format!("unix:{}", machine.join("anchor.sock").display()))
+        .args(["node", "--cap", "work", "--listen"])
+        .arg(format!("unix:{}", machine.join("work.sock").display()))
         .arg("--record")
-        .arg(machine.join("anchor.json"))
+        .arg(machine.join("work.json"))
         .args(["--idle", "600"])
         .env("XDG_RUNTIME_DIR", own)
         .stdin(Stdio::null())
@@ -1630,8 +1629,8 @@ fn called_back_natively(dir: &Path, runtime: &Path, fence: Option<Value>) {
     started.edges_on_unix();
 }
 
-/// The pids of the `coganchor attach <kind>` processes the controller `pid` runs.
-fn attached(pid: i32, kind: &str) -> Vec<i32> {
+/// The pids of the `coganchor attach node --cap <cap>` processes the controller `pid` runs.
+fn attached(pid: i32, cap: &str) -> Vec<i32> {
     let listed = Command::new("ps")
         .args(["-A", "-o", "pid=,ppid=,command="])
         .output()
@@ -1643,7 +1642,9 @@ fn attached(pid: i32, kind: &str) -> Vec<i32> {
             let child: i32 = words.next()?.parse().ok()?;
             let parent: i32 = words.next()?.parse().ok()?;
             let command: Vec<&str> = words.collect();
-            let attaching = command.windows(2).any(|two| two == ["attach", kind]);
+            let attaching = command
+                .windows(4)
+                .any(|four| four == ["attach", "node", "--cap", cap]);
             (parent == pid && attaching).then_some(child)
         })
         .collect()
@@ -1708,8 +1709,8 @@ fn turns_share_one_channel_to_each_node_until_it_is_idle_or_lost() {
         ));
     }
     // Three turns at once: one channel to the cog, one to the anchor.
-    assert_eq!(attached(started.pid, "cog").len(), 1);
-    assert_eq!(attached(started.pid, "anchor").len(), 1);
+    assert_eq!(attached(started.pid, "harness").len(), 1);
+    assert_eq!(attached(started.pid, "work").len(), 1);
 
     // Ending one turn ends that turn alone; each is served from its own workspace.
     for (index, name) in ["one", "two"].iter().enumerate() {
@@ -1724,7 +1725,7 @@ fn turns_share_one_channel_to_each_node_until_it_is_idle_or_lost() {
     started.edges_on_unix();
 
     // The channel to the cog lost: the turn on it ends with 255, and the next opens another.
-    let lost = attached(started.pid, "cog");
+    let lost = attached(started.pid, "harness");
     let _ = nix::sys::signal::kill(
         nix::unistd::Pid::from_raw(lost[0]),
         nix::sys::signal::Signal::SIGKILL,
@@ -1738,14 +1739,14 @@ fn turns_share_one_channel_to_each_node_until_it_is_idle_or_lost() {
     let ended = all_ended(&mut client, &[&next["sub"]]);
     assert_eq!(ended[0].0, "again\n");
     assert_eq!(ended[0].1["exit_code"], 0);
-    let now = attached(started.pid, "cog");
+    let now = attached(started.pid, "harness");
     assert_eq!(now.len(), 1);
     assert_ne!(now, lost);
 
     // Held by no turn for the controller's idle time, the channels end, though the session
     // stays open.
     within("the idle channels stayed", || {
-        attached(started.pid, "cog").is_empty() && attached(started.pid, "anchor").is_empty()
+        attached(started.pid, "harness").is_empty() && attached(started.pid, "work").is_empty()
     });
     assert!(
         client.ok("fence.able", json!({})).is_object(),

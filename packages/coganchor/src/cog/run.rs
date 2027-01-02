@@ -1,6 +1,6 @@
-//! Running a cog: this user's shared cog of this machine (`--listen`), a node many controllers
-//! drive at once, each turn of each control channel run by [`crate::cog::turn`] on a thread of
-//! its own; or, `--plain`, a program run here as it is ([`crate::cog::plain`]).
+//! Running a cog: this user's shared node of `harness` of this machine ([`hosted`]), which many
+//! controllers drive at once, each turn of each control channel run by [`crate::cog::turn`] on a
+//! thread of its own.
 //!
 //! A turn with a target: `--native` hands over to [`drive`]; otherwise build the virtual home,
 //! resolve the agent and its state paths, prepare the mirror, and run the agent under the
@@ -13,7 +13,6 @@
 use std::io;
 use std::sync::Arc;
 
-use crate::cli::CogMode;
 use crate::client::RemoteClient;
 use crate::cog::config::{AnchorConfig, os_said};
 use crate::cog::drive::Signals;
@@ -28,97 +27,38 @@ pub const UNMIRRORED: &str = "cannot keep the local copy of the work at";
 /// What a harness on a machine other than Linux on x86-64 or aarch64 is refused with.
 pub const UNSUPERVISABLE: &str = "a mirrored session needs Linux on x86-64 or aarch64";
 
-/// Runs `coganchor cog`.
-pub fn main(mode: CogMode) -> i32 {
-    crate::log::init(mode.log_level.as_deref(), "warning");
-    match &mode.listen {
-        Some(listen) => shared(&mode, listen),
-        None => crate::cog::plain::main(&mode),
-    }
-}
+/// What the shared cog serves: to each control channel, turns and edges of its own.
+pub(crate) fn hosted() -> Result<crate::node::daemon::Hosted, String> {
+    use crate::node::Capability;
+    use crate::node::control::{Many, Ops, Start};
+    use crate::node::edges::Wiring;
 
-/// `coganchor cog --listen unix:PATH`: the user's shared cog of this machine.
-fn shared(mode: &CogMode, listen: &str) -> i32 {
-    use crate::node::control::{Many, Start};
-    use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
-    use crate::node::edges::{Role, Wiring};
-    use crate::node::wiring;
-
-    let socket = match socket_of(listen) {
-        Ok(socket) => socket,
-        Err(status) => return status,
+    // A daemon a turn's program forked off is this node's to collect.
+    crate::node::daemon::collecting()?;
+    let start = Start {
+        capability: Capability::Harness,
+        exports: None,
+        about: crate::node::control::about(),
+        ops: None,
     };
-    let idle = match idle_of(mode.idle) {
-        Ok(idle) => idle,
-        Err(status) => return status,
-    };
-    let Some(record) = mode.record.clone() else {
-        // clap holds --listen to a --record.
-        return exit::USAGE;
-    };
-    let daemon = Daemon {
-        socket,
-        record,
-        idle,
-    };
-    daemon.run(|| {
-        // The subreaper of everything its turns start, which it collects as it goes: a daemon
-        // a turn's program forked off is still one the cog may take a descriptor of, as Yama
-        // asks, and never a zombie of nobody's.
-        #[cfg(target_os = "linux")]
-        // SAFETY: prctl with integer arguments.
-        if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } != 0 {
-            return Err(format!(
-                "cannot collect what its turns leave behind: {}",
-                io::Error::last_os_error()
-            ));
-        }
-        let start = Start {
-            kind: Role::Cog,
-            exports: None,
-            about: crate::anchor::listen::anchor_about(),
-            ops: None,
+    let wired = Arc::new(|wiring: &Wiring| {
+        let channel = crate::cog::turn::CogOps::new();
+        let deliver = {
+            let channel = Arc::clone(&channel);
+            Arc::new(move |edge| channel.deliver(edge))
         };
+        let ops: Arc<dyn Ops> = Arc::new(channel);
         let wiring = Wiring {
-            psk: wiring::psk(),
-            p2p: Some(wiring::p2p()),
-            // Never called: each channel's edges are delivered to its own operations.
-            deliver: Arc::new(|_| Box::pin(async {})),
+            deliver,
+            ..wiring.clone()
         };
-        let wired = Arc::new(|wiring: &Wiring| {
-            let channel = crate::cog::turn::CogOps::new();
-            let deliver = {
-                let channel = Arc::clone(&channel);
-                Arc::new(move |edge| channel.deliver(edge))
-            };
-            let ops: Arc<dyn crate::node::control::Ops> = Arc::new(channel);
-            let wiring = Wiring {
-                deliver,
-                ..wiring.clone()
-            };
-            (ops, wiring)
-        });
-        Ok(Hosted {
-            many: Many::wired(start, wiring, wired),
-            stop: Box::new(Many::end_all),
-            reaps: true,
-            greeted: true,
-        })
+        (ops, wiring)
+    });
+    Ok(crate::node::daemon::Hosted {
+        many: Many::wired(start, crate::node::wiring::of_channels(), wired),
+        stop: Box::new(Many::end_all),
+        reaps: true,
     })
-}
-
-/// Writes `error: <said>` and usage to standard error, as argparse's `parser.error` does, and
-/// returns 2.
-pub(crate) fn usage(said: &str) -> i32 {
-    use clap::CommandFactory;
-    let mut line = crate::cli::Cli::command();
-    line.build();
-    let error = match line.find_subcommand_mut("cog") {
-        Some(cog) => cog.error(clap::error::ErrorKind::ValueValidation, said),
-        None => line.error(clap::error::ErrorKind::ValueValidation, said),
-    };
-    let _ = error.print();
-    exit::USAGE
 }
 
 /// The session was interrupted from the keyboard (Python's `KeyboardInterrupt`): what the

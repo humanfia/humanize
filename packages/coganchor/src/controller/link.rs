@@ -1,14 +1,14 @@
 //! The nodes the controller starts, and their control channels.
 //!
-//! A node is `coganchor anchor --control stdio`, or `coganchor attach anchor|cog` (a channel to
-//! the machine's shared anchor or cog), started on its machine down that machine's road (the
-//! binary shipped there first), whose standard input and output are its control channel; or
-//! `coganchor anchor --control tcp:…` listening at a `tcp://` target,
+//! A node is `coganchor attach node --cap …` (a channel to the machine's shared node of that
+//! capability) or `coganchor node --cap work|relay --control stdio`, started on its machine down
+//! that machine's road (the binary shipped there first), whose standard input and output are its
+//! control channel; or `coganchor node --cap work --control tcp:…` listening at a `tcp://` target,
 //! reached inside TLS-PSK under the target's secret. The controller is the client of the
 //! channel ([`Peer`]); one channel carries many turns and sessions at once, so what the node
 //! notifies is routed to whoever listens for it, by the command, tunnel, turn or edge it names,
-//! and the one call a node makes, a cog's `turn.callback`, to whatever answers it for the turn
-//! it names ([`Node::answering`]).
+//! and what a node calls, a cog `turn.callback` and a node of `flow` `flow.callback`, to whatever
+//! answers it for the turn or flow it names ([`Node::answering`]).
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -24,6 +24,7 @@ use tokio_util::sync::CancellationToken;
 use super::server::{Fault, locked};
 use crate::net::lines::{CallError, Incoming, Peer};
 use crate::net::{Secret, psk};
+use crate::node::control::PROTOCOL;
 
 /// How long an ending node is given to go of itself before it is killed.
 const ENDING: Duration = Duration::from_secs(5);
@@ -86,10 +87,6 @@ pub struct Node {
     pub hello: Value,
     child: Mutex<Option<Child>>,
     routes: Arc<Mutex<Routes>>,
-    /// The role the controller configured it with, which every later `node.configure` says.
-    role: Mutex<Option<String>>,
-    /// The capabilities the controller configured a unified node with.
-    capabilities: Mutex<Option<Vec<String>>>,
     /// What answers the node's `turn.callback` and `flow.callback`, by key.
     callee: Arc<Mutex<HashMap<String, Callee>>>,
 }
@@ -111,11 +108,12 @@ pub enum Reach {
 }
 
 impl Node {
-    /// Starts or dials a node, and says hello: its role is the controller's to configure.
+    /// Starts or dials a node, and says hello.
     pub async fn open(target: String, local: bool, reach: Reach) -> Result<Arc<Node>, Fault> {
         let unreachable = |why: &dyn std::fmt::Display| {
             Fault::unreachable(format!("{target} cannot be reached from here: {why}"))
         };
+        let dialled = matches!(reach, Reach::Dialled { .. });
         let (peer, incoming, child) = match reach {
             Reach::Started { argv, cwd, env } => {
                 let (program, args) = argv
@@ -175,16 +173,9 @@ impl Node {
             hello: Value::Null,
             child: Mutex::new(child),
             routes,
-            role: Mutex::new(None),
-            capabilities: Mutex::new(None),
             callee,
         };
-        let hello = node
-            .call(
-                "node.hello",
-                json!({"protocol": crate::node::control::SPOKEN}),
-            )
-            .await;
+        let hello = node.call("node.hello", json!({"protocol": PROTOCOL})).await;
         match hello {
             Ok(hello) => {
                 node.hello = hello;
@@ -194,6 +185,8 @@ impl Node {
                 node.end();
                 Err(if fault.code == 502 {
                     unreachable(&"it ended before it said hello")
+                } else if fault.code == 426 && dialled {
+                    outdated(&target, fault)
                 } else {
                     fault
                 })
@@ -201,43 +194,8 @@ impl Node {
         }
     }
 
-    /// `node.configure`: `role` and/or `capabilities` the first time, preserved on every later call.
-    pub async fn configure(
-        &self,
-        role: Option<&str>,
-        mut params: Map<String, Value>,
-    ) -> Result<(), Fault> {
-        let caps = {
-            let mut held_caps = locked(&self.capabilities);
-            if let Some(Value::Array(arr)) = params.get("capabilities") {
-                let parsed: Vec<String> = arr
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect();
-                if held_caps.is_none() && !parsed.is_empty() {
-                    *held_caps = Some(parsed);
-                }
-            }
-            held_caps.clone()
-        };
-        let role = {
-            let mut held = locked(&self.role);
-            if let (None, Some(role)) = (held.as_ref(), role) {
-                *held = Some(role.to_owned());
-            }
-            held.clone()
-        };
-        if let Some(caps) = caps {
-            params.insert("capabilities".into(), json!(caps));
-        }
-        if let Some(role) = role {
-            params.insert("role".into(), Value::from(role));
-        } else if !params.contains_key("capabilities") {
-            return Err(Fault::internal(
-                "a node configured with no role or capabilities",
-            ));
-        }
+    /// `node.configure`: the edge secrets and ICE servers of `params`.
+    pub async fn configure(&self, params: Map<String, Value>) -> Result<(), Fault> {
         self.call("node.configure", Value::Object(params))
             .await
             .map(drop)
@@ -354,6 +312,17 @@ impl Drop for Node {
     fn drop(&mut self) {
         self.end();
     }
+}
+
+/// What `refused` the hello of a node listening at `target`, and what its owner, who alone can
+/// start it again, is to start there: `refused` names both protocols.
+fn outdated(target: &str, refused: Fault) -> Fault {
+    let message = format!(
+        "{}: start the anchor at {target} again with the coganchor of this Humanize, as `coganchor \
+         node --cap work --control tcp:[HOST:]PORT`",
+        refused.message
+    );
+    Fault { message, ..refused }
 }
 
 /// Hands every notification of a node to whoever listens for what it names, and its

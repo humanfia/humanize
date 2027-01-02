@@ -11,7 +11,7 @@ use crate::fence::Able;
 /// What this machine can fence, asked once. A probe that fails says it can fence nothing,
 /// rather than taking the hello down with it.
 ///
-/// The panic hook is silenced for the probe, which is process-wide: `coganchor anchor` asks
+/// The panic hook is silenced for the probe, which is process-wide: a node asks
 /// before it starts a thread of its own, so no other panic can fall into that window.
 pub fn fences() -> Able {
     static ABLE: OnceLock<Able> = OnceLock::new();

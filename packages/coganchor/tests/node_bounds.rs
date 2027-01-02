@@ -1,5 +1,4 @@
-//! What one node that serves work, turns and flows keeps to whatever it is asked and whoever
-//! reads it, asked of it over control channels of its own (`protocol/coganchor/control.openrpc.json`).
+//! What a node of work, of turns or of flows keeps to whatever it is asked and whoever reads it, asked of it over control channels of its own (`protocol/coganchor/control.openrpc.json`).
 
 // What only the tests of Linux use.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -30,12 +29,13 @@ struct Node {
 }
 
 impl Node {
-    fn new() -> Node {
-        Node::with(&[])
+    /// One of `capability`.
+    fn new(capability: &str) -> Node {
+        Node::with(capability, &[])
     }
 
     /// One whose environment has `more`.
-    fn with(more: &[(&str, &str)]) -> Node {
+    fn with(capability: &str, more: &[(&str, &str)]) -> Node {
         use std::os::unix::fs::DirBuilderExt as _;
 
         let dir = tempfile::tempdir().unwrap();
@@ -44,13 +44,13 @@ impl Node {
             let mut made = std::fs::DirBuilder::new();
             made.mode(0o700).create(root.join(place)).unwrap();
         }
-        let socket = root.join("run/hmz/node.sock");
+        let socket = root.join(format!("run/hmz/{capability}.sock"));
         let started = Command::new(env!("CARGO_BIN_EXE_coganchor"))
-            .args(["node", "--cap", "work,harness,flow", "--idle", "60"])
+            .args(["node", "--cap", capability, "--idle", "60"])
             .arg("--listen")
             .arg(format!("unix:{}", socket.display()))
             .arg("--record")
-            .arg(root.join("run/hmz/node.json"))
+            .arg(root.join(format!("run/hmz/{capability}.json")))
             .env("XDG_RUNTIME_DIR", root.join("run"))
             .env("XDG_STATE_HOME", root.join("state"))
             .env("HOME", root.join("home"))
@@ -69,8 +69,8 @@ impl Node {
         }
     }
 
-    /// A control channel to it for `capability`.
-    fn channel(&self, capability: &str) -> Channel {
+    /// A control channel to it.
+    fn channel(&self) -> Channel {
         let writer = UnixStream::connect(&self.socket).unwrap();
         writer.set_read_timeout(Some(PATIENCE)).unwrap();
         let mut channel = Channel {
@@ -80,13 +80,13 @@ impl Node {
             heard: Vec::new(),
         };
         channel.ok("node.hello", hello());
-        channel.ok("node.configure", json!({"capabilities": [capability]}));
+        channel.ok("node.configure", json!({}));
         channel
     }
 
-    /// One for work, the scope `s` open on it, which serves `work` of the node's root as `/w`.
+    /// One to a node of work, the scope `s` open on it, which serves `work` of the node's root as `/w`.
     fn working(&self) -> Channel {
-        let mut channel = self.channel("work");
+        let mut channel = self.channel();
         let real = self.root.join("work");
         channel.ok(
             "scope.open",
@@ -286,7 +286,7 @@ impl Channel {
 /// the node keeps a thread that nothing is asked of; and until then what it started is signaled.
 #[test]
 fn a_command_keeps_its_exit_status_while_its_output_is_held_open() {
-    let node = Node::new();
+    let node = Node::new("work");
     let mut channel = node.working();
     let held = channel.runs("sleep 14 & exit 3", json!({}));
     let long = channel.runs("sleep 13; exit 7", json!({}));
@@ -310,7 +310,7 @@ fn a_command_keeps_its_exit_status_while_its_output_is_held_open() {
 fn nothing_of_a_command_is_there_to_be_inherited() {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    let node = Node::new();
+    let node = Node::new("work");
     let mut channel = node.working();
     // Without a fence where this machine holds none.
     let able = Command::new(env!("CARGO_BIN_EXE_coganchor"))
@@ -367,7 +367,7 @@ fn nothing_of_a_command_is_there_to_be_inherited() {
 /// A command's terminal is its own, of the size it was asked for, and is resized.
 #[test]
 fn a_command_on_a_terminal_has_it() {
-    let node = Node::new();
+    let node = Node::new("work");
     let mut channel = node.working();
     let script = "test -t 0 && test -t 1 && test -t 2 && tty >/dev/null && stty -echo && stty size; \
                   : >/dev/tty && read line && stty size && echo \"$line\"";
@@ -401,8 +401,8 @@ const ROOM: usize = 48 << 20;
 fn a_flow_that_floods_waits_for_its_channel() {
     const WRITTEN: usize = 192 << 20;
 
-    let node = Node::new();
-    let mut flooded = node.channel("flow");
+    let node = Node::new("flow");
+    let mut flooded = node.channel();
     let before = node.most();
     let done = node.root.join("done");
     flooded.flow(
@@ -414,7 +414,7 @@ fn a_flow_that_floods_waits_for_its_channel() {
     );
     std::thread::sleep(Duration::from_secs(3));
     assert!(!done.exists(), "it did not wait");
-    let mut other = node.channel("flow");
+    let mut other = node.channel();
     other.flow("other", "echo said; exit 4");
     let said = other.ended("flow", "other");
     assert_eq!(
@@ -436,8 +436,8 @@ fn a_flow_that_floods_waits_for_its_channel() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_flow_that_floods_still_ends() {
-    let node = Node::new();
-    let mut channel = node.channel("flow");
+    let node = Node::new("flow");
+    let mut channel = node.channel();
     let before = node.most();
     // In a session of its own, which is not the flow's to stop.
     channel.flow(
@@ -467,9 +467,9 @@ fn a_flow_that_floods_still_ends() {
 fn what_is_written_through_another_is_told_before_the_end() {
     const LINES: usize = 150_000;
 
-    let node = Node::new();
     for kind in ["flow", "turn"] {
-        let mut channel = node.channel(if kind == "flow" { "flow" } else { "harness" });
+        let node = Node::new(if kind == "flow" { "flow" } else { "harness" });
+        let mut channel = node.channel();
         // One that hands nothing on before the worker has ended, in a session of its own, as what
         // stays in a turn's ends with its program.
         let script = format!(
@@ -498,8 +498,8 @@ fn what_waits_to_be_read_is_told_however_long_its_channel_is_full() {
     // Less than a pipe holds.
     const LINES: usize = 5_000;
 
-    let node = Node::new();
-    let mut channel = node.channel("flow");
+    let node = Node::new("flow");
+    let mut channel = node.channel();
     channel.flow("floods", "exec yes");
     std::thread::sleep(Duration::from_secs(1));
     let script = format!(
@@ -527,8 +527,8 @@ fn what_waits_to_be_read_is_told_however_long_its_channel_is_full() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_flow_ends_soon_whoever_still_writes_and_nobody_reads() {
-    let node = Node::new();
-    let mut channel = node.channel("flow");
+    let node = Node::new("flow");
+    let mut channel = node.channel();
     let (ended, closed) = (node.root.join("ended"), node.root.join("closed"));
     // In a session of its own, which is not the flow's to stop.
     channel.flow(
@@ -549,8 +549,8 @@ fn a_flow_ends_soon_whoever_still_writes_and_nobody_reads() {
 #[cfg(target_os = "linux")]
 #[test]
 fn what_a_turn_leaves_writing_waits_for_its_channel() {
-    let node = Node::new();
-    let mut channel = node.channel("harness");
+    let node = Node::new("harness");
+    let mut channel = node.channel();
     let before = node.most();
     let pid = node.root.join("pid");
     let script = format!(
@@ -577,8 +577,8 @@ fn what_a_turn_leaves_writing_waits_for_its_channel() {
 fn what_a_turn_writes_last_is_told_however_full_its_channel_is() {
     const LAST: usize = 60_000;
 
-    let node = Node::new();
-    let mut channel = node.channel("harness");
+    let node = Node::new("harness");
+    let mut channel = node.channel();
     channel.turn("floods", "exec yes", json!({}));
     let done = node.root.join("done");
     for (turn, script) in [
@@ -608,7 +608,7 @@ fn what_a_turn_writes_last_is_told_however_full_its_channel_is() {
 /// An answer longer than a line may be is an error instead, and the channel goes on.
 #[test]
 fn an_answer_too_long_for_a_line_is_refused() {
-    let node = Node::new();
+    let node = Node::new("work");
     let mut channel = node.working();
     // Each byte of a name is six in an answer.
     let many = LONGEST / (6 * 250) + 1;
@@ -633,8 +633,8 @@ fn an_answer_too_long_for_a_line_is_refused() {
 /// made it, whose connection closes; its turn goes on, as do others of the channel.
 #[test]
 fn a_callback_too_long_for_a_line_is_refused() {
-    let node = Node::new();
-    let mut channel = node.channel("harness");
+    let node = Node::new("harness");
+    let mut channel = node.channel();
     // Each byte of it is two in the call.
     let script = format!(
         "{{ echo '{{\"id\":1}}'; head -c {} /dev/zero | tr '\\0' '\"'; echo; }} | \
@@ -671,8 +671,8 @@ fn a_callback_too_long_for_a_line_is_refused() {
 }
 
 /// A node whose runtime has one thread, for whatever holds that one to hold up every channel.
-fn narrow() -> Node {
-    Node::with(&[("TOKIO_WORKER_THREADS", "1")])
+fn narrow(capability: &str) -> Node {
+    Node::with(capability, &[("TOKIO_WORKER_THREADS", "1")])
 }
 
 /// The answer to the call `id` of `channel`, no call of `other` having waited for much of the
@@ -704,9 +704,9 @@ fn answered_beside(channel: Channel, id: u64, other: &mut Channel) -> Value {
 #[cfg(target_os = "linux")]
 #[test]
 fn opening_exports_holds_up_no_other_channel() {
-    let node = narrow();
+    let nodes = ["work", "harness"].map(narrow);
     // Long to reach, by how deep it is.
-    let mut deep = node.root.join("work");
+    let mut deep = nodes[0].root.join("work");
     while deep.as_os_str().len() < 3900 {
         deep.push("d");
     }
@@ -715,14 +715,14 @@ fn opening_exports_holds_up_no_other_channel() {
     let many = 400;
     let exports = (0..many).map(|nth| json!({"virtual": format!("/v{nth}"), "real": real}));
     let projects = (0..many).map(|nth| format!("p{nth}={real}"));
-    for (capability, method, params) in [
+    for (node, method, params) in [
         (
-            "work",
+            &nodes[0],
             "scope.open",
             json!({"scope": "s", "exports": exports.collect::<Vec<_>>()}),
         ),
         (
-            "harness",
+            &nodes[1],
             "state.offer",
             json!({
                 "scope": "s",
@@ -730,8 +730,8 @@ fn opening_exports_holds_up_no_other_channel() {
             }),
         ),
     ] {
-        let mut other = node.channel(capability);
-        let mut channel = node.channel(capability);
+        let mut other = node.channel();
+        let mut channel = node.channel();
         let id = channel.ask(method, params);
         let answer = answered_beside(channel, id, &mut other);
         assert!(answer.get("error").is_none(), "{method}: {answer}");
@@ -769,9 +769,9 @@ impl Drop for Crowd {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_turn_signaled_or_stopped_whole_holds_up_no_other_call() {
-    let node = narrow();
+    let node = narrow("harness");
     let crowd = Crowd::new();
-    let mut other = node.channel("harness");
+    let mut other = node.channel();
     for (method, params) in [
         (
             "turn.signal",
@@ -779,7 +779,7 @@ fn a_turn_signaled_or_stopped_whole_holds_up_no_other_call() {
         ),
         ("turn.stop", json!({"turn": "one"})),
     ] {
-        let mut channel = node.channel("harness");
+        let mut channel = node.channel();
         channel.turn("one", "exec sleep 60", json!({"callbacks": true}));
         channel.turn("beside", "read line; echo \"$line\"", json!({}));
         let id = channel.ask(method, params);
@@ -797,9 +797,9 @@ fn a_turn_signaled_or_stopped_whole_holds_up_no_other_call() {
 #[cfg(target_os = "linux")]
 #[test]
 fn what_a_turn_is_told_keeps_its_order() {
-    let node = Node::new();
+    let node = Node::new("harness");
     let crowd = Crowd::new();
-    let mut channel = node.channel("harness");
+    let mut channel = node.channel();
     // Says which signals came before each line did.
     let script = "exec python3 -u -c '
 import os, signal, sys
@@ -860,7 +860,7 @@ fn started_with(marked: &str) -> Vec<nix::unistd::Pid> {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_turn_signaled_whole_as_its_channel_ends_leaves_nothing() {
-    let node = Node::new();
+    let node = Node::new("harness");
     for round in 0..4 {
         let marked = format!("LEFT_BY_A_TURN=of-{}-{round}", node.pid);
         let script = format!(
@@ -872,7 +872,7 @@ while True:
     time.sleep(.01)
 '"
         );
-        let mut channel = node.channel("harness");
+        let mut channel = node.channel();
         channel.turn("one", &script, json!({"callbacks": true}));
         channel.wrote("one", "up\n");
         std::thread::sleep(Duration::from_millis(200));
@@ -899,7 +899,7 @@ while True:
 fn a_tunnel_nobody_reads_ends_with_its_scope() {
     use std::io::Read as _;
 
-    let node = Node::new();
+    let node = Node::new("work");
     let far = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = far.local_addr().unwrap().port();
     let lots = STANDARD.encode(vec![b'x'; 1 << 20]);
@@ -944,7 +944,7 @@ fn a_tunnel_given_up_is_reset() {
 
     const SENT: usize = 6 << 20;
 
-    let node = Node::new();
+    let node = Node::new("work");
     let far = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = far.local_addr().unwrap().port();
     let mut channel = node.working();
@@ -979,7 +979,7 @@ fn a_tunnel_given_up_is_reset() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_tunnel_given_up_is_closed_while_its_far_side_writes() {
-    let node = Node::new();
+    let node = Node::new("work");
     let far = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = far.local_addr().unwrap().port();
     let mut channel = node.working();

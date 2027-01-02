@@ -41,6 +41,8 @@ use pb::fs_server::{Fs, FsServer};
 use pb::node_server::{Node, NodeServer};
 use pb::tunnel_server::{Tunnel, TunnelServer};
 
+use crate::node::Capability;
+
 /// The metadata entry carrying an error's errno, in decimal.
 pub const ERRNO_KEY: &str = "x-errno";
 /// The binary metadata entry carrying the path an error concerns.
@@ -59,7 +61,7 @@ pub fn services(exports: Arc<ExportTable>, able: Able) -> Routes {
     let anchor = Anchor {
         exports: Some(exports),
         able,
-        role: "anchor",
+        capability: Capability::Work,
     };
     Routes::new(NodeServer::new(anchor.clone()))
         .add_service(FsServer::new(anchor.clone()))
@@ -73,7 +75,7 @@ pub fn cog_services(exports: Option<Arc<ExportTable>>, able: Able) -> Routes {
     Routes::new(NodeServer::new(Anchor {
         exports,
         able,
-        role: "cog",
+        capability: Capability::Harness,
     }))
 }
 
@@ -161,13 +163,13 @@ pub fn admits(theirs: &str) -> bool {
     }
 }
 
-/// What serves every call: the export table, what this machine can fence, and the role the
-/// node says it has.
+/// What serves every call: the export table, what this machine can fence, and the
+/// capability the node has.
 #[derive(Clone)]
 struct Anchor {
     exports: Option<Arc<ExportTable>>,
     able: Able,
-    role: &'static str,
+    capability: Capability,
 }
 
 impl Anchor {
@@ -246,7 +248,7 @@ impl Node for Anchor {
                 .unwrap_or_default(),
             platform: crate::proto::this_platform().to_owned(),
             pid: i64::from(std::process::id()),
-            role: self.role.to_owned(),
+            capability: self.capability.name().to_owned(),
             exports: self
                 .exports
                 .as_deref()

@@ -11,6 +11,7 @@ use super::edges::Lent;
 use super::link::Callee;
 use super::nodes::Held;
 use super::server::{Fault, Params, Session, locked};
+use crate::node::Capability;
 use crate::node::flow::FLOW_CALLBACK_MAX_BYTES;
 use crate::transport::Target;
 
@@ -88,7 +89,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     let node = session
         .controller
         .pool
-        .attach_node(&target, session.controller.ice_servers())
+        .attach(Capability::Flow, &target, session.controller.ice_servers())
         .await?;
 
     let flow_handle = session.controller.next("flow");

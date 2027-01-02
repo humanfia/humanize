@@ -12,8 +12,7 @@ use serde_json::{Map, Value};
 
 use crate::cli::CogArgs;
 
-/// The options of one turn, written out as words and parsed as `coganchor cog` once parsed
-/// them.
+/// The options of one turn, written out as words and parsed as a command line is.
 #[derive(Debug, Parser)]
 #[command(name = "cog", no_binary_name = true, disable_help_flag = true)]
 struct Line {
@@ -94,8 +93,8 @@ pub fn written(
     Ok(written)
 }
 
-/// The options `words` say, around the program `argv`; why not, as `coganchor cog` would
-/// have refused them.
+/// The options `words` say, around the program `argv`; why not, as a command line with them
+/// would be refused.
 pub fn parsed(words: &[String], argv: &[OsString]) -> Result<CogArgs, String> {
     let mut line: Vec<OsString> = words.iter().map(OsString::from).collect();
     line.push("--".into());

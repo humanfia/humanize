@@ -389,7 +389,7 @@ def kept(look):
     except OSError:
         return True
 machine = os.path.dirname(os.path.dirname(os.path.dirname(at)))
-out = kept(lambda: open(machine + "/node.json")) and kept(lambda: os.listdir(machine))
+out = kept(lambda: open(machine + "/flow.json")) and kept(lambda: os.listdir(machine))
 said = {"at": at, "env": os.environ.get("A"), "own": os.environ.get("XDG_RUNTIME_DIR"), "out": out}
 call = {"jsonrpc": "2.0", "id": 1, "method": "worker.take", "params": said}
 one.sendall((json.dumps(hello) + "\n" + json.dumps(call) + "\n").encode())
@@ -445,7 +445,7 @@ async fn a_worker_on_another_machine_calls_back_through_the_controller() {
     assert!(at.starts_with(far.to_str().unwrap()), "{at}");
     assert_eq!(said["result"]["env"], "b");
     assert_eq!(said["result"]["own"], Value::Null);
-    assert!(far.join("run/hmz/node.json").exists());
+    assert!(far.join("run/hmz/flow.json").exists());
     assert_eq!(
         said["result"]["out"], true,
         "it reads the machine directory"

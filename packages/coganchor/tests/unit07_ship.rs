@@ -144,13 +144,9 @@ fn installs_once_and_reuses_it() {
     assert_eq!(left.len(), 2, "{left:?}");
 
     // And the line that runs it there.
-    let line = ship::command(
-        &road,
-        &[OsString::from("anchor"), OsString::from("--stdio")],
-    )
-    .unwrap();
+    let line = ship::command(&road, &[OsString::from("node"), OsString::from("--stdio")]).unwrap();
     let last = line.last().unwrap().to_str().unwrap();
-    assert_eq!(last, format!("exec {path} anchor --stdio"));
+    assert_eq!(last, format!("exec {path} node --stdio"));
     assert_eq!(
         line[..5],
         ["ssh", "-o", "ControlPath=none", "-F", "/dev/null"]
@@ -209,11 +205,11 @@ fn an_exec_prefix_is_probed_shipped_to_and_reused() {
     assert_eq!(logged(&log), 4);
     assert_eq!(fs::metadata(&path).unwrap().ino(), inode);
 
-    let line = ship::command(&road, &[OsString::from("anchor")]).unwrap();
+    let line = ship::command(&road, &[OsString::from("node")]).unwrap();
     let expected: Vec<OsString> = vec![
         prefix.clone().into_os_string(),
         OsString::from(&path),
-        OsString::from("anchor"),
+        OsString::from("node"),
     ];
     assert_eq!(line, expected);
 }

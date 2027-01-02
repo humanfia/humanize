@@ -1,4 +1,4 @@
-//! `coganchor attach cog`: one cog per machine and user, shared by every channel attached to
+//! `coganchor attach node --cap harness`: one cog per machine and user, shared by every channel attached to
 //! it, running the turns of every channel side by side, each with walls of its own; ending
 //! once idle; drained for another build; a connection that is no control channel closed.
 
@@ -38,24 +38,19 @@ impl Machine {
     }
 
     fn record(&self) -> Value {
-        serde_json::from_slice(&std::fs::read(self.hmz().join("cog.json")).unwrap()).unwrap()
+        serde_json::from_slice(&std::fs::read(self.hmz().join("harness.json")).unwrap()).unwrap()
     }
 
-    /// `attach cog` run as `program`, a control channel to the shared cog, greeted and
+    /// `attach node --cap harness` run as `program`, a control channel to the shared cog, greeted and
     /// configured.
     fn attach(&self, program: &Path, idle: &str) -> Channel {
         self.attached(Command::new(program), idle)
     }
 
     /// [`Machine::attach`], `coganchor` run by `command`.
-    fn attached(&self, command: Command, idle: &str) -> Channel {
-        self.greeted(command, idle, coganchor::node::control::PROTOCOL)
-    }
-
-    /// [`Machine::attached`], the controller one that says it speaks `protocol`.
-    fn greeted(&self, mut command: Command, idle: &str, protocol: &str) -> Channel {
+    fn attached(&self, mut command: Command, idle: &str) -> Channel {
         let mut child = command
-            .args(["attach", "cog", "--idle", idle])
+            .args(["attach", "node", "--cap", "harness", "--idle", idle])
             .env("XDG_RUNTIME_DIR", &self.runtime)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -72,8 +67,11 @@ impl Machine {
             heard: Vec::new(),
             hello: Value::Null,
         };
-        channel.hello = channel.ok("node.hello", json!({"protocol": protocol}));
-        channel.ok("node.configure", json!({"role": "cog"}));
+        channel.hello = channel.ok(
+            "node.hello",
+            json!({"protocol": coganchor::node::control::PROTOCOL}),
+        );
+        channel.ok("node.configure", json!({}));
         channel
     }
 }
@@ -81,7 +79,7 @@ impl Machine {
 impl Drop for Machine {
     fn drop(&mut self) {
         // Whatever cog a test leaves is stopped with it.
-        if let Ok(raw) = std::fs::read(self.hmz().join("cog.json"))
+        if let Ok(raw) = std::fs::read(self.hmz().join("harness.json"))
             && let Ok(said) = serde_json::from_slice::<Value>(&raw)
             && let Some(pid) = said["pid"].as_i64()
         {
@@ -93,7 +91,7 @@ impl Drop for Machine {
     }
 }
 
-/// One control channel, through `attach cog`.
+/// One control channel, through `attach node --cap harness`.
 struct Channel {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -234,12 +232,12 @@ fn channels_share_one_cog_whose_turns_run_side_by_side() {
     let mut a = machine.attach(Path::new(BIN), "600");
     let mut b = machine.attach(Path::new(BIN), "600");
     assert_eq!(a.hello["pid"], b.hello["pid"], "one cog");
-    assert_eq!(a.hello["role"], "cog");
+    assert_eq!(a.hello["capability"], "harness");
     let record = machine.record();
     assert_eq!(record["pid"], a.hello["pid"]);
-    assert_eq!(record["digest"], a.hello["digest"]);
+    assert!(record["digest"].as_str().is_some_and(|d| d.len() == 16));
     assert_eq!(record["protocol"], coganchor::node::control::PROTOCOL);
-    assert!(machine.hmz().join("cog.sock").exists());
+    assert!(machine.hmz().join("harness.sock").exists());
 
     // Two turns of one channel and one of another, all running at once.
     let long = a.plain("long", &["sh", "-c", "echo up; sleep 60"], json!({}));
@@ -795,7 +793,7 @@ fn an_idle_cog_ends() {
     assert!(alive(pid), "not idle while a channel is open");
     a.close();
     assert!(gone_within(pid, Duration::from_secs(20)), "still running");
-    assert!(!machine.hmz().join("cog.sock").exists());
+    assert!(!machine.hmz().join("harness.sock").exists());
 }
 
 #[test]
@@ -806,12 +804,15 @@ fn a_cog_of_another_build_is_drained_and_replaced() {
     common::copy_executable(BIN, &other);
 
     let mut old = machine.attach(&other, "600");
+    let old_record = machine.record();
+    assert_eq!(old_record["pid"], old.hello["pid"]);
     let running = old.plain("t", &["sh", "-c", "sleep 2; echo done"], json!({}));
     assert!(running["pid"].as_i64().is_some());
     let mut new = machine.attach(Path::new(BIN), "600");
     assert_ne!(old.hello["pid"], new.hello["pid"]);
-    assert_ne!(old.hello["digest"], new.hello["digest"]);
-    assert_eq!(machine.record()["pid"], new.hello["pid"]);
+    let new_record = machine.record();
+    assert_eq!(new_record["pid"], new.hello["pid"]);
+    assert_ne!(old_record["digest"], new_record["digest"]);
 
     // The drained one runs the turn it has to its end, and then goes.
     let (out, _) = old.ended("t");
@@ -831,7 +832,7 @@ fn a_cog_of_another_build_is_drained_and_replaced() {
 fn a_connection_that_is_no_control_channel_is_closed() {
     let machine = Machine::new();
     let a = machine.attach(Path::new(BIN), "600");
-    let mut stranger = UnixStream::connect(machine.hmz().join("cog.sock")).unwrap();
+    let mut stranger = UnixStream::connect(machine.hmz().join("harness.sock")).unwrap();
     stranger
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
@@ -845,28 +846,24 @@ fn a_connection_that_is_no_control_channel_is_closed() {
 }
 
 /// `turn.stdin`: answered once the program's pipe took it, whatever else the channel is told of
-/// the turn meanwhile; but at once to a controller of the minor version before, which hands a turn
-/// one call after another and would wait with the next.
+/// the turn meanwhile: where the program never reads, not before it has ended.
 #[test]
-fn input_is_answered_as_the_controller_waits_for_it() {
+fn input_nobody_reads_is_unanswered_until_the_program_ends() {
     let machine = Machine::new();
-    let lots = base64::engine::general_purpose::STANDARD.encode(vec![b'x'; 1 << 20]);
-    for (protocol, waits) in [
-        (coganchor::node::control::PROTOCOL, true),
-        ("3.7.0", false),
-        ("3.0.0", false),
-    ] {
-        let mut channel = machine.greeted(Command::new(BIN), "600", protocol);
-        channel.plain("t", &["/bin/sleep", "60"], json!({}));
-        let typed = channel.send("turn.stdin", json!({"turn": "t", "data": lots}));
+    let lots = base64::engine::general_purpose::STANDARD.encode(vec![b'x'; 8 << 20]);
+    let mut channel = machine.attach(Path::new(BIN), "600");
+    channel.plain("t", &["/bin/sleep", "60"], json!({}));
+    let typed = channel.send("turn.stdin", json!({"turn": "t", "data": lots}));
+    for _ in 0..5 {
         for held in [true, false] {
             channel.ok("turn.hold", json!({"turn": "t", "held": held}));
         }
-        let first = channel.heard.iter().any(|said| said["id"] == typed);
-        assert_eq!(first, !waits, "{protocol}");
-        channel.ok("turn.signal", json!({"turn": "t", "sig": 15}));
-        assert_eq!(channel.answer(typed)["result"], json!({}));
-        assert_eq!(channel.ended("t").1["signal"], 15);
-        channel.close();
+        std::thread::sleep(Duration::from_millis(200));
     }
+    let answered = |channel: &Channel| channel.heard.iter().any(|said| said["id"] == typed);
+    assert!(!answered(&channel), "nobody read it");
+    channel.ok("turn.signal", json!({"turn": "t", "sig": 15}));
+    assert_eq!(channel.answer(typed)["result"], json!({}));
+    assert_eq!(channel.ended("t").1["signal"], 15);
+    channel.close();
 }

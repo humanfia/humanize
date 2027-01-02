@@ -101,8 +101,15 @@ LOGGED = {
 #: stays for whoever asks next.
 _NODE = "coganchor(1): the node on this machine starts the workers of flows here"
 _NODES = {
-    r"/calls/\d+/found/run/hmz/node\.(json|json\.lock|log)": (_NODE, "new, -rw-------"),
-    r"/calls/\d+/found/run/hmz/node\.sock": (_NODE, "new, srw-------"),
+    r"/calls/\d+/found/run/hmz/flow\.(json|json\.lock|log)": (_NODE, "new, -rw-------"),
+    r"/calls/\d+/found/run/hmz/flow\.sock": (_NODE, "new, srw-------"),
+}
+#: What a chat leaves beside the files of an earlier hmz, whose shared cog had another name.
+_COG = "coganchor(1): the node that runs agents is `harness`; the files of an earlier one are left"
+TALKED = {
+    r"/calls/\d+/found/run/hmz/cog\.(json|sock)": (_COG, "<absent>"),
+    r"/calls/\d+/found/run/hmz/harness\.(json|json\.lock|log)": (_COG, "new, -rw-------"),
+    r"/calls/\d+/found/run/hmz/harness\.sock": (_COG, "new, srw-------"),
 }
 #: What a runner leaves beside: what it started, which whoever finds it gone waits for.
 STARTED = _NODES | {
@@ -638,5 +645,5 @@ for _version in VERSIONS:
         of(_version, brings)
     )
     _over = _files | _left | NOTICED
-    case(drives=True, differs=_over | LOGGED | _missing)(of(_version, talks))
+    case(drives=True, differs=_over | LOGGED | TALKED | _missing)(of(_version, talks))
     case(drives=True, differs=_over | MADE | _started)(of(_version, runs))

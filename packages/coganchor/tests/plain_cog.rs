@@ -1,4 +1,4 @@
-//! `coganchor cog --plain`, and a turn held under a cred, which is one: a program whose sign-in is
+//! `coganchor internal plain`, and a turn held under a cred, which is one: a program whose sign-in is
 //! read from somewhere else. The arguments it takes, the refusal of a machine that cannot
 //! supervise, and that nothing of a turn's processes outlives it.
 
@@ -22,7 +22,7 @@ fn a_plain_cog_line_that_names_nothing_usable_is_a_usage_error() {
         &["--map=/a=/b"],
     ] {
         let mut cog = Command::new(BIN);
-        let said = cog.args(["cog", "--plain"]).args(argv).output().unwrap();
+        let said = cog.args(["internal", "plain"]).args(argv).output().unwrap();
 
         let why = String::from_utf8_lossy(&said.stderr).to_lowercase();
         assert_eq!(said.status.code(), Some(2), "{argv:?}: {why}");
@@ -39,7 +39,7 @@ fn a_mac_refuses_a_turn_under_a_cred_and_runs_nothing() {
     let script = format!(": > {}", marker.display());
 
     let said = Command::new(BIN)
-        .args(["cog", "--plain", "--map=/theirs.json=/mine.json", "--"])
+        .args(["internal", "plain", "--map=/theirs.json=/mine.json", "--"])
         .args(["/bin/sh", "-c", &script])
         .output()
         .unwrap();
@@ -65,7 +65,7 @@ mod supervised {
     /// Whether a program can be supervised here, as it is on every machine of CI's.
     fn supervises() -> bool {
         let tried = Command::new(BIN)
-            .args(["cog", "--plain", "--map=/nonexistent/a=/nonexistent/b"])
+            .args(["internal", "plain", "--map=/nonexistent/a=/nonexistent/b"])
             .args(["--", "true"])
             .output()
             .unwrap();
@@ -82,7 +82,7 @@ mod supervised {
     fn supervising(dir: &Path, script: &str) -> Child {
         let (theirs, mine) = (dir.join("theirs.json"), dir.join("mine.json"));
         Command::new(BIN)
-            .args(["cog", "--plain"])
+            .args(["internal", "plain"])
             .arg(format!("--map={}={}", theirs.display(), mine.display()))
             .args(["--", "/bin/sh", "-c", script])
             .stdin(Stdio::null())
