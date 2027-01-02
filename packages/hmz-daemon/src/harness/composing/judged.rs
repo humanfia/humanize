@@ -27,13 +27,39 @@ pub(crate) struct Judged {
     key: String,
     /// How much of `at` is there, by the names it has there.
     there: usize,
-    /// Whether what is not there yet is of a volume that says it tells cases apart.
-    is_cased: bool,
+    /// The volume of what is not there yet.
+    volume: Volume,
     /// Whether the system said by what path it judges it.
     is_told: bool,
-    /// Whether each volume on the way said how it compares names. Where one did not, they are
-    /// taken to be found in any case, and a grant is of none but the name it says.
-    is_sure: bool,
+}
+
+/// What is known of how a volume compares names. Where that is not enough to tell, a rule that
+/// keeps is of every name that may be one with its own, and a grant of none but its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Volume {
+    /// Whether it finds a name in any case, where it says.
+    folds: Option<bool>,
+    kind: Kind,
+}
+
+/// What a volume is of, as far as that says what it takes for one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    /// Each form of an accent is one.
+    Apfs,
+    /// The same, by a table of its own, which knows no letter that is newer.
+    Hfs,
+    /// Nobody knows whether two forms of an accent are one: what is mounted from elsewhere may keep
+    /// both.
+    Other,
+}
+
+impl Volume {
+    /// One that takes no two names for one.
+    const EXACT: Self = Self {
+        folds: Some(false),
+        kind: Kind::Other,
+    };
 }
 
 impl Judged {
@@ -59,19 +85,20 @@ impl Judged {
             at: String::new(),
             key: String::new(),
             there: 0,
-            is_cased: false,
+            volume: Volume::EXACT,
             is_told: is_one(&found, path, rest),
-            is_sure: true,
         };
         let mut at = PathBuf::from("/");
         for name in found.iter().skip(1) {
-            is.push(&name.to_string_lossy(), folds(&at));
+            is.push(&name.to_string_lossy(), volume(&at).folds);
             at.push(name);
         }
         is.there = is.at.len();
         // What is not there yet will be of the volume it is made on.
-        let folded = (rest.iter().next()).map_or(Some(false), |_| folds(&at));
-        is.is_cased = folded == Some(false);
+        if rest.iter().next().is_some() {
+            is.volume = volume(&at);
+        }
+        let folded = is.volume.folds;
         for (index, name) in rest.iter().enumerate() {
             let name = name.to_string_lossy();
             let same = |one: &String| compared(one, folded) == compared(&name, folded);
@@ -98,7 +125,6 @@ impl Judged {
             path.push('/');
             path.push_str(name);
         }
-        self.is_sure &= folds.is_some();
     }
 
     /// One of another machine, which alone knows by what other paths it finds anything.
@@ -108,21 +134,20 @@ impl Judged {
             at: said.to_owned(),
             key: said.to_owned(),
             there: said.len(),
-            is_cased: true,
+            volume: Volume::EXACT,
             is_told: true,
-            is_sure: true,
         }
     }
 
     /// `rest` beneath it, of which nothing is asked.
     pub(crate) fn join(&self, rest: &str) -> Self {
-        let folded = match asks() {
-            true => folds(Path::new(&self.at)),
-            false => Some(false),
+        let volume = match asks() {
+            true => volume(Path::new(&self.at)),
+            false => Volume::EXACT,
         };
         let named = |at: &str, rest: &str| format!("{}/{rest}", at.trim_end_matches('/'));
         let key = match asks() {
-            true => compared(rest, folded),
+            true => compared(rest, volume.folds),
             false => rest.to_owned(),
         };
         Self {
@@ -130,9 +155,8 @@ impl Judged {
             at: named(&self.at, rest),
             key: named(&self.key, &key),
             there: self.there,
-            is_cased: folded == Some(false),
+            volume,
             is_told: self.is_told,
-            is_sure: self.is_sure && folded.is_some(),
         }
     }
 
@@ -143,16 +167,16 @@ impl Judged {
 
     /// What a rule on it is said by, where that which compares it may not know one form of an accent
     /// for the other, as a volume does: the path it is judged by, and the names that are not there
-    /// yet in either form, but where a rule that gives it would give what is there by that form
-    /// alone; and where the rule keeps it, by each way to write a sharp s that its volume may take
-    /// for one.
+    /// yet in either form, but where something is there by that form alone, which is another. A rule
+    /// that gives it is said by a form only where its volume surely takes both for one; one that
+    /// keeps it by each way to write a sharp s too that its volume may take for one.
     pub(crate) fn forms(&self, is_kept: bool) -> Vec<String> {
         let (there, rest) = self.at.split_at(self.there.min(self.at.len()));
         let mut all = vec![self.at.clone()];
         if !asks() {
             return all;
         }
-        let rests = match is_kept && !self.is_cased {
+        let rests = match is_kept && self.volume.folds != Some(false) {
             true => sharpened(rest),
             false => vec![rest.to_owned()],
         };
@@ -160,13 +184,15 @@ impl Judged {
         let is_other = |rest: &str| {
             let first = rest.trim_start_matches('/').split('/').next();
             let at = first.map(|first| Path::new(there).join(first));
-            !is_kept && at.and_then(|at| named(&at)).is_some()
+            at.and_then(|at| named(&at)).is_some()
         };
         for rest in rests {
             let forms: [String; 2] = [rest.nfc().collect(), rest.nfd().collect()];
-            for rest in forms {
-                let one = format!("{there}{rest}");
-                if !all.contains(&one) && !is_other(&rest) {
+            let own = plainly(&rest, self.volume);
+            for form in forms {
+                let one = format!("{there}{form}");
+                let is_one = (is_kept || plainly(&form, self.volume) == own) && !is_other(&form);
+                if !all.contains(&one) && is_one {
                     all.push(one);
                 }
             }
@@ -185,19 +211,20 @@ impl Judged {
     }
 
     /// Whether it is surely `root`, or beneath it, as a grant of that has to be one of it. Two names
-    /// that are both there are one only where they are the same. Of the others it is sure where every
-    /// volume that folds names takes them for one, and this is known to; where it is not, one that
-    /// is there and one that is not are two.
+    /// that are both there are one only where they are the same. Of the others it is sure where the
+    /// volume of what is not there is known to take them for one; where that does not fold names,
+    /// one that is there and one that is not are two.
     pub(crate) fn is_granted_by(&self, root: &Self) -> bool {
-        let is_sure = self.is_sure && root.is_sure;
         let is_one = |((one, is_there), (other, is_other_there)): ((&str, bool), (&str, bool))| {
-            let may_be = match (is_there, is_other_there) {
-                (true, true) => false,
-                (false, false) => true,
-                (false, true) => is_sure && !root.is_cased,
-                (true, false) => is_sure && !self.is_cased,
+            let folding = |volume: Volume| (volume.folds == Some(true)).then_some(volume);
+            let volume = match (is_there, is_other_there) {
+                (true, true) => None,
+                (false, false) => (self.volume == root.volume).then_some(root.volume),
+                (false, true) => folding(root.volume),
+                (true, false) => folding(self.volume),
             };
-            one == other || may_be && plainly(one, is_sure) == plainly(other, is_sure)
+            let is_same = |volume| plainly(one, volume) == plainly(other, volume);
+            one == other || volume.is_some_and(is_same)
         };
         self.is_under(root) && root.names().zip(self.names()).all(is_one)
     }
@@ -398,9 +425,22 @@ pub(crate) fn taken(path: &str, folds: bool) -> String {
     }
 }
 
-/// A name as every volume that folds names has it, and as it is where this one is not known to:
-/// but for the form of its accents, only what has had one other case since before any of them.
-fn plainly(name: &str, folds: bool) -> String {
+/// A name as a volume surely has it: two that come to one are one there. An APFS that folds names
+/// has in one case what has had one other case since before there was any; of others that is known of
+/// the letters of ASCII alone.
+fn plainly(name: &str, volume: Volume) -> String {
+    let is_folded = volume.folds == Some(true);
+    if name.is_ascii() {
+        return match is_folded {
+            true => name.to_ascii_lowercase(),
+            false => name.to_owned(),
+        };
+    }
+    let name: String = match volume.kind {
+        Kind::Apfs => name.nfd().collect(),
+        Kind::Hfs => parted(name),
+        Kind::Other => name.to_owned(),
+    };
     let lower = |one: char| {
         let mut all = one.to_lowercase();
         let lower = all.next().filter(|_| all.next().is_none());
@@ -411,12 +451,38 @@ fn plainly(name: &str, folds: bool) -> String {
         };
         lower.filter(|_| is_old).filter(is_simple).unwrap_or(one)
     };
-    match (name.is_ascii(), folds) {
-        (true, true) => name.to_ascii_lowercase(),
-        (true, false) => name.to_owned(),
-        (false, true) => name.nfd().map(lower).collect(),
-        (false, false) => name.nfd().collect(),
+    match (is_folded, volume.kind) {
+        (true, Kind::Apfs) => name.chars().map(lower).collect(),
+        (true, _) => name.to_ascii_lowercase(),
+        (false, _) => name,
     }
+}
+
+/// A name with its accents apart, of those letters alone that HFS+ has had apart in each of its
+/// tables: of Latin, of Cyrillic, of Japanese and of Korean.
+fn parted(name: &str) -> String {
+    let mut all = String::new();
+    for one in name.chars() {
+        match one {
+            '\u{c0}'..='\u{17f}'
+            | '\u{401}'
+            | '\u{403}'
+            | '\u{407}'
+            | '\u{40c}'
+            | '\u{40e}'
+            | '\u{419}'
+            | '\u{439}'
+            | '\u{451}'
+            | '\u{453}'
+            | '\u{457}'
+            | '\u{45c}'
+            | '\u{45e}'
+            | '\u{304c}'..='\u{30fe}'
+            | '\u{ac00}'..='\u{d7a3}' => all.extend(std::iter::once(one).nfd()),
+            _ => all.push(one),
+        }
+    }
+    all
 }
 
 /// A path by each way to write what a volume may take for a sharp s, which has one letter in either
@@ -511,14 +577,13 @@ fn named(at: &Path) -> Option<String> {
     system::named(at)
 }
 
-/// Whether two names in the directory `at` are one where they differ in case alone; `None` where
-/// its volume does not say.
-fn folds(at: &Path) -> Option<bool> {
+/// What is known of the volume that the directory `at` is on.
+fn volume(at: &Path) -> Volume {
     #[cfg(test)]
-    if let Some(is) = told::with(|disk| disk.folds(at)) {
+    if let Some(is) = told::with(|disk| disk.volume(at)) {
         return is;
     }
-    system::folds(at)
+    system::volume(at)
 }
 
 #[cfg(target_os = "macos")]
@@ -529,6 +594,8 @@ mod system {
 
     use nix::fcntl::{FcntlArg, OFlag, fcntl, open};
     use nix::sys::stat::Mode;
+
+    use super::{Kind, Volume};
 
     pub(super) fn found(at: &Path) -> Option<PathBuf> {
         let opened = |how: i32| {
@@ -580,14 +647,29 @@ mod system {
         (got == 0 && !name.is_empty() && !name.contains('/')).then(|| name.to_owned())
     }
 
-    pub(super) fn folds(at: &Path) -> Option<bool> {
-        let at = CString::new(at.as_os_str().as_bytes()).ok()?;
+    pub(super) fn volume(at: &Path) -> Volume {
+        let Ok(at) = CString::new(at.as_os_str().as_bytes()) else {
+            let (folds, kind) = (None, Kind::Other);
+            return Volume { folds, kind };
+        };
         // SAFETY: `at` is a string that ends in NUL, and lives through the call.
-        match unsafe { libc::pathconf(at.as_ptr(), libc::_PC_CASE_SENSITIVE) } {
+        let folds = match unsafe { libc::pathconf(at.as_ptr(), libc::_PC_CASE_SENSITIVE) } {
             0 => Some(true),
             1 => Some(false),
             _ => None,
-        }
+        };
+        // SAFETY: it is of integers alone, for which zeroes are a value.
+        let mut seen: libc::statfs = unsafe { std::mem::zeroed() };
+        // SAFETY: `at` ends in NUL, and `seen` is what the call fills in.
+        let is_seen = unsafe { libc::statfs(at.as_ptr(), &raw mut seen) } == 0;
+        let name = seen.f_fstypename.iter().flat_map(|one| one.to_ne_bytes());
+        let name: Vec<u8> = name.take_while(|one| *one != 0).collect();
+        let kind = match &name[..] {
+            b"apfs" if is_seen => Kind::Apfs,
+            b"hfs" if is_seen => Kind::Hfs,
+            _ => Kind::Other,
+        };
+        Volume { folds, kind }
     }
 }
 
@@ -603,8 +685,8 @@ mod system {
         None
     }
 
-    pub(super) fn folds(_: &Path) -> Option<bool> {
-        Some(false)
+    pub(super) fn volume(_: &Path) -> super::Volume {
+        super::Volume::EXACT
     }
 }
 

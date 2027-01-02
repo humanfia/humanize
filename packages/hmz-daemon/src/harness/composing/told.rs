@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use unicode_normalization::UnicodeNormalization;
 
-use super::{Judged, compared, plainly};
+use super::{Judged, Kind, Volume as Compares, compared};
 
 /// Where the tree is found by its volume too.
 pub(crate) const VOLUME: &str = "/System/Volumes/Data";
@@ -22,8 +22,11 @@ thread_local! {
 pub(crate) enum Finds {
     /// Every case of it, a sharp s by any of its ways, and each form of an accent, as APFS.
     Folded,
-    /// Every case of it that is one letter for one, as what has a table of its own.
+    /// Every case of it that is one letter for one, and each form of an accent, by a table of its
+    /// own, as HFS+.
     Simply,
+    /// Every case of the letters of ASCII, as what is mounted from elsewhere.
+    Letters,
     /// Each form of an accent, as an APFS that tells cases apart.
     Cased,
     /// That name alone, as what is mounted from elsewhere.
@@ -34,9 +37,38 @@ impl Finds {
     fn by(self, name: &str) -> String {
         match self {
             Self::Folded => compared(name, Some(true)),
-            Self::Simply => plainly(name, true),
+            Self::Simply => {
+                let parted = name.chars().flat_map(|one| match one {
+                    '\u{c0}'..='\u{17f}' => one.to_string().nfd().collect(),
+                    _ => vec![one],
+                });
+                parted.map(|one| self.lower(one)).collect()
+            }
+            Self::Letters => name.to_ascii_lowercase(),
             Self::Cased => compared(name, Some(false)),
             Self::Exact => name.to_owned(),
+        }
+    }
+
+    /// A letter in the one case that it finds both by, where that is one letter too.
+    pub(crate) fn lower(self, one: char) -> char {
+        let is_folded = match self {
+            Self::Folded => one != '\u{1e9e}',
+            Self::Simply => matches!(one, 'A'..='Z' | '\u{c0}'..='\u{17f}' | '\u{391}'..='\u{3a9}'
+                | '\u{401}'..='\u{42f}'),
+            Self::Letters => one.is_ascii(),
+            Self::Cased | Self::Exact => false,
+        };
+        let mut all = one.to_lowercase();
+        let lower = all.next().filter(|_| is_folded && all.next().is_none());
+        lower.unwrap_or(one)
+    }
+
+    fn kind(self) -> Kind {
+        match self {
+            Self::Folded | Self::Cased => Kind::Apfs,
+            Self::Simply => Kind::Hfs,
+            Self::Letters | Self::Exact => Kind::Other,
         }
     }
 }
@@ -128,11 +160,12 @@ impl Disk {
         Some(self.has(within, name)?.to_string_lossy().into_owned())
     }
 
-    pub(super) fn folds(&self, at: &Path) -> Option<bool> {
-        match at.starts_with(&self.root) {
-            true => self.folds,
-            false => Some(true),
-        }
+    pub(super) fn volume(&self, at: &Path) -> Compares {
+        let (folds, kind) = match at.starts_with(&self.root) {
+            true => (self.folds, self.finds.kind()),
+            false => (Some(true), Kind::Apfs),
+        };
+        Compares { folds, kind }
     }
 }
 
@@ -236,7 +269,16 @@ const VOLUMES: &[Volume] = &[
         &["code", "CAF\u{c9}", "Strasse", "IX"],
     ),
     (None, Finds::Cased, &["code", "CAF\u{c9}", "Strasse", "IX"]),
-    (Some(true), Finds::Simply, &["Strasse"]),
+    (
+        Some(true),
+        Finds::Simply,
+        &["Strasse", "\u{1f7}x", "\u{1bf}x", "\u{212b}ngstrom"],
+    ),
+    (
+        Some(true),
+        Finds::Letters,
+        &["Strasse", "Cafe\u{301}", "\u{e5}ngstrom"],
+    ),
     (Some(false), Finds::Exact, &["code", "Cafe\u{301}"]),
 ];
 
@@ -254,7 +296,7 @@ pub(crate) struct World {
 }
 
 /// What is drawn, by the names one saying of it has: [`World::draws`].
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Said {
     pub(crate) rules: Vec<(String, String)>,
     pub(crate) work: String,
@@ -265,6 +307,24 @@ pub(crate) struct Said {
 }
 
 impl Said {
+    /// The same by the volume, each path of it that `other` has so.
+    pub(crate) fn by_the_ways_of(&self, other: &Self) -> Self {
+        let by = |plain: &String, other: &String| {
+            let is_by = other.starts_with(VOLUME) && !plain.starts_with(VOLUME);
+            format!("{}{plain}", if is_by { VOLUME } else { "" })
+        };
+        let rules = self.rules.iter().zip(&other.rules);
+        Self {
+            rules: rules
+                .map(|((plain, access), (other, _))| (by(plain, other), access.clone()))
+                .collect(),
+            work: by(&self.work, &other.work),
+            home: by(&self.home, &other.home),
+            second: by(&self.second, &other.second),
+            state: by(&self.state, &other.state),
+        }
+    }
+
     /// Where a rule lies, by what it is said as.
     fn lies(&self, rule: &str) -> String {
         let (head, rest) = rule.split_at(rule.find('/').unwrap_or(rule.len()));
@@ -436,8 +496,8 @@ impl World {
     }
 
     /// Whether its names are found in any case.
-    pub(crate) fn folds(&self) -> bool {
-        matches!(self.volume.1, Finds::Folded | Finds::Simply)
+    fn folds(&self) -> bool {
+        !matches!(self.volume.1, Finds::Cased | Finds::Exact)
     }
 
     /// Whether all that it takes for one is told apart from what it does not.
@@ -448,11 +508,16 @@ impl World {
         )
     }
 
-    /// Whether anybody can say of a path that it is not another: of a name that is not there yet,
-    /// this volume says no more of the form of its accents than one that takes both for one.
-    pub(crate) fn tells(&self, path: &str) -> bool {
-        let rest = &path[self.there(path).len()..];
-        self.volume.1 != Finds::Exact || rest.nfc().eq(rest.nfd())
+    /// A path of it by each form of the accents of what is not there yet that is one name with it.
+    pub(crate) fn forms(&self, path: &str) -> Vec<String> {
+        let (there, rest) = path.split_at(self.there(path).len());
+        let by = |one: &str| self.volume.1.by(one);
+        let forms: [String; 2] = [rest.nfc().collect(), rest.nfd().collect()];
+        let forms = forms
+            .into_iter()
+            .filter(|one| one != rest && by(one) == by(rest));
+        let all = [rest.to_owned()].into_iter().chain(forms);
+        all.map(|one| self.at(&format!("{there}{one}"))).collect()
     }
 
     /// A path of it as on disk.
@@ -501,11 +566,13 @@ impl World {
                 _ => said.push(one),
             }
         }
-        match (self.volume.1, random.once_in(2)) {
+        let said = match (self.volume.1, random.once_in(2)) {
             (Finds::Exact, _) => said,
             (_, true) => said.nfd().collect(),
             (_, false) => said.nfc().collect(),
-        }
+        };
+        let is_one = self.volume.1.by(&said) == self.volume.1.by(name);
+        if is_one { said } else { name.to_owned() }
     }
 
     /// A path of it by another name of it, by its volume where `way`.
@@ -747,6 +814,62 @@ pub(crate) const GIVEN: &[Given] = &[
             ("@/u/pr\u{131}vate/key", "write"),
         ],
     ),
+];
+
+/// What a volume says and what it finds names by, a name that a rule gives to write before it is
+/// there, another, and whether that is given too.
+pub(crate) const MISSING: &[(Option<bool>, Finds, [&str; 2], bool)] = &[
+    (
+        Some(false),
+        Finds::Exact,
+        ["caf\u{e9}", "cafe\u{301}"],
+        false,
+    ),
+    (
+        Some(false),
+        Finds::Exact,
+        ["cafe\u{301}", "caf\u{e9}"],
+        false,
+    ),
+    (None, Finds::Exact, ["caf\u{e9}", "cafe\u{301}"], false),
+    (
+        Some(true),
+        Finds::Letters,
+        ["caf\u{e9}", "cafe\u{301}"],
+        false,
+    ),
+    (
+        Some(true),
+        Finds::Letters,
+        ["cafe\u{301}", "caf\u{e9}"],
+        false,
+    ),
+    (Some(true), Finds::Letters, ["\u{e9}", "\u{c9}"], false),
+    (Some(true), Finds::Letters, ["Caf\u{e9}", "cAF\u{e9}"], true),
+    (Some(true), Finds::Simply, ["\u{1f7}", "\u{1bf}"], false),
+    (Some(true), Finds::Simply, ["\u{212b}", "\u{c5}"], false),
+    (Some(true), Finds::Simply, ["\u{c5}", "\u{212b}"], false),
+    (
+        Some(true),
+        Finds::Simply,
+        ["caf\u{e9}", "cafe\u{301}"],
+        true,
+    ),
+    (Some(true), Finds::Simply, ["Caf\u{e9}", "CAF\u{c9}"], true),
+    (
+        Some(true),
+        Finds::Folded,
+        ["cafe\u{301}", "caf\u{e9}"],
+        true,
+    ),
+    (Some(true), Finds::Folded, ["Caf\u{e9}", "CAF\u{c9}"], true),
+    (
+        Some(false),
+        Finds::Cased,
+        ["caf\u{e9}", "cafe\u{301}"],
+        true,
+    ),
+    (Some(false), Finds::Cased, ["Cafe", "cafe"], false),
 ];
 
 /// The tree that [`GIVEN`] is of.

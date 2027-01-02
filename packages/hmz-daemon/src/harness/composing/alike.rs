@@ -3,9 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::fence::{Fence, Machine};
-use super::judged::told::{
-    self, Disk, Finds, GIVEN, Plainly, Random, Said, TREE, VOLUME, World, placed, said, tree,
-};
+use super::judged::told::{GIVEN, Plainly, Random, Said, TREE, VOLUME, World, placed, said, tree};
 use super::session::{Seen, level};
 use crate::wire::harness::Access;
 
@@ -68,6 +66,9 @@ fn counted(sets: usize, seed: u64) -> ([usize; 3], Vec<String>) {
                     continue;
                 }
             };
+            let ways = plain.by_the_ways_of(&other);
+            let by_ways = (ways != plain).then(|| drawn(&ways).unwrap());
+            let by_ways = by_ways.as_ref().unwrap_or(&is);
             let rules = [Plainly::of(&plain, &plain), Plainly::of(&plain, &other)];
             for (path, way) in world
                 .asked()
@@ -77,11 +78,17 @@ fn counted(sets: usize, seed: u64) -> ([usize; 3], Vec<String>) {
                 let volume = if way { VOLUME } else { "" };
                 let at = world.at(path);
                 let by = world.other(&mut random, path, way);
-                let want = level(Some(&is), Path::new(&format!("{volume}{at}")));
+                let plain = format!("{volume}{at}");
+                let want = level(Some(&is), Path::new(&plain));
                 let found = level(Some(&again), Path::new(&by));
                 asked[want as usize] += 1;
-                if !way && want != found {
-                    wrong.push(format!("{by}: {found:?} for {want:?} by {other:?}"));
+                // By the volume, what the rules as on disk give where the same are by that.
+                let same = match way {
+                    true => level(Some(by_ways), Path::new(&plain)),
+                    false => want,
+                };
+                if same != found {
+                    wrong.push(format!("{by}: {found:?} for {same:?} by {other:?}"));
                 }
                 // By the rules alone: no more than they give, and all of it where the volume is
                 // known to take for one what it does.
@@ -93,7 +100,6 @@ fn counted(sets: usize, seed: u64) -> ([usize; 3], Vec<String>) {
                         true => (found as usize, rules.by_volume(&at)),
                     };
                     let is_less = |most| world.is_known() && found < most;
-                    let most = most.filter(|_| world.tells(path));
                     if let Some(most) = most.filter(|most| found > *most || is_less(*most)) {
                         wrong.push(format!("{by}: {found} for {most} of {other:?}"));
                     }
@@ -246,10 +252,14 @@ fn tells_cases_apart(root: &str) {
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn what_is_kept_is_given_by_no_rule_of_a_name_beside_it() {
+    use super::judged::told::{self, Disk, Finds};
+
     for (folds, finds, [kept, given]) in [
         (None, Finds::Cased, ["a", "A"]),
         (Some(true), Finds::Simply, ["Masse", "Ma\u{df}e"]),
         (Some(true), Finds::Simply, ["\u{1c90}", "\u{10d0}"]),
+        (Some(true), Finds::Simply, ["\u{1f7}", "\u{1bf}"]),
+        (Some(true), Finds::Letters, ["caf\u{e9}", "cafe\u{301}"]),
         (Some(false), Finds::Exact, ["caf\u{e9}", "cafe\u{301}"]),
     ] {
         for [kept, given] in [[kept, given], [given, kept]] {
@@ -309,6 +319,33 @@ fn what_is_kept_is_given_by_no_rule_of_a_name_beside_it() {
     }
 }
 
+/// A rule gives what is not there yet by the names alone that its volume surely takes for its own,
+/// and once the other of two is there too.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn what_is_not_there_yet_is_given_by_no_name_that_may_be_another() {
+    use super::judged::told::{self, Disk, MISSING};
+
+    for (folds, finds, [name, other], is_one) in MISSING {
+        for is_there in [false, true] {
+            let there = if is_there {
+                format!("p/{other}")
+            } else {
+                "p".to_owned()
+            };
+            let (_tree, root, _put) = tree(&within(), *folds, &[&there]);
+            let _told = told::put(Disk::new(root.clone().into(), *folds).by(*finds));
+            let rule = format!("@/p/{name}");
+            let rules = [("/", "read"), ("@/p", "read"), (rule.as_str(), "write")];
+            let seen = drawn(&said(&root, &rules, "elsewhere")).unwrap();
+            let of = |name: &str| given_of(&seen, &format!("{root}/p/{name}/x"));
+            let want = if *is_one { "write" } else { "read" };
+            let case = format!("{finds:?}: {other} for {name}, {is_there}");
+            assert_eq!([of(name), of(other)], ["write", want], "{case}");
+        }
+    }
+}
+
 /// The same of a volume of a Mac itself, by what the system says of it.
 #[cfg(target_os = "macos")]
 mod on_a_mac {
@@ -327,13 +364,18 @@ mod on_a_mac {
     }
 
     #[test]
+    fn the_state_of_a_cli_opens_nothing_that_is_kept_in_it() {
+        opens_nothing_in_a_state();
+    }
+
+    #[test]
     fn a_rule_through_a_link_grants_nothing_of_its_own() {
         grants_nothing_through_a_link();
     }
 
     #[test]
     fn a_volume_that_tells_cases_apart_has_a_rule_for_each() {
-        let volume = told::Image::new(&within());
+        let volume = super::super::judged::told::Image::new(&within());
         tells_cases_apart(&volume.root());
     }
 }
@@ -343,6 +385,8 @@ mod on_a_mac {
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn what_the_system_does_not_tell_of_is_refused() {
+    use super::judged::told::{self, Disk};
+
     for other in ["/.vol/1/2", "/elsewhere/else", "no/path"] {
         let (_tree, root, _put) = tree(&within(), Some(true), &["u/astray", "u/shut"]);
         let mut disk = Disk::new(root.clone().into(), Some(true));
@@ -364,8 +408,13 @@ fn what_the_system_does_not_tell_of_is_refused() {
 
 /// What a CLI writes whatever the rules opens nothing that a rule keeps in it, where that is kept
 /// beneath another such rule too, and by whatever link the one or the other is said.
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn the_state_of_a_cli_opens_nothing_that_is_kept_in_it() {
+    opens_nothing_in_a_state();
+}
+
+fn opens_nothing_in_a_state() {
     let (_tree, root, _put) = tree(&within(), Some(true), &["u/state/kept", "u/beside"]);
     std::os::unix::fs::symlink(format!("{root}/u/state"), format!("{root}/u/link")).unwrap();
     for above in ["none", "read"] {
