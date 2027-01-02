@@ -234,9 +234,9 @@
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "<machine>-with-glibc2.43",
+     "machine": "<machine>",
      "made": "<time>",
-     "python": "<version>",
+     "python": "",
      "redacted": [
       "every account's own variables, by value, less what the run says it ran",
       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -318,9 +318,9 @@
        "manifest.json"
       ],
       "humanize": "0.0.0",
-      "machine": "<machine>-with-glibc2.43",
+      "machine": "<machine>",
       "made": "<time>",
-      "python": "<version>",
+      "python": "",
       "redacted": [
        "every account's own variables, by value, less what the run says it ran",
        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -488,9 +488,9 @@
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "<machine>-with-glibc2.43",
+     "machine": "<machine>",
      "made": "<time>",
-     "python": "<version>",
+     "python": "",
      "redacted": [
       "every account's own variables, by value, less what the run says it ran",
       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -573,9 +573,9 @@
        "manifest.json"
       ],
       "humanize": "0.0.0",
-      "machine": "<machine>-with-glibc2.43",
+      "machine": "<machine>",
       "made": "<time>",
-      "python": "<version>",
+      "python": "",
       "redacted": [
        "every account's own variables, by value, less what the run says it ran",
        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -1332,6 +1332,8 @@
     "data/hmz/epics/<root>-project/<stamp 4>/epic.jsonl": "written",
     "data/hmz/epics/<root>-project/<stamp 4>/manifest.json": "new, -rw-r--r--",
     "data/hmz/epics/<root>-project/<stamp 5>/epic.jsonl": "written",
+    "data/hmz/flowverses/more/installed/other": "drwxr-xr-x to drwx------",
+    "data/hmz/flowverses/theirs/installed/inner": "drwxr-xr-x to drwx------",
     "data/hmz/harnessdrivers/echo-cli": "gone",
     "data/hmz/harnessdrivers/echo-cli/.installed.json": "gone",
     "data/hmz/harnessdrivers/echo-cli/echo_cli_driver.py": "gone",
@@ -1371,15 +1373,22 @@
     "run/hmz/hosts/07.json": "gone",
     "run/hmz/hosts/08.json": "gone",
     "run/hmz/hosts/09.json": "written",
+    "run/hmz/hosts/09.json.lock": "written",
     "run/hmz/name": "new, -rw-------",
-    "srv/own.git/refs/heads/main": "written"
+    "run/hmz/node.json": "new, -rw-------",
+    "run/hmz/node.json.lock": "new, -rw-------",
+    "run/hmz/node.log": "new, -rw-------",
+    "run/hmz/node.sock": "new, srw-------",
+    "srv/own.git/refs/heads/main": "written",
+    "state/hmz/machine-id": "new, -rw-------",
+    "state/hmz/notices.last": "new, -rw-------"
    }
   },
   {
    "case": "not as it was of the indexes of clones",
    "found": {
-    "data/hmz/flowverses/more/clones/<hex 5>/.git/index": "written",
-    "data/hmz/flowverses/theirs/clones/<hex 6>/.git/index": "written",
+    "data/hmz/flowverses/more/clones/<hex 5>/.git/index": "as it was",
+    "data/hmz/flowverses/theirs/clones/<hex 6>/.git/index": "as it was",
     "project/.git/index": "as it was",
     "run/hmz/backup/own/.git/index": "written",
     "run/hmz/pinned/<hex 7>/<hex 8>/.git/index": "as it was",
@@ -1399,7 +1408,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/manifest.json": {
    "mode": "0o644",
-   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"<machine>-with-glibc2.43\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"@local/works:carries\",\n    \"task\": \"killed midway\",\n    \"began\": \"<time>\",\n    \"ended\": \"\",\n    \"how\": \"left unfinished\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"<hex 3>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"worker\",\n      \"name\": \"Heir2\",\n      \"backend\": \"claude\",\n      \"model\": \"claude-haiku-4-5\",\n      \"effort\": \"auto\",\n      \"provider\": \"\",\n      \"runs\": \"claude/claude-haiku-4-5:auto\"\n    }\n  ],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"<root>/bin/claude\",\n      \"version\": \"2.1.0 (Claude Code)\",\n      \"sha256\": \"<hex 2>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"\",\n  \"machine\": \"<machine>\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"@local/works:carries\",\n    \"task\": \"killed midway\",\n    \"began\": \"<time>\",\n    \"ended\": \"\",\n    \"how\": \"left unfinished\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"<hex 3>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"worker\",\n      \"name\": \"Heir2\",\n      \"backend\": \"claude\",\n      \"model\": \"claude-haiku-4-5\",\n      \"effort\": \"auto\",\n      \"provider\": \"\",\n      \"runs\": \"claude/claude-haiku-4-5:auto\"\n    }\n  ],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"<root>/bin/claude\",\n      \"version\": \"2.1.0 (Claude Code)\",\n      \"sha256\": \"<hex 2>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
   },
   "data/hmz/epics/<root>-project/<stamp 2>/.held": {
    "mode": "0o600",
@@ -1431,17 +1440,11 @@
   },
   "data/hmz/epics/<root>-project/<stamp 4>/manifest.json": {
    "mode": "0o644",
-   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"<machine>-with-glibc2.43\",\n  \"epic\": \"<stamp 4>\",\n  \"run\": {\n    \"flow\": \"@local/works:works\",\n    \"task\": \"returns\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"<hex 3>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"worker\",\n      \"name\": \"Heir3\",\n      \"backend\": \"claude\",\n      \"model\": \"claude-haiku-4-5\",\n      \"effort\": \"auto\",\n      \"provider\": \"\",\n      \"runs\": \"claude/claude-haiku-4-5:auto\"\n    }\n  ],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"<root>/bin/claude\",\n      \"version\": \"2.1.0 (Claude Code)\",\n      \"sha256\": \"<hex 2>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"\",\n  \"machine\": \"<machine>\",\n  \"epic\": \"<stamp 4>\",\n  \"run\": {\n    \"flow\": \"@local/works:works\",\n    \"task\": \"returns\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"<hex 3>\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"worker\",\n      \"name\": \"Heir3\",\n      \"backend\": \"claude\",\n      \"model\": \"claude-haiku-4-5\",\n      \"effort\": \"auto\",\n      \"provider\": \"\",\n      \"runs\": \"claude/claude-haiku-4-5:auto\"\n    }\n  ],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"<root>/bin/claude\",\n      \"version\": \"2.1.0 (Claude Code)\",\n      \"sha256\": \"<hex 2>\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
   },
   "data/hmz/epics/<root>-project/<stamp 5>/epic.jsonl": {
    "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"@local/works:works\", \"task\": \"raises\", \"workspace\": \"<root>/project\", \"resumable\": false, \"ref\": \"works:works\", \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Heir1\"}], \"envs\": [], \"params\": {\"how\": \"raises\"}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"backup\": [\"own\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"end\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
-  },
-  "data/hmz/flowverses/more/clones/<hex 5>/.git/index": {
-   "bytes": 489
-  },
-  "data/hmz/flowverses/theirs/clones/<hex 6>/.git/index": {
-   "bytes": 579
   }
  },
  "told": [

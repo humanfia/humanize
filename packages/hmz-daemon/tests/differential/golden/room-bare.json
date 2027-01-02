@@ -21,49 +21,20 @@
    "session": "test"
   },
   {
+   "error": {
+    "code": -32603,
+    "message": "Something went wrong here: [Errno 13] Permission denied: '<root>/config/hmz/.settings.toml.<which>'"
+   },
    "method": "settings.set",
    "params": {
     "details": true
-   },
-   "result": {
-    "ai_chan": "",
-    "backup": {
-     "defaults": [],
-     "targets": []
-    },
-    "chat": "",
-    "details": true,
-    "every_epic": false,
-    "flow": "",
-    "flows": [],
-    "harness_sessions": false,
-    "ice_servers": [],
-    "listen": [],
-    "look": {
-     "appearance": "auto",
-     "language": "",
-     "theme": ""
-    },
-    "notifications": {
-     "kinds": {
-      "asked": true,
-      "done": true,
-      "failed": true,
-      "listening": true,
-      "stopped": true
-     },
-     "system": true
-    },
-    "prefer": "native",
-    "reports": false,
-    "workspace": "<root>/home"
    },
    "session": "test"
   },
   {
    "error": {
-    "code": 503,
-    "message": "The secrets could not be written: [Errno 13] Permission denied: '<root>/data/hmz/.secrets.json.<which>'"
+    "code": -32603,
+    "message": "Something went wrong here: The secrets could not be written: [Errno 13] Permission denied: '<root>/data/hmz/.secrets.json.<which>'"
    },
    "method": "secrets.generate",
    "params": {
@@ -90,7 +61,7 @@
   {
    "error": {
     "code": 400,
-    "message": "PermissionError: [Errno 13] Permission denied: '<root>/data/hmz/chats'"
+    "message": "The record cannot be made: [Errno 13] Permission denied: '<root>/data/hmz/chats'"
    },
    "method": "chat.start",
    "params": {

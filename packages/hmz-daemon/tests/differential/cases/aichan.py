@@ -68,31 +68,15 @@ def scripted(on: Side) -> None:
 
 
 def settled(on: Side) -> None:
-    """Has what both hosts do for this harness, each its own way, read the same.
-
-    Python has it in a process of its own: it calls her tools itself, so that it is told of one
-    that fails without what kind of failure that is. One that asks for them over their server, as
-    every other does, is told it by either.
-    """
+    """Has what is a matter of time read the same, and an answer of the daemon as what it says."""
     for one in on.kept:
         told = one.get("told", {})
         if told.get("type") == "usage":
             # Whether the last turn is priced yet is a matter of time.
             told["cost_complete"] = told["cost_accounted"] = "<in time>"
         match told.get("text", "").partition(": "):
-            case ("failed", _, why):
-                told["text"] = f"failed: {_failure(why)}"
             case ("said", _, said) if said.startswith("{"):
                 told["text"] = {"said": json.loads(said)}
-
-
-def _failure(why: str) -> str:
-    """What a tool failed with, a call that is not as its schema says being told in one line."""
-    kind, found, rest = why.partition(": ")
-    if found and kind in {"Refused", "ValidationError"}:
-        return rest
-    wrong = re.findall(r"(?m)^(\S+)\n  (.*?) \[type=", why)
-    return "; ".join(f"{at}: {what}" for at, what in wrong) or why
 
 
 def reached(on: Side, preset: str, **scope: Any) -> None:
@@ -197,7 +181,7 @@ def follows(
 
 
 def remembered(on: Side, client: Session, at: dict[str, Any]) -> None:
-    """Waits until what she last said is kept, which either daemon looks for now and then."""
+    """Waits until what she last said is kept, which the daemon looks for now and then."""
     client.call("chat.say", **at, text="thanks")
     said = client.until(listens)["text"]
 

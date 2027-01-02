@@ -122,13 +122,13 @@
     "calls": [
      {
       "depth": 1,
-      "done": 1,
+      "done": 1.0,
       "id": 0,
       "name": "watched",
       "parent": null,
       "ref": "watched:watched",
       "seconds": "<float>",
-      "total": 3
+      "total": 3.0
      },
      {
       "depth": 2,
@@ -243,13 +243,13 @@
     "calls": [
      {
       "depth": 1,
-      "done": 1,
+      "done": 1.0,
       "id": 0,
       "name": "watched",
       "parent": null,
       "ref": "watched:watched",
       "seconds": "<float>",
-      "total": 3
+      "total": 3.0
      },
      {
       "depth": 2,
@@ -1612,13 +1612,13 @@
      "calls": [
       {
        "depth": 1,
-       "done": 1,
+       "done": 1.0,
        "id": 0,
        "name": "watched",
        "parent": null,
        "ref": "watched:watched",
        "since": "<float>",
-       "total": 3
+       "total": 3.0
       },
       {
        "depth": 2,
@@ -1902,7 +1902,6 @@
     },
     "sessions": {
      "open": [
-      "<agent 1>/1",
       "<agent 2>/1"
      ],
      "run": 1,

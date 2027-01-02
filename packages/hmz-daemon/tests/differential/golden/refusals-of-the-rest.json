@@ -35,6 +35,18 @@
    "session": "test"
   },
   {
+   "method": "workspaces.forget",
+   "params": {
+    "idem": "another-method's",
+    "workspace": "<root>/gone"
+   },
+   "result": {
+    "here": "",
+    "workspaces": []
+   },
+   "session": "test"
+  },
+  {
    "case": "refused",
    "found": {
     "accounts.copy": {
@@ -42,9 +54,10 @@
      "cli: empty": "404  has no account called nobody.",
      "cli: null": "-32602 accounts.copy takes cli as string.",
      "cli: odd": "404 no such/\n has no account called nobody.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 accounts.copy takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 accounts.copy takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 accounts.copy takes idem as 1 to 64 characters.",
      "idem: null": "-32602 accounts.copy takes idem as string.",
      "idem: odd": "404 nobody has no account called nobody.",
      "into: another type": "-32602 accounts.copy takes into as string.",
@@ -71,9 +84,10 @@
      "cli: empty": "404  has no account called nobody to correct.",
      "cli: null": "-32602 accounts.correct takes cli as string.",
      "cli: odd": "404 no such/\n has no account called nobody to correct.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 accounts.correct takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 accounts.correct takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 accounts.correct takes idem as 1 to 64 characters.",
      "idem: null": "-32602 accounts.correct takes idem as string.",
      "idem: odd": "404 nobody has no account called nobody to correct.",
      "name: another type": "-32602 accounts.correct takes name as string.",
@@ -95,9 +109,10 @@
      "cli: empty": "400  has no way in called key.",
      "cli: null": "-32602 accounts.create takes cli as string.",
      "cli: odd": "400 no such/\n has no way in called key.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 accounts.create takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 accounts.create takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 accounts.create takes idem as 1 to 64 characters.",
      "idem: null": "-32602 accounts.create takes idem as string.",
      "idem: odd": "400 nobody has no way in called key.",
      "name: another type": "-32602 accounts.create takes name as string.",
@@ -133,9 +148,10 @@
      "cli: empty": "400  has no way in called key.",
      "cli: null": "-32602 accounts.login takes cli as string.",
      "cli: odd": "400 no such/\n has no way in called key.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 accounts.login takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 accounts.login takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 accounts.login takes idem as 1 to 64 characters.",
      "idem: null": "-32602 accounts.login takes idem as string.",
      "idem: odd": "400 nobody has no way in called key.",
      "name: another type": "-32602 accounts.login takes name as string.",
@@ -158,9 +174,10 @@
      "cli: empty": "404  has no account called nobody.",
      "cli: null": "-32602 accounts.models takes cli as string.",
      "cli: odd": "404 no such/\n has no account called nobody.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 accounts.models takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 accounts.models takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 accounts.models takes idem as 1 to 64 characters.",
      "idem: null": "-32602 accounts.models takes idem as string.",
      "idem: odd": "404 nobody has no account called nobody.",
      "name: another type": "-32602 accounts.models takes name as string.",
@@ -197,9 +214,10 @@
      "cli: empty": "400 : unknown agent",
      "cli: null": "-32602 accounts.remove takes cli as string.",
      "cli: odd": "400 no such/\n: unknown agent",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 accounts.remove takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 accounts.remove takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 accounts.remove takes idem as 1 to 64 characters.",
      "idem: null": "-32602 accounts.remove takes idem as string.",
      "idem: odd": "400 nobody: unknown agent",
      "name: another type": "-32602 accounts.remove takes name as string.",
@@ -222,9 +240,10 @@
      "unexpected": "-32602 backups.epics takes no unexpected."
     },
     "backups.pull": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 backups.pull takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 backups.pull takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 backups.pull takes idem as 1 to 64 characters.",
      "idem: null": "-32602 backups.pull takes idem as string.",
      "idem: odd": "400 No backup target is named nobody.",
      "key: another type": "-32602 backups.pull takes key as string.",
@@ -294,7 +313,7 @@
      "data: another type": "-32602 files.write takes data as string.",
      "data: empty": "404 There is no file nobody.",
      "data: null": "-32602 files.write takes data as string.",
-     "data: odd": "400 data is not base64.",
+     "data: odd": "-32602 data is not base64.",
      "handle: another type": "-32602 files.write takes handle as string.",
      "handle: empty": "404 There is no file .",
      "handle: null": "-32602 files.write takes handle as string.",
@@ -307,7 +326,7 @@
      "offset: a fraction": "-32602 files.write takes offset as integer.",
      "offset: another type": "-32602 files.write takes offset as integer.",
      "offset: null": "-32602 files.write takes offset as integer.",
-     "offset: past its minimum": "404 There is no file nobody.",
+     "offset: past its minimum": "-32602 files.write takes offset as integer from 0.",
      "offset: vast": "404 There is no file nobody.",
      "unexpected": "-32602 files.write takes no unexpected."
     },
@@ -358,7 +377,7 @@
      "flow: odd": "400 'no such/' is not a flow's name, [@<flowverse>/]<flow>; a path starts with ./, / or ~",
      "flow_env: another type": "-32602 flows.check takes flow_env as string or null.",
      "flow_env: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
-     "flow_env: odd": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "flow_env: odd": "400 -e 'flow_env=no such/': 'no such' is not a driver; one of apple-container, docker, local, slurm, ssh, swarm",
      "no flow": "-32602 flows.check needs flow.",
      "no workspace": "-32602 flows.check needs workspace.",
      "nobody": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
@@ -387,9 +406,10 @@
      "flow: empty": "400 there is no flow called  to copy",
      "flow: null": "-32602 flows.fork takes flow as string.",
      "flow: odd": "400 there is no flow called no such/\n to copy",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 flows.fork takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 flows.fork takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 flows.fork takes idem as 1 to 64 characters.",
      "idem: null": "-32602 flows.fork takes idem as string.",
      "idem: odd": "400 there is no flow called nope to copy",
      "no flow": "-32602 flows.fork needs flow.",
@@ -518,9 +538,10 @@
      "flow: empty": "404  is not a flow on offer here.",
      "flow: null": "-32602 flows.setup takes flow as string.",
      "flow: odd": "404 no such/\n is not a flow on offer here.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 flows.setup takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 flows.setup takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 flows.setup takes idem as 1 to 64 characters.",
      "idem: null": "-32602 flows.setup takes idem as string.",
      "idem: odd": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
      "no flow": "-32602 flows.setup needs flow.",
@@ -547,9 +568,10 @@
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
     },
     "flowverses.add": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 flowverses.add takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 flowverses.add takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 flowverses.add takes idem as 1 to 64 characters.",
      "idem: null": "-32602 flowverses.add takes idem as string.",
      "idem: odd": "400 './nope' is a relative path; name it whole",
      "name: another type": "-32602 flowverses.add takes name as string.",
@@ -571,9 +593,10 @@
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
     },
     "flowverses.fetch": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 flowverses.fetch takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 flowverses.fetch takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 flowverses.fetch takes idem as 1 to 64 characters.",
      "idem: null": "-32602 flowverses.fetch takes idem as string.",
      "idem: odd": "400 no flowverse called 'nobody'",
      "name: another type": "-32602 flowverses.fetch takes name as string.",
@@ -610,9 +633,10 @@
      "flow: empty": "400 '' is not a flow's name, [@<flowverse>/]<flow>",
      "flow: null": "-32602 flowverses.install takes flow as string.",
      "flow: odd": "400 'no such/\\n' is not a flow's name, [@<flowverse>/]<flow>",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 flowverses.install takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 flowverses.install takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 flowverses.install takes idem as 1 to 64 characters.",
      "idem: null": "-32602 flowverses.install takes idem as string.",
      "idem: odd": "400 official has not been fetched yet; fetch it first",
      "nobody": "400 official has not been fetched yet; fetch it first",
@@ -661,9 +685,10 @@
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
     },
     "flowverses.remove": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 flowverses.remove takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 flowverses.remove takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 flowverses.remove takes idem as 1 to 64 characters.",
      "idem: null": "-32602 flowverses.remove takes idem as string.",
      "idem: odd": {
       "answered": [
@@ -733,9 +758,10 @@
      "flow: empty": "400 '' is not a flow's name, [@<flowverse>/]<flow>",
      "flow: null": "-32602 flowverses.uninstall takes flow as string.",
      "flow: odd": "400 'no such/\\n' is not a flow's name, [@<flowverse>/]<flow>",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 flowverses.uninstall takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 flowverses.uninstall takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 flowverses.uninstall takes idem as 1 to 64 characters.",
      "idem: null": "-32602 flowverses.uninstall takes idem as string.",
      "idem: odd": {
       "answered": [
@@ -863,9 +889,10 @@
      "unexpected": "-32602 nous.check takes no unexpected."
     },
     "nous.clear": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 nous.clear takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 nous.clear takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 nous.clear takes idem as 1 to 64 characters.",
      "idem: null": "-32602 nous.clear takes idem as string.",
      "idem: odd": "404 Nothing is written down against nobody.",
      "name: another type": "-32602 nous.clear takes name as string.",
@@ -891,9 +918,10 @@
      "unexpected": "-32602 nous.list takes no unexpected."
     },
     "nous.rename": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 nous.rename takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 nous.rename takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 nous.rename takes idem as 1 to 64 characters.",
      "idem: null": "-32602 nous.rename takes idem as string.",
      "idem: odd": "400 'nobody' is no virtual nous written down",
      "name: another type": "-32602 nous.rename takes name as string.",
@@ -911,9 +939,10 @@
      "unexpected": "-32602 nous.rename takes no unexpected."
     },
     "nous.scan": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 nous.scan takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 nous.scan takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 nous.scan takes idem as 1 to 64 characters.",
      "idem: null": "-32602 nous.scan takes idem as string.",
      "idem: odd": {
       "answered": [
@@ -944,9 +973,10 @@
     "nous.set": {
      "graph: an object": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
      "graph: text": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 nous.set takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 nous.set takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 nous.set takes idem as 1 to 64 characters.",
      "idem: null": "-32602 nous.set takes idem as string.",
      "idem: odd": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
      "name: another type": "-32602 nous.set takes name as string.",
@@ -1019,7 +1049,7 @@
       ]
      },
      "env: null": "-32602 paths.list takes env as string.",
-     "env: odd": "400 -e 'workspace=no such/\\n/~': expected <role>=<driver>[@<provider>][/<workdir>]",
+     "env: odd": "404 -e 'workspace=no such/\\n/~': expected <role>=<driver>[@<provider>][/<workdir>]",
      "files: another type": "-32602 paths.list takes files as boolean.",
      "files: null": "-32602 paths.list takes files as boolean.",
      "hidden: another type": "-32602 paths.list takes hidden as boolean.",
@@ -1139,9 +1169,10 @@
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
     },
     "runs.backup": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 runs.backup takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 runs.backup takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 runs.backup takes idem as 1 to 64 characters.",
      "idem: null": "-32602 runs.backup takes idem as string.",
      "idem: odd": "404 There is no epic nobody.",
      "name: another type": "-32602 runs.backup takes name as string.",
@@ -1180,9 +1211,10 @@
      "handle: empty": "404 There is no file .",
      "handle: null": "-32602 runs.import takes handle as string.",
      "handle: odd": "404 There is no file no such/\n.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 runs.import takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 runs.import takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 runs.import takes idem as 1 to 64 characters.",
      "idem: null": "-32602 runs.import takes idem as string.",
      "idem: odd": "-32602 runs.import takes handle or path, one of them.",
      "nobody": "-32602 runs.import takes handle or path, one of them.",
@@ -1411,9 +1443,10 @@
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
     },
     "secrets.generate": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 secrets.generate takes idem as string.",
-     "idem: empty": "400 No Body is not a secret name.",
-     "idem: long": "400 No Body is not a secret name.",
+     "idem: empty": "-32602 secrets.generate takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 secrets.generate takes idem as 1 to 64 characters.",
      "idem: null": "-32602 secrets.generate takes idem as string.",
      "idem: odd": "400 No Body is not a secret name.",
      "name: another type": "-32602 secrets.generate takes name as string.",
@@ -1431,9 +1464,10 @@
      "unexpected": "-32602 secrets.list takes no unexpected."
     },
     "secrets.revoke": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 secrets.revoke takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 secrets.revoke takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 secrets.revoke takes idem as 1 to 64 characters.",
      "idem: null": "-32602 secrets.revoke takes idem as string.",
      "idem: odd": "404 There is no secret nobody.",
      "name: another type": "-32602 secrets.revoke takes name as string.",
@@ -1445,9 +1479,10 @@
      "unexpected": "-32602 secrets.revoke takes no unexpected."
     },
     "secrets.rotate": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 secrets.rotate takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 secrets.rotate takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 secrets.rotate takes idem as 1 to 64 characters.",
      "idem: null": "-32602 secrets.rotate takes idem as string.",
      "idem: odd": "404 There is no secret nobody.",
      "name: another type": "-32602 secrets.rotate takes name as string.",
@@ -1459,9 +1494,10 @@
      "unexpected": "-32602 secrets.rotate takes no unexpected."
     },
     "settings.forget": {
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 settings.forget takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 settings.forget takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 settings.forget takes idem as 1 to 64 characters.",
      "idem: null": "-32602 settings.forget takes idem as string.",
      "idem: odd": {
       "answered": [
@@ -1701,9 +1737,10 @@
      ],
      "ice_servers: null": "-32602 settings.set takes ice_servers as array.",
      "ice_servers: of others": "400 ice_servers is a list of {urls, username, credential}.",
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 settings.set takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 settings.set takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 settings.set takes idem as 1 to 64 characters.",
      "idem: null": "-32602 settings.set takes idem as string.",
      "idem: odd": {
       "answered": [
@@ -1877,9 +1914,10 @@
      "here: relative, and changed": [
       "<root>/config/hmz/settings.toml"
      ],
+     "idem: another method's": "409 That idem key was used for another method.",
      "idem: another type": "-32602 workspaces.add takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 workspaces.add takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 workspaces.add takes idem as 1 to 64 characters.",
      "idem: null": "-32602 workspaces.add takes idem as string.",
      "idem: odd": {
       "answered": [
@@ -1899,7 +1937,6 @@
       ]
      },
      "nobody, and changed": [
-      "<root>/config/hmz/.settings.toml.lock",
       "<root>/config/hmz/settings.toml"
      ],
      "nothing": "-32602 workspaces.add needs workspace.",
@@ -1950,9 +1987,15 @@
      "here: relative, and changed": [
       "<root>/config/hmz/settings.toml"
      ],
+     "idem: another method's": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
      "idem: another type": "-32602 workspaces.forget takes idem as string.",
-     "idem: empty": "409 That idem key was used for another method.",
-     "idem: long": "409 That idem key was used for another method.",
+     "idem: empty": "-32602 workspaces.forget takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 workspaces.forget takes idem as 1 to 64 characters.",
      "idem: null": "-32602 workspaces.forget takes idem as string.",
      "idem: odd": {
       "answered": [

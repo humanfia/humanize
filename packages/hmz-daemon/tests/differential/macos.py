@@ -13,7 +13,7 @@ import sys
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Iterator
 
 HERE = sys.platform == "darwin"
 
@@ -22,7 +22,6 @@ _NO_TERMINALS = "Landlock holds this fence without pseudo-terminals"
 #: The handle Linux has of a file, as a record says it of the file its lock is.
 _HANDLE = re.compile(r', (\\*)"handle\1": \1"[^"\\]*:<hex \d+>\1"')
 _HEX = re.compile(r"<hex (\d+)>")
-_RECORD = re.compile(r"/told/(\d+)/records/(\d+)(?=/|$)")
 #: The same, in what an agent is told of a conversation.
 _NOTICED = re.compile(rf"^- [^\n]* \[notice\]: {_NO_TERMINALS}[^\n]*\n", re.MULTILINE)
 
@@ -113,6 +112,12 @@ _MEANT: dict[str, dict[str, tuple[str, str]]] = {
             f'.*"account": "mine", "cli": "claude", "why": "{_REFUSED}".*',
         ),
     },
+    "amounts-of-a-machine": {
+        r"/files/data/hmz/epics/<root>-project/<stamp [12]>/host\.log": (
+            "on Linux alone a machine is looked at for being this one",
+            "<absent>",
+        )
+    },
     "desk-files": {"/calls/(13|20)/found/entries": _SETTINGS},
     "desk-outside": {
         "/calls/45/found/error/message": (_WORDS, "grep: parentheses not balanced"),
@@ -144,7 +149,7 @@ _MEANT: dict[str, dict[str, tuple[str, str]]] = {
             "<absent>",
         ),
     },
-    **{f"lived-talks-{one}": _TALKS for one in ("0-4-5", "0-5-0-beta-1", "3c92922b0")},
+    **{f"lived-talks-{one}": _TALKS for one in ("0-4-5", "0-5-0-beta-1")},
     **{
         f"whole-unforked-{how}": {
             "/files/.*/epic.jsonl/text": (
@@ -197,7 +202,7 @@ def _machine() -> str:
 
 
 def as_recorded(said: Any) -> Any:
-    """What a side did on a Mac, by the names the same has on Linux."""
+    """What a daemon did on a Mac, by the names the same has on Linux."""
     match said:
         case dict():
             named = {
@@ -290,27 +295,3 @@ def recorded(case: str, golden: dict[str, Any]) -> dict[str, Any]:
 def _left(said: str) -> list[int]:
     """Those left are the first, the second and so on, as they were."""
     return sorted({int(one) for one in _HEX.findall(said)})
-
-
-def places(case: str, golden: dict[str, Any]) -> Callable[[str], str]:
-    """Where what is at a place in :func:`recorded` is in the golden itself, and on Linux."""
-    records = [
-        [at for at, one, _ in _notices(sub["records"]) if not _is_landlocks(one)]
-        for sub in golden["told"]
-    ]
-    left = _left(
-        json.dumps(golden if case.startswith("older-") else _unhandled(golden))
-    )
-
-    def place(at: str) -> str:
-        if told := _RECORD.match(at):
-            of, one = int(told[1]), int(told[2])
-            if one < len(records[of]):
-                at = f"/told/{of}/records/{records[of][one]}{at[told.end() :]}"
-        return _HEX.sub(lambda one: f"<hex {_were(left, int(one[1]))}>", at)
-
-    return place
-
-
-def _were(left: list[int], now: int) -> int:
-    return left[now - 1] if now <= len(left) else now

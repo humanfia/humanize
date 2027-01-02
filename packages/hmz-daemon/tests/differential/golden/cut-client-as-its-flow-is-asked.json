@@ -62,7 +62,7 @@
   {
    "error": {
     "code": 409,
-    "message": "this host has closed"
+    "message": "this frontend is not attached"
    },
    "method": "epic.start",
    "params": {

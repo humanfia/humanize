@@ -480,7 +480,7 @@
      "mono": "<float>",
      "result": [
       "before",
-      "OSError: [Errno 28] No space left on device",
+      "FlowRuntimeError: keeps:keeps: shut.txt could not be kept: [Errno 28] No space left on device",
       "after"
      ],
      "run": 1,

@@ -2,7 +2,6 @@
 
     python3 packages/hmz-daemon/tests/differential/together --from 1 --sequences 2000
     python3 packages/hmz-daemon/tests/differential/together --only panel --from 17 --sequences 1
-    python3 packages/hmz-daemon/tests/differential/together --side python --sequences 100
 
 Each sequence is of a seed, and is a terminal's (`screens.py`) where that is odd and the panel's
 (`panels.py`) where it is even. Each of `--jobs` workers has a daemon of its own, in a home of its
@@ -34,7 +33,7 @@ import screens
 import sides
 from cases import chat
 from frontend import Frontend
-from sides import SIDES, UMASK, Side
+from sides import UMASK, Side
 
 if TYPE_CHECKING:
     from multiprocessing.queues import Queue
@@ -139,13 +138,13 @@ class Bench:
             seat.reads()
 
 
-def works(side: str, number: int, seeds: Queue[int | None], said: Queue[Any]) -> None:
+def works(number: int, seeds: Queue[int | None], said: Queue[Any]) -> None:
     """Does sequences until there are none, each in what the one before it left."""
     os.umask(UMASK)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         while True:
-            with Side(side) as on:
+            with Side() as on:
                 bench = Bench(on, number)
                 while (seed := seeds.get()) is not None:
                     since = time.monotonic()
@@ -168,7 +167,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         prog="together", description=(__doc__ or "").splitlines()[0]
     )
-    parser.add_argument("--side", choices=SIDES, default="rust")
     parser.add_argument(
         "--from", type=int, default=1, dest="first", help="the first seed"
     )
@@ -187,8 +185,7 @@ def main() -> int:
     forks = multiprocessing.get_context("fork")
     seeds, said = forks.Queue(), forks.Queue()
     workers = [
-        forks.Process(target=works, args=(asked.side, n, seeds, said))
-        for n in range(asked.jobs)
+        forks.Process(target=works, args=(n, seeds, said)) for n in range(asked.jobs)
     ]
     for one in workers:
         one.start()
@@ -220,7 +217,7 @@ def main() -> int:
         f"{seed} ({seconds:.1f} s)" for seconds, seed in sorted(took)[-3:]
     )
     print(
-        f"{asked.side}: seeds {wanted[0]} to {wanted[-1]}, {len(took)} sequences in "
+        f"seeds {wanted[0]} to {wanted[-1]}, {len(took)} sequences in "
         f"{time.monotonic() - began:.0f} s, slowest {slowest}; failed: {failed or 'none'}"
     )
     return 1 if failed else 0

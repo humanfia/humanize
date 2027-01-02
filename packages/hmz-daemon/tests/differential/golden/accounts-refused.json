@@ -373,7 +373,7 @@
   {
    "error": {
     "code": 502,
-    "message": "claude would not say what it runs: claude exited 127: hmz: cannot run claude: [Errno 2] No such file or directory"
+    "message": "claude would not say what it runs: claude is not installed on this machine."
    },
    "method": "accounts.models",
    "params": {

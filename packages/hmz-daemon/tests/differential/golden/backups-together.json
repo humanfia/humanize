@@ -1,0 +1,145 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "5.0.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "5.0.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 1>",
+    "to": [
+     "own"
+    ]
+   },
+   "result": {
+    "queued": [
+     "own"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 2>",
+    "to": [
+     "own"
+    ]
+   },
+   "result": {
+    "queued": [
+     "own"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 3>",
+    "to": [
+     "own"
+    ]
+   },
+   "result": {
+    "queued": [
+     "own"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 4>",
+    "to": [
+     "own"
+    ]
+   },
+   "result": {
+    "queued": [
+     "own"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 5>",
+    "to": [
+     "own"
+    ]
+   },
+   "result": {
+    "queued": [
+     "own"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.backup",
+   "params": {
+    "name": "<stamp 6>",
+    "to": [
+     "own"
+    ]
+   },
+   "result": {
+    "queued": [
+     "own"
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[[backup.targets]]\nname = \"own\"\nurl = \"<root>/own.git\"\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 3>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 4>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 5>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 6>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"ralph\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": false, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.25, \"output_tokens\": 1200, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"backed\", \"at\": \"<time>\", \"to\": \"own\", \"ok\": true, \"error\": \"\", \"why\": \"manual\"}\n"
+  }
+ },
+ "told": []
+}

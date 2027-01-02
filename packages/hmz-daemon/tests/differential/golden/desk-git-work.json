@@ -858,7 +858,7 @@
    "found": {
     "error": {
      "code": 409,
-     "message": "fatal: ../x: '../x' is outside repository at '<root>/project'\nfatal: ../x: '../x' is outside repository at '<root>/project'"
+     "message": "fatal: ../x: '../x' is outside repository at '<root>/project'"
     }
    }
   },

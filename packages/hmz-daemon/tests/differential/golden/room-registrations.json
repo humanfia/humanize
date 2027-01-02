@@ -488,7 +488,7 @@
      "mono": "<float>",
      "result": [
       "before",
-      "PermissionError: [Errno 13] Permission denied: '<root>/data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl'",
+      "FlowRuntimeError: keeps:keeps: [Errno 13] Permission denied: '<root>/data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl'",
       "after"
      ],
      "run": 1,

@@ -41,7 +41,7 @@
       "pool": "compute",
       "schema": {
        "additionalProperties": false,
-       "description": "This Mac's Apple containers, and how much of the Mac they may have between them.\n\nThe fields `runtimes.apple-container.<name>` has always held, each as it always has: a\nsettings file written for an earlier hmz reads the same.\n\nAttributes:\n  image: What a container is started from where the flow says nothing; \"\" for\n    :data:`IMAGE`.\n  run_args: What else `container run` is told.\n  cpus: How many CPUs its containers may be given all told, or 0 for as many as the Mac\n    has.\n  memory: How many bytes of memory, likewise.\n  max_containers: How many containers it may run at once, or 0 for no limit.\n  made: How it was made, which is `typed` for every runtime of Apple's.",
+       "description": "This Mac's Apple containers, and how much of the Mac they may have between them.\n\nThe fields `machines.apple-container.<name>` has always held, each as it always has: a\nsettings file written for an earlier hmz reads the same.\n\nAttributes:\n  image: What a container is started from where the flow says nothing; \"\" for\n    :data:`IMAGE`.\n  run_args: What else `container run` is told.\n  cpus: How many CPUs its containers may be given all told, or 0 for as many as the Mac\n    has.\n  memory: How many bytes of memory, likewise.\n  max_containers: How many containers it may run at once, or 0 for no limit.\n  made: How it was made, which is `typed` for every runtime of Apple's.",
        "properties": {
         "cpus": {
          "default": 0.0,
@@ -121,7 +121,7 @@
       "pool": "accelerated",
       "schema": {
        "additionalProperties": false,
-       "description": "A docker daemon a container may be started on, and what it may hand out.\n\nWhat `runtimes.docker.<name>` keeps, each key as Humanize has always kept it, and read\nwith the same checks.\n\nAttributes:\n  endpoint: Where the daemon is: `local` for whatever `docker` here reaches,\n    `unix:///path.sock`, `tcp://host:port`, `ssh://[user@]host[:port]`, `ssh:<name>` for\n    the stored ssh runtime of that name, or `context:<name>` for a docker context.\n  tls_dir: For `tcp://`, the directory holding `ca.pem`, `cert.pem` and `key.pem`.\n  container: A container already running on the daemon, by name or id, that every\n    environment put here works in -- never started, counted, taken down or stopped\n    here -- or \"\" for a container of its own per environment.\n  exec_user: The `UID[:GID]` every command in an environment's container runs as, or \"\"\n    for the container's own user.\n  exec_env: `NAME=VALUE` variables every such command runs with.\n  exec_wrapper: The words of a program in the container every such command runs under,\n    which runs the command it is given after them.\n  image: What a container is started from where the flow says nothing.\n  runtime: The OCI runtime to start a container under, e.g. `nvidia`, or \"\" for the\n    daemon's default.\n  run_args: What else `docker run` is told.\n  name_prefix: What the name of a container it starts begins with, before the role's\n    name and 8 hex digits; \"\" for `humanize-<name>`.\n  cpus: How many CPUs it may hand out, or 0 for as many as it has.\n  memory: How many bytes of memory, or 0 for as many as it has.\n  gpus: The GPUs it may hand out, by device id -- `(\"0\", \"1\")` -- or none.\n  gpu_memory: How many bytes each of those GPUs has, or 0 for unsaid.\n  max_containers: How many containers it may run at once, or 0 for no limit.\n  made: How it was made, which is `typed`: kept beside the rest by Humanize's store.",
+       "description": "A docker daemon a container may be started on, and what it may hand out.\n\nWhat `machines.docker.<name>` keeps, each key as Humanize has always kept it, and read\nwith the same checks.\n\nAttributes:\n  endpoint: Where the daemon is: `local` for whatever `docker` here reaches,\n    `unix:///path.sock`, `tcp://host:port`, `ssh://[user@]host[:port]`, `ssh:<name>` for\n    the stored ssh runtime of that name, or `context:<name>` for a docker context.\n  tls_dir: For `tcp://`, the directory holding `ca.pem`, `cert.pem` and `key.pem`.\n  container: A container already running on the daemon, by name or id, that every\n    environment put here works in -- never started, counted, taken down or stopped\n    here -- or \"\" for a container of its own per environment.\n  exec_user: The `UID[:GID]` every command in an environment's container runs as, or \"\"\n    for the container's own user.\n  exec_env: `NAME=VALUE` variables every such command runs with.\n  exec_wrapper: The words of a program in the container every such command runs under,\n    which runs the command it is given after them.\n  image: What a container is started from where the flow says nothing.\n  runtime: The OCI runtime to start a container under, e.g. `nvidia`, or \"\" for the\n    daemon's default.\n  run_args: What else `docker run` is told.\n  name_prefix: What the name of a container it starts begins with, before the role's\n    name and 8 hex digits; \"\" for `humanize-<name>`.\n  cpus: How many CPUs it may hand out, or 0 for as many as it has.\n  memory: How many bytes of memory, or 0 for as many as it has.\n  gpus: The GPUs it may hand out, by device id -- `(\"0\", \"1\")` -- or none.\n  gpu_memory: How many bytes each of those GPUs has, or 0 for unsaid.\n  max_containers: How many containers it may run at once, or 0 for no limit.\n  made: How it was made, which is `typed`: kept beside the rest by Humanize's store.",
        "properties": {
         "container": {
          "advanced": true,
@@ -283,7 +283,7 @@
       "pool": "accelerated",
       "schema": {
        "additionalProperties": false,
-       "description": "A Slurm runtime: how a job of Humanize's is asked of the cluster this machine submits to.\n\nThe fields a runtime under `runtimes.slurm.<name>` has always had, read as they were.\n\nAttributes:\n  partition: The partition a job is submitted to, or \"\" for the cluster's default.\n  account: The account a job is charged to, or \"\" for the user's default.\n  qos: Its quality of service, or \"\" for the default.\n  time: How long a job may run, as `--time` takes it, or \"\" for the partition's default.\n  constraint: The node features a job needs, as `--constraint` takes them, or \"\".\n  python: Accepted and not used: `coganchor` needs no Python on a node. If set,\n    absolute or under `~/`.\n  via: `srun` or `tcp`, accepted and not used: the coganchor controller picks the edge\n    to a job's node itself.\n  run_args: What else `sbatch` is told.\n  cpus: How many CPUs its jobs may hold all told, or 0 for as many as the cluster gives.\n  memory: How many bytes of memory, likewise.\n  max_jobs: How many jobs it may have at once, waiting or running, or 0 for no limit.\n  max_wait: How many seconds a job may wait for a node before the environment is given\n    up on, or 0 for as long as it waits.\n  made: How it was made, which is `typed`.",
+       "description": "A Slurm runtime: how a job of Humanize's is asked of the cluster this machine submits to.\n\nThe settings of a runtime under `machines.slurm.<name>`. A `python` or a `via` saved in one\nsays nothing, and is read as if it were not there.\n\nAttributes:\n  partition: The partition a job is submitted to, or \"\" for the cluster's default.\n  account: The account a job is charged to, or \"\" for the user's default.\n  qos: Its quality of service, or \"\" for the default.\n  time: How long a job may run, as `--time` takes it, or \"\" for the partition's default.\n  constraint: The node features a job needs, as `--constraint` takes them, or \"\".\n  run_args: What else `sbatch` is told.\n  cpus: How many CPUs its jobs may hold all told, or 0 for as many as the cluster gives.\n  memory: How many bytes of memory, likewise.\n  max_jobs: How many jobs it may have at once, waiting or running, or 0 for no limit.\n  max_wait: How many seconds a job may wait for a node before the environment is given\n    up on, or 0 for as long as it waits.\n  made: How it was made, which is `typed`.",
        "properties": {
         "account": {
          "default": "",
@@ -350,13 +350,6 @@
          "title": "Partition",
          "type": "string"
         },
-        "python": {
-         "default": "",
-         "label": "Python",
-         "order": 9,
-         "title": "Python",
-         "type": "string"
-        },
         "qos": {
          "default": "",
          "label": "Quality of service",
@@ -379,13 +372,6 @@
          "label": "Time limit",
          "order": 3,
          "title": "Time",
-         "type": "string"
-        },
-        "via": {
-         "default": "srun",
-         "label": "Via",
-         "order": 11,
-         "title": "Via",
          "type": "string"
         }
        },
@@ -538,7 +524,7 @@
       "pool": "accelerated",
       "schema": {
        "additionalProperties": false,
-       "description": "A docker swarm a service may be created on, and what its tasks may hold of it.\n\nExactly what `runtimes.swarm.<name>` has always held, read and refused as it always was,\nbut for what is Humanize's own -- the workdir and the fallback list -- which never reaches\na driver.\n\nAttributes:\n  endpoint: Where a manager of the swarm is: `local` for a swarm this machine manages,\n    else the daemon of one that does, spelled as a docker runtime's is.\n  tls_dir: For `tcp://`, the directory holding `ca.pem`, `cert.pem` and `key.pem`.\n  image: What a task is started from where the flow says nothing.\n  run_args: What else `docker service create` is told.\n  name_prefix: What a service's name begins with, before the role's name and 8 hex\n    digits; \"\" for `humanize-<name>`.\n  cpus: How many CPUs its tasks may reserve all told, or 0 for as many as its nodes have.\n  memory: How many bytes of memory, likewise.\n  gpu_resource: The generic resource its nodes advertise their GPUs as, or \"\" for none.\n  constraints: Where its tasks may be placed, as `--constraint` takes each.\n  max_tasks: How many tasks it may run at once, or 0 for no limit.\n  nodes: How a node is reached, by its host name, where it is not `ssh://<its address>`:\n    a saved ssh runtime's name, or an ssh destination `[user@]host[:port]`.\n  made: How it was made: `typed`, as every swarm runtime is.",
+       "description": "A docker swarm a service may be created on, and what its tasks may hold of it.\n\nExactly what `machines.swarm.<name>` has always held, read and refused as it always was,\nbut for what is Humanize's own -- the workdir and the fallback list -- which never reaches\na driver.\n\nAttributes:\n  endpoint: Where a manager of the swarm is: `local` for a swarm this machine manages,\n    else the daemon of one that does, spelled as a docker runtime's is.\n  tls_dir: For `tcp://`, the directory holding `ca.pem`, `cert.pem` and `key.pem`.\n  image: What a task is started from where the flow says nothing.\n  run_args: What else `docker service create` is told.\n  name_prefix: What a service's name begins with, before the role's name and 8 hex\n    digits; \"\" for `humanize-<name>`.\n  cpus: How many CPUs its tasks may reserve all told, or 0 for as many as its nodes have.\n  memory: How many bytes of memory, likewise.\n  gpu_resource: The generic resource its nodes advertise their GPUs as, or \"\" for none.\n  constraints: Where its tasks may be placed, as `--constraint` takes each.\n  max_tasks: How many tasks it may run at once, or 0 for no limit.\n  nodes: How a node is reached, by its host name, where it is not `ssh://<its address>`:\n    a saved ssh runtime's name, or an ssh destination `[user@]host[:port]`.\n  made: How it was made: `typed`, as every swarm runtime is.",
        "properties": {
         "constraints": {
          "default": [],
@@ -672,7 +658,7 @@
       "pool": "compute",
       "schema": {
        "additionalProperties": false,
-       "description": "This Mac's Apple containers, and how much of the Mac they may have between them.\n\nThe fields `runtimes.apple-container.<name>` has always held, each as it always has: a\nsettings file written for an earlier hmz reads the same.\n\nAttributes:\n  image: What a container is started from where the flow says nothing; \"\" for\n    :data:`IMAGE`.\n  run_args: What else `container run` is told.\n  cpus: How many CPUs its containers may be given all told, or 0 for as many as the Mac\n    has.\n  memory: How many bytes of memory, likewise.\n  max_containers: How many containers it may run at once, or 0 for no limit.\n  made: How it was made, which is `typed` for every runtime of Apple's.",
+       "description": "This Mac's Apple containers, and how much of the Mac they may have between them.\n\nThe fields `machines.apple-container.<name>` has always held, each as it always has: a\nsettings file written for an earlier hmz reads the same.\n\nAttributes:\n  image: What a container is started from where the flow says nothing; \"\" for\n    :data:`IMAGE`.\n  run_args: What else `container run` is told.\n  cpus: How many CPUs its containers may be given all told, or 0 for as many as the Mac\n    has.\n  memory: How many bytes of memory, likewise.\n  max_containers: How many containers it may run at once, or 0 for no limit.\n  made: How it was made, which is `typed` for every runtime of Apple's.",
        "properties": {
         "cpus": {
          "default": 0.0,
@@ -752,7 +738,7 @@
       "pool": "accelerated",
       "schema": {
        "additionalProperties": false,
-       "description": "A docker daemon a container may be started on, and what it may hand out.\n\nWhat `runtimes.docker.<name>` keeps, each key as Humanize has always kept it, and read\nwith the same checks.\n\nAttributes:\n  endpoint: Where the daemon is: `local` for whatever `docker` here reaches,\n    `unix:///path.sock`, `tcp://host:port`, `ssh://[user@]host[:port]`, `ssh:<name>` for\n    the stored ssh runtime of that name, or `context:<name>` for a docker context.\n  tls_dir: For `tcp://`, the directory holding `ca.pem`, `cert.pem` and `key.pem`.\n  container: A container already running on the daemon, by name or id, that every\n    environment put here works in -- never started, counted, taken down or stopped\n    here -- or \"\" for a container of its own per environment.\n  exec_user: The `UID[:GID]` every command in an environment's container runs as, or \"\"\n    for the container's own user.\n  exec_env: `NAME=VALUE` variables every such command runs with.\n  exec_wrapper: The words of a program in the container every such command runs under,\n    which runs the command it is given after them.\n  image: What a container is started from where the flow says nothing.\n  runtime: The OCI runtime to start a container under, e.g. `nvidia`, or \"\" for the\n    daemon's default.\n  run_args: What else `docker run` is told.\n  name_prefix: What the name of a container it starts begins with, before the role's\n    name and 8 hex digits; \"\" for `humanize-<name>`.\n  cpus: How many CPUs it may hand out, or 0 for as many as it has.\n  memory: How many bytes of memory, or 0 for as many as it has.\n  gpus: The GPUs it may hand out, by device id -- `(\"0\", \"1\")` -- or none.\n  gpu_memory: How many bytes each of those GPUs has, or 0 for unsaid.\n  max_containers: How many containers it may run at once, or 0 for no limit.\n  made: How it was made, which is `typed`: kept beside the rest by Humanize's store.",
+       "description": "A docker daemon a container may be started on, and what it may hand out.\n\nWhat `machines.docker.<name>` keeps, each key as Humanize has always kept it, and read\nwith the same checks.\n\nAttributes:\n  endpoint: Where the daemon is: `local` for whatever `docker` here reaches,\n    `unix:///path.sock`, `tcp://host:port`, `ssh://[user@]host[:port]`, `ssh:<name>` for\n    the stored ssh runtime of that name, or `context:<name>` for a docker context.\n  tls_dir: For `tcp://`, the directory holding `ca.pem`, `cert.pem` and `key.pem`.\n  container: A container already running on the daemon, by name or id, that every\n    environment put here works in -- never started, counted, taken down or stopped\n    here -- or \"\" for a container of its own per environment.\n  exec_user: The `UID[:GID]` every command in an environment's container runs as, or \"\"\n    for the container's own user.\n  exec_env: `NAME=VALUE` variables every such command runs with.\n  exec_wrapper: The words of a program in the container every such command runs under,\n    which runs the command it is given after them.\n  image: What a container is started from where the flow says nothing.\n  runtime: The OCI runtime to start a container under, e.g. `nvidia`, or \"\" for the\n    daemon's default.\n  run_args: What else `docker run` is told.\n  name_prefix: What the name of a container it starts begins with, before the role's\n    name and 8 hex digits; \"\" for `humanize-<name>`.\n  cpus: How many CPUs it may hand out, or 0 for as many as it has.\n  memory: How many bytes of memory, or 0 for as many as it has.\n  gpus: The GPUs it may hand out, by device id -- `(\"0\", \"1\")` -- or none.\n  gpu_memory: How many bytes each of those GPUs has, or 0 for unsaid.\n  max_containers: How many containers it may run at once, or 0 for no limit.\n  made: How it was made, which is `typed`: kept beside the rest by Humanize's store.",
        "properties": {
         "container": {
          "advanced": true,
@@ -914,7 +900,7 @@
       "pool": "accelerated",
       "schema": {
        "additionalProperties": false,
-       "description": "A Slurm runtime: how a job of Humanize's is asked of the cluster this machine submits to.\n\nThe fields a runtime under `runtimes.slurm.<name>` has always had, read as they were.\n\nAttributes:\n  partition: The partition a job is submitted to, or \"\" for the cluster's default.\n  account: The account a job is charged to, or \"\" for the user's default.\n  qos: Its quality of service, or \"\" for the default.\n  time: How long a job may run, as `--time` takes it, or \"\" for the partition's default.\n  constraint: The node features a job needs, as `--constraint` takes them, or \"\".\n  python: Accepted and not used: `coganchor` needs no Python on a node. If set,\n    absolute or under `~/`.\n  via: `srun` or `tcp`, accepted and not used: the coganchor controller picks the edge\n    to a job's node itself.\n  run_args: What else `sbatch` is told.\n  cpus: How many CPUs its jobs may hold all told, or 0 for as many as the cluster gives.\n  memory: How many bytes of memory, likewise.\n  max_jobs: How many jobs it may have at once, waiting or running, or 0 for no limit.\n  max_wait: How many seconds a job may wait for a node before the environment is given\n    up on, or 0 for as long as it waits.\n  made: How it was made, which is `typed`.",
+       "description": "A Slurm runtime: how a job of Humanize's is asked of the cluster this machine submits to.\n\nThe settings of a runtime under `machines.slurm.<name>`. A `python` or a `via` saved in one\nsays nothing, and is read as if it were not there.\n\nAttributes:\n  partition: The partition a job is submitted to, or \"\" for the cluster's default.\n  account: The account a job is charged to, or \"\" for the user's default.\n  qos: Its quality of service, or \"\" for the default.\n  time: How long a job may run, as `--time` takes it, or \"\" for the partition's default.\n  constraint: The node features a job needs, as `--constraint` takes them, or \"\".\n  run_args: What else `sbatch` is told.\n  cpus: How many CPUs its jobs may hold all told, or 0 for as many as the cluster gives.\n  memory: How many bytes of memory, likewise.\n  max_jobs: How many jobs it may have at once, waiting or running, or 0 for no limit.\n  max_wait: How many seconds a job may wait for a node before the environment is given\n    up on, or 0 for as long as it waits.\n  made: How it was made, which is `typed`.",
        "properties": {
         "account": {
          "default": "",
@@ -981,13 +967,6 @@
          "title": "Partition",
          "type": "string"
         },
-        "python": {
-         "default": "",
-         "label": "Python",
-         "order": 9,
-         "title": "Python",
-         "type": "string"
-        },
         "qos": {
          "default": "",
          "label": "Quality of service",
@@ -1010,13 +989,6 @@
          "label": "Time limit",
          "order": 3,
          "title": "Time",
-         "type": "string"
-        },
-        "via": {
-         "default": "srun",
-         "label": "Via",
-         "order": 11,
-         "title": "Via",
          "type": "string"
         }
        },
@@ -1169,7 +1141,7 @@
       "pool": "accelerated",
       "schema": {
        "additionalProperties": false,
-       "description": "A docker swarm a service may be created on, and what its tasks may hold of it.\n\nExactly what `runtimes.swarm.<name>` has always held, read and refused as it always was,\nbut for what is Humanize's own -- the workdir and the fallback list -- which never reaches\na driver.\n\nAttributes:\n  endpoint: Where a manager of the swarm is: `local` for a swarm this machine manages,\n    else the daemon of one that does, spelled as a docker runtime's is.\n  tls_dir: For `tcp://`, the directory holding `ca.pem`, `cert.pem` and `key.pem`.\n  image: What a task is started from where the flow says nothing.\n  run_args: What else `docker service create` is told.\n  name_prefix: What a service's name begins with, before the role's name and 8 hex\n    digits; \"\" for `humanize-<name>`.\n  cpus: How many CPUs its tasks may reserve all told, or 0 for as many as its nodes have.\n  memory: How many bytes of memory, likewise.\n  gpu_resource: The generic resource its nodes advertise their GPUs as, or \"\" for none.\n  constraints: Where its tasks may be placed, as `--constraint` takes each.\n  max_tasks: How many tasks it may run at once, or 0 for no limit.\n  nodes: How a node is reached, by its host name, where it is not `ssh://<its address>`:\n    a saved ssh runtime's name, or an ssh destination `[user@]host[:port]`.\n  made: How it was made: `typed`, as every swarm runtime is.",
+       "description": "A docker swarm a service may be created on, and what its tasks may hold of it.\n\nExactly what `machines.swarm.<name>` has always held, read and refused as it always was,\nbut for what is Humanize's own -- the workdir and the fallback list -- which never reaches\na driver.\n\nAttributes:\n  endpoint: Where a manager of the swarm is: `local` for a swarm this machine manages,\n    else the daemon of one that does, spelled as a docker runtime's is.\n  tls_dir: For `tcp://`, the directory holding `ca.pem`, `cert.pem` and `key.pem`.\n  image: What a task is started from where the flow says nothing.\n  run_args: What else `docker service create` is told.\n  name_prefix: What a service's name begins with, before the role's name and 8 hex\n    digits; \"\" for `humanize-<name>`.\n  cpus: How many CPUs its tasks may reserve all told, or 0 for as many as its nodes have.\n  memory: How many bytes of memory, likewise.\n  gpu_resource: The generic resource its nodes advertise their GPUs as, or \"\" for none.\n  constraints: Where its tasks may be placed, as `--constraint` takes each.\n  max_tasks: How many tasks it may run at once, or 0 for no limit.\n  nodes: How a node is reached, by its host name, where it is not `ssh://<its address>`:\n    a saved ssh runtime's name, or an ssh destination `[user@]host[:port]`.\n  made: How it was made: `typed`, as every swarm runtime is.",
        "properties": {
         "constraints": {
          "default": [],

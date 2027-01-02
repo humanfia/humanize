@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +16,6 @@ from .held import another_machine
 if TYPE_CHECKING:
     from sides import Side
 
-    from . import Meant
 
 #: What it finds is held to what the flow measures itself, so that it is the same wherever this is
 #: run. The GPUs are those a stand-in of `nvidia-smi` says, and so are the CPUs of another machine,
@@ -138,32 +136,13 @@ description = "Reads them of what it is handed."
 """
 
 
-def kept_apart(stamp: int) -> dict[str, Meant]:
-    """That an epic's `host.log` has where the copy of the other machine's directory is kept.
-
-    That machine is this one, so the directory at that path here is the very one: a copy there, as
-    Python makes it, would take the place of its files. On Linux alone is any made.
-    """
-    line = (
-        "hmz-daemon: ssh:ssh://box: <root>/there/home/work/within may be this machine's own "
-        "directory: what agents here work in is kept apart from it\n"
-    )
-
-    def made(said: Any) -> object:
-        return {"mode": "0o600", "text": line} if said == "<absent>" else None
-
-    at = rf"/files/data/hmz/epics/<root>-project/<stamp {stamp}>/host\.log"
-    why = "a copy kept at the path of the project itself would replace its files"
-    return {at: (why, made)} if sys.platform == "linux" else {}
-
-
 def gpus(on: Side, *mib: int) -> None:
     """Has the machine have these GPUs, of so much memory each."""
     said = "".join(f"{n}, GPU-{n}, {one}\n" for n, one in enumerate(mib))
     on.program("nvidia-smi", f"print({said!r}, end='')\n")
 
 
-@case(differs=kept_apart(1) | kept_apart(2))
+@case()
 def of_a_machine(on: Side) -> None:
     """Of environments here and on another machine, and of those of a run picked up.
 

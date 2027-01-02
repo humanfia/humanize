@@ -76,7 +76,6 @@ jobs:
               - tests/support/integration.py
               - tests/support/flows/**
               - tests/support/daemons.py
-              - tests/support/due.tsv
             kernel: &kernel
               - packages/hmz-daemon/src/**
               - packages/hmz-drivers/_kit/**
@@ -99,7 +98,6 @@ jobs:
               - tests/support/doubles_acp.py
               - tests/support/doubles_core.py
               - tests/support/doubles_daemon.py
-              - tests/support/due.tsv
               - tests/support/kept.py
               - tests/support/records.py
               - tests/support/unfenced.py

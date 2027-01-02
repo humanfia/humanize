@@ -234,7 +234,7 @@
   },
   "data/hmz/chats/<root>-project/<stamp 1>/chat.jsonl": {
    "mode": "0o644",
-   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"plain\", \"model\": \"m\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"permission\": \"danger-full-access\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"plain\", \"provider\": \"local\", \"session\": \"plain-1\", \"name\": \"<agent 1>-plain@local-plain-1\", \"where\": \"<root>/home\", \"holder\": {\"kind\": \"none\", \"limitations\": []}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"plain\", \"model\": \"m\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"permission\": \"danger-full-access\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"plain\", \"provider\": \"local\", \"session\": \"plain-1\", \"name\": \"<agent 1>-plain@local-plain-1\", \"where\": \"sessions/plain\", \"holder\": {\"kind\": \"none\", \"limitations\": []}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
   }
  },
  "told": [
@@ -292,7 +292,7 @@
      },
      "forks": true,
      "harness": "",
-     "kept": "<root>/home",
+     "kept": "<root>/data/hmz/chats/<root>-project/<stamp 1>/sessions/plain",
      "key": "<agent 1>/1",
      "model": "m",
      "mono": "<float>",
@@ -430,7 +430,7 @@
     },
     {
      "agent": "<agent 1>",
-     "because": "the agent client protocol has no way to steer a turn",
+     "because": "acp cannot be steered",
      "run": 1,
      "seq": 10,
      "text": "a word",
@@ -823,7 +823,7 @@
      },
      "forks": true,
      "harness": "",
-     "kept": "<root>/home",
+     "kept": "<root>/data/hmz/chats/<root>-project/<stamp 1>/sessions/plain",
      "key": "<agent 1>/1",
      "model": "m",
      "mono": "<float>",
@@ -961,7 +961,7 @@
     },
     {
      "agent": "<agent 1>",
-     "because": "the agent client protocol has no way to steer a turn",
+     "because": "acp cannot be steered",
      "run": 1,
      "seq": 10,
      "text": "a word",

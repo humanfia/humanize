@@ -110,7 +110,7 @@
     "run": 1,
     "slot": "",
     "starting": [],
-    "state": "idle",
+    "state": "stopping",
     "task": "it",
     "usage": null
    },

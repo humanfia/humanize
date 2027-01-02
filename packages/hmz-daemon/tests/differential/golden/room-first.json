@@ -69,7 +69,7 @@
   {
    "error": {
     "code": 400,
-    "message": "PermissionError: [Errno 13] Permission denied: '<root>/data/hmz/chats/<root>-project'"
+    "message": "The record cannot be made: [Errno 13] Permission denied: '<root>/data/hmz/chats/<root>-project'"
    },
    "method": "chat.start",
    "params": {
@@ -144,7 +144,7 @@
      "kind": "flow",
      "run": 1,
      "task": "t",
-     "why": "Traceback (most recent call last):\n  <frames>\nPermissionError: [Errno 13] Permission denied: '<root>/data/hmz/epics/<root>-project'"
+     "why": "The record cannot be made: [Errno 13] Permission denied: '<root>/data/hmz/epics/<root>-project'"
     },
     "epic": "",
     "epic_kind": "flow",
@@ -769,7 +769,7 @@
      "run": 1,
      "seq": 3,
      "type": "ended",
-     "why": "Traceback (most recent call last):\n  <frames>\nPermissionError: [Errno 13] Permission denied: '<root>/data/hmz/epics/<root>-project'"
+     "why": "The record cannot be made: [Errno 13] Permission denied: '<root>/data/hmz/epics/<root>-project'"
     }
    ],
    "stands": {

@@ -1,0 +1,26 @@
+{
+ "calls": [
+  {
+   "case": "who went on",
+   "found": {
+    "chats": [
+     false,
+     true
+    ],
+    "epics": [
+     false,
+     true
+    ],
+    "taken": true,
+    "there are": 2
+   }
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

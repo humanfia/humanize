@@ -1,4 +1,4 @@
-//! What the Python daemon did for each script of `tests/differential`, done again by this one.
+//! Each script of `tests/differential`, done again and held to its record.
 //!
 //! The scripts, what they compare and how to record them are said in
 //! `tests/differential/__main__.py`.
@@ -23,7 +23,7 @@ fn every_golden_is_met() {
     runs.env("HMZ_TEST_HOMES", homes.path());
     let ran = runs
         .arg(scripts)
-        .args(["--left", "golden", "--jobs", "4"])
+        .args(["--jobs", "4"])
         .env("HMZ_DAEMON", common::built())
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .output()

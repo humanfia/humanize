@@ -32,20 +32,7 @@ TWICE: tuple[tuple[str, dict[str, Any]], ...] = (
 )  # fmt: skip
 
 
-#: The empty key and the one of 65 characters.
-LENGTH = "an idem key is of 1 to 64 characters"
-
-
-@case(
-    drives=True,
-    differs={
-        r"/calls/(46|48)/result": (LENGTH, "<absent>"),
-        r"/calls/(46|48)/error": (
-            LENGTH,
-            r'\{"code": -32602, "message": "workspaces\.add takes idem as 1 to 64 characters\."\}',
-        ),
-    },
-)
+@case(drives=True)
 def twice(on: Side) -> None:
     """Each is carried out once, answered the same, and refused as another call."""
     client, other = on.start(), on.session("other")

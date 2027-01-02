@@ -224,8 +224,8 @@ def tree(on: Side) -> None:
     put(on, "many", "a line\n" * 50)
 
 
-def searched(on: Side, *, by_rg: bool) -> None:
-    """Searches with `rg`, or without it.
+def searched(on: Side) -> None:
+    """Searches without `rg`, whose words are its version's: with it `desk/searching.rs` does.
 
     The environment is asked whether it has one: a daemon adds the directories of the system, and
     of whoever is signed in, to the `PATH` it is started with, so none can be kept from it.
@@ -235,8 +235,8 @@ def searched(on: Side, *, by_rg: bool) -> None:
     looks = apart(on, "looks").call(
         "hosts.env.exec", **where, argv=["sh", "-c", "command -v rg || :"]
     )
-    if bool(looks["stdout"]) is not by_rg:
-        raise Elsewhere("no rg on this machine" if by_rg else "rg is on this machine")
+    if looks["stdout"]:
+        raise Elsewhere("rg is on this machine")
     answer = client.call("env.find", **named)
     on.says("find", {**answer, "paths": sorted(answer["paths"])})
     for said in SEARCHES:
@@ -261,36 +261,16 @@ def searched_in_a_repository(on: Side) -> None:
     put(on, "x.log", "needle\n")
     git(on, "add", "src", "many")
     git(on, "commit", "-qm", "one")
-    searched(on, by_rg=False)
+    searched(on)
 
 
 @case(drives=True)
 def searched_in_no_repository(on: Side) -> None:
     tree(on)
-    searched(on, by_rg=False)
+    searched(on)
 
 
-@case(drives=True, unrecorded="what rg says is its version's")
-def searched_with_rg(on: Side) -> None:
-    if (rg := shutil.which("rg")) is not None:
-        (on.bin / "rg").symlink_to(rg)
-    repository(on)
-    tree(on)
-    put(on, ".gitignore", "node_modules/\n")
-    git(on, "add", "src", "many")
-    git(on, "commit", "-qm", "one")
-    searched(on, by_rg=True)
-
-
-@case(
-    drives=True,
-    differs={
-        "/calls/66/found/error/message": (
-            "a discard refuses a path before it runs git, which said so of each time it ran",
-            r"fatal: \.\./x: '\.\./x' is outside repository at '<root>/project'",
-        )
-    },
-)
+@case(drives=True)
 def git_work(on: Side) -> None:
     repository(on)
     client, named, slot = held(on)

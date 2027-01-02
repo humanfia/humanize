@@ -180,7 +180,7 @@
   {
    "error": {
     "code": 400,
-    "message": "one:main: 1 validation error for Params\nrounds\n  Input should be greater than or equal to 1 [type=greater_than_equal, input_value=0, input_type=int]\n    For further information visit https://errors.pydantic.dev/<version>/v/greater_than_equal"
+    "message": "one:main: 1 validation error for Params\nrounds\n  Input should be greater than or equal to 1"
    },
    "method": "flows.check",
    "params": {
@@ -201,7 +201,7 @@
   {
    "error": {
     "code": 400,
-    "message": "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
+    "message": "-e 'repo=local': expected <role>=<driver>[@<provider>][/<workdir>]; /<workdir> may be left off only for a runtime saved with one"
    },
    "method": "flows.check",
    "params": {

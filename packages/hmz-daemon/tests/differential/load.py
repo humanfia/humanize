@@ -1,7 +1,6 @@
 """Puts one daemon under load, and says how long its users wait and what its processes hold.
 
     python3 packages/hmz-daemon/tests/differential/load.py
-    python3 packages/hmz-daemon/tests/differential/load.py --side python
     python3 packages/hmz-daemon/tests/differential/load.py --only together --many 5
 
 Run by hand, and by no check. It starts the daemon as the cases beside it do (`sides.py`), in a
@@ -37,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import sides
 from cases import chat, epic
-from sides import SIDES, UMASK, Side
+from sides import UMASK, Side
 from soak import by_kind, processes, status
 
 if TYPE_CHECKING:
@@ -432,7 +431,7 @@ SCENES = {one.__name__: one for one in (apart, together)}
 
 def loads(name: str, asked: argparse.Namespace) -> bool:
     """Whether a scene went as it is to, which is said."""
-    with Side(asked.side) as on:
+    with Side() as on:
         on.program("claude", chat.standin())
         epic.flows(on)
         for file, more in (("__init__.py", BUSY), ("hmz.toml", ENTRY)):
@@ -440,7 +439,7 @@ def loads(name: str, asked: argparse.Namespace) -> bool:
                 at.write(more)
         on.start()
         out = asyncio.run(SCENES[name](on, asked))
-    print(json.dumps({"scene": name, "side": asked.side, **out}), flush=True)
+    print(json.dumps({"scene": name, **out}), flush=True)
     return not out.get("wrong")
 
 
@@ -448,7 +447,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         prog="load", description=(__doc__ or "").splitlines()[0]
     )
-    parser.add_argument("--side", choices=SIDES, default="rust")
     parser.add_argument("--only", nargs="*", choices=SCENES, help="these scenes alone")
     parser.add_argument(
         "--many", type=int, default=20, help="epics, and chats, at once (at least 1)"

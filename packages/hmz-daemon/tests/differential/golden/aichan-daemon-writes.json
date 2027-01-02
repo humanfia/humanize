@@ -430,7 +430,7 @@
   },
   "data/hmz/ai/<hex 3>/forgotten.yaml": {
    "mode": "0o600",
-   "text": "- <stamp 5>\n"
+   "text": "- \"<stamp 5>\"\n"
   },
   "data/hmz/chats/<root>-data-hmz-ai-<hex 3>/<stamp 5>/.held": {
    "mode": "0o600",
@@ -1107,7 +1107,7 @@
      "seq": 27,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: runs.get takes no epic.",
+     "text": "failed: Refused: runs.get takes no epic.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1212,7 +1212,7 @@
      "seq": 33,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: runs.get takes no epic.",
+     "text": "failed: Refused: runs.get takes no epic.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -2731,7 +2731,7 @@
      "seq": 87,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: files.write takes no workspace, path, text.",
+     "text": "failed: Refused: files.write takes no workspace, path, text.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -2946,7 +2946,7 @@
      "seq": 99,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: Ai-chan cannot call aichan.list.",
+     "text": "failed: Refused: Ai-chan cannot call aichan.list.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -3051,7 +3051,7 @@
      "seq": 105,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: Ai-chan cannot reach an Ai-chan conversation.",
+     "text": "failed: Refused: Ai-chan cannot reach an Ai-chan conversation.",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -3156,7 +3156,7 @@
      "seq": 111,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "failed: There is no method no.such.",
+     "text": "failed: Refused: There is no method no.such.",
      "tokens": {},
      "type": "event",
      "whose": ""

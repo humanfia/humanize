@@ -1,9 +1,8 @@
-"""Epics and chats a home already has: what the Python daemon wrote, whole and damaged.
+"""Epics and chats a home already has: what a daemon wrote, whole and damaged.
 
-The files other goldens hold are laid out in a home of their own, so that what is read here is
-what the Python daemon wrote as it ran, on a machine that has no Python daemon too. They are
-settled, and are given names, times and numbers again. Recording the case a golden is of records
-what reads it here too.
+The files other goldens hold are laid out in a home of their own, so that what is read here is what
+a daemon wrote as it ran. They are settled, and are given names, times and numbers again. Recording
+the case a golden is of records what reads it here too.
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ from sides import Side
 from . import case
 from .chat import AGENT, listens, standin
 from .epic import attached, flows, going, rests
-from .runs import BUNDLED, DONE, KEPT, ONE, SPENT, THREE, TWO, fetched, held, made_by
+from .runs import DONE, ONE, SPENT, THREE, TWO, fetched, held
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -39,14 +38,7 @@ RAN = (
     "epic-ends", "epic-picked-up", "epic-remembered", "epic-stopped-once-named",
     "runners-taken-over", "worked-derives", "worked-gives-up",
 )  # fmt: skip
-#: Those of them that keep chats alone.
-CHATS = (
-    "btw-beside-a-chat", "chat-adopted", "chat-two-turns", "env-of-a-chat", "runners-taken-over",
-)  # fmt: skip
 
-#: A bundle says who made it, which is no Python, wherever it is told.
-TOLD = made_by(r"/calls/\d+/result/manifest")
-MADE = BUNDLED | KEPT | TOLD
 
 _SETTLED = re.compile(r"<([a-z]+)(?: (\d+))?>")
 
@@ -89,6 +81,8 @@ class _Lays:
                 return "1"
             case "float":
                 return "1.5"
+            case "frames":
+                return 'File "<frozen runpy>", line 1, in run'
         raise AssertionError(f"nothing is known to be given for {said[0]}")
 
 
@@ -207,7 +201,7 @@ def ran(golden: str) -> Callable[[Side], None]:
 
 for _golden in RAN:
     # Nothing is made of a chat that says what made it.
-    case(differs={} if _golden in CHATS else MADE, reads=_golden)(ran(_golden))
+    case(reads=_golden)(ran(_golden))
 
 
 # Chats that are damaged, that say what this one knows nothing of, and older ones.
@@ -295,7 +289,7 @@ def damaged_chats(on: Side) -> None:
         deletes(on, client, name)
 
 
-@case(differs=MADE)
+@case()
 def damaged_epics(on: Side) -> None:
     """Carried away, brought in, and backed up nowhere; how each is read `runs-random` has."""
     first, named = began(on, resumable=True), {}
@@ -328,7 +322,7 @@ def damaged_epics(on: Side) -> None:
 # What a file that may not be read, or another process, keeps from being done.
 
 
-@case(differs=TOLD)
+@case()
 def unreadable(on: Side) -> None:
     """A record, a journal and a directory nobody may read, and all three again once one may."""
     first = {**CHAT, "workspace": str(on.project)}
@@ -421,7 +415,7 @@ def unreadable_to_all(on: Side) -> None:
                 at.chmod(mode)
 
 
-@case(differs=TOLD)
+@case()
 def held_elsewhere(on: Side) -> None:
     """An epic and a chat another process holds, and both again once it has let go."""
     first = {**CHAT, "workspace": str(on.project)}
@@ -539,9 +533,9 @@ def carried_on(on: Side) -> None:
     on.kept[:] = [one for one in on.kept if "told" not in one]
 
 
-@case(unrecorded="needs both daemons")
+@case()
 def raced(on: Side) -> None:
-    """Of this daemon and the other, in one home, one alone goes on from an epic or a chat."""
+    """Of two daemons in one home, one alone goes on from an epic or a chat."""
     on.program("claude", standin())
     flows(on)
     [epic, *others] = lays(on, "epic-picked-up")
@@ -550,7 +544,7 @@ def raced(on: Side) -> None:
     (epic / ".taken").unlink()
     [chat] = lays(on, "chat-two-turns")
     where = str(on.project)
-    with Side("rust" if on.side == "python" else "python") as other:
+    with Side() as other:
         # A daemon of its own, over the same records.
         ours = ("CONFIG", "DATA", "STATE", "CACHE")
         other.env |= {f"XDG_{one}_HOME": on.env[f"XDG_{one}_HOME"] for one in ours}
@@ -585,7 +579,6 @@ def raced(on: Side) -> None:
             "epics": sorted(went), "chats": sorted(both), "there are": len(made),
             "taken": (epic / ".taken").read_text().strip() in {one.name for one in made},
         }  # fmt: skip
-    # Two that both went on, or neither, would be the same on both sides too.
     assert said == {
         "epics": [False, True], "chats": [False, True], "there are": 2, "taken": True,
     }, said  # fmt: skip

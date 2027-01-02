@@ -399,7 +399,7 @@
      "seq": 11,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "mcode was killed rather than answered (the machine it runs on may be out of memory); reopening and resuming mvs_stand_in; trying again in 1s (1 of 1)",
+     "text": "mcode lost the connection; reopening and resuming mvs_stand_in; trying again in <wait> (1 of 1)",
      "tokens": {},
      "type": "event",
      "whose": ""

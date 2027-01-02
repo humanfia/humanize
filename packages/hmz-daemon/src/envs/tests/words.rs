@@ -1,5 +1,5 @@
-//! What names, paths, messages and errors come to, held to what the Python daemon made of random
-//! ones: `tests/differential/envs/words.txt`, which `record_words.py` beside it writes.
+//! What names, paths, messages and errors come to, held to what is kept of random ones:
+//! `tests/differential/envs/words.txt`, a line each of what is asked, of what, and what it comes to.
 
 use serde_json::{Value, json};
 
@@ -105,7 +105,7 @@ fn here(asked: &str, mut given: Vec<Value>, then: Value) -> (Vec<Value>, Value) 
 }
 
 #[test]
-fn words_paths_and_errors_are_the_python_daemons() {
+fn words_paths_and_errors_are_those_kept() {
     let recorded = include_str!("../../../tests/differential/envs/words.txt");
     let mut differs = Vec::new();
     for line in recorded.lines() {

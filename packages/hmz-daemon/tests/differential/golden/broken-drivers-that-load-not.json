@@ -37,7 +37,7 @@
    "case": "envdrivers.install",
    "found": {
     "code": 400,
-    "message": "git+file://<root>/srv/env holds no env driver: hmz.toml is not TOML: Invalid value (at line 1, column 8)"
+    "message": "git+file://<root>/srv/env holds no env driver: hmz.toml is not TOML: invalid string, expected `\"`, `'` (at line 1, column 8)"
    }
   },
   {
@@ -89,7 +89,7 @@
    "case": "envdrivers.install",
    "found": {
     "code": 400,
-    "message": "git+file://<root>/srv/env holds no env driver: hmz.toml (env-driver): format: Input should be '0'"
+    "message": "git+file://<root>/srv/env holds no env driver: hmz.toml (env-driver): format: Input should be '0' or '1'"
    }
   },
   {
@@ -278,7 +278,7 @@
    "case": "harnessdrivers.install",
    "found": {
     "code": 400,
-    "message": "git+file://<root>/srv/harness holds no harness: hmz.toml is not TOML: Invalid value (at line 1, column 8)"
+    "message": "git+file://<root>/srv/harness holds no harness: hmz.toml is not TOML: invalid string, expected `\"`, `'` (at line 1, column 8)"
    }
   },
   {
@@ -334,7 +334,7 @@
    "case": "harnessdrivers.install",
    "found": {
     "code": 400,
-    "message": "git+file://<root>/srv/harness holds no harness: hmz.toml (harness-driver): format: Input should be '0'"
+    "message": "git+file://<root>/srv/harness holds no harness: hmz.toml (harness-driver): format: Input should be '0' or '1'"
    }
   },
   {

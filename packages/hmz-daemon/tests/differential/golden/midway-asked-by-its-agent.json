@@ -45,7 +45,7 @@
    "params": {},
    "result": {
     "last": 0,
-    "sub": "notices-1"
+    "sub": "s1"
    },
    "session": "noticed"
   },
@@ -893,7 +893,7 @@
      "at": "<float>",
      "cli": "claude",
      "cost": null,
-     "ident": "",
+     "ident": "<uuid 1>",
      "key": "<agent 1>/1",
      "kind": "asks",
      "model": "claude-haiku-4-5",
@@ -901,7 +901,7 @@
      "mono": "<float>",
      "run": 1,
      "seq": 12,
-     "session": "",
+     "session": "<agent 1>/1",
      "spent": {},
      "text": "Which colour?",
      "tokens": {},
@@ -1071,7 +1071,7 @@
      "at": "<float>",
      "cli": "claude",
      "cost": null,
-     "ident": "",
+     "ident": "<uuid 1>",
      "key": "<agent 1>/1",
      "kind": "asks",
      "model": "claude-haiku-4-5",
@@ -1079,7 +1079,7 @@
      "mono": "<float>",
      "run": 1,
      "seq": 22,
-     "session": "",
+     "session": "<agent 1>/1",
      "spent": {},
      "text": "Which colour?",
      "tokens": {},
@@ -1363,7 +1363,7 @@
       "text": "did: one",
       "workspace": "<root>/project"
      },
-     "sub": "notices-1"
+     "sub": "s1"
     },
     {
      "notice": {
@@ -1379,7 +1379,7 @@
       "text": "Which colour?",
       "workspace": "<root>/project"
      },
-     "sub": "notices-1"
+     "sub": "s1"
     },
     {
      "notice": {
@@ -1395,7 +1395,7 @@
       "text": "picked {\"Which colour?\": \"blue\"}",
       "workspace": "<root>/project"
      },
-     "sub": "notices-1"
+     "sub": "s1"
     },
     {
      "notice": {
@@ -1411,7 +1411,7 @@
       "text": "Which colour?",
       "workspace": "<root>/project"
      },
-     "sub": "notices-1"
+     "sub": "s1"
     },
     {
      "notice": {
@@ -1427,7 +1427,7 @@
       "text": "picked {\"Which colour?\": \"neither\"}",
       "workspace": "<root>/project"
      },
-     "sub": "notices-1"
+     "sub": "s1"
     }
    ],
    "stands": {}
@@ -1677,7 +1677,7 @@
      "at": "<float>",
      "cli": "claude",
      "cost": null,
-     "ident": "",
+     "ident": "<uuid 1>",
      "key": "<agent 1>/1",
      "kind": "asks",
      "model": "claude-haiku-4-5",
@@ -1685,7 +1685,7 @@
      "mono": "<float>",
      "run": 1,
      "seq": 12,
-     "session": "",
+     "session": "<agent 1>/1",
      "spent": {},
      "text": "Which colour?",
      "tokens": {},
@@ -2362,7 +2362,7 @@
      "at": "<float>",
      "cli": "claude",
      "cost": null,
-     "ident": "",
+     "ident": "<uuid 1>",
      "key": "<agent 1>/1",
      "kind": "asks",
      "model": "claude-haiku-4-5",
@@ -2370,7 +2370,7 @@
      "mono": "<float>",
      "run": 1,
      "seq": 12,
-     "session": "",
+     "session": "<agent 1>/1",
      "spent": {},
      "text": "Which colour?",
      "tokens": {},
@@ -2540,7 +2540,7 @@
      "at": "<float>",
      "cli": "claude",
      "cost": null,
-     "ident": "",
+     "ident": "<uuid 1>",
      "key": "<agent 1>/1",
      "kind": "asks",
      "model": "claude-haiku-4-5",
@@ -2548,7 +2548,7 @@
      "mono": "<float>",
      "run": 1,
      "seq": 22,
-     "session": "",
+     "session": "<agent 1>/1",
      "spent": {},
      "text": "Which colour?",
      "tokens": {},

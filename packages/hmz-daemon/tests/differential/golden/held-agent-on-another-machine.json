@@ -277,6 +277,10 @@
    "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./visits:sends\", \"task\": \"it\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"visits:sends\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [\"there=ssh@[box]<root>/there/home/work\"], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\", \"error\": \"HarnessUnrecoverable\"}\n"
   },
+  "data/hmz/epics/<root>-project/<stamp 1>/host.log": {
+   "mode": "0o600",
+   "text": "hmz: [Errno 13] could not build CLAUDE_CONFIG_DIR on the target, held to the CLI's fence\nhmz-daemon: the epic ended failed: HarnessUnrecoverable: Command 'claude' returned non-zero exit status 1. hmz: [Errno 13] could not build CLAUDE_CONFIG_DIR on the target, held to the CLI's fence\n"
+  },
   "data/hmz/epics/<root>-project/<stamp 2>/.held": {
    "mode": "0o600",
    "text": ""
@@ -284,6 +288,10 @@
   "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
    "mode": "0o644",
    "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./visits:sends\", \"task\": \"run: [[\\\"pwd\\\"], [\\\"sh\\\", \\\"-c\\\", \\\"echo there > made\\\"]]\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 2>\", \"ref\": \"visits:sends\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [\"there=ssh@[box]<root>/there/home/work\"], \"params\": {}, \"budget\": {\"duration\": <float>, \"cost\": null, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 4>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"failed\", \"error\": \"HarnessUnrecoverable\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/host.log": {
+   "mode": "0o600",
+   "text": "hmz: [Errno 13] could not build CLAUDE_CONFIG_DIR on the target, held to the CLI's fence\nhmz-daemon: the epic ended failed: HarnessUnrecoverable: Command 'claude' returned non-zero exit status 1. hmz: [Errno 13] could not build CLAUDE_CONFIG_DIR on the target, held to the CLI's fence\n"
   }
  },
  "told": [
@@ -355,7 +363,7 @@
       "workdir": "<root>/there/home/work"
      },
      "forks": true,
-     "harness": "env",
+     "harness": "",
      "kept": "<root>/data/hmz/epics/<root>-project/<stamp 1>/sessions/claude",
      "key": "<agent 2>/1",
      "model": "claude-haiku-4-5",
@@ -478,7 +486,7 @@
       "workdir": "<root>/there/home/work"
      },
      "forks": true,
-     "harness": "env",
+     "harness": "",
      "kept": "<root>/data/hmz/epics/<root>-project/<stamp 2>/sessions/claude",
      "key": "<agent 1>/1",
      "model": "claude-haiku-4-5",

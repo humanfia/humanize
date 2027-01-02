@@ -245,7 +245,7 @@ x = 9.034667692057475
 """
 
 
-@case(unrecorded="`cargo test` builds a daemon that never rounds a float")
+@case()
 def numbers(on: Side) -> None:
     """Numbers to their last digit, and what JSON has no form for as its text."""
     here = {"workspace": str(on.project), "flow": "./f.py"}
@@ -273,7 +273,7 @@ def unreadable(on: Side) -> None:
 
 
 def _sequence(on: Side, seed: int) -> None:
-    """Sets and forgets, any after any: each leaves the text the other side leaves."""
+    """Sets and forgets, any after any: each leaves the text that is recorded."""
     pick = random.Random(seed)  # noqa: S311 -- a script to run again, not a secret
     on.settings(pick.choice(["", HAND, FULL, HAND + FULL]))
     client = on.start()

@@ -719,15 +719,6 @@
      "type": "unsaid"
     },
     {
-     "by": "test",
-     "client": "c1",
-     "key": "<agent 1>/1",
-     "run": 1,
-     "seq": 13,
-     "text": "for later",
-     "type": "said"
-    },
-    {
      "agent": "<agent 1>",
      "at": "<float>",
      "cli": "claude",
@@ -739,13 +730,22 @@
      "money": "",
      "mono": "<float>",
      "run": 1,
-     "seq": 14,
+     "seq": 13,
      "session": "<agent 1>/1",
      "spent": {},
      "text": "wait\n\nfor later",
      "tokens": {},
      "type": "event",
      "whose": ""
+    },
+    {
+     "by": "test",
+     "client": "c1",
+     "key": "<agent 1>/1",
+     "run": 1,
+     "seq": 14,
+     "text": "for later",
+     "type": "said"
     },
     {
      "agent": "<agent 1>",

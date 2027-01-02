@@ -179,21 +179,7 @@ def asked_and_answered(on: Side) -> None:
     rests(other, theirs)
 
 
-#: What becomes of a line is recorded once, and nothing says how that stands to the turn's own.
-SAID_LATER = (
-    "REQ-DAEMON-030 states no order of the two: Python says a line as a turn takes it, and Rust "
-    "once an agent has it, for a turn may be cut off before"
-)
-
-
-@case(
-    drives=True,
-    reorders=(
-        ("/told/0/records/25", SAID_LATER),
-        # The same, told over to the one that attached for the figures.
-        ("/told/0/records/47", SAID_LATER),
-    ),
-)
+@case(drives=True)
 def lines(on: Side) -> None:
     client, sub = began(on, "works")
     opened, _ = holds(client, opens, works)

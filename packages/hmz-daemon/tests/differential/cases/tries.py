@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from typing import TYPE_CHECKING
 
+from sides import Elsewhere
+
 from . import case
-from .routes import NAMED, chatted, flowed, goes, limited, program, taken
+from .routes import chatted, flowed, goes, limited, program, taken
 
 if TYPE_CHECKING:
     from sides import Side
@@ -20,7 +23,7 @@ def patient(name: str, tries: int, policy: str = "none", more: str = "") -> str:
     return f'[nous."{name}"]\ntries = {tries}\npolicy = "{policy}"\n{more}'
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def where_it_failed(on: Side) -> None:
     """As often as its nous says, or as a failure of its kind is owed whatever that says."""
     on.settings(
@@ -40,7 +43,7 @@ def where_it_failed(on: Side) -> None:
     taken(on)
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def the_whole_nous(on: Side) -> None:
     """One walked again from where it starts, as often as it says or until time is short.
 
@@ -59,7 +62,7 @@ def the_whole_nous(on: Side) -> None:
     taken(on)
 
 
-@case(drives=True, differs=NAMED)
+@case(drives=True)
 def of_a_chat(on: Side) -> None:
     """Said to who has the chat as to who follows an epic."""
     on.settings(patient("claude/m-odd", 1, more='then = "claude/m-good"\n'))
@@ -68,6 +71,8 @@ def of_a_chat(on: Side) -> None:
 
 #: A directory made for one start alone, named by chance.
 MADE = re.compile(r"\bhmz\.[a-z0-9_]{8}\b")
+#: One of the runner's, where what it starts calls it back.
+CALLED_BACK = re.compile(r"(?<=/run/hmz/tmp/)\w{6}\b")
 
 #: What the stand-in was started with.
 ENVIRONS = """
@@ -76,13 +81,16 @@ with (own / "environ.log").open("a") as kept:
 """
 
 
-@case(
-    drives=True,
-    differs=NAMED,
-    unrecorded="what the user's shell sets is a daemon's too, and another on each machine",
-)
+@case(drives=True)
 def environs(on: Side) -> None:
     """What a coding agent is started with at each route, by the account it is run as."""
+    if sys.platform == "darwin":
+        raise Elsewhere("a Mac has more than this in every environment")
+    # A login shell has what the files of its machine set, which the daemon would take over.
+    shell = on.root / "shell"
+    shell.write_text('#!/bin/sh\nshift\nexec /bin/sh -c "$1"\n')
+    shell.chmod(0o755)
+    on.env["SHELL"] = str(shell)
     on.settings(
         limited("claude@key/m")
         + '[nous.v]\ngraph = ["claude/m-refused", "claude@key/m", "claude@own/m", '
@@ -110,6 +118,7 @@ def environs(on: Side) -> None:
     goes(client, sub, "v", ONE)
     for at in sorted(on.root.rglob("environ.log")):
         said = MADE.sub("hmz.<made>", at.read_text())
+        said = CALLED_BACK.sub("<made>", said)
         lines = [json.loads(one) for one in said.splitlines()]
         on.says("what each was started with", lines)
         at.unlink()

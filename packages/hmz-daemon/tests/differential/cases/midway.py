@@ -131,15 +131,6 @@ description = "Takes its time to stop."
 """
 
 
-#: What names a subscription, which is of its session alone here.
-SUBS = {
-    r"/calls/2/result/sub|/told/1/records/[0-4]/sub": (
-        "asyncapi.yaml: a `sub` is unique in its session",
-        lambda mine: "s1" if mine == "notices-1" else None,
-    )
-}
-
-
 def flows(on: Side) -> None:
     at = on.project / "watched"
     at.mkdir()
@@ -161,22 +152,7 @@ def seen(on: Side, name: str, slot: str = "") -> None:
     other.close()
 
 
-@case(
-    drives=True,
-    differs={
-        r"/(calls/\d+/result|told/\d+/stands/calls)/calls/\d+/(done|total)": (
-            "JSON has one kind of number: a whole one is the same with a point",
-            lambda mine: float(mine) if isinstance(mine, int) else None,
-        ),
-        r"/told/\d+/stands/sessions/open": (
-            (
-                "docs/reference/events.md: `open` is the keys still open, which that of a session "
-                "the flow has let go of is not"
-            ),
-            lambda mine: mine[1:] if mine[:1] == ["<agent 1>/1"] else None,
-        ),
-    },
-)
+@case(drives=True)
 def attached_to(on: Side) -> None:
     """A flow in another, a question, a turn open, and lines waiting and given."""
     on.program("claude", talker())
@@ -221,7 +197,7 @@ def attached_to(on: Side) -> None:
     seen(on, "after")
 
 
-@case(drives=True, differs=SUBS)
+@case(drives=True)
 def told_what_next(on: Side) -> None:
     """One that asks what to do next, of each of its people: who is told so, and who may say."""
     flows(on)
@@ -360,32 +336,11 @@ def is_asked(one: dict[str, Any]) -> bool:
     return one["type"] == "asked" and one["mode"] != "listen"
 
 
-#: Why what an agent asks as it works is said to be of its conversation.
-WHOSE = (
-    'docs/reference/events.md: `session` is `key`, or "" for an event not about one session, '
-    "which what it asks in one is"
-)
-
-
-@case(
-    drives=True,
-    differs=SUBS
-    | {
-        r"/told/[024]/records/(12|22)/session": (
-            WHOSE,
-            lambda mine: "<agent 1>/1" if mine == "" else None,
-        ),
-        r"/told/[024]/records/(12|22)/ident": (
-            WHOSE,
-            lambda mine: "<uuid 1>" if mine == "" else None,
-        ),
-    },
-)
+@case(drives=True)
 def asked_by_its_agent(on: Side) -> None:
     """A question the agent of a chat asks as it works, with answers to choose from.
 
-    None is left open by a turn stopped: the oracle has it take the next line said, which starts
-    no turn then, and here it goes with its turn (`req_daemon_031_a_question_goes_with_its_turn`).
+    None is left open by a turn stopped: it goes with its turn, and the next line said starts one.
     """
     on.program("claude", asker())
     client = on.start()
@@ -435,30 +390,7 @@ def with_agents_of_its_own(on: Side) -> None:
     looked(client, at)
 
 
-#: Where the conversations of a CLI nobody knows are said to be kept.
-KEPT = (
-    "harnessdriver/openrpc.json: a conversation is kept in the CLI's directory under the "
-    "`sessions` it was opened with"
-)
-
-
-@case(
-    drives=True,
-    differs={
-        r"/told/[01]/records/2/kept": (
-            KEPT,
-            "<root>/data/hmz/chats/<root>-project/<stamp 1>/sessions/plain",
-        ),
-        r"/files/data/hmz/chats/<root>-project/<stamp 1>/chat\.jsonl/text": (
-            KEPT,
-            lambda mine: str(mine).replace('"<root>/home"', '"sessions/plain"'),
-        ),
-        r"/told/[01]/records/10/because": (
-            "only what kind of refusal it is is settled, not its words",
-            "acp cannot be steered",
-        ),
-    },
-)
+@case(drives=True)
 def told_what_takes_no_word(on: Side) -> None:
     """A line said to a turn of a CLI that takes none as it works: refused, and the next turn's."""
     source = _constants("tests/support/doubles_acp.py")["_PLAIN"]

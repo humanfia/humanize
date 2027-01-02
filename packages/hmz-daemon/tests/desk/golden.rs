@@ -1,5 +1,4 @@
-//! Trees made at random and asked about, against what the desk written in Python answered of
-//! the same ones: `golden.json`, which `oracle.py` writes.
+//! Trees made at random and asked about, against what is kept of the same ones in `golden.json`.
 
 use std::path::{Path, PathBuf};
 
@@ -12,7 +11,7 @@ use crate::{TOOLS, bare};
 
 const GOLDEN: &str = include_str!("golden.json");
 
-/// What the programs a tree is made and asked with are given, as `oracle.py` gives them.
+/// What the programs a tree is made and asked with are given.
 const ENVIRONMENT: &[(&str, &str)] = &[
     ("GIT_CONFIG_GLOBAL", "/dev/null"),
     ("GIT_CONFIG_NOSYSTEM", "1"),
@@ -21,7 +20,7 @@ const ENVIRONMENT: &[(&str, &str)] = &[
     ("LC_ALL", "C.UTF-8"),
 ];
 
-/// Does one step a tree is made by, as `oracle.py` did. One that cannot be done is not.
+/// Does one step a tree is made by. One that cannot be done is not.
 fn made(root: &Path, step: &[&str]) {
     if step[0] == "git" {
         let mut git = std::process::Command::new("git");

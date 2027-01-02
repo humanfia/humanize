@@ -1,7 +1,7 @@
-//! The local environment held to what the Python one did, over random trees.
+//! The local environment held to what is kept of random trees.
 //!
-//! What was done and what it came to is `tests/differential/envs/trees.jsonl`, which `record.py`
-//! beside it writes and says the shape of.
+//! Each line of `tests/differential/envs/trees.jsonl` is one case: a `tree`, the `steps` that are
+//! asked of an environment in it, what each was `told`, and the tree there is `left` at the end.
 
 use std::fs::{self, FileType, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -255,8 +255,8 @@ fn here(then: &Value) -> Value {
 
 /// The `env.*` calls of `protocol/flow/openrpc.json`, and what they refuse with.
 #[test]
-fn the_local_environment_does_to_random_trees_what_the_python_one_did() {
-    // Every file there is, so that more may be recorded beside the ones kept.
+fn the_local_environment_does_to_random_trees_what_is_kept() {
+    // Every file there is, so that more may be kept beside it.
     let beside = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/differential/envs");
     let recorded = fs::read_dir(beside).unwrap().map(|one| one.unwrap().path());
     let recorded = recorded.filter(|one| one.extension().is_some_and(|one| one == "jsonl"));

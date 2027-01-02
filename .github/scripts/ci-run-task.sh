@@ -296,9 +296,9 @@ task_daemon_differential() {
   # Whether the records hold all of the contract that they can, which needs no daemon.
   python3 "$scripts/covered.py" || status=1
   # The records were made where bubblewrap works: without it a permission that Landlock alone cannot
-  # hold is refused, as Python's daemon refuses it too.
+  # hold is refused, and its records are others.
   ensure_linux_userns_open
-  leaving_nothing python3 "$scripts" --left golden --jobs 4 || status=1
+  leaving_nothing python3 "$scripts" --jobs 4 || status=1
   said="$(leaving_nothing .venv/bin/python3 "$scripts/chance" | tee >(cat >&2))" || status=1
   # As `chance.rs` has it: on a runner it is asked.
   [[ -z "${CI:-}" || "$said" != skipped* ]] || status=1
@@ -351,12 +351,12 @@ strays() {
 searches_without_rg() {
   local said status=0
   sudo mv /usr/bin/rg /usr/bin/rg.aside
-  said="$(python3 packages/hmz-daemon/tests/differential --left golden \
+  said="$(python3 packages/hmz-daemon/tests/differential \
     desk-searched-in-a-repository desk-searched-in-no-repository)" || status=$?
   sudo mv /usr/bin/rg.aside /usr/bin/rg
   echo "$said"
   if ((status != 0)) || [[ "$(grep -c '^same ' <<<"$said")" != 2 ]]; then
-    echo "::error::the searches without ripgrep are not both the same as Python's" >&2
+    echo "::error::the searches without ripgrep are not both as recorded" >&2
     return 1
   fi
 }
@@ -371,7 +371,7 @@ goes_on_with_a_full_disk() {
   sudo mount -t tmpfs \
     -o "size=200m,nr_inodes=60000,mode=700,uid=$(id -u),gid=$(id -g)" tmpfs "$homes"
   # One at a time: each fills the disk of them all.
-  said="$(python3 packages/hmz-daemon/tests/differential --left golden --jobs 1 "${cases[@]}")" ||
+  said="$(python3 packages/hmz-daemon/tests/differential --jobs 1 "${cases[@]}")" ||
     status=$?
   sudo umount "$homes" || sudo umount --lazy "$homes"
   echo "$said"
@@ -379,7 +379,7 @@ goes_on_with_a_full_disk() {
     grep -q "^same  *$one\$" <<<"$said" || status=1
   done
   if ((status != 0)); then
-    echo "::error::what is done on a full disk is not the same as Python's" >&2
+    echo "::error::what is done on a full disk is not as recorded" >&2
     return 1
   fi
 }
@@ -487,7 +487,7 @@ runs_scenes() {
   _SHOTS_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/hmz-shots.XXXXXX")"
   trap 'trap - RETURN; rm -rf "${_SHOTS_DIR:-}"' RETURN
   # A worker a processor and no more: each has a browser and a daemon, and drawing takes both.
-  HMZ_SHOTS_TO="$_SHOTS_DIR" whole "$@" --daemon=rust -n "$(getconf _NPROCESSORS_ONLN)" \
+  HMZ_SHOTS_TO="$_SHOTS_DIR" whole "$@" -n "$(getconf _NPROCESSORS_ONLN)" \
     -rfEs --timeout 300 --durations=25
 }
 
@@ -514,7 +514,7 @@ task_e2e_web() {
   ensure_linux_userns_open
   browsers "$browser"
   # A worker a processor and no more: each has a browser and a daemon.
-  whole "${mine[@]}" -k "$which" --daemon=rust -n "$(getconf _NPROCESSORS_ONLN)" \
+  whole "${mine[@]}" -k "$which" -n "$(getconf _NPROCESSORS_ONLN)" \
     -rfEs --timeout 200 --timeout-method=thread --durations=25
 }
 

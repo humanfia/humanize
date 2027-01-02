@@ -117,7 +117,7 @@
   {
    "case": "ran in",
    "found": [
-    "."
+    "beside"
    ]
   }
  ],
@@ -255,6 +255,35 @@
         "scratch",
         "temp_clone"
        ],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "1:local@<root>/project/beside",
+       "open": false,
+       "parent": null,
+       "provider": "",
+       "role": "workspace",
+       "run": 1,
+       "workdir": "<root>/project/beside"
+      },
+      {
+       "available": false,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace",
+       "declared": [],
        "driver": "local",
        "facts": {
         "cpu": "<int>",

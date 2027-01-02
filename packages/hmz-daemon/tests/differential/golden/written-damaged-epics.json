@@ -1099,9 +1099,9 @@
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "<machine>-with-glibc2.43",
+     "machine": "<machine>",
      "made": "<time>",
-     "python": "<version>",
+     "python": "",
      "redacted": [
       "every account's own variables, by value, less what the run says it ran",
       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -1188,9 +1188,9 @@
        "manifest.json"
       ],
       "humanize": "0.0.0",
-      "machine": "<machine>-with-glibc2.43",
+      "machine": "<machine>",
       "made": "<time>",
-      "python": "<version>",
+      "python": "",
       "redacted": [
        "every account's own variables, by value, less what the run says it ran",
        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -1386,9 +1386,9 @@
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "<machine>-with-glibc2.43",
+     "machine": "<machine>",
      "made": "<time>",
-     "python": "<version>",
+     "python": "",
      "redacted": [
       "every account's own variables, by value, less what the run says it ran",
       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -1475,9 +1475,9 @@
        "manifest.json"
       ],
       "humanize": "0.0.0",
-      "machine": "<machine>-with-glibc2.43",
+      "machine": "<machine>",
       "made": "<time>",
-      "python": "<version>",
+      "python": "",
       "redacted": [
        "every account's own variables, by value, less what the run says it ran",
        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -1673,9 +1673,9 @@
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "<machine>-with-glibc2.43",
+     "machine": "<machine>",
      "made": "<time>",
-     "python": "<version>",
+     "python": "",
      "redacted": [
       "every account's own variables, by value, less what the run says it ran",
       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -1762,9 +1762,9 @@
        "manifest.json"
       ],
       "humanize": "0.0.0",
-      "machine": "<machine>-with-glibc2.43",
+      "machine": "<machine>",
       "made": "<time>",
-      "python": "<version>",
+      "python": "",
       "redacted": [
        "every account's own variables, by value, less what the run says it ran",
        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -1986,9 +1986,9 @@
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "<machine>-with-glibc2.43",
+     "machine": "<machine>",
      "made": "<time>",
-     "python": "<version>",
+     "python": "",
      "redacted": [
       "every account's own variables, by value, less what the run says it ran",
       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -2075,9 +2075,9 @@
        "manifest.json"
       ],
       "humanize": "0.0.0",
-      "machine": "<machine>-with-glibc2.43",
+      "machine": "<machine>",
       "made": "<time>",
-      "python": "<version>",
+      "python": "",
       "redacted": [
        "every account's own variables, by value, less what the run says it ran",
        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -2266,9 +2266,9 @@
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "<machine>-with-glibc2.43",
+     "machine": "<machine>",
      "made": "<time>",
-     "python": "<version>",
+     "python": "",
      "redacted": [
       "every account's own variables, by value, less what the run says it ran",
       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -2355,9 +2355,9 @@
        "manifest.json"
       ],
       "humanize": "0.0.0",
-      "machine": "<machine>-with-glibc2.43",
+      "machine": "<machine>",
       "made": "<time>",
-      "python": "<version>",
+      "python": "",
       "redacted": [
        "every account's own variables, by value, less what the run says it ran",
        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -2526,9 +2526,9 @@
       "manifest.json"
      ],
      "humanize": "0.0.0",
-     "machine": "<machine>-with-glibc2.43",
+     "machine": "<machine>",
      "made": "<time>",
-     "python": "<version>",
+     "python": "",
      "redacted": [
       "every account's own variables, by value, less what the run says it ran",
       "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -2593,9 +2593,9 @@
        "manifest.json"
       ],
       "humanize": "0.0.0",
-      "machine": "<machine>-with-glibc2.43",
+      "machine": "<machine>",
       "made": "<time>",
-      "python": "<version>",
+      "python": "",
       "redacted": [
        "every account's own variables, by value, less what the run says it ran",
        "keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT",
@@ -2723,7 +2723,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 1>/manifest.json": {
    "mode": "0o644",
-   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"<machine>-with-glibc2.43\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {},\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"\",\n  \"machine\": \"<machine>\",\n  \"epic\": \"<stamp 1>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": false\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [],\n  \"envs\": [],\n  \"used\": [],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {},\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/resume.jsonl": {
    "mode": "0o644",
@@ -2735,7 +2735,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 2>/manifest.json": {
    "mode": "0o644",
-   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"<machine>-with-glibc2.43\",\n  \"epic\": \"<stamp 2>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"\",\n  \"machine\": \"<machine>\",\n  \"epic\": \"<stamp 2>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
   },
   "data/hmz/epics/<root>-project/<stamp 2>/resume.jsonl": {
    "mode": "0o644",
@@ -2747,7 +2747,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 3>/manifest.json": {
    "mode": "0o644",
-   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"<machine>-with-glibc2.43\",\n  \"epic\": \"<stamp 3>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"\",\n  \"machine\": \"<machine>\",\n  \"epic\": \"<stamp 3>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
   },
   "data/hmz/epics/<root>-project/<stamp 3>/resume.jsonl": {
    "mode": "0o644",
@@ -2759,7 +2759,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 4>/manifest.json": {
    "mode": "0o644",
-   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"<machine>-with-glibc2.43\",\n  \"epic\": \"<stamp 4>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"\",\n  \"machine\": \"<machine>\",\n  \"epic\": \"<stamp 4>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
   },
   "data/hmz/epics/<root>-project/<stamp 4>/resume.jsonl": {
    "mode": "0o644",
@@ -2771,7 +2771,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 5>/manifest.json": {
    "mode": "0o644",
-   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"<machine>-with-glibc2.43\",\n  \"epic\": \"<stamp 5>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"\",\n  \"machine\": \"<machine>\",\n  \"epic\": \"<stamp 5>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"<time>\",\n    \"how\": \"done\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
   },
   "data/hmz/epics/<root>-project/<stamp 5>/resume.jsonl": {
    "mode": "0o644",
@@ -2783,7 +2783,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 6>/manifest.json": {
    "mode": "0o644",
-   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"<version>\",\n  \"machine\": \"<machine>-with-glibc2.43\",\n  \"epic\": \"<stamp 6>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"\",\n    \"how\": \"left unfinished\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
+   "text": "{\n  \"humanize\": \"0.0.0\",\n  \"made\": \"<time>\",\n  \"python\": \"\",\n  \"machine\": \"<machine>\",\n  \"epic\": \"<stamp 6>\",\n  \"run\": {\n    \"flow\": \"ralph\",\n    \"task\": \"fix it\\nand well\",\n    \"began\": \"<time>\",\n    \"ended\": \"\",\n    \"how\": \"left unfinished\",\n    \"resumable\": true\n  },\n  \"workspace\": {\n    \"at\": \"<root>/project\",\n    \"head\": \"\"\n  },\n  \"agents\": [\n    {\n      \"agent\": \"builder\",\n      \"name\": \"NeiKos496\",\n      \"backend\": \"claude\",\n      \"model\": \"m\",\n      \"effort\": \"high\",\n      \"provider\": \"work\",\n      \"runs\": \"claude@work/m:high\"\n    }\n  ],\n  \"envs\": [\n    \"box=local/x\"\n  ],\n  \"used\": [\n    \"box=local/x\"\n  ],\n  \"called\": [],\n  \"sessions\": [],\n  \"backends\": {\n    \"claude\": {\n      \"command\": \"claude\",\n      \"executable\": \"\",\n      \"version\": \"\",\n      \"sha256\": \"\",\n      \"logs\": true\n    }\n  },\n  \"held\": [\n    \"resume.jsonl\",\n    \"epic.jsonl\",\n    \"manifest.json\"\n  ],\n  \"redacted\": [\n    \"every account's own variables, by value, less what the run says it ran\",\n    \"keys in the shapes the vendors mint them -- sk-, ghp_, AIza, a JWT\",\n    \"whatever is signed into a URL, as a user, a password or a query\",\n    \"anything a log named as a token, a secret, a key or a password\"\n  ],\n  \"artifacts\": {\n    \"records\": [],\n    \"carried\": [],\n    \"omitted\": []\n  }\n}"
   },
   "data/hmz/epics/<root>-project/<stamp 6>/resume.jsonl": {
    "mode": "0o644",

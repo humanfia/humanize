@@ -15,7 +15,7 @@ import socket
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from sides import ORACLE, PYTHON, REPO, RUST
+from sides import DAEMON, PYTHON, REPO
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -68,16 +68,12 @@ _LINE = rf"(?:(?!{_END}).)*{_END}"
 _FRAMES = re.compile(
     rf"(?:  File {_QUOTE}(?!<root>)[^\"\\]*{_QUOTE}, line \d+, in {_LINE}(?:    {_LINE})*)+"
 )
-#: What Python's own asyncio leaves before what a script raised, none of it the script's: that a
-#: run was started from no loop.
-_LOOPLESS = re.compile(
-    rf"Traceback \(most recent call last\):{_END}  <frames>{_END}"
-    rf"RuntimeError: no running event loop{_END}{{2}}"
-    rf"During handling of the above exception, another exception occurred:{_END}{{2}}"
-)
 #: What a journal knows the top call by, which a resumed epic always picks up: `flow/openrpc.json`
 #: has it left out, and it is matched by nothing.
 _TOP = re.compile(r'("parent":0,"digest":")[0-9a-f]*(")')
+
+#: How long is waited before a harness that was lost is tried again: drawn, up to a second.
+_WAITED = re.compile(r"(lost the connection; [^\n\"]*trying again in )[01]s")
 
 #: The interpreter of the environment that drivers are hosted in, which is the one it is made on.
 _HOSTED = re.compile(
@@ -114,21 +110,15 @@ class _Settles:
         self._own.append((socket.gethostname().partition(".")[0], "<host>"))
         # A workspace's name on disk.
         self._own.append((re.sub(r"[^a-zA-Z0-9]", "-", str(on.root)), "<root>"))
-        # What each side runs on. The oracle may be a link to the one of another worktree.
-        for oracle in dict.fromkeys((ORACLE, ORACLE.resolve())):
-            beside = (
-                PYTHON if on.side == "rust" else oracle / ".venv/bin/python"
-            ).parent
-            self._own += [
-                (str(beside / one), "<python>") for one in ("python3", "python")
-            ]
-            self._own.append((str(oracle), "<daemon>"))
+        # What it runs drivers and flows on.
+        self._own += [
+            (str(PYTHON.parent / one), "<python>") for one in ("python3", "python")
+        ]
         # The `coganchor` a daemon runs is the one beside it.
-        for beside in dict.fromkeys((RUST.parent, RUST.resolve().parent)):
+        for beside in dict.fromkeys((DAEMON.parent, DAEMON.resolve().parent)):
             self._own.append((str(beside / "coganchor"), "<coganchor>"))
         # Which version that is: another on each machine.
-        runs_on = PYTHON if on.side == "rust" else ORACLE / ".venv/bin/python"
-        self._version = _version(runs_on)
+        self._version = _version(PYTHON)
         self._own.append((str(REPO), "<repo>"))
         here = os.uname()
         machine = f"{here.sysname}-{here.release}-{here.machine}"
@@ -156,8 +146,8 @@ class _Settles:
             said = re.sub(
                 rf"(?<![\w.]){re.escape(self._version)}(?![\w.])", "<version>", said
             )
-        said = _LOOPLESS.sub("", _FRAMES.sub(_framed, said))
-        said = _TOP.sub(r"\1<top>\2", said)
+        said = _FRAMES.sub(_framed, said)
+        said = _WAITED.sub(r"\1<wait>", _TOP.sub(r"\1<top>\2", said))
         for kind, name in self._named:
             if name in said:
                 said = said.replace(name, self._label(kind, name))
@@ -228,7 +218,7 @@ class _Settles:
 
 
 def today() -> datetime.date:
-    """The day it is, as both daemons count them."""
+    """The day it is, as a daemon counts them."""
     return datetime.datetime.now(datetime.UTC).date()
 
 
@@ -276,7 +266,7 @@ def are_shared(said: dict[str, Any], on: Side) -> bool:
 
 
 def settled(said: dict[str, Any], on: Side) -> Any:
-    """What a side did, as it is compared."""
+    """What a daemon did, as it is compared."""
     names: list[str] = []
     attempts: list[str] = []
     handles: list[str] = []
