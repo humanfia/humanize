@@ -2,7 +2,7 @@
 //! through an environment opened on it.
 
 use std::io::Read;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,10 +48,6 @@ pub(crate) trait Looks: Send + Sync {
     async fn list(&self, path: &str, most: usize) -> Result<Vec<(String, Is)>, Failure>;
     /// A file, whole where it is no larger than `most`; [`TOO_LARGE`] fails one that is.
     async fn read(&self, path: &str, most: usize) -> Result<Vec<u8>, Failure>;
-    /// The file system a directory is on, where that is known.
-    async fn device(&self, _path: &str) -> Option<u64> {
-        None
-    }
 }
 
 /// This machine.
@@ -131,12 +127,6 @@ impl Looks for Here {
             Ok(said)
         })
         .await
-    }
-
-    async fn device(&self, path: &str) -> Option<u64> {
-        let at = path.to_owned();
-        let said = tokio::task::spawn_blocking(move || std::fs::metadata(at).ok());
-        said.await.ok().flatten().map(|meta| meta.dev())
     }
 }
 

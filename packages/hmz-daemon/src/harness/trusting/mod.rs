@@ -31,8 +31,9 @@ const DEEPEST: usize = 8;
 const MOST: usize = 4096;
 /// How many names are listed of such a directory at most, those left out with them.
 const LISTED: usize = 16 * MOST;
-/// What a tool keeps among the code of a directory, and changes as it is used: its version
-/// control, bytecode, dependencies and environments. None of it is counted, nor read.
+/// The directories a tool keeps among the code of a directory, and changes as it is used: its
+/// version control, bytecode, dependencies and environments. None of it is counted, nor read;
+/// nor bytecode's files.
 const KEPT: [&str; 7] = [
     ".git",
     ".hg",
@@ -43,8 +44,12 @@ const KEPT: [&str; 7] = [
     "venv",
 ];
 
-fn kept(name: &str) -> bool {
-    KEPT.contains(&name) || name.ends_with(".pyc")
+fn kept((name, is): &(String, Is)) -> bool {
+    match is {
+        Is::Dir => KEPT.contains(&name.as_str()),
+        Is::File => name.ends_with(".pyc"),
+        _ => false,
+    }
 }
 /// How much is read at most in one look.
 const MOST_READ: usize = 64 << 20;
@@ -182,8 +187,8 @@ impl Bounds {
 }
 
 /// What the launchers count of a project, from `start` (absolute, normal) up to its
-/// repository's root, or further where a CLI may read further. A machine that cannot be asked
-/// fails it.
+/// repository's root, or up to the machine's root where it is in none. A machine that cannot be
+/// asked fails it.
 pub(crate) async fn looked(
     looks: &dyn Looks,
     start: &str,
@@ -238,13 +243,10 @@ impl Walk {
     }
 }
 
-/// Each directory from `start` up to the top of its repository, as far as a CLI looks: every
-/// one up to the machine's root where it is in none, or where a CLI may not take it for one, as
-/// across a file system. Each as far as it may be looked, and never the home.
+/// Each directory from `start` up to the top of its repository, and none above it: every one up
+/// to the machine's root where it is in none, a `.git` that git would not take being none. Each
+/// as far as it may be looked, and never the home.
 async fn directories(looks: &dyn Looks, start: &str, bounds: &Bounds) -> Result<Walk, Failure> {
-    let device = looks.device(start).await;
-    // Where the file system is not known, it may be another.
-    let mut crossed = device.is_none();
     let mut ups = Vec::new();
     let mut at = start.to_owned();
     let found = loop {
@@ -256,10 +258,26 @@ async fn directories(looks: &dyn Looks, start: &str, bounds: &Bounds) -> Result<
         if up == at || bounds.top.as_deref() == Some(at.as_str()) {
             break None;
         }
-        if !crossed && looks.device(&up).await != device {
-            crossed = true;
-        }
         at = up;
+    };
+    let found = match found {
+        Some(top) => match root(looks, &top).await? {
+            (root, true) => Some((top, root)),
+            // Taken for none, as git takes it: on up from there.
+            (_, false) => {
+                let mut at = top;
+                loop {
+                    let up = paths::parent(&at);
+                    if up == at || bounds.top.as_deref() == Some(at.as_str()) {
+                        break;
+                    }
+                    ups.push(up.clone());
+                    at = up;
+                }
+                None
+            }
+        },
+        None => None,
     };
     let alone = |dir: String| Place {
         bound: dir.clone(),
@@ -271,24 +289,12 @@ async fn directories(looks: &dyn Looks, start: &str, bounds: &Bounds) -> Result<
             start.to_owned(),
             ups.into_iter().map(alone).collect(),
         ),
-        Some(top) => {
-            let (root, plain) = root(looks, &top).await?;
+        Some((top, root)) => {
             let under = |dir: String| Place {
                 dir,
                 bound: top.clone(),
             };
-            let mut places: Vec<Place> = ups.into_iter().map(under).collect();
-            if crossed || !plain {
-                let mut at = top.clone();
-                loop {
-                    let up = paths::parent(&at);
-                    if up == at || bounds.top.as_deref() == Some(at.as_str()) {
-                        break;
-                    }
-                    places.push(alone(up.clone()));
-                    at = up;
-                }
-            }
+            let places: Vec<Place> = ups.into_iter().map(under).collect();
             (top, root, places)
         }
     };
@@ -535,7 +541,11 @@ async fn tree(looks: &dyn Looks, top: &str, dir: &str, left: &mut usize) -> Resu
         if all.len() > MOST || listed > LISTED {
             return Ok(Tree::Over);
         }
-        let mut entries: Vec<_> = all.into_iter().filter(|one| !kept(&one.0)).collect();
+        // What is directly in `dir` is the launcher's own, whatever it is called.
+        let mut entries: Vec<_> = all
+            .into_iter()
+            .filter(|one| deep == 0 || !kept(one))
+            .collect();
         many += entries.len();
         if many > MOST {
             return Ok(Tree::Over);
@@ -734,19 +744,18 @@ async fn of(
         Option<&str>,
     ),
 ) -> Option<(String, Result<Looked, Failure>)> {
-    use crate::wire::harness::Whither;
-    if launchers.is_empty() {
+    // A CLI apart from its work is refused as its crossing is, and no more.
+    if launchers.is_empty() || crossing::apart(placement, runs) {
         return None;
     }
     match &placement.anchor {
         None => Some((String::new(), here(&placement.workdir, launchers).await)),
-        Some(anchor) if runs.whither == Whither::There => {
+        Some(anchor) => {
             let env = machine(&placement.driver, &placement.provider);
             let at = (anchor.target.as_str(), runs.cwd.as_str(), there);
             let looked = far(controller, placement, at, launchers).await;
             Some((env, looked))
         }
-        Some(_) => None,
     }
 }
 

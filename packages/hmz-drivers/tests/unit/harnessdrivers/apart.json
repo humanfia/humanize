@@ -1,0 +1,99 @@
+{
+  "acp": [],
+  "agy": [
+    [".agents/hooks.json", ["*.*.*.hooks.*.command"]],
+    [".agents/mcp_config.json", ["mcpServers.*.command"]],
+    [".agents/plugins/", []]
+  ],
+  "claude": [
+    [".claude/settings.json", ["hooks.*.*.hooks.*", "statusLine", "subagentStatusLine", "fileSuggestion", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "otelHeadersHelper", "enabledPlugins.*", "extraKnownMarketplaces", "env"]],
+    [".claude/settings.local.json", ["hooks.*.*.hooks.*", "statusLine", "subagentStatusLine", "fileSuggestion", "apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh", "otelHeadersHelper", "enabledPlugins.*", "extraKnownMarketplaces", "env"]],
+    [".mcp.json", ["mcpServers.*.command", "mcpServers.*.headersHelper"]]
+  ],
+  "codex": [
+    [".codex/config.toml", ["mcp_servers.*.command", "mcp_servers.*.http_headers_helper", "hooks"]],
+    [".codex/hooks.json", ["hooks.*.*.hooks.*.command"]]
+  ],
+  "cursor-agent": [
+    [".cursor/hooks.json", ["hooks.*.*.command"]],
+    [".cursor/mcp.json", ["mcpServers.*.command"]]
+  ],
+  "devin": [
+    [".claude/settings.json", ["hooks.*.*.hooks.*", "mcpServers.*.command"]],
+    [".claude/settings.local.json", ["hooks.*.*.hooks.*", "mcpServers.*.command"]],
+    [".cursor/mcp.json", ["mcpServers.*.command"]],
+    [".devin/config.json", ["hooks", "mcpServers.*.command"]],
+    [".devin/config.local.json", ["hooks", "mcpServers.*.command"]],
+    [".devin/hooks.v1.json", []],
+    [".devin/mcp_config.json", ["mcpServers.*.command"]],
+    [".devin/mcp_config.local.json", ["mcpServers.*.command"]],
+    [".mcp.json", ["mcpServers.*.command"]],
+    [".zed/settings.json", ["context_servers.*.command"]],
+    ["opencode.json", ["mcp.*.command"]],
+    ["opencode.jsonc", ["mcp.*.command"]]
+  ],
+  "dsh": [],
+  "grok": [
+    [".claude/settings.json", ["hooks.*.*.hooks.*"]],
+    [".claude/settings.local.json", ["hooks.*.*.hooks.*"]],
+    [".grok/config.toml", ["mcp_servers.*.command", "plugins"]],
+    [".grok/hooks/", []]
+  ],
+  "kimi": [
+    [".kimi-code/mcp.json", ["mcpServers.*.command"]]
+  ],
+  "litellm": [],
+  "mcode": [
+    [".mcp.json", ["mcpServers.*.command", "mcpServers.*.headersHelper"]]
+  ],
+  "mimo": [
+    [".claude.json", ["mcpServers.*.command"]],
+    [".mimocode/.npmrc", []],
+    [".mimocode/hook/", []],
+    [".mimocode/hooks/", []],
+    [".mimocode/mimocode.json", ["mcp.*.command", "mcp.servers.*.command", "plugin", "plugins", "provider.*.npm", "provider.*.models.*.provider.npm", "providers.*.package", "providers.*.models.*.package", "identities.*.command", "formatter", "lsp", "shell"]],
+    [".mimocode/mimocode.jsonc", ["mcp.*.command", "mcp.servers.*.command", "plugin", "plugins", "provider.*.npm", "provider.*.models.*.provider.npm", "providers.*.package", "providers.*.models.*.package", "identities.*.command", "formatter", "lsp", "shell"]],
+    [".mimocode/plugin/", []],
+    [".mimocode/plugins/", []],
+    [".mimocode/tool/", []],
+    [".mimocode/tools/", []],
+    ["mimocode.json", ["mcp.*.command", "mcp.servers.*.command", "plugin", "plugins", "provider.*.npm", "provider.*.models.*.provider.npm", "providers.*.package", "providers.*.models.*.package", "identities.*.command", "formatter", "lsp", "shell"]],
+    ["mimocode.jsonc", ["mcp.*.command", "mcp.servers.*.command", "plugin", "plugins", "provider.*.npm", "provider.*.models.*.provider.npm", "providers.*.package", "providers.*.models.*.package", "identities.*.command", "formatter", "lsp", "shell"]]
+  ],
+  "omp": [
+    [".claude/hooks/", []],
+    [".claude/tools/", []],
+    [".codex/hooks/", []],
+    [".codex/tools/", []],
+    [".gemini/hooks/", []],
+    [".gemini/tools/", []],
+    [".mcp.json", ["mcpServers.*.command", "mcpServers.*.headersHelper"]],
+    [".omp/.mcp.json", ["mcpServers.*.command"]],
+    [".omp/config.yml", ["extensions"]],
+    [".omp/extensions/", []],
+    [".omp/hooks/", []],
+    [".omp/mcp.json", ["mcpServers.*.command"]],
+    [".omp/settings.json", ["extensions"]],
+    [".omp/tools/", []],
+    ["mcp.json", ["mcpServers.*.command"]]
+  ],
+  "opencode": [
+    [".opencode/.npmrc", []],
+    [".opencode/opencode.json", ["mcp.*.command", "mcp.servers.*.command", "plugin", "plugins", "provider.*.npm", "provider.*.models.*.provider.npm", "providers.*.package", "providers.*.models.*.package", "identities.*.command", "formatter", "lsp", "shell"]],
+    [".opencode/opencode.jsonc", ["mcp.*.command", "mcp.servers.*.command", "plugin", "plugins", "provider.*.npm", "provider.*.models.*.provider.npm", "providers.*.package", "providers.*.models.*.package", "identities.*.command", "formatter", "lsp", "shell"]],
+    [".opencode/plugin/", []],
+    [".opencode/plugins/", []],
+    [".opencode/tool/", []],
+    [".opencode/tools/", []],
+    ["opencode.json", ["mcp.*.command", "mcp.servers.*.command", "plugin", "plugins", "provider.*.npm", "provider.*.models.*.provider.npm", "providers.*.package", "providers.*.models.*.package", "identities.*.command", "formatter", "lsp", "shell"]],
+    ["opencode.jsonc", ["mcp.*.command", "mcp.servers.*.command", "plugin", "plugins", "provider.*.npm", "provider.*.models.*.provider.npm", "providers.*.package", "providers.*.models.*.package", "identities.*.command", "formatter", "lsp", "shell"]]
+  ],
+  "pi": [
+    [".pi/extensions/", []],
+    [".pi/mcp.json", ["mcpServers.*.command"]],
+    [".pi/settings.json", ["extensions", "packages", "npmCommand"]]
+  ],
+  "qwen": [
+    [".qwen/settings.json", ["hooks.*.*.hooks.*.command", "mcpServers.*.command", "tools.discoveryCommand", "tools.callCommand", "ui.statusLine.command"]]
+  ]
+}

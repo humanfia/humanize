@@ -9,6 +9,7 @@ is made, what a turn of it cannot run without reaching. Every field is documente
 from __future__ import annotations
 
 from hmz.harnessdrivers import Bundled, Hooked, Launcher, Profile
+from hmz.harnessdrivers._shared.apart import beside
 from hmz.harnessdrivers._shared.hooks import CLAUDE_HOOK_HANDLER
 from hmz.harnessdrivers._shared.ways import Asked, Way
 
@@ -47,18 +48,28 @@ _MCP_JSON = Launcher(
     ("mcpServers.*.command", "mcpServers.*.headersHelper", "mcpServers.*.url"),
 )
 
-#: Project files that can act on Claude Code's machine: its settings and servers. For trust
-#: alone, the directories of skills, subagents and commands, whose own hooks, servers and lines
-#: of shell it runs where the work is, and of the scripts hooks are kept in. Nothing it writes
-#: of its own is among them.
-_CLAUDE_LAUNCHERS = (
+#: What of a project's a CLI run apart from its work is refused on. The rest of what it
+#: reads counts for trust alone.
+_APART = (
     Launcher(".claude/settings.json", _CLAUDE_KEYS),
     Launcher(".claude/settings.local.json", _CLAUDE_KEYS),
-    _MCP_JSON,
-    Launcher(".claude/skills/", trust_only=True),
-    Launcher(".claude/agents/", trust_only=True),
-    Launcher(".claude/commands/", trust_only=True),
-    Launcher(".claude/hooks/", trust_only=True),
+    Launcher(".mcp.json", ("mcpServers.*.command", "mcpServers.*.headersHelper")),
+)
+
+#: Project files that can act on Claude Code's machine: its settings and servers, and the
+#: directories of skills, subagents and commands, whose own hooks, servers and lines of shell
+#: it runs, and of the scripts hooks are kept in. Nothing it writes of its own is among them.
+_CLAUDE_LAUNCHERS = beside(
+    _APART,
+    (
+        Launcher(".claude/settings.json", _CLAUDE_KEYS),
+        Launcher(".claude/settings.local.json", _CLAUDE_KEYS),
+        _MCP_JSON,
+        Launcher(".claude/skills/"),
+        Launcher(".claude/agents/"),
+        Launcher(".claude/commands/"),
+        Launcher(".claude/hooks/"),
+    ),
 )
 
 

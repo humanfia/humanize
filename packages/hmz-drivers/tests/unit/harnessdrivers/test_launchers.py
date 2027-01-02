@@ -6,26 +6,28 @@ has one: its author would otherwise choose what runs beside the CLI.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import json
+from pathlib import Path
 
 import pytest
 
 from hmz.drivers.harnessdriving import info
 from hmz.harnessdrivers._engine import backends
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
 _CLAUDE = (".claude/settings.json", ".claude/settings.local.json")
 
 
 def _named(cli: str) -> dict[str, tuple[str, ...]]:
-    """Each file or directory named, with every setting of it named, once each."""
+    """Each file or directory named, with every setting of it named; none where it is whole."""
     profile = backends.named(cli)
     assert profile is not None
     named: dict[str, tuple[str, ...]] = {}
     for one in profile.launchers:
-        named[one.path] = (*named.get(one.path, ()), *one.keys)
+        if not one.keys or named.get(one.path) == ():
+            named[one.path] = ()
+            continue
+        held = named.get(one.path, ())
+        named[one.path] = (*held, *(key for key in one.keys if key not in held))
     return named
 
 
@@ -145,10 +147,10 @@ def test_what_runs_where_the_work_is_is_named_for_trust_alone() -> None:
     A directory of prompts or of scripts a hook names, and a prompt's command: they count for
     whether a project is trusted, and not before a CLI is run apart from its work.
     """
-    assert _for_trust_alone("claude") == {
+    assert {
         (f".claude/{kind}/", ()) for kind in ("skills", "agents", "commands", "hooks")
-    }
-    assert _for_trust_alone("qwen") == {(".qwen/commands/", ())}
+    } <= _for_trust_alone("claude")
+    assert (".qwen/commands/", ()) in _for_trust_alone("qwen")
     for cli, name in (("opencode", "opencode"), ("mimo", "mimocode")):
         configs = (f"{name}.json", f"{name}.jsonc", f".{name}/{name}.json")
         assert _for_trust_alone(cli) == {
@@ -156,9 +158,24 @@ def test_what_runs_where_the_work_is_is_named_for_trust_alone() -> None:
             (f".{name}/commands/", ()),
             *((config, ("command",)) for config in (*configs, f".{name}/{name}.jsonc")),
         }
+
+
+def test_a_cli_apart_from_its_work_is_refused_on_what_it_was_before() -> None:
+    """Of each harness, what is not for trust alone is what `apart.json` holds.
+
+    That is what a CLI run apart from its work was refused on before a project's settings
+    were trusted; what was named since counts for trust alone.
+    """
+    held = json.loads(
+        (Path(__file__).parent / "apart.json").read_text(encoding="utf-8")
+    )
     for profile in backends.harnesses():
-        if profile.name not in {"claude", "qwen", "opencode", "mimo"}:
-            assert not any(one.trust_only for one in profile.launchers), profile.name
+        apart = sorted(
+            [one.path, list(one.keys)]
+            for one in profile.launchers
+            if not one.trust_only
+        )
+        assert apart == held[profile.name], profile.name
 
 
 def test_a_launcher_named_for_trust_alone_says_so() -> None:

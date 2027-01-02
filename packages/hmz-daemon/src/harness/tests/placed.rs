@@ -950,6 +950,27 @@ async fn req_daemon_101_a_session_is_not_opened_where_settings_would_act_elsewhe
     assert_eq!(heard(&bench), ["there"]);
 }
 
+/// REQ-DAEMON-168: a session whose CLI runs apart from its work is asked no trust: what is named
+/// for trust alone does not keep it from opening.
+#[tokio::test]
+async fn req_daemon_168_a_cli_apart_from_its_work_is_asked_no_trust() {
+    let far = FakeController::new(lacks);
+    let bench = owned(&[], &far);
+    let says = json!({"launchers": [
+        {"path": ".acme/commands/", "trust_only": true},
+        {"path": ".acme/settings.json", "keys": ["hooks"]},
+    ]});
+    let at = bench.package("double").join("profile.json");
+    std::fs::write(at, says.to_string()).unwrap();
+    far.puts("/work/.acme/commands/x.md", b"Say `!ls`.");
+    let agent = bench.agent("double/m").await;
+    let opening = Opening {
+        placement: placing(HarnessAt::Auto),
+        ..bench.opening()
+    };
+    agent.open(opening).await.unwrap();
+}
+
 /// REQ-DAEMON-101: nor is one moved to such a project, and it goes on where it was.
 #[tokio::test]
 async fn req_daemon_101_a_session_is_not_moved_where_settings_would_act_elsewhere() {

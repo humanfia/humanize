@@ -239,6 +239,32 @@ async fn req_daemon_168_what_tools_keep_in_a_directory_is_not_counted() {
     assert_eq!(looked.said(), [".acme/plugins/"]);
 }
 
+/// REQ-DAEMON-168: what bears the name of what a tool keeps and is none is counted: each entry of
+/// the directory named, a file of that name, and a directory named as bytecode is.
+#[tokio::test]
+async fn req_daemon_168_what_only_bears_a_kept_name_is_counted() {
+    let (_made, repo) = repository();
+    let plugins = Path::new(&repo).join(".acme/plugins");
+    write(&plugins.join("venv/deploy.md"), "1");
+    let looked = look(&repo).await;
+    assert_eq!(looked.untrusted(&json!({}), ""), [".acme/plugins/"]);
+    let held = trusting(&looked);
+    write(&plugins.join("venv/deploy.md"), "2");
+    assert_eq!(look(&repo).await.untrusted(&held, ""), [".acme/plugins/"]);
+    write(&plugins.join("node_modules"), "3");
+    let held = trusting(&look(&repo).await);
+    write(&plugins.join("node_modules"), "4");
+    assert_eq!(look(&repo).await.untrusted(&held, ""), [".acme/plugins/"]);
+    write(&plugins.join("skill/.venv"), "5");
+    let held = trusting(&look(&repo).await);
+    write(&plugins.join("skill/.venv"), "6");
+    assert_eq!(look(&repo).await.untrusted(&held, ""), [".acme/plugins/"]);
+    write(&plugins.join("skill/run.pyc/x"), "7");
+    let held = trusting(&look(&repo).await);
+    write(&plugins.join("skill/run.pyc/x"), "8");
+    assert_eq!(look(&repo).await.untrusted(&held, ""), [".acme/plugins/"]);
+}
+
 /// REQ-DAEMON-168: of a file whose settings are named, what those settings say is trusted: another
 /// setting of it that changes is not asked about again.
 #[tokio::test]
@@ -334,8 +360,8 @@ async fn req_daemon_168_no_repository_is_looked_at_up_to_the_root() {
     );
 }
 
-/// REQ-DAEMON-168: a home that is a repository is one, its own files left out; a `.git` that no
-/// CLI may take for a repository has each directory above it counted too.
+/// REQ-DAEMON-168: a home that is a repository is one, its own files left out; a `.git` that git
+/// would not take is none, and each directory above it is counted.
 #[tokio::test]
 async fn req_daemon_168_a_home_may_be_a_repository() {
     let made = tempfile::tempdir().unwrap();
@@ -366,36 +392,20 @@ async fn req_daemon_168_a_home_may_be_a_repository() {
     assert_eq!(
         (looked.root.clone(), looked.said()),
         (
-            at(&home.join("work")),
+            at(&home.join("work/deep")),
             vec![
-                ".claude/settings.json: hooks.*.*.hooks.*".to_owned(),
                 format!("{}/.mcp.json: mcpServers.*.command", at(&above)),
+                format!(
+                    "{}/.claude/settings.json: hooks.*.*.hooks.*",
+                    at(&home.join("work"))
+                ),
             ]
         )
     );
 }
 
-/// This machine, with what is under `mount` on a file system of its own.
-struct Mounted(String);
-
-#[async_trait::async_trait]
-impl Looks for Mounted {
-    async fn is(&self, path: &str) -> Result<Is, Failure> {
-        Here.is(path).await
-    }
-    async fn list(&self, path: &str, most: usize) -> Result<Vec<(String, Is)>, Failure> {
-        Here.list(path, most).await
-    }
-    async fn read(&self, path: &str, most: usize) -> Result<Vec<u8>, Failure> {
-        Here.read(path, most).await
-    }
-    async fn device(&self, path: &str) -> Option<u64> {
-        Some(u64::from(paths::is_under(path, &self.0)))
-    }
-}
-
-/// REQ-DAEMON-168: a repository is found across a file system mounted in it, and then each
-/// directory above it is counted too, as a CLI that does not look across takes it for none.
+/// REQ-DAEMON-168: a repository is found across a file system mounted in it, and nothing above
+/// its root is counted.
 #[tokio::test]
 async fn req_daemon_168_a_repository_is_found_across_a_mount() {
     let (made, repo) = repository();
@@ -409,17 +419,13 @@ async fn req_daemon_168_a_repository_is_found_across_a_mount() {
         ..Bounds::default()
     };
     let start = mount.join("deep").to_string_lossy().into_owned();
-    let mounted = Mounted(mount.to_string_lossy().into_owned());
-    let looked = looked(&mounted, &start, &bounds, &launchers())
-        .await
-        .unwrap();
+    let looked = looked(&Here, &start, &bounds, &launchers()).await.unwrap();
     assert_eq!(looked.root, repo);
     assert_eq!(
         looked.said(),
         [
-            ".acme/hooks.json".to_owned(),
-            format!("{}/.mcp.json: mcpServers.*.command", above.display()),
-            "mnt/deep/.claude/settings.json: hooks.*.*.hooks.*".to_owned(),
+            ".acme/hooks.json",
+            "mnt/deep/.claude/settings.json: hooks.*.*.hooks.*",
         ]
     );
 }
@@ -553,6 +559,35 @@ async fn req_daemon_168_work_on_another_machine_is_trusted_by_its_machine() {
     assert!(why.message.contains("could not be read") && why.message.contains("box is gone"));
 }
 
+/// REQ-DAEMON-168: once a repository git takes is found, nothing above its root is counted, on
+/// another machine, whose file systems are not known, as on this one; a `.git` that git would not
+/// take is no repository.
+#[tokio::test]
+async fn req_daemon_168_nothing_above_a_repository_is_counted() {
+    let far = FakeController::new(|_| Does::ends(1, ""));
+    far.makes("/srv/repo/.git");
+    far.puts("/srv/.mcp.json", SERVER.as_bytes());
+    let controller: Arc<dyn crate::seam::reach::Controller> = far.clone();
+    let anchor = {
+        let session = controller.open().await.unwrap();
+        let anchor =
+            crate::coganchor::anchor::Anchor::open(&session, "ssh://box", &[("/", "/")], None);
+        anchor.await.unwrap()
+    };
+    let (there, bounds) = (Far(&anchor), Bounds::default());
+    let seen = looked(&there, "/srv/repo", &bounds, &launchers())
+        .await
+        .unwrap();
+    assert_eq!((seen.root.as_str(), seen.said()), ("/srv/repo", vec![]));
+
+    far.puts("/srv/other/.git", b"gitdir: /nowhere\n");
+    let seen = looked(&there, "/srv/other", &bounds, &launchers())
+        .await
+        .unwrap();
+    let said = vec!["/srv/.mcp.json: mcpServers.*.command".to_owned()];
+    assert_eq!((seen.root.as_str(), seen.said()), ("/srv/other", said));
+}
+
 fn here_session(workdir: &str) -> (Spot, Runs) {
     let runs: Runs = serde_json::from_value(json!({
         "where": "here", "cwd": workdir, "home": null, "kept": null, "given": null,
@@ -589,6 +624,46 @@ async fn req_daemon_168_a_project_without_such_files_is_let_be() {
         "{why}"
     );
     refuses(None, "acme", &[], at, &settings).await.unwrap();
+}
+
+/// REQ-DAEMON-168: a session whose CLI runs apart from its work is asked no trust, whichever
+/// machine either is on.
+#[tokio::test]
+async fn req_daemon_168_a_cli_apart_from_its_work_is_asked_no_trust_of_it() {
+    let (_made, repo) = repository();
+    write(&Path::new(&repo).join(".acme/hooks.json"), "{}");
+    let settings = Path::new(&repo).join("none.toml");
+    let (placement, mut runs) = here_session(&repo);
+    refuses(
+        None,
+        "acme",
+        &launchers(),
+        (&placement, &runs, None),
+        &settings,
+    )
+    .await
+    .unwrap_err();
+    runs.whither = Whither::Apart;
+    refuses(
+        None,
+        "acme",
+        &launchers(),
+        (&placement, &runs, None),
+        &settings,
+    )
+    .await
+    .unwrap();
+    let (placement, mut runs) = far_session("/work/repo");
+    runs.whither = Whither::Here;
+    refuses(
+        None,
+        "acme",
+        &launchers(),
+        (&placement, &runs, None),
+        &settings,
+    )
+    .await
+    .unwrap();
 }
 
 /// REQ-DAEMON-168: all that holds a setting named by a `*` is trusted with it: a server's

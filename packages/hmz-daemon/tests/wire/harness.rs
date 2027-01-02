@@ -174,7 +174,10 @@ fn profile() -> Value {
         "journal": ["journal"],
         "installs": "npm i -g acme",
         "hosts": ["api.acme.test"],
-        "launchers": [{"path": "bin/acme", "keys": ["bin"]}, {"path": "bin/ac"}],
+        "launchers": [
+            {"path": "bin/acme", "keys": ["bin"], "trust_only": true},
+            {"path": "bin/ac"},
+        ],
     })
 }
 

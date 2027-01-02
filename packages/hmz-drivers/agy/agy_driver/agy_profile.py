@@ -7,6 +7,7 @@ spent or offers what it runs.
 from __future__ import annotations
 
 from hmz.harnessdrivers import Launcher, Profile, Sign
+from hmz.harnessdrivers._shared.apart import beside
 from hmz.harnessdrivers._shared.ways import Asked, Way
 
 __all__ = ["PROFILE", "ROOTS"]
@@ -20,23 +21,34 @@ _AGY = ("max", "xhigh", "high", "medium", "low", "none")
 #: The directories of a workspace's that agy reads its settings out of.
 ROOTS = (".agents", ".agent", "_agents", "_agent")
 
+#: What of a project's a CLI run apart from its work is refused on. The rest of what it
+#: reads counts for trust alone.
+_APART = (
+    Launcher(".agents/mcp_config.json", ("mcpServers.*.command",)),
+    Launcher(".agents/hooks.json", ("*.*.*.hooks.*.command",)),
+    Launcher(".agents/plugins/"),
+)
+
 #: Antigravity CLI.
 PROFILE = Profile(
     name="agy",
     # Its MCP servers, by command or by address, its hooks, and the plugins it loads, each
     # of which may bring both: out of each directory of the workspace's it reads them from.
-    launchers=tuple(
-        one
-        for root in ROOTS
-        for one in (
-            Launcher(
-                f"{root}/mcp_config.json",
-                ("mcpServers.*.command", "mcpServers.*.serverUrl"),
-            ),
-            Launcher(f"{root}/hooks.json"),
-            Launcher(f"{root}/plugins/"),
-            Launcher(f"{root}/plugins.json"),
-        )
+    launchers=beside(
+        _APART,
+        tuple(
+            one
+            for root in ROOTS
+            for one in (
+                Launcher(
+                    f"{root}/mcp_config.json",
+                    ("mcpServers.*.command", "mcpServers.*.serverUrl"),
+                ),
+                Launcher(f"{root}/hooks.json"),
+                Launcher(f"{root}/plugins/"),
+                Launcher(f"{root}/plugins.json"),
+            )
+        ),
     ),
     # Its log is every request going to `daily-cloudcode-pa`, the binary names the plain
     # one beside it, the sign-in is refreshed at `oauth2` and read back at `www`'s

@@ -25,6 +25,7 @@ from hmz.harnessdrivers import (
     Sign,
 )
 from hmz.harnessdrivers._shared import grokbuild
+from hmz.harnessdrivers._shared.apart import beside
 from hmz.harnessdrivers._shared.grokbuild import installed
 from hmz.harnessdrivers._shared.hooks import CLAUDE_HOOK_HANDLER
 from hmz.harnessdrivers._shared.ways import Asked, Way
@@ -48,32 +49,44 @@ __all__ = ["PROFILE", "GrokDriver", "installed"]
 #: refuses is a turn that never starts, and it refuses one before it does anything else.
 _GROK = ("xhigh", "high", "medium", "low")
 
+#: What of a project's a CLI run apart from its work is refused on. The rest of what it
+#: reads counts for trust alone.
+_APART = (
+    Launcher(".grok/config.toml", ("mcp_servers.*.command", "plugins")),
+    Launcher(".grok/hooks/"),
+    Launcher(".claude/settings.json", (CLAUDE_HOOK_HANDLER,)),
+    Launcher(".claude/settings.local.json", (CLAUDE_HOOK_HANDLER,)),
+)
+
 #: What Grok Build is, as everything outside its driver needs to know it.
 PROFILE = Profile(
     name="grok",
     # Its project config's MCP servers and plugins, its hook, plugin and language-server
     # files, the MCP servers and hooks it reads of Claude's and Cursor's, the environment of
     # Claude's settings, and a directory's `.envrc`.
-    launchers=(
-        Launcher(
-            ".grok/config.toml",
-            (
-                "mcp_servers.*.command",
-                "mcp_servers.*.url",
-                "mcp_servers.*.headers",
-                "mcp_servers.*.bearer_token_file",
-                "plugins",
+    launchers=beside(
+        _APART,
+        (
+            Launcher(
+                ".grok/config.toml",
+                (
+                    "mcp_servers.*.command",
+                    "mcp_servers.*.url",
+                    "mcp_servers.*.headers",
+                    "mcp_servers.*.bearer_token_file",
+                    "plugins",
+                ),
             ),
+            Launcher(".grok/hooks/"),
+            Launcher(".grok/plugins/"),
+            Launcher(".grok/lsp.json"),
+            Launcher(".mcp.json", ("mcpServers.*.command", "mcpServers.*.url")),
+            Launcher(".cursor/mcp.json", ("mcpServers.*.command", "mcpServers.*.url")),
+            Launcher(".cursor/hooks.json"),
+            Launcher(".claude/settings.json", (CLAUDE_HOOK_HANDLER, "env")),
+            Launcher(".claude/settings.local.json", (CLAUDE_HOOK_HANDLER, "env")),
+            Launcher(".envrc"),
         ),
-        Launcher(".grok/hooks/"),
-        Launcher(".grok/plugins/"),
-        Launcher(".grok/lsp.json"),
-        Launcher(".mcp.json", ("mcpServers.*.command", "mcpServers.*.url")),
-        Launcher(".cursor/mcp.json", ("mcpServers.*.command", "mcpServers.*.url")),
-        Launcher(".cursor/hooks.json"),
-        Launcher(".claude/settings.json", (CLAUDE_HOOK_HANDLER, "env")),
-        Launcher(".claude/settings.local.json", (CLAUDE_HOOK_HANDLER, "env")),
-        Launcher(".envrc"),
     ),
     # Its log is two hosts: the OIDC issuer a sign-in is refreshed at, and the chat proxy
     # every turn goes to. The API is the key way's.

@@ -33,6 +33,14 @@ const ABSENT: [i32; 3] = [libc::ENOENT, libc::ENOTDIR, libc::EISDIR];
 /// The settings whose table turns on all of its kind that a CLI has of its own, with nothing in it.
 const TURNS_ON: [&str; 2] = ["formatter", "lsp"];
 
+/// Whether a session's CLI runs on another machine than its work.
+pub(crate) fn apart(placement: &Spot, runs: &Runs) -> bool {
+    match &placement.anchor {
+        Some(_) => runs.whither != Whither::There,
+        None => runs.whither == Whither::Apart,
+    }
+}
+
 /// Refuses a session whose CLI runs on another machine than its work, where the project has such
 /// settings. `harness` is what the CLI is called.
 pub(super) async fn crosses(
@@ -48,13 +56,12 @@ pub(super) async fn crosses(
         .cloned()
         .collect();
     let launchers = launchers.as_slice();
-    if runs.whither == Whither::There || launchers.is_empty() {
+    if !apart(placement, runs) || launchers.is_empty() {
         return Ok(());
     }
     // A CLI elsewhere, for work here, is as far from it.
     let target = match &placement.anchor {
         Some(anchor) => anchor.target.as_str(),
-        None if runs.whither == Whither::Here => return Ok(()),
         None => crate::coganchor::target::LOCAL,
     };
     let failed = |kind: ErrorKind, why: String| Failure::new(kind.as_str(), why);
