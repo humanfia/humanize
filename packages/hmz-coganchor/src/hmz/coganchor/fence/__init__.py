@@ -83,6 +83,7 @@ __all__ = [
     "Able",
     "Fence",
     "Holder",
+    "Judged",
     "able",
     "bubblewrap_needs",
     "chosen",

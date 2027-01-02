@@ -16,7 +16,7 @@ import shutil
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from hmz.coganchor.fence.judged import Judged
+from hmz.coganchor.fence import Judged
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
