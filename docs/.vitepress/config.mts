@@ -145,7 +145,6 @@ const MOVED_NOW: Record<string, string> = {
   'user/completion': 'user/install',
   'user/monitor': 'user/watch-a-run',
   'user/tally': 'user/usage',
-  'user/containers': 'user/runtimes',
   'user/remote-execution': 'user/runtimes',
   'user/unattended': 'user/command-line',
   'user/ci': 'tutorials/nightly-in-ci',

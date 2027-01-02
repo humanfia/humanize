@@ -106,6 +106,7 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
         { text: 'Files, changes and terminal', link: '/user/environment-panels' },
         { text: 'Snapshots and rewind', link: '/user/snapshots' },
         { text: 'Runtimes: servers, containers and clusters', link: '/user/runtimes' },
+        { text: 'Heavy workload containers', link: '/user/containers' },
         { text: 'The sandbox', link: '/user/sandbox' },
       ],
     },

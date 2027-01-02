@@ -312,3 +312,4 @@ Find Apple container IDs with `container list --all` and your `humanize-…` Slu
 - In the app, **Falls back to** edits the list a row at a time: **Add** offers every other saved runtime of any driver as `DRIVER:NAME`, and each row has **Move down** and **Remove**. To name a runtime that is not saved yet, use the terminal's `Falls back to` row or `settings.toml`.
 - Runtimes with invalid `settings.toml` entries are hidden from lists and rejected by `-e`.
 - For a full walkthrough, see [Run the work on a server or in a container](../tutorials/work-on-a-server.md).
+- For preset Dockerfiles (Blender, ComfyUI, and FFmpeg), GPU/CPU fallback configs, and host resource checks, see [Heavy workload containers](containers.md).

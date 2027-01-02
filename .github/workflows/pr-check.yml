@@ -286,6 +286,7 @@ jobs:
               - .github/workflows/docs.yml
               - .github/dependabot.yml
               - deny.toml
+              - examples/containers/**
               - .github/workflows/pr-check.yml
               - .github/workflows/full-check.yml
               - .github/workflows/publish.yml

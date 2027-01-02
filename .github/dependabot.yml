@@ -53,6 +53,37 @@ updates:
     commit-message:
       prefix: ci
 
+  # The example workload containers' base images, kept fresh on the same monthly cadence.
+  - package-ecosystem: docker
+    directory: /examples/containers/blender
+    labels: []
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+
+  - package-ecosystem: docker
+    directory: /examples/containers/comfyui
+    labels: []
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+
+  - package-ecosystem: docker
+    directory: /examples/containers/ffmpeg
+    labels: []
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+
   # The hooks pre-commit fetches for itself. ruff and pyright are `uv`'s, above.
   - package-ecosystem: pre-commit
     directory: /

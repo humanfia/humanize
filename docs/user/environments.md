@@ -9,7 +9,7 @@ An environment is the machine and directory where an agent runs commands and kee
 
 ![An environment is a machine and a directory: this computer and the folder itself, a new git worktree of the folder for a chat, or a directory on a saved runtime](/diagrams/user-environments-1.svg)
 
-An environment is not a daemon. The daemon is the hmz instance your window connects to, while the environment is where a single chat or role works. To change the daemon, see [Connect to other machines](daemons.md). To save a server, container, or cluster to pick here, see [Runtimes](runtimes.md).
+An environment is not a daemon. The daemon is the hmz instance your window connects to, while the environment is where a single chat or role works. To change the daemon, see [Connect to other machines](daemons.md). To save a server, container, or cluster to pick here, see [Runtimes](runtimes.md). For preset Docker images for GPU-heavy tools and host resource checks, see [Heavy workload containers](containers.md).
 
 ## In the app
 
