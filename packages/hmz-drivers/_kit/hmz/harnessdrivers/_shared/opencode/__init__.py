@@ -28,7 +28,8 @@ VARIANTS = ("max", "xhigh", "high", "medium", "low", "minimal", "none")
 #: servers it spawns, the npm plugins and the providers' packages it installs and imports, the
 #: commands that print a token, and the shell it runs commands with. Its formatters and its
 #: language servers whole: naming any turns on every one the CLI knows, which it installs beside
-#: its own state, where they stay on its machine, and which load the project's code there. Said
+#: its own state, where they stay on its machine, and which load the project's code there. Its
+#: commands, whose templates run the shell they quote as they are called. Said
 #: as opencode 1 says them (1.19.6) and as opencode 2 does (2.6.6), either of which reads some
 #: of the other's. A provider's package counts even where it is one the CLI bundles, a key
 #: saying nothing of its value. mimocode is a fork of it, and reads opencode 1's under its own
@@ -46,6 +47,7 @@ KEYS = (
     "formatter",
     "lsp",
     "shell",
+    "command",
 )
 
 
@@ -53,7 +55,8 @@ def opencoded(name: str) -> tuple[Launcher, ...]:
     """What an opencode, or a fork of it calling itself `name`, reads that runs code.
 
     Its config, and the directories whose modules it imports into its own process: plugins, and
-    tools, which mimocode read until 0.1.15. And the settings of the npm that opencode installs
+    tools, which mimocode read until 0.1.15; and those of its commands, whose templates run the
+    shell they quote as they are called. And the settings of the npm that opencode installs
     that directory's packages with (1.19.6), which can name the programs an install runs;
     mimocode's is held as its fork's, though 0.1.18 installs without reading it.
     """
@@ -67,5 +70,7 @@ def opencoded(name: str) -> tuple[Launcher, ...]:
         Launcher(f".{name}/plugin/"),
         Launcher(f".{name}/tools/"),
         Launcher(f".{name}/tool/"),
+        Launcher(f".{name}/commands/"),
+        Launcher(f".{name}/command/"),
         Launcher(f".{name}/.npmrc"),
     )

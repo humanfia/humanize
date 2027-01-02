@@ -3698,7 +3698,7 @@ Prints `Closed.`.
 
 ### hmz env trust
 
-Trusts the project settings of the repository the folder is in, from the folder up to the repository's root, as they are now: the files a CLI would act on there. A chat or an epic whose project holds such settings is refused until they are trusted, and again once they change.
+Trusts the project settings of a folder as they are now: the files a CLI would act on there, from the folder up to its repository's root, or to `/` where a CLI reads that far. A chat or an epic whose project holds such settings is refused until they are trusted, and again once they change.
 
 ```text
 hmz env trust PATH [options]

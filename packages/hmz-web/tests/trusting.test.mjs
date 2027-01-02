@@ -54,6 +54,29 @@ test('the folder is read off the command the message ends with', () => {
   assert.deepEqual(untrusted(THERE), { env: 'ssh@box', root: '/srv/app' })
   assert.equal(untrusted('HarnessSandboxed: no fence here'), null)
   assert.equal(untrusted(`${HERE} And then something else.`), null)
+  // Each word as a POSIX shell takes it back.
+  const trust = (words) => `Trust them with \`hmz env trust ${words}\`.`
+  assert.deepEqual(untrusted(trust("'/w/my app'")), { env: '', root: '/w/my app' })
+  assert.deepEqual(untrusted(trust("'/w/it'\\''s'")), { env: '', root: "/w/it's" })
+  assert.deepEqual(untrusted(trust("'/w/a`b'")), { env: '', root: '/w/a`b' })
+  assert.deepEqual(untrusted(trust("--env 'ssh@my box' $'/w/a\\x1b\\u0085\\\\\\''")), { env: 'ssh@my box', root: "/w/a\x1b\x85\\'" })
+  for (const words of ['/w/a;rm', '$(id)', "'/w/a", '/w/a /w/b', "$'\\U00110000'"]) assert.equal(untrusted(trust(words)), null, words)
+})
+
+test('a character of control is shown by its code, and the focus starts on Not now', async () => {
+  const { asked: calls, asks } = daemon()
+  const said = "The project settings of /w/a\x1b[2J are not trusted as they are now: .mcp.json\x9b\u202e. Trust them with `hmz env trust $'/w/a\\x1b[2J'`."
+  offers('odd', [ended(1, said)], { asks })
+  const dialog = await asked()
+  const text = dialog.querySelector('[data-hmz=trust-said]').textContent
+  assert.ok(!/[\x1b\x9b\u202e]/.test(text), text)
+  assert.ok(text.includes('.mcp.json\\x9b\\u202e'), text)
+  assert.ok(text.includes('/w/a\\x1b[2J'), text)
+  assert.ok(dialog.querySelector('[data-hmz=trust-no]').hasAttribute('autofocus'))
+  dialog.querySelector('[data-hmz=trust-yes]').click()
+  await until(() => calls.length === 1)
+  assert.deepEqual(calls, [['odd', 'folders.trust', { path: '/w/a\x1b[2J' }]])
+  await gone()
 })
 
 test('an epic ended as FolderUntrusted asks, and Trust this folder trusts it there', async () => {

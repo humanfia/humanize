@@ -261,7 +261,7 @@
       }
     },
     "trusted_folders": {
-      "description": "The repositories whose project settings the user trusted (folders.trust, folders.distrust): one item for each file that the launchers of a harness name, or each setting of one that they name, by the machine (env, as -e of hmz run writes it; left out for this machine), the root of the repository, and the SHA-256, in lowercase hex, of the file's path within that root and what it held or said then.",
+      "description": "The repositories whose project settings the user trusted (folders.trust, folders.distrust): one item for each file that the launchers of a harness name, or each setting of one that they name, by the machine (env, as -e of hmz run writes it; left out for this machine), the root of the repository, and the SHA-256, in lowercase hex, of the file's path, within that root or whole above it, and what it held or said then, with all that holds a setting named by a `*`.",
       "type": "array",
       "default": [],
       "items": {

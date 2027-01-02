@@ -59,7 +59,7 @@ def test_claude_names_a_server_it_would_start_or_reach_by_address() -> None:
 def test_opencode_and_mimo_name_every_setting_that_loads_or_starts_code(
     cli: str, name: str
 ) -> None:
-    """And no wider one: a remote server, a model or a command of a prompt is none."""
+    """And no wider one: a remote server or a model is none."""
     for path in (f"{name}.json", f"{name}.jsonc", f".{name}/{name}.jsonc"):
         assert set(_named(cli)[path]) == {
             "mcp.*.command",
@@ -74,14 +74,33 @@ def test_opencode_and_mimo_name_every_setting_that_loads_or_starts_code(
             "formatter",
             "lsp",
             "shell",
+            # A command's template runs the shell it quotes.
+            "command",
         }
 
 
 @pytest.mark.parametrize(
     ("cli", "name", "kinds"),
     [
-        ("opencode", "opencode", ("plugin", "plugins", "tool", "tools")),
-        ("mimo", "mimocode", ("plugin", "plugins", "tool", "tools", "hook", "hooks")),
+        (
+            "opencode",
+            "opencode",
+            ("plugin", "plugins", "tool", "tools", "command", "commands"),
+        ),
+        (
+            "mimo",
+            "mimocode",
+            (
+                "plugin",
+                "plugins",
+                "tool",
+                "tools",
+                "command",
+                "commands",
+                "hook",
+                "hooks",
+            ),
+        ),
     ],
 )
 def test_opencode_and_mimo_name_their_directories_of_code_by_being_there(
@@ -92,6 +111,21 @@ def test_opencode_and_mimo_name_their_directories_of_code_by_being_there(
     assert {one: held[f".{name}/{one}/"] for one in kinds} == dict.fromkeys(kinds, ())
     # Which program its installs run, whatever else it says.
     assert held[f".{name}/.npmrc"] == ()
+
+
+def test_claude_names_the_directories_whose_hooks_servers_and_shell_it_runs() -> None:
+    held = _named("claude")
+
+    for kind in ("skills", "agents", "commands", "hooks"):
+        assert held[f".claude/{kind}/"] == ()
+    # Nor anything it writes of its own, which would be asked about again and again.
+    assert not any(
+        one in held for one in (".claude/", ".claude/projects/", "CLAUDE.md")
+    )
+
+
+def test_qwen_names_its_commands_whose_prompts_run_shell() -> None:
+    assert _named("qwen")[".qwen/commands/"] == ()
 
 
 def test_mimo_names_a_server_of_claude_code_s_that_it_would_start() -> None:

@@ -85,6 +85,21 @@ def test_a_folder_of_another_machine_is_trusted_there(
     assert capsys.readouterr().out == "Nothing to trust in /srv/app on ssh@box\n"
 
 
+def test_a_character_of_control_is_shown_by_its_code(
+    folders: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folders.trust.return_value = _trusted(
+        "ssh@b\x9box", "/w/a\x1b[2J\u202e", ("a\x07/.mcp.json: mcpServers.*.command",)
+    )
+
+    assert main(["env", "trust", "/w/project"]) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Trusted /w/a\\x1b[2J\\u202e on ssh@b\\x9box",
+        "  a\\x07/.mcp.json: mcpServers.*.command",
+    ]
+
+
 def test_json_prints_what_the_daemon_answered(
     folders: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:

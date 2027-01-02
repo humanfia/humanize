@@ -933,7 +933,7 @@ async fn req_daemon_101_a_session_is_not_opened_where_settings_would_act_elsewhe
         "tools": ["tools"], "hook": ["hook"],
     }));
     let trusts = crate::harness::trusting::trusts_as_they_are;
-    let at = (&spot, &runs.unwrap());
+    let at = (&spot, &runs.unwrap(), None);
     trusts(
         Some(&controller),
         &launchers.map(Result::unwrap),

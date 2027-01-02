@@ -171,6 +171,12 @@ impl Env {
         Ok((whole, found))
     }
 
+    /// The home of the user of its machine.
+    pub async fn home(&self) -> Result<String, Failure> {
+        let machine = self.ready().await?;
+        machine.absolute("~").await
+    }
+
     /// Marks the workdir gone where that is why something failed.
     fn unseen(&self, why: Failure) -> Failure {
         if why.kind == kind::UNAVAILABLE {

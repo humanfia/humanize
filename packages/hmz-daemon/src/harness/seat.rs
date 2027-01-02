@@ -763,6 +763,7 @@ impl Seat {
             crossing::crosses(controller, harness, launchers, at).await?;
         }
         let settings = harnesses.places.settings_toml();
+        let at = (at.0, at.1, composer.there.as_deref());
         trusting::refuses(controller, harness, launchers, at, &settings).await
     }
 

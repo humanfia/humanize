@@ -88,9 +88,12 @@ impl Environments {
         found
     }
 
-    /// The environment a spec names, opened for looking at its files, and its workdir, absolute
-    /// as its machine says it. Whoever asks closes it.
-    pub async fn looked_at(&self, spec: &str) -> Result<(Arc<dyn EnvDriver>, String), Failure> {
+    /// The environment a spec names, opened for looking at its files, its workdir, absolute as its
+    /// machine says it, and the home of its user there where that is said. Whoever asks closes it.
+    pub async fn looked_at(
+        &self,
+        spec: &str,
+    ) -> Result<(Arc<dyn EnvDriver>, String, Option<String>), Failure> {
         let (me, said) = (self.clone(), spec.to_owned());
         let opened = tokio::task::spawn_blocking(move || {
             let (spec, _) = spec::read(&me.places, "", &said)?;
@@ -100,7 +103,10 @@ impl Environments {
             .await
             .unwrap_or_else(|why| Err(error(why.to_string())))?;
         match env.listed().await {
-            Ok((whole, _)) => Ok((env, whole)),
+            Ok((whole, _)) => {
+                let home = env.home().await.ok();
+                Ok((env, whole, home))
+            }
             Err(why) => {
                 env.close().await;
                 Err(why)

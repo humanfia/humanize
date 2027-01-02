@@ -7155,7 +7155,7 @@
     {
       "name": "folders.trust",
       "summary": "Trust the project settings of a repository.",
-      "description": "Trusts, for the root of the repository `path` is in (`path` itself outside one), the project settings that the launchers of every harness name from `path` up to that root, as they are now. A session there whose files differ from those trusted is refused FolderUntrusted. Answers {env, root, digest, found}: env as given, `` for this machine; digest the SHA-256 of all of them; found each file and setting, [] for none. A folder that is not there is 404; a machine that cannot be reached 503.",
+      "description": "Trusts, for the root of the repository `path` is in (`path` itself outside one), the project settings that the launchers of every harness name from `path` up to that root, and on up to `/` where a CLI reads that far, as they are now. A session there whose files differ from those trusted is refused FolderUntrusted. Answers {env, root, digest, found}: env as given, `` for this machine; digest the SHA-256 of all of them; found each file and setting, [] for none. A folder that is not there is 404; a machine that cannot be reached 503.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -7248,7 +7248,7 @@
     {
       "name": "folders.distrust",
       "summary": "Forget the trust of a repository.",
-      "description": "Forgets every trust of the root of the repository `path` is in (`path` itself outside one, or as a trust names it where it is not there). Answers {env, root}.",
+      "description": "Forgets every trust of the root of the repository `path` is in (`path` itself outside one, or as a trust names it where it is not there, from `/` on another machine). Answers {env, root}.",
       "paramStructure": "by-name",
       "params": [
         {

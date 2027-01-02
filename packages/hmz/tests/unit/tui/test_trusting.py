@@ -46,6 +46,18 @@ THERE = (
         ("HarnessSandboxed: no fence here", None),
         ("Trust them with `hmz env trust`.", None),
         (f"{HERE} And then something else.", None),
+        # Each word as a POSIX shell takes it back.
+        ("Trust them with `hmz env trust '/w/my app'`.", Untrusted(None, "/w/my app")),
+        ("Trust them with `hmz env trust '/w/it'\\''s'`.", Untrusted(None, "/w/it's")),
+        ("Trust them with `hmz env trust '/w/a`b'`.", Untrusted(None, "/w/a`b")),
+        (
+            "Trust them with `hmz env trust --env 'ssh@my box' $'/w/a\\x1b\\u0085\\\\\\''`.",
+            Untrusted("ssh@my box", "/w/a\x1b\x85\\'"),
+        ),
+        ("Trust them with `hmz env trust /w/a;rm`.", None),
+        ("Trust them with `hmz env trust $(id)`.", None),
+        ("Trust them with `hmz env trust '/w/a`.", None),
+        ("Trust them with `hmz env trust /w/a /w/b`.", None),
     ],
 )
 def test_the_folder_is_read_off_the_command_the_message_ends_with(
@@ -113,8 +125,8 @@ async def test_yes_trusts_the_folder_the_message_names_and_says_so() -> None:
         # The daemon's message says which files, and is what is asked about.
         assert HERE in str(question.about)
         assert [one[:2] for one in question.rows()] == [
-            ("yes", "Trust this folder"),
             ("no", "Not now"),
+            ("yes", "Trust this folder"),
         ]
         question.dismiss("yes")
         await _until(pilot, lambda: bool(told.call_args_list))
@@ -162,6 +174,50 @@ async def test_a_folder_answered_no_is_not_asked_about_again(
         await _until(pilot, lambda: not isinstance(pilot.app.screen, Trusts))
         trusting.asks("local", THERE)
         await _asked(pilot)
+
+
+async def test_the_focus_starts_on_not_trusting_it() -> None:
+    async with _Stands().run_test() as pilot:
+        daemon = _Daemon()
+        trusting = Trusting(pilot.app, mock.Mock(), calls=daemon)
+
+        trusting.asks("local", HERE)
+        await _asked(pilot)
+        await pilot.press("enter")
+        await _until(pilot, lambda: not isinstance(pilot.app.screen, Trusts))
+
+        assert daemon.asked == []
+        trusting.asks("local", HERE)
+        await pilot.pause()
+        assert not isinstance(pilot.app.screen, Trusts)
+
+
+async def test_a_character_of_control_is_shown_by_its_code() -> None:
+    said = (
+        "The project settings of /w/a\x1b[2J are not trusted as they are now: "
+        ".mcp.json\x9b\u202e. Trust them with `hmz env trust $'/w/a\\x1b[2J'`."
+    )
+    async with _Stands().run_test() as pilot:
+        daemon, told = _Daemon(), mock.Mock()
+        trusting = Trusting(pilot.app, told, calls=daemon)
+
+        trusting.asks("local", said)
+        question = await _asked(pilot)
+        about = str(question.about)
+        assert "\x1b" not in about
+        assert "\x9b" not in about
+        assert "\u202e" not in about
+        assert ".mcp.json\\x9b\\u202e" in about
+        assert "/w/a\\x1b[2J" in about
+        question.dismiss("yes")
+        await _until(pilot, lambda: bool(told.call_args_list))
+
+        assert daemon.asked == [
+            ("local", "folders.trust", {"path": "/w/a\x1b[2J"}, True)
+        ]
+        (shown, *_), _ = told.call_args
+        assert "\x1b" not in shown
+        assert "/w/a\\x1b[2J" in shown
 
 
 async def test_a_folder_being_asked_about_is_not_asked_about_twice() -> None:

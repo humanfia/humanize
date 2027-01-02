@@ -11,6 +11,7 @@ import contextlib
 import datetime
 import difflib
 import os
+import re
 import signal
 import sys
 import threading
@@ -794,8 +795,31 @@ def _opens(call: Call) -> None:
 # -- Trusting a folder ---------------------------------------------------------------------------
 
 
+#: A character a terminal takes for an order rather than shows: of control (C0, DEL, C1), or
+#: one that turns the direction of text or shows as nothing.
+_CONTROL = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]"
+)
+
+
+#: The first code said with four digits rather than two.
+_WIDE = 0x100
+
+
+def _coded(found: re.Match[str]) -> str:
+    """A character by its code."""
+    code = ord(found[0])
+    return f"\\x{code:02x}" if code < _WIDE else f"\\u{code:04x}"
+
+
+def _shown(text: str) -> str:
+    r"""A path as it is shown: each character of control by its code, as `\x1b`."""
+    return _CONTROL.sub(_coded, text)
+
+
 def _where(env: str, root: str) -> str:
     """A folder, and the machine it is on where that is not this one."""
+    root, env = _shown(root), _shown(env)
     return t("{root} on {env}", root=root, env=env) if env else root
 
 
@@ -804,7 +828,10 @@ def _trust(call: Call) -> None:
     where = _where(trusted.env, trusted.root)
     call.answers(
         trusted.answer,
-        [t("Trusted {where}", where=where), *(f"  {one}" for one in trusted.found)]
+        [
+            t("Trusted {where}", where=where),
+            *(f"  {_shown(one)}" for one in trusted.found),
+        ]
         if trusted.found
         else [t("Nothing to trust in {where}", where=where)],
     )
@@ -1709,10 +1736,10 @@ _TRUST = (
         "trust",
         "trust the project settings of a folder as they are now",
         says=(
-            "Trusts the project settings of the repository the folder is in, from the "
-            "folder up to the repository's root, as they are now: the files a CLI would "
-            "act on there. A chat or an epic whose project holds such settings is refused "
-            "until they are trusted, and again once they change."
+            "Trusts the project settings of a folder as they are now: the files a CLI "
+            "would act on there, from the folder up to its repository's root, or to `/` "
+            "where a CLI reads that far. A chat or an epic whose project holds such "
+            "settings is refused until they are trusted, and again once they change."
         ),
         args=(
             Arg(

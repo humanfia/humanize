@@ -1,6 +1,7 @@
 // A session refused for the project settings of a folder not trusted as they are now
 // (`FolderUntrusted`): the daemon's message names each file and ends with the command that trusts
-// them. The page asks once, in a dialog over whatever it shows, whether to trust that folder.
+// them, each word of it as a POSIX shell takes it. The page asks once, in a dialog over whatever
+// it shows, whether to trust that folder, a character of control shown by its code (`\x1b`).
 // `Trust this folder` trusts it (`folders.trust`), after which the epic can be run or the message
 // sent again; `Not now`, Escape and a press beside it leave it, and a folder so answered is not
 // asked about again while the page is open.
@@ -11,8 +12,92 @@ import { t } from './i18n.js'
 import { modal } from './layers.js'
 import { toast } from './ui.js'
 
-/** The command the daemon's message ends with: the machine where it is another, and the folder. */
-const COMMAND = /Trust them with `hmz env trust (?:--env (\S+) )?([^`]+)`\.?\s*$/
+/** The command the daemon's message ends with: its words, the machine where it is another and the folder. */
+const COMMAND = /Trust them with `hmz env trust ([\s\S]+)`\.?\s*$/
+
+/** What a backslash stands for in `$'...'`, where it is not a code. */
+const ESCAPED = { '\\': '\\', "'": "'", '"': '"', n: '\n', t: '\t', r: '\r', e: '\x1b' }
+/** A code in `$'...'`: `\xHH`, `\uHHHH` or `\UHHHHHHHH`. */
+const CODE = /^(?:x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8}))/
+/** What a shell would take for more than a word. */
+const SPECIAL = '"`$&|;<>()*?[]{}~#!\n'
+
+/**
+ * A text as it is shown: each character of control, or that turns the direction of text or
+ * shows as nothing, by its code, as `\x1b` or `\u202e`.
+ *
+ * @param {string} text A path, or a message that names some.
+ * @returns {string} It, with nothing in it that a terminal would take for an order.
+ */
+export function visible(text) {
+  return String(text).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, (one) => {
+    const code = one.charCodeAt(0)
+    return code <= 0xff ? `\\x${code.toString(16).padStart(2, '0')}` : `\\u${code.toString(16).padStart(4, '0')}`
+  })
+}
+
+/** What `$'...'` says from `at`, after its opening quote, and where it ends; null unended. */
+function dollared(said, at) {
+  let word = ''
+  while (at < said.length) {
+    const one = said[at]
+    if (one === "'") return [word, at + 1]
+    if (one !== '\\' || at + 1 === said.length) {
+      word += one
+      at += 1
+      continue
+    }
+    const code = CODE.exec(said.slice(at + 1))
+    if (code) {
+      const point = parseInt(code[1] || code[2] || code[3], 16)
+      if (point > 0x10ffff) return null
+      word += String.fromCodePoint(point)
+      at += 1 + code[0].length
+    } else {
+      word += ESCAPED[said[at + 1]] ?? `\\${said[at + 1]}`
+      at += 2
+    }
+  }
+  return null
+}
+
+/** The words of a command as a POSIX shell takes them, `$'...'` with them; null where it would take them for more than words, or they do not end. */
+function words(said) {
+  const all = []
+  let word = null
+  let at = 0
+  while (at < said.length) {
+    const one = said[at]
+    if (one === ' ' || one === '\t') {
+      if (word !== null) all.push(word)
+      word = null
+      at += 1
+      continue
+    }
+    word = word ?? ''
+    if (one === "'") {
+      const end = said.indexOf("'", at + 1)
+      if (end < 0) return null
+      word += said.slice(at + 1, end)
+      at = end + 1
+    } else if (said.startsWith("$'", at)) {
+      const found = dollared(said, at + 2)
+      if (!found) return null
+      word += found[0]
+      at = found[1]
+    } else if (one === '\\' && at + 1 < said.length) {
+      word += said[at + 1]
+      at += 2
+    } else if (SPECIAL.includes(one)) {
+      return null
+    } else {
+      word += one
+      at += 1
+    }
+  }
+  if (word !== null) all.push(word)
+  return all
+}
 
 /**
  * The folder a message says to trust, read off the command it ends with.
@@ -22,7 +107,10 @@ const COMMAND = /Trust them with `hmz env trust (?:--env (\S+) )?([^`]+)`\.?\s*$
  */
 export function untrusted(said) {
   const found = COMMAND.exec(String(said || ''))
-  return found ? { env: found[1] || '', root: found[2] } : null
+  const all = found && words(found[1])
+  if (all?.length === 3 && all[0] === '--env' && all[1] && all[2]) return { env: all[1], root: all[2] }
+  if (all?.length === 1 && all[0] && !all[0].startsWith('-')) return { env: '', root: all[0] }
+  return null
 }
 
 /** What a record says a session was refused with, where it may name a folder to trust. */
@@ -66,7 +154,7 @@ function ask(on, said, { env, root }, { key, where, asks }) {
     'dialog',
     { class: 'install-dialog trust-dialog', 'data-hmz': 'trust-dialog', 'aria-label': question },
     h('h3', {}, question),
-    h('p', { 'data-hmz': 'trust-said' }, said),
+    h('p', { 'data-hmz': 'trust-said' }, visible(said)),
     h(
       'div',
       { class: 'row' },
@@ -87,7 +175,8 @@ function ask(on, said, { env, root }, { key, where, asks }) {
     } catch (error) {
       return void toast(error.message, 6000)
     }
-    toast(t('Trusted {where}. Run it or send it again.', { where: env ? t('{root} on {env}', { root, env }) : root }), 6000)
+    const named = env ? t('{root} on {env}', { root: visible(root), env: visible(env) }) : visible(root)
+    toast(t('Trusted {where}. Run it or send it again.', { where: named }), 6000)
   })
   document.body.append(dialog)
   modal(dialog, 'away')
