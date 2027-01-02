@@ -1,0 +1,8 @@
+format = "0"
+type = "flow"
+id = "my_workload"
+name = "My workload"
+description = "A skeleton workload flow: generate, review, accept and register its files."
+
+[entries.main]
+function = "__init__:my_workload"

@@ -1,0 +1,8 @@
+format = "0"
+type = "flow"
+id = "postcard"
+name = "Postcard"
+description = "Render a postcard preview, have it reviewed, and register accepted files."
+
+[entries.main]
+function = "__init__:postcard"

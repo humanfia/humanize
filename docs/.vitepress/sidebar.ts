@@ -157,6 +157,7 @@ export const SIDEBAR: DefaultTheme.Sidebar = {
         { text: 'Params', link: '/builder/params' },
         { text: 'Context, errors and cleanup', link: '/builder/context' },
         { text: 'Budgets in a flow', link: '/builder/budgets' },
+        { text: 'Workload flows', link: '/builder/workloads' },
       ],
     },
     {

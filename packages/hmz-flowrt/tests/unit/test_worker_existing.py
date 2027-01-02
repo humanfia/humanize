@@ -471,6 +471,23 @@ EXPECTED: Mapping[str, Comes] = {
         [("coder", TASK), ("coder", "Say what you changed in one line.")],
     ),
     "builder/turns:review": Comes("said the task", [("coder", TASK)]),
+    "builder/workloads:postcard": Comes(
+        "shipped",
+        [
+            (
+                "maker",
+                "Write a short caption (at most 60 characters) for this postcard: the task",
+            ),
+            (
+                "reviewer",
+                (
+                    "Review the postcard. Approve it or say what to change.\n"
+                    "Caption: Hello from the shop\nBrief: the task\nProblems: none"
+                ),
+            ),
+        ],
+        turns=["Hello from the shop", {"approved": True, "notes": "Looks good."}],
+    ),
     "builder/worktrees:guarded": Comes(
         False,
         [("coder", TASK)],
