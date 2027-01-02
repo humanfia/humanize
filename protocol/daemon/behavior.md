@@ -294,21 +294,21 @@ WHEN it makes the Python environment of drivers, the daemon SHALL install only a
 
 ### Requirement: REQ-DAEMON-123 A repository that cannot be asked
 
-IF a host must be asked for an id and `git` is missing, the host is out of reach or it asks for a sign-in, THEN the daemon SHALL refuse the flow, naming the machine, the repository and which it was.
+IF a host has to be asked for an id and `git` is missing, the host is out of reach or it asks for a sign-in, THEN the daemon SHALL refuse the flow, naming the machine, the repository and which of these it was, and use no earlier checkout and no other machine in its place.
 
 #### Scenario: A branch, with the host out of reach
 - **GIVEN** a checkout of the branch `main` of a repository on this machine, and its host out of reach
 - **WHEN** `flows.check` names `<id>@main`
 - **THEN** it is refused naming this machine, the repository and that it could not be reached
 
-#### Scenario: A host that asks for a sign-in
-- **GIVEN** a host that asks for a sign-in that the user's `git` has none of
-- **WHEN** `flows.check` names an id there
-- **THEN** it is refused naming the sign-in, no askpass program was asked, and the host was sent no token
+#### Scenario: A tag, with the host out of reach
+- **GIVEN** a checkout of the tag `v1` of a repository on this machine, and its host out of reach
+- **WHEN** `epic.start` names `<id>@v1`
+- **THEN** the epic runs at the commit of that checkout, as no host has to be asked
 
 ### Requirement: REQ-DAEMON-125 What a version is
 
-WHEN it looks for the version of an id, the daemon SHALL take a whole commit id as that commit, else the tag, else the branch of that name, and otherwise refuse it, listing the tags that end in it.
+WHEN it looks for a version, the daemon SHALL take a whole commit id as that commit, else the tag of that name, else the branch of that name, and otherwise refuse it, listing the tags of that repository that end in it, but for those the grammar refuses.
 
 #### Scenario: A tag and a branch of one name
 - **GIVEN** a repository with a tag `v2` and a branch `v2` at another commit
@@ -316,9 +316,9 @@ WHEN it looks for the version of an id, the daemon SHALL take a whole commit id 
 - **THEN** `fetched` names the commit of the tag
 
 #### Scenario: A version that is none
-- **GIVEN** a repository with the tags `v1`, `v2` and `goal-v2`, and no branch `2`
+- **GIVEN** a repository with the tags `v1`, `v2`, `goal-v2` and `-2`, and no branch `2`
 - **WHEN** `flows.check` names `<id>@2`
-- **THEN** it is refused naming `v2` and `goal-v2`, and not `v1`
+- **THEN** it is refused naming `v2` and `goal-v2`, and not `v1` or `-2`, which the grammar refuses
 
 ### Requirement: REQ-DAEMON-135 Copies of a line
 
@@ -344,9 +344,9 @@ IF a version is a commit id that no branch or tag of that repository reaches, TH
 - **WHEN** `flows.check` names an id at that commit
 - **THEN** it is refused saying that no branch or tag reaches it, and no checkout of it is made
 
-### Requirement: REQ-DAEMON-141 `git` for an id
+### Requirement: REQ-DAEMON-141 `git` for an id, on any machine
 
-The daemon SHALL have a `git` that fetches an id run no hook, filter or file watcher, fetch no submodule, and ask for a password by no prompt or askpass program.
+The daemon SHALL have a `git` that fetches what an id names run no hook and no file watcher, ask for a password by no prompt and no askpass program, leave credential helpers as they are, use no transport that REQ-DAEMON-059 refuses, and send a token to no large-file store of another host.
 
 #### Scenario: Settings that would run something
 - **GIVEN** user settings of `git` that name a hooks directory, a file watcher and a filter, and a repository whose `.gitattributes` asks for that filter and that holds a submodule

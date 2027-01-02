@@ -404,7 +404,7 @@ subprocess:
     - "{harness:argv}"  # through the controller
     - env  # the login shell's exports, and, by a script, where a directory leads
     - getent  # Linux: a user /etc/passwd does not have
-    - git  # and, through coganchor, on the machine of a `flow_env`: `ls-remote`, `init`, `fetch`, `for-each-ref` and what puts the files of one commit in place and hashes them again, of a flow named by an id; sent there no sign-in, token or git setting of this machine, it has that account's own git configuration, credential helpers, keyring, ssh keys (behind an insteadOf alone) and environment, less what REQ-DAEMON-053 withholds here; an account several people share signs in as that account
+    - git  # and, through coganchor, on the machine of a `flow_env`: `ls-remote`, `init`, `clone`, `fetch`, `for-each-ref`, `checkout` of a flow named by an id; sent there no sign-in, token or git setting of this machine, it has that account's own git configuration, credential helpers, keyring, ssh keys (behind an insteadOf alone) and environment, less what REQ-DAEMON-053 withholds here; an account several people share signs in as that account
     - ssh  # by git
     - "{git:helper}"  # by git; for a backup, never one held in the tree that is backed up
     - uv  # for a flow worker, on its machine, and for the drivers, here

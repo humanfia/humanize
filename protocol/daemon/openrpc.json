@@ -6663,7 +6663,7 @@
               "items": {
                 "$ref": "#/components/schemas/Fetched"
               },
-              "description": "The repositories the flow, named by an id, was used from: empty for a flow named otherwise."
+              "description": "The repositories the flow, named by an id, was used from; left out for a flow named otherwise."
             }
           }
         }
