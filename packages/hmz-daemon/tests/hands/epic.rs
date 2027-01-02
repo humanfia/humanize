@@ -214,6 +214,11 @@ impl Lane {
             "agents": {"ada": "hands/m", "bob": "hands/m"},
         });
         hands[1].shuts(floods);
+        if floods {
+            let taken = self.harness().join("taken");
+            std::fs::write(&taken, "").unwrap();
+            hands[0].takes = Some(taken);
+        }
         let start = hands[0].asks("epic.start", start).unwrap();
         let run = start["run"].clone();
         for one in hands.iter_mut().take(if floods { 1 } else { 5 }) {
