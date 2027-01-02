@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use super::{FlowId, escaped, unversioned};
+use super::{Address, FlowId, escaped, is_commit, is_version};
 use crate::catalog::git::told_for_an_id;
 use crate::catalog::names::signed_out;
 use crate::catalog::offloaded;
@@ -48,7 +48,7 @@ impl Machine {
 }
 
 /// What was fetched, and where it is on that machine.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Fetched {
     pub id: FlowId,
     pub machine: String,
@@ -105,12 +105,15 @@ pub async fn fetch(
     id: &FlowId,
     known: Option<&str>,
 ) -> Result<Fetched, Failure> {
+    if let Some(why) = id.unfetched() {
+        return Err(Failure::new("FlowRefError", why));
+    }
     let github = if id.is_githubs() { "1" } else { "" };
     let args = [
         "fetch",
         &id.host,
         &id.repository,
-        &id.directory,
+        id.within(),
         id.version.as_deref().unwrap_or(""),
         known.unwrap_or(""),
         github,
@@ -132,7 +135,7 @@ pub async fn set_up(
         "setup".to_owned(),
         id.host.clone(),
         id.repository.clone(),
-        id.directory.clone(),
+        id.within().to_owned(),
         fetched.commit.clone(),
         "--".to_owned(),
     ];
@@ -212,12 +215,16 @@ fn answered(
     let said = said?;
     let on = machine.shown();
     if said.status == 0
-        && let Some(fetched) = read(&said.out)
+        && let Some(read) = read(&said.out)
     {
         return Ok(Fetched {
             id: id.clone(),
             machine: on,
-            ..fetched
+            commit: read.commit,
+            root: read.root,
+            at: read.at,
+            first: read.first,
+            before: read.before,
         });
     }
     let shown = escaped(&id.written());
@@ -244,10 +251,9 @@ fn refusal(kind: &str, more: &[&str], id: &FlowId, on: &str, setup: Option<&str>
     let shown = escaped(&id.written());
     let repository = id.repository_shown();
     let git = || told(&more.join("\n"), id).map_or(String::new(), |said| format!(": {said}"));
-    let within = if id.directory.is_empty() {
-        "its root".to_owned()
-    } else {
-        escaped(&id.directory)
+    let within = match id.within() {
+        "" => "its root".to_owned(),
+        directory => escaped(directory),
     };
     let (kind, why) = match kind {
         "git-missing" => (
@@ -278,7 +284,7 @@ fn refusal(kind: &str, more: &[&str], id: &FlowId, on: &str, setup: Option<&str>
         "no-version" => {
             let tags: Vec<String> = more
                 .iter()
-                .filter(|one| !one.is_empty() && unversioned(one).is_none())
+                .filter(|one| is_version(one))
                 .map(|one| escaped(one))
                 .collect();
             let why = match &id.version {
@@ -367,8 +373,17 @@ fn told(said: &str, id: &FlowId) -> Option<String> {
     Some(escaped(&said))
 }
 
+/// What the script answers of a checkout.
+struct Answered {
+    commit: String,
+    root: String,
+    at: String,
+    first: bool,
+    before: Option<String>,
+}
+
 /// Reads what the script answered, after whatever a login shell greets with.
-fn read(out: &str) -> Option<Fetched> {
+fn read(out: &str) -> Option<Answered> {
     let mut lines = out.lines().skip_while(|one| *one != "hmz-fetched").skip(1);
     let mut next = |key: &str| {
         let line = lines.next()?;
@@ -380,12 +395,11 @@ fn read(out: &str) -> Option<Fetched> {
     let at = next("at")?;
     let first = next("first")? == "1";
     let before = next("before")?;
-    super::is_commit(&commit).then_some(Fetched {
+    is_commit(&commit).then_some(Answered {
         commit,
         root,
         at,
         first,
         before: Some(before).filter(|one| !one.is_empty()),
-        ..Fetched::default()
     })
 }

@@ -11,7 +11,7 @@ use super::{READ_ONLY, kept};
 use crate::api::DaemonApp;
 use crate::api::workspace::{absolute, resolved};
 use crate::chat::shelf::{Shelf, ran_in};
-use crate::flow_ids::FlowId;
+use crate::flow_ids;
 use crate::flow_names::naming::{LOCAL, is_path, split};
 use crate::flow_names::refs::Ref;
 use crate::hosts::Hosted;
@@ -76,7 +76,7 @@ fn whole(named: &str) -> String {
 /// fetched: a repository's, an id's, a path's, or a flow of the workspace itself.
 fn imports(flow: &str) -> bool {
     // An id is fetched, and what it sets up is run, as it is read.
-    if FlowId::read(flow).is_some() {
+    if flow_ids::read(flow).is_some() {
         return true;
     }
     // As what loads it reads it, or it could be read as another. One that is none is refused.

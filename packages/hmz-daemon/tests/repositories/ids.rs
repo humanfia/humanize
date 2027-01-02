@@ -435,6 +435,15 @@ fn req_daemon_142_a_directory_that_leads_out_is_refused() {
     }
     let fetched = ids.fetched(&mut client, &format!("{REPOSITORY}//within@main"));
     assert_eq!(fetched["commit"], ids.head());
+    // What a file system that folds case takes for the git directory, before any host is asked.
+    ids.host.hears();
+    for name in [".GIT", "goal/.Git"] {
+        let error = ids.refused(&mut client, &format!("{REPOSITORY}//{name}@main"));
+        assert_eq!(error["code"], 400, "{name}: {error}");
+        let why = error["message"].as_str().unwrap();
+        assert!(why.contains("git directory"), "{name}: {why}");
+    }
+    assert_eq!(ids.host.hears().1, [""; 0]);
 }
 
 /// REQ-DAEMON-123 (A host that asks for a sign-in) and REQ-DAEMON-141: a host that asks for a
@@ -479,7 +488,7 @@ fn req_daemon_123_a_repository_that_cannot_be_asked_is_refused_saying_why() {
     let error = ids.refused(&mut client, "git.example:70000/team/flows//goal@v1");
     assert_eq!(error["code"], 400, "{error}");
     let why = error["message"].as_str().unwrap();
-    assert!(why.contains("70000"), "{why}");
+    assert!(why.contains("70000 is no port"), "{why}");
     assert_eq!(ids.host.hears(), (vec![], vec![]));
 }
 

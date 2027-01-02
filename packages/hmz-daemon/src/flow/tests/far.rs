@@ -729,7 +729,7 @@ fn repository(at: &Path) -> [String; 2] {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_flow_named_by_an_id_is_fetched_there_at_its_commit() {
     use crate::flow_ids::fetching::Fetched;
-    use crate::flow_ids::{FlowId, Pinned};
+    use crate::flow_ids::{Pinned, read};
 
     let mut bench = Bench::new(json!({}));
     let there = afar(&mut bench);
@@ -741,15 +741,16 @@ async fn a_flow_named_by_an_id_is_fetched_there_at_its_commit() {
         at.display()
     );
     std::fs::write(there.join(".gitconfig"), settings).unwrap();
-    let (id, _) = FlowId::read("git.example/team/flows//goal@main")
-        .unwrap()
-        .unwrap();
+    let (id, _) = read("git.example/team/flows//goal@main").unwrap().unwrap();
     let pinned = Pinned {
         fetched: Fetched {
             id,
             machine: "this machine".into(),
             commit: first.clone(),
-            ..Fetched::default()
+            root: String::new(),
+            at: String::new(),
+            first: false,
+            before: None,
         },
         setup: None,
     };

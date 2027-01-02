@@ -115,9 +115,12 @@ within() {
   [ -d "$flow" ] || refused no-flow "$directory"
   there=$(cd -P -- "$flow" 2>/dev/null && pwd -P) || refused no-flow "$directory"
   case "$there/" in "$top"/*) ;; *) refused leads-out "$directory" ;; esac
+  # Nor into what a file system that folds case takes for a git directory.
+  case "/$directory/${there#"$top"}/" in */[.][gG][iI][tT]/*) refused leads-out "$directory" ;; esac
   [ -e "$flow/hmz.toml" ] || [ -L "$flow/hmz.toml" ] || refused no-flow "$directory"
   manifest=$(leads "$flow/hmz.toml") || refused leads-out "$directory${directory:+/}hmz.toml"
   case "$manifest" in "$top"/*) ;; *) refused leads-out "$directory${directory:+/}hmz.toml" ;; esac
+  case "${manifest#"$top"}" in */[.][gG][iI][tT]/*) refused leads-out "$directory${directory:+/}hmz.toml" ;; esac
   [ -f "$manifest" ] || refused no-flow "$directory"
   at=$there
 }

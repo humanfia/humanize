@@ -39,14 +39,14 @@ fn cli_discover_and_strict_dispatch() {
         panic!("{rec}: {why}");
     }
     assert!(rec["pid"].as_i64().unwrap_or(0) > 0);
-    assert_eq!(rec["protocol"].as_str(), Some("5.0.0"));
+    assert_eq!(rec["protocol"].as_str(), Some("5.1.0"));
 
     // rpc.discover returns canonical OpenRPC doc
     let disc = client.call("rpc.discover", json!({}));
     let stated = include_str!("../../../protocol/daemon/openrpc.json");
     let stated: Value = serde_json::from_str(stated).unwrap();
     assert!(disc["result"] == stated, "it answers another document");
-    assert_eq!(disc["result"]["info"]["version"].as_str(), Some("5.0.0"));
+    assert_eq!(disc["result"]["info"]["version"].as_str(), Some("5.1.0"));
     assert_eq!(
         disc["result"]["methods"].as_array().map(Vec::len),
         Some(159)

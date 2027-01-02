@@ -20,7 +20,7 @@ use crate::catalog::scan::Skipped;
 use crate::catalog::source::{archived, expanded, is_within, name_of};
 use crate::catalog::verses::Flowverse;
 use crate::flow_ids::fetching::{self, Machine};
-use crate::flow_ids::{FlowId, Pinned, escaped};
+use crate::flow_ids::{self, Address, FlowId, Pinned, escaped};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::flow::{Flows, Found, NamedBy};
@@ -412,7 +412,7 @@ impl Finding {
 #[async_trait]
 impl Flows for Finding {
     async fn find(&self, workspace: &Path, named: &str, by: NamedBy<'_>) -> Result<Found, Failure> {
-        if let Some(read) = FlowId::read(named) {
+        if let Some(read) = flow_ids::read(named) {
             let (id, entry) = read.map_err(|why| Failure::new("FlowRefError", why))?;
             return self.fetched(workspace, id, entry).await;
         }
