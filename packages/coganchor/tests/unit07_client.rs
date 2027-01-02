@@ -702,7 +702,7 @@ fn an_older_node_is_not_served_by() {
     let refused = client.start().unwrap_err();
     let why = refused.to_string();
     assert!(why.contains("the target speaks protocol 3.9.0"), "{why}");
-    assert!(why.contains(coganchor::node::control::PROTOCOL), "{why}");
+    assert!(why.contains(coganchor::node::control::SPOKEN), "{why}");
 }
 
 #[test]

@@ -5,7 +5,8 @@
 //! target's I/O is pumped through those very descriptors: the agent's pipe carries the
 //! target's output, and once the command finishes the stalled `execve` is rewritten into
 //! `exit_group` with the remote status. Its end is reported on a channel plus a byte on the
-//! supervisor's wake pipe, and nothing here ever blocks the supervisor's thread.
+//! supervisor's wake pipe, and nothing here ever blocks the supervisor's thread. An output that
+//! nobody here reads any more is told to the target, where the command then hears so too.
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -177,6 +178,8 @@ impl ExecProxy {
             argv0: request.argv.first().cloned(),
             stdout,
             stderr,
+            outlet: Arc::clone(&outlet),
+            unread: [false, false],
             stop: Arc::clone(&stop),
             abandoned: Arc::clone(&abandoned),
             stdin_pump,
@@ -281,6 +284,10 @@ struct Output {
     argv0: Option<OsString>,
     stdout: OwnedFd,
     stderr: OwnedFd,
+    /// Where the target is told that nobody reads an output any more.
+    outlet: Arc<dyn Outlet>,
+    /// Whether it was told so of standard output, and of standard error.
+    unread: [bool; 2],
     stop: Arc<AtomicBool>,
     abandoned: Arc<AtomicBool>,
     stdin_pump: Option<JoinHandle<()>>,
@@ -291,7 +298,7 @@ struct Output {
 }
 
 impl Output {
-    fn run(self, events: Receiver<Event>) {
+    fn run(mut self, events: Receiver<Event>) {
         let ending = self.drain(&events);
         // Stop and join the stdin pump before giving the descriptors up: once the stand-in
         // exits nothing may still read what the agent meant for the next process.
@@ -311,10 +318,11 @@ impl Output {
     }
 
     /// Writes the command's output where it belongs until its end arrives.
-    fn drain(&self, events: &Receiver<Event>) -> Ending {
+    fn drain(&mut self, events: &Receiver<Event>) -> Ending {
         let mut ending = Ending::Exited(1);
         let mut until = None;
         loop {
+            self.look();
             if self.abandoned.load(Ordering::SeqCst)
                 && Instant::now() >= *until.get_or_insert_with(|| Instant::now() + KILLED)
             {
@@ -326,8 +334,8 @@ impl Output {
                 Err(RecvTimeoutError::Disconnected) => return ending,
             };
             match event {
-                Event::Chunk(Stream::Stderr, data) => self.write(self.stderr.as_fd(), &data),
-                Event::Chunk(_, data) => self.write(self.stdout.as_fd(), &data),
+                Event::Chunk(Stream::Stderr, data) => self.pass(Stream::Stderr, &data),
+                Event::Chunk(_, data) => self.pass(Stream::Stdout, &data),
                 Event::Fenced(backend) => {
                     if let Some(told) = &self.told {
                         told.reported(&backend, true);
@@ -343,6 +351,58 @@ impl Output {
         }
     }
 
+    /// Writes a piece of the output `stream` where it belongs, unless nobody reads it any more.
+    fn pass(&mut self, stream: Stream, data: &[u8]) {
+        let (at, fd) = match stream {
+            Stream::Stderr => (1, self.stderr.as_fd()),
+            _ => (0, self.stdout.as_fd()),
+        };
+        if !self.unread[at] && self.write(fd, data) == Err(Errno::EPIPE) {
+            self.gone(stream);
+        }
+    }
+
+    /// Tells the target of each output that nobody reads any more, as its descriptor here says
+    /// before anything more is written there: a pipe without a reader, or a socket whose other
+    /// end has gone (what Node.js gives its children).
+    fn look(&mut self) {
+        let gone = PollFlags::POLLERR | PollFlags::POLLHUP;
+        let mut ready = [
+            PollFd::new(self.stdout.as_fd(), PollFlags::empty()),
+            PollFd::new(self.stderr.as_fd(), PollFlags::empty()),
+        ];
+        if !matches!(poll(&mut ready, PollTimeout::ZERO), Ok(1..)) {
+            return;
+        }
+        let said = ready.map(|one| one.revents().is_some_and(|said| said.intersects(gone)));
+        for (stream, gone) in [Stream::Stdout, Stream::Stderr].into_iter().zip(said) {
+            if gone {
+                self.gone(stream);
+            }
+        }
+    }
+
+    /// Tells the target once that nobody reads the output `stream` any more, what still comes of
+    /// it being dropped. Told from a thread of its own: it waits behind what is still being sent
+    /// to the command, and what the command writes elsewhere is not to.
+    fn gone(&mut self, stream: Stream) {
+        let at = usize::from(stream == Stream::Stderr);
+        if std::mem::replace(&mut self.unread[at], true) {
+            return;
+        }
+        tracing::debug!(
+            "nobody reads {stream:?} of the remote command for {}",
+            self.pid
+        );
+        let outlet = Arc::clone(&self.outlet);
+        let tell = move || {
+            let _ = outlet.unread(stream);
+        };
+        if spawn(format!("exec-unread-{}", self.pid), tell).is_err() {
+            let _ = self.outlet.unread(stream);
+        }
+    }
+
     /// Says on the stolen stderr why the command could not start, with the status a shell
     /// would give: 127 for "not found", 126 for "found but not executable".
     fn failed(&self, error: &RemoteError) -> Ending {
@@ -352,7 +412,7 @@ impl Output {
             None => message.extend_from_slice(b"command"),
         }
         message.extend_from_slice(format!(": {}\n", error.strerror).as_bytes());
-        self.write(self.stderr.as_fd(), &message);
+        let _ = self.write(self.stderr.as_fd(), &message);
         Ending::Failed(if error.errno == libc::ENOENT {
             127
         } else {
@@ -361,9 +421,9 @@ impl Output {
     }
 
     /// Writes all of `data` to `fd`, waiting while a non-blocking descriptor is full, but not for
-    /// long once the command is abandoned. Output
-    /// nobody can read any more (`EPIPE`, or any other error) is dropped.
-    fn write(&self, fd: BorrowedFd, mut data: &[u8]) {
+    /// long once the command is abandoned. Output nobody can read any more (`EPIPE`, or any other
+    /// error) is dropped, and the error answered.
+    fn write(&self, fd: BorrowedFd, mut data: &[u8]) -> Result<(), Errno> {
         while !data.is_empty() {
             match nix::unistd::write(fd, data) {
                 Ok(n) => data = &data[n..],
@@ -372,15 +432,16 @@ impl Output {
                     let mut fds = [PollFd::new(fd, PollFlags::POLLOUT)];
                     let room = poll(&mut fds, poll_timeout());
                     if room == Ok(0) && self.abandoned.load(Ordering::SeqCst) {
-                        return;
+                        return Ok(());
                     }
                 }
                 Err(error) => {
                     tracing::debug!("dropping {} bytes of remote output: {error}", data.len());
-                    return;
+                    return Err(error);
                 }
             }
         }
+        Ok(())
     }
 }
 
@@ -653,6 +714,37 @@ mod tests {
         running.answer(Event::Chunk(Stream::Stdout, b"lost".to_vec()));
         running.answer(exited(0));
         assert_eq!(running.finished().ending, Ending::Exited(0));
+    }
+
+    #[test]
+    #[ignore = "run alone by the test below"]
+    fn told_once_of_an_output_nobody_reads_any_more() {
+        let mut stdio = Stdio::new();
+        let mut running = start(&mut stdio, false);
+        assert_eq!(running.sent(), Sent::End(Stream::Stdin));
+        drop(stdio.stderr);
+        // Told before anything more comes.
+        assert_eq!(running.sent(), Sent::Unread(Stream::Stderr));
+        running.answer(Event::Chunk(Stream::Stderr, b"lost\n".to_vec()));
+        running.answer(Event::Chunk(Stream::Stdout, b"kept\n".to_vec()));
+        running.answer(exited(0));
+        assert_eq!(running.finished().ending, Ending::Exited(0));
+        assert_eq!(Stdio::drain(&mut stdio.stdout), b"kept\n");
+        assert!(running.anchor.sent.try_recv().is_err());
+    }
+
+    /// Run in a process of its own: a child another test here forks holds a copy of each pipe's
+    /// reader until it runs its program, which may be long.
+    #[test]
+    fn the_target_is_told_once_of_an_output_nobody_reads_any_more() {
+        let this = "cog::execproxy::tests::told_once_of_an_output_nobody_reads_any_more";
+        let ran = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", this])
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(ran.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "{said}");
     }
 
     #[test]

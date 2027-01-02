@@ -4,7 +4,9 @@
 //! (pipes, or a pty with the window size given), streams its output as `CHUNK`s on `Stdout`
 //! and `Stderr` (everything on `Stdout` under a pty), takes `Stdin` chunks and `END`, and
 //! closes with one `RSP` of `{exit_code}` or `{signal}` once every output descriptor has
-//! reached end of file. No `END` is sent for output. A command asking for a fence runs under
+//! reached end of file or is read no more. No `END` is sent for output. An output on a pipe that nobody reads any more
+//! (`UNREAD`) is read no further and closed here, so that the command writing there hears so as
+//! it would from a reader that went. A command asking for a fence runs under
 //! `coganchor internal fence` ([`crate::fence::abroad::fenced`]), which says on a pipe of its
 //! own what it put the fence up with before the program runs: sent as one `FENCED` ahead of
 //! anything of the output, as `open` where the fence drawn here holds nothing.
@@ -389,6 +391,9 @@ fn begin(
     // window of: a copy of the master, which neither ends the output nor holds it open, since
     // that ends with the last copy of the slave.
     let mut terminal = None;
+    // Each output's pump is woken by a pipe of its own once nobody reads the output any more;
+    // none under a pty, whose one output is both.
+    let mut wakes = [None, None];
     let (input, outputs, [stdin, stdout, stderr]);
     if ready.tty {
         let winsize = ready.winsize.map(|(rows, cols)| nix::pty::Winsize {
@@ -402,7 +407,7 @@ fn begin(
         [stdin, stdout, stderr] = [copy(&slave)?, copy(&slave)?, slave];
         input = File::from(copy(&master)?);
         terminal = Some(copy(&master)?);
-        outputs = vec![(File::from(master), Stream::Stdout)];
+        outputs = vec![(File::from(master), Stream::Stdout, None)];
     } else {
         let [(reads, feeds), (out, says), (err, warns)] = [
             seat::pipe().map_err(made)?,
@@ -417,9 +422,12 @@ fn begin(
         .map_err(nix_error)?;
         [stdin, stdout, stderr] = [reads, says, warns];
         input = File::from(feeds);
+        let [(out_woken, out_wake), (err_woken, err_wake)] =
+            [seat::pipe().map_err(made)?, seat::pipe().map_err(made)?];
+        wakes = [Some(out_wake), Some(err_wake)];
         outputs = vec![
-            (File::from(out), Stream::Stdout),
-            (File::from(err), Stream::Stderr),
+            (File::from(out), Stream::Stdout, Some(out_woken)),
+            (File::from(err), Stream::Stderr, Some(err_woken)),
         ];
     }
     let mut child = spawn(ready, [&stdin, &stdout, &stderr], saying, max_fd)?;
@@ -443,6 +451,8 @@ fn begin(
         fed: AtomicU64::new(0),
         said: Mutex::new(Some(0)),
         held: Mutex::new(false),
+        unread: [AtomicBool::new(false), AtomicBool::new(false)],
+        wakes: Mutex::new(wakes),
         reporting: Mutex::new(report.is_some()),
         reported: Condvar::new(),
         let_go: Condvar::new(),
@@ -474,12 +484,12 @@ fn begin(
     }
     let pumps = outputs
         .into_iter()
-        .map(|(file, stream)| {
+        .map(|(file, stream, woken)| {
             let outbox = Arc::clone(outbox);
             let shared = Arc::clone(&shared);
             thread::Builder::new()
                 .name(format!("pump-{id}"))
-                .spawn(move || pump(id, file, stream, &*outbox, &shared))
+                .spawn(move || pump(id, file, stream, woken, &*outbox, &shared))
         })
         .collect::<io::Result<Vec<_>>>();
     let pumps = match pumps {
@@ -739,8 +749,17 @@ fn said_fenced(id: u64, report: File, outbox: &dyn Outbox, shared: &Shared) {
 /// saying the child holding the other end is gone, as `_read_stream` explains: Linux fails
 /// the read with `EIO`, macOS ends the file. Both end the output. Nothing is read while the
 /// client holds the command (`HOLD`), so that what it writes fills its pipe or its terminal
-/// and it waits there; nor before what its fence was put up with is sent.
-fn pump(id: u64, mut file: File, stream: Stream, outbox: &dyn Outbox, shared: &Shared) {
+/// and it waits there; nor before what its fence was put up with is sent. Once nobody reads it
+/// any more (`UNREAD`), which `woken` wakes it for, it ends there, held or not, and the pipe is
+/// closed with what it still holds.
+fn pump(
+    id: u64,
+    mut file: File,
+    stream: Stream,
+    woken: Option<OwnedFd>,
+    outbox: &dyn Outbox,
+    shared: &Shared,
+) {
     let mut buffer = vec![0u8; CHUNK_SIZE];
     shared.reported();
     loop {
@@ -748,17 +767,53 @@ fn pump(id: u64, mut file: File, stream: Stream, outbox: &dyn Outbox, shared: &S
         drop(
             shared
                 .let_go
-                .wait_while(held, |held| *held)
+                .wait_while(held, |held| *held && !shared.unread(stream))
                 .unwrap_or_else(|e| e.into_inner()),
         );
+        if shared.unread(stream) {
+            return;
+        }
+        if let Some(woken) = &woken
+            && !readable(&file, woken)
+        {
+            continue;
+        }
         match file.read(&mut buffer) {
             Ok(0) => return,
+            // Read as nobody was to read it any more: dropped with the rest.
+            Ok(_) if shared.unread(stream) => return,
             Ok(n) => {
                 let _ = outbox.send(Frame::chunk(id, stream, buffer[..n].to_vec()));
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(_) => return,
         }
+    }
+}
+
+/// Waits until `file` has something to read or has reached its end, or until `woken` is woken:
+/// whether it is the first. One that cannot be waited for is read at once.
+fn readable(file: &File, woken: &OwnedFd) -> bool {
+    use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+    use std::os::fd::AsFd as _;
+
+    let mut ready = [
+        PollFd::new(file.as_fd(), PollFlags::POLLIN),
+        PollFd::new(woken.as_fd(), PollFlags::POLLIN),
+    ];
+    match poll(&mut ready, PollTimeout::NONE) {
+        Ok(_) => ready[1].revents().is_none_or(|woke| woke.is_empty()),
+        Err(nix::errno::Errno::EINTR) => false,
+        Err(_) => true,
+    }
+}
+
+/// Where an output stands in [`Shared::unread`] and [`Shared::wakes`].
+fn place(stream: Stream) -> Option<usize> {
+    match stream {
+        Stream::Stdout => Some(0),
+        Stream::Stderr => Some(1),
+        Stream::Stdin | Stream::Data => None,
     }
 }
 
@@ -802,6 +857,11 @@ struct Shared {
     said: Mutex<Option<u64>>,
     /// Whether the client holds the command: its output is not read meanwhile.
     held: Mutex<bool>,
+    /// Whether nobody reads standard output, and standard error, any more: set under `held`, which
+    /// their pumps wait on.
+    unread: [AtomicBool; 2],
+    /// What wakes each output's pump, where it is a pipe, once nobody reads it any more.
+    wakes: Mutex<[Option<OwnedFd>; 2]>,
     /// Whether what its fence was put up with is still to be said: its output is not read
     /// before.
     reporting: Mutex<bool>,
@@ -827,6 +887,11 @@ impl Shared {
             libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, looking) == 0
                 && info.si_pid() != 0
         }
+    }
+
+    /// Whether nobody reads the output `stream` any more.
+    fn unread(&self, stream: Stream) -> bool {
+        place(stream).is_some_and(|at| self.unread[at].load(Ordering::SeqCst))
     }
 
     /// Waits until what the command's fence was put up with is said, or is not to be.
@@ -907,6 +972,29 @@ impl Sink for ExecSink {
     fn hold(&mut self, held: bool) {
         *self.shared.held.lock().unwrap_or_else(|e| e.into_inner()) = held;
         self.shared.let_go.notify_all();
+    }
+
+    /// Reads the output `stream` no further, held or not, and closes it here: the command hears
+    /// at its next write there that nobody reads it. Under a pty, whose one output is both, it
+    /// is read on.
+    fn unread(&mut self, stream: Stream) {
+        let Some(at) = place(stream) else {
+            return;
+        };
+        if self.terminal.is_some() {
+            return;
+        }
+        {
+            let _held = self.shared.held.lock().unwrap_or_else(|e| e.into_inner());
+            self.shared.unread[at].store(true, Ordering::SeqCst);
+        }
+        self.shared.let_go.notify_all();
+        // Said by a byte, not by the close alone: a program started meanwhile in this process
+        // holds a copy of the pipe until it has started.
+        let mut wakes = self.shared.wakes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(wake) = wakes[at].take() {
+            let _ = nix::unistd::write(&wake, &[0]);
+        }
     }
 
     fn is_done(&self) -> bool {

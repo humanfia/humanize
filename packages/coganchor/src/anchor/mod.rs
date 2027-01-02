@@ -40,6 +40,9 @@ pub trait Sink: Send {
     /// A `HOLD` naming this exchange: its output is read no further while `held`, so that
     /// what it writes waits in it. Only commands take one.
     fn hold(&mut self, _held: bool) {}
+    /// An `UNREAD` naming this exchange: nobody reads its output `stream` any more, which is
+    /// then read no further, held or not, and closed here. Only commands on pipes take one.
+    fn unread(&mut self, _stream: Stream) {}
     /// Whether the exchange has closed (its `RSP` or `ERR` sent), so it can be forgotten.
     fn is_done(&self) -> bool {
         false

@@ -376,7 +376,7 @@ fn an_edge_says_the_capability_of_its_node_whatever_its_scope_serves() {
 fn a_controller_of_another_version_is_refused() {
     let machine = Machine::new();
     for capability in SHARED {
-        for protocol in ["3.9.0", "3.8.0", "3.0.0", "4.1.0", "5.0.0"] {
+        for protocol in ["3.9.0", "3.8.0", "3.0.0", "4.2.0", "5.0.0"] {
             let mut line = command(&machine, Path::new(BIN));
             line.args(["attach", "node", "--cap", capability]);
             let mut channel = Channel::of(line);
@@ -441,7 +441,7 @@ fn an_older_node_at_a_tcp_target_is_refused_with_what_to_start() {
         assert_eq!(code, 426, "{method}: {why}");
         for named in [
             "3.9.0",
-            PROTOCOL,
+            coganchor::node::control::SPOKEN,
             &target,
             "coganchor node --cap work --control tcp:",
         ] {
