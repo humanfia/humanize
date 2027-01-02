@@ -50,6 +50,7 @@ from tests.support.doubles_tui import (
     SIZE,
     Chats,
     claude_logged,
+    ended,
     heard,
     install_codex,
     leaves,
@@ -350,11 +351,12 @@ async def test_a_chat_slow_to_open_holds_up_neither_another_nor_a_line_said_to_i
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     held = Chats().install(monkeypatch)
-    held.starting, held.only = threading.Event(), "slow"
+    # No word of this test's name, which is in paths that a notice may draw on the screen.
+    held.starting, held.only = threading.Event(), "tardy"
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await opened(pilot)
-        await typed(pilot, "slow")
+        await typed(pilot, "tardy")
         await shows(pilot, "Starting…")
         await typed(pilot, "and then")
 
@@ -371,10 +373,10 @@ async def test_a_chat_slow_to_open_holds_up_neither_another_nor_a_line_said_to_i
         assert app.chat_followed() == quick
         await typed(pilot, "more")
         drawn = await shows(pilot, "heard more", "◉ Done")
-        assert "slow" not in drawn
+        assert "tardy" not in drawn
     # Each once and in order, whether or not the second was put into the turn of the first.
     said = [line for one in heard(workspace) for line in one.split("\n\n")]
-    assert said == ["quick", "slow", "and then", "more"]
+    assert said == ["quick", "tardy", "and then", "more"]
     assert len(chats(workspace)) == 2
 
 
@@ -536,7 +538,7 @@ async def test_clear_starts_another_chat_and_the_first_goes_on_to_go_back_to(
         assert "stopping" not in screen(app)
 
         await typed(pilot, "again")
-        await shows(pilot, "heard again")
+        await shows(pilot, "heard again", "◉ Done")
         assert len(started(workspace)) == 2  # a conversation of its own
 
         # Both going, each a chat of its own and neither an epic.
@@ -553,10 +555,7 @@ async def test_clear_starts_another_chat_and_the_first_goes_on_to_go_back_to(
     assert heard(workspace) == ["wait for it", "again", "now"]
 
 
-@pytest.mark.skipif(
-    sys.platform == "darwin",
-    reason="Ai-chan runs on Linux, under bubblewrap, and not yet on macOS",
-)
+@pytest.mark.usefixtures("bubblewrap")
 async def test_an_ai_chan_conversation_is_not_among_the_chats_to_resume(
     workspace: Path,
 ) -> None:
@@ -569,7 +568,7 @@ async def test_an_ai_chan_conversation_is_not_among_the_chats_to_resume(
             )
         await until(pilot, lambda: len(chats(workspace)) == 1, "her chat")
         await typed(pilot, "again")
-        await shows(pilot, "heard again")
+        await shows(pilot, "heard again", "◉ Done")
         await until(pilot, lambda: len(chats(workspace)) == 2, "the chat")
         # The first is hers, kept; and stays hers once her conversation is forgotten.
         _, second = chats(workspace)
@@ -620,10 +619,7 @@ async def test_an_env_asked_of_a_chat_that_is_refused_opens_over_nothing_later(
     assert [one["resume"] for one in held.started()] == [None, chat.name, chat.name]
 
 
-@pytest.mark.skipif(
-    sys.platform == "darwin",
-    reason="Ai-chan runs on Linux, under bubblewrap, and not yet on macOS",
-)
+@pytest.mark.usefixtures("bubblewrap")
 @pytest.mark.parametrize("back", ["/chat", "/resume"])
 async def test_the_chat_had_before_an_ai_chan_conversation_is_come_back_to(
     workspace: Path, back: str
@@ -637,7 +633,6 @@ async def test_the_chat_had_before_an_ai_chan_conversation_is_come_back_to(
                 "hi there", scope="workspace", workspace=str(workspace), nous=RUNS
             )
             app.follows_ai(asdict(hers))
-            # Whether or not anything here holds her fence, for her to answer.
             await shows(pilot, "Ai-chan#1")
             await typed(pilot, "/clear")
             await until(pilot, lambda: "Ai-chan#1" not in screen(app), "her to be left")
@@ -1388,7 +1383,8 @@ async def test_a_chat_gone_back_to_is_drawn_with_every_line_said_in_it(
     async with app.run_test(size=SIZE) as pilot:
         await chatting(pilot, "one")
         await typed(pilot, "two")
-        await shows(pilot, "heard two", "◉ Done")
+        await shows(pilot, "heard two")
+        await ended(pilot, 2)
         with looked_at(workspace):
             await typed(pilot, "/clear")
             await chatting(pilot, "other")
