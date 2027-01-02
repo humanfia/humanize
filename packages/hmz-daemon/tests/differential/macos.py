@@ -112,6 +112,12 @@ _MEANT: dict[str, dict[str, tuple[str, str]]] = {
             f'.*"account": "mine", "cli": "claude", "why": "{_REFUSED}".*',
         ),
     },
+    "amounts-of-a-machine": {
+        r"/files/data/hmz/epics/<root>-project/<stamp [12]>/host\.log": (
+            "on Linux alone a machine is looked at for being this one",
+            "<absent>",
+        )
+    },
     "desk-files": {"/calls/(13|20)/found/entries": _SETTINGS},
     "desk-outside": {
         "/calls/45/found/error/message": (_WORDS, "grep: parentheses not balanced"),

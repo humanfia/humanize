@@ -169,8 +169,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="differential")
     parser.add_argument("cases", nargs="*", help="cases, or the start of their names")
     parser.add_argument("--record", action="store_true", help="record what it does")
-    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        help="how many at once: 4, or 1 to record, as some fill the disk of them all",
+    )
     asked = parser.parse_args()
+    jobs = asked.jobs or (1 if asked.record else 4)
     # What a case writes itself has the modes of the daemon's files on every machine.
     os.umask(UMASK)
     chosen = [
@@ -185,7 +190,7 @@ def main() -> int:
     for name in skipped:
         print(f"skipped {name}: no Python with hmz-drivers")
     if asked.record:
-        return records(chosen, asked.jobs)
+        return records(chosen, jobs)
     worst = 0
     for one in chosen:
         if not (GOLDEN / f"{one.name}.json").exists():
@@ -193,7 +198,7 @@ def main() -> int:
             worst = 1
     chosen = [one for one in chosen if (GOLDEN / f"{one.name}.json").exists()]
     status = {"same": 0, "skipped": 0, "DIFFERS": 1, "broke": 2}
-    with concurrent.futures.ThreadPoolExecutor(asked.jobs) as pool:
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
         for one, (how, said) in zip(chosen, pool.map(run, chosen), strict=True):
             worst = max(worst, status[how])
             print(f"{how:8}{one.name}")
