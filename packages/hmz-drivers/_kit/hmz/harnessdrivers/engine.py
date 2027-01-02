@@ -318,8 +318,6 @@ _WRITTEN = {
     "Question": "hmz.harnessdrivers._engine.event",
     "ReflectiveCommand": "hmz.drivers._internal.model.reflective",
     "ReflectiveTool": "hmz.drivers._internal.model.reflective",
-    # Not offered: a driver written for an earlier release may import it by name.
-    "ReflectiveToolProtocol": "hmz.drivers._internal.model.reflective",
     "Runs": "hmz.harnessdrivers._engine.owned",
     "SERVICE_TIERS": "hmz.harnessdrivers._engine.config",
     "SKILLS": "hmz.harnessdrivers._engine.skills",

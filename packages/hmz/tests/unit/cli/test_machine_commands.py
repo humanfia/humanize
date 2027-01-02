@@ -424,6 +424,7 @@ def test_an_import_never_writes_over_a_machine_not_said_to_be_imported(
     machines.set.assert_not_called()
 
     assert main(["machine", "import", "ssh", "--update"]) == 0
+    assert "box was typed in" in capsys.readouterr().err
     machines.set.assert_called_once_with(
         "ssh",
         "b-x",
@@ -433,6 +434,98 @@ def test_an_import_never_writes_over_a_machine_not_said_to_be_imported(
         replace=False,
         workspace=mock.ANY,
     )
+
+
+#: Two hosts of one name, as importing them makes it, and one that no name can be made of.
+ALIKE = (
+    Discovered("a-b", {"alias": "a.b", "made": "imported"}, False),
+    Discovered("a-b", {"alias": "a-b", "made": "imported"}, False),
+    Discovered("", {"alias": "...", "made": "imported"}, False),
+    Discovered("box", {"alias": "box", "made": "imported"}, True),
+)
+
+
+def test_what_an_import_does_not_take_is_said_with_why(
+    machines: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    machines.discover.return_value = ALIKE
+    machines.list.return_value = _listed(
+        MachineRecord("ssh", "box", {"alias": "box", "made": "imported"})
+    )
+
+    assert main(["machine", "import", "ssh"]) == 0
+
+    said = capsys.readouterr()
+    assert said.out == "Imported\n"
+    assert said.err.splitlines() == [
+        f"hmz machine import: {why}"
+        for why in (
+            "a-b was not imported: a.b is found under the same name, a-b.",
+            "... was not imported: no name can be made of it.",
+            "box was not imported: it is saved already, and --update refreshes it.",
+        )
+    ]
+    (one,) = machines.set.call_args_list
+    assert one.args == ("ssh", "a-b", ALIKE[0].config)
+
+    for quiet in ("--json", "--quiet"):
+        assert main(["machine", "import", "ssh", quiet]) == 0
+        assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("named", [["box", "..."], ["box", "a.b", "a-b"]])
+def test_an_import_of_what_cannot_be_taken_saves_nothing(
+    machines: mock.Mock, capsys: pytest.CaptureFixture[str], named: list[str]
+) -> None:
+    machines.discover.return_value = ALIKE
+    machines.list.return_value = _listed()
+
+    assert main(["machine", "import", "ssh", *named]) == 1
+
+    assert "was not imported" in capsys.readouterr().err
+    machines.set.assert_not_called()
+
+
+def test_a_host_is_imported_by_its_own_alias_before_anothers_name(
+    machines: mock.Mock,
+) -> None:
+    machines.discover.return_value = ALIKE
+    machines.list.return_value = _listed()
+
+    assert main(["machine", "import", "ssh", "a-b"]) == 0
+
+    (one,) = machines.set.call_args_list
+    assert one.args == ("ssh", "a-b", ALIKE[1].config)
+
+
+def test_an_import_does_not_advise_an_update_that_would_take_another_host(
+    machines: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    machines.discover.return_value = ALIKE
+    machines.list.return_value = _listed(MachineRecord("ssh", "a-b", ALIKE[1].config))
+
+    assert main(["machine", "import", "ssh", "a.b"]) == 0
+
+    assert capsys.readouterr().err == (
+        "hmz machine import: a.b was not imported: a-b is saved already, from a-b.\n"
+    )
+    machines.set.assert_not_called()
+
+
+def test_a_machine_is_refreshed_from_the_host_it_was_imported_from(
+    machines: mock.Mock,
+) -> None:
+    """And not from another that is found under its name before it."""
+    machines.discover.return_value = ALIKE
+    machines.list.return_value = _listed(MachineRecord("ssh", "a-b", ALIKE[1].config))
+
+    assert main(["machine", "import", "ssh", "--update"]) == 0
+
+    written = [one.args for one in machines.set.call_args_list]
+    assert written == [
+        ("ssh", "a-b", ALIKE[1].config),
+        ("ssh", "box", ALIKE[3].config),
+    ]
 
 
 def test_importing_what_was_not_found_is_refused(

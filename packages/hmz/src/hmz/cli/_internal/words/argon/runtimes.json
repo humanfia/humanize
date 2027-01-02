@@ -611,6 +611,26 @@
    "text": "{name} was typed in, and an import does not write over it."
   },
   {
+   "wants": "said of a host an import passes over, as another, {other}, makes the same runtime name, {name} (keep {alias}, {other} and {name})",
+   "where": "one line on standard error, sentence with full stop",
+   "text": "{alias} was not imported: {other} is found under the same name, {name}."
+  },
+  {
+   "wants": "said of a host an import passes over, as its alias leaves nothing of a runtime name (keep {alias})",
+   "where": "one line on standard error, sentence with full stop",
+   "text": "{alias} was not imported: no name can be made of it."
+  },
+  {
+   "wants": "said of a host an import passes over, as it was imported before; --update is an option (keep {name})",
+   "where": "one line on standard error, sentence with full stop",
+   "text": "{name} was not imported: it is saved already, and --update refreshes it."
+  },
+  {
+   "wants": "said of a host an import passes over, as the runtime {name} was imported from another host, {other} (keep {alias}, {name} and {other})",
+   "where": "one line on standard error, sentence with full stop",
+   "text": "{alias} was not imported: {name} is saved already, from {other}."
+  },
+  {
    "wants": "one word in a row of `hmz machine drivers`: the driver finds runtimes set up already",
    "where": "a word in a table row",
    "text": "discovers"

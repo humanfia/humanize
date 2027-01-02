@@ -1260,10 +1260,17 @@ def test_a_conversation_kept_otherwise_where_it_is_brought_in_is_left_as_it_is(
         _runs(agent, run)
     else:
         agent.epic = run
+        # As on a machine where a CLI is given a home a run keeps.
+        runs = replace(agent.owned.runs, answers=True)
+        agent.owned = replace(agent.owned, runs=runs)
 
-    with pytest.raises(RuntimeError, match="another copy of conversation told is kept"):
+    with pytest.raises(
+        RuntimeError, match="another copy of conversation told is kept"
+    ) as refused:
         child("what was the codeword?")
 
+    # Turned on, it is what has the run keep its own: of no use where that is so already.
+    assert (KEEPING in str(refused.value)) == (keeping != "the run")
     assert agent.kept() == into
     assert held.read_text() == LATER
     assert not (held.parent / "told").exists(), "nothing of it copied"
