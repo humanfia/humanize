@@ -23,6 +23,7 @@ from tests.support.doubles_tui import (
     OWN,
     RUNS,
     SIZE,
+    ended,
     heard,
     on,
     onto,
@@ -78,7 +79,11 @@ def _heard() -> list[str]:
 
 
 async def _new(pilot: Pilot[None]) -> AiChanNew:
-    """Opens `/ai` and its New form."""
+    """Opens `/ai` and its New form.
+
+    The list reads each conversation as it stands as it opens, and not again: after an answer
+    it is opened once the turn is done, which is later than what was said is on the screen.
+    """
     await typed(pilot, "/ai")
     await on(pilot, AiChans)
     await shows(pilot, "New")
@@ -160,6 +165,7 @@ async def test_every_line_said_to_her_is_drawn_before_what_she_answers_it(
         # says them.
         for line in ("hello there", "go on", "wait here", "more words"):
             assert drawn.count(f"{_YOURS} {line}") == 1
+        await ended(pilot, 3)
 
         # And as it is told from its start, to an interface that reads it again.
         await typed(pilot, "/clear")
@@ -182,7 +188,7 @@ async def test_the_scope_defaults_to_the_epic_last_on_the_host_and_takes_the_dae
         # A chat is no epic, and a conversation made over one is the workspace's.
         await opened(pilot)
         await typed(pilot, "hello")
-        await shows(pilot, "heard hello")
+        await shows(pilot, "heard hello", "◉ Done")
         form = await _new(pilot)
         assert form.shown(form.asked()[0]) == "workspace"
         await pilot.press("escape")
@@ -245,7 +251,7 @@ async def test_a_conversation_is_carried_on_from_the_list_and_forgotten_there(
         await _new(pilot)
         await _done(pilot)
         await typed(pilot, "hello there")
-        await shows(pilot, "heard hello there")
+        await shows(pilot, "heard hello there", "◉ Done")
         await typed(pilot, "/clear")
         await until(pilot, lambda: "Ai-chan#1" not in screen(app), "her to be left")
 
@@ -259,6 +265,7 @@ async def test_a_conversation_is_carried_on_from_the_list_and_forgotten_there(
         await shows(pilot, "heard hello there", "Ai-chan#1 · workspace")
         await typed(pilot, "and again")
         await shows(pilot, "heard and again")
+        await ended(pilot, 2)
         assert _heard()[-1] == "and again"
 
         await typed(pilot, "/ai")
@@ -301,7 +308,7 @@ async def test_the_next_form_opens_on_the_nous_the_last_conversation_was_made_wi
         assert form.shown(form.asked()[1]) == other
         await _done(pilot)
         await typed(pilot, "hello there")
-        await shows(pilot, "heard hello there", "Ai-chan#1")
+        await shows(pilot, "heard hello there", "Ai-chan#1", "◉ Done")
         await typed(pilot, "/clear")
         await until(pilot, lambda: "Ai-chan#1" not in screen(app), "her to be left")
 
@@ -348,7 +355,7 @@ async def test_f3_lists_her_conversations_beside_the_log_and_enter_follows_one(
         await _new(pilot)
         await _done(pilot)
         await typed(pilot, "hello there")
-        await shows(pilot, "heard hello there")
+        await shows(pilot, "heard hello there", "◉ Done")
         await typed(pilot, "/clear")
         await until(pilot, lambda: "Ai-chan#1" not in screen(app), "her to be left")
 
