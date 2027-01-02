@@ -99,6 +99,12 @@ def held(root: Path, *calls: tuple[str, dict[str, Any]]) -> tuple[Any, list[str]
     return said["result"], "".join(heard).split()
 
 
+def served(of: str) -> dict[str, Any]:
+    """What a driver of a kind answers the hello with."""
+    starts = {"starts": "owner"} if of == "harness-driver" else {}
+    return {"protocol": "1", **starts}
+
+
 def kind(answer: dict[str, Any]) -> str:
     return answer["error"]["data"]["kind"]
 
@@ -115,7 +121,7 @@ def test_nothing_is_served_before_the_hello(tmp_path: Path, of: str) -> None:
     )
 
     assert kind(first) == "InvalidRequest"
-    assert opened["result"] == {"protocol": "1"}
+    assert opened["result"] == served(of)
     assert kind(second) == "InvalidRequest"
     assert unknown["error"]["code"] == -32601
     assert kind(unknown) == "MethodNotFound"
@@ -180,7 +186,7 @@ def test_a_hello_the_document_does_not_allow_is_refused(
 
     assert refused["error"]["code"] == -32602
     assert kind(refused) == "InvalidParams"
-    assert opened["result"] == {"protocol": "1"}
+    assert opened["result"] == served("harness-driver")
 
 
 def test_a_call_of_no_parameters_that_has_some_is_refused(tmp_path: Path) -> None:
@@ -208,9 +214,8 @@ def test_a_driver_only_asked_what_it_is_imports_nothing_it_drives_with(
     assert "hmz.drivers.harnessdriving.serving" in imported
     heavy = re.compile(
         r"pydantic|asyncio|ssl|psutil|http\.client|urllib\.request|tomlkit|multiprocessing"
-        r"|hmz\.coganchor\.(anchor|fence|homes|launch|machines|models|prices)"
-        r"|hmz\.coganchor\.providers\.store"
-        r"|hmz\.coganchor\.agents\.(?!event$)"
+        r"|hmz\.drivers\._internal\.fence"
+        r"|hmz\.harnessdrivers\._engine\.(?!(backends|event|harnessed|providers)$)"
         r"|hmz\.drivers\.harnessdriving\.(opening|session|turn|accounts|adopting)"
         r"|\w+_driver\.(\w+_)?agent$"
         # What only another call reads, and what only an install runs.
@@ -271,14 +276,14 @@ def test_what_is_let_go_of_is_collected_again_once_a_hello_is_answered(
 
     answer = json.loads(ran.stdout)
     assert (kind(answer) if refused else answer["result"]) == (
-        refused or {"protocol": "1"}
+        refused or served("harness-driver")
     )
     assert ran.stderr.split() == ["False", "True"]
 
 
 def test_a_driver_asked_of_an_agent_holds_what_it_drives_it_with() -> None:
     """An update may put another release in this one's place before a session is opened."""
-    no: dict[str, Any] = {"elsewhere": False, "fenceless": False, "probe": False}
+    no: dict[str, Any] = {"elsewhere": False, "fenceless": False}
     asked: dict[str, Any] = {
         "agent": agent(),
         "permission": allowed(),
@@ -288,7 +293,7 @@ def test_a_driver_asked_of_an_agent_holds_what_it_drives_it_with() -> None:
     said, imported = held(SCRIPTED, ("agent.check", asked))
 
     assert said["counting"] == "exact"
-    drives = {"asking", "configuring", "opening", "placing", "session", "turn"}
+    drives = {"configuring", "opening", "placing", "session", "turn"}
     assert {f"hmz.drivers.harnessdriving.{one}" for one in drives} <= set(imported)
 
 

@@ -12,6 +12,7 @@ use super::programs::Pair;
 use super::*;
 use crate::coganchor::fake::{Asks, Does, FakeController};
 use crate::harness::composing::Place;
+use crate::harness::composing::fence::Machine;
 use crate::harness::composing::session::Opened;
 
 pub(super) fn echoes(_: &Asks) -> Does {
@@ -127,6 +128,278 @@ async fn req_hrndrv_050_a_program_is_held_to_the_permission_of_its_session() {
     assert_eq!(all, least);
 }
 
+/// A directory its driver says that it writes is made first, as no fence lets that be made which it
+/// was not put up around: but no file, nor anything for a program that nothing holds.
+#[tokio::test]
+async fn what_a_program_needs_to_write_is_made_first() {
+    let free = json!({"preset": "danger-full-access", "network": true});
+    for (permission, is_made) in [(written(), true), (free, false)] {
+        let one = One::of(permission, |_, _| {});
+        let (state, file) = (one.at("home/.state/deep"), one.at("home/kept.json"));
+        let needs = json!({"needs": {"write": [state, file]}});
+        one.starts(needs).await.unwrap();
+        assert_eq!(Path::new(&state).is_dir(), is_made);
+        assert!(!Path::new(&file).exists());
+    }
+}
+
+/// Makes a program of a world, and says where it is.
+fn program(world: &World, name: &str) -> String {
+    use std::os::unix::fs::PermissionsExt as _;
+    let at = world.at(name);
+    std::fs::create_dir_all(Path::new(&at).parent().unwrap()).unwrap();
+    std::fs::write(&at, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+    at
+}
+
+/// The CLI's own program is not let be changed for being where its driver says that it writes, as it
+/// is not in the state that is known of it: but where the rules themselves name it.
+#[tokio::test]
+async fn a_cli_never_changes_itself_where_its_driver_says_it_writes() {
+    for by_rule in [false, true] {
+        let world = World::new(acme());
+        let (state, bin) = (world.at("home/.mine"), world.at("home/.mine/bin"));
+        let program = program(&world, "home/.mine/bin/x");
+        let mut permission = written();
+        if by_rule {
+            permission["granular"] = json!([{"path": bin, "access": "write"}]);
+        }
+        let named = program.clone();
+        let is_that = move |_: &World, opened: &mut Opened| opened.program = named;
+        let one = One::over(world, acme(), permission, echoes, is_that);
+        for argv in [json!([program]), json!(["sh"])] {
+            let asked = json!({"argv": argv, "needs": {"write": [state]}});
+            let turn = one.starts(asked).await.unwrap();
+            assert!(listed(&policy(&turn), "write").contains(&state));
+            let keep = listed(&policy(&turn), "keep");
+            assert_eq!(keep.contains(&program), !by_rule, "{keep:?}");
+            assert_eq!(keep.contains(&bin), !by_rule, "{keep:?}");
+        }
+    }
+}
+
+/// Nor the link that its command leads to it by, which may be one to the version that runs: that
+/// is held by its own name, as what is at the end of it is.
+#[tokio::test]
+async fn a_link_on_the_way_to_a_clis_program_is_held_by_its_name() {
+    let world = World::new(acme());
+    let state = world.at("home/.mine");
+    let program = program(&world, "home/.mine/versions/1/bin/x");
+    let (current, command) = (world.at("home/.mine/current"), world.at("home/x"));
+    symlink("versions/1", &current).unwrap();
+    symlink(format!("{current}/bin/x"), &command).unwrap();
+    let named = command.clone();
+    let is_that = move |_: &World, opened: &mut Opened| opened.program = named;
+    let one = One::over(world, acme(), written(), echoes, is_that);
+    let asked = json!({"argv": [command], "needs": {"write": [state]}});
+    let turn = one.starts(asked).await.unwrap();
+    let keep = listed(&policy(&turn), "keep");
+    let bin = state.clone() + "/versions/1/bin";
+    for kept in [&current, &program, &bin] {
+        assert!(keep.contains(kept), "{kept} is not in {keep:?}");
+    }
+    assert!(!keep.contains(&state), "{keep:?}");
+}
+
+/// Nor what it has not got yet: a directory that its driver says its programs are in is made before
+/// it starts, and is not let be written in the state around it.
+#[tokio::test]
+async fn a_directory_of_a_clis_programs_is_made_before_it_starts() {
+    let world = World::new(acme());
+    let (state, bin) = (world.at("home/.acme"), world.at("home/.acme/bin"));
+    let program = program(&world, "home/installed/acme");
+    std::fs::create_dir_all(&state).unwrap();
+    let mut profile = acme();
+    profile["mirror"] = json!({"state_paths": [state], "launched": []});
+    profile["beside"] = json!([
+        {"program": program, "shebang": ["/bin/sh"], "programs": [bin]},
+        {"program": "", "shebang": [], "programs": [bin]},
+    ]);
+    let named = program.clone();
+    let is_that = move |_: &World, opened: &mut Opened| opened.program = named;
+    let one = One::over(world, profile, written(), echoes, is_that);
+    assert!(!Path::new(&bin).exists());
+    let turn = one.starts(json!({"argv": [program]})).await.unwrap();
+    assert!(Path::new(&bin).is_dir());
+    let policy = policy(&turn);
+    assert!(listed(&policy, "keep").contains(&bin), "{policy}");
+    assert!(listed(&policy, "write").contains(&state), "{policy}");
+}
+
+/// Nor where the rules let all of this machine be written for writing the user's home, which asks
+/// for no change of what is in neither that nor the work.
+#[tokio::test]
+async fn a_cli_never_changes_itself_where_its_rules_come_to_all_of_the_machine() {
+    for is_declared in [false, true] {
+        let world = World::new(acme());
+        let (state, bin) = (world.at("mine"), world.at("mine/bin"));
+        let program = program(&world, "mine/bin/x");
+        let permission = json!({
+            "preset": "workspace-write", "network": false,
+            "granular": [{"path": "~", "access": "write"}],
+        });
+        let (named, declared) = (program.clone(), state.clone());
+        let is_that = move |world: &World, opened: &mut Opened| {
+            opened.program = named;
+            opened.machine = Machine::of(false);
+            opened.machine.home = Some(PathBuf::from(world.at("home")));
+            if is_declared {
+                opened.is_added = true;
+                world.declares(&[&declared]);
+            }
+        };
+        let one = One::over(world, acme(), permission, echoes, is_that);
+        let mut asked = json!({"argv": [program]});
+        if !is_declared {
+            asked["needs"] = json!({"write": [state]});
+        }
+        let turn = one.starts(asked).await.unwrap();
+        assert!(listed(&policy(&turn), "write").contains(&"/".to_owned()));
+        let keep = listed(&policy(&turn), "keep");
+        assert!(keep.contains(&program) && keep.contains(&bin), "{keep:?}");
+        assert!(!keep.contains(&state), "{keep:?}");
+    }
+}
+
+/// What a person declared that the CLI they added keeps its state in is its own, though it holds
+/// what Humanize keeps: that alone is kept from it. What a driver names so is refused.
+#[tokio::test]
+async fn a_state_declared_for_a_cli_may_hold_what_humanize_keeps() {
+    for permission in [free(), written()] {
+        let world = World::new(acme());
+        let (state, store) = (world.at("data"), world.at("data/hmz"));
+        let (missing, beside) = (world.at("home/.mine"), world.at("beside"));
+        world.declares(&[&state, &missing]);
+        let declares = |_: &World, opened: &mut Opened| opened.is_added = true;
+        let is_held = permission != free();
+        let one = One::over(world, acme(), permission, echoes, declares);
+        let turn = one.starts(json!({})).await.unwrap();
+        assert_eq!(!policy(&turn).is_null(), is_held, "{turn}");
+        if is_held {
+            let writes = listed(&policy(&turn), "write");
+            assert!(
+                writes.contains(&state) && writes.contains(&missing),
+                "{writes:?}"
+            );
+            assert!(!writes.contains(&beside), "{writes:?}");
+            let private = listed(&policy(&turn), "private");
+            assert!(private.contains(&store), "{private:?}");
+            assert!(Path::new(&missing).is_dir());
+        }
+        let named = json!({"needs": {"write": [state]}});
+        assert_eq!(one.starts(named).await.unwrap_err(), "HarnessSandboxed");
+    }
+}
+
+/// Read for each program of one session: a path that a person took out of the settings is closed
+/// to the next, and one they put in is open to it. None is open for a CLI that nobody added.
+#[tokio::test]
+async fn a_state_declared_for_a_cli_is_read_anew_for_each_program() {
+    for is_added in [true, false] {
+        let world = World::new(acme());
+        let (first, second) = (world.at("first"), world.at("second"));
+        world.declares(&[&first]);
+        let adds = |_: &World, opened: &mut Opened| opened.is_added = is_added;
+        let one = One::over(world, acme(), written(), echoes, adds);
+        for declared in [vec![&first], vec![&second], vec![&first, &second], vec![]] {
+            let said: Vec<_> = declared.iter().map(|one| one.as_str()).collect();
+            one.side.composer.get().unwrap().0.declares(&said);
+            let turn = one.starts(json!({})).await.unwrap();
+            let writes = listed(&policy(&turn), "write");
+            for state in [&first, &second] {
+                let is_open = is_added && declared.contains(&state);
+                assert_eq!(writes.contains(state), is_open, "{writes:?}");
+            }
+        }
+    }
+}
+
+/// Of a user's home as it is written, theirs by name too. What names none is left out.
+#[tokio::test]
+async fn a_state_declared_for_a_cli_may_be_in_the_home_of_a_user_named() {
+    let root = crate::users::named("root").unwrap().home;
+    let root = root.to_str().unwrap();
+    let world = World::new(acme());
+    world.declares(&[
+        "~root//",
+        "~nobody-of-this-name/.acme",
+        "named/nowhere",
+        "~/.mine",
+    ]);
+    let adds = |world: &World, opened: &mut Opened| {
+        opened.is_added = true;
+        opened.machine.home = Some(PathBuf::from(world.at("home")));
+    };
+    let one = One::over(world, acme(), written(), echoes, adds);
+    let turn = one.starts(json!({})).await.unwrap();
+    let writes = listed(&policy(&turn), "write");
+    assert!(writes.contains(&root.to_owned()), "{writes:?}");
+    assert!(!writes.contains(&"/".to_owned()), "{writes:?}");
+    assert!(writes.contains(&one.at("home/.mine")), "{writes:?}");
+    assert!(
+        !writes
+            .iter()
+            .any(|one| one.contains("nobody-of-this") || one.contains("nowhere")),
+        "{writes:?}"
+    );
+}
+
+/// What its driver says that it writes is let through in what the rules carve out of all of the
+/// machine too, and is not said again where they let it be written.
+#[tokio::test]
+async fn what_a_program_needs_to_write_is_let_through_what_is_carved_out() {
+    let at = World::new(acme());
+    let carved = json!([{"path": at.at("home"), "access": "read"}]);
+    let all = json!({"preset": "danger-full-access", "network": true, "granular": carved});
+    let one = One::over(at, acme(), all, echoes, |_, _| {});
+    let (state, beside) = (one.at("home/.mine"), one.at("beside"));
+    let needs = json!({"needs": {"write": [state, beside]}});
+    let turn = one.starts(needs).await.unwrap();
+    let writes = listed(&policy(&turn), "write");
+    assert!(writes.contains(&"/".to_owned()), "{writes:?}");
+    assert!(writes.contains(&state), "{writes:?}");
+    assert!(!writes.contains(&beside), "{writes:?}");
+}
+
+/// A file of the user's that is there and is no text is not told as one that is missing: what a
+/// driver then wrote in its place would leave out all that it says.
+#[tokio::test]
+async fn a_file_of_a_home_that_is_no_text_is_not_told_as_missing() {
+    let one = One::of(written(), |_, _| {});
+    std::fs::write(one.at("home/.x/config.toml"), b"name = \"caf\xe9\"\n").unwrap();
+    let asked = json!({"session_id": "s", "reads": ["config.toml", "missing.toml"]});
+    let why = one.pair.asks("home.open", asked).await.unwrap_err();
+    assert_eq!(why, "HarnessUnrecoverable");
+}
+
+/// Nor is one that cannot be opened, but where its permission keeps it from the session: that is
+/// told as the CLI would find it.
+#[tokio::test]
+async fn a_file_of_a_home_that_cannot_be_opened_is_not_told_as_missing() {
+    use std::os::unix::fs::PermissionsExt as _;
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    for is_withheld in [false, true] {
+        let world = World::new(acme());
+        let file = world.at("home/.x/config.toml");
+        let mut permission = written();
+        if is_withheld {
+            permission["granular"] = json!([{"path": file, "access": "none"}]);
+        }
+        let one = One::over(world, acme(), permission, echoes, |_, _| {});
+        std::fs::write(&file, "theirs").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let asked = json!({"session_id": "s", "reads": ["config.toml"]});
+        let said = one.pair.asks("home.open", asked).await;
+        match is_withheld {
+            true => assert_eq!(said.unwrap()["files"], json!({"config.toml": null})),
+            false => assert_eq!(said.unwrap_err(), "HarnessUnrecoverable"),
+        }
+    }
+}
+
 /// REQ-HRNDRV-050: the CLI's own sandbox holds a program only where that was chosen.
 #[tokio::test]
 async fn req_hrndrv_050_a_sandbox_of_the_clis_own_holds_only_where_it_was_chosen() {
@@ -168,6 +441,21 @@ async fn nothing_is_started_that_cannot_be_held() {
             let refused = one.pair.asks(method, asked).await;
             assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{place:?}");
         }
+        // Nor is one where the machine can fence, and not what this session is held to.
+        let why = "this session is held by nothing here";
+        let some = json!({"fs": true, "net": true, "unheld": why});
+        one.pair.far.says("fence.able", some);
+        for method in ["process.start", "process.run"] {
+            let asked = json!({"session_id": "s", "argv": ["sh"]});
+            let (kind, said) = one.pair.refuses(method, asked).await;
+            assert_eq!(kind, "HarnessSandboxed", "{place:?}");
+            assert!(said.contains(why), "{place:?}: {said}");
+        }
+        assert_eq!(turns(&one.pair.far).len(), 0, "{place:?}");
+        // Nor is one where whoever would hold it does not say whether it can.
+        let why = crate::seam::Failure::refused(500, "it does not answer");
+        one.pair.far.fails("fence.able", why);
+        one.starts(json!({})).await.unwrap_err();
         assert_eq!(turns(&one.pair.far).len(), 0, "{place:?}");
     }
 
@@ -182,6 +470,105 @@ async fn nothing_is_started_that_cannot_be_held() {
     let refused = there.starts(json!({})).await;
     assert_eq!(refused.unwrap_err(), "HarnessSandboxed");
     assert_eq!(turns(&there.pair.far).len(), 0);
+}
+
+/// What a machine that can hold a fence answers as it is looked at, with this besides.
+fn there(also: &Value) -> Value {
+    let mut said = json!({
+        "hostname": "far", "platform": "linux", "pid": 1, "machine_id": "far", "uid": 1000,
+        "exports": [], "fence": {"fs": true, "net": true},
+    });
+    let also = also.as_object().unwrap().clone();
+    said.as_object_mut().unwrap().extend(also);
+    said
+}
+
+/// A session held to a permission, whose CLI is placed so for work on another machine, or here.
+fn placed(place: Place, permission: Value) -> One {
+    One::of(permission, |world, opened| {
+        if place != Place::Here {
+            elsewhere(opened, "ssh://box", place);
+        }
+        if place == Place::Mirror {
+            let mirror = world.at("mirror");
+            std::fs::create_dir(&mirror).unwrap();
+            opened.put.far.shadow = Some(mirror);
+        }
+    })
+}
+
+/// What the fence of a session takes away is said once of it, by the machine of its CLI and by the
+/// one of its work, whatever is started for it; and nothing is said of one that is free.
+#[tokio::test]
+async fn what_a_fence_takes_away_is_said_once() {
+    let here = json!({"fs": true, "net": true, "readonly": {"/here": "/here/x"}});
+    for (place, words) in [
+        (Place::Here, &["/here"][..]),
+        (Place::Mirror, &["/here", "pseudo-terminals"][..]),
+        (Place::There, &["pseudo-terminals"][..]),
+    ] {
+        for is_free in [false, true] {
+            let one = placed(place, if is_free { free() } else { written() });
+            one.pair.far.says("fence.able", here.clone());
+            let checked = there(&json!({"terminals": false}));
+            one.pair.far.says("targets.check", checked);
+            // One that is no CLI of its is asked for before there is any.
+            let asked = json!({"session_id": "s", "argv": ["sh"]});
+            one.pair.asks("process.run", asked).await.unwrap();
+            assert!(lock(&one.side.warned).is_empty(), "{place:?}");
+            for _ in 0..2 {
+                one.starts(json!({})).await.unwrap();
+            }
+            let told = lock(&one.side.warned).clone();
+            let words = if is_free { &[] } else { words };
+            assert_eq!(told.len(), words.len(), "{place:?} {told:?}");
+            for (one, word) in told.iter().zip(words) {
+                assert!(one.contains(word), "{place:?} {told:?}");
+            }
+        }
+    }
+}
+
+/// No CLI is started for work on a machine that says it cannot put up the fence of it, however
+/// often it is asked for.
+#[tokio::test]
+async fn nothing_is_started_that_the_machine_of_its_work_cannot_fence() {
+    for place in [Place::There, Place::Mirror] {
+        let one = placed(place, written());
+        let checked = there(&json!({"unheld": "no such rule"}));
+        one.pair.far.says("targets.check", checked);
+        for _ in 0..2 {
+            let refused = one.starts(json!({})).await;
+            assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{place:?}");
+        }
+        assert_eq!(turns(&one.pair.far).len(), 0, "{place:?}");
+        assert!(lock(&one.side.warned).is_empty(), "{place:?}");
+    }
+}
+
+/// A machine that could not be asked what its fence takes away is asked as the next one starts,
+/// and what it says then is told once.
+#[tokio::test]
+async fn what_a_fence_takes_away_is_said_once_its_machine_can_be_asked() {
+    let one = placed(Place::Mirror, written());
+    let far = &one.pair.far;
+    far.says("targets.check", there(&json!({"terminals": false})));
+    // Whether it can fence at all is asked ahead of that, and kept.
+    let asked = json!({"session_id": "s", "argv": ["sh"]});
+    one.pair.asks("process.run", asked).await.unwrap();
+    far.fails(
+        "targets.check",
+        Failure::new("EnvConnectionError", "it went"),
+    );
+    let refused = one.starts(json!({})).await;
+    assert_eq!(refused.unwrap_err(), "HarnessDropped");
+    assert!(lock(&one.side.warned).is_empty());
+    for _ in 0..2 {
+        one.starts(json!({})).await.unwrap();
+    }
+    let told = lock(&one.side.warned).clone();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("pseudo-terminals"), "{told:?}");
 }
 
 /// One that was started with nothing around it after all is killed.
@@ -426,6 +813,60 @@ async fn a_home_shows_nothing_that_may_not_be_read() {
     assert_eq!(turn["home"]["at"], home["at"]);
 }
 
+/// A directory that is to be there is made in the user's home where the permission lets one be
+/// written there, and one that it does not is left out with no error.
+#[tokio::test]
+async fn a_home_makes_no_directory_its_permission_keeps() {
+    let one = One::of(written(), |world, opened| {
+        let held = json!([
+            {"path": world.at("home/.x"), "access": "write"},
+            {"path": world.at("home/.x/kept"), "access": "read"},
+        ]);
+        opened.permission.granular = serde_json::from_value(held).unwrap();
+    });
+    let asked = json!({"session_id": "s"});
+    let home = one.pair.asks("home.open", asked).await.unwrap();
+    let makes = json!(["kept", "kept/deep", "open", "open/deep"]);
+    let asked = json!({"home": home["home"], "makes": makes});
+    one.pair.asks("home.write", asked).await.unwrap();
+    assert!(Path::new(&one.at("home/.x/open/deep")).is_dir());
+    assert!(!Path::new(&one.at("home/.x/kept")).exists());
+}
+
+/// What is said of the work of a CLI is where that is on its machine, which the directory it is
+/// given here may not say; and to one that runs there, where its programs are.
+#[tokio::test]
+async fn a_program_is_told_where_its_work_is_over_there() {
+    for place in [Place::Mirror, Place::There] {
+        let one = One::of(free(), |_, opened| {
+            elsewhere(opened, "ssh://box", place);
+            opened.put.far.remote_path = Some("~/work".to_owned());
+            opened.put.far.target_paths = vec!["/opt/bin".to_owned(), "/opt/b in".to_owned()];
+        });
+        let cog = one.starts(json!({})).await.unwrap()["cog"].take();
+        assert_eq!(cog["target"], "ssh://box", "{place:?}");
+        assert_eq!(cog["remote-path"], "~/work", "{place:?}");
+        let paths = match place {
+            Place::There => json!(["/opt/bin", "/opt/b in"]),
+            _ => Value::Null,
+        };
+        assert_eq!(cog["target-path"], paths, "{place:?}");
+        // And where in its workspace it works.
+        let workspace = one.at("work");
+        assert_eq!(cog["workspace"], json!(workspace), "{place:?}");
+        for within in ["", "/deep/er"] {
+            let asked = json!({"cwd": format!("{workspace}{within}")});
+            let cog = one.starts(asked).await.unwrap()["cog"].take();
+            let chdir = json!(format!("{workspace}{within}"));
+            assert_eq!(cog["chdir"], chdir, "{place:?}");
+            assert_eq!(cog["workspace"], json!(workspace), "{place:?}");
+        }
+        let asked = json!({"cwd": one.at("beside")});
+        let why = one.starts(asked).await.unwrap_err();
+        assert_eq!(why, "InvalidParams", "{place:?}");
+    }
+}
+
 /// Closing a session ends its programs and takes its homes away, and those of
 /// another go on; the end of the driver's process does it for all.
 #[tokio::test]
@@ -487,6 +928,7 @@ async fn a_file_of_the_work_is_read_as_its_cli_may() {
     std::fs::write(world.at("work/a.json"), "here").unwrap();
     std::fs::write(world.at("work/.env"), "secret").unwrap();
     symlink(".env", world.at("work/linked")).unwrap();
+    let directory = world.at("work/b.json");
     let permission = json!({
         "preset": "workspace-write", "network": true,
         "granular": [{"path": "./.env", "access": "none"}],
@@ -512,6 +954,9 @@ async fn a_file_of_the_work_is_read_as_its_cli_may() {
             "{never}"
         );
     }
+    // What is there and is no file is not as if nothing was there.
+    std::fs::create_dir(directory).unwrap();
+    assert_eq!(reads("b.json").await.unwrap_err(), "InvalidParams");
 }
 
 /// One of a project elsewhere is what that machine holds, and is refused where
@@ -541,6 +986,39 @@ async fn a_file_of_work_elsewhere_is_read_there() {
     }
     let refused = pair.asks("work.read", asked).await;
     assert_eq!(refused.unwrap_err(), "HarnessDropped");
+}
+
+/// REQ-HRNDRV-052: a file of Humanize's own is none of a session's under another name that it has
+/// in the work or in the home of the CLI; and every other file with two names is read.
+#[tokio::test]
+async fn req_hrndrv_052_what_humanize_keeps_is_read_under_no_other_name() {
+    for permission in [written(), free()] {
+        let one = One::of(permission, |world, _| {
+            std::fs::create_dir_all(world.at("config/hmz")).unwrap();
+            for (kept, name) in [
+                ("config/hmz/settings.toml", "settings"),
+                ("data/hmz/secrets.json", "secrets"),
+                ("work/own", "other"),
+            ] {
+                std::fs::write(world.at(kept), "held").unwrap();
+                for at in ["work", "home/.x"] {
+                    std::fs::hard_link(world.at(kept), world.at(&format!("{at}/{name}"))).unwrap();
+                }
+            }
+        });
+        let reads = async |name: &str| {
+            let asked = json!({"session_id": "s", "path": name});
+            one.pair.asks("work.read", asked).await
+        };
+        for name in ["settings", "secrets"] {
+            assert_eq!(reads(name).await.unwrap_err(), "HarnessSandboxed", "{name}");
+        }
+        assert_eq!(reads("other").await.unwrap()["data"], "aGVsZA==");
+        let asked = json!({"session_id": "s", "reads": ["settings", "secrets", "other"]});
+        let home = one.pair.asks("home.open", asked).await.unwrap();
+        let files = json!({"settings": null, "secrets": null, "other": "held"});
+        assert_eq!(home["files"], files);
+    }
 }
 
 /// A program that is not there is said not to be installed, and what one names no

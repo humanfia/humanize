@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import base64
 import json
-import os
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -13,18 +10,11 @@ import pytest
 import yaml
 from pydantic import BaseModel
 
-from hmz.coganchor import backends, fence, homes, models
-from hmz.coganchor.agents import (
-    Failed,
-    ReflectiveTool,
-    Unfenced,
-    Unrecoverable,
-    Unserved,
-)
-from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
-from hmz.drivers.harnessdriving import fencing
-from hmz.drivers.harnessdriving.params import Permission
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine import models
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
 from mcode_driver.mcode_agent import (
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
@@ -32,9 +22,9 @@ from mcode_driver.mcode_agent import (
     taken,
 )
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import Spawner, fenceable, offering
+from tests.support.harness.doubles_u4 import Spawner, offering
 
-from ..support import client
+from ..support.owner_scripted import Held
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +36,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 _MODEL = "minimax/MiniMax-M3"
@@ -72,8 +62,9 @@ def _catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(models, "offered", offering(*listed))
 
 
-def _mcode(**given: Any) -> MiniMaxCodeAgent:
-    return MiniMaxCodeAgent(MiniMaxCodeAgentConfig(**_DEFAULTS | given))
+def _mcode(held: Held | None = None, **given: Any) -> MiniMaxCodeAgent:
+    agent = MiniMaxCodeAgent(MiniMaxCodeAgentConfig(**_DEFAULTS | given))
+    return agent if held is None else held.on(agent)
 
 
 def _turn(
@@ -169,12 +160,10 @@ def test_what_it_cannot_run_is_refused_where_it_is_made(
         _mcode(**given)
 
 
-def test_a_fence_that_cuts_the_network_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    with pytest.raises(Unfenced, match="grant it network=True"):
-        _mcode(fence=Fence(read=("/",), write=("/tmp",), online=False))
+def test_a_permission_that_cuts_the_network_is_refused() -> None:
+    agent = _mcode(held=Held(write=("/tmp",), online=False))
+    assert "grant it network=True" in agent.refuses(agent.permit)
+    assert not _mcode().refuses(_mcode(held=Held()).permit)
 
 
 def test_a_turn_is_exec_with_the_prompt_on_stdin(
@@ -193,6 +182,8 @@ def test_a_turn_is_exec_with_the_prompt_on_stdin(
         "--no-ptc",
         "--cwd",
         str(tmp_path),
+        "--permission",
+        "full",
         "--model",
         _MODEL,
         "--effort",
@@ -205,41 +196,23 @@ def test_a_turn_is_exec_with_the_prompt_on_stdin(
 @pytest.mark.parametrize(
     ("given", "flags"),
     [
-        (Fence(read=("/",), online=True), ["--permission", "full"]),
-        (Fence(read=("/",), write=("/tmp",), online=True), ["--permission", "full"]),
-        (None, []),
+        (Held(), ["--permission", "full"]),
+        (Held(write=("/tmp",)), ["--permission", "full"]),
+        (None, ["--permission", "full"]),
     ],
-    ids=["writes-nothing", "writes-somewhere", "no-fence"],
+    ids=["writes-nothing", "writes-somewhere", "held-to-nothing"],
 )
-def test_a_fenced_turn_asks_nothing_and_an_unfenced_one_is_told_nothing(
+def test_a_turn_asks_nothing_whatever_it_is_held_to(
     monkeypatch: pytest.MonkeyPatch,
     spawner: Spawner,
     tmp_path: Path,
-    given: Fence | None,
+    given: Held | None,
     flags: list[str],
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     spawner.answering(_turn())
-    _mcode(fence=given).new(tmp_path)("go")
+    _mcode(held=given).new(tmp_path)("go")
     argv = spawner.last.args
     assert argv[argv.index(str(tmp_path)) + 1 : argv.index("--model")] == flags
-
-
-def test_a_fence_with_what_it_needs_of_its_own_writes_no_workdir_it_only_reads(
-    monkeypatch: pytest.MonkeyPatch, spawner: Spawner, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    work = tmp_path / "work"
-    work.mkdir()
-    spawner.answering(_turn())
-    agent = _mcode(fence=Fence(read=("/",), write=(), online=True))
-    agent.new(work)("go")
-
-    held = agent.fenced()
-
-    assert held is not None
-    assert held.write
-    assert not any(work.is_relative_to(one) for one in held.write)
 
 
 def test_no_model_leaves_the_flag_off(spawner: Spawner, tmp_path: Path) -> None:
@@ -524,102 +497,7 @@ def test_a_turn_that_keeps_memory_out_says_it_off_in_a_copy_of_the_config(
     assert (real / "config.yaml").read_text() == said
 
 
-def test_a_home_copies_in_nothing_through_a_link_to_what_its_agent_may_not_read(
-    tmp_path: Path,
-) -> None:
-    """What the CLI's state links to, from where it writes that state, is taken in as judged.
-
-    A migration record, and the session a turn carries on, each made a link to what the
-    agent's fence keeps it from: the home is refused, as no try could build it. A day's
-    directory made one: not listed. The directory of databases, not there where the agent may
-    not write: not made, and the home refused.
-    """
-    denied = tmp_path / "denied"
-    (denied / "12" / "10").mkdir(parents=True)
-    (denied / "key").write_text("not the agent's\n")
-    off_limits = os.path.realpath(denied)
-
-    def readable(path: str) -> bool:
-        return path != off_limits and not path.startswith(f"{off_limits}/")
-
-    profile = backends.named("mcode")
-    assert profile is not None
-    made = homes.virtual(profile)
-    assert made is not None
-    spec = replace(
-        made,
-        merges=(
-            (
-                "mcode:state",
-                json.dumps({"session": "s1"}),
-            ),
-        ),
-    )
-    folder = "session_" + base64.urlsafe_b64encode(b"s1").decode().rstrip("=")
-    for case, linked in (
-        ("migration", "migration"),
-        ("carried", f"sessions/2026/12/10/00-00-00-000-{folder}"),
-        ("year", "sessions/2026"),
-    ):
-        real = tmp_path / case / ".minimax"
-        (real / "v2" / linked).parent.mkdir(parents=True, exist_ok=True)
-        (real / "v2" / linked).symlink_to(denied)
-        under = tmp_path / case / "homes"
-        under.mkdir()
-        environ = {"HOME": str(tmp_path / case), "MINIMAX_DATA_DIR": str(real)}
-        if case == "year":
-            built = homes.build(spec, environ, under=under, readable=readable)
-            assert not (built.at / "v2" / "sessions" / "2026").exists()
-            built.drop()
-            continue
-        with pytest.raises(Unrecoverable, match="cannot be taken in"):
-            homes.build(spec, environ, under=under, readable=readable)
-    real = tmp_path / "databases" / ".minimax"
-    (real / "v2").mkdir(parents=True)
-    under = tmp_path / "databases" / "homes"
-    under.mkdir()
-    environ = {"HOME": str(tmp_path / "databases"), "MINIMAX_DATA_DIR": str(real)}
-    kept_from = os.path.realpath(real)
-    with pytest.raises(Unrecoverable, match="cannot be taken in"):
-        homes.build(
-            spec, environ, under=under, writable=lambda path: kept_from not in path
-        )
-    assert not (real / "v2" / "sqlite").exists()
-
-
 def test_new_opens_a_minimax_session(tmp_path: Path) -> None:
     session = _mcode().new(tmp_path)
     assert isinstance(session, MiniMaxCodeSession)
     assert session.named is None
-
-
-def test_an_agent_nobody_fenced_is_fenced_by_nothing(tmp_path: Path) -> None:
-    agent = _mcode()
-    agent.keeps = tmp_path
-    assert agent.fenced() is None
-
-
-def test_the_fence_of_a_grant_that_only_reads_still_writes_nothing_of_the_work(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """What its driver adds is where MiniMax Code locks itself, and nothing beside that."""
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    work, keeps = tmp_path / "work", tmp_path / "sessions"
-    work.mkdir()
-    drawn = fencing.fenced(
-        Permission(preset="read-only", network=True),
-        workdir=str(work),
-        home=str(tmp_path / "home"),
-        profile=None,
-        environ={},
-    )
-    for kept in (None, keeps):
-        agent = _mcode(fence=drawn)
-        agent.keeps = kept
-        held = agent.fenced()
-        assert held is not None
-        assert any(work.is_relative_to(one) for one in held.read)
-        assert held.write
-        for one in held.write:
-            assert not work.is_relative_to(one), one
-            assert not Path(one).is_relative_to(work), one

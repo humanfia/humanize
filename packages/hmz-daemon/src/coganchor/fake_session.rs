@@ -247,7 +247,8 @@ impl FakeSession {
             self.enters(at)?;
         }
         let cog = &params["cog"];
-        if prefix == "turns" && cog["native"] == true && !cog["fence"].is_null() {
+        let is_told = !*lock(&self.far.untold);
+        if prefix == "turns" && cog["native"] == true && !cog["fence"].is_null() && is_told {
             // The machine it runs on says so once it is up.
             let backend = if *lock(&self.far.unfenced) {
                 "open"
@@ -313,8 +314,11 @@ impl FakeSession {
         }
         let is_here =
             cog["target"].is_null() || (cog["native"] != true && cog["harness"].is_null());
-        if prefix == "turns" && is_here && *lock(&self.far.numbering) {
-            said["pid"] = i32::MAX.into();
+        if let Some(pid) = *lock(&self.far.numbering)
+            && prefix == "turns"
+            && is_here
+        {
+            said["pid"] = pid.into();
         }
         let is_fenced = !params["fence"].is_null() || is_here && !cog["fence"].is_null();
         if prefix == "turns" && is_fenced && !*lock(&self.far.unfenced) {
@@ -373,7 +377,9 @@ impl FakeSession {
     }
 
     fn opens(&self, params: &Value) -> Value {
-        let export = |one: &Value| (text(one, "virtual").into(), text(one, "real").into());
+        // A machine has one directory for however a path to it is spelled.
+        let real = |one: &Value| crate::envs::paths::pure(text(one, "real"));
+        let export = |one: &Value| (text(one, "virtual").into(), real(one));
         let exports = params["exports"].as_array().into_iter().flatten();
         let name = self.far.names("anchor");
         let mut state = lock(&self.state);

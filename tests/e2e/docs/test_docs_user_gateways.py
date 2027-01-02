@@ -19,6 +19,7 @@ from tests.e2e.docs import shots
 from tests.e2e.docs.conftest import MODEL
 from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import on, picks, shows, typed
+from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -67,13 +68,11 @@ def _my_agent(world: World) -> None:
     It is written down by where it is, since the staged PATH is not this scene's to add to:
     an added CLI is called what its command is called either way.
     """
-    from hmz.coganchor import backends
-
     at = world.home / ".local" / "bin" / "my-agent"
     at.parent.mkdir(parents=True, exist_ok=True)
     at.write_text(f"#!{sys.executable}\nANSWER = {_ANSWER!r}\n{_ACP}")
     at.chmod(0o755)
-    backends.remember("", [str(at), "--acp"])
+    setting("clis", at.name, value=[str(at), "--acp"])
 
 
 _PAGE = "user-gateways"

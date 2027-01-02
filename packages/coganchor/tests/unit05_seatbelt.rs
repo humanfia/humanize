@@ -560,6 +560,54 @@ fn sandbox_holds_what_is_carved_out_of_a_grant() {
     assert!(std::path::Path::new(&format!("{w}/secret/key")).exists());
 }
 
+/// Nothing is written beneath what a grant leaves out, under a name in another case either: as a
+/// store of Humanize's is left out of an agent's directory, or a path that a role may not use.
+#[cfg(target_os = "macos")]
+#[test]
+fn sandbox_writes_nothing_carved_out_in_another_case() {
+    if !coganchor::fence::seatbelt::available() {
+        eprintln!("sandbox-exec cannot run here; skipped");
+        return;
+    }
+    let granted = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = realpath(granted.path().to_str().unwrap());
+    for name in ["store", "kept"] {
+        std::fs::create_dir(format!("{root}/{name}")).unwrap();
+        std::fs::write(format!("{root}/{name}/file"), "held").unwrap();
+    }
+    let fence = Fence {
+        read: strings(&["/"]),
+        write: vec![root.clone()],
+        keep: vec![format!("{root}/kept")],
+        deny: vec![format!("{root}/store")],
+        tmp: realpath(tmp.path().to_str().unwrap()),
+        ..Fence::default()
+    };
+    let (ok, why) = sandboxed(&fence, None, &format!("echo mine > '{root}/OPEN'"));
+    assert!(ok, "{why}");
+    for name in ["store", "kept"] {
+        let other = name.to_uppercase();
+        // The volume has the same file under both names.
+        let found = std::fs::read_to_string(format!("{root}/{other}/FILE"));
+        assert_eq!(found.unwrap(), "held");
+        for script in [
+            format!("echo theirs > '{root}/{other}/file'"),
+            format!("echo theirs > '{root}/{name}/FILE'"),
+            format!("echo theirs > '{root}/{other}/new'"),
+            format!("mkdir '{root}/{other}/made'"),
+            format!("rm '{root}/{other}/file'"),
+        ] {
+            assert!(!sandboxed(&fence, None, &script).0, "{script}");
+        }
+        let left = std::fs::read_dir(format!("{root}/{name}")).unwrap();
+        let left: Vec<_> = left.map(|one| one.unwrap().file_name()).collect();
+        assert_eq!(left, ["file"], "{name}");
+        let held = std::fs::read_to_string(format!("{root}/{name}/file"));
+        assert_eq!(held.unwrap(), "held", "{name}");
+    }
+}
+
 /// What [`a_fenced_program_connects_beneath_the_machine_directory_to_its_callback_alone`] runs:
 /// each argument `KIND\tPATH...`, tried on a fresh stream socket of its own, said back as
 /// `KIND\tPATH...\tOUTCOME` -- `ok`, the errno's name, or `absent` for a call this system does
@@ -949,7 +997,7 @@ fn a_fenced_program_connects_beneath_the_machine_directory_to_its_callback_alone
     // The machine directory as the temporary directory names it -- `/var/...` on a Mac -- and
     // as it resolves, in a directory the fence writes, as a Mac's temporary directory holds
     // it where `XDG_RUNTIME_DIR` is unset; two turns' directories in it, as `cog/callbacks.rs`
-    // makes them; the turn's own virtual home and another agent's, as `homes.py` makes them; a
+    // makes them; the turn's own virtual home and another agent's, as `cog/homes.rs` makes them; a
     // directory of ssh masters; links to the machine directory and to a socket in it.
     let dir = tempfile::tempdir().unwrap();
     let top = dir.path().to_str().unwrap().to_owned();

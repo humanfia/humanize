@@ -31,19 +31,18 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
 from typing import TYPE_CHECKING
 
 import pytest
 from playwright.sync_api import expect
 
-from hmz.coganchor import prices
+from hmz.sdk._internal.places import machine
 from tests.e2e.docs import home, shots
 from tests.e2e.web.doubles_browser import go
-from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
 
     from playwright.sync_api import Locator, Page
 
@@ -117,44 +116,14 @@ _REVIEW = {"done": False, "notes": _NOTES}
 
 
 @pytest.fixture(autouse=True)
-def _prices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A price list for the stand-in's models, so that a cost limit holds what they spend."""
-
-    def model(ident: str, name: str) -> dict[str, object]:
-        return {
-            "id": ident,
-            "name": name,
-            "provider": "anthropic",
-            "pricingItems": [
-                {"category": "output_tokens", "price": _PRICE},
-            ],
-        }
-
-    at = tmp_path / "prices.json"
-    at.write_text(
-        json.dumps(
-            {
-                "currency": "USD",
-                "unit": "per 1M tokens",
-                "versions": [
-                    {
-                        "date": "2026-09-01",
-                        "models": [
-                            model("claude-haiku-4-5", "Claude Haiku 4.5"),
-                            model("claude-opus-4-1", "Claude Opus 4.1"),
-                        ],
-                    }
-                ],
-            }
-        )
-    )
-    setting("prices", value=str(at))
-    # A process fetches its list at most once an hour, and each scene has a home of its own
-    # with none kept in it: with nothing ever fresh, this one's is fetched however lately the
-    # last scene's was, and it is fetched here, before the run that is held to it.
-    monkeypatch.setattr(prices, "STALE", 0.0)
-    assert prices.refresh(wait=True), "the staged price list was not kept"
-    assert prices.price("claude-haiku-4-5"), "the stand-in's model has no price"
+def _prices() -> None:
+    """Prices kept for the stand-in's models, so that a cost limit holds what they spend."""
+    at = machine() / "prices.json"
+    at.parent.mkdir(parents=True, exist_ok=True)
+    listed = {"provider": "anthropic", "name": "", "per_million": {"output": _PRICE}}
+    models = dict.fromkeys(("claude-haiku-4-5", "claude-opus-4-1"), listed)
+    kept = {"source": "", "etag": "", "date": "2026-09-01", "models": models}
+    at.write_text(json.dumps(kept | {"fetched": time.time()}))
 
 
 def _going(world: World) -> str:

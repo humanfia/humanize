@@ -7,6 +7,7 @@
 //! - [`money`]: what is spent, and what may be.
 //! - [`agent`]: one coding agent and its conversations.
 //! - [`env`]: one working directory on one machine.
+//! - [`spot`]: where a session works, and how that is reached.
 //! - [`flow`]: a flow found by a name, what it declares, and what runs one.
 //! - [`run`]: a flow or a chat a host drives, and whoever is outside it.
 //! - [`record`]: what a run writes down as it happens.
@@ -22,5 +23,6 @@ pub mod money;
 pub mod reach;
 pub mod record;
 pub mod run;
+pub mod spot;
 
 pub use failure::Failure;

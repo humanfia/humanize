@@ -1,6 +1,5 @@
 //! Read-only copies of credential files, for lookups the cog answers without touching the
-//! account's own files. Port of `hmz.coganchor.providers._staging`.
-//! [Unit 15]
+//! account's own files.
 //!
 //! A CLI asks about its credential hundreds of times a turn (pi reads its `auth.json` six to
 //! eight hundred times), and the answer is the same every time. So the file is copied once into

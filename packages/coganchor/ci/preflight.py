@@ -1,10 +1,8 @@
 """Fails unless this machine has all that coganchor's tests would skip for.
 
-`preflight.py [--unfenced]`.
-
 Many of them pass, or are skipped, where a program or a feature of the kernel is missing, and a
 Rust test says so to nobody. In a container one flag or package less would leave them all green and
-the fences untried. With `--unfenced` nothing is asked of `coganchor`, which is not built then.
+the fences untried.
 
 Run by the Python of the machine itself, in every container (`clean-machine.sh`).
 """
@@ -28,7 +26,7 @@ TEMPORARY, SHARED = Path("/tmp"), Path("/dev/shm")  # noqa: S108
 PROGRAMS = ("bwrap", "node", "sqlite3", "ssh", "tcsh", "unshare", "uv")
 
 #: What the tests ask `uv` for, as they do: they are skipped where it is not to be had.
-IMPORTS = "import hmz.coganchor._lending, hmz.sdk._internal.trust.psk"
+IMPORTS = "import hmz.sdk._internal.trust.psk"
 
 
 def fails(*command: str | Path) -> str:
@@ -60,7 +58,7 @@ def unable(sandbox: str) -> str:
     return "" if able.get("fs") is True and able.get("net") is True else ran.stdout
 
 
-def missing(*, fenced: bool) -> list[str]:
+def missing() -> list[str]:
     """What is not here, each with why."""
     found = [f"no {one} on PATH" for one in PROGRAMS if shutil.which(one) is None]
     if why := fails("node", "--version"):
@@ -73,21 +71,20 @@ def missing(*, fenced: bool) -> list[str]:
         os.access(SHARED, os.W_OK) and SHARED.stat().st_dev != TEMPORARY.stat().st_dev
     ):
         found.append(f"{SHARED} is no filesystem of its own to write to")
-    if fenced:
-        found += [
-            f"{sandbox} cannot hold paths and the network: {why}"
-            for sandbox in ("landlock", "bwrap")
-            if (why := unable(sandbox))
-        ]
-        traced = ("cog", "--plain", "--map=/nonexistent=/nonexistent", "--", "true")
-        if why := fails(COGANCHOR, *traced):
-            found.append(f"coganchor cannot trace: {why}")
+    found += [
+        f"{sandbox} cannot hold paths and the network: {why}"
+        for sandbox in ("landlock", "bwrap")
+        if (why := unable(sandbox))
+    ]
+    traced = ("cog", "--plain", "--map=/nonexistent=/nonexistent", "--", "true")
+    if why := fails(COGANCHOR, *traced):
+        found.append(f"coganchor cannot trace: {why}")
     return found
 
 
 def main() -> int:
     """Says what is missing, if anything is."""
-    found = missing(fenced="--unfenced" not in sys.argv[1:])
+    found = missing()
     for one in found:
         print(f"::error::this machine is not one to test coganchor on: {one}")
     return 1 if found else 0

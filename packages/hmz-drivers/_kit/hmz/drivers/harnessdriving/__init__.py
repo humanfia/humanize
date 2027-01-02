@@ -10,8 +10,8 @@ flowverse and Humanize's own, each id answered by the nearest. :mod:`.known` say
 serves, read off its `hmz.toml`. :mod:`.loaded` imports one into this process, which is where
 its CLI is driven. Copying one into the user's place is the daemon's.
 
-Importing this registers it with coganchor (:func:`hmz.coganchor.harnessed.register`), which
-asks it for every harness there is: each is the package its id is answered by.
+Importing this registers it with the engine (:func:`hmz.harnessdrivers._engine.harnessed.register`),
+which asks it for every harness there is: each is the package its id is answered by.
 
 A package that will not load hides nothing: where one of a nearer place shadows a driver of
 the same id -- Humanize's own, say -- and will not load, the next of that id is driven in its
@@ -24,7 +24,7 @@ import logging
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from hmz.coganchor import harnessed
+from hmz.harnessdrivers._engine import harnessed
 
 from .finding import Found, Package, builtin, harnesses, named, user
 from .known import described as _found_described
@@ -36,7 +36,7 @@ from .loaded import loaded, refused, site_of
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from hmz.coganchor.harnessed import Described, HarnessDriver
+    from hmz.harnessdrivers._engine.harnessed import Described, HarnessDriver
 
 __all__ = [
     "Found",
@@ -169,7 +169,7 @@ def driven(id_: str, *, prepare: bool = False) -> HarnessDriver:
 
 
 class Registry:
-    """This layer, as coganchor's registry seam asks it."""
+    """This layer, as the engine's registry seam asks it."""
 
     def described(self) -> Mapping[str, Described]:
         """Every harness driver found, by id: each the package it is driven by."""

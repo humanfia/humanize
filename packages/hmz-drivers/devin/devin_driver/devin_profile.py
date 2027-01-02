@@ -6,9 +6,9 @@ or builds a fence around one of its turns.
 
 from __future__ import annotations
 
-from hmz.coganchor.types import Asked, Way
 from hmz.harnessdrivers import Launcher, Profile, Sign
 from hmz.harnessdrivers._shared.hooks import CLAUDE_HOOK_HANDLER
+from hmz.harnessdrivers._shared.ways import Asked, Way
 
 __all__ = ["EFFORTS", "PROFILE"]
 
@@ -46,7 +46,7 @@ PROFILE = Profile(
     ),
     # Cognition / Windsurf endpoints used for auth, models, and inference; enterprise
     # deployments use `<org>.devinenterprise.com` and `api.devinenterprise.com`, and any
-    # custom host in `system.json` or `credentials.toml` is added by `DevinAgent.fenced()`.
+    # custom host in `system.json` or `credentials.toml` is said by `DevinSession._starts()`.
     hosts=("api.devin.ai", "server.codeium.com", "*.devinenterprise.com"),
     installs="curl -fsSL https://cli.devin.ai/install.sh | bash",
     # Devin CLI exposes no CLI flag to switch web search independently of user config.

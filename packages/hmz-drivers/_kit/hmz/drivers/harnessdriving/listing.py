@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor import harnessed
+from hmz.harnessdrivers._engine import harnessed
 
 from .info import described
 from .reading import Nothing
@@ -17,9 +17,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from types import ModuleType
 
-    from hmz.coganchor.harnessed import Tallying
     from hmz.drivers._internal.peer import Cancelled
     from hmz.drivers.tracing.session import Session
+    from hmz.harnessdrivers._engine.harnessed import Tallying
 
     from . import params
     from .reading import Shape

@@ -60,8 +60,7 @@ jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
       run_unit: true,
       run_int: true,
       run_js: true,
-      run_vendor: true,
-      run_rust: true
+      run_vendor: true
     } + $opts;
 
   # Every unit/pkg-integration/topic filter must belong to PR_INVENTORY.
@@ -100,18 +99,11 @@ jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
            timeout: 20, needs_rust: true, rust_cache_key: "ubuntu-0-native"
          })]
        else [] end)
-    + ( (hit("rust-coganchor")) as $rs
-      # The Python that starts it is of hmz-drivers.
-      | (hit("unit-hmz-drivers")) as $u
-      | (hit("debug-bins") or hit("pkg-hmz-drivers")) as $i
-      | if ($rs or $u or $i) then
-          [item("coganchor"; "coganchor"; {
-            timeout: 30, needs_uv: true, needs_rust: $rs,
-            rust_cache_key: "ubuntu-0-native",
-            needs_debug_bins: $i,
-            run_rust: $rs, run_unit: $u, run_int: $i
-          })]
-        else [] end)
+    + (if hit("rust-coganchor") then
+         [item("coganchor"; "coganchor"; {
+           timeout: 30, needs_uv: true, needs_rust: true, rust_cache_key: "ubuntu-0-native"
+         })]
+       else [] end)
     + (if hit("rust-hmz-daemon") then
          [item("hmz-daemon"; "hmz-daemon"; {
            timeout: 30, needs_uv: true, needs_rust: true,

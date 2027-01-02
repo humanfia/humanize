@@ -9,6 +9,7 @@ use crate::seam::agent::AgentSession;
 use crate::seam::env::{EnvDriver, Ran};
 use crate::seam::failure::Lost;
 use crate::session::lock;
+use crate::wire::harness::How;
 
 /// What the person is told of a conversation that could not be carried on.
 pub(super) fn restarted(why: &str) -> String {
@@ -25,6 +26,16 @@ impl Drop for Opened {
             tokio::spawn(async move { session.close().await });
         }
     }
+}
+
+/// What a `!` command came to.
+pub(super) struct Shelled {
+    /// What it printed: None where it was stopped before its end, or where nothing holds the
+    /// assistant and the command is its harness's to run.
+    pub ran: Option<Ran>,
+    pub stopped: bool,
+    /// The conversation opened in place of a lost one, and what the person is told of it.
+    pub anew: Option<(Arc<dyn AgentSession>, String)>,
 }
 
 /// What opening another comes to: None where the person stopped it.
@@ -57,26 +68,53 @@ impl Chat {
     }
 
     /// Runs a `!` command held to what the assistant is, in another conversation where the one
-    /// that says so is lost: that one, and what the person is told of it, beside what it printed.
+    /// that says so is lost. One that is the chat's open turn is the person's to stop from here to
+    /// its end, whatever it is in the middle of.
     pub(super) async fn shells(
         &self,
-        command: &str,
+        (command, how): (&str, How),
         session: &Arc<dyn AgentSession>,
         local: &Arc<dyn EnvDriver>,
-    ) -> (Ran, Option<(Arc<dyn AgentSession>, String)>) {
+    ) -> Shelled {
+        let mut anew = None;
+        let asked = (command, how != How::Emulate);
+        let runs = self.shells_in(asked, session, local, &mut anew);
+        let (ran, stopped) = if shell::is_turn(how) {
+            {
+                let mut state = lock(&self.state);
+                state.begins();
+                state.took = true;
+            }
+            let (ran, stopped) = self.unless_stopped(runs).await;
+            (ran.flatten(), stopped)
+        } else {
+            (runs.await, false)
+        };
+        Shelled { ran, stopped, anew }
+    }
+
+    /// The same, for as long as nobody stops it. Another conversation it opens is the chat's from
+    /// then on, and is said at once: this may be given up at any moment after.
+    async fn shells_in(
+        &self,
+        asked: (&str, bool),
+        session: &Arc<dyn AgentSession>,
+        local: &Arc<dyn EnvDriver>,
+        anew: &mut Option<(Arc<dyn AgentSession>, String)>,
+    ) -> Option<Ran> {
         let controller = self.controller.as_ref();
-        let why = match shell::runs(command, session, local, controller).await {
-            Ok(ran) => return (ran, None),
+        let unheld = |why| Some(shell::unheld(asked.0, why));
+        let why = match shell::runs(asked, session, local, controller).await {
+            Ok(ran) => return ran,
             Err(why) => why,
         };
-        let anew = match self.renews().await.0 {
-            Some(Ok(anew)) => anew,
-            Some(Err(none)) => return (shell::unheld(command, none), None),
-            None => return (shell::unheld(command, why), None),
+        let opened = match self.goes_anew().await {
+            Ok(opened) => opened,
+            Err(none) => return unheld(none),
         };
-        let ran = shell::runs(command, &anew, local, controller).await;
-        let ran = ran.unwrap_or_else(|why| shell::unheld(command, why));
-        (ran, Some((anew, restarted(&why.message))))
+        *anew = Some((opened.clone(), restarted(&why.message)));
+        let ran = shell::runs(asked, &opened, local, controller).await;
+        ran.unwrap_or_else(unheld)
     }
 }
 

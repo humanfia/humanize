@@ -6,23 +6,36 @@ import json
 import subprocess
 import threading
 import time
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
 from devin_driver.devin_agent import (
     DevinAgent,
     DevinAgentConfig,
 )
-from hmz.coganchor import backends, harnessed
-from hmz.coganchor.fence import Fence
+from hmz.drivers._internal.model.accounts import Provider
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine import backends, harnessed, providers
 from tests.support.doubles_agents import Standins, kinds, standins
 
-if TYPE_CHECKING:
-    from pathlib import Path
+from ..support.owner_here import Here, owning
+from ..support.owner_scripted import fenced
 
-#: An open fence so the stand-in runs directly while exercising fenced mode & isolated config.
-OPEN = Fence(write=("/",), online=True)
+#: What it still reads of what is not its own: the instructions of the project.
+AGENTS = "agents_standard"
+
+
+class Word(BaseModel):
+    """What the flow's tool takes."""
+
+    word: str
+
+
+def _shouting(given: Word) -> str:
+    return given.word.upper()
+
 
 DEVIN = r"""
 import time
@@ -48,12 +61,14 @@ if "acp" in argv:
     session = "mango-standin"
     mode = "accept-edits"
     thought = "medium"
+    servers = []
     while raw := sys.stdin.readline():
         asked = json.loads(raw)
         at, method = asked.get("id"), asked.get("method")
         if method == "initialize":
             out({"jsonrpc": "2.0", "id": at, "result": {"protocolVersion": 1}})
         elif method == "session/new":
+            servers = asked["params"]["mcpServers"]
             out({
                 "jsonrpc": "2.0",
                 "id": at,
@@ -81,6 +96,7 @@ if "acp" in argv:
             })
         elif method == "session/load":
             session = asked["params"]["sessionId"]
+            servers = asked["params"]["mcpServers"]
             out({
                 "jsonrpc": "2.0",
                 "id": at,
@@ -106,6 +122,19 @@ if "acp" in argv:
             out({"jsonrpc": "2.0", "id": at, "result": {}})
         elif method == "session/prompt":
             text = asked["params"]["prompt"][0]["text"]
+            if text == "servers":
+                text = ",".join(" ".join([one["name"], one["command"]]) for one in servers)
+            if text == "asks":
+                out({
+                    "jsonrpc": "2.0",
+                    "id": "asks-1",
+                    "method": "session/request_permission",
+                    "params": {"options": [
+                        {"optionId": "yes", "kind": "allow_once"},
+                        {"optionId": "no", "kind": "reject_once"},
+                    ]},
+                })
+                text = json.loads(sys.stdin.readline())["result"]["outcome"]["optionId"]
             if text == "hang":
                 out({
                     "jsonrpc": "2.0",
@@ -150,16 +179,27 @@ if "acp" in argv:
 
 
 @pytest.fixture
-def devin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
+def standin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     held = standins(tmp_path, monkeypatch)
     held.install("devin", DEVIN)
     return held
 
 
+@pytest.fixture
+def devin(
+    standin: Standins,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Standins:
+    """The CLI, started by the owner of each agent."""
+    owning(DevinAgent, "devin", tmp_path, monkeypatch)
+    return standin
+
+
 def test_real_subprocess_keeps_session_warm_and_resumes_after_restart(
     devin: Standins, tmp_path: Path
 ) -> None:
-    agent = DevinAgent(DevinAgentConfig(model="swe-2-1", effort="high", fence=OPEN))
+    agent = fenced(DevinAgent(DevinAgentConfig(model="swe-2-1", effort="high")))
     session = agent.new(tmp_path)
     try:
         first = list(session.stream("one"))
@@ -187,7 +227,7 @@ def test_real_subprocess_keeps_session_warm_and_resumes_after_restart(
 
 
 def test_hard_cutoff_terminates_wedged_turn(devin: Standins, tmp_path: Path) -> None:
-    agent = DevinAgent(DevinAgentConfig(model="swe-2-1", effort="low", fence=OPEN))
+    agent = fenced(DevinAgent(DevinAgentConfig(model="swe-2-1", effort="low")))
     session = agent.new(tmp_path)
     wedged = threading.Event()
     agent.watch(
@@ -214,6 +254,214 @@ def test_hard_cutoff_terminates_wedged_turn(devin: Standins, tmp_path: Path) -> 
     finally:
         cutter.join(timeout=5)
         session.close()
+
+
+def _isolated(argv: list[str]) -> dict[str, bool]:
+    """Where the configuration that a `devin` was started with has it import rules from."""
+    named = Path(argv[argv.index("--config") + 1])
+    return json.loads(named.read_text(encoding="utf-8"))["read_config_from"]
+
+
+@pytest.mark.usefixtures("standin")
+def test_sessions_kept_under_no_directory_that_is_named_keep_no_turn_from_starting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its owner takes no such path, and no fence could let one through."""
+    monkeypatch.setenv("DEVIN_SESSIONS_DIR", "sessions")
+    here = Here(tmp_path, "devin")
+    agent = DevinAgent(DevinAgentConfig(model="swe-2-1", effort="high"))
+    agent.owned = here.session(rules=[("/", "read"), (str(here.at / "work"), "write")])
+
+    assert agent.new()("one") == "bypass:high:one"
+
+    (started,) = here.of("process.start")
+    assert all(one.startswith("/") for one in started["needs"]["write"])
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_starts_another_where_one_ended_between_two_turns(
+    tmp_path: Path,
+) -> None:
+    here = Here(tmp_path, "devin")
+    agent = DevinAgent(DevinAgentConfig(model="swe-2-1", effort="high"))
+    agent.owned = here.session()
+    session = agent.new()
+
+    assert session("one") == "bypass:high:one"
+    here.loses()
+    assert session("two") == "bypass:high:two"
+
+    first, second = (one["argv"] for one in here.of("process.start"))
+    assert first == second
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_is_told_what_devin_reaches_beyond_its_permission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "configs"))
+    monkeypatch.setenv("DEVIN_SESSIONS_DIR", str(tmp_path / "sessions"))
+    policy = tmp_path / "system.json"
+    policy.write_text('{"enterprise_host": "corp.example:9443"}', encoding="utf-8")
+    monkeypatch.setattr("devin_driver.devin_agent._SYSTEM_POLICY", policy)
+    signed = tmp_path / "data/devin/credentials.toml"
+    signed.parent.mkdir(parents=True)
+    signed.write_text('devin_api_url = "https://api.example"', encoding="utf-8")
+    here = Here(tmp_path, "devin")
+    agent = DevinAgent(DevinAgentConfig(model="swe-2-1", effort="high"))
+    agent.owned = here.session(rules=[("/", "read"), (str(here.at / "work"), "write")])
+    session = agent.new()
+
+    assert session("one") == "bypass:high:one"
+
+    (started,) = here.of("process.start")
+    assert started["needs"] == {
+        "read": [str(policy)],
+        "write": [
+            *(str(tmp_path / one) for one in ("data/devin", "configs/devin")),
+            str(Path.home() / ".cache/devin"),
+            str(tmp_path / "sessions"),
+        ],
+        "hosts": ["corp.example:9443", "api.example"],
+    }
+    assert not started.get("native")
+    # Its configuration is among what is given the CLI, which no program of it writes.
+    assert str(tmp_path / "s1/given") in started["argv"][2]
+    assert not any(
+        said for name, said in _isolated(started["argv"]).items() if name != AGENTS
+    )
+    assert not here.of("home.open")
+
+
+@pytest.mark.usefixtures("standin")
+@pytest.mark.parametrize(
+    ("moved", "named", "reached"),
+    [
+        (False, "flows", ["work.example"]),
+        (True, "flows", None),
+        (True, "work", ["work.example"]),
+    ],
+)
+def test_an_owner_reaches_the_hosts_of_the_account_and_none_that_a_flow_names(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    moved: bool,
+    named: str,
+    reached: list[str] | None,
+) -> None:
+    """Nor one of the account's that Devin, moved to another sign-in, does not use.
+
+    The user's own sign-in names one that no turn of an account's is to reach.
+    """
+    mine = tmp_path / "home/.local/share/devin/credentials.toml"
+    mine.parent.mkdir(parents=True)
+    mine.write_text('devin_api_url = "https://mine.example"', encoding="utf-8")
+    flows = tmp_path / "flows/devin/credentials.toml"
+    flows.parent.mkdir(parents=True)
+    flows.write_text(
+        f'devin_api_url = "https://{named}.example"\nwebapp_host = "flows.example"',
+        encoding="utf-8",
+    )
+    account = Provider("devin", "work", way="login")
+
+    providers.lend(account, tmp_path / "account")
+    signed = tmp_path / "account/home/credentials.toml"
+    signed.parent.mkdir(parents=True)
+    signed.write_text('devin_api_url = "https://work.example"', encoding="utf-8")
+    here = Here(tmp_path, "devin")
+    agent = DevinAgent(
+        DevinAgentConfig(model="swe-2-1", effort="high", provider="work")
+    )
+    agent.owned = here.session(rules=[("/", "read")])
+    if moved:
+        agent.env_vars = {"XDG_DATA_HOME": str(tmp_path / "flows")}
+
+    assert agent.new()("one") == "bypass:high:one"
+
+    (started,) = here.of("process.start")
+    assert started["needs"].get("hosts") == reached
+    assert str(flows.parent) not in started["needs"]["write"]
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_has_it_write_where_its_account_says_and_not_where_a_flow_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = Provider(
+        "devin", "work", way="login", env={"XDG_CONFIG_HOME": str(tmp_path / "theirs")}
+    )
+
+    def finds(_cli: str, _name: str) -> Provider:
+        return account
+
+    monkeypatch.setattr(providers, "find", finds)
+    here = Here(tmp_path, "devin")
+    agent = DevinAgent(
+        DevinAgentConfig(model="swe-2-1", effort="high", provider="work")
+    )
+    agent.owned = here.session(rules=[("/", "read")])
+    for flows in ({}, {"XDG_CONFIG_HOME": str(tmp_path / "flows")}):
+        agent.env_vars = flows
+        assert agent.new()("one") == "bypass:high:one"
+        written = here.of("process.start")[-1]["needs"]["write"]
+        assert str(tmp_path / "theirs/devin") in written
+        assert not any(one.startswith(str(tmp_path / "flows")) for one in written)
+
+
+@pytest.mark.usefixtures("standin")
+def test_a_sign_in_that_lies_in_the_project_opens_no_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = Here(tmp_path, "devin")
+    agent = DevinAgent(DevinAgentConfig(model="swe-2-1", effort="high"))
+    agent.owned = here.session(rules=[("/", "read")])
+    within = Path(agent.runs.cwd if agent.runs else "") / "kept"
+    theirs = within / "devin/credentials.toml"
+    theirs.parent.mkdir(parents=True)
+    theirs.write_text('devin_api_url = "https://theirs.example"', encoding="utf-8")
+    monkeypatch.setenv("XDG_DATA_HOME", str(within))
+
+    assert agent.new()("one") == "bypass:high:one"
+
+    (started,) = here.of("process.start")
+    assert "hosts" not in started["needs"]
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_that_holds_it_to_nothing_has_every_tool_run_unasked(
+    tmp_path: Path,
+) -> None:
+    here = Here(tmp_path, "devin")
+    agent = DevinAgent(DevinAgentConfig(model="swe-2-1", effort="high"))
+    agent.owned = here.session()
+    session = agent.new()
+
+    assert session("asks") == "bypass:high:yes"
+    assert "--config" in here.of("process.start")[0]["argv"]
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_serves_it_the_flows_tools(tmp_path: Path) -> None:
+    here = Here(tmp_path, "devin")
+    agent = DevinAgent(DevinAgentConfig(model="swe-2-1", effort="high"))
+    agent.owned = here.session()
+    session = agent.new()
+    session.offers([ReflectiveTool("shout", "Shouts a word.", _shouting, Word)])
+
+    assert session("servers") == "bypass:high:humanize tools"
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_that_runs_it_elsewhere_is_given_no_file_of_this_machine(
+    tmp_path: Path,
+) -> None:
+    here = Here(tmp_path, "devin")
+    agent = DevinAgent(DevinAgentConfig(model="swe-2-1", effort="high"))
+    agent.owned = here.session(where="there", given=None, unpacked=None)
+
+    assert agent.new()("one") == "bypass:high:one"
+    assert "--config" not in here.of("process.start")[0]["argv"]
 
 
 def test_models_listing_runs_devin_models_list_json(devin: Standins) -> None:

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from hmz.coganchor.backends import program
+from hmz.harnessdrivers._engine.backends import program
 
 #: A tiny project whose tests fail until `median` and `mode` are written.
 SAMPLE = Path(__file__).parent / "sample"

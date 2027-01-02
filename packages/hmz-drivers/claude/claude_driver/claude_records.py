@@ -210,7 +210,7 @@ def usage(counts: Mapping[str, float]) -> Usage:
 
     And with the tokens of requests past a long-context line, or served at a dearer service
     tier, beside them too, which are counted here under the names
-    `hmz.coganchor.prices.tiered` gives them.
+    `hmz.harnessdrivers.engine.prices.Listing.tiered` gives them.
     """
     return Usage(
         {
@@ -227,7 +227,8 @@ def bare(model: str) -> str:
     """The model a spelling of Claude's names, without the `[1m]` of a long context.
 
     The mark says how much context Claude asked for, which is no other model: what a request
-    past a long-context line costs is its tier of that model (`hmz.coganchor.prices.tiered`).
+    past a long-context line costs is its tier of that model
+    (`hmz.harnessdrivers.engine.prices.Listing.tiered`).
     """
     return model.removesuffix("[1m]")
 

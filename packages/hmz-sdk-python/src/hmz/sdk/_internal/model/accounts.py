@@ -44,7 +44,7 @@ class Model:
     """One model a backend runs, and the efforts it runs at.
 
     What a backend answered when it was asked what it runs, rather than anything written down
-    here: :mod:`hmz.coganchor.models` is what asks and what keeps the answer.
+    here: the daemon is what asks and what keeps the answer.
 
     Attributes:
       name: What to ask the backend for. The id it answers to, never an alias it also takes:
@@ -94,10 +94,10 @@ AUTO = "auto"
 def written(effort: str) -> str:
     """One effort as a line names it, which is where the absence of a rung gets its word.
 
-    The inverse of what :func:`hmz.coganchor.backends.read` does to an `auto` it is given.
-    Used wherever an agent is written back out -- a settings file, a run remembered for `hmz`
-    to offer again, the line the interface shows -- so that an agent at no rung round-trips
-    instead of becoming `MODEL:`, which is not a spec anything can read.
+    The inverse of what a harness driver does to an `auto` it is given. Used wherever an agent is
+    written back out -- a settings file, a run remembered for `hmz` to offer again, the line the
+    interface shows -- so that an agent at no rung round-trips instead of becoming `MODEL:`, which
+    is not a spec anything can read.
 
     Args:
       effort: The rung, in the backend's own wording, or "" for no rung at all.
@@ -174,7 +174,7 @@ class Provider:
     an agent is configured with a name, and a turn of it runs with this account's variables
     and reads its credentials out of this account's own directory rather than the CLI's. The
     record alone: where it is kept and what a turn under it is run as are
-    :mod:`hmz.coganchor.providers`'.
+    the daemon's.
 
     Attributes:
       cli: The backend this is for, under the name that backend is called here.
@@ -187,7 +187,7 @@ class Provider:
 
     Where a turn goes when an account fails is not written here: that is a thing about the
     place a turn runs at -- the CLI, the account and the model together -- rather than about
-    the credentials it runs with, and `hmz.coganchor.nous` is where it is said.
+    the credentials it runs with, and its nous is where it is said.
     """
 
     cli: str
@@ -284,7 +284,7 @@ def overdue(when: str) -> bool:
     """Whether an account last asked then is too old to go on offering unasked.
 
     Args:
-      when: The moment it was last asked, as :func:`hmz.coganchor.models.asked` answers it,
+      when: The moment it was last asked, as the daemon answers it,
         "" for never.
 
     Returns:

@@ -500,7 +500,7 @@ async fn a_harness_that_works_nowhere_is_asked_to_run_nowhere() {
     bench.installs("called", |said| said + "environment = false\n");
     let mut opening = bench.opening();
     let variables = BTreeMap::from([("KEY".to_owned(), Some("k".to_owned()))]);
-    opening.placement.wire.harness = Some(PlacedHarness {
+    opening.placement.spot.harness = Some(Runtime {
         kind: HarnessAt::Env,
         on: None,
         env_vars: Some(variables),
@@ -585,7 +585,7 @@ async fn nothing_is_run_where_nothing_would_hold_it() {
     let opening = |preset: Preset, unfenced: bool, anchored: bool| {
         let mut opening = bench.opening();
         opening.permission.preset = preset;
-        let at = &mut opening.placement.wire;
+        let at = &mut opening.placement.spot;
         (at.driver, at.provider) = ("other".into(), "lab".into());
         at.unfenced = Some(unfenced);
         at.anchor = anchored.then(|| Anchor {
@@ -614,9 +614,9 @@ async fn nothing_is_run_where_nothing_would_hold_it() {
 
     // Nor is one moved to where nothing holds it: it goes on where it was.
     let mut everywhere = opening(Preset::WorkspaceWrite, true, true);
-    everywhere.placement.wire.workdir = "/".into();
+    everywhere.placement.spot.workdir = "/".into();
     let mut within = everywhere.placement.clone();
-    within.wire.workdir = "/work".into();
+    within.spot.workdir = "/work".into();
     let session = agent.open(everywhere).await.unwrap();
     let refused = session.relocate(within).await.unwrap_err();
     assert_eq!(refused.kind, "HarnessSandboxed");
@@ -639,7 +639,7 @@ fn at_home() -> String {
 /// Works here, with variables set or unset for its harness.
 fn given(bench: &Bench, variables: Value) -> Opening {
     let mut opening = bench.opening();
-    opening.placement.wire.harness = Some(PlacedHarness {
+    opening.placement.spot.harness = Some(Runtime {
         kind: HarnessAt::Auto,
         on: None,
         env_vars: serde_json::from_value(variables).unwrap(),
@@ -788,7 +788,6 @@ async fn a_machine_that_traces_nothing_leaves_a_conversation_where_its_cli_has_i
             let about = lock(&bench.heard.about).pop().unwrap();
             assert_eq!(about.kept, bench.at(&format!("sessions/{harness}")));
         }
-        assert_eq!(far.called("turns.start"), 0);
         for _ in 0..2 {
             let session = bench.session().await;
             let about = lock(&bench.heard.about).pop().unwrap();

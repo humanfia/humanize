@@ -26,7 +26,7 @@ FINDING = copies("reach/daemon")
 STARTING = copies("reach/local")
 
 #: What `hmz-daemon --version` writes for one of a version, as hmz-daemon(1) has it.
-_SAYS = "echo 'hmz-daemon {} (protocol 4.16.0)'"
+_SAYS = "echo 'hmz-daemon {} (protocol 5.0.0)'"
 
 
 def _daemon(directory: Path, script: str = "exit 1") -> Path:
@@ -340,7 +340,7 @@ def test_every_client_finds_it_the_same_way() -> None:
 _SAYS_WHICH = """#!{python}
 import os, pathlib, sys
 if sys.argv[1:] == ["--version"]:
-    sys.exit(print("hmz-daemon {version} (protocol 4.16.0)"))
+    sys.exit(print("hmz-daemon {version} (protocol 5.0.0)"))
 said = [os.environ.get(name) for name in ("HMZ_PYTHON", "HMZ_PYTHON_FOUND")]
 pathlib.Path(os.environ["HOME"], "handed").write_text(repr([__file__, *said]))
 os.write(int(sys.argv[3]), b"listening\\n")

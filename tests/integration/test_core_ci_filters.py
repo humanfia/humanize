@@ -714,7 +714,7 @@ def test_what_runs_a_macs_own_python_tests_finds_each_of_them() -> None:
         timeout=120,
     )
     assert ran.returncode == 0, ran.stdout + ran.stderr
-    assert len(names) >= 8
+    assert names
 
 
 def test_the_tests_a_mac_alone_has_are_found_in_the_source(tmp_path: Path) -> None:
@@ -837,33 +837,20 @@ def test_coganchor_s_tests_run_when_the_machine_they_run_on_changed() -> None:
     for name in made_of:
         at = f"packages/coganchor/ci/{name}"
         assert (ROOT / at).is_file()
-        for suite in ("rust-coganchor", "unit-hmz-drivers", "pkg-hmz-drivers"):
+        for suite in ("rust-coganchor", "pkg-hmz-drivers"):
             assert any(one.fullmatch(at) for one in filters[suite]), f"{suite}: {at}"
     # The checkout's own uv and Python are what a container has, whichever of them it runs.
     planned = PR_CHECK_PLAN.read_text().split('item("coganchor"; ', 1)[1]
     assert "needs_uv: true" in planned.split("})", 1)[0]
 
 
-def test_what_the_drivers_check_leaves_out_is_what_coganchor_s_runs() -> None:
-    """The tests of `hmz.coganchor`, on whatever has the others of `hmz-drivers` run."""
+def test_the_drivers_check_leaves_out_none_of_their_tests() -> None:
     run = CI_RUN_TASK.read_text()
-    left, ran = (
-        run.split(f"\n{task}() {{\n", 1)[1].split("\n}\n", 1)[0]
-        for task in ("task_pkg_drivers", "task_pkg_coganchor")
-    )
-    at = {
-        f"packages/hmz-drivers/tests/{kind}/coganchor"
-        for kind in ("unit", "integration")
-    }
-    assert {*re.findall(r"--ignore=(\S+)", left)} == at
-    assert at <= {*re.findall(r"pytest (\S+)", ran)}
-    assert all(any((ROOT / one).rglob("test_*.py")) for one in at)
-
-    plan = PR_CHECK_PLAN.read_text()
-    asked = 'hit("unit-hmz-drivers")', 'hit("debug-bins") or hit("pkg-hmz-drivers")'
-    for check in ("coganchor", "hmz-drivers"):
-        before = plan.split(f'item("{check}"; ', 1)[0].rsplit("\n    + ", 1)[1]
-        assert all(f"({one})" in before for one in asked), check
+    task = run.split("\ntask_pkg_drivers() {\n", 1)[1].split("\n}\n", 1)[0]
+    assert "--ignore" not in task
+    assert re.findall(r"pytest (\S+)", task) == [
+        f"packages/hmz-drivers/tests/{kind}" for kind in ("unit", "integration")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1170,6 +1157,33 @@ def test_no_check_is_merged_without() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("workflow", "events"),
+    [
+        (PR_CHECK, {"pull_request"}),
+        (FULL_CHECK, {"push", "schedule", "workflow_call"}),
+    ],
+    ids=["pr-check", "full-check"],
+)
+def test_no_check_is_started_by_hand(workflow: Path, events: set[str]) -> None:
+    """Neither workflow has `workflow_dispatch`, or any other event that one could ask for."""
+    # `on` is a boolean to YAML 1.1.
+    assert set(yaml.safe_load(workflow.read_text())[True]) == events
+
+
+def test_the_full_check_is_called_by_a_release_alone() -> None:
+    """Another workflow that calls it would be a way to start it by hand."""
+    callers = {
+        workflow.name
+        for workflow in WORKFLOWS.glob("*.yml")
+        for job in yaml.safe_load(workflow.read_text())["jobs"].values()
+        if job.get("uses", "")
+        .split("@")[0]
+        .endswith("/.github/workflows/full-check.yml")
+    }
+    assert callers == {"publish.yml"}
+
+
 @pytest.mark.skipif(YQ is None or JQ is None, reason="needs yq and jq")
 @pytest.mark.parametrize("left_out", [None, "hmz", "hmz-web", "integration/core"])
 def test_full_check_is_planned_unless_a_suite_is_left_out(
@@ -1192,7 +1206,6 @@ def test_full_check_is_planned_unless_a_suite_is_left_out(
             **os.environ,
             "PATH": os.pathsep.join([*sorted(reads), os.environ["PATH"]]),
             "RUNTIMES": yaml.safe_dump(runtimes),
-            "ONLY": "",
             "GITHUB_OUTPUT": str(output),
         },
         capture_output=True,

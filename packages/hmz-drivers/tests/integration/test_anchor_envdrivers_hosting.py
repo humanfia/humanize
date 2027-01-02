@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.transport import Road, Target
 from hmz.drivers.envdriving import hosting, loaded, named, sites
 from hmz.envdrivers import EnvError, EnvUnavailable, OpenRequest, ResourceUnmet
 
+from ..support.exec_target import behind
 from .placing import placed
 
 if TYPE_CHECKING:
@@ -188,7 +188,7 @@ async def test_the_bridge_uses_the_hosts_package_from_an_unrelated_working_direc
     # A controller need not share the daemon's data directory. Its working directory
     # must not supply Python modules, even one with Humanize's own name.
     (tmp_path / "hmz.py").touch()
-    command = Road.to(Target.parse(box.target)).line(["true"])
+    command = behind(box.target, ["true"])
     ran = await asyncio.to_thread(
         subprocess.run,
         command,

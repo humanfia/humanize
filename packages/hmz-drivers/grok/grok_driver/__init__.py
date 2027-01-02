@@ -13,9 +13,8 @@ from __future__ import annotations
 
 import json
 import urllib.parse
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from hmz.coganchor.types import Asked, Model, Way
 from hmz.harnessdrivers import (
     Adoption,
     Flowing,
@@ -28,7 +27,8 @@ from hmz.harnessdrivers import (
 from hmz.harnessdrivers._shared import grokbuild
 from hmz.harnessdrivers._shared.grokbuild import installed
 from hmz.harnessdrivers._shared.hooks import CLAUDE_HOOK_HANDLER
-from hmz.harnessdrivers.engine import mapping
+from hmz.harnessdrivers._shared.ways import Asked, Way
+from hmz.harnessdrivers.engine import Model, mapping
 
 from . import hosted, reader
 
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from hmz.harnessdrivers.engine import Fence, Session
+    from hmz.harnessdrivers.engine import Session
 
     from .agent import GrokBuildAgent, GrokBuildAgentConfig
 
@@ -135,9 +135,9 @@ PROFILE = Profile(
         ".claude/skills/*/SKILL.md",
         ".cursor/skills/*/SKILL.md",
     ),
-    # What it is started with a copy of in a virtual home for each process
-    # (:mod:`hmz.coganchor.homes`): `config.toml`, into which the `[model.*]` entry an
-    # account behind a gateway is asked for by is written, and which goes with it.
+    # What each process is started with a copy of, in a home of its own: `config.toml`, into
+    # which the `[model.*]` entry an account behind a gateway is asked for by is written, and
+    # which goes with it.
     rewrites=("config.toml",),
     # And a flow's own skills go beside the user's, in that same home.
     lodges="skills",
@@ -300,15 +300,17 @@ def _placed(home: Path, ident: str, log: Path) -> str:
     return urllib.parse.unquote(log.parent.parent.name)
 
 
-def _unoffered(fence: Fence | None) -> str | None:
-    """Why a turn under a fence may not be offered the flow's own tools, or None where it may.
+def _unoffered(permit: Any) -> str | None:
+    """Why a turn held to a permission may not be offered the flow's own tools, or None.
 
     Grok Build takes the flow's tools only over the conversation it holds open, and holds
-    open only a fence that writes somewhere: one that writes nothing is an allowlist of tools,
-    which only `grok -p` carries, and `grok -p` takes no MCP server. Refused before the turn,
-    so that whether the flow's tools reach grok turns on the fence alone.
+    open only a turn that may write somewhere: one that may write nothing is an allowlist of
+    tools, which only `grok -p` carries, and `grok -p` takes no MCP server. Refused before the
+    turn, so that whether the flow's tools reach grok turns on the permission alone.
     """
-    if fence is not None and not fence.writes:
+    from hmz.harnessdrivers._shared.placed import permit_writes
+
+    if permit is not None and not permit_writes(permit):
         return "a turn whose fence writes nothing cannot be offered the flow's own callbacks"
     return None
 

@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use crate::host::{Board, Host, answered};
 use crate::places::Places;
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Answer, Opened, Said, TurnRequest};
+use crate::seam::agent::{AgentDriver, AgentSession, Answer, Confined, Opened, Said, TurnRequest};
 use crate::seam::env::{EnvDriver, Placement};
 use crate::seam::fake::placed;
 use crate::seam::money::{Usage, UsageSink};
@@ -264,7 +264,7 @@ impl AgentSession for Seated {
     fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
         self.copies.as_ref().expect("the test makes agents")(self, name)
     }
-    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+    async fn fence(&self) -> Result<Option<Confined>, Failure> {
         let why = "what holds this session cannot be said";
         Err(Failure::new("UnsupportedOperation", why))
     }

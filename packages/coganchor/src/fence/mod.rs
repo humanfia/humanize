@@ -1,5 +1,4 @@
-//! Fences: holding a program to the paths and hosts its flow permits. Port of
-//! `hmz.coganchor.fence` and `hmz internal fence`.
+//! Fences: holding a program to the paths and hosts its flow permits.
 //!
 //! [`policy::Fence`] is what a fence is, as JSON. On Linux it is put up with one of two
 //! backends, which `--sandbox` chooses between ([`backend`]): Landlock with a filter on what it

@@ -775,6 +775,66 @@ fn req_coganchor_011_a_flow_keeps_its_socket_however_long_it_runs() {
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 
+// INV-COGANCHOR-005: a line of a flow's worker, and an answer to one, is whole up to the longest
+// there may be, and one byte more is refused.
+#[test]
+fn inv_coganchor_005_a_flows_line_is_whole_up_to_its_bound() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local",
+            "argv": ["/bin/sh", "-c", "echo \"$HMZ_FLOW_CALLBACK\"; exec sleep 600"],
+            "fence": {"rules": [], "online": true},
+            "callbacks": callbacks,
+        }),
+    );
+    let said = written(&mut client, flow["sub"].as_str().unwrap(), 1);
+    let (token, socket) = said.trim_end().split_once(':').unwrap();
+    let mut worker = UnixStream::connect(socket).unwrap();
+    let timeout = Some(Duration::from_secs(15));
+    worker.set_read_timeout(timeout).unwrap();
+    worker.set_write_timeout(timeout).unwrap();
+    let hello = json!({"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}});
+    worker.write_all(format!("{hello}\n").as_bytes()).unwrap();
+    let mut reads = BufReader::new(worker.try_clone().unwrap());
+
+    let longest = "x".repeat(FLOW_CALLBACK_MAX_BYTES);
+    worker.write_all(format!("{longest}\n").as_bytes()).unwrap();
+    let asked = loop {
+        let said = client.hear();
+        if said["method"] == "flows.callback" {
+            break said;
+        }
+    };
+    assert!(asked["params"]["line"] == longest, "not the whole line");
+    let answer = "y".repeat(FLOW_CALLBACK_MAX_BYTES);
+    let said = json!({"jsonrpc": "2.0", "id": asked["id"], "result": {"line": answer}});
+    client
+        .writer
+        .write_all(format!("{said}\n").as_bytes())
+        .unwrap();
+    let mut heard = String::new();
+    reads.read_line(&mut heard).unwrap();
+    assert!(heard.trim_end() == answer, "not the whole answer");
+
+    worker
+        .write_all(format!("{longest}x\n").as_bytes())
+        .unwrap();
+    let mut heard = String::new();
+    reads.read_line(&mut heard).unwrap();
+    let refused: Value = serde_json::from_str(&heard).unwrap();
+    assert_eq!(refused["error"]["code"], 413, "{refused}");
+
+    client.ok("flows.stop", json!({"flow": flow["flow"]}));
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
 // REQ-COGANCHOR-011: a worker runs in the fence it was given, however that is said, and in none
 // only where nothing is asked to be held.
 #[cfg(target_os = "linux")]
@@ -1643,6 +1703,77 @@ fn a_callback_is_given_up_with_its_connection() {
         .collect();
     assert!(more.is_empty(), "{more:?}");
     client.ok("flows.stop", json!({"flow": flow["flow"]}));
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+/// What asks one thing after another on one connection, and says so where that is closed on it.
+const ASKS: &str = r#"
+import json, os, socket
+token, at = os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)
+one = socket.socket(socket.AF_UNIX)
+one.connect(at)
+hello = {"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}}
+one.sendall(json.dumps(hello).encode() + b"\n")
+said = one.makefile("rb")
+print("up", flush=True)
+while True:
+    try:
+        one.sendall(b"more\n")
+        answered = said.readline()
+    except OSError:
+        answered = b""
+    if not answered:
+        os.write(1, b"cut off\n")
+        break
+"#;
+
+/// A worker that is stopped is answered for as long as it is there: its session may have it go by
+/// itself meanwhile, and it takes no session for gone that only stops it.
+#[test]
+fn a_worker_that_is_stopped_is_answered_until_it_is_gone() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    for round in 0..10 {
+        let flow = client.ok(
+            "flows.start",
+            json!({
+                "target": "local",
+                "argv": ["python3", "-c", ASKS],
+                "fence": {},
+                "callbacks": callbacks,
+            }),
+        );
+        let sub = flow["sub"].as_str().unwrap();
+        // What it asks is answered at once, up to the answer that it was stopped.
+        let (mut asked, stops) = (0, format!("stops {round}"));
+        loop {
+            let said = client.hear();
+            if said["id"] == *stops && said.get("method").is_none() {
+                assert!(said.get("error").is_none(), "{said}");
+                break;
+            }
+            if said["method"] != "flows.callback" {
+                client.told.push(said);
+                continue;
+            }
+            let answer = json!({"jsonrpc": "2.0", "id": said["id"], "result": {"line": "yes"}});
+            let mut lines = format!("{answer}\n");
+            asked += 1;
+            if asked == 20 {
+                let params = json!({"flow": flow["flow"]});
+                let stop = json!({
+                    "jsonrpc": "2.0", "id": stops, "method": "flows.stop", "params": params,
+                });
+                lines += &format!("{stop}\n");
+            }
+            client.writer.write_all(lines.as_bytes()).unwrap();
+        }
+        assert_eq!(written(&mut client, sub, 2), "up\n", "round {round}");
+    }
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 

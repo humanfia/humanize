@@ -65,6 +65,9 @@ struct State {
     gone: HashSet<Key>,
     /// How each host that has gone stood as it went, until [`Hosts::left`] is asked.
     left: VecDeque<(Key, Value)>,
+    /// The runners kept out by the version of the protocol they speak, by their records: the pid
+    /// of each, and when it started.
+    refused: HashMap<PathBuf, (Value, Value)>,
     /// The runner each record's host is waited for from, as it is started.
     waiting: HashMap<PathBuf, oneshot::Sender<Arc<Hosted>>>,
     /// Every start of an epic reserved, by workspace and what it is called: whose it is, and

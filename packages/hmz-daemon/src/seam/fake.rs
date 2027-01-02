@@ -10,13 +10,13 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::wire::flow::{Hook, Moment};
-use crate::wire::harness::{self, Kept, NativeCommand};
+use crate::wire::harness::{Kept, NativeCommand};
 use async_trait::async_trait;
 use serde_json::{Map, Value};
 use tokio::sync::{Notify, watch};
 
 use super::agent::{
-    AgentDriver, AgentSession, Answer, Opened, Opening, Rung, Said, TurnRequest, Watch,
+    AgentDriver, AgentSession, Answer, Confined, Opened, Opening, Rung, Said, TurnRequest, Watch,
 };
 use super::env::Placement;
 use super::failure::Failure;
@@ -24,12 +24,13 @@ use super::money::{Usage, UsageSink};
 use super::reach::{Agents, Clock, Driving};
 use super::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
 use super::run::{Ask, Checks, Face, Others, Outworlder, Person, Running, Told};
+use super::spot::Spot;
 use crate::session::lock;
 
 /// A directory of this machine, as an agent is placed in it.
 pub fn placed(workdir: &str) -> Placement {
     Placement {
-        wire: harness::Placement {
+        spot: Spot {
             driver: "local".to_owned(),
             provider: String::new(),
             workdir: workdir.to_owned(),
@@ -82,6 +83,8 @@ struct Script {
     over: AtomicBool,
     /// The commands of the harness's own that each session lists.
     natives: Mutex<Vec<NativeCommand>>,
+    /// Whether its sessions say that nothing holds them, where else they cannot say what does.
+    freed: AtomicBool,
     /// Whether no session of its opens yet.
     shut: watch::Sender<bool>,
     /// Whether no word put into a turn of its lands yet.
@@ -142,6 +145,11 @@ impl FakeAgent {
     /// Has words wait to land in its turns, whether or not those go on, or lets them.
     pub fn holds(&self, held: bool) {
         self.script.held.send_replace(held);
+    }
+
+    /// Has its sessions be held to nothing.
+    pub fn frees(&self) {
+        self.script.freed.store(true, Ordering::SeqCst);
     }
 
     /// Has no session of its be kept from here on.
@@ -467,7 +475,10 @@ impl AgentSession for FakeSession {
         FakeAgent::serving(name, &able, Vec::new())
     }
 
-    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+    async fn fence(&self) -> Result<Option<Confined>, Failure> {
+        if self.script.freed.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
         let why = "what holds this session cannot be said";
         Err(Failure::new("UnsupportedOperation", why))
     }
@@ -535,6 +546,11 @@ impl FakeRecord {
         self.full.store(true, Ordering::SeqCst);
     }
 
+    /// Has room again.
+    pub fn frees(&self) {
+        self.full.store(false, Ordering::SeqCst);
+    }
+
     /// Every line written, by its event.
     pub fn lines(&self) -> Vec<(String, Map<String, Value>)> {
         lock(&self.lines).clone()
@@ -577,6 +593,9 @@ impl Record for FakeRecord {
     }
 
     fn held(&self, line: &SessionLine) -> io::Result<()> {
+        if self.full.load(Ordering::SeqCst) {
+            return Err(io::Error::other("no room"));
+        }
         self.session(line)
     }
 
@@ -717,7 +736,7 @@ impl Told for Heard {
         self.hears("changed", &roles.join(" "));
     }
     async fn rewinds(&self, at: &Placement) -> Result<Others, Failure> {
-        self.hears("rewinds", &at.wire.workdir);
+        self.hears("rewinds", &at.spot.workdir);
         Ok(Others {
             working: lock(&self.others).clone(),
             waits: lock(&self.waits).take(),

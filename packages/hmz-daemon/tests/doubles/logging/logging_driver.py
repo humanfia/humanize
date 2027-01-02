@@ -18,7 +18,7 @@ INFO = {
     "traces": False,
     "skills": False,
 }
-ANSWERS = {"driver.hello": {"protocol": "1"}, "driver.info": INFO}
+ANSWERS = {"driver.hello": {"protocol": "1", "starts": "owner"}, "driver.info": INFO}
 
 for line in sys.stdin.buffer:
     message = json.loads(line)

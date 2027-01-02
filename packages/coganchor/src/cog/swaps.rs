@@ -1,5 +1,4 @@
-//! What a path a redirect answers is given, by what the call naming it is about to do. Port of
-//! the decisions of `hmz.coganchor.providers._trace`. [Unit 15]
+//! What a path a redirect answers is given, by what the call naming it is about to do.
 //!
 //! A redirect is one of two kinds. A *mapped* path is a credential: a call that only asks about
 //! it or opens it to read is answered with the copy [`crate::cog::staging::Staging`] keeps,

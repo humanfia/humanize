@@ -51,6 +51,10 @@ pub struct Double {
     pub is_mac: AtomicBool,
     /// Why no anchor is opened any more, where one is not.
     pub refuses: Mutex<Option<Failure>>,
+    /// A call of `fs.*` or `exec.*` that is refused, and as what.
+    pub denies: Mutex<Option<(&'static str, Failure)>>,
+    /// Whether nothing is said of how a command ended.
+    pub ends_unsaid: AtomicBool,
     /// How long the calls of a method take: to be done, or for a command that is started there, to
     /// be answered.
     pub late: Mutex<HashMap<&'static str, Duration>>,
@@ -64,7 +68,8 @@ pub fn gone(why: &str) -> Failure {
     }
 }
 
-fn refused(errno: Errno, path: &str) -> Failure {
+/// What a controller answers a call of `fs.*` with, where the machine refuses it.
+pub fn refused(errno: Errno, path: &str) -> Failure {
     let why = errno.desc();
     let failure = Failure::new("Refused", why).with("errno", json!(errno as i32));
     let failure = failure.with("strerror", json!(why));
@@ -114,6 +119,27 @@ impl Double {
                 .any(|one| !one.ended.load(Ordering::SeqCst))
         };
         while self.sessions.lock().unwrap().iter().any(runs) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// How many sessions whoever opened them is not done with.
+    pub fn open(&self) -> usize {
+        let sessions = self.sessions.lock().unwrap();
+        let open = sessions.iter().filter(|one| !one.closed.is_cancelled());
+        open.count()
+    }
+
+    /// Waits until whoever opened a session is done with every one.
+    pub async fn is_let_go_of(&self) {
+        while self.open() > 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Waits until a method is called.
+    pub async fn hears(&self, method: &str) {
+        while self.asked(method).is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     }
@@ -262,6 +288,11 @@ impl Session {
             return moved.map_err(|why| self.failed(&why, params["src"].as_str().unwrap()));
         }
         let path = params["path"].as_str().unwrap();
+        if let Some((denied, why)) = &*self.double.denies.lock().unwrap()
+            && *denied == method
+        {
+            return Err(why.clone());
+        }
         let tmp = ["/tmp", "/private/tmp"].contains(&path);
         if tmp && self.double.is_mac.load(Ordering::SeqCst) {
             return Ok(match method {
@@ -438,12 +469,18 @@ impl Session {
                 Some(signal) => json!({"exit_code": null, "signal": signal}),
                 None => json!({"exit_code": status.code(), "signal": null}),
             };
+            let is_unsaid = session.double.ends_unsaid.load(Ordering::SeqCst);
+            let ended = if is_unsaid { json!({}) } else { ended };
             session.says(&named, "exec.exited", ended);
         });
         Ok(json!({"exec": exec, "sub": sub}))
     }
 
     async fn execs(&self, method: &str, params: &Value) -> Result<Value, Failure> {
+        let denies = self.double.denies.lock().unwrap().clone();
+        if let Some((_, why)) = denies.filter(|one| one.0 == method) {
+            return Err(why);
+        }
         let running = self.running.lock().unwrap()[params["exec"].as_str().unwrap()].clone();
         match method {
             "exec.stdin" => {
@@ -501,7 +538,7 @@ impl ControllerSession for Speaks {
             return Err(gone("the session to the controller ended"));
         }
         let (session, method) = (self.0.clone(), method.to_owned());
-        let does = async move { Speaks(session).does(&method, params).await };
+        let does = async move { session.does(&method, params).await };
         let mut does = Box::pin(does);
         tokio::select! {
             biased;
@@ -525,14 +562,20 @@ impl ControllerSession for Speaks {
     }
 }
 
-impl Speaks {
-    async fn does(&self, method: &str, params: Value) -> Result<Value, Failure> {
+impl Drop for Speaks {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+impl Session {
+    async fn does(self: &Arc<Self>, method: &str, params: Value) -> Result<Value, Failure> {
         if method != "exec.start" {
-            self.0.double.takes(method).await;
+            self.double.takes(method).await;
         }
         match method {
             "anchors.open" => {
-                if let Some(why) = self.0.double.refuses.lock().unwrap().clone() {
+                if let Some(why) = self.double.refuses.lock().unwrap().clone() {
                     return Err(why);
                 }
                 let export = &params["exports"][0];
@@ -541,16 +584,16 @@ impl Speaks {
                     return Err(refused(Errno::ENOENT, real));
                 }
                 let named = export["virtual"].as_str().unwrap().to_owned();
-                let anchor = self.0.number("anchor");
-                let mut exports = self.0.exports.lock().unwrap();
+                let anchor = self.number("anchor");
+                let mut exports = self.exports.lock().unwrap();
                 exports.insert(anchor.clone(), (named, real.to_owned()));
                 Ok(json!({"anchor": anchor, "machine_id": "m", "uid": 0}))
             }
             "anchors.close" => {
                 let anchor = params["anchor"].as_str().unwrap();
-                self.0.exports.lock().unwrap().remove(anchor);
+                self.exports.lock().unwrap().remove(anchor);
                 // What was started on it is ended, as late as a signal is.
-                let session = self.0.clone();
+                let session = self.clone();
                 tokio::spawn(async move {
                     session.double.takes("exec.signal").await;
                     for one in session.running.lock().unwrap().values() {
@@ -563,12 +606,12 @@ impl Speaks {
                 Ok(json!({}))
             }
             "exec.start" => {
-                let started = self.0.clone().starts(&params);
-                self.0.double.takes(method).await;
+                let started = self.clone().starts(&params);
+                self.double.takes(method).await;
                 started
             }
-            method if method.starts_with("exec.") => self.0.execs(method, &params).await,
-            method => self.0.files(method, &params),
+            method if method.starts_with("exec.") => self.execs(method, &params).await,
+            method => self.files(method, &params),
         }
     }
 }

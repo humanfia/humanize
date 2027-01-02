@@ -10,6 +10,7 @@ where each unit runs.
 from __future__ import annotations
 
 import ast
+import json
 import re
 from functools import cache
 from pathlib import Path
@@ -44,34 +45,30 @@ PACKAGES = {
     "hmz-web": ("web",),
 }
 
-#: The parts of a package held to other units than the rest of it: `hmz.coganchor` starts the
-#: program `coganchor` and speaks to it, and `hmz.tui` is what `hmz tui` opens.
+#: The parts of a package held to other units than the rest of it: `hmz.harnessdrivers` is what
+#: harness drivers are made with, and `hmz.tui` is what `hmz tui` opens.
 PARTS = {
-    "packages/hmz-drivers/_kit/hmz/coganchor/": ("coganchor",),
+    "packages/hmz-drivers/_kit/hmz/harnessdrivers/": ("harnessdriver",),
     "packages/hmz/src/hmz/tui/": ("tui",),
-}
-
-#: The modules of a package that run in a program of another's, by the units that judge them.
-#: `hmz.coganchor.litellm_params` answers for the litellm harness driver, in its process; nothing
-#: of `hmz.coganchor` itself imports it.
-ELSEWHERE = {
-    "packages/hmz-drivers/_kit/hmz/coganchor/litellm_params.py": ("harnessdriver",),
 }
 
 #: The functions that ask an environment that is no process's own, but what a turn of an account
 #: is to run under, handed in. What they ask it for are the account's variables, which
 #: `protocol/harnessdriver/effects.yaml` gives as `{account:variables}`.
 HANDED = {
-    "packages/hmz-drivers/_kit/hmz/coganchor/backends.py": ("reachable",),
-    "packages/hmz-drivers/_kit/hmz/coganchor/homes.py": ("real",),
-    "packages/hmz-drivers/_kit/hmz/coganchor/models.py": ("_pointed", "_secret"),
+    "packages/hmz-drivers/_kit/hmz/harnessdrivers/_shared/clouds.py": ("hosts",),
+    "packages/hmz-drivers/_kit/hmz/harnessdrivers/_engine/backends.py": ("reachable",),
+    "packages/hmz-drivers/_kit/hmz/harnessdrivers/_engine/models.py": (
+        "_pointed",
+        "_secret",
+    ),
 }
 
 #: The variables that only some functions of a module read, which the packages hold a copy of
 #: each: where nothing in a package calls those, its programs do not read them.
 COPIED = {
     "places": {
-        "XDG_CACHE_HOME": ("cache", "location_environment"),
+        "XDG_CACHE_HOME": ("cache",),
     },
     "unix": {"HUMANIZE_AICHAN_LINK": ("linked",)},
 }
@@ -522,7 +519,6 @@ def _undeclared(package: str, *, handed: bool = False) -> frozenset[tuple[str, s
     for unit in {
         *PACKAGES[package],
         *(one for units in PARTS.values() for one in units),
-        *(one for units in ELSEWHERE.values() for one in units),
     }:
         env = manifest(unit)["env"]
         written[unit] = {*env["write"]}
@@ -532,7 +528,7 @@ def _undeclared(package: str, *, handed: bool = False) -> frozenset[tuple[str, s
     for path, held in named([*sources(package)], passed):
         at = path.relative_to(ROOT).as_posix()
         part = (units for under, units in PARTS.items() if at.startswith(under))
-        units = ELSEWHERE.get(at) or next(part, PACKAGES[package])
+        units = next(part, PACKAGES[package])
         told = TOLD.get(at, {})
         reads, sets = (
             {name for one in names for name in told.get(one, (one,))}
@@ -597,6 +593,18 @@ def test_a_program_names_no_variable_its_manifest_does_not(package: str) -> None
     )
 
 
+def test_what_is_kept_from_every_agent_is_one_list() -> None:
+    """The crate keeps an agent from it, and the drivers hand none of it over."""
+    crate, drivers = (
+        json.loads((ROOT / at / "fence/private.json").read_text())
+        for at in (
+            "packages/coganchor/src",
+            "packages/hmz-drivers/_kit/hmz/drivers/_internal",
+        )
+    )
+    assert crate == drivers
+
+
 def test_what_a_program_is_let_off_is_still_so() -> None:
     """Each entry of the tables above is of something a source holds and no manifest declares."""
     found = {one for package in PACKAGES for one in _undeclared(package)}
@@ -613,20 +621,6 @@ def test_what_a_program_is_let_off_is_still_so() -> None:
     for at, told in TOLD.items():
         path = ROOT / at
         assert {*told} <= named_in_python(read(path)).all, at
-
-
-def test_a_module_that_runs_in_a_program_of_another_package_runs_in_none_of_its_own() -> (
-    None
-):
-    for at in ELSEWHERE:
-        path = ROOT / at
-        package = path.relative_to(ROOT / "packages").parts[0]
-        # Of the part that it is in, where that is held apart from the package's others.
-        within = next((ROOT / under for under in PARTS if at.startswith(under)), ROOT)
-        beside = [one for one in sources(package) if one.is_relative_to(within)]
-        assert path in beside
-        for one in beside:
-            assert one == path or path.stem not in one.read_text(), one
 
 
 def test_a_function_of_a_copied_module_is_seen_where_it_is_called() -> None:

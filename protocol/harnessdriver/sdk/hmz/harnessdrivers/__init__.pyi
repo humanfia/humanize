@@ -72,9 +72,9 @@ type _Model = Any
 type _Provider = Any
 #: `hmz.harnessdrivers.engine.Skill`: one skill a CLI would load.
 type _Skill = Any
-#: `hmz.harnessdrivers.engine.AgentConfig`, `hmz.harnessdrivers.engine.Fence`.
+#: `hmz.harnessdrivers.engine.AgentConfig`, `hmz.harnessdrivers.engine.Permit`.
 type _AgentConfig = Any
-type _Fence = Any
+type _Permit = Any
 
 @runtime_checkable
 class HarnessDriver(Protocol):
@@ -277,14 +277,14 @@ class Flowing:
         Claude Code or Kimi Code is started so that it asks. None for nothing.
       reasonless: Whether a refusal of a permission request reaches the CLI with no reason,
         which is then put into the turn instead.
-      unoffered: Why a turn under a fence may not be offered the flow's own tools, as
-        `unoffered(fence)`, or None where it may: grok's refusal of a fence writing nothing.
+      unoffered: Why a turn held to a permission may not be offered the flow's own tools, as
+        `unoffered(permit)`, or None where it may: grok's refusal of a fence writing nothing.
         None for a harness offered them under any fence.
     """
 
     configure: Callable[[_AgentConfig, frozenset[str]], Mapping[str, Any]] | None = ...
     reasonless: bool = ...
-    unoffered: Callable[[_Fence | None], str | None] | None = ...
+    unoffered: Callable[[_Permit | None], str | None] | None = ...
 
 @dataclass(frozen=True, slots=True)
 class Installing:

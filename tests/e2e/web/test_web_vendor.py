@@ -98,9 +98,8 @@ _MOUNT = """async (dark) => {
 
 
 @pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` alone on PATH, and a project."""
-    del asking
     return install(tmp_path, monkeypatch)
 
 

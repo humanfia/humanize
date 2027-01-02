@@ -126,6 +126,11 @@ pub fn entry(path: &Path) -> Option<Entry> {
     stat(path).ok().map(|one| identity(&one))
 }
 
+/// What a file that was opened is.
+pub fn held(file: &File) -> Option<Entry> {
+    fstat(file).ok().map(|one| identity(&one))
+}
+
 /// The directories among these there are, each as itself, however it is named.
 pub fn entries<'a>(roots: impl IntoIterator<Item = &'a str>) -> HashSet<Entry> {
     let found = roots.into_iter().filter_map(|one| stat(one).ok());

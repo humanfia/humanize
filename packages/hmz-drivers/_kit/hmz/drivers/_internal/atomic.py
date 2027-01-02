@@ -1,6 +1,6 @@
 """Writing a file whole: beside it under a name of its own, then moved over it.
 
-Every file coganchor keeps is read by whoever opens it next, and two `hmz` at once -- a menu
+Every file kept here is read by whoever opens it next, and two `hmz` at once -- a menu
 saving while a script runs, two interfaces on one home -- both write the same ones. So each is
 written beside itself and moved into place, which makes a reader find the old one or the new
 one and never half of each; and beside it under a name nothing else will pick, because two
@@ -11,7 +11,7 @@ refuses.
 Either by its path, or by its name in a directory held open (`dir_fd`): then it is written,
 moved and linked there, and nothing on its way is looked up again -- how Humanize writes
 outside an agent's fence where its directory was reached through no link
-(:mod:`hmz.coganchor.beneath`).
+(:mod:`hmz.drivers._internal.beneath`).
 """
 
 from __future__ import annotations
@@ -42,16 +42,16 @@ def writes(
       said: What it is to hold: text, written as UTF-8, bytes, or bytes a piece at a time
         for a file too big to be worth holding whole first.
       mode: The permissions it is to have. None keeps the ones it has, and gives one that
-        is not there yet `0600`, whatever the umask. They are set on the file before anything
-        is written into it, so that a key kept `0600` is never readable by anybody else, not
-        even for a moment.
+        is not there yet what the umask leaves of `0666`, as opening it would have. A mode
+        is set on the file before anything is written into it, so that a key kept `0600` is
+        never readable by anybody else, not even for a moment.
       dir_fd: A directory held open that `at` is a name in, or None for `at` as a path.
 
     Raises:
       OSError: If it cannot be written, with nothing of the attempt left beside it.
     """
-    keeps = 0o600 if mode is None else mode
-    if mode is None:
+    keeps = mode
+    if keeps is None:
         with contextlib.suppress(FileNotFoundError):
             keeps = stat.S_IMODE(os.stat(at, dir_fd=dir_fd).st_mode)
     beside = _written(at, said, keeps, dir_fd)
@@ -66,7 +66,7 @@ def creates(
     at: str | os.PathLike[str],
     said: str | bytes | Iterable[bytes],
     *,
-    mode: int = 0o600,
+    mode: int | None = None,
     dir_fd: int | None = None,
 ) -> None:
     """Makes a file that is not there yet, whole, and on disk before it is linked into place.
@@ -77,7 +77,7 @@ def creates(
     Args:
       at: The file. The directory it is in must already be there.
       said: What it is to hold, as for :func:`writes`.
-      mode: The permissions it is to have.
+      mode: The permissions it is to have, or None for what the umask leaves of `0666`.
       dir_fd: As for :func:`writes`.
 
     Raises:
@@ -98,7 +98,7 @@ def creates(
 def _written(
     at: str | os.PathLike[str],
     said: str | bytes | Iterable[bytes],
-    mode: int,
+    mode: int | None,
     dir_fd: int | None,
 ) -> str:
     """What is given, written whole and on disk beside a file under a name of its own.
@@ -106,7 +106,7 @@ def _written(
     Args:
       at: The file it is to become.
       said: What it is to hold.
-      mode: The permissions it is to have.
+      mode: The permissions it is to have, or None for what the umask leaves of `0666`.
       dir_fd: As for :func:`writes`.
 
     Returns:
@@ -115,10 +115,11 @@ def _written(
     Raises:
       OSError: If it cannot be written, with nothing of the attempt left.
     """
-    beside, handle = _opened(at, dir_fd)
+    beside, handle = _opened(at, 0o666 if mode is None else 0o600, dir_fd)
     try:
         with os.fdopen(handle, "wb") as writing:
-            os.fchmod(handle, mode)  # exactly, which is more than the umask allows
+            if mode is not None:
+                os.fchmod(handle, mode)  # exactly, which is more than the umask allows
             if isinstance(said, str):
                 writing.write(said.encode("utf-8"))
             elif isinstance(said, bytes):
@@ -133,13 +134,18 @@ def _written(
     return beside
 
 
-def _opened(at: str | os.PathLike[str], dir_fd: int | None) -> tuple[str, int]:
+def _opened(
+    at: str | os.PathLike[str], mode: int, dir_fd: int | None
+) -> tuple[str, int]:
     """Makes a file beside another under a name nothing else has, and opens it to write.
 
-    Made `0600`, and rather than `mkstemp`'d because `mkstemp` takes no directory held open.
+    Made rather than `mkstemp`'d because `mkstemp` is always `0600`, and a file with no mode
+    of its own to keep is to get what the umask says -- which the kernel applies here, and
+    which cannot be asked for without setting it for every thread of the process.
 
     Args:
       at: The file it is to replace.
+      mode: What it is made with, before the umask.
       dir_fd: As for :func:`writes`.
 
     Returns:
@@ -153,7 +159,7 @@ def _opened(at: str | os.PathLike[str], dir_fd: int | None) -> tuple[str, int]:
             return beside, os.open(
                 beside,
                 os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                0o600,
+                mode,
                 dir_fd=dir_fd,
             )
         except FileExistsError:

@@ -1,5 +1,4 @@
-//! Standing in for a process that should have run on the target. Port of
-//! `hmz.coganchor.execproxy`. [Unit 11]
+//! Standing in for a process that should have run on the target.
 //!
 //! When a traced process calls `execve`, the new image is not let load. Its three standard
 //! descriptors are stolen with `pidfd_getfd`, the command runs on the target, and the

@@ -149,6 +149,9 @@ mod tests {
         assert_eq!(path_key("/private/various", false), "/private/various");
         assert_eq!(path_key("/PRIVATE/tmp", false), "/PRIVATE/tmp");
         assert_eq!(path_key("/Users/Me", true), "/users/me");
+        assert_eq!(path_key("/private/tmp/A", true), "/tmp/a");
+        assert_eq!(path_key("/private", false), "/private");
+        assert_eq!(path_key("/srv/private/tmp", false), "/srv/private/tmp");
     }
 
     #[test]
@@ -159,6 +162,8 @@ mod tests {
         assert!(spelled_twice("/"));
         assert!(spelled_twice("/tmp"));
         assert!(!spelled_twice("/home/a"));
+        assert!(spelled_twice("/private") && spelled_twice("/private/var/x"));
+        assert!(!spelled_twice("/private/other"));
     }
 
     #[test]
@@ -173,6 +178,11 @@ mod tests {
             path_within("/private/tmp/q", "/tmp", false).as_deref(),
             Some("q")
         );
+        let found = path_within("/tmp/w/f", "/private/tmp/w", false);
+        assert_eq!(found.as_deref(), Some("f"));
+        assert_eq!(path_within("/x/w", "/w", false), None);
+        // A letter that is two where its case is folded is refused, not guessed at.
+        assert_eq!(path_within("/STRASSE/f", "/stra\u{df}e", true), None);
     }
 
     #[test]
@@ -194,6 +204,13 @@ mod tests {
             "--flag=/r"
         );
         assert_eq!(rewrite_path_prefix("/w:/w/x", "/w", "/r", false), "/r:/r/x");
+        for (said, rewritten) in [
+            ("cd '/w'", "cd '/r'"),
+            ("cd \"/w\"/x", "cd \"/r\"/x"),
+            ("a:/w;b", "a:/r;b"),
+        ] {
+            assert_eq!(rewrite_path_prefix(said, "/w", "/r", false), rewritten);
+        }
         assert_eq!(rewrite_path_prefix("cd /W/x", "/w", "/r", true), "cd /r/x");
         assert_eq!(rewrite_path_prefix("cd /W/x", "/w", "/r", false), "cd /W/x");
     }

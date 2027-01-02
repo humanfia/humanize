@@ -1,6 +1,5 @@
 //! The Linux sys layer against real tracees: a forked child under the trap filter, its
-//! registers read and rewritten, its memory and descriptors reached into. Ports the cases of
-//! `hmz/tests/unit/coganchor/linux/test_{procfs,ptrace,seccomp,syscalls}.py` that need a process.
+//! registers read and rewritten, its memory and descriptors reached into.
 #![cfg(target_os = "linux")]
 
 use std::ffi::{CString, OsStr, OsString};

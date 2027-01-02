@@ -5,31 +5,37 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::Value;
 
 use super::account::{environment, projects};
-use super::fence::{Fence, Machine, rules};
+use super::fence::{self, Fence, Machine, rules};
 use super::grants::straight;
 use super::guard::Guard;
-use super::install::{Installed, Own, found};
-use super::paths::{entries, is_of_processes, is_there, made, reached, real};
+use super::install::{Installed, Own, found, placed};
+use super::paths::{entries, is_of_processes, is_there, made, reached, real, said};
 use super::rooms::Lodging;
 use super::serving::{Served, served};
 use super::wrapping::{Beside, Wrapped};
 use super::{Environment, Held, Made, Place};
 use crate::accounts::profile::{credentials, directory};
+use crate::coganchor::fence as anchor;
 use crate::envs::paths;
+use crate::harness::added;
 use crate::harness::fence::{holds, runtime};
 use crate::harness::placing::{Machines, Put};
 use crate::harness::programs::OURS;
 use crate::harness::site::Site;
-use crate::places::Places;
+use crate::lifecycle::logs;
+use crate::places::{Places, rooted};
 use crate::seam::agent::Skill;
 use crate::seam::reach::Controller;
+use crate::seam::spot::Spot;
+use crate::store::settings::read;
 use crate::wire::Fault;
 use crate::wire::harness::{
-    Access, Account, ErrorKind, Needs, Permission, Placement, Profile, Runs, Whither,
+    Access, Account, ErrorKind, Holder, HolderKind, Needs, Permission, Profile, Runs, Whither,
 };
 
 /// Where the system says what each of its processes is.
@@ -49,8 +55,10 @@ pub struct Opened<'a> {
     /// What its CLI is called, and the command it is.
     pub harness: String,
     pub program: String,
+    /// Whether that is one that a person added under that name.
+    pub is_added: bool,
     pub account: Option<Account>,
-    pub placement: Placement,
+    pub placement: Spot,
     pub permission: Permission,
     pub skills: Vec<Skill>,
     /// Where its conversations are kept with those of its run, where they are.
@@ -80,10 +88,12 @@ pub struct Composer {
     pub sandbox: String,
     /// Its CLI's command.
     pub program: String,
-    pub placement: Placement,
+    /// What that is called in the settings, where a person added it.
+    added: Option<String>,
+    pub placement: Spot,
     pub rules: Vec<(String, Access)>,
     pub site: Site,
-    /// The home of the user of the CLI's machine, where that is another and said it.
+    /// The home of the user of the machine of the work, where its CLI runs there and it said it.
     pub there: Option<String>,
     permission: Permission,
     put: Put,
@@ -104,6 +114,8 @@ pub struct Composer {
     placed: BTreeMap<String, Option<String>>,
     guard: Guard,
     machines: Arc<Machines>,
+    /// Whether what its fence takes away was said.
+    is_warned: AtomicBool,
 }
 
 /// What one program of it is started with, before who holds it.
@@ -124,6 +136,7 @@ impl Composer {
             profile,
             harness,
             program,
+            is_added,
             account,
             placement,
             permission,
@@ -138,14 +151,22 @@ impl Composer {
         } = opened;
         let failed = |why: String| ErrorKind::HarnessUnrecoverable.fault(why);
         let site = Site::of(&placement, &put.far.target);
-        let there = put.found.as_ref().map(|one| one.home.clone());
+        let of_work = put.found.as_ref().filter(|_| put.place == Place::There);
+        let there = of_work.map(|one| one.home.clone());
         let there = there.filter(|one| one.starts_with('/'));
         let (at, cwd) = match put.place {
             Place::Here if placement.anchor.is_none() => {
                 (PathBuf::from(&placement.workdir), placement.workdir.clone())
             }
-            // One whose CLI starts nothing works in no directory.
-            Place::Here => (PathBuf::from("/"), "/".to_owned()),
+            // One that starts nothing here opens no directory, and says where its work is.
+            Place::Here => {
+                let workdir = Some(&placement.workdir).filter(|one| one.starts_with('/'));
+                let workdir = workdir.cloned();
+                (
+                    PathBuf::from("/"),
+                    workdir.unwrap_or_else(|| "/".to_owned()),
+                )
+            }
             Place::Mirror => {
                 let workspace = placement.anchor.as_ref();
                 let workspace = workspace.and_then(|one| one.workspace.as_ref());
@@ -202,9 +223,20 @@ impl Composer {
         let native = put.place == Place::Here && is_native(settings, &harness);
         let text = |at: &Path| at.to_string_lossy().into_owned();
         let has_none = profile.home_dir.is_empty() && profile.home_var.is_empty();
-        let home = match (put.place, &put.found) {
+        // The CLI's own on another machine, as that machine and what the CLI is given say.
+        let found = put.found.as_ref().filter(|_| !has_none).map(|found| {
+            // A third machine gives its own environment to what runs there, and none of this one's.
+            let moved = moved.as_ref().filter(|_| put.place == Place::There);
+            let moved = moved.unwrap_or(&found.moved);
+            let said = [
+                ("HOME".to_owned(), Some(found.home.clone())),
+                (profile.home_var.clone(), Some(moved.clone())),
+            ];
+            text(&directory(&profile, &said.into_iter().collect()))
+        });
+        let home = match put.place {
             _ if has_none => None,
-            (Place::Here | Place::Mirror, _) => {
+            Place::Here | Place::Mirror => {
                 let said = env.iter();
                 let said = said.map(|(name, one)| (name.clone(), Some(one.clone())));
                 // One that is not set is so for the CLI, whatever it is for this.
@@ -213,16 +245,16 @@ impl Composer {
                 let said: BTreeMap<_, _> = none.into_iter().chain(said).collect();
                 Some(text(&directory(&profile, &said)))
             }
-            (Place::There, Some(found)) => {
-                let moved = moved.as_ref().unwrap_or(&found.moved);
-                let said = [
-                    ("HOME".to_owned(), Some(found.home.clone())),
-                    (profile.home_var.clone(), Some(moved.clone())),
-                ];
-                Some(text(&directory(&profile, &said.into_iter().collect())))
-            }
-            _ => None,
+            Place::There | Place::Apart => found,
         };
+        // Where its run keeps none of them, a CLI of this machine has them in its own home, and its
+        // driver goes on from there. One named by a path that is not whole is where each process of
+        // the CLI starts, which is said of nowhere.
+        let logs = profile.sessions.iter().flatten().chain(&profile.logs);
+        let is_kept = is_here && logs.count() > 0;
+        let theirs = home
+            .clone()
+            .filter(|at| is_kept && Path::new(at).is_absolute());
         let runs = Runs {
             whither: match put.place {
                 Place::Here | Place::Mirror => Whither::Here,
@@ -231,12 +263,12 @@ impl Composer {
             },
             cwd,
             home,
-            kept: kept.as_deref().map(text),
+            kept: kept.as_deref().map(text).or(theirs),
             given: is_here.then(|| text(&lodging.rooms.given)),
             unpacked: is_here.then(|| text(&lodging.rooms.unpacked)),
             skills: is_here.then(|| text(&lodging.skills)),
             answers: is_here && answers,
-            fenced: !super::fence::holds_nothing(&rules, permission.network) && !native,
+            fenced: !fence::holds_nothing(&rules, permission.network) && !native,
             native,
             tools: ["coganchor", "internal", "tools"]
                 .map(str::to_owned)
@@ -269,6 +301,7 @@ impl Composer {
             memory,
             sandbox,
             program,
+            added: is_added.then_some(harness),
             place: put.place,
             runs,
             profile,
@@ -284,7 +317,13 @@ impl Composer {
             signed,
             placed,
             machines,
+            is_warned: AtomicBool::new(false),
         })
+    }
+
+    /// Where its run keeps its conversations, where it does.
+    pub fn kept(&self) -> Option<&Path> {
+        self.kept.as_deref()
     }
 
     fn held(&self) -> Held<'_> {
@@ -315,18 +354,90 @@ impl Composer {
         &self.lodging.rooms
     }
 
+    /// The temporary directory of all that is run for the session.
+    pub fn scratch(&self) -> &Path {
+        &self.lodging.rooms.scratch
+    }
+
     /// The environment that each of its programs begins with.
     pub fn env(&self) -> &Environment {
         &self.env
+    }
+
+    /// Where a person who added its CLI declares that it keeps its state, as the settings say it
+    /// now: what they take out of it is closed to the next program. Waits for the machine's files.
+    pub fn declared(&self) -> Result<Vec<PathBuf>, Fault> {
+        let Some(name) = &self.added else {
+            return Ok(Vec::new());
+        };
+        let all = added::state(&read(&self.places.settings_toml()), name);
+        let at = |one: &String| {
+            let Some(from) = one.strip_prefix('~') else {
+                return Path::new(one).is_absolute().then(|| one.clone());
+            };
+            let (user, rest) = from.split_once('/').unwrap_or((from, ""));
+            if user.is_empty() {
+                // Of this one, whose home a fence is drawn by.
+                return Some(one.clone());
+            }
+            let home = rooted(crate::users::named(user)?.home);
+            Some(home.join(rest.trim_start_matches('/')).to_str()?.to_owned())
+        };
+        let mut found = Vec::new();
+        for one in &all {
+            match at(one) {
+                Some(at) => found.push(at),
+                // In none that a fence could let be written.
+                None => logs(format!("clis.{name}: {one:?} in state names no directory")),
+            }
+        }
+        placed(&found, &self.machine)
     }
 
     pub fn machine(&self) -> &Machine {
         &self.machine
     }
 
+    /// Where its CLI keeps its state on a machine that is neither this one nor that of the work, by
+    /// the directories its driver says and where its own home is there. None elsewhere.
+    pub fn state_apart(&self, all: &[String]) -> Result<Option<Vec<PathBuf>>, Fault> {
+        if self.place != Place::Apart {
+            return Ok(None);
+        }
+        let home = self.put.found.as_ref().map(|one| Path::new(&one.home));
+        let Some(home) = home.filter(|one| one.is_absolute()) else {
+            let machine = self.harness().unwrap_or_default();
+            let why = format!("{machine} did not say where the home of its user is");
+            return Err(ErrorKind::HarnessUnrecoverable.fault(why));
+        };
+        let own = self.runs.home.iter().map(PathBuf::from);
+        let all = all.iter().map(|one| said(one, home)).chain(own);
+        let mut found = Vec::new();
+        for one in all.filter(|one| one.is_absolute()) {
+            if !found.contains(&one) {
+                found.push(one);
+            }
+        }
+        Ok(Some(found))
+    }
+
     /// Whether nothing of its permission holds anything, on any machine.
     pub fn is_free(&self) -> bool {
         self.held().is_free()
+    }
+
+    /// What holds a session that starts no program for a fence to be put up around.
+    pub fn holder_of_none(&self) -> Holder {
+        let is_open = fence::holds_nothing(&self.rules, self.permission.network);
+        Holder {
+            kind: match is_open {
+                true => HolderKind::None,
+                false => HolderKind::Native,
+            },
+            backend: None,
+            there: None,
+            limitations: Vec::new(),
+        }
     }
 
     /// Refuses to start or to make anything for a CLI that was to start nothing here, as its work
@@ -369,17 +480,36 @@ impl Composer {
         self.put.far.harness.as_deref()
     }
 
+    /// Whether what its fence takes away was said.
+    pub fn is_warned(&self) -> bool {
+        self.is_warned.load(Ordering::Relaxed)
+    }
+
+    /// Whether what its fence takes away is still to be said: true once.
+    pub fn warns(&self) -> bool {
+        !self.is_warned.swap(true, Ordering::Relaxed)
+    }
+
+    /// Whether the machine of the work holds anything of it to its permission.
+    pub fn is_fenced_there(&self) -> bool {
+        // Of a directory that may only be `/`, it is held as of any other.
+        let is_all = paths::normal(&self.site.root(self.there.as_deref())) == "/";
+        let is_free = self.is_free() || is_all && !holds(&self.permission, Some("/"));
+        !is_free && matches!(self.place, Place::Mirror | Place::There)
+    }
+
+    /// The fence that the machine of the work is to put up, which draws it on its own paths.
+    pub fn fence_there(&self) -> anchor::Fence {
+        fence::there(&self.rules, self.permission.network)
+    }
+
     /// Refuses where the machine of the work cannot hold it to its permission there.
     pub async fn is_held_there(
         &self,
         controller: Option<&Arc<dyn Controller>>,
     ) -> Result<(), Fault> {
         let at = &self.placement;
-        let root = self.site.root(self.there.as_deref());
-        // Of a directory that may only be `/`, it is held as of any other.
-        let is_all = paths::normal(&root) == "/";
-        let is_free = self.is_free() || is_all && !holds(&self.permission, Some("/"));
-        if is_free || !matches!(self.place, Place::Mirror | Place::There) {
+        if !self.is_fenced_there() {
             return Ok(());
         }
         let named = runtime(&at.driver, &at.provider);
@@ -422,6 +552,11 @@ impl Composer {
     /// it has open.
     pub fn refuses(&self, what: &str, path: &str, also: &[PathBuf]) -> Result<(), Fault> {
         self.guard.refuses(what, Path::new(path), also)
+    }
+
+    /// Refuses a file that was opened where it is one of Humanize's own, under whatever name.
+    pub fn refuses_opened(&self, what: &str, file: &File, at: &Path) -> Result<(), Fault> {
+        self.guard.refuses_opened(what, file, at)
     }
 
     /// Refuses a skill that by now leads out of the flow, or the repository, it was found in, or to
@@ -513,12 +648,12 @@ impl Composer {
         if !self.place.is_here() {
             return Ok(Some(fence));
         }
-        self.makes(own, &fence)?;
+        self.makes(own, wants.needs, &fence)?;
         // Drawn again, by what is there now.
         settle()
     }
 
-    fn makes(&self, own: &Own, fence: &Fence) -> Result<(), Fault> {
+    fn makes(&self, own: &Own, needs: &Needs, fence: &Fence) -> Result<(), Fault> {
         let written = fence.write.iter().map(String::as_str);
         let written = match fence.write.iter().any(|one| one == "/") {
             true => None,
@@ -534,7 +669,10 @@ impl Composer {
         };
         let home = self.runs.home.iter().map(PathBuf::from);
         let signs = credentials(&self.profile).into_iter().map(|one| one.0);
-        let state = own.state.iter().cloned().chain(home).chain(signs);
+        // Where its driver says that it writes besides.
+        let needed = needs.write.iter().flatten().map(PathBuf::from);
+        let state = own.state.iter().chain(&own.declared).cloned();
+        let state = state.chain(home).chain(signs).chain(needed);
         let state: Vec<_> = state.collect();
         for one in state
             .iter()

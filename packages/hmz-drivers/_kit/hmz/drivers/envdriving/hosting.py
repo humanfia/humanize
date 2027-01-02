@@ -36,7 +36,6 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import pydantic
 
-from hmz.coganchor.machines import asking as questions
 from hmz.envdrivers import (
     CanAddress,
     CanDeclareUnfenced,
@@ -50,6 +49,7 @@ from hmz.envdrivers import (
     OpenRequest,
     Sandbox,
 )
+from hmz.envdrivers._shared import asking as questions
 from hmz.envdrivers._shared.leaving import LeftUpError
 from hmz.envdrivers._shared.threads import to_its_end
 from hmz.envdrivers.bridge import BRIDGED, target
@@ -384,7 +384,7 @@ class Host:
     @property
     def is_keeping(self) -> bool:
         """Whether a managed sandbox `open` answered, or left up, is up still."""
-        return len(self._kept) > 0
+        return not self._kept.is_empty
 
     async def closes_all(self) -> None:
         """Takes down every managed sandbox `open` answered that was not closed since."""
@@ -490,7 +490,10 @@ class Host:
         return await self._call(opening, given_up=given_up)
 
     async def close(self, box: Sandbox) -> None:
-        """Takes a machine `open` brought up down."""
+        """Takes a machine `open` brought up down, however often that takes.
+
+        One that does not go at once raises why, and is tried again from then on.
+        """
 
         async def closing(driver: EnvDriver[Any]) -> None:
             await self._kept.closes(driver, box)

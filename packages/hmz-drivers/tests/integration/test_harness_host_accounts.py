@@ -9,6 +9,7 @@ import pytest
 from tests.support import doubles_agents
 
 from ..support.harness_owner import BUILTIN, Owner
+from ..support.harness_programs import starting
 from ..support.harness_talk import Talk, agent
 
 if TYPE_CHECKING:
@@ -66,13 +67,6 @@ KEYS = (
     *LED,
 )
 
-#: Those that read an account's own file only where a supervisor answers for it, and what each says
-#: where there is none. OpenCode is asked its version first, and does not pass on why it said none.
-SUPERVISED = {
-    "opencode": "Cannot determine the installed OpenCode version",
-    "mimo": "nothing could supervise it",
-}
-
 
 def _asked(
     tmp_path: Path,
@@ -91,7 +85,7 @@ def _asked(
     named = None if account is None else {"cli": harness, "name": "mine", **account}
     # Mimocode's own memory is kept out of a turn only where a run keeps its sessions.
     asks = agent(harness=harness, model=model, effort="", account=named, memory=True)
-    with Owner(BUILTIN / harness) as owner:
+    with starting(Owner(BUILTIN / harness), tmp_path) as owner:
         why = Talk(owner, tmp_path, agent=asks).start(prompt="hello").refused()
     return [one.env for one in held.calls(harness)], str(why)
 
@@ -160,15 +154,8 @@ def test_an_account_s_key_is_led_to_no_other_address(
     way: str,
     key: str,
     without: str,
-    supervises: bool,
 ) -> None:
-    """Led to none at all where nothing supervises what reads it so."""
     account = {"way": way, "env": {key: "sk-of-the-account"}}
-    if harness in SUPERVISED and not supervises:
-        calls, why = _asked(tmp_path, monkeypatch, harness, model, account)
-        assert SUPERVISED[harness] in why
-        assert not calls
-        return
     env = _started(tmp_path, monkeypatch, harness, model, account)
 
     assert env[key] == "sk-of-the-account"
@@ -227,7 +214,7 @@ def test_nothing_exported_is_read_before_what_an_account_of_omp_s_says(
         monkeypatch.setenv(name, value)
     account = {"cli": "omp", "name": "mine", "way": way, "env": said}
     asks = agent(harness="omp", model="any/model", effort="", account=account)
-    with Owner(BUILTIN / "omp") as owner:
+    with starting(Owner(BUILTIN / "omp"), tmp_path) as owner:
         why = Talk(owner, tmp_path, agent=asks).start(prompt="hello").refused()
 
     calls = [one.env for one in held.calls("omp")]

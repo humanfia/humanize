@@ -524,7 +524,7 @@ def _distributions(
             continue
         with tarfile.open(at / name, "w:gz") as sdist:
             sdist.addfile(
-                _Directory(f"{name.removesuffix('.tar.gz')}/src/hmz/coganchor")
+                _Directory(f"{name.removesuffix('.tar.gz')}/src/hmz/drivers/coganchor")
             )
             for path, text in files.items():
                 member = tarfile.TarInfo(f"{name.removesuffix('.tar.gz')}/src/{path}")
@@ -720,7 +720,7 @@ class TestThePrograms:
                     f"hmz_drivers-{PEP440}.tar.gz",
                 )
                 for program in (
-                    "hmz/coganchor/bin/linux-x86_64/coganchor",
+                    "hmz/bin/linux-x86_64/coganchor",
                     "hmz/hmz-daemon",
                 )
             ),

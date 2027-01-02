@@ -18,6 +18,7 @@ import pytest
 
 from tests.support.doubles_agents import Endpoint, serving
 
+from ..support.owner_scripted import Scripted
 from .litellm_calls import account
 
 if TYPE_CHECKING:
@@ -27,22 +28,32 @@ if TYPE_CHECKING:
 #: Turns, which litellm streams, with what each said or failed with, and a completion it does not
 #: stream; and the variables of a proxy they changed.
 _TURN = """
-import json, os, sys
+import importlib, json, os, sys
+from pathlib import Path
 
 said = json.loads(sys.argv[1])
 before = dict(os.environ)
 
-from hmz.coganchor import providers
+from hmz.drivers._internal.model.accounts import Provider
+from hmz.harnessdrivers._engine import providers
 from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )
 
 if said["way"]:
-    providers.add("litellm", "mine", said["way"], said["env"])
+    mine = Provider("litellm", "mine", way=said["way"], env=said["env"])
+    providers.lend(mine, None)
 config = LiteLLMAgentConfig(
     model=said["model"], effort="", provider="mine" if said["way"] else ""
 )
+
+owner = importlib.import_module(said["owner"]).Scripted(Path.cwd(), Path.cwd() / "user")
+
+def turned():
+    agent = LiteLLMAgent(config)
+    agent.owned = owner.session(Path.cwd())
+    return agent.new()("hello")
 
 def tried(does):
     try:
@@ -50,9 +61,7 @@ def tried(does):
     except Exception as why:
         return f"{type(why).__name__}: {why}"
 
-heard = [
-    tried(lambda: LiteLLMAgent(config).new()("hello")) for _ in range(said["turns"])
-]
+heard = [tried(turned) for _ in range(said["turns"])]
 
 import litellm
 
@@ -89,12 +98,13 @@ def _turn(
     """What the turns of one process said, none of which changed a variable of a proxy."""
     named = proxy.url.removesuffix("/v1")
     held = dict(account(way, LITELLM_GATEWAY_URL=url).env) if way else {}
+    said = {"model": model, "way": way, "env": held, "turns": turns}
     done = subprocess.run(
         [
             sys.executable,
             "-c",
             _TURN,
-            json.dumps({"model": model, "way": way, "env": held, "turns": turns}),
+            json.dumps({**said, "owner": Scripted.__module__}),
         ],
         env={
             "PATH": os.environ["PATH"],
@@ -112,9 +122,9 @@ def _turn(
         timeout=90,
     )
     assert done.returncode == 0, done.stderr
-    said = json.loads(done.stdout.splitlines()[-1])
-    assert said["changed"] == []
-    heard: list[str] = said["heard"]
+    told = json.loads(done.stdout.splitlines()[-1])
+    assert told["changed"] == []
+    heard: list[str] = told["heard"]
     return heard
 
 

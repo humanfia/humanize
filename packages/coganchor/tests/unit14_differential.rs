@@ -1,11 +1,12 @@
-//! The Rust virtual homes against Python's: each case of `fixtures/unit14_homes/cases.json`
-//! built, changed by a session and dropped here, compared with what `gen.py` recorded of
-//! `hmz.coganchor.homes` doing the same (`expected.json`). The same tree must come out: the
-//! same files with the same bytes, modes and times, the same links, the same database rows,
-//! the same variables and arguments -- and the same refusals.
+//! Each case of `fixtures/unit14_homes/cases.json` built, changed by a session and dropped here,
+//! compared with `expected.json`. The same tree must come out: the same files with the same bytes,
+//! modes and times, the same links, the same database rows, the same variables and arguments --
+//! and the same refusals.
 //!
-//! Regenerate the expectation after changing a case with
-//! `uv run python coganchor/tests/fixtures/unit14_homes/gen.py`.
+//! The expectation was recorded, until 2026-12-31, of the Python implementation that this one took
+//! the place of: each case's files laid out under a fresh root, the tree listed once the home was
+//! built and again once it was dropped. Nothing writes it any more: a case is added or changed by
+//! hand, with what it is to come to.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -233,7 +234,7 @@ fn run(case: &Value, expected: &Value) -> Value {
     lay(&root, case["user"].as_array().expect("user"));
     let dumps = placed(expected["dumps"].as_str().expect("dumps"), &root, None);
     let spec = Virtual::loads(&dumps).expect("a virtual home");
-    assert_eq!(spec.dumps(), dumps, "said again as Python says it");
+    assert_eq!(spec.dumps(), dumps, "said again as it was");
     let environ: HashMap<String, String> = case["env"]
         .as_object()
         .expect("env")
@@ -304,7 +305,7 @@ fn run(case: &Value, expected: &Value) -> Value {
 }
 
 #[test]
-fn a_home_built_and_dropped_here_is_the_one_python_builds_and_drops() {
+fn a_home_built_and_dropped_here_comes_to_what_was_recorded() {
     nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_truncate(0o022));
     let cases: Value =
         serde_json::from_str(&fs::read_to_string(fixtures().join("cases.json")).expect("cases"))
@@ -320,12 +321,15 @@ fn a_home_built_and_dropped_here_is_the_one_python_builds_and_drops() {
         let got = run(case, wanted);
         if got != *wanted {
             eprintln!(
-                "=== {name}\n--- python\n{}\n--- rust\n{}",
+                "=== {name}\n--- recorded\n{}\n--- now\n{}",
                 serde_json::to_string_pretty(wanted).unwrap_or_default(),
                 serde_json::to_string_pretty(&got).unwrap_or_default()
             );
             failed.push(name.to_owned());
         }
     }
-    assert!(failed.is_empty(), "differs from Python: {failed:?}");
+    assert!(
+        failed.is_empty(),
+        "differs from what was recorded: {failed:?}"
+    );
 }

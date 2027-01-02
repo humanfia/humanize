@@ -76,7 +76,8 @@
       "lodges": "skills",
       "made": ["sessions"],
       "records": [["state_*.sqlite", "threads", "rollout_path"]],
-      "merges": [["codex:rules", ["hmz-git", "café \"q\""]]]
+      "own": [["rules", ""]],
+      "files": [["rules/hmz.rules", "cHJlZml4X3J1bGUocGF0dGVybj1bImhtei1naXQiXSwgZGVjaXNpb249ImFsbG93IikKcHJlZml4X3J1bGUocGF0dGVybj1bImNhZlx1MDBlOSBcInFcIiJdLCBkZWNpc2lvbj0iYWxsb3ciKQo="]]
     },
     "user": [
       {"path": "user/.codex/config.toml", "text": "model = \"gpt-5\"\n"},
@@ -131,8 +132,7 @@
       "variable": "",
       "default": ".gemini/antigravity-cli",
       "lodges": "skills",
-      "flag": "--app_data_dir",
-      "merges": [["agy:agents", null]]
+      "flag": "--app_data_dir"
     },
     "user": [
       {"path": "user/.gemini/antigravity-cli/agents/mine.md", "text": "the user's own\n"},
@@ -147,107 +147,9 @@
     "virtual": {
       "variable": "",
       "default": ".gemini/antigravity-cli",
-      "flag": "--app_data_dir",
-      "merges": [["agy:agents", null]]
+      "flag": "--app_data_dir"
     },
     "user": [],
-    "session": []
-  },
-  {
-    "name": "grok",
-    "env": {"HOME": "{root}/user"},
-    "virtual": {
-      "variable": "GROK_HOME",
-      "default": ".grok",
-      "rewrites": ["config.toml"],
-      "lodges": "skills",
-      "merges": [["grok:model", {"named": "hmz-0123456789ab/grok-4", "entry": {"model": "grok-4", "base_url": "http://gw.example/v1", "api_backend": "responses", "env_key": "XAI_API_KEY", "hidden": true}}]]
-    },
-    "user": [
-      {"path": "user/.grok/config.toml", "text": "# theirs\ntheme = \"dark\" # a comment\n\n[model.\"mine\"]\nmodel = \"m\"\nlist = [\n  1, # one\n  2,\n]\n\n[ui]\nwrap = true\n"}
-    ],
-    "session": []
-  },
-  {
-    "name": "grok-bare",
-    "env": {"HOME": "{root}/user"},
-    "virtual": {
-      "variable": "GROK_HOME",
-      "default": ".grok",
-      "rewrites": ["config.toml"],
-      "merges": [["grok:model", {"named": "hmz-x/mé", "entry": {"model": "mé\n", "hidden": true}}]]
-    },
-    "user": [],
-    "session": []
-  },
-  {
-    "name": "grok-flat",
-    "env": {"HOME": "{root}/user"},
-    "virtual": {
-      "variable": "GROK_HOME",
-      "default": ".grok",
-      "rewrites": ["config.toml"],
-      "merges": [["grok:model", {"named": "plain", "entry": {"model": "x"}}]]
-    },
-    "user": [
-      {"path": "user/.grok/config.toml", "text": "theme = 'dark'\ntext = \"\"\"\n[model.not]\n\"\"\"\n"}
-    ],
-    "session": []
-  },
-  {
-    "name": "grok-not-toml",
-    "env": {"HOME": "{root}/user"},
-    "virtual": {
-      "variable": "GROK_HOME",
-      "default": ".grok",
-      "rewrites": ["config.toml"],
-      "merges": [["grok:model", {"named": "plain", "entry": {"model": "x"}}]]
-    },
-    "user": [
-      {"path": "user/.grok/config.toml", "text": "[ui\n"}
-    ],
-    "session": []
-  },
-  {
-    "name": "grok-crlf-dotted",
-    "env": {"HOME": "{root}/user"},
-    "virtual": {
-      "variable": "GROK_HOME",
-      "default": ".grok",
-      "rewrites": ["config.toml"],
-      "merges": [["grok:model", {"named": "k", "entry": {"model": "x", "hidden": true}}]]
-    },
-    "user": [
-      {"path": "user/.grok/config.toml", "text": "a = 1\r\nmodel.foo.x = 1 # theirs\r\n# c\r\n[ui]\rz = 1\r\n"}
-    ],
-    "session": []
-  },
-  {
-    "name": "grok-replaced",
-    "env": {"HOME": "{root}/user"},
-    "virtual": {
-      "variable": "GROK_HOME",
-      "default": ".grok",
-      "rewrites": ["config.toml"],
-      "merges": [["grok:model", {"named": "k", "entry": {"model": "x", "hidden": true}}]]
-    },
-    "user": [
-      {"path": "user/.grok/config.toml", "text": "[model.a]\nx = 1\n\n[model.k]\nmodel = \"old\"\n\n[model.k.sub]\ny = 2\n\n[ui]\nz = 1\n"}
-    ],
-    "session": []
-  },
-  {
-    "name": "grok-twice",
-    "env": {"HOME": "{root}/user"},
-    "virtual": {
-      "variable": "GROK_HOME",
-      "default": ".grok",
-      "rewrites": ["config.toml"],
-      "merges": [["grok:model", {"named": "k", "entry": {"model": "x"}}]]
-    },
-    "user": [
-      {"path": "user/.grok/config.toml", "text": "[ui]\nz = 1\nz = 2\n"}
-    ],
     "session": []
   },
   {
@@ -258,7 +160,7 @@
       "default": ".pi/agent",
       "rewrites": ["models.json", "settings.json"],
       "lodges": "skills",
-      "merges": [["pi:provider", {"named": "humanize-0123456789ab", "declared": {"baseUrl": "http://127.0.0.1:4321/v1", "api": "openai-completions", "apiKey": "$PI_GATEWAY_KEY", "models": [{"id": "openai/gpt-5"}]}}]]
+      "files": [["models.json", "ewogICJwcm92aWRlcnMiOiB7CiAgICAibWluZSI6IHsKICAgICAgImJhc2VVcmwiOiAiaHR0cHM6Ly9ndy5leGFtcGxlIiwKICAgICAgImNvc3QiOiAxLjVlLTA3LAogICAgICAibiI6IDEwLAogICAgICAiYmlnIjogMWUrMTYsCiAgICAgICJuYW1lIjogImNhZlx1MDBlOSBcdWQ4M2RcdWRlMDAiCiAgICB9LAogICAgImh1bWFuaXplLTAxMjM0NTY3ODlhYiI6IHsKICAgICAgImJhc2VVcmwiOiAiaHR0cDovLzEyNy4wLjAuMTo0MzIxL3YxIiwKICAgICAgImFwaSI6ICJvcGVuYWktY29tcGxldGlvbnMiLAogICAgICAiYXBpS2V5IjogIiRQSV9HQVRFV0FZX0tFWSIsCiAgICAgICJtb2RlbHMiOiBbCiAgICAgICAgewogICAgICAgICAgImlkIjogIm9wZW5haS9ncHQtNSIKICAgICAgICB9CiAgICAgIF0KICAgIH0KICB9LAogICJleHRyYSI6IFtdLAogICJlbXB0eSI6IHt9Cn0K"]]
     },
     "user": [
       {"path": "user/.pi/agent/models.json", "text": "{\"providers\": {\"mine\": {\"baseUrl\": \"https://gw.example\", \"cost\": 1.5e-7, \"n\": 10, \"big\": 1e16, \"name\": \"café 😀\"}}, \"extra\": [], \"empty\": {}}"},
@@ -273,67 +175,21 @@
       "variable": "PI_CODING_AGENT_DIR",
       "default": ".pi/agent",
       "rewrites": ["models.json"],
-      "merges": [["pi:provider", {"named": "humanize-x", "declared": {"baseUrl": "http://x", "models": []}}]]
+      "files": [["models.json", "ewogICJwcm92aWRlcnMiOiB7CiAgICAiaHVtYW5pemUteCI6IHsKICAgICAgImJhc2VVcmwiOiAiaHR0cDovL3giLAogICAgICAibW9kZWxzIjogW10KICAgIH0KICB9Cn0K"]]
     },
     "user": [],
     "session": []
   },
   {
-    "name": "pi-not-json",
-    "env": {"HOME": "{root}/user"},
-    "virtual": {
-      "variable": "PI_CODING_AGENT_DIR",
-      "default": ".pi/agent",
-      "rewrites": ["models.json"],
-      "merges": [["pi:provider", {"named": "humanize-x", "declared": {"baseUrl": "http://x", "models": []}}]]
-    },
-    "user": [
-      {"path": "user/.pi/agent/models.json", "text": "{\n  // a comment\n}\n"}
-    ],
-    "session": []
-  },
-  {
-    "name": "qwen",
-    "env": {"HOME": "{root}/user"},
-    "virtual": {
-      "variable": "QWEN_HOME",
-      "default": ".qwen",
-      "rewrites": ["settings.json"],
-      "lodges": "skills",
-      "merges": [["qwen:settings", {"managed": {
-        "model": {"reasoningEffort": "high"},
-        "hooks": {"PreToolUse": [{"matcher": "", "hooks": [{"type": "command", "command": "hmz gate", "timeout": 600000}]}], "Stop": [{"hooks": []}]},
-        "disableAllHooks": false,
-        "mcpServers": {"humanize": {"command": "hmz", "args": ["toolbox"], "trust": true}}
-      }, "headless": true}]]
-    },
-    "user": [
-      {"path": "user/.qwen/settings.json", "text": "{\"$version\": 3, \"general\": {\"enableAutoUpdate\": true, \"vimMode\": true}, \"model\": {\"name\": \"theirs\", \"reasoningEffort\": \"low\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \"x\"}], \"Other\": 1}, \"disableAllHooks\": true, \"mcpServers\": {\"theirs\": {\"command\": \"t\"}}}"}
-    ],
-    "session": []
-  },
-  {
-    "name": "qwen-bare",
-    "env": {"HOME": "{root}/user"},
-    "virtual": {
-      "variable": "QWEN_HOME",
-      "default": ".qwen",
-      "rewrites": ["settings.json"],
-      "merges": [["qwen:settings", {"managed": {"model": {"reasoningEffort": "medium"}}, "headless": false}]]
-    },
-    "user": [],
-    "session": []
-  },
-  {
-    "name": "no-merger",
+    "name": "file-below-a-link",
     "env": {"HOME": "{root}/user"},
     "virtual": {
       "variable": "CLAUDE_CONFIG_DIR",
       "default": ".claude",
-      "merges": [["hmz.nowhere:_merge", null]]
+      "files": [["agents/a.md", "Z2l2ZW4K"]]
     },
     "user": [
-      {"path": "user/.claude/settings.json", "text": "{}\n"}
+      {"path": "user/.claude/agents/mine.md", "text": "theirs\n"}
     ],
     "session": []
   },
@@ -345,36 +201,12 @@
     "virtual": {
       "variable": "MINIMAX_DATA_DIR",
       "default": ".minimax",
-      "rewrites": [
-        "config.yaml",
-        "mcp.json"
-      ],
+      "rewrites": ["config.yaml", "mcp.json"],
       "lodges": "skills",
-      "made": [
-        "v2",
-        "background-tasks"
-      ],
-      "merges": [
-        [
-          "mcode:state",
-          {
-            "session": "s1"
-          }
-        ],
-        [
-          "mcode:servers",
-          {
-            "servers": {
-              "hmz": {
-                "command": "hmz",
-                "args": [
-                  "café"
-                ]
-              }
-            }
-          }
-        ]
-      ]
+      "made": ["v2/sqlite", "background-tasks"],
+      "own": [["v2", "back"], ["v2/sessions", "back"], ["v2/sessions/*", "back"], ["v2/sessions/*/*", "back"], ["v2/sessions/*/*/*", "back"], ["v2/migration", "back"], ["v2/migration/manifests", "back"]],
+      "files": [["mcp.json", "ewogICJtY3BTZXJ2ZXJzIjogewogICAgIm1pbmUiOiB7CiAgICAgICJjb21tYW5kIjogImEiCiAgICB9LAogICAgImhteiI6IHsKICAgICAgImNvbW1hbmQiOiAiaG16IiwKICAgICAgImFyZ3MiOiBbCiAgICAgICAgImNhZlx1MDBlOSIKICAgICAgXQogICAgfQogIH0sCiAgIngiOiAxCn0="]],
+      "private": ["v2/migration/migration.lock*"]
     },
     "user": [
       {
@@ -459,23 +291,10 @@
     "virtual": {
       "variable": "MINIMAX_DATA_DIR",
       "default": ".minimax",
-      "rewrites": [
-        "config.yaml",
-        "mcp.json"
-      ],
+      "rewrites": ["config.yaml", "mcp.json"],
       "lodges": "skills",
-      "made": [
-        "v2",
-        "background-tasks"
-      ],
-      "merges": [
-        [
-          "mcode:state",
-          {
-            "session": null
-          }
-        ]
-      ]
+      "made": ["v2/sqlite", "background-tasks"],
+      "own": [["v2", "back"]]
     },
     "user": [],
     "session": [
@@ -485,39 +304,5 @@
         "text": "new\n"
       }
     ]
-  },
-  {
-    "name": "mcode-not-json",
-    "env": {
-      "HOME": "{root}/user"
-    },
-    "virtual": {
-      "variable": "MINIMAX_DATA_DIR",
-      "default": ".minimax",
-      "rewrites": [
-        "config.yaml",
-        "mcp.json"
-      ],
-      "lodges": "skills",
-      "made": [
-        "v2",
-        "background-tasks"
-      ],
-      "merges": [
-        [
-          "mcode:servers",
-          {
-            "servers": {}
-          }
-        ]
-      ]
-    },
-    "user": [
-      {
-        "path": "user/.minimax/mcp.json",
-        "text": "{\"mcpServers\": [1]}"
-      }
-    ],
-    "session": []
   }
 ]

@@ -1,5 +1,4 @@
-//! Target spellings. Port of `Target`, `Endpoint` and `describe` in
-//! `hmz.coganchor.transport`. [Unit 7]
+//! Target spellings.
 //!
 //! What is read here is spelled back by [`Target::describe`] exactly as Python's
 //! `Target.describe` spells it, so a target logged by either half can be typed into the other.
@@ -20,8 +19,7 @@ pub struct Target {
     pub host: String,
     /// The port of an `ssh://` or `tcp://` target, where one is written.
     pub port: Option<u16>,
-    /// `local:DIR`'s directory, a docker target's endpoint (none for the default), or a
-    /// `slurm://` target's `?python=PATH`.
+    /// `local:DIR`'s directory, or a docker target's endpoint (none for the default).
     pub path: Option<String>,
     /// The `?KEY=VALUE&...` options, in the order written.
     pub options: Vec<(String, String)>,
@@ -38,7 +36,7 @@ pub const SLURM: &str = "slurm";
 pub const EXEC: &str = "exec";
 
 /// What an `exec://` target may say after its `?`: `transport._EXEC_OPTIONS`.
-const EXEC_OPTIONS: [&str; 5] = ["argv", "cache", "mirrors", "quote", "owned"];
+const EXEC_OPTIONS: [&str; 4] = ["argv", "cache", "quote", "owned"];
 
 /// What a docker target may say after its `?`: `transport._DOCKER_OPTIONS`.
 const DOCKER_OPTIONS: [&str; 3] = ["user", "env", "exec"];
@@ -123,15 +121,12 @@ impl Target {
             target.host = container.to_owned();
             return Ok(target);
         }
-        if let Some(rest) = said.strip_prefix("slurm://") {
-            let (job, query) = rest.split_once('?').unwrap_or((rest, ""));
-            let python = python_option(query, said)?;
-            if is_digits(job) {
-                let mut target = Target::new(SLURM);
-                target.host = job.to_owned();
-                target.path = some(&python);
-                return Ok(target);
-            }
+        if let Some(job) = said.strip_prefix("slurm://")
+            && is_digits(job)
+        {
+            let mut target = Target::new(SLURM);
+            target.host = job.to_owned();
+            return Ok(target);
         }
         if let Some(rest) = said.strip_prefix("exec://") {
             let (name, query) = rest.split_once('?').unwrap_or((rest, ""));
@@ -159,7 +154,7 @@ impl Target {
         }
         Err(format!(
             "unsupported target {}; expected ssh://HOST, docker://CONTAINER[@ENDPOINT], \
-             {APPLE}://CONTAINER, {SLURM}://JOBID[?python=PATH], \
+             {APPLE}://CONTAINER, {SLURM}://JOBID, \
              {EXEC}://NAME[?argv=WORD&...], tcp://HOST:PORT or local[:PATH]",
             py_repr(said)
         ))
@@ -194,14 +189,7 @@ impl Target {
                 said
             }
             APPLE => format!("{APPLE}://{}", self.host),
-            SLURM => {
-                let mut said = format!("{SLURM}://{}", self.host);
-                if !path.is_empty() {
-                    said += "?python=";
-                    said += &quote(path, "/~:@,");
-                }
-                said
-            }
+            SLURM => format!("{SLURM}://{}", self.host),
             EXEC => {
                 let mut said = format!("{EXEC}://{}", self.host);
                 if !self.options.is_empty() {
@@ -440,7 +428,7 @@ fn ssh_options(query: &str, spec: &str) -> Result<Vec<(String, String)>, String>
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let pairs = parse_qsl(query, true).map_err(|_| {
+    let pairs = parse_qsl(query).map_err(|_| {
         format!(
             "malformed target {}; expected ssh://HOST?KEYWORD=VALUE&...",
             py_repr(spec)
@@ -489,7 +477,7 @@ fn docker_options(query: &str, spec: &str) -> Result<Vec<(String, String)>, Stri
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let pairs = parse_qsl(query, true).map_err(|_| {
+    let pairs = parse_qsl(query).map_err(|_| {
         format!(
             "malformed target {}; expected \
              docker://CONTAINER?user=UID[:GID]&env=NAME=VALUE&exec=WORD&...",
@@ -519,18 +507,17 @@ fn docker_options(query: &str, spec: &str) -> Result<Vec<(String, String)>, Stri
 }
 
 /// The options after the `?` of an `exec://` target. Port of `transport._exec_options`:
-/// `argv` any number of times, a word each, in order; `cache` and `mirrors` at most once,
-/// each an absolute path the far side's shell reads as it is written (no `$`, `` ` ``, `"`
-/// or `\`); `quote` and `owned` at most once, each `1`, `quote` only after a prefix to quote
+/// `argv` any number of times, a word each, in order; `cache` at most once, an absolute path
+/// the far side's shell reads as it is written (no `$`, `` ` ``, `"` or `\`); `quote` and `owned` at most once, each `1`, `quote` only after a prefix to quote
 /// for.
 fn exec_options(query: &str, spec: &str) -> Result<Vec<(String, String)>, String> {
     if query.is_empty() {
         return Ok(Vec::new());
     }
-    let pairs = parse_qsl(query, true).map_err(|_| {
+    let pairs = parse_qsl(query).map_err(|_| {
         format!(
             "malformed target {}; expected \
-             {EXEC}://NAME?argv=WORD&...&cache=DIR&mirrors=DIR&quote=1&owned=1",
+             {EXEC}://NAME?argv=WORD&...&cache=DIR&quote=1&owned=1",
             py_repr(spec)
         )
     })?;
@@ -538,7 +525,7 @@ fn exec_options(query: &str, spec: &str) -> Result<Vec<(String, String)>, String
         let again = key != "argv" && pairs[..at].iter().any(|(said, _)| said == key);
         let fits = match key.as_str() {
             "argv" => !value.is_empty(),
-            "cache" | "mirrors" => value.starts_with('/') && !value.contains(['$', '`', '"', '\\']),
+            "cache" => value.starts_with('/') && !value.contains(['$', '`', '"', '\\']),
             "quote" => value == "1" && pairs[..at].iter().any(|(said, _)| said == "argv"),
             _ => value == "1",
         };
@@ -557,39 +544,16 @@ fn exec_options(query: &str, spec: &str) -> Result<Vec<(String, String)>, String
     Ok(pairs)
 }
 
-/// The Python a `slurm://` target names after its `?`. Port of `transport._python_option`.
-fn python_option(query: &str, spec: &str) -> Result<String, String> {
-    if query.is_empty() {
-        return Ok(String::new());
-    }
-    let pairs = parse_qsl(query, false).unwrap_or_default();
-    match pairs.as_slice() {
-        [(key, value)]
-            if key == "python"
-                && (value.starts_with('/') || value.starts_with("~/"))
-                && !value.contains(['\n', '\r', '\0', '"']) =>
-        {
-            Ok(value.clone())
-        }
-        _ => Err(format!(
-            "malformed target {}; expected {SLURM}://JOBID[?python=PATH]",
-            py_repr(spec)
-        )),
-    }
-}
-
-/// `urllib.parse.parse_qsl(query, keep_blank_values=..., strict_parsing=True)`: `&`-separated
+/// `urllib.parse.parse_qsl(query, keep_blank_values=True, strict_parsing=True)`: `&`-separated
 /// `NAME=VALUE` pairs, each unquoted with `+` read as a space; an empty field or one without
 /// `=` is an error.
-fn parse_qsl(query: &str, keep_blank: bool) -> Result<Vec<(String, String)>, String> {
+fn parse_qsl(query: &str) -> Result<Vec<(String, String)>, String> {
     let mut pairs = Vec::new();
     for field in query.split('&') {
         let Some((name, value)) = field.split_once('=') else {
             return Err(format!("bad query field: {}", py_repr(field)));
         };
-        if !value.is_empty() || keep_blank {
-            pairs.push((unquote_plus(name), unquote_plus(value)));
-        }
+        pairs.push((unquote_plus(name), unquote_plus(value)));
     }
     Ok(pairs)
 }
@@ -697,16 +661,16 @@ mod tests {
     #[test]
     fn options_read_as_parse_qsl_reads_them() {
         assert_eq!(
-            parse_qsl("a=b%20c&d=e+f&g=%zz", true).unwrap(),
+            parse_qsl("a=b%20c&d=e+f&g=%zz").unwrap(),
             vec![
                 ("a".into(), "b c".into()),
                 ("d".into(), "e f".into()),
                 ("g".into(), "%zz".into()),
             ]
         );
-        assert!(parse_qsl("a=b&&c=d", true).is_err());
-        assert!(parse_qsl("a", true).is_err());
-        assert_eq!(parse_qsl("a=", false).unwrap(), vec![]);
+        assert!(parse_qsl("a=b&&c=d").is_err());
+        assert!(parse_qsl("a").is_err());
+        assert_eq!(parse_qsl("a=").unwrap(), vec![("a".into(), String::new())]);
         assert_eq!(unquote_plus("%C3%A9%"), "é%");
         assert_eq!(unquote_plus("%C3"), "\u{fffd}");
     }
@@ -716,6 +680,45 @@ mod tests {
         assert_eq!(py_repr("a'b"), "\"a'b\"");
         assert_eq!(py_repr("a'\"b"), "'a\\'\"b'");
         assert_eq!(py_repr("x\ny\0"), "'x\\ny\\x00'");
+    }
+
+    /// The real `ssh -G` says how it read what it is told, and reaches nobody.
+    #[test]
+    fn ssh_reads_an_option_whose_value_holds_a_space_as_it_was_written() {
+        for (key, value, read) in [
+            ("IdentityFile", "/a/id two", "identityfile /a/id two"),
+            ("identityfile", "/a/id two", "identityfile /a/id two"),
+            ("CertificateFile", "/a/id two", "certificatefile /a/id two"),
+            ("IdentityAgent", "/a/an agent", "identityagent /a/an agent"),
+            ("ControlPath", "/a/a socket", "controlpath /a/a socket"),
+            (
+                "RevokedHostKeys",
+                "/a/no more",
+                "revokedhostkeys /a/no more",
+            ),
+            ("XAuthLocation", "/an x/xauth", "xauthlocation /an x/xauth"),
+            ("User", "a b", "user a b"),
+            ("ProxyCommand", "nc gw 22", "proxycommand nc gw 22"),
+            ("SendEnv", "ONE TWO", "sendenv TWO"),
+            ("SetEnv", "ONE='a b' TWO=c", "setenv ONE=a b"),
+            (
+                "LocalForward",
+                "8080 there:80",
+                "localforward 8080 [there]:80",
+            ),
+        ] {
+            let told = ssh_flags(&[(key.to_owned(), value.to_owned())]);
+            let dump = std::process::Command::new("ssh")
+                .args(["-F", "/dev/null", "-G"])
+                .args(told)
+                .arg("box")
+                .output()
+                .unwrap();
+            let why = String::from_utf8_lossy(&dump.stderr);
+            assert!(dump.status.success(), "{key}: {why}");
+            let said = String::from_utf8_lossy(&dump.stdout);
+            assert!(said.lines().any(|one| one == read), "{key}: {said}");
+        }
     }
 
     #[test]

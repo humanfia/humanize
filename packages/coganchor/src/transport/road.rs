@@ -1,4 +1,4 @@
-//! How a command is run on a target. Port of `Road` in `hmz.coganchor.transport`. [Unit 7]
+//! How a command is run on a target.
 //!
 //! `ssh` (with a configured or private control socket for reuse), `docker exec -i` (with the
 //! endpoint, user, variables and wrapper words the target names), `container exec -i`, an
@@ -26,15 +26,8 @@ use crate::transport::target::{APPLE, EXEC, Endpoint, SLURM, ssh_flags};
 /// than `~`. `transport.REMOTE_CACHE`.
 pub const REMOTE_CACHE: &str = "${XDG_CACHE_HOME:-$HOME/.cache}/hmz";
 
-/// Where a harness put on such a machine keeps its mirrors, beside the cache rather than in
-/// it (see `transport.REMOTE_MIRRORS` for why). `transport.REMOTE_MIRRORS`.
-pub const REMOTE_MIRRORS: &str = "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors";
-
 /// And in a container. `transport.CONTAINER_CACHE`.
 pub const CONTAINER_CACHE: &str = "/tmp/hmz";
-
-/// `transport.CONTAINER_MIRRORS`.
-pub const CONTAINER_MIRRORS: &str = "/tmp/hmz-mirrors";
 
 /// What every `ssh` carries: `-T`, the far side being a pipe, and a keepalive.
 /// `reach.ssh._OPTIONS`.
@@ -229,19 +222,6 @@ impl Road {
                 .unwrap_or_else(|| REMOTE_CACHE.to_owned()),
             "docker" => CONTAINER_CACHE.to_owned() + &self.own(),
             APPLE => CONTAINER_CACHE.to_owned(),
-            _ => String::new(),
-        }
-    }
-
-    /// The directory mirrors are kept in on the target.
-    pub fn mirrors(&self) -> String {
-        match self.target.scheme.as_str() {
-            "ssh" | SLURM => REMOTE_MIRRORS.to_owned(),
-            EXEC => self
-                .said("mirrors")
-                .unwrap_or_else(|| REMOTE_MIRRORS.to_owned()),
-            "docker" => CONTAINER_MIRRORS.to_owned() + &self.own(),
-            APPLE => CONTAINER_MIRRORS.to_owned(),
             _ => String::new(),
         }
     }
@@ -952,6 +932,44 @@ mod tests {
         );
     }
 
+    /// The line an ssh target is sent, which whatever shell somebody signs in with there reads,
+    /// comes to the words it was made of.
+    #[test]
+    fn a_line_is_read_as_its_words_by_every_account_shell() {
+        let words: [&[&str]; 2] = [
+            &["=sh", "=missing-program"],
+            &[
+                "",
+                "v1!2",
+                "!7",
+                "a!0b",
+                "it's $HOME!history",
+                "literal \\041\nand a trailing newline\n",
+            ],
+        ];
+        let road = Road::to(&Target::parse("ssh://box").unwrap());
+        let mut read = 0;
+        for shell in ["sh", "bash", "ksh", "zsh", "csh", "tcsh"] {
+            for words in words {
+                let says = ["/bin/sh", "-c", r#"printf "%s\0" "$@""#, "sh"];
+                let argv: Vec<_> = says.iter().chain(words).map(OsString::from).collect();
+                let line = road.try_line(&argv).unwrap().pop().unwrap();
+                let ran = match Command::new(shell).arg("-c").arg(line).output() {
+                    // One that this machine has not got.
+                    Err(why) if why.kind() == io::ErrorKind::NotFound => break,
+                    ran => ran.unwrap(),
+                };
+                let why = String::from_utf8_lossy(&ran.stderr);
+                assert!(ran.status.success(), "{shell}: {why}");
+                let said = String::from_utf8(ran.stdout).unwrap();
+                let said: Vec<_> = said.split_terminator('\0').collect();
+                assert_eq!(said, words, "{shell}");
+                read += 1;
+            }
+        }
+        assert!(read >= words.len());
+    }
+
     fn line(target: &str, argv: &[&str]) -> Vec<String> {
         let argv: Vec<OsString> = argv.iter().map(OsString::from).collect();
         Road::to(&Target::parse(target).unwrap())
@@ -1121,7 +1139,6 @@ mod tests {
     fn caches_are_named_for_the_user() {
         let road = Road::to(&Target::parse("docker://box?user=7:8").unwrap());
         assert_eq!(road.cache(), "/tmp/hmz-7");
-        assert_eq!(road.mirrors(), "/tmp/hmz-mirrors-7");
         assert!(road.owned());
         let road = Road::to(&Target::parse("ssh://h").unwrap());
         assert_eq!(road.cache(), "${XDG_CACHE_HOME:-$HOME/.cache}/hmz");
@@ -1142,13 +1159,9 @@ mod tests {
         let road = Road::to(&Target::parse("exec://box?argv=/bin/run").unwrap());
         assert!(!road.quotes());
         assert_eq!(road.cache(), REMOTE_CACHE);
-        assert_eq!(road.mirrors(), REMOTE_MIRRORS);
         assert!(!road.owned());
-        let road = Road::to(
-            &Target::parse("exec://box?argv=/bin/run&cache=/c&mirrors=/m&owned=1").unwrap(),
-        );
+        let road = Road::to(&Target::parse("exec://box?argv=/bin/run&cache=/c&owned=1").unwrap());
         assert_eq!(road.cache(), "/c");
-        assert_eq!(road.mirrors(), "/m");
         assert!(road.owned());
     }
 

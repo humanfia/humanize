@@ -52,9 +52,9 @@ async fn it_is_named_by_nothing_and_placed_on_this_machine() {
 
     assert_eq!((here.env.driver(), here.env.provider()), ("local", ""));
     assert_eq!(placement.env, "");
-    assert_eq!(placement.wire.driver, "local");
-    assert_eq!(placement.wire.workdir, here.home.work().to_str().unwrap());
-    assert_eq!(placement.wire.anchor, None);
+    assert_eq!(placement.spot.driver, "local");
+    assert_eq!(placement.spot.workdir, here.home.work().to_str().unwrap());
+    assert_eq!(placement.spot.anchor, None);
     let has = here.env.hardware();
     assert!(has.cpus >= 1 && has.memory > 0);
     assert!(here.env.available());

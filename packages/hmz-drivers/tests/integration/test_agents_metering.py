@@ -15,16 +15,11 @@ import pytest
 
 from codex_driver.agent import CodexAgent
 from codex_driver.config import CodexAgentConfig
-from hmz.coganchor import prices
-from hmz.coganchor.agents import (
-    AgentBase,
-    AgentConfig,
-    Event,
-    Failed,
-    StreamSessionBase,
-    Usage,
-)
 from hmz.drivers._internal.model.budget import Billing, Counting
+from hmz.harnessdrivers._engine import prices
+from hmz.harnessdrivers._engine.base import AgentBase, StreamSessionBase
+from hmz.harnessdrivers._engine.config import AgentConfig
+from hmz.harnessdrivers._engine.event import Event, Failed, Usage
 from tests.support.doubles_agents import standins
 
 if TYPE_CHECKING:
@@ -32,7 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents.metering import Charge
+    from hmz.harnessdrivers._engine.metering import Charge
 
 
 def _priced(dollars: float) -> list[dict[str, object]]:
@@ -121,11 +116,13 @@ def test_what_codex_says_of_a_turn_late_is_charged_to_it_at_its_model(
     held.install("codex", CODEX)
     tiered: list[tuple[dict[str, float], str]] = []
 
-    def tiers(request: Mapping[str, float], model: str) -> dict[str, float]:
+    def tiers(
+        request: Mapping[str, float], model: str, **_: object
+    ) -> dict[str, float]:
         tiered.append((dict(request), model))
         return {}
 
-    monkeypatch.setattr(prices, "tiered", tiers)
+    monkeypatch.setattr(prices.Listing, "tiered", staticmethod(tiers))
     agent = CodexAgent(CodexAgentConfig(model="gpt-a", effort=""))
     session = agent.new()
     charged: list[dict[str, float]] = []

@@ -19,7 +19,10 @@ async fn asks(ask: Ask) -> RpcResult {
     let at = workspace::named(&ask, true)?;
     let slot = workspace::slot(ask.said("slot"), false)?;
     let hosted = ask.app.hosts.get(&at, &slot);
-    let hosted = hosted.ok_or_else(|| RpcError::conflict(NO_FLOW))?;
+    let hosted = hosted.ok_or_else(|| {
+        let kept_from = ask.app.hosts.kept_from(&at, &slot);
+        kept_from.unwrap_or_else(|| RpcError::conflict(NO_FLOW))
+    })?;
     let mut said = ask.but(&["workspace", "slot", "idem"]);
     said.insert("do".into(), Value::from(ask.method.as_str()));
     hosted.env(said).await

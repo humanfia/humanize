@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import gc
-import os
 import threading
 import time
 import weakref
@@ -16,19 +15,12 @@ import psutil
 import pytest
 
 from codex_driver.agent import CodexAgent
-from hmz.coganchor.agents import (
-    AgentBase,
-    Event,
-    Failed,
-    SessionBase,
-    Stopped,
-)
-from hmz.coganchor.homes import Home
+from hmz.harnessdrivers._engine.event import Event, Failed, Stopped
 from tests.support.daemon.agents_helpers import CODEX_CONFIG as CONFIG
 from tests.support.doubles_agents import CODEX, Standins, standins
 
 if TYPE_CHECKING:
-    from hmz.coganchor.homes import Virtual
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
 
 
 @pytest.fixture
@@ -153,98 +145,6 @@ def test_a_cut_before_the_turn_has_a_server_ends_it_before_anything_is_sent(
         agent.stop()
 
 
-def test_a_start_finishing_after_stop_is_reaped_and_refused(
-    codex: Standins, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    agent = CodexAgent(CONFIG)
-    entered, released = threading.Event(), threading.Event()
-    spawn = agent.spawned
-    failures: list[Failed] = []
-    homes: list[Path] = []
-
-    def paused(
-        argv: list[str],
-        cwd: str = "",
-        home: Home | None = None,
-        virtual: Virtual | None = None,
-    ) -> list[str]:
-        assert home is not None
-        homes.append(home.at)
-        entered.set()
-        assert released.wait(10)
-        return spawn(argv, cwd, home, virtual)
-
-    def starting() -> None:
-        try:
-            _ = agent.server
-        except Failed as error:
-            failures.append(error)
-
-    monkeypatch.setattr(agent, "spawned", paused)
-    worker = threading.Thread(target=starting)
-    worker.start()
-    try:
-        assert entered.wait(10)
-        agent.stop()
-        released.set()
-        worker.join(10)
-        assert not worker.is_alive()
-        assert len(failures) == 1
-        assert homes
-        assert all(not home.exists() for home in homes)
-        if codex.calls():
-            _reaped(codex)
-    finally:
-        released.set()
-        worker.join(10)
-        agent.stop()
-        _killed(codex)
-
-
-def test_owner_stop_joins_a_retired_servers_in_progress_writeback(
-    codex: Standins, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A retired server already going down is still waited for when its agent stops."""
-    agent = CodexAgent(CONFIG)
-    old = agent.server
-    old.share()
-    agent.reconfigure(replace(CONFIG, web_search=False))
-    assert agent.server is not old
-    entered, released, joined = (threading.Event() for _ in range(3))
-    drop, stop = Home.drop, old.stop
-
-    def flushing(home: Home) -> None:
-        if home is old.home:
-            entered.set()
-            assert released.wait(10)
-        drop(home)
-
-    def stopping() -> None:
-        if entered.is_set():
-            joined.set()
-        stop()
-
-    monkeypatch.setattr(Home, "drop", flushing)
-    monkeypatch.setattr(old, "stop", stopping)
-    draining = threading.Thread(target=old.give)
-    closing = threading.Thread(target=agent.stop)
-    draining.start()
-    try:
-        assert entered.wait(10)
-        _ = agent.server
-        closing.start()
-        assert joined.wait(5)
-        assert closing.is_alive()
-    finally:
-        released.set()
-        draining.join(10)
-        if closing.ident is not None:
-            closing.join(10)
-        agent.stop()
-    assert not draining.is_alive()
-    assert not closing.is_alive()
-
-
 def test_a_refused_introduction_reaps_the_process_before_dropping_its_home(
     codex: Standins,
 ) -> None:
@@ -265,33 +165,6 @@ for line in sys.stdin:
     finally:
         agent.stop()
         _killed(codex)
-
-
-def test_stop_returns_and_drops_the_home_of_a_server_its_group_signal_misses(
-    codex: Standins, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A group that refuses the signal neither holds the stop nor keeps the virtual home."""
-    agent = CodexAgent(CONFIG)
-    _ = agent.server
-    refused: list[int] = []
-
-    def refuse(pgid: int, signum: int) -> None:
-        refused.append(signum)
-        raise PermissionError(pgid)
-
-    monkeypatch.setattr(os, "killpg", refuse)
-    stopping = threading.Thread(target=agent.stop)
-    try:
-        stopping.start()
-        stopping.join(30)
-        assert not stopping.is_alive()
-        assert refused
-        _reaped(codex)
-    finally:
-        monkeypatch.undo()
-        _killed(codex)
-        stopping.join(10)
-        agent.stop()
 
 
 def test_stop_reaps_a_transport_waiting_for_its_initialization_response(
@@ -405,48 +278,12 @@ def test_stopped_servers_are_released_and_collection_still_stops_live_ones(
         del agent
         gc.collect()
         assert owner() is None
-        _reaped(codex)
+        # Which waits for nothing on the thread that collects it.
+        until = time.monotonic() + 20
+        while any(psutil.pid_exists(one.pid) for one in codex.calls()):
+            assert time.monotonic() < until
+            time.sleep(0.01)
     finally:
         if remaining := owner():
             remaining.stop()
-        _killed(codex)
-
-
-def test_a_server_started_after_one_killed_finds_the_conversation_it_left(
-    codex: Standins, tmp_path: Path
-) -> None:
-    """A path the state database has in a home never dropped is followed as the next starts.
-
-    A server killed with its process group -- its `hmz` with it -- never drops its home, and the
-    temporary directory that home was in is cleaned away later: codex 0.172 then refuses the
-    conversation as `missing source rollout`, since a paginated thread's recorded path is the
-    only one it reads.
-    """
-    import sqlite3
-
-    real = tmp_path / "home" / ".codex"
-    ident = "01a21acd-8ba4-7513-870b-18adf59bb0c9"
-    under = Path("sessions") / "2026" / "12" / "10"
-    rollout = real / under / f"rollout-2026-12-10T00-00-00-{ident}.jsonl"
-    rollout.parent.mkdir(parents=True)
-    rollout.write_text("{}\n")
-    state = real / "state_5.sqlite"
-    gone = tmp_path / "hmz.d34dh0m3" / "hmz.k1ll3d00" / under / rollout.name
-    with sqlite3.connect(state) as connection:
-        connection.execute("create table threads (id text, rollout_path text)")
-        connection.execute("insert into threads values (?, ?)", (ident, str(gone)))
-    connection.close()
-
-    agent = CodexAgent(CONFIG)
-    try:
-        assert agent.server is not None
-        with sqlite3.connect(state) as connection:
-            (said,) = connection.execute(
-                "select rollout_path from threads where id = ?", (ident,)
-            ).fetchone()
-        connection.close()
-        assert said == os.path.realpath(rollout)
-        assert Path(said).is_file()
-    finally:
-        agent.stop()
         _killed(codex)

@@ -89,7 +89,7 @@ test('a client refused for its version says why and tries no more', async () => 
     methods: {
       'session.hello': () => {
         hellos++
-        throw new RpcError(426, 'held for frontends by a newer Humanize; `hmz` of it reads it', { protocol: '4.0.0' })
+        throw new RpcError(426, 'held for frontends by a newer Humanize; `hmz` of it reads it', { protocol: '9.0.0' })
       },
     },
   })

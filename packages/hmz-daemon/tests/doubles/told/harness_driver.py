@@ -49,7 +49,7 @@ def fails() -> None:
 def serve(method: str, params: dict) -> object:
     match method:
         case "driver.hello":
-            return {"protocol": "1"}
+            return {"protocol": "1", "starts": "owner"}
         case "driver.info":
             while (HERE / "info.wait").exists():
                 time.sleep(0.01)

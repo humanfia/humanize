@@ -29,8 +29,6 @@ from kimi_driver.kimi_agent import (
 )
 from tests.support import standing
 
-from ..support import client
-
 
 @pytest.fixture(autouse=True)
 def _alone(
@@ -41,7 +39,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 #: Where the package is, as Humanize ships it.

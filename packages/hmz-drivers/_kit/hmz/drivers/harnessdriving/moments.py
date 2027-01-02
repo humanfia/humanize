@@ -12,8 +12,8 @@ from hmz.drivers._internal.wire import Fault
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from hmz.coganchor.agents import Occasion, Question, Verdict
-    from hmz.coganchor.agents.hooks import Hung
+    from hmz.harnessdrivers._engine.event import Question
+    from hmz.harnessdrivers._engine.hooks import Hung, Occasion, Verdict
 
     from .session import Session
 
@@ -67,7 +67,7 @@ class Moments:
 
         A CLI that asks through a hook table of its own runs a program before every tool.
         """
-        from hmz.coganchor.agents import Moment
+        from hmz.harnessdrivers._engine.hooks import Moment
 
         wanted = "pre_tool_use" in hung
         if wanted and self._pre is None:
@@ -84,7 +84,7 @@ class Moments:
 
     def _moment(self, occasion: Occasion) -> Verdict | None:
         """Asks what is to be done about a moment, and does it where the harness can."""
-        from hmz.coganchor.agents import Verdict
+        from hmz.harnessdrivers._engine.hooks import Verdict
 
         name = _NAMES[occasion.moment.value]
         gate = _GATES.get(name)
@@ -185,7 +185,7 @@ class Tool:
         Raises:
           ToolFailed: It failed, in the words the agent reads.
         """
-        from hmz.coganchor.agents import ToolFailed
+        from hmz.harnessdrivers._engine.tools import ToolFailed
 
         call = {"mode": "mcp", "tool": self.name, "arguments": dict(given)}
         said = _invoked(self.session, call)

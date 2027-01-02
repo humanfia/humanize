@@ -25,23 +25,17 @@ from codex_driver.agent import (
     turning,
 )
 from codex_driver.config import CodexAgentConfig
-from hmz.coganchor import AnchorConfig, fence, models, nous, prices, providers
-from hmz.coganchor.agents import (
-    Failed,
-    Moment,
-    Question,
-    Unrecoverable,
-    Verdict,
-)
-from hmz.coganchor.agents.base import KEEPING
-from hmz.coganchor.fence import READ, WRITE, Fence
-from hmz.coganchor.machines import AnchoredConfig
-from hmz.coganchor.types import Graph, Node, Nous
-from hmz.drivers._internal.model.accounts import Model
+from hmz.drivers._internal.fence import READ, WRITE
+from hmz.drivers._internal.model.accounts import Model, Provider
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
+from hmz.drivers._internal.model.nous import Graph, Node, Nous
 from hmz.drivers._internal.steering import NotOpenError
+from hmz.harnessdrivers._engine import models, prices, providers
+from hmz.harnessdrivers._engine.base import KEEPING
+from hmz.harnessdrivers._engine.event import Failed, Question, Unrecoverable
+from hmz.harnessdrivers._engine.hooks import Moment, Verdict
+from hmz.harnessdrivers._shared.placed import grant
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import Process, Spawner, fenceable, offering
 from tests.support.daemon.agents_helpers import (
     CodexServer as _Server,
 )
@@ -60,15 +54,17 @@ from tests.support.daemon.agents_helpers import (
 from tests.support.daemon.agents_helpers import (
     codex_servers as _servers,
 )
+from tests.support.harness.doubles_u4 import Process, Spawner, offering
 from tests.support.homes import setting
 
-from ..support import client
-from ..support.doubles_controller import controlled
+from ..support import book
+from ..support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from hmz.coganchor.agents import Occasion, Usage
+    from hmz.harnessdrivers._engine.event import Usage
+    from hmz.harnessdrivers._engine.hooks import Occasion
 
 
 @pytest.fixture(autouse=True)
@@ -80,17 +76,11 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 #: What every agent here is made with unless a test says otherwise.
 _DEFAULTS: dict[str, Any] = {"model": "gpt-x", "effort": ""}
-
-
-def _holding(self: CodexAgent, fence: Fence) -> bool:
-    """`CodexAgent.holds` as it answers where Codex's own sandbox holds the fence."""
-    del self, fence
-    return True
 
 
 @pytest.fixture
@@ -109,21 +99,36 @@ def _agent(**given: Any) -> CodexAgent:
     return CodexAgent(CodexAgentConfig(**_DEFAULTS | given))
 
 
-def _fence(where: Path, local: str = WRITE, *, online: bool = True) -> Fence:
-    """A fence reading everything and giving the workdir `local`."""
-    return Fence.of(
-        rules=[("/", READ), (".", local)],
-        online=online,
-        workdir=where,
-        home=where / "home",
-    )
+def _held(
+    at: Path,
+    local: str | None = WRITE,
+    *,
+    online: bool = True,
+    native: bool = False,
+    **given: Any,
+) -> CodexAgent:
+    """An agent whose owner starts its Codex, in `at`, reading everything and `at` as `local`.
+
+    Or, for None, held to nothing. `native` is what the machine's settings say of it.
+    """
+    agent = _agent(**given)
+    if native:
+        setting("sandbox", "native", value=["codex"])
+    if local is not None:
+        agent.owned = Scripted(at / agent.id, at / "home").session(
+            at,
+            [("/", READ), (str(at), local)],
+            online=online,
+            native=native,
+            fenced=not native,
+        )
+    return agent
 
 
 @pytest.fixture
-def fenced(monkeypatch: pytest.MonkeyPatch) -> Callable[..., Fence]:
-    """Fences this machine is taken to be able to put up, made as :func:`_fence` makes them."""
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    return _fence
+def starts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Has Codex's own sandbox start on this machine."""
+    monkeypatch.setattr("codex_driver.agent._starts", lambda: True)
 
 
 class _Shape(BaseModel):
@@ -141,16 +146,20 @@ class _Shape(BaseModel):
             "fast",
             {"approvalPolicy": "never", "sandbox": "danger-full-access"},
         ),
-        (None, "default", {}),
-        (None, "fast", {}),
+        (
+            None,
+            "default",
+            {"approvalPolicy": "never", "sandbox": "danger-full-access"},
+        ),
+        (None, "fast", {"approvalPolicy": "never", "sandbox": "danger-full-access"}),
     ],
 )
-def test_sandboxing_is_read_off_the_fence_beside_the_tier(
+def test_sandboxing_is_read_off_the_permission_beside_the_tier(
     tmp_path: Path, local: str | None, tier: str, expected: dict[str, str]
 ) -> None:
-    """A fence writing nothing is `read-only`, one that writes is full access, none silence."""
+    """One writing nothing is `read-only`, one that writes or is held to nothing is full access."""
     service = "priority" if tier == "fast" else "default"
-    held = sandboxing(None if local is None else _fence(tmp_path, local), tier)
+    held = sandboxing(grant(_held(tmp_path, local)), tier)
     assert held == {"serviceTier": service} | expected
     assert "sandbox" not in turning(held)
     assert turning(held) == {
@@ -904,12 +913,11 @@ def test_goals_cannot_be_disabled_once_a_server_ran_with_them(
 def test_the_sandbox_goes_with_the_thread_and_the_policy_with_each_turn(
     spawner: Spawner,
     server: _Server,
-    fenced: Callable[..., Fence],
     tmp_path: Path,
     local: str,
     sandbox: str,
 ) -> None:
-    _agent(fence=fenced(tmp_path, local), service_tier="fast").new(tmp_path)("hi")
+    _held(tmp_path, local, service_tier="fast").new(tmp_path)("hi")
     (opened,) = server.called("thread/start")
     assert (opened["sandbox"], opened["approvalPolicy"]) == (sandbox, "never")
     (turned,) = server.called("turn/start")
@@ -918,21 +926,11 @@ def test_the_sandbox_goes_with_the_thread_and_the_policy_with_each_turn(
     assert turned["serviceTier"] == "priority"
 
 
-def test_an_agent_with_no_fence_is_told_nothing_of_what_it_may_do(
-    spawner: Spawner, server: _Server, tmp_path: Path
-) -> None:
-    """Driven by hand: Codex is left at its own defaults, an approval policy said or not."""
-    _agent(approvals="untrusted").new(tmp_path)("hi")
-    (opened,) = server.called("thread/start")
-    (turned,) = server.called("turn/start")
-    for said in (opened, turned):
-        assert not {"sandbox", "sandboxPolicy", "approvalPolicy"} & set(said)
-
-
+@pytest.mark.parametrize("local", [WRITE, None])
 def test_an_approval_policy_of_its_own_replaces_never(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path, local: str | None
 ) -> None:
-    _agent(fence=fenced(tmp_path), approvals="untrusted").new(tmp_path)("hi")
+    _held(tmp_path, local, approvals="untrusted").new(tmp_path)("hi")
     (opened,) = server.called("thread/start")
     assert opened["approvalPolicy"] == "untrusted"
     assert opened["sandbox"] == "danger-full-access"
@@ -1238,10 +1236,10 @@ _READ_ONLY_FORBIDDEN = {
 
 
 def test_full_access_the_installation_forbids_is_stepped_down_and_remembered(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     server.refusing["thread/start"] = dict(_FORBIDS)
-    agent = _agent(fence=fenced(tmp_path))
+    agent = _held(tmp_path)
     agent.new(tmp_path)("hi")
     refused, stepped = server.called("thread/start")
     assert refused["sandbox"] == "danger-full-access"
@@ -1255,11 +1253,11 @@ def test_full_access_the_installation_forbids_is_stepped_down_and_remembered(
 
 
 def test_forbidden_full_access_is_stepped_down_under_an_approval_policy_of_its_own(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     """`untrusted`, as while a permission-request hook is hung, goes down with the sandbox."""
     server.refusing["thread/start"] = dict(_FORBIDS)
-    agent = _agent(fence=fenced(tmp_path), approvals="untrusted")
+    agent = _held(tmp_path, approvals="untrusted")
     agent.new(tmp_path)("hi")
     agent.new(tmp_path)("again")
     refused, stepped, again = server.called("thread/start")
@@ -1278,11 +1276,11 @@ def test_forbidden_full_access_is_stepped_down_under_an_approval_policy_of_its_o
 
 
 def test_never_said_as_its_own_asks_alike_on_every_turn_once_stepped_down(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     """`never` is what the fence is told already, so a step down asks on every turn."""
     server.refusing["thread/start"] = dict(_FORBIDS)
-    agent = _agent(fence=fenced(tmp_path), approvals="never")
+    agent = _held(tmp_path, approvals="never")
     agent.new(tmp_path)("hi")
     agent.new(tmp_path)("again")
     _, *stepped = server.called("thread/start")
@@ -1293,11 +1291,11 @@ def test_never_said_as_its_own_asks_alike_on_every_turn_once_stepped_down(
 
 
 def test_requirements_read_as_the_server_starts_choose_before_any_thread_is_refused(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     """`never` forbidden: full access asking, where this client grants what it asks."""
     server.requirements = {"allowedApprovalPolicies": ["on-request", "untrusted"]}
-    _agent(fence=fenced(tmp_path)).new(tmp_path)("hi")
+    _held(tmp_path).new(tmp_path)("hi")
     assert [method for method, _ in server.calls][:3] == [
         "initialize",
         "initialized",
@@ -1314,13 +1312,13 @@ def test_requirements_read_as_the_server_starts_choose_before_any_thread_is_refu
 
 
 def test_permission_profiles_the_requirements_name_are_read_as_the_sandboxes(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     server.requirements = {
         "allowedSandboxModes": ["danger-full-access"],
         "allowedPermissionProfiles": {":workspace": True, ":danger-full-access": False},
     }
-    _agent(fence=fenced(tmp_path)).new(tmp_path)("hi")
+    _held(tmp_path).new(tmp_path)("hi")
     (opened,) = server.called("thread/start")
     assert (opened["sandbox"], opened["approvalPolicy"]) == (
         "workspace-write",
@@ -1345,14 +1343,13 @@ def test_permission_profiles_the_requirements_name_are_read_as_the_sandboxes(
 def test_requirements_nothing_will_do_under_fail_before_a_thread_is_opened(
     spawner: Spawner,
     server: _Server,
-    fenced: Callable[..., Fence],
     tmp_path: Path,
     requirements: dict[str, Any],
     approvals: str,
 ) -> None:
     """No sandbox at all, a hook never asked, or a model reviewing: none is run at all."""
     server.requirements = requirements
-    agent = _agent(fence=fenced(tmp_path), approvals=approvals)
+    agent = _held(tmp_path, approvals=approvals)
     with pytest.raises(Failed, match="configRequirements/read") as failed:
         agent.new(tmp_path)("hi")
     assert "allow approval policies" in str(failed.value)
@@ -1363,14 +1360,13 @@ def test_requirements_nothing_will_do_under_fail_before_a_thread_is_opened(
 def test_a_refused_read_only_sandbox_is_widened_where_the_fence_holds_it(
     spawner: Spawner,
     server: _Server,
-    fenced: Callable[..., Fence],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Around Codex here, the fence holds the writes the wider sandbox would allow."""
     monkeypatch.setattr("sys.platform", "linux")
     server.refusing["thread/start"] = dict(_READ_ONLY_FORBIDDEN)
-    _agent(fence=fenced(tmp_path, READ)).new(tmp_path)("hi")
+    _held(tmp_path, READ).new(tmp_path)("hi")
     refused, widened = server.called("thread/start")
     assert refused["sandbox"] == "read-only"
     assert (widened["sandbox"], widened["approvalPolicy"]) == (
@@ -1380,10 +1376,10 @@ def test_a_refused_read_only_sandbox_is_widened_where_the_fence_holds_it(
 
 
 def test_a_turn_refused_for_requirements_picks_its_thread_up_under_what_they_leave(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     """Requirements that changed under a running server, or one too old to be asked."""
-    session = _agent(fence=fenced(tmp_path)).new(tmp_path)
+    session = _held(tmp_path).new(tmp_path)
     session("hi")
     server.refusing["turn/start"] = dict(_NEVER_FORBIDDEN)
     assert session("again") == "done"
@@ -1400,7 +1396,7 @@ def test_a_turn_refused_for_requirements_picks_its_thread_up_under_what_they_lea
 
 
 def test_a_refusal_that_leaves_nothing_fails_naming_where_it_was_set(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     """Requirements that changed after they were read, said as Codex's own code names them."""
     server.requirements = {"allowedApprovalPolicies": ["never", "untrusted"]}
@@ -1410,7 +1406,7 @@ def test_a_refusal_that_leaves_nothing_fails_naming_where_it_was_set(
         " allowed set [Never] (set by /etc/codex/requirements.toml)",
     }
     with pytest.raises(Failed, match=r"/etc/codex/requirements\.toml") as failed:
-        _agent(fence=fenced(tmp_path), approvals="untrusted").new(tmp_path)("hi")
+        _held(tmp_path, approvals="untrusted").new(tmp_path)("hi")
     assert "refused: untrusted" in str(failed.value)
     assert len(server.called("thread/start")) == 1
 
@@ -1419,10 +1415,9 @@ def test_a_thread_codex_s_sandbox_holds_asks_where_never_is_forbidden_and_is_ref
     spawner: Spawner,
     server: _Server,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    starts: None,
 ) -> None:
     """A yes is a command run outside the one sandbox that holds the fence."""
-    monkeypatch.setattr(CodexAgent, "holds", _holding)
     server.requirements = {"allowedApprovalPolicies": ["on-request"]}
 
     def asks(proc: Process, thread: str, turn: str) -> None:
@@ -1436,10 +1431,7 @@ def test_a_thread_codex_s_sandbox_holds_asks_where_never_is_forbidden_and_is_ref
         server.after[901] = lambda: _says(_message("done"))(proc, thread, turn)
 
     server.turns = [asks]
-    held = Fence.of(
-        rules=[(".", WRITE)], online=False, workdir=tmp_path, home=tmp_path / "home"
-    )
-    _agent(fence=held).new(tmp_path)("hi")
+    _held(tmp_path, online=False, native=True).new(tmp_path)("hi")
     (opened,) = server.called("thread/start")
     assert (opened["sandbox"], opened["approvalPolicy"]) == (
         "workspace-write",
@@ -1453,24 +1445,20 @@ def test_a_thread_codex_s_sandbox_holds_is_never_opened_wider_or_writing_less(
     spawner: Spawner,
     server: _Server,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    starts: None,
 ) -> None:
     """Full access steps outside the one sandbox; `read-only` refuses what the fence writes."""
-    monkeypatch.setattr(CodexAgent, "holds", _holding)
     server.requirements = {"allowedSandboxModes": ["read-only", "danger-full-access"]}
-    held = Fence.of(
-        rules=[(".", WRITE)], online=False, workdir=tmp_path, home=tmp_path / "home"
-    )
     with pytest.raises(Failed, match="sandbox workspace-write"):
-        _agent(fence=held).new(tmp_path)("hi")
+        _held(tmp_path, online=False, native=True).new(tmp_path)("hi")
     assert not server.called("thread/start")
 
 
 def test_a_step_down_is_told_once_to_each_agent_watching(
-    spawner: Spawner, server: _Server, fenced: Callable[..., Fence], tmp_path: Path
+    spawner: Spawner, server: _Server, tmp_path: Path
 ) -> None:
     told: dict[str, list[str]] = {}
-    agents = [_agent(fence=fenced(tmp_path)) for _ in range(2)]
+    agents = [_held(tmp_path) for _ in range(2)]
     for agent in agents:
         agent.watch(
             lambda who, _session, event: (
@@ -1491,23 +1479,18 @@ def test_a_step_down_is_told_once_to_each_agent_watching(
 
 
 def test_a_native_codex_cut_off_the_network_is_not_configured_from_this_machines(
-    spawner: Spawner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    spawner: Spawner, tmp_path: Path
 ) -> None:
     """The target's Codex runs the command, so this machine's features say nothing of it."""
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    # The target is asked only whether it can fence: what was started on the way matters.
-    far = controlled(monkeypatch)
-    far.info["fence"] = {"fs": True, "net": True}
-    far.dirs.add(str(tmp_path))
     spawner.script = lambda proc: proc.exit(255)
-    anchor = AnchorConfig(target="ssh://box", workspace=str(tmp_path), native=True)
-    offline = Fence.of(
-        rules=[("/", READ), (".", WRITE)],
+    agent = _agent()
+    agent.owned = Scripted(tmp_path / "owner").session(
+        tmp_path,
+        [("/", READ), (str(tmp_path), WRITE)],
         online=False,
-        workdir=tmp_path,
-        home=tmp_path / "home",
+        afar=True,
+        where="there",
     )
-    agent = _agent(machine=AnchoredConfig(anchor=anchor), fence=offline)
     with contextlib.suppress(Exception):
         agent.new(tmp_path)("hi")
     assert spawner.started
@@ -1534,7 +1517,6 @@ def test_a_server_that_goes_away_fails_the_turn(
 def test_an_approval_is_granted_under_a_fence_unless_a_hook_refuses(
     spawner: Spawner,
     server: _Server,
-    fenced: Callable[..., Fence],
     tmp_path: Path,
     local: str | None,
     refuse: bool,
@@ -1561,7 +1543,7 @@ def test_an_approval_is_granted_under_a_fence_unless_a_hook_refuses(
         server.after[900] = lambda: _says(_message("done"))(proc, thread, turn)
 
     server.turns = [asks]
-    agent = _agent(fence=None if local is None else fenced(tmp_path, local))
+    agent = _held(tmp_path, local)
     agent.hooks.on(Moment.PERMISSION_REQUEST, hook)
     agent.new(tmp_path)("hi")
     (reply,) = [one for one in server.replies if one.get("id") == 900]
@@ -2009,8 +1991,8 @@ def test_a_recalled_thread_is_forked_by_a_codex_run_here_for_another_machine(
 ) -> None:
     """Brought in where this Codex keeps its threads, which it finds by id: no copy per place.
 
-    Its work is on another machine, at `/far/desk` as that machine names it, and it runs here
-    in this machine's mirror of that work -- where the fork is cut.
+    Its work is on another machine, and it runs here in this machine's mirror of that work --
+    where the fork is cut.
     """
     home = tmp_path / "home"
     monkeypatch.setenv("CODEX_HOME", str(home))
@@ -2021,10 +2003,10 @@ def test_a_recalled_thread_is_forked_by_a_codex_run_here_for_another_machine(
     kept = tmp_path / "snapshot"
     (kept / rollout).parent.mkdir(parents=True)
     (kept / rollout).write_text('{"payload": {"id": "told"}}\n')
-    anchor = AnchorConfig(target="ssh://box", workspace="/far", shadow=str(mirror))
-    agent = _agent(machine=AnchoredConfig(anchor=anchor))
+    agent = _agent()
+    agent.owned = Scripted(tmp_path / "owner", home).session(mirror / "desk", afar=True)
 
-    agent.recall("told", kept, "/far/desk").fork()("go on")
+    agent.recall("told", kept, mirror / "desk").fork()("go on")
 
     (forked,) = server.called("thread/fork")
     assert (forked["threadId"], forked["cwd"]) == ("told", str(mirror / "desk"))
@@ -2090,18 +2072,14 @@ def test_a_shell_command_is_the_servers_own_and_answers_with_its_output(
     assert session.id == "th-1"
 
 
-def test_a_shell_command_is_left_to_the_chat_where_codex_s_sandbox_holds_the_fence(
+def test_a_shell_command_is_left_to_the_chat_where_codex_s_sandbox_holds_it(
     spawner: Spawner,
     server: _Server,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    starts: None,
 ) -> None:
     """The server's shell command runs unsandboxed, and nothing else is around Codex."""
-    monkeypatch.setattr(CodexAgent, "holds", _holding)
-    held = Fence.of(
-        rules=[(".", WRITE)], online=True, workdir=tmp_path, home=tmp_path / "home"
-    )
-    session = _agent(fence=held).new(tmp_path)
+    session = _held(tmp_path, online=True, native=True).new(tmp_path)
     shell = [one for one in session.natives() if one.sigil == "!"]
     assert [one.how for one in shell] == ["emulate"]
     _native(session, "!rm -rf /")
@@ -2114,14 +2092,10 @@ def test_a_thread_codex_s_sandbox_holds_is_opened_in_it_and_asks_nothing(
     spawner: Spawner,
     server: _Server,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    starts: None,
 ) -> None:
     """Full access may be forbidden and stepped down to asking, and a yes leaves the sandbox."""
-    monkeypatch.setattr(CodexAgent, "holds", _holding)
-    held = Fence.of(
-        rules=[(".", WRITE)], online=False, workdir=tmp_path, home=tmp_path / "home"
-    )
-    _agent(fence=held).new(tmp_path)("hi")
+    _held(tmp_path, online=False, native=True).new(tmp_path)("hi")
     (opened,) = server.called("thread/start")
     assert (opened["sandbox"], opened["approvalPolicy"]) == ("workspace-write", "never")
     (turned,) = server.called("turn/start")
@@ -2143,6 +2117,23 @@ def test_a_skill_and_a_file_named_in_a_line_go_as_items_beside_it(
         {"type": "text", "text": line},
         {"type": "skill", "name": "lint", "path": "/s/lint/SKILL.md"},
         {"type": "mention", "name": "a.py", "path": str(tmp_path / "a.py")},
+    ]
+
+
+@pytest.mark.parametrize("printed", ["one\n\ntwo", "see @a.py"])
+def test_what_a_command_printed_after_a_line_names_no_file_and_hides_none(
+    spawner: Spawner, server: _Server, tmp_path: Path, printed: str
+) -> None:
+    (tmp_path / "a.py").write_text("x = 1\n")
+    (tmp_path / "shot.png").write_bytes(b"\x89PNG")
+    # As a chat hands on what its `!` commands printed.
+    ran = f"<bash-input>cat it</bash-input>\n<bash-stdout>{printed}</bash-stdout>"
+    prompt = f"@shot.png what is this?\n\n{ran}"
+    _native(_agent().new(tmp_path), prompt)
+    (turned,) = server.called("turn/start")
+    assert turned["input"] == [
+        {"type": "localImage", "path": str(tmp_path / "shot.png")},
+        {"type": "text", "text": prompt},
     ]
 
 
@@ -2214,18 +2205,14 @@ def test_a_review_answers_with_its_findings_and_is_priced_at_the_model(
     assert dict(result.tokens) == {"gpt-x": 15}
 
 
-def test_a_review_waits_for_a_turn_held_to_a_fence_codex_s_sandbox_holds(
+def test_a_review_waits_for_a_turn_that_codex_s_sandbox_holds(
     spawner: Spawner,
     server: _Server,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    starts: None,
 ) -> None:
     """`review/start` takes no sandbox: it runs at what the thread's last turn was sent."""
-    monkeypatch.setattr(CodexAgent, "holds", _holding)
-    held = Fence.of(
-        rules=[(".", WRITE)], online=False, workdir=tmp_path, home=tmp_path / "home"
-    )
-    session = _agent(fence=held).new(tmp_path)
+    session = _held(tmp_path, online=False, native=True).new(tmp_path)
     assert "held to its fence yet" in _native(session, "/review")
     assert not server.called("review/start")
     session("hi")
@@ -2313,8 +2300,8 @@ def test_goal_turn_effort_follows_role_precedence(
 def test_pinned_goal_stream_and_fork_use_one_thread(
     server: _Server, tmp_path: Path
 ) -> None:
-    nous.put(Nous("pinned", graph=Graph("p", (Node("p", use="codex/gpt-x:low"),))))
-    nous.put(Nous("nested", graph=Graph("p", (Node("p", use="pinned"),))))
+    book.put(Nous("pinned", graph=Graph("p", (Node("p", use="codex/gpt-x:low"),))))
+    book.put(Nous("nested", graph=Graph("p", (Node("p", use="pinned"),))))
     agent = _agent(effort="low", nous="nested")
     session = agent.new(tmp_path)
     list(session.stream("plan", effort="high"))
@@ -2333,7 +2320,7 @@ def test_pinned_goal_stream_and_fork_use_one_thread(
 def test_balanced_goals_use_the_selected_accounts_pin(
     server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, other: str
 ) -> None:
-    providers.add("codex", "beta")
+    providers.lend(Provider("codex", "beta", way="login"), None)
 
     def listed(_cli: str, provider: str = "") -> tuple[Model, ...]:
         return (
@@ -2343,7 +2330,7 @@ def test_balanced_goals_use_the_selected_accounts_pin(
 
     monkeypatch.setattr(models, "offered", listed)
     node = Node("p", balance="round-robin", among=(("codex/gpt-x:low", 1), (other, 1)))
-    nous.put(Nous("mix", graph=Graph("p", (node,))))
+    book.put(Nous("mix", graph=Graph("p", (node,))))
     agent = _agent(nous="mix", effort="low")
     server.turns = [_met, _met, _met]
     first, second = agent.new(tmp_path), agent.new(tmp_path)
@@ -2364,7 +2351,7 @@ def test_skipping_an_ineligible_model_does_not_spend_the_balance_attempt(
         among=(("codex/gpt-x", 1), ("codex/gpt-y", 1)),
         spread=1,
     )
-    nous.put(Nous("pool", graph=Graph("p", (node,))))
+    book.put(Nous("pool", graph=Graph("p", (node,))))
     session = _agent(nous="pool").new(tmp_path)
     server.turns = [_met]
     assert session.pursue("ship", effort="high") == "met it"
@@ -2375,7 +2362,7 @@ def test_invalid_goal_pin_never_starts_a_server(
     spawner: Spawner, tmp_path: Path
 ) -> None:
     node = Node("p", balance="round-robin", among=(("codex/gpt-x:ultracode", 1),))
-    nous.put(Nous("bad", graph=Graph("p", (node,))))
+    book.put(Nous("bad", graph=Graph("p", (node,))))
     with pytest.raises(Failed) as raised:
         _agent(nous="bad").new(tmp_path).pursue("ship", effort="high")
     assert raised.value.fault == "missing"
@@ -2386,7 +2373,7 @@ def test_goal_fallback_keeps_watchers_usage_and_turn_ownership(
     server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
-    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    book.then("codex/gpt-x", ["codex/gpt-y"])
     server.turns = [_met]
     agent = _agent()
     session = agent.new(tmp_path)
@@ -2416,7 +2403,7 @@ def test_interrupted_goal_on_a_fallback_leaves_the_next_turn_alone(
     server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
-    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    book.then("codex/gpt-x", ["codex/gpt-y"])
     server.turns = [_met]
     agent = _agent()
     session = agent.new(tmp_path)
@@ -2504,7 +2491,7 @@ def test_native_file_and_skill_inputs_survive_effort_fallback(
     server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
-    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    book.then("codex/gpt-x", ["codex/gpt-y"])
     server.skills = [{"name": "lint", "path": "/s/lint/SKILL.md"}]
     (tmp_path / "README.md").write_text("hello")
     session = _agent().new(tmp_path)
@@ -2526,7 +2513,7 @@ def test_stand_in_rechecks_permissions_and_stops_every_server(
     spawner: Spawner, server: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
-    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    book.then("codex/gpt-x", ["codex/gpt-y"])
     agent = _agent(web_search=True)
     session = agent.new(tmp_path)
     list(session.stream("allowed", effort="high"))
@@ -2593,7 +2580,7 @@ def test_goal_fallback_skips_accounted_codex(
 
     monkeypatch.setattr(providers, "find", find)
     monkeypatch.setattr(models, "offered", offering(Model("claude-stand-in", ("low",))))
-    nous.then("claude/claude-stand-in", ["codex@gw/gpt-y"])
+    book.then("claude/claude-stand-in", ["codex@gw/gpt-y"])
     agent = ClaudeCodeAgent(
         ClaudeCodeAgentConfig(model="claude-stand-in", effort="", memory=False)
     )
@@ -2614,7 +2601,7 @@ def test_same_model_downstream_pin_beats_inherited_effort(
     inherited: str,
 ) -> None:
     monkeypatch.setattr(models, "offered", offering(Model("gpt-x", ("low",))))
-    nous.put(
+    book.put(
         Nous(
             "same-pin",
             graph=Graph(
@@ -2641,7 +2628,7 @@ def test_fork_after_effort_fallback_continues_parent_thread(
         "offered",
         offering(Model("gpt-x", ("low",)), Model("gpt-y", ("low", "high"))),
     )
-    nous.then("codex/gpt-x", ["codex/gpt-y"])
+    book.then("codex/gpt-x", ["codex/gpt-y"])
     session = _agent().new(tmp_path)
     list(session.stream("plan", effort="high"))
     child = session.fork()

@@ -1,6 +1,6 @@
 # Full repository verification across Ubuntu, macOS, and Windows: nightly on `main`, on every push
-# to `release/*`, by hand on any branch (`gh workflow run full-check.yml --ref <branch>`), and via
-# `workflow_call` from `publish.yml` before anything is built for release.
+# to `release/*`, and via `workflow_call` from `publish.yml` before anything is built for release.
+# Nothing starts it by hand: it has no `workflow_dispatch`.
 #
 # Three-stage topology:
 #   1. `dispatch`: validates that Ubuntu covers every suite, warms the shared Linux static musl debug
@@ -14,8 +14,6 @@
 #      `$GITHUB_STEP_SUMMARY`, manages the single `main is red` issue on `main`, and exits with the
 #      authoritative workflow status.
 #
-# `gh workflow run full-check.yml --ref <branch> -f runtimes='macos-0 windows-0'` tries those alone.
-#
 # docs/maintainer/ci.md has the rest.
 
 name: full-check
@@ -26,13 +24,6 @@ on:
   schedule:
     # 10:17 UTC: off the hour, when GitHub's scheduled runs can be delayed.
     - cron: "17 10 * * *"
-  workflow_dispatch:
-    inputs:
-      runtimes:
-        description: "Only these runtimes, by id with spaces between (`macos-0 windows-0`). None named: all."
-        type: string
-        required: false
-        default: ""
   workflow_call:
     inputs:
       post_issue:
@@ -43,11 +34,11 @@ on:
 
 permissions: {}
 
-# Per-branch concurrency: a newer push or dispatch on the same branch cancels an earlier run. One of
-# some runtimes alone cancels only one of the same. `github.workflow` is the caller's where one calls
-# this: a release and the checks of the branch it is on, `main` for an alpha, cancel neither.
+# Per-branch concurrency: a newer run on the same branch cancels an earlier one. `github.workflow` is
+# the caller's where one calls this: a release and the checks of the branch it is on, `main` for an
+# alpha, cancel neither.
 concurrency:
-  group: full-check-${{ github.workflow }}-${{ github.ref }}${{ inputs.runtimes && format('-{0}', inputs.runtimes) }}
+  group: full-check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -67,7 +58,6 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       expected: ${{ steps.plan.outputs.expected }}
       commit_subject: ${{ steps.plan.outputs.commit_subject }}
-      debug_bins: ${{ steps.plan.outputs.debug_bins }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,7 +66,6 @@ jobs:
       - name: Plan runtime matrix and verify suite coverage
         id: plan
         env:
-          ONLY: ${{ inputs.runtimes }}
           # Edit this single map to rebalance tasks across runtimes or add an Ubuntu one.
           # tests/integration/test_core_ci_filters.py verifies complete package and topic coverage.
           # A runtime runs `at_once` tasks at a time, in this order. The first `alone` of them run
@@ -302,22 +291,21 @@ jobs:
       # restore in ~2s instead of compiling Rust twice in parallel.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: coganchor-built
-        if: ${{ steps.plan.outputs.debug_bins == 'true' }}
         with:
           path: |
             target/debug/coganchor
             target/debug/hmz-connector
             target/debug/hmz-daemon
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/_kit/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-sdk-python/src/hmz/sdk/programs.sh', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/build.rs', 'packages/hmz-daemon/src/**', 'packages/hmz-drivers/*/hmz.toml', 'protocol/*/openrpc.json') }}
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-sdk-python/src/hmz/sdk/programs.sh', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/build.rs', 'packages/hmz-daemon/src/**', 'packages/hmz-drivers/*/hmz.toml', 'protocol/*/openrpc.json') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: ${{ steps.plan.outputs.debug_bins == 'true' && steps.coganchor-built.outputs.cache-hit != 'true' }}
+        if: steps.coganchor-built.outputs.cache-hit != 'true'
         with:
           shared-key: coganchor-musl
           save-if: false
 
       - name: Build static musl debug binaries
-        if: ${{ steps.plan.outputs.debug_bins == 'true' && steps.coganchor-built.outputs.cache-hit != 'true' }}
+        if: steps.coganchor-built.outputs.cache-hit != 'true'
         run: .github/scripts/build-coganchor-debug.sh
 
   # Stage 2 — Execute every assigned task per runtime without early-stop, uploading structured JSON.
@@ -409,7 +397,7 @@ jobs:
             target/debug/coganchor
             target/debug/hmz-connector
             target/debug/hmz-daemon
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-drivers/_kit/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-sdk-python/src/hmz/sdk/programs.sh', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/build.rs', 'packages/hmz-daemon/src/**', 'packages/hmz-drivers/*/hmz.toml', 'protocol/*/openrpc.json') }}
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-sdk-python/src/hmz/sdk/programs.sh', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/build.rs', 'packages/hmz-daemon/src/**', 'packages/hmz-drivers/*/hmz.toml', 'protocol/*/openrpc.json') }}
 
       - name: Build static musl debug binaries (fallback)
         if: ${{ matrix.needs_debug_bins && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -498,8 +486,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EXPECTED_JSON: ${{ needs.dispatch.outputs.expected }}
           COMMIT_SUBJECT: ${{ needs.dispatch.outputs.commit_subject }}
-          # Some runtimes alone say nothing of whether `main` is green.
-          POST_ISSUE: ${{ github.ref == 'refs/heads/main' && !inputs.runtimes && (github.event_name != 'workflow_call' || inputs.post_issue == true) }}
+          POST_ISSUE: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_call' || inputs.post_issue == true) }}
         run: |
           set -euo pipefail
           mkdir -p results

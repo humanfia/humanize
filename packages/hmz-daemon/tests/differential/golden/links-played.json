@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -28,7 +28,7 @@
    "method": "runners.hello",
    "params": {
     "pid": "<int>",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "slot": "exec:0a",
     "started": "<time>",
     "version": "9999.0.0",
@@ -43,14 +43,14 @@
      "kind": "runner",
      "name": "wrong"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -59,7 +59,7 @@
   {
    "error": {
     "code": 409,
-    "message": "This daemon speaks protocol 4.16.0, not 3.0.0."
+    "message": "This daemon speaks protocol 5.0.0, not 3.0.0."
    },
    "method": "runners.hello",
    "params": {
@@ -87,14 +87,14 @@
      "kind": "runner",
      "name": "wrong"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -103,7 +103,7 @@
   {
    "error": {
     "code": 409,
-    "message": "This daemon speaks protocol 4.16.0, not four."
+    "message": "This daemon speaks protocol 5.0.0, not four."
    },
    "method": "runners.hello",
    "params": {
@@ -131,14 +131,14 @@
      "kind": "runner",
      "name": "wrong"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -148,7 +148,7 @@
    "method": "runners.hello",
    "params": {
     "pid": "<int>",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "slot": "odd",
     "started": "<time>",
     "version": "9999.0.0",
@@ -179,14 +179,14 @@
      "kind": "runner",
      "name": "wrong"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -196,7 +196,7 @@
    "method": "runners.hello",
    "params": {
     "pid": "<int>",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "slot": "exec:0a",
     "started": "<time>",
     "version": "9999.0.0",
@@ -227,14 +227,14 @@
      "kind": "runner",
      "name": "runner"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -244,7 +244,7 @@
    "method": "runners.hello",
    "params": {
     "pid": "<int>",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "slot": "exec:0a",
     "started": "<time>",
     "version": "9999.0.0",
@@ -260,14 +260,14 @@
      "kind": "runner",
      "name": "second"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -281,7 +281,7 @@
    "method": "runners.hello",
    "params": {
     "pid": "<int>",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "slot": "exec:0a",
     "started": "<time>",
     "version": "9999.0.0",
@@ -331,7 +331,7 @@
     "flows": [],
     "pending": [],
     "pid": "<int>",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "run": 0,
     "slot": "exec:0a",
     "starting": [],
@@ -398,7 +398,7 @@
     "flows": [],
     "pending": [],
     "pid": "<int>",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "run": 0,
     "slot": "exec:0a",
     "starting": [],

@@ -78,7 +78,7 @@ async fn idle(ask: &Ask) -> Result<(), RpcError> {
         let why = "An epic is running: flows change once none is.";
         return Err(RpcError::conflict(why));
     }
-    Ok(())
+    ask.app.hosts.kept_from_any(runs).map_or(Ok(()), Err)
 }
 
 pub fn skipped(all: &[Skipped]) -> Value {

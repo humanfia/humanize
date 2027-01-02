@@ -1,6 +1,5 @@
-//! The paths of a virtual home a CLI's databases hold, said again with its links followed as
-//! it is dropped -- and those of an earlier home never dropped, as the next is built. Port of
-//! `hmz.coganchor.homes._respelled`.
+//! The paths of a virtual home a CLI's databases hold, said again with its links followed as it is
+//! dropped -- and those of an earlier home never dropped, as the next is built.
 
 use std::io;
 use std::os::fd::AsFd as _;

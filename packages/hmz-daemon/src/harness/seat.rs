@@ -6,27 +6,30 @@ use std::time::Duration;
 
 use crate::wire::Fault;
 use crate::wire::harness::{
-    self, Charge, ErrorKind, Event, HarnessAt, HarnessRan, HookInvokeParams, HookKind, Kept,
-    Nothing, Printed, Profile, SessionCloseParams, SessionMoveParams, SessionMoveResult,
-    SessionOpenParams, SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnProcess,
-    TurnResult, TurnStartParams, Verdict, Whither, method,
+    Charge, ErrorKind, Event, HarnessAt, HookInvokeParams, HookKind, Kept, Nothing, Printed,
+    Profile, SessionCloseParams, SessionMoveParams, SessionMoveResult, SessionOpenParams,
+    SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnResult, TurnStartParams, Verdict,
+    Whither, method,
 };
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
 use super::composing::Place;
 use super::composing::session::Composer;
-use super::landing::{self, Goes};
+use super::landing::{self, Goes, Ran};
 use super::plan::{Plan, Who};
 use super::process::{Afar, Offers, Route, Turning};
+use super::programs::HeldBy;
 use super::session::Talk;
 use super::turn::{Flight, Running};
-use super::{crossing, driver, fence, hooks, keeping, said, tools};
+use super::{crossing, driver, fence, hooks, keeping, said, tools, walk};
 use crate::plugins::drivers::Using;
 use crate::seam::Failure;
+use crate::seam::agent::Admission;
 use crate::seam::env::Placement;
 use crate::seam::failure::Lost;
 use crate::seam::record::SessionLine;
+use crate::seam::spot::{Runtime, Spot};
 use crate::session::lock;
 use crate::store::bundle::Strikes;
 
@@ -105,10 +108,16 @@ struct State {
     /// What the CLI calls the conversation, and what holds it.
     ident: Option<String>,
     holder: Option<Value>,
+    /// Whether it is a conversation that was moved, whose copy its CLI has not named yet.
+    unnamed: bool,
+    /// What holds the CLI that was started last for its session.
+    held_by: Option<HeldBy>,
+    /// What its fence takes away, until a turn is there to say it in.
+    owed: Vec<String>,
     /// The own home of its CLI, where that keeps it, as a driver is to find it.
     home: Option<PathBuf>,
-    /// Where its driver last said that its CLI runs, where that was left to it.
-    ran: Option<HarnessRan>,
+    /// Where its CLI was last put, where that was left to this.
+    ran: Option<Ran>,
     /// What it was forked from, or "".
     parent: String,
     /// What the session it is had in now goes on from in a copy, or "": a conversation that one
@@ -116,13 +125,24 @@ struct State {
     copies: String,
     model: String,
     effort: String,
-    /// What composes the programs of its session, and where they run, for a driver that has its
-    /// owner start them.
+    /// What composes the programs of its session, and where they run, once it is opened.
     composer: Option<Arc<Composer>>,
     /// How many attempts of a turn it was asked for.
     sent: u64,
     /// Whether a turn landed in the conversation it is.
     landed: bool,
+}
+
+impl State {
+    /// What holds it by now, where this process knows.
+    fn held(&self) -> Option<Value> {
+        let by = self.held_by.as_ref()?;
+        let before = self.holder.as_ref().and_then(|one| one["there"].as_array());
+        let before = before.into_iter().flatten().filter_map(Value::as_str);
+        Some(json!(
+            by.now(&before.map(str::to_owned).collect::<Vec<_>>())
+        ))
+    }
 }
 
 pub(super) struct Seat {
@@ -141,15 +161,50 @@ struct Opens(Option<Live>);
 
 impl Drop for Opens {
     fn drop(&mut self) {
-        lets_go(self.0.take());
+        lets_go(self.0.take(), None);
     }
 }
 
-/// Closes a session nobody is left to close.
-fn lets_go(live: Option<Live>) {
+/// Closes a session nobody is left to close, and then what its programs were composed in.
+fn lets_go(live: Option<Live>, composer: Option<Arc<Composer>>) {
     // With the runtime gone, so is the driver.
     if let (Some(live), Ok(runtime)) = (live, tokio::runtime::Handle::try_current()) {
-        runtime.spawn(async move { live.closes().await });
+        runtime.spawn(async move {
+            live.closes().await;
+            if let Some(composer) = composer {
+                composer.leaves().await;
+            }
+        });
+    }
+}
+
+/// What a seat had before it was had on another machine.
+struct Was {
+    live: Option<Live>,
+    composer: Option<Arc<Composer>>,
+    held_by: Option<HeldBy>,
+    ran: Option<Ran>,
+}
+
+/// A seat that is being had on another machine. Refused or given up before it is, it is where it
+/// was, in the session it had, and one that came to be there is closed.
+struct Crossing<'a> {
+    seat: &'a Seat,
+    was: Option<Was>,
+}
+
+impl Drop for Crossing<'_> {
+    fn drop(&mut self) {
+        let Some(was) = self.was.take() else { return };
+        let (had, mut state) = (
+            was.live.as_ref().map(|one| one.id.clone()),
+            lock(&self.seat.state),
+        );
+        let live = std::mem::replace(&mut state.live, was.live);
+        let composer = std::mem::replace(&mut state.composer, was.composer);
+        (state.held_by, state.ran) = (was.held_by, was.ran);
+        drop(state);
+        lets_go(live.filter(|one| Some(&one.id) != had.as_ref()), composer);
     }
 }
 
@@ -158,7 +213,8 @@ fn lets_go(live: Option<Live>) {
 impl Drop for Seat {
     fn drop(&mut self) {
         let state = self.state.get_mut();
-        lets_go(state.unwrap_or_else(PoisonError::into_inner).live.take());
+        let live = state.unwrap_or_else(PoisonError::into_inner).live.take();
+        lets_go(live, None);
     }
 }
 
@@ -206,15 +262,15 @@ pub(super) fn given_as(who: &Who, role: &str, mut why: Failure) -> Failure {
 
 /// Where a session's harness runs, as its record says it, where its work or its harness is on
 /// another machine: `env` on the machine of its work, `local` here, or the machine it was put on,
-/// `<driver>[@<provider>]`. Which of the first two, where that was left to its driver, is what that
-/// `said`. "" where neither is, and until it is known.
-pub(super) fn ran_at(work: &harness::Placement, said: Option<HarnessRan>) -> String {
-    let is_away = |at: &harness::Placement| at.anchor.is_some();
-    let of = |at: &harness::Placement| {
+/// `<driver>[@<provider>]`. Which of the first two, where that was left to this, is where it was
+/// `put`. "" where neither is, and until it is known.
+pub(super) fn ran_at(work: &Spot, put: Option<Ran>) -> String {
+    let is_away = |at: &Spot| at.anchor.is_some();
+    let of = |at: &Spot| {
         let anchor = at.anchor.as_ref().map(|one| one.target.clone());
         (at.driver.clone(), at.provider.clone(), anchor)
     };
-    let is_same = |at: &harness::Placement| match (&work.machine_id, &at.machine_id) {
+    let is_same = |at: &Spot| match (&work.machine_id, &at.machine_id) {
         (Some(one), Some(other)) => one == other && work.uid == at.uid,
         _ => of(work) == of(at),
     };
@@ -230,34 +286,23 @@ pub(super) fn ran_at(work: &harness::Placement, said: Option<HarnessRan>) -> Str
         _ if !is_away(work) => "",
         Some(Some(on)) if !is_away(on) => "local",
         Some(_) => "env",
-        None => said.map_or("", HarnessRan::as_str),
+        None => put.map_or("", Ran::as_str),
     };
     ran.to_owned()
 }
 
-/// Where a session that goes on with its conversation is placed: its harness where its driver
-/// `said` that it ran, where that was left to it. What is found here says nothing of that, as
+/// Where a session that goes on with its conversation is placed: its harness where it was `put`,
+/// where that was left to this. What is found here says nothing of that, as
 /// what a CLI logs on another machine is copied here, and its home may be seen from both.
-fn settled(mut at: harness::Placement, said: Option<HarnessRan>) -> harness::Placement {
+fn settled(mut at: Spot, put: Option<Ran>) -> Spot {
     let asked = at.harness.as_ref();
     let is_left = at.anchor.is_some() && asked.is_none_or(|one| one.kind == HarnessAt::Auto);
-    let Some(said) = said.filter(|_| is_left) else {
+    let Some(put) = put.filter(|_| is_left) else {
         return at;
     };
-    let here = || harness::Placement {
-        driver: "local".to_owned(),
-        provider: String::new(),
-        workdir: "/".to_owned(),
-        anchor: None,
-        env: None,
-        harness: None,
-        unfenced: None,
-        machine_id: None,
-        uid: None,
-    };
-    at.harness = Some(harness::PlacedHarness {
+    at.harness = Some(Runtime {
         kind: HarnessAt::Env,
-        on: (said == HarnessRan::Local).then(|| Box::new(here())),
+        on: (put == Ran::Here).then(|| Box::new(Spot::here("/"))),
         env_vars: at.harness.and_then(|one| one.env_vars),
     });
     at
@@ -277,6 +322,9 @@ impl Seat {
             named: false,
             ident: None,
             holder: None,
+            unnamed: false,
+            held_by: None,
+            owed: Vec::new(),
             home: None,
             ran: None,
             copies: parent.clone(),
@@ -404,7 +452,7 @@ impl Seat {
 
     /// Where its session works. A harness that starts no program is asked to run it nowhere: an
     /// agent whose own does was, whose turn it takes.
-    fn placed(&self, mut at: harness::Placement) -> harness::Placement {
+    fn placed(&self, mut at: Spot) -> Spot {
         if !self.plan.needs_environment()
             && let Some(harness) = &mut at.harness
         {
@@ -414,7 +462,7 @@ impl Seat {
     }
 
     /// Refuses a placement where nothing would hold it to its permission.
-    fn held(&self, talk: &Talk, at: &harness::Placement) -> Result<(), Failure> {
+    fn held(&self, talk: &Talk, at: &Spot) -> Result<(), Failure> {
         if !self.plan.needs_environment() {
             return Ok(());
         }
@@ -439,6 +487,18 @@ impl Seat {
         // which begins from nothing as at a route it never was at.
         self.restarts(&talk, &lost.why).await;
         self.begins(&talk, talk.placement(), false).await
+    }
+
+    /// The same for a turn, which needs the directory it is to work in.
+    pub async fn opens_to_work(&self) -> Result<Live, Failure> {
+        let talk = self.talk()?;
+        if self.live().is_none()
+            && !talk.is_closed()
+            && let Some(why) = absent(&talk.placement())
+        {
+            return Err(why);
+        }
+        self.opens().await
     }
 
     /// Has it go on from nothing where its conversation is lost, and says so.
@@ -501,7 +561,13 @@ impl Seat {
         if talk.is_closed() {
             return Err(closed());
         }
-        let placement = placement.wire;
+        // One that only has its own conversation again may be asked for that alone, and a turn is
+        // refused before.
+        let regains = !leaves && self.ident().is_some();
+        if let Some(why) = absent(&placement).filter(|_| !regains) {
+            return Err(why);
+        }
+        let placement = placement.spot;
         self.held(talk, &placement)?;
         let who = &talk.who;
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
@@ -526,13 +592,34 @@ impl Seat {
             true => settled(placement, lock(&self.state).ran),
             false => placement,
         };
+        let placement = self.placed(placement);
         let opening = &talk.opening;
         let (model, effort) = self.runs_at();
+        let agent = who.agent(&self.plan, &model, &effort, opening.memory.as_deref())?;
+        let account = agent.account.as_ref();
+        if let Some(env) = account.and_then(|one| one.env.as_ref()) {
+            Arc::make_mut(&mut lock(&self.strikes)).learns(env.values());
+        }
+        {
+            let mut state = lock(&self.state);
+            state.copies = match &state.ident {
+                Some(_) if from.regain => String::new(),
+                had => had.as_ref().unwrap_or(&state.parent).clone(),
+            };
+            state.held_by = None;
+        }
+        self.stays_held(talk, &placement, (&model, &effort)).await?;
+        let goes = Goes {
+            carries: from.carry_on.is_some() && !from.regain,
+            follows: from.follows,
+        };
         let (tools, clis) = tools::offers(&opening.tools);
+        let of = (&agent, &opening.permission);
+        let mut composer = self.lands(talk, of, &placement, (&goes, false)).await?;
         let mut asked = SessionOpenParams {
             session_id: String::new(),
-            agent: who.agent(&self.plan, &model, &effort, opening.memory.as_deref())?,
-            placement: self.placed(placement),
+            agent: agent.clone(),
+            placement: placement.told(),
             permission: opening.permission.clone(),
             skills: landing::given(opening),
             hooks: hooks::hung(&opening.hooks, &self.plan.capabilities()),
@@ -546,41 +633,18 @@ impl Seat {
             fork_of: from.fork_of,
             carry_on: from.carry_on,
             regain: from.regain.then_some(true),
-            runs: None,
-        };
-        let account = asked.agent.account.as_ref();
-        if let Some(env) = account.and_then(|one| one.env.as_ref()) {
-            Arc::make_mut(&mut lock(&self.strikes)).learns(env.values());
-        }
-        {
-            let mut state = lock(&self.state);
-            state.copies = match &state.ident {
-                Some(_) if asked.regain.is_some() => String::new(),
-                had => had.as_ref().unwrap_or(&state.parent).clone(),
-            };
-        }
-        let goes = Goes {
-            carries: asked.carry_on.is_some() && asked.regain.is_none(),
-            follows: from.follows,
+            runs: composer.runs.clone(),
         };
         let mut unserved = false;
         let live = loop {
-            let composer = match driving.starts() {
-                true => {
-                    let of = (&asked.agent, &asked.permission);
-                    let lands = self.lands(talk, of, &asked.placement, (&goes, unserved));
-                    Some(lands.await?)
-                }
-                false => None,
-            };
-            asked.runs = composer.as_ref().map(|one| one.runs.clone());
             self.works(composer.clone()).await?;
             match self.asks(&driving, &mut asked).await {
                 Ok(live) => break live,
                 Err(why) => {
-                    let mut again = composer.iter().filter(|_| !unserved);
-                    if again.any(|one| landing::is_unserved(one, &asked.placement, &why)) {
+                    if !unserved && landing::is_unserved(&composer, &placement, &why) {
                         unserved = true;
+                        composer = self.lands(talk, of, &placement, (&goes, true)).await?;
+                        asked.runs = composer.runs.clone();
                         continue;
                     }
                     let mut why = by_role(talk, why);
@@ -606,6 +670,35 @@ impl Seat {
             return Err(closed());
         }
         Ok(live)
+    }
+
+    /// Refuses a harness that starts no program, and so none that is refused its fence as it starts,
+    /// where its driver does not say that it holds itself and this machine can fence nothing.
+    async fn stays_held(&self, talk: &Talk, at: &Spot, runs: (&str, &str)) -> Result<(), Failure> {
+        let permission = &talk.opening.permission;
+        if self.plan.needs_environment() || !fence::holds(permission, Some(&at.workdir)) {
+            return Ok(());
+        }
+        let here = at.anchor.is_none().then(|| at.workdir.clone().into());
+        let asked = Admission {
+            dirs: here.into_iter().collect(),
+            probe: true,
+            ..walk::plainly(permission.clone())
+        };
+        let said = walk::admits(&talk.who, &self.plan, runs, &asked).await;
+        let said = said.map_err(|why| by_role(talk, why))?;
+        match said.unheld.is_empty() {
+            true => Ok(()),
+            false => Err(Failure::new(
+                ErrorKind::HarnessSandboxed.as_str(),
+                said.unheld,
+            )),
+        }
+    }
+
+    /// What composes its programs now, None before it is opened.
+    pub fn composer(&self) -> Option<Arc<Composer>> {
+        lock(&self.state).composer.clone()
     }
 
     /// Asks its driver for a session, by an id that no other had.
@@ -634,15 +727,13 @@ impl Seat {
 
     /// Has what is started for the session run as this composes it, where no setting of its
     /// project would act on another machine than its own by that.
-    async fn works(&self, composer: Option<Arc<Composer>>) -> Result<(), Failure> {
-        if let Some(composer) = &composer {
-            self.crosses(composer).await?;
-        }
+    async fn works(&self, composer: Arc<Composer>) -> Result<(), Failure> {
+        self.crosses(&composer).await?;
         let mut state = lock(&self.state);
-        if let Some(ran) = composer.as_deref().and_then(landing::ran) {
+        if let Some(ran) = landing::ran(&composer) {
             state.ran = Some(ran);
         }
-        let was = std::mem::replace(&mut state.composer, composer);
+        let was = state.composer.replace(composer);
         drop(state);
         drop(was);
         Ok(())
@@ -651,8 +742,7 @@ impl Seat {
     /// Refuses the settings its project has by now, as [`Self::works`] did those it had, and the
     /// hooks that are hung by now, as they were where its CLI was put.
     async fn stays_whole(&self) -> Result<(), Failure> {
-        let composer = lock(&self.state).composer.clone();
-        let Some(composer) = composer else {
+        let Some(composer) = self.composer() else {
             return Ok(());
         };
         landing::gates(&self.plan, &*self.talk()?, &composer)?;
@@ -695,7 +785,7 @@ impl Seat {
         let gone = || Failure::new(ErrorKind::Cancelled.as_str(), "The turn was cut off.");
         let opens = async {
             let was_open = self.live().is_some();
-            let live = self.opens().await?;
+            let live = self.opens_to_work().await?;
             // A turn before may have written what its CLI reads of its project at each.
             if was_open {
                 self.stays_whole().await?;
@@ -728,7 +818,12 @@ impl Seat {
             }
         };
         flight.gives(turn_id);
-        lock(&self.state).sent += 1;
+        let owed = {
+            let mut state = lock(&self.state);
+            state.sent += 1;
+            std::mem::take(&mut state.owed)
+        };
+        owed.into_iter().for_each(|one| talk.warns(one));
         let answered = tokio::select! {
             answered = driving.answer(&mut asked) => Some(answered),
             () = cut.cancelled() => None,
@@ -774,13 +869,42 @@ impl Seat {
             Err(_) => {}
         }
         talk.given(Some(turn_id));
+        self.reheld(&talk);
         answered
+    }
+
+    /// Writes down what holds the conversation by now, where that changed since it was named: as an
+    /// attempt ends, and as the next one does where it cannot be written.
+    fn reheld(&self, talk: &Talk) {
+        let (line, holder) = {
+            let state = lock(&self.state);
+            let holder = state.held();
+            let (Some(ident), true) = (&state.ident, holder.is_some() && holder != state.holder)
+            else {
+                return;
+            };
+            let line = SessionLine {
+                agent: talk.who.name.clone(),
+                backend: self.plan.harness.clone(),
+                provider: self.plan.provider.clone(),
+                ident: ident.clone(),
+                holder: holder.clone(),
+                ..SessionLine::default()
+            };
+            (line, holder)
+        };
+        if talk.opening.record.held(&line).is_ok() {
+            lock(&self.state).holder = holder;
+        }
     }
 
     /// Has it work somewhere else from its next turn on, and says whether it was renamed for it.
     pub async fn moves(&self, placement: &Placement) -> Result<bool, Failure> {
         let talk = self.talk()?;
-        self.held(&talk, &placement.wire)?;
+        self.held(&talk, &placement.spot)?;
+        if let Some(why) = absent(placement) {
+            return Err(why);
+        }
         // Refused, it stays where it is, lost there or not.
         let stays = |why| Failure { lost: None, ..why };
         if absent(&talk.placement()).is_some()
@@ -789,11 +913,14 @@ impl Seat {
             return Ok(true);
         }
         let live = self.opens().await.map_err(stays)?;
-        let mut asked = SessionMoveParams {
-            session_id: live.id.clone(),
-            placement: self.placed(placement.wire.clone()),
-            runs: None,
-        };
+        if !driver::reached_alike(&talk.placement(), placement, self.is_here()) {
+            self.crosses_over(&talk, placement).await.map_err(stays)?;
+            return Ok(true);
+        }
+        let placement = self.placed(placement.spot.clone());
+        let (model, effort) = self.runs_at();
+        let is_held = self.stays_held(&talk, &placement, (&model, &effort));
+        is_held.await.map_err(stays)?;
         let (was, goes) = {
             let state = lock(&self.state);
             let place = |one: &Option<Arc<Composer>>| one.as_ref().map(|one| one.place);
@@ -809,13 +936,13 @@ impl Seat {
         let mut unserved = false;
         let moved = loop {
             let moved = self
-                .moving(&talk, &live, &mut asked, (&goes, unserved))
+                .moving(&talk, &live, &placement, (&goes, unserved))
                 .await;
             let composer = lock(&self.state).composer.clone();
             let mut again = composer.iter().filter(|_| !unserved);
             match moved {
                 Ok(moved) => break moved,
-                Err(why) if again.any(|one| landing::is_unserved(one, &asked.placement, &why)) => {
+                Err(why) if again.any(|one| landing::is_unserved(one, &placement, &why)) => {
                     unserved = true;
                 }
                 Err(why) => {
@@ -840,21 +967,65 @@ impl Seat {
         &self,
         talk: &Talk,
         live: &Live,
-        asked: &mut SessionMoveParams,
+        to: &Spot,
         how: (&Goes, bool),
     ) -> Result<SessionMoveResult, Failure> {
-        if live.driving.starts() {
-            let (model, effort) = self.runs_at();
-            let opening = &talk.opening;
-            let agent = talk
-                .who
-                .agent(&self.plan, &model, &effort, opening.memory.as_deref())?;
-            let of = (&agent, &opening.permission);
-            let composer = self.lands(talk, of, &asked.placement, how).await?;
-            asked.runs = Some(composer.runs.clone());
-            self.works(Some(composer)).await?;
+        let (model, effort) = self.runs_at();
+        let opening = &talk.opening;
+        let agent = talk
+            .who
+            .agent(&self.plan, &model, &effort, opening.memory.as_deref())?;
+        let of = (&agent, &opening.permission);
+        let composer = self.lands(talk, of, to, how).await?;
+        let asked = SessionMoveParams {
+            session_id: live.id.clone(),
+            placement: to.told(),
+            runs: composer.runs.clone(),
+        };
+        self.works(composer).await?;
+        live.driving.call(method::SESSION_MOVE, &asked).await
+    }
+
+    /// Whether its CLI runs here, where it finds a conversation by the directory it works in, so
+    /// that another mirror of one machine's work is another place to it.
+    pub fn is_here(&self) -> bool {
+        self.composer().is_some_and(|one| one.place.is_here())
+    }
+
+    /// Whether it has a conversation, which goes on from the next turn on.
+    fn is_had(&self) -> bool {
+        let state = lock(&self.state);
+        state.ident.is_some() || state.unnamed || matches!(state.from, From::Fork(..))
+    }
+
+    /// Has it work on another machine from its next turn on, in a session of its own there, as no
+    /// driver is told how a machine is reached, and may take two for one. Refused where it has a
+    /// conversation, which goes on where it was had.
+    async fn crosses_over(&self, talk: &Talk, to: &Placement) -> Result<(), Failure> {
+        if self.is_had() {
+            let how = ("move", self.is_here());
+            return driver::reaches(&self.plan, &talk.placement(), to, how);
         }
-        live.driving.call(method::SESSION_MOVE, &*asked).await
+        let _opening = self.opening.lock().await;
+        let mut crossing = {
+            let mut state = lock(&self.state);
+            let held_by = state.held_by.take();
+            Crossing {
+                seat: self,
+                was: Some(Was {
+                    live: state.live.clone(),
+                    composer: state.composer.clone(),
+                    held_by,
+                    ran: state.ran,
+                }),
+            }
+        };
+        self.begins(talk, to.clone(), false).await?;
+        // Nothing is waited for from here on: it is there, and whoever asked for it is to know.
+        if let Some(Was { live, composer, .. }) = crossing.was.take() {
+            lets_go(live, composer);
+        }
+        Ok(())
     }
 
     /// Has it work somewhere else from its next turn on where the directory it worked in is gone, in
@@ -865,13 +1036,10 @@ impl Seat {
         if self.live().is_some() {
             return Ok(false);
         }
-        let is_had = {
-            let state = lock(&self.state);
-            state.ident.is_some() || matches!(state.from, From::Fork(..))
-        };
-        if is_had {
+        if self.is_had() {
             // No driver knows where it was had, so none would refuse it.
-            driver::reaches(&self.plan, &talk.placement(), to, "move")?;
+            let how = ("move", self.is_here());
+            driver::reaches(&self.plan, &talk.placement(), to, how)?;
         }
         self.leaves().await;
         self.regains().await?;
@@ -888,6 +1056,7 @@ impl Seat {
             state.from = From::Kept(self.kept(talk.sessions(), home.as_deref(), was.clone()));
             state.copies.clone_from(&was);
             state.parent = was;
+            state.unnamed = true;
         }
         state.holder = None;
     }
@@ -898,6 +1067,7 @@ impl Seat {
         state.from = From::Nothing;
         state.ident = None;
         state.holder = None;
+        state.unnamed = false;
         state.home = None;
         state.ran = None;
         state.parent.clear();
@@ -935,13 +1105,6 @@ impl Route for Seat {
         }
     }
 
-    fn hosted(&self, process: TurnProcess) {
-        let flight = self.talk.upgrade().and_then(|talk| talk.flight());
-        if let (Some(flight), Ok(pid)) = (flight, i32::try_from(process.pid)) {
-            flight.hosts(&process.turn_id, pid);
-        }
-    }
-
     fn printed(&self, line: Printed) {
         if let Some(talk) = self.talk.upgrade() {
             let strikes = lock(&self.strikes).clone();
@@ -952,12 +1115,15 @@ impl Route for Seat {
     fn recorded(&self, record: SessionRecordParams) -> Result<(), Fault> {
         let internal = |why: String| ErrorKind::InternalError.fault(why);
         let talk = self.talk().map_err(|why| internal(why.message))?;
-        let placement = self.placed(talk.placement().wire);
-        let ran = {
+        let placement = self.placed(talk.placement().spot);
+        let (ran, holder) = {
             let state = lock(&self.state);
-            // Whoever starts it knows where, whatever its driver says of it.
-            let said = record.harness.filter(|_| state.composer.is_none());
-            said.or(state.ran)
+            let holder = state.held().or_else(|| {
+                let starts_none = !self.plan.needs_environment();
+                let composer = state.composer.as_ref().filter(|_| starts_none)?;
+                Some(json!(composer.holder_of_none()))
+            });
+            (state.ran, holder)
         };
         let harness = ran_at(&placement, ran);
         let info = talk.who.harnesses.known(&self.plan.plugin);
@@ -967,7 +1133,7 @@ impl Route for Seat {
             agent: talk.who.name.clone(),
             backend: self.plan.harness.clone(),
             provider: self.plan.provider.clone(),
-            holder: record.holder.as_ref().map(|one| json!(one)),
+            holder,
             kept: harnesses.homes(&self.plan, profile, talk.sessions(), (&placement, &harness)),
             harness,
             ident: record.conversation,
@@ -975,7 +1141,6 @@ impl Route for Seat {
         };
         let (known, parent) = {
             let mut state = lock(&self.state);
-            state.ran = ran;
             let known = state.ident.as_ref() == Some(&line.ident);
             let same = line.holder.is_none() || state.holder == line.holder;
             // What it goes on from was written down where it was had.
@@ -1000,6 +1165,7 @@ impl Route for Seat {
         talk.given(None);
         let mut state = lock(&self.state);
         state.ident = Some(line.ident);
+        state.unnamed = false;
         state.parent = line.parent;
         state.home = home;
         state.holder = line.holder.or(state.holder.take());
@@ -1056,6 +1222,22 @@ impl Route for Seat {
         }
     }
 
+    fn holds(&self, by: HeldBy) {
+        let mut state = lock(&self.state);
+        let was = state.held_by.as_ref();
+        if was.is_none_or(|was| was.is_followed_by(&by)) {
+            state.held_by = Some(by);
+        }
+    }
+
+    fn warns(&self, said: Vec<String>) {
+        let talk = self.talk.upgrade();
+        match talk.filter(|one| one.flight().is_some_and(|one| one.running().is_some())) {
+            Some(talk) => said.into_iter().for_each(|one| talk.warns(one)),
+            None => lock(&self.state).owed.extend(said),
+        }
+    }
+
     fn turning(&self, session: &str) -> Option<Turning> {
         let running = self.talk.upgrade()?.flight()?.running()?;
         // Its flight may have gone on in another session, at this route or another.
@@ -1090,13 +1272,13 @@ impl Route for Seat {
     }
 
     fn composes(&self) -> Option<Arc<Composer>> {
-        lock(&self.state).composer.clone()
+        self.composer()
     }
 }
 
 /// Whether a placement is a directory of this machine, and not one there is.
 pub(super) fn absent(placement: &Placement) -> Option<Failure> {
-    let at = &placement.wire;
+    let at = &placement.spot;
     let here = at.driver == "local" && at.anchor.is_none();
     if !here || Path::new(&at.workdir).is_dir() {
         return None;

@@ -4,16 +4,15 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::wire::harness;
 use async_trait::async_trait;
 
 use super::failure::Failure;
+use super::spot::Spot;
 
 /// Where an agent's turn works, which is all an environment tells an agent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Placement {
-    /// What a harness driver is told of it.
-    pub wire: harness::Placement,
+    pub spot: Spot,
     /// The environment as `-e` spells one, or "" for a directory of this machine.
     pub env: String,
     /// The machine itself, where it is known: its id, and the user there.

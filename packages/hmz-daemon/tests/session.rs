@@ -122,7 +122,7 @@ fn hello_need_not_be_waited_for() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
-    let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}});
+    let hello = json!({"protocol": "5.0.0", "client": {"name": "x", "kind": "cli"}});
     client.send_raw(&format!(
         "{}\n{}",
         request("first", "session.hello", hello),
@@ -156,21 +156,22 @@ fn a_protocol_it_does_not_speak_is_refused() {
     };
     let named = nix::unistd::gethostname().unwrap();
     let named = named.to_str().unwrap().split('.').next().unwrap();
-    assert_eq!(hello("4.16.0")["result"]["machine"], json!(named));
-    for good in ["4.16.0", "4.0.0", "4.16.9", "4.2.1"] {
+    assert_eq!(hello("5.0.0")["result"]["machine"], json!(named));
+    for good in ["5.0.0", "5.0.9"] {
         assert!(hello(good).get("result").is_some(), "{good}");
     }
     for (bad, why) in [
         ("1.0.0", OLDER),
-        ("3.99.0", OLDER),
-        ("4.17.0", newer.as_str()),
-        ("5.0.0", newer.as_str()),
+        ("4.0.0", OLDER),
+        ("4.16.0", OLDER),
+        ("5.1.0", newer.as_str()),
+        ("6.0.0", newer.as_str()),
     ] {
         let said = hello(bad);
-        let refused = json!({"code": 426, "message": why, "data": {"protocol": "4.16.0"}});
+        let refused = json!({"code": 426, "message": why, "data": {"protocol": "5.0.0"}});
         assert_eq!(said["error"], refused, "{bad}");
     }
-    for bad in ["", "four", "4", "4.16", "v4.16.0"] {
+    for bad in ["", "five", "5", "5.0", "v5.0.0"] {
         let said = hello(bad);
         assert_eq!(said["error"]["code"], -32602, "{bad}: {said}");
         let why = "session.hello takes protocol as a version.";
@@ -199,11 +200,11 @@ fn a_refused_client_calls_nothing_more() {
     let first = json!({"code": -32600, "message": "A client says session.hello first."});
     let second = json!({"code": -32600, "message": "This session has already said hello."});
     for (code, protocol, client) in [
-        (426, "3.0.0", json!({"name": "x", "kind": "cli"})),
-        (426, "4.17.0", json!({"name": "x", "kind": "cli"})),
+        (426, "4.16.0", json!({"name": "x", "kind": "cli"})),
+        (426, "5.1.0", json!({"name": "x", "kind": "cli"})),
         (-32602, "four", json!({"name": "x", "kind": "cli"})),
-        (-32602, "4.16.0", json!({"name": 1, "kind": "cli"})),
-        (403, "4.16.0", json!({"name": "x", "kind": "ai-chan"})),
+        (-32602, "5.0.0", json!({"name": 1, "kind": "cli"})),
+        (403, "5.0.0", json!({"name": "x", "kind": "ai-chan"})),
     ] {
         let mut one = RpcClient::connect(&env.sock());
         let hello = json!({"protocol": protocol, "client": client});
@@ -214,7 +215,7 @@ fn a_refused_client_calls_nothing_more() {
             request(
                 "again",
                 "session.hello",
-                json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}})
+                json!({"protocol": "5.0.0", "client": {"name": "x", "kind": "cli"}})
             ),
         ));
         let said: std::collections::BTreeMap<String, Value> = (0..3)
@@ -243,7 +244,7 @@ fn a_hello_that_is_none_may_be_said_again() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
-    let said = client.call("session.hello", json!({"protocol": "4.16.0"}));
+    let said = client.call("session.hello", json!({"protocol": "5.0.0"}));
     assert_eq!(said["error"]["code"], -32602, "{said}");
     assert!(client.hello().get("result").is_some());
     client.does("hosts.list", json!({}));
@@ -256,7 +257,7 @@ fn many_calls_right_behind_the_hello() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
-    let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}});
+    let hello = json!({"protocol": "5.0.0", "client": {"name": "x", "kind": "cli"}});
     let mut lines = vec![request("hello", "session.hello", hello)];
     for nth in 0..50 {
         lines.push(request(nth, "epic.status", json!({"sub": "none"})));
@@ -308,7 +309,7 @@ fn a_line_too_long_closes_its_session_alone() {
     let _daemon = env.spawn_foreground();
     let mut other = local(&env);
     let mut stream = UnixStream::connect(env.sock()).unwrap();
-    let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}});
+    let hello = json!({"protocol": "5.0.0", "client": {"name": "x", "kind": "cli"}});
     let hello = request("hello", "session.hello", hello) + "\n";
     for piece in hello.as_bytes().chunks(20) {
         stream.write_all(piece).unwrap();

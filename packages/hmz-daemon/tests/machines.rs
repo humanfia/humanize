@@ -1,4 +1,4 @@
-//! `machines.*`, its deprecated alias `runtimes.*`, over an env driver in a process of its own.
+//! `machines.*`, over an env driver in a process of its own.
 
 mod common;
 
@@ -127,6 +127,52 @@ auto = true
     assert_eq!(lab.refused("machines.remove", own).0, 404);
 }
 
+/// What stands where the machines go and is no table of them gives way to the first that is saved,
+/// and nothing else of the file does.
+#[test]
+fn a_machine_is_saved_over_what_is_no_table() {
+    let mut lab = lab("# Written by hand.\nlanguage = \"en\"   # and kept\nmachines = \"junk\"\n");
+    let asked = json!({ "driver": "ssh", "name": "box", "config": { "host": "h" } });
+    let set = lab.client.does("machines.set", asked);
+    assert_eq!(names(&set, "machines"), ["ssh:box"]);
+    let kept = lab.kept();
+    let was = "# Written by hand.\nlanguage = \"en\"   # and kept\n";
+    assert!(kept.starts_with(was), "{kept}");
+    assert!(!kept.contains("junk"), "{kept}");
+}
+
+/// What of the settings reads as no machine is left where it is and out of the list, and the
+/// machines beside it are in it.
+#[test]
+fn what_is_no_machine_hides_none() {
+    let hand = "\
+[machines]
+docker = \"text\"
+
+[machines.local.here]
+
+[machines.ssh]
+listed = [1]
+
+[machines.ssh.lab]
+host = \"h\"
+
+[machines.ssh.off]
+host = \"h\"
+workdir = \"relative\"
+
+[machines.ssh.-bad]
+host = \"h\"
+
+[machines.slurm.queue]
+";
+    let mut lab = lab(hand);
+    let listed = lab.client.does("machines.list", json!({}));
+    assert_eq!(names(&listed, "machines"), ["slurm:queue", "ssh:lab"]);
+    let kept = std::fs::read_to_string(lab.env.settings_toml()).unwrap();
+    assert_eq!(kept, hand);
+}
+
 /// `harness` and `affinity` are what an older Humanize kept of a machine of its own
 /// drivers, and are settings like any other of a driver somebody added.
 #[test]
@@ -168,6 +214,95 @@ affinity = \"y\"
     ] {
         assert!(toy.contains(line), "{line:?} is not in {kept}");
     }
+}
+
+/// What an older Humanize wrote of a machine reads as it stands, lists and all, and whoever saves
+/// that machine again writes no more of where a harness of it ran.
+#[test]
+fn a_machine_written_before_reads_as_it_stands() {
+    let hand = "\
+[machines.docker.box]
+image = \"ubuntu:24.04\"
+gpus = [\"0\"]
+made = \"imported\"
+
+[machines.ssh.lab]
+host = \"h\"
+harness = \"auto\"
+affinity = [\"self\", \"local\"]
+
+[machines.ssh.none]
+host = \"n\"
+affinity = []
+";
+    let mut lab = lab(hand);
+    let listed = lab.client.does("machines.list", json!({}));
+    let configs = listed["machines"].as_array().unwrap().iter();
+    let configs: Vec<_> = configs.map(|one| one["config"].clone()).collect();
+    let docker = json!({ "image": "ubuntu:24.04", "gpus": ["0"], "made": "imported" });
+    assert_eq!(
+        configs,
+        [docker, json!({ "host": "h" }), json!({ "host": "n" })]
+    );
+    // Looking at it writes nothing.
+    assert_eq!(lab.kept(), hand);
+
+    for (name, host) in [("lab", "h"), ("none", "n")] {
+        let config = json!({ "host": host });
+        let sent = json!({ "driver": "ssh", "name": name, "config": config, "replace": true });
+        lab.client.does("machines.set", sent);
+    }
+    let kept = lab.kept();
+    for gone in ["harness", "affinity"] {
+        assert!(!kept.contains(gone), "{kept}");
+    }
+    assert!(
+        kept.contains("gpus = [\"0\"]\nmade = \"imported\"\n"),
+        "{kept}"
+    );
+}
+
+/// `python` and `via` say nothing any more to Humanize's own slurm driver, and a machine holding
+/// them is shown without them; they are settings like any other of a driver somebody added in its
+/// place.
+#[test]
+fn a_slurm_machine_is_shown_without_what_says_nothing_any_more() {
+    let hand = "\
+[machines.slurm.hpc]
+partition = \"gpu\"
+python = \"/usr/bin/python3\"
+via = \"tcp\"
+fallback = [\"ssh:lab\"]
+
+[machines.ssh.lab]
+host = \"h\"
+python = \"/p\"
+via = \"v\"
+";
+    let mut lab = lab(hand);
+    let listed = lab.client.does("machines.list", json!({}));
+    assert_eq!(names(&listed, "machines"), ["slurm:hpc", "ssh:lab"]);
+    let (hpc, other) = (&listed["machines"][0], &listed["machines"][1]);
+    assert_eq!(hpc["config"], json!({ "partition": "gpu" }));
+    assert_eq!(hpc["fallback"], json!(["ssh:lab"]));
+    let whole = json!({ "host": "h", "python": "/p", "via": "v" });
+    assert_eq!(other["config"], whole);
+    // Looking at it writes nothing.
+    assert_eq!(lab.kept(), hand);
+
+    let theirs = lab.env.env_driver("slurm").join("env_driver.py");
+    let program = std::fs::read_to_string(&theirs).unwrap();
+    let fields = program.replace("\"made\"}", "\"made\", \"python\", \"via\"}");
+    assert_ne!(fields, program);
+    std::fs::write(&theirs, fields).unwrap();
+    let config = json!({ "host": "h", "python": "/p", "via": "v" });
+    let sent = json!({ "driver": "slurm", "name": "hpc", "config": config, "replace": true });
+    let set = lab.client.does("machines.set", sent);
+    assert_eq!(set["machines"][0]["config"], config);
+    let kept = lab.kept();
+    let hpc = kept.split("[machines.slurm.hpc]").nth(1).unwrap();
+    let hpc = hpc.split("\n[").next().unwrap();
+    assert!(hpc.contains("python = \"/p\"\nvia = \"v\"\n"), "{kept}");
 }
 
 /// What is no machine is refused, saying why, and nothing is written.
@@ -418,26 +553,31 @@ fn a_machine_is_removed() {
     assert_eq!(lab.kept(), kept);
 }
 
-/// The deprecated methods `runtimes.*` are of the same machines, which they answer
-/// under their own name with no `auto`, and save where `machines.*` does.
+/// openrpc.json: machines are asked of by `machines.*` alone. What `runtimes.*` said and changed
+/// before 5.0.0 is no method any more, declared or not.
 #[test]
-fn the_deprecated_methods_are_of_the_same_machines() {
+fn there_is_no_method_of_the_name_machines_went_by() {
     let mut lab = lab(HAND);
-    let set = lab.client.does(
-        "runtimes.set",
-        json!({ "driver": "ssh", "name": "legacy-box", "config": { "host": "h" } }),
-    );
-    assert_eq!(names(&set, "runtimes"), ["ssh:lab", "ssh:legacy-box"]);
-    assert!(set["runtimes"][0].get("auto").is_none(), "{set}");
-    let held: toml::Value = lab.kept().parse().unwrap();
-    assert!(held.get("runtimes").is_none(), "{held}");
-    let ssh = &held["machines"]["ssh"];
-    assert_eq!(ssh["lab"]["host"].as_str(), Some("lab.example"));
-    assert_eq!(ssh["legacy-box"]["host"].as_str(), Some("h"));
-    let gone = lab
-        .client
-        .does("runtimes.remove", json!({ "driver": "ssh", "name": "lab" }));
-    assert_eq!(names(&gone, "runtimes"), ["ssh:legacy-box"]);
+    let declared = lab.client.does("rpc.discover", json!({}));
+    let declared = declared["methods"].as_array().unwrap().iter();
+    let mut names = declared.map(|one| one["name"].as_str().unwrap());
+    assert!(names.all(|one| !one.starts_with("runtimes.")));
+    let saved = json!({ "driver": "ssh", "name": "lab" });
+    for (method, params) in [
+        ("runtimes.list", json!({})),
+        ("runtimes.drivers", json!({})),
+        (
+            "runtimes.set",
+            json!({ "driver": "ssh", "name": "lab", "config": {}, "replace": true }),
+        ),
+        ("runtimes.remove", saved.clone()),
+        ("runtimes.check", saved),
+        ("runtimes.discover", json!({ "driver": "ssh" })),
+    ] {
+        let none = format!("There is no method {method}.");
+        assert_eq!(lab.refused(method, params), (-32601, none));
+    }
+    assert_eq!(lab.kept(), HAND);
 }
 
 /// settings.schema.json (`spelling`): a write that saves a machine leaves the environments there
@@ -534,13 +674,12 @@ fn a_machine_is_checked() {
             with(&nothing, json!({ "said": "broken broke" })),
         ),
     ] {
-        for method in ["machines.check", "runtimes.check"] {
-            let mut params = json!({ "driver": "ssh", "name": "offline" });
-            if let Some(host) = config {
-                params["config"] = json!({ "host": host });
-            }
-            assert_eq!(lab.client.does(method, params), expected, "{config:?}");
+        let mut params = json!({ "driver": "ssh", "name": "offline" });
+        if let Some(host) = config {
+            params["config"] = json!({ "host": host });
         }
+        let said = lab.client.does("machines.check", params);
+        assert_eq!(said, expected, "{config:?}");
     }
     let gone = with(&nothing, json!({ "said": "there is no env driver gone" }));
     let gone_box = json!({ "driver": "gone", "name": "box" });
@@ -590,12 +729,9 @@ fn machines_are_discovered() {
         { "name": "new", "config": { "host": "new.example" }, "saved": false },
     ] });
     assert_eq!(found, expected);
-    // By its old name as well, which ones are kept already among them.
-    let said = json!({ "driver": "ssh" });
-    assert_eq!(lab.client.does("runtimes.discover", said), expected);
     let none = json!({ "driver": "ssh", "source": "none" });
     assert_eq!(
-        lab.client.does("runtimes.discover", none),
+        lab.client.does("machines.discover", none),
         json!({ "found": [] })
     );
     // One that says it looks for none is not asked to.
@@ -634,10 +770,9 @@ fn a_driver_not_installed_says_how_it_is() {
     let none = "there is no env driver mine";
     let box_ = json!({ "driver": "mine", "name": "box" });
     let here = json!({ "driver": "mine", "name": "box", "workspace": lab.env.workspace });
-    for method in ["machines.check", "runtimes.check"] {
-        assert_eq!(lab.client.does(method, box_.clone())["said"], none);
-        assert_eq!(lab.client.does(method, here.clone())["said"], why);
-    }
+    assert_eq!(lab.client.does("machines.check", box_)["said"], none);
+    let said = lab.client.does("machines.check", here.clone());
+    assert_eq!(said["said"], why);
     let mut described = here.clone();
     described["config"] = json!({});
     assert_eq!(lab.refused("machines.set", described), (400, why.clone()));
@@ -682,7 +817,6 @@ fn drivers_are_described() {
         }
     }
     assert!(all.iter().all(|one| one["id"] != "local"));
-    assert_eq!(lab.client.does("runtimes.drivers", json!({})), said);
 }
 
 /// What a driver said it is is answered on without another process

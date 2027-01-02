@@ -41,33 +41,6 @@ def machines(on: Side) -> None:
     client.call("machines.list")
 
 
-SAVED = """\
-[machines.ssh.lab]  # the lab
-host = "lab.example"
-fallback = ["ssh:gpu"]
-
-[machines.docker.box]
-endpoint = "ssh://box"
-
-[machines.ssh.gpu]
-host = "gpu.example"
-auto = true
-"""
-
-
-@case()
-def runtimes(on: Side) -> None:
-    """Machines by the methods of their earlier name."""
-    on.settings(SAVED)
-    client = on.start()
-    client.call("runtimes.list")
-    client.call("machines.list")
-    client.call("runtimes.remove", driver="ssh", name="none")
-    client.call("runtimes.remove", driver="ssh", name="lab")
-    client.call("machines.remove", driver="docker", name="box")
-    client.call("runtimes.list")
-
-
 FULL = """\
 [workspaces."/other"]  # somebody else's
 flow = "x"

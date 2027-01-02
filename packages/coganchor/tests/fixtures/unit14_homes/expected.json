@@ -6,22 +6,7 @@
   "at_left": false,
   "built": {
    "agents": {
-    "dir": true
-   },
-   "agents/hmz-offline.md": {
-    "mode": 420,
-    "text": "---\nname: hmz-offline\ndescription: Works on this machine, without the web.\ntools: [view_file, grep_search, find_by_name, list_dir, run_command, write_to_file, replace_file_content, manage_task, generate_image, ask_question]\nsubagent: false\n---\n# Offline\n\nYou have no tool that reaches the web, and the commands you run cannot reach it either.\n"
-   },
-   "agents/hmz-read-only-web.md": {
-    "mode": 420,
-    "text": "---\nname: hmz-read-only-web\ndescription: Reads, the web included, and runs commands that change nothing.\ntools: [view_file, grep_search, find_by_name, list_dir, run_command, read_url_content, search_web]\nexcludeDefaultComponents: true\nsubagent: false\n---\n# Reader\n\nYou may read files, search them, run commands, and read and search the web. You may not change\nanything: no tool here writes a file, and any command that tries to write is refused. When\nasked to change something, say that you cannot.\n"
-   },
-   "agents/hmz-read-only.md": {
-    "mode": 420,
-    "text": "---\nname: hmz-read-only\ndescription: Reads, and runs commands that change nothing.\ntools: [view_file, grep_search, find_by_name, list_dir, run_command]\nexcludeDefaultComponents: true\nsubagent: false\n---\n# Reader\n\nYou may read files, search them, and run commands. You may not change anything: no tool here\nwrites a file, and any command that tries to write is refused. When asked to change something,\nsay that you cannot.\n"
-   },
-   "agents/mine.md": {
-    "link": "{root}/user/.gemini/antigravity-cli/agents/mine.md"
+    "link": "{root}/user/.gemini/antigravity-cli/agents"
    },
    "conversations": {
     "link": "{root}/user/.gemini/antigravity-cli/conversations"
@@ -62,8 +47,9 @@
     "text": "c\n"
    }
   },
-  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[[\"agy:agents\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"records\":[],\"keeps\":\"\"}",
   "linked": [
+   "agents",
    "conversations"
   ],
   "sets": []
@@ -73,25 +59,9 @@
    "--app_data_dir=../../{home}"
   ],
   "at_left": false,
-  "built": {
-   "agents": {
-    "dir": true
-   },
-   "agents/hmz-offline.md": {
-    "mode": 420,
-    "text": "---\nname: hmz-offline\ndescription: Works on this machine, without the web.\ntools: [view_file, grep_search, find_by_name, list_dir, run_command, write_to_file, replace_file_content, manage_task, generate_image, ask_question]\nsubagent: false\n---\n# Offline\n\nYou have no tool that reaches the web, and the commands you run cannot reach it either.\n"
-   },
-   "agents/hmz-read-only-web.md": {
-    "mode": 420,
-    "text": "---\nname: hmz-read-only-web\ndescription: Reads, the web included, and runs commands that change nothing.\ntools: [view_file, grep_search, find_by_name, list_dir, run_command, read_url_content, search_web]\nexcludeDefaultComponents: true\nsubagent: false\n---\n# Reader\n\nYou may read files, search them, run commands, and read and search the web. You may not change\nanything: no tool here writes a file, and any command that tries to write is refused. When\nasked to change something, say that you cannot.\n"
-   },
-   "agents/hmz-read-only.md": {
-    "mode": 420,
-    "text": "---\nname: hmz-read-only\ndescription: Reads, and runs commands that change nothing.\ntools: [view_file, grep_search, find_by_name, list_dir, run_command]\nexcludeDefaultComponents: true\nsubagent: false\n---\n# Reader\n\nYou may read files, search them, and run commands. You may not change anything: no tool here\nwrites a file, and any command that tries to write is refused. When asked to change something,\nsay that you cannot.\n"
-   }
-  },
+  "built": {},
   "dropped": {},
-  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"merges\":[[\"agy:agents\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"\",\"default\":\".gemini/antigravity-cli\",\"rewrites\":[],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"--app_data_dir\",\"records\":[],\"keeps\":\"\"}",
   "linked": [],
   "sets": []
  },
@@ -260,7 +230,7 @@
     "dir": true
    }
   },
-  "dumps": "{\"variable\":\"CLAUDE_CONFIG_DIR\",\"default\":\".claude\",\"rewrites\":[\".claude.json\",\"settings.json\",\"backups\"],\"outside\":[[\".claude.json\",\".claude.json\"]],\"lodges\":\"skills\",\"secures\":\"CLAUDE_SECURESTORAGE_CONFIG_DIR\",\"private\":[],\"made\":[\"projects\",\"history.jsonl\",\"todos\"],\"kept\":[],\"skills\":[[\"review\",\"{root}/flow/review\"],[\"fresh\",\"{root}/flow//fresh/\"]],\"flag\":\"\",\"merges\":[],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"CLAUDE_CONFIG_DIR\",\"default\":\".claude\",\"rewrites\":[\".claude.json\",\"settings.json\",\"backups\"],\"outside\":[[\".claude.json\",\".claude.json\"]],\"lodges\":\"skills\",\"secures\":\"CLAUDE_SECURESTORAGE_CONFIG_DIR\",\"private\":[],\"made\":[\"projects\",\"history.jsonl\",\"todos\"],\"kept\":[],\"skills\":[[\"review\",\"{root}/flow/review\"],[\"fresh\",\"{root}/flow//fresh/\"]],\"flag\":\"\",\"records\":[],\"keeps\":\"\"}",
   "linked": [
    ".credentials.json",
    "dangling",
@@ -339,7 +309,7 @@
     "text": "new\n"
    }
   },
-  "dumps": "{\"variable\":\"CLAUDE_CONFIG_DIR\",\"default\":\".claude\",\"rewrites\":[\".claude.json\"],\"outside\":[[\".claude.json\",\".claude.json\"]],\"lodges\":\"\",\"secures\":\"CLAUDE_SECURESTORAGE_CONFIG_DIR\",\"private\":[\"sess*\",\"*.lock\"],\"made\":[],\"kept\":[\"state_*.sqlite*\"],\"skills\":[],\"flag\":\"\",\"merges\":[],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"CLAUDE_CONFIG_DIR\",\"default\":\".claude\",\"rewrites\":[\".claude.json\"],\"outside\":[[\".claude.json\",\".claude.json\"]],\"lodges\":\"\",\"secures\":\"CLAUDE_SECURESTORAGE_CONFIG_DIR\",\"private\":[\"sess*\",\"*.lock\"],\"made\":[],\"kept\":[\"state_*.sqlite*\"],\"skills\":[],\"flag\":\"\",\"records\":[],\"keeps\":\"\"}",
   "linked": [
    "keep.txt",
    "state_1.sqlite"
@@ -435,7 +405,7 @@
     "text": "theirs\n"
    }
   },
-  "dumps": "{\"variable\":\"CODEX_HOME\",\"default\":\".codex\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[\"sessions\",\"session_index.jsonl\"],\"kept\":[\"state_*.sqlite*\"],\"skills\":[],\"flag\":\"\",\"merges\":[],\"records\":[[\"state_*.sqlite\",\"threads\",\"rollout_path\"]],\"keeps\":\"{root}/epic/codex\"}",
+  "dumps": "{\"variable\":\"CODEX_HOME\",\"default\":\".codex\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[\"sessions\",\"session_index.jsonl\"],\"kept\":[\"state_*.sqlite*\"],\"skills\":[],\"flag\":\"\",\"records\":[[\"state_*.sqlite\",\"threads\",\"rollout_path\"]],\"keeps\":\"{root}/epic/codex\"}",
   "linked": [
    "auth.json",
    "session_index.jsonl",
@@ -465,7 +435,7 @@
     "link": "{root}/user/.codex/rules/default.rules"
    },
    "rules/hmz.rules": {
-    "mode": 420,
+    "mode": 384,
     "text": "prefix_rule(pattern=[\"hmz-git\"], decision=\"allow\")\nprefix_rule(pattern=[\"caf\\u00e9 \\\"q\\\"\"], decision=\"allow\")\n"
    },
    "sessions": {
@@ -553,7 +523,7 @@
     }
    }
   },
-  "dumps": "{\"variable\":\"CODEX_HOME\",\"default\":\".codex\",\"rewrites\":[\"config.toml\"],\"outside\":[[\"config.toml\",\".codex.toml\"]],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"sessions\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"codex:rules\",\"[\\\"hmz-git\\\", \\\"caf\\\\u00e9 \\\\\\\"q\\\\\\\"\\\"]\"]],\"records\":[[\"state_*.sqlite\",\"threads\",\"rollout_path\"]],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"CODEX_HOME\",\"default\":\".codex\",\"rewrites\":[\"config.toml\"],\"outside\":[[\"config.toml\",\".codex.toml\"]],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"sessions\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"records\":[[\"state_*.sqlite\",\"threads\",\"rollout_path\"]],\"keeps\":\"\",\"own\":[[\"rules\",\"\"]],\"files\":[[\"rules/hmz.rules\",\"cHJlZml4X3J1bGUocGF0dGVybj1bImhtei1naXQiXSwgZGVjaXNpb249ImFsbG93IikKcHJlZml4X3J1bGUocGF0dGVybj1bImNhZlx1MDBlOSBcInFcIiJdLCBkZWNpc2lvbj0iYWxsb3ciKQo=\"]]}",
   "linked": [
    "sessions",
    "state_5.sqlite"
@@ -564,162 +534,6 @@
     "{at}"
    ]
   ]
- },
- "grok": {
-  "argv": [],
-  "at_left": false,
-  "built": {
-   "config.toml": {
-    "mode": 420,
-    "text": "# theirs\ntheme = \"dark\" # a comment\n\n[model.\"mine\"]\nmodel = \"m\"\nlist = [\n  1, # one\n  2,\n]\n\n[model.\"hmz-0123456789ab/grok-4\"]\nmodel = \"grok-4\"\nbase_url = \"http://gw.example/v1\"\napi_backend = \"responses\"\nenv_key = \"XAI_API_KEY\"\nhidden = true\n[ui]\nwrap = true\n"
-   },
-   "skills": {
-    "dir": true
-   }
-  },
-  "dropped": {
-   "user": {
-    "dir": true
-   },
-   "user/.grok": {
-    "dir": true
-   },
-   "user/.grok/config.toml": {
-    "mode": 420,
-    "mtime": 1600000000000000000,
-    "text": "# theirs\ntheme = \"dark\" # a comment\n\n[model.\"mine\"]\nmodel = \"m\"\nlist = [\n  1, # one\n  2,\n]\n\n[ui]\nwrap = true\n"
-   }
-  },
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"hmz-0123456789ab/grok-4\\\", \\\"entry\\\": {\\\"model\\\": \\\"grok-4\\\", \\\"base_url\\\": \\\"http://gw.example/v1\\\", \\\"api_backend\\\": \\\"responses\\\", \\\"env_key\\\": \\\"XAI_API_KEY\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "linked": [],
-  "sets": [
-   [
-    "GROK_HOME",
-    "{at}"
-   ]
-  ]
- },
- "grok-bare": {
-  "argv": [],
-  "at_left": false,
-  "built": {
-   "config.toml": {
-    "mode": 420,
-    "text": "[model.\"hmz-x/mé\"]\nmodel = \"mé\\n\"\nhidden = true\n"
-   }
-  },
-  "dropped": {},
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"hmz-x/m\\\\u00e9\\\", \\\"entry\\\": {\\\"model\\\": \\\"m\\\\u00e9\\\\n\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "linked": [],
-  "sets": [
-   [
-    "GROK_HOME",
-    "{at}"
-   ]
-  ]
- },
- "grok-crlf-dotted": {
-  "argv": [],
-  "at_left": false,
-  "built": {
-   "config.toml": {
-    "mode": 420,
-    "text": "a = 1\nmodel.foo.x = 1 # theirs\n\n[model.k]\nmodel = \"x\"\nhidden = true\n# c\n[ui]\nz = 1\n"
-   }
-  },
-  "dropped": {
-   "user": {
-    "dir": true
-   },
-   "user/.grok": {
-    "dir": true
-   },
-   "user/.grok/config.toml": {
-    "mode": 420,
-    "mtime": 1600000000000000000,
-    "text": "a = 1\r\nmodel.foo.x = 1 # theirs\r\n# c\r\n[ui]\rz = 1\r\n"
-   }
-  },
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"k\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "linked": [],
-  "sets": [
-   [
-    "GROK_HOME",
-    "{at}"
-   ]
-  ]
- },
- "grok-flat": {
-  "argv": [],
-  "at_left": false,
-  "built": {
-   "config.toml": {
-    "mode": 420,
-    "text": "theme = 'dark'\ntext = \"\"\"\n[model.not]\n\"\"\"\n\n[model.plain]\nmodel = \"x\"\n"
-   }
-  },
-  "dropped": {
-   "user": {
-    "dir": true
-   },
-   "user/.grok": {
-    "dir": true
-   },
-   "user/.grok/config.toml": {
-    "mode": 420,
-    "mtime": 1600000000000000000,
-    "text": "theme = 'dark'\ntext = \"\"\"\n[model.not]\n\"\"\"\n"
-   }
-  },
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"plain\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\"}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "linked": [],
-  "sets": [
-   [
-    "GROK_HOME",
-    "{at}"
-   ]
-  ]
- },
- "grok-not-toml": {
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"plain\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\"}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "error": "Unrecoverable",
-  "left": []
- },
- "grok-replaced": {
-  "argv": [],
-  "at_left": false,
-  "built": {
-   "config.toml": {
-    "mode": 420,
-    "text": "[model.a]\nx = 1\n\n[model.k]\nmodel = \"x\"\nhidden = true\n[ui]\nz = 1\n"
-   }
-  },
-  "dropped": {
-   "user": {
-    "dir": true
-   },
-   "user/.grok": {
-    "dir": true
-   },
-   "user/.grok/config.toml": {
-    "mode": 420,
-    "mtime": 1600000000000000000,
-    "text": "[model.a]\nx = 1\n\n[model.k]\nmodel = \"old\"\n\n[model.k.sub]\ny = 2\n\n[ui]\nz = 1\n"
-   }
-  },
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"k\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\", \\\"hidden\\\": true}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "linked": [],
-  "sets": [
-   [
-    "GROK_HOME",
-    "{at}"
-   ]
-  ]
- },
- "grok-twice": {
-  "dumps": "{\"variable\":\"GROK_HOME\",\"default\":\".grok\",\"rewrites\":[\"config.toml\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"grok:model\",\"{\\\"named\\\": \\\"k\\\", \\\"entry\\\": {\\\"model\\\": \\\"x\\\"}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "error": "Unrecoverable",
-  "left": []
  },
  "mcode": {
   "argv": [],
@@ -746,15 +560,13 @@
     "dir": true
    },
    "v2/migration/layout-receipt.json": {
-    "mode": 420,
-    "text": "{}\n"
+    "link": "{root}/user/.minimax/v2/migration/layout-receipt.json"
    },
    "v2/migration/manifests": {
     "dir": true
    },
    "v2/migration/manifests/a.json": {
-    "mode": 420,
-    "text": "{}\n"
+    "link": "{root}/user/.minimax/v2/migration/manifests/a.json"
    },
    "v2/observability": {
     "link": "{root}/user/.minimax/v2/observability"
@@ -772,15 +584,7 @@
     "dir": true
    },
    "v2/sessions/2026/12/10/00-00-00-000-session_czE": {
-    "dir": true
-   },
-   "v2/sessions/2026/12/10/00-00-00-000-session_czE/manifest.json": {
-    "mode": 420,
-    "text": "{}\n"
-   },
-   "v2/sessions/2026/12/10/00-00-00-000-session_czE/messages.jsonl": {
-    "mode": 420,
-    "text": "one\n"
+    "link": "{root}/user/.minimax/v2/sessions/2026/12/10/00-00-00-000-session_czE"
    },
    "v2/sessions/2026/12/10/00-00-01-000-session_b3Q": {
     "link": "{root}/user/.minimax/v2/sessions/2026/12/10/00-00-01-000-session_b3Q"
@@ -914,10 +718,9 @@
     }
    }
   },
-  "dumps": "{\"variable\":\"MINIMAX_DATA_DIR\",\"default\":\".minimax\",\"rewrites\":[\"config.yaml\",\"mcp.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"v2\",\"background-tasks\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"mcode:state\",\"{\\\"session\\\": \\\"s1\\\"}\"],[\"mcode:servers\",\"{\\\"servers\\\": {\\\"hmz\\\": {\\\"command\\\": \\\"hmz\\\", \\\"args\\\": [\\\"caf\\\\u00e9\\\"]}}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"MINIMAX_DATA_DIR\",\"default\":\".minimax\",\"rewrites\":[\"config.yaml\",\"mcp.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[\"v2/migration/migration.lock*\"],\"made\":[\"v2/sqlite\",\"background-tasks\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"records\":[],\"keeps\":\"\",\"own\":[[\"v2\",\"back\"],[\"v2/sessions\",\"back\"],[\"v2/sessions/*\",\"back\"],[\"v2/sessions/*/*\",\"back\"],[\"v2/sessions/*/*/*\",\"back\"],[\"v2/migration\",\"back\"],[\"v2/migration/manifests\",\"back\"]],\"files\":[[\"mcp.json\",\"ewogICJtY3BTZXJ2ZXJzIjogewogICAgIm1pbmUiOiB7CiAgICAgICJjb21tYW5kIjogImEiCiAgICB9LAogICAgImhteiI6IHsKICAgICAgImNvbW1hbmQiOiAiaG16IiwKICAgICAgImFyZ3MiOiBbCiAgICAgICAgImNhZlx1MDBlOSIKICAgICAgXQogICAgfQogIH0sCiAgIngiOiAxCn0=\"]]}",
   "linked": [
-   "background-tasks",
-   "v2"
+   "background-tasks"
   ],
   "sets": [
    [
@@ -980,10 +783,9 @@
     "dir": true
    }
   },
-  "dumps": "{\"variable\":\"MINIMAX_DATA_DIR\",\"default\":\".minimax\",\"rewrites\":[\"config.yaml\",\"mcp.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"v2\",\"background-tasks\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"mcode:state\",\"{\\\"session\\\": null}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"MINIMAX_DATA_DIR\",\"default\":\".minimax\",\"rewrites\":[\"config.yaml\",\"mcp.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"v2/sqlite\",\"background-tasks\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"records\":[],\"keeps\":\"\",\"own\":[[\"v2\",\"back\"]]}",
   "linked": [
-   "background-tasks",
-   "v2"
+   "background-tasks"
   ],
   "sets": [
    [
@@ -991,16 +793,6 @@
     "{at}"
    ]
   ]
- },
- "mcode-not-json": {
-  "dumps": "{\"variable\":\"MINIMAX_DATA_DIR\",\"default\":\".minimax\",\"rewrites\":[\"config.yaml\",\"mcp.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[\"v2\",\"background-tasks\"],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"mcode:servers\",\"{\\\"servers\\\": {}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "error": "Unrecoverable",
-  "left": []
- },
- "no-merger": {
-  "dumps": "{\"variable\":\"CLAUDE_CONFIG_DIR\",\"default\":\".claude\",\"rewrites\":[],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"hmz.nowhere:_merge\",\"null\"]],\"records\":[],\"keeps\":\"\"}",
-  "error": "ValueError",
-  "left": []
  },
  "pi": {
   "argv": [],
@@ -1039,7 +831,7 @@
     "text": "{}\n"
    }
   },
-  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\",\"settings.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"pi:provider\",\"{\\\"named\\\": \\\"humanize-0123456789ab\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://127.0.0.1:4321/v1\\\", \\\"api\\\": \\\"openai-completions\\\", \\\"apiKey\\\": \\\"$PI_GATEWAY_KEY\\\", \\\"models\\\": [{\\\"id\\\": \\\"openai/gpt-5\\\"}]}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\",\"settings.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"records\":[],\"keeps\":\"\",\"files\":[[\"models.json\",\"ewogICJwcm92aWRlcnMiOiB7CiAgICAibWluZSI6IHsKICAgICAgImJhc2VVcmwiOiAiaHR0cHM6Ly9ndy5leGFtcGxlIiwKICAgICAgImNvc3QiOiAxLjVlLTA3LAogICAgICAibiI6IDEwLAogICAgICAiYmlnIjogMWUrMTYsCiAgICAgICJuYW1lIjogImNhZlx1MDBlOSBcdWQ4M2RcdWRlMDAiCiAgICB9LAogICAgImh1bWFuaXplLTAxMjM0NTY3ODlhYiI6IHsKICAgICAgImJhc2VVcmwiOiAiaHR0cDovLzEyNy4wLjAuMTo0MzIxL3YxIiwKICAgICAgImFwaSI6ICJvcGVuYWktY29tcGxldGlvbnMiLAogICAgICAiYXBpS2V5IjogIiRQSV9HQVRFV0FZX0tFWSIsCiAgICAgICJtb2RlbHMiOiBbCiAgICAgICAgewogICAgICAgICAgImlkIjogIm9wZW5haS9ncHQtNSIKICAgICAgICB9CiAgICAgIF0KICAgIH0KICB9LAogICJleHRyYSI6IFtdLAogICJlbXB0eSI6IHt9Cn0K\"]]}",
   "linked": [],
   "sets": [
    [
@@ -1053,12 +845,12 @@
   "at_left": false,
   "built": {
    "models.json": {
-    "mode": 420,
+    "mode": 384,
     "text": "{\n  \"providers\": {\n    \"humanize-x\": {\n      \"baseUrl\": \"http://x\",\n      \"models\": []\n    }\n  }\n}\n"
    }
   },
   "dropped": {},
-  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"pi:provider\",\"{\\\"named\\\": \\\"humanize-x\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://x\\\", \\\"models\\\": []}}\"]],\"records\":[],\"keeps\":\"\"}",
+  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"records\":[],\"keeps\":\"\",\"files\":[[\"models.json\",\"ewogICJwcm92aWRlcnMiOiB7CiAgICAiaHVtYW5pemUteCI6IHsKICAgICAgImJhc2VVcmwiOiAiaHR0cDovL3giLAogICAgICAibW9kZWxzIjogW10KICAgIH0KICB9Cn0K\"]]}",
   "linked": [],
   "sets": [
    [
@@ -1067,62 +859,9 @@
    ]
   ]
  },
- "pi-not-json": {
-  "dumps": "{\"variable\":\"PI_CODING_AGENT_DIR\",\"default\":\".pi/agent\",\"rewrites\":[\"models.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"pi:provider\",\"{\\\"named\\\": \\\"humanize-x\\\", \\\"declared\\\": {\\\"baseUrl\\\": \\\"http://x\\\", \\\"models\\\": []}}\"]],\"records\":[],\"keeps\":\"\"}",
-  "error": "ValueError",
+ "file-below-a-link": {
+  "dumps": "{\"variable\":\"CLAUDE_CONFIG_DIR\",\"default\":\".claude\",\"rewrites\":[],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"records\":[],\"keeps\":\"\",\"files\":[[\"agents/a.md\",\"Z2l2ZW4K\"]]}",
+  "error": "PermissionDenied",
   "left": []
- },
- "qwen": {
-  "argv": [],
-  "at_left": false,
-  "built": {
-   "settings.json": {
-    "mode": 420,
-    "text": "{\n  \"$version\": 3,\n  \"general\": {\n    \"preventSystemSleep\": false,\n    \"enableAutoUpdate\": true,\n    \"vimMode\": true\n  },\n  \"model\": {\n    \"name\": \"theirs\",\n    \"reasoningEffort\": \"high\"\n  },\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"x\"\n      },\n      {\n        \"matcher\": \"\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"hmz gate\",\n            \"timeout\": 600000\n          }\n        ]\n      }\n    ],\n    \"Other\": 1,\n    \"Stop\": [\n      {\n        \"hooks\": []\n      }\n    ]\n  },\n  \"disableAllHooks\": false,\n  \"mcpServers\": {\n    \"theirs\": {\n      \"command\": \"t\"\n    },\n    \"humanize\": {\n      \"command\": \"hmz\",\n      \"args\": [\n        \"toolbox\"\n      ],\n      \"trust\": true\n    }\n  }\n}\n"
-   },
-   "skills": {
-    "dir": true
-   }
-  },
-  "dropped": {
-   "user": {
-    "dir": true
-   },
-   "user/.qwen": {
-    "dir": true
-   },
-   "user/.qwen/settings.json": {
-    "mode": 420,
-    "mtime": 1600000000000000000,
-    "text": "{\"$version\": 3, \"general\": {\"enableAutoUpdate\": true, \"vimMode\": true}, \"model\": {\"name\": \"theirs\", \"reasoningEffort\": \"low\"}, \"hooks\": {\"PreToolUse\": [{\"matcher\": \"x\"}], \"Other\": 1}, \"disableAllHooks\": true, \"mcpServers\": {\"theirs\": {\"command\": \"t\"}}}"
-   }
-  },
-  "dumps": "{\"variable\":\"QWEN_HOME\",\"default\":\".qwen\",\"rewrites\":[\"settings.json\"],\"outside\":[],\"lodges\":\"skills\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"qwen:settings\",\"{\\\"managed\\\": {\\\"model\\\": {\\\"reasoningEffort\\\": \\\"high\\\"}, \\\"hooks\\\": {\\\"PreToolUse\\\": [{\\\"matcher\\\": \\\"\\\", \\\"hooks\\\": [{\\\"type\\\": \\\"command\\\", \\\"command\\\": \\\"hmz gate\\\", \\\"timeout\\\": 600000}]}], \\\"Stop\\\": [{\\\"hooks\\\": []}]}, \\\"disableAllHooks\\\": false, \\\"mcpServers\\\": {\\\"humanize\\\": {\\\"command\\\": \\\"hmz\\\", \\\"args\\\": [\\\"toolbox\\\"], \\\"trust\\\": true}}}, \\\"headless\\\": true}\"]],\"records\":[],\"keeps\":\"\"}",
-  "linked": [],
-  "sets": [
-   [
-    "QWEN_HOME",
-    "{at}"
-   ]
-  ]
- },
- "qwen-bare": {
-  "argv": [],
-  "at_left": false,
-  "built": {
-   "settings.json": {
-    "mode": 420,
-    "text": "{\n  \"$version\": 4,\n  \"model\": {\n    \"reasoningEffort\": \"medium\"\n  }\n}\n"
-   }
-  },
-  "dropped": {},
-  "dumps": "{\"variable\":\"QWEN_HOME\",\"default\":\".qwen\",\"rewrites\":[\"settings.json\"],\"outside\":[],\"lodges\":\"\",\"secures\":\"\",\"private\":[],\"made\":[],\"kept\":[],\"skills\":[],\"flag\":\"\",\"merges\":[[\"qwen:settings\",\"{\\\"managed\\\": {\\\"model\\\": {\\\"reasoningEffort\\\": \\\"medium\\\"}}, \\\"headless\\\": false}\"]],\"records\":[],\"keeps\":\"\"}",
-  "linked": [],
-  "sets": [
-   [
-    "QWEN_HOME",
-    "{at}"
-   ]
-  ]
  }
 }

@@ -19,8 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.transport import Road, Target
-
+from ..support.exec_target import behind
 from .envdriver_process import (
     Asked,
     Owner,
@@ -359,21 +358,40 @@ def test_a_sandbox_is_answered_as_the_driver_said_it(toy: Toy, owner: Owner) -> 
     ]
 
 
-def test_a_request_names_its_machine_either_way(toy: Toy, owner: Owner) -> None:
+def test_a_request_names_its_machine(toy: Toy, owner: Owner) -> None:
     rng = random.Random()  # noqa: S311
     names: list[str] = []
     for at in range(100):
-        machine = "".join(rng.choices("ab-_.é ", k=rng.randint(0, 9)))
-        asked = request(f"box-{at}", machine=machine)
-        if at % 2:
-            asked["runtime"] = asked.pop("machine")
-        elif at % 4:
-            asked["runtime"] = "older"
-        names.append(machine)
-        box = owner.call("env.open", config={**HERE, "way": "unmanaged"}, request=asked)
-        assert "runtime" not in box
+        names.append("".join(rng.choices("ab-_.é ", k=rng.randint(0, 9))))
+        asked = request(f"box-{at}", machine=names[-1])
+        owner.call("env.open", config={**HERE, "way": "unmanaged"}, request=asked)
 
     assert [one[2] for one in toy.did("open")] == names
+
+
+@pytest.mark.parametrize("beside", [True, False], ids=["with it", "without it"])
+def test_a_request_that_names_a_runtime_is_refused(
+    toy: Toy, owner: Owner, beside: bool
+) -> None:
+    asked = request("box", machine="m")
+    asked["runtime"] = "m" if beside else asked.pop("machine")
+    said = {"config": HERE, "request": asked}
+    refused = owner.asks_anyhow("env.open", said).refusal()
+
+    assert refused.code == -32602
+    assert "runtime" in refused.message
+    assert toy.did("open") == []
+
+
+def test_a_request_without_a_machine_is_refused(toy: Toy, owner: Owner) -> None:
+    asked = request("box")
+    del asked["machine"]
+    said = {"config": HERE, "request": asked}
+    refused = owner.asks_anyhow("env.open", said).refusal()
+
+    assert refused.code == -32602
+    assert "machine" in refused.message
+    assert toy.did("open") == []
 
 
 def test_calls_are_served_while_an_open_waits_and_progress_ends_with_it(
@@ -689,6 +707,14 @@ def test_a_sandbox_that_closes_at_the_second_try_is_gone_once_the_cancel_is_answ
     ]
 
 
+#: Has a driver's process wait next to nothing from one try to take a sandbox down to the next.
+HASTY = """
+from hmz.drivers.envdriving import keeping
+
+keeping._LATER = (0.01, 0.02, 0.03, 0.04)
+"""
+
+
 #: A driver whose sandboxes do not close before a test lets them.
 CLINGING = MODULE.replace(
     '        log("close", sandbox.handle)\n',
@@ -821,6 +847,99 @@ def test_what_was_opened_is_closed_as_it_was_answered(toy: Toy, owner: Owner) ->
     ]
 
 
+def _lets(toy: Toy) -> None:
+    """Has the platform of :data:`CLINGING` take sandboxes down from now on."""
+    toy.log.with_name("toy.log.lets").touch()
+
+
+@pytest.mark.parametrize("opens", [1, 2])
+def test_a_sandbox_whose_close_is_refused_goes_without_another_call(
+    toy: Toy, opens: int
+) -> None:
+    """However many opens answered it: whoever closed it is told why, and asks no more."""
+    toy.package(HASTY + CLINGING)
+    with toy.owner() as owner:
+        boxes = [
+            owner.call("env.open", config=HERE, request=request()) for _ in range(opens)
+        ]
+        refused = owner.refused("env.close", sandbox=boxes[-1])
+        assert (refused.kind, refused.message) == (
+            "EnvConnectionError",
+            "the wire is cut",
+        )
+        assert "the sandbox box-run-1-box is still up" in owner.log()
+        until(lambda: len(toy.did("close")) > 5)
+        assert toy.did("closed") == []
+        _lets(toy)
+        until(lambda: toy.did("closed") != [])
+        until(lambda: "is not kept up any longer" in owner.log())
+        tries = len(toy.did("close"))
+        threading.Event().wait(0.3)  # Longer than until it would be tried again.
+        assert len(toy.did("close")) == tries
+    assert toy.did("closed") == [["closed", "box-run-1-box"]]
+
+
+def test_a_sandbox_refused_time_and_again_is_tried_by_one(toy: Toy) -> None:
+    """Asking again meanwhile has it tried then, and no more often from then on."""
+    told = CLINGING.replace(
+        "            raise GoneError",
+        "            log('refused', sandbox.handle)\n            raise GoneError",
+    )
+    assert told != CLINGING
+    toy.package(HASTY.replace("0.04)", "0.5)") + told)
+    with toy.owner() as owner:
+        box = owner.call("env.open", config=HERE, request=request())
+        for _ in range(20):
+            owner.refused("env.close", sandbox=box)
+        threading.Event().wait(0.3)  # Longer than all the pauses but the last.
+        tries = len(toy.did("close"))
+        threading.Event().wait(1.75)
+        assert 1 <= len(toy.did("close")) - tries <= 4
+        # Right after one refused, and so half a second before the next: a try between the two
+        # lines below would take it down before its owner does.
+        refused = len(toy.did("refused"))
+        until(lambda: len(toy.did("refused")) > refused)
+        _lets(toy)
+        assert owner.call("env.close", sandbox=box) == {}
+        threading.Event().wait(1)
+        assert toy.did("closed") == [["closed", "box-run-1-box"]]
+
+
+def test_a_sandbox_refused_as_it_was_closed_is_whose_opens_it_again(toy: Toy) -> None:
+    toy.package(HASTY + CLINGING)
+    with toy.owner() as owner:
+        box = owner.call("env.open", config=HERE, request=request())
+        owner.refused("env.close", sandbox=box)
+        assert owner.call("env.open", config=HERE, request=request()) == box
+        # A try under way as it was opened is over by now.
+        threading.Event().wait(0.1)
+        tries = len(toy.did("close"))
+        _lets(toy)
+        threading.Event().wait(0.3)
+        assert len(toy.did("close")) == tries
+        assert toy.did("closed") == []
+        assert owner.call("env.close", sandbox=box) == {}
+    assert toy.did("closed") == [["closed", "box-run-1-box"]]
+
+
+@pytest.mark.parametrize("relents", [True, False])
+def test_a_sandbox_refused_as_it_was_closed_is_closed_at_the_end_of_input(
+    toy: Toy, relents: bool
+) -> None:
+    toy.package(CLINGING if relents else HASTY + CLINGING)
+    with toy.owner() as owner:
+        box = owner.call("env.open", config=HERE, request=request())
+        owner.refused("env.close", sandbox=box)
+        if relents:
+            _lets(toy)
+        owner.ends_input()
+        assert owner.process.wait(30) == 0
+
+    assert toy.did("closed") == ([["closed", "box-run-1-box"]] if relents else [])
+    assert ("the sandbox box-run-1-box is not closed" in owner.log()) is not relents
+    assert "was destroyed" not in owner.log()
+
+
 def test_a_machine_nobody_brought_up_is_never_taken_down(toy: Toy) -> None:
     toy.package()
     with toy.owner() as owner:
@@ -908,14 +1027,6 @@ def test_a_sandbox_whose_name_an_open_held_at_the_end_of_input_is_closed_after_i
         ["closed", "box-two"],
         ["closed", "box-one"],
     ]
-
-
-#: Has a driver's process wait next to nothing from one try to take a sandbox down to the next.
-HASTY = """
-from hmz.drivers.envdriving import keeping
-
-keeping._LATER = (0.01, 0.02, 0.03, 0.04)
-"""
 
 
 def test_a_sandbox_that_is_refused_for_long_is_closed_at_the_end_of_input(
@@ -1459,7 +1570,7 @@ def test_sandboxes_are_the_owners_and_not_this_processs(toy: Toy) -> None:
 
 
 def _bridged(box: dict[str, Any], argv: list[str], read: bytes) -> Any:
-    line = Road.to(Target.parse(box["target"])).line(argv)
+    line = behind(box["target"], argv)
     return subprocess.run(
         line, input=read, capture_output=True, timeout=60, check=False
     )

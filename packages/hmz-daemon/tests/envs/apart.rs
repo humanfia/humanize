@@ -28,7 +28,7 @@ async fn asks(double: &Double, method: &str, times: usize) {
 }
 
 fn shadow(env: &Arc<dyn EnvDriver>) -> PathBuf {
-    let anchor = env.placement().wire.anchor.unwrap();
+    let anchor = env.placement().spot.anchor.unwrap();
     PathBuf::from(anchor.shadow.expect("it is mirrored apart"))
 }
 
@@ -81,7 +81,7 @@ async fn a_directory_holding_what_humanize_keeps_is_not_mirrored_within_itself()
 
     let env = home.envs.open(&spec).await.unwrap();
 
-    let anchor = env.placement().wire.anchor.unwrap();
+    let anchor = env.placement().spot.anchor.unwrap();
     assert_eq!(anchor.workspace.as_deref(), whole.to_str());
     assert_eq!(anchor.shadow, None);
 }
@@ -98,7 +98,7 @@ async fn a_directory_holding_what_humanize_keeps_is_not_mirrored_within_itself_u
     let name = whole.file_name().unwrap().to_str().unwrap();
     let sub = env.subdir(name).await.unwrap();
 
-    assert_eq!(sub.placement().wire.anchor.unwrap().shadow, None);
+    assert_eq!(sub.placement().spot.anchor.unwrap().shadow, None);
 }
 
 /// A machine that could not be asked said nothing: it is asked again.
@@ -108,12 +108,12 @@ async fn a_directory_that_could_not_be_looked_at_is_looked_at_again() {
     says(&there, "echo 7 /there", "echo ef53");
     *there.double.sh.lock().unwrap() = Some("/no/such/shell".into());
     let sub = there.env.subdir("sub").await.unwrap();
-    assert!(sub.placement().wire.anchor.unwrap().shadow.is_some());
+    assert!(sub.placement().spot.anchor.unwrap().shadow.is_some());
 
     *there.double.sh.lock().unwrap() = None;
     let sub = there.env.subdir("sub").await.unwrap();
 
-    assert_eq!(sub.placement().wire.anchor.unwrap().shadow, None);
+    assert_eq!(sub.placement().spot.anchor.unwrap().shadow, None);
 }
 
 /// Has the machine say another number, and another file system, of every directory.
@@ -147,7 +147,7 @@ async fn a_directory_that_is_another_ones_is_mirrored_at_its_own_path() {
 
         let sub = there.env.subdir(name).await.unwrap();
 
-        let anchor = sub.placement().wire.anchor.unwrap();
+        let anchor = sub.placement().spot.anchor.unwrap();
         assert_eq!(anchor.shadow.is_some(), is_apart, "{name}");
     }
 }
@@ -250,9 +250,12 @@ async fn closing_a_machine_ends_what_is_asked_of_a_workspace() {
 
         let why = soon(reading).await.unwrap().unwrap_err();
         assert!(why.kind.starts_with("Env"), "{why}");
-        let opened = there.double.asked("anchors.open").len();
+        // An anchor still being opened has no name to be closed by, but goes with its session.
+        let given_up = usize::from(method == "anchors.open");
+        let opened = there.double.asked("anchors.open").len() - given_up;
         asks(&there.double, "anchors.close", opened).await;
         assert_eq!(there.double.asked("anchors.close").len(), opened);
+        soon(there.double.is_let_go_of()).await;
     }
 }
 
@@ -306,7 +309,7 @@ async fn a_workdir_under_a_home_there_is_anchored_whole() {
     let sub = env.subdir("sub").await.unwrap();
 
     for (env, at) in [(&env, "repo"), (&sub, "repo/sub")] {
-        let anchor = env.placement().wire.anchor.unwrap();
+        let anchor = env.placement().spot.anchor.unwrap();
         assert_eq!(anchor.workspace.as_deref(), theirs.join(at).to_str());
     }
 }

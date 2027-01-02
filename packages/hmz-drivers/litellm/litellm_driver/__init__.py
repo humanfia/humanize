@@ -27,7 +27,7 @@ from hmz.harnessdrivers import (
     Profile,
     Tallying,
 )
-from hmz.harnessdrivers.engine import backends
+from hmz.harnessdrivers._shared.litellm_params import LITELLM_WAYS
 
 from .litellm_models import LITELLM_SDK, catalogue
 from .litellm_tally import TALLYING
@@ -86,11 +86,11 @@ PROFILE = Profile(
     # The one variable a gateway account is pointed by, which is what its catalogue is
     # asked of.
     endpoint="LITELLM_GATEWAY_URL",
-    # Each of litellm's ways in, as :data:`hmz.coganchor.backends.LITELLM_WAYS` says them.
+    # Each of litellm's ways in.
     # Each is passed on the call rather than set in the environment: a turn is a call in this
     # process, whose environment is every turn's. With no account at all, litellm reads
     # the variables it always reads -- `OPENAI_API_KEY` and the rest.
-    ways=backends.LITELLM_WAYS,
+    ways=LITELLM_WAYS,
 )
 
 

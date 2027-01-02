@@ -14,13 +14,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import (
-    AgentBase,
-    AgentConfig,
-    Failed,
-    ReflectiveTool,
-)
-from hmz.coganchor.fence import Fence
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine.event import Failed
 from hmz.harnessdrivers._shared.opencode import opencode_agent
 from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgent,
@@ -41,7 +36,12 @@ from tests.support.homes import setting
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from hmz.harnessdrivers._engine.base import AgentBase
+    from hmz.harnessdrivers._engine.config import AgentConfig
+
 from tests.support.daemon.agents_helpers import OPENCODE
+
+from ..support.owner_scripted import Held, serving
 
 BACKENDS: list[tuple[str, type[AgentBase], AgentConfig, str]] = [
     (
@@ -288,21 +288,12 @@ def test_v2_no_silent_pure_downgrade(current: Standins) -> None:
 
 def test_v2_restricted_turn(current: Standins, monkeypatch: pytest.MonkeyPatch) -> None:
     """v2 reads config permissions, not the v1 environment table."""
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del sandbox
-        assert not fence.open
-        return argv
-
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     monkeypatch.setenv(
         "OPENCODE_CONFIG_CONTENT",
         '{"provider":{}, "permission":{"skill":"deny","bash":"deny"}} // keep',
     )
-    config = OpencodeAgentConfig(
-        model="vendor/m", effort="", fence=Fence(read=("/",)), web_search=False
-    )
-    session = OpencodeAgent(config).new()
+    config = OpencodeAgentConfig(model="vendor/m", effort="", web_search=False)
+    session = Held().on(OpencodeAgent(config)).new()
     assert session("hi") == "hi"
     (call,) = current.calls()
     assert "--standalone" in call.argv
@@ -346,34 +337,22 @@ def test_v2_cannot_discard_invalid_permissions(
 def test_what_the_agent_may_do_is_said_in_the_cli_s_own_variable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The grant read off a fence that writes nothing; nothing at all for no fence.
-
-    The fence itself is not put up here, only what opencode is told inside it.
-    """
+    """The grant read off a permission that writes nothing, and off none at all."""
     stands = standins(tmp_path, monkeypatch, "OPENCODE_PERMISSION")
     stands.install("opencode", OPENCODE)
 
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return True
+    config = OpencodeAgentConfig(model="opencode/m", effort="high")
+    Held().on(OpencodeAgent(config)).new()("hi")
+    OpencodeAgent(config).new()("hi")
 
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del fence, sandbox
-        return argv
-
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-
-    OpencodeAgent(
-        OpencodeAgentConfig(model="opencode/m", effort="high", fence=Fence(read=("/",)))
-    ).new()("hi")
-    OpencodeAgent(OpencodeAgentConfig(model="opencode/m", effort="high")).new()("hi")
-
-    reading, unsaid = stands.calls()
+    reading, free = stands.calls()
     permitted = json.loads(reading.env["OPENCODE_PERMISSION"] or "{}")
     assert permitted["edit"] == "deny"
     assert permitted["bash"] == "allow"
-    assert unsaid.env["OPENCODE_PERMISSION"] is None
+    assert json.loads(free.env["OPENCODE_PERMISSION"] or "{}") == {
+        "edit": "allow",
+        "bash": "allow",
+    }
 
 
 def test_a_hung_run_is_ended_by_the_watchdog(
@@ -447,22 +426,20 @@ def test_a_callback_offered_is_a_server_in_the_cli_s_config_that_runs_it_here(
     monkeypatch.setenv("HMZ_TEST_CONFIGURES", configures)
     # A config the person exported is kept beside the server rather than replaced by it.
     monkeypatch.setenv(configures, '{"provider":{}}')
-    heard: list[str] = []
 
     def shout(said: _Word) -> str:
-        heard.append(said.word)
-        return said.word.upper()
+        return said.word
 
-    session = agent.new()
+    session = serving(agent, "shout").new()
     session.offers([ReflectiveTool("shout", "says the word louder", shout, _Word)])
 
-    assert session("hello") == "shout: HELLO ['mcp', 'provider']"
-    assert heard == ["hello"]
+    called = "shout: {\"word\": \"%s\"} ['mcp', 'provider']"
+    assert session("hello") == called % "hello"
 
     # One with comments in it is read as the CLI reads it; one that is no object to add to,
     # or holds what JSON cannot write, is refused rather than replaced.
     monkeypatch.setenv(configures, '{"provider":{}} // jsonc')
-    assert session("again") == "shout: AGAIN ['mcp', 'provider']"
+    assert session("again") == called % "again"
     for unwritable in ("[]", '{"timeout": +Infinity}'):
         monkeypatch.setenv(configures, unwritable)
         with pytest.raises(ValueError, match=configures):

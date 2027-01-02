@@ -57,6 +57,10 @@ async fn the_person_writes_and_removes_lines() {
             json!({"key": " ", "value": "x"}),
             "a line of the board is named",
         ),
+        (
+            json!({"key": "", "value": "x"}),
+            "a line of the board is named",
+        ),
     ] {
         assert_eq!(alice.asks("board", said).await, no(why));
     }
@@ -65,6 +69,37 @@ async fn the_person_writes_and_removes_lines() {
     let said = alice.asks("board", json!({"key": "todo", "value": ""}));
     assert_eq!(said.await, json!({"ok": true}));
     assert_eq!(lines(&bob.last("board")), ["doing|none||flow|flow"]);
+}
+
+/// A line that is the user's alone is the user's to write and to take away, and its run may do
+/// neither; and whose a line is, and what it is about, are as they were last said, be it nothing.
+#[test]
+fn a_line_is_changed_by_those_whose_it_is() {
+    let board = Board::default();
+    let stands = || lines(&json!({"items": board.items()}));
+    board
+        .put("k", "1", Some("what it is"), None, Whose::Flow)
+        .unwrap();
+    board
+        .put("k", "2", Some(""), Some(Whose::User), Whose::Flow)
+        .unwrap();
+    assert_eq!(stands(), ["k|2||user|flow"]);
+    let why = "k is user's to change, not flow's";
+    let put = board.put("k", "3", Some("mine"), Some(Whose::Flow), Whose::Flow);
+    assert_eq!(put.unwrap_err(), why);
+    assert_eq!(board.remove("k", Whose::Flow).unwrap_err(), why);
+    assert_eq!(stands(), ["k|2||user|flow"]);
+    board.put("k", "4", None, None, Whose::User).unwrap();
+    assert_eq!(stands(), ["k|4||user|user"]);
+    assert_eq!(board.remove("k", Whose::User), Ok(true));
+    assert!(stands().is_empty());
+    // And one that is the run's alone is the run's.
+    let flow = |value| board.put("k", value, None, Some(Whose::Flow), Whose::Flow);
+    flow("5").unwrap();
+    flow("6").unwrap();
+    assert_eq!(stands(), ["k|6||flow|flow"]);
+    assert_eq!(board.remove("k", Whose::Flow), Ok(true));
+    assert!(stands().is_empty());
 }
 
 /// `epic.board` where no epic has run, and where the last has no board.

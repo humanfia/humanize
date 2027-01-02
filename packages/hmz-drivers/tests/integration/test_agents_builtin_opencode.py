@@ -5,24 +5,23 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import controller, fence
-from hmz.coganchor.agents import driver
+from hmz.drivers._internal.fence import Fence
+from hmz.harnessdrivers._engine.harnessed import driver
+from hmz.harnessdrivers._engine.owned import Edits, Housed
 from hmz.harnessdrivers._shared.opencode import opencode_agent
 from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
     OpencodeSession,
 )
-from hmz.harnessdrivers.engine import Failed, Fence, Loaded, Unserved
+from hmz.harnessdrivers.engine import Failed, Loaded, Unserved
 from tests.support import standing
-from tests.support.coganchor.doubles_core import Run
-from tests.support.coganchor.doubles_u4 import fenceable
-from tests.support.coganchor.doubles_u5 import (
+from tests.support.harness.doubles_u5 import (
     configured,
     heard,
     line,
@@ -30,10 +29,10 @@ from tests.support.coganchor.doubles_u5 import (
     spawning,
 )
 
-from ..support import client
+from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Sequence
 
     from hmz.harnessdrivers.engine import Event
 
@@ -47,7 +46,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
     run = opencode_agent.run
 
     def legacy(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
@@ -68,8 +67,27 @@ def _home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
 
 
-def _agent(**said: Any) -> OpencodeAgent:
-    return OpencodeAgent(OpencodeAgentConfig(**configured("anthropic/sonnet", said)))
+def _agent(held: Held | None = None, **said: Any) -> OpencodeAgent:
+    agent = OpencodeAgent(OpencodeAgentConfig(**configured("anthropic/sonnet", said)))
+    return agent if held is None else held.on(agent)
+
+
+def _held(
+    work: Path,
+    rules: Sequence[tuple[str, str]] | None,
+    *,
+    online: bool = True,
+    where: str = "here",
+    whole: bool = False,
+    **said: Any,
+) -> tuple[OpencodeAgent, Scripted]:
+    """An agent whose owner starts its CLI and holds it to those rules, and that owner."""
+    agent = _agent(**said)
+    heard(agent)
+    user = Path.home() / ".local/share/opencode"
+    owner = Scripted(work.parent, user)
+    agent.owned = owner.session(work, rules, online=online, whole=whole, where=where)
+    return agent, owner
 
 
 def _turn(session: OpencodeSession, prompt: str = "do it") -> list[Event]:
@@ -127,25 +145,14 @@ def test_a_cli_agent_name_with_a_space_is_refused(named: str) -> None:
         OpencodeAgentConfig(model="m", effort="", cli_agent=named)
 
 
-@pytest.mark.parametrize(
-    ("said", "named"),
-    [
-        ({"fence": Fence(read=("/",))}, "writes nothing"),
-        ({"web_search": False}, "web_search=False"),
-        ({"fence": Fence(online=False)}, "cuts the network"),
-    ],
-)
-def test_turning_the_table_off_refuses_what_only_the_table_carries(
-    said: dict[str, Any], named: str
-) -> None:
-    with pytest.raises(Unserved, match=named):
-        OpencodeAgentConfig(model="m", effort="", permission_table=False, **said)
+def test_turning_the_table_off_refuses_a_web_it_would_withhold() -> None:
+    with pytest.raises(Unserved, match="web_search=False"):
+        OpencodeAgentConfig(
+            model="m", effort="", permission_table=False, web_search=False
+        )
 
 
-@pytest.mark.parametrize(
-    "said",
-    [{}, {"fence": Fence(write=("/",))}, {"web_search": True}],
-)
+@pytest.mark.parametrize("said", [{}, {"web_search": True}])
 def test_turning_the_table_off_is_fine_where_it_withholds_nothing(
     said: dict[str, Any],
 ) -> None:
@@ -173,6 +180,7 @@ def test_a_turn_is_one_run_reading_the_prompt_on_stdin(
         str(tmp_path),
         "--model",
         "anthropic/sonnet",
+        "--auto",
     ]
     assert process.told == ["-- a prompt that starts with dashes"]
     assert [(one.kind, one.text) for one in events] == [
@@ -272,15 +280,12 @@ def test_what_the_agent_is_configured_with_goes_on_the_command_line(
     assert argv[at : at + len(flags)] == flags
 
 
-@pytest.mark.parametrize(
-    "fence_", [Fence(read=("/",)), Fence(write=("/",)), Fence(online=False)]
-)
-def test_a_fenced_turn_is_asked_nothing_whatever_it_may_write(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fence_: Fence
+@pytest.mark.parametrize("held", [Held(), Held(write=("/",)), Held(online=False), None])
+def test_a_turn_is_asked_nothing_whatever_it_is_held_to(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, held: Held | None
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     spawned = spawning(monkeypatch, opening=_TURN)
-    agent = _agent(fence=fence_)
+    agent = _agent(held=held)
     heard(agent)
 
     _turn(agent.new(tmp_path))
@@ -288,16 +293,12 @@ def test_a_fenced_turn_is_asked_nothing_whatever_it_may_write(
     assert "--auto" in spawned[0].args
 
 
-@pytest.mark.parametrize(
-    "said",
-    [{}, {"web_search": True}, {"fence": Fence(write=("/",)), "unattended": False}],
-)
-def test_a_bare_turn_carries_no_auto_approval(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, said: dict[str, Any]
+@pytest.mark.parametrize("held", [None, Held(write=("/",))])
+def test_an_attended_turn_carries_no_auto_approval(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, held: Held | None
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     spawned = spawning(monkeypatch, opening=_TURN)
-    agent = _agent(**said)
+    agent = _agent(held=held, unattended=False)
     heard(agent)
 
     _turn(agent.new(tmp_path))
@@ -317,31 +318,38 @@ def _permitted(spawned_env: dict[str, str] | None) -> dict[str, Any] | None:
 @pytest.mark.parametrize(
     ("said", "table"),
     [
-        ({}, None),
-        ({"permission_table": True}, None),
-        # A fence that writes nothing: the file-writing tool withheld, the shell kept.
-        ({"fence": Fence(read=("/",))}, {"edit": "deny", "bash": "allow"}),
+        # Held to nothing: every tool, and the web as its own default is.
+        ({}, {"edit": "allow", "bash": "allow"}),
+        ({"permission_table": True}, {"edit": "allow", "bash": "allow"}),
+        # Held to writing nothing: the file-writing tool withheld, the shell kept.
+        ({"held": Held(read=("/",))}, {"edit": "deny", "bash": "allow"}),
         (
-            {"fence": Fence(read=("/",), online=False)},
+            {"held": Held(read=("/",), online=False)},
             {"edit": "deny", "bash": "allow"} | dict.fromkeys(_REACHES, "deny"),
         ),
         # One that writes somewhere: every tool; the web as `web_search` and the network say.
-        ({"fence": Fence(write=("/",))}, {"edit": "allow", "bash": "allow"}),
+        ({"held": Held(write=("/",))}, {"edit": "allow", "bash": "allow"}),
         (
-            {"fence": Fence(write=("/",)), "web_search": True},
+            {"held": Held(write=("/",)), "web_search": True},
             {"edit": "allow", "bash": "allow"} | dict.fromkeys(_REACHES, "allow"),
         ),
         (
-            {"fence": Fence(write=("/",), online=False), "web_search": True},
+            {"held": Held(write=("/",), online=False), "web_search": True},
             {"edit": "allow", "bash": "allow"} | dict.fromkeys(_REACHES, "deny"),
         ),
         (
-            {"fence": Fence(write=("/",)), "web_search": False},
+            {"held": Held(write=("/",)), "web_search": False},
             {"edit": "allow", "bash": "allow"} | dict.fromkeys(_REACHES, "deny"),
         ),
-        ({"web_search": True}, dict.fromkeys(_REACHES, "allow")),
-        ({"web_search": False}, dict.fromkeys(_REACHES, "deny")),
-        ({"fence": Fence(write=("/",)), "permission_table": False}, None),
+        (
+            {"web_search": True},
+            {"edit": "allow", "bash": "allow"} | dict.fromkeys(_REACHES, "allow"),
+        ),
+        (
+            {"web_search": False},
+            {"edit": "allow", "bash": "allow"} | dict.fromkeys(_REACHES, "deny"),
+        ),
+        ({"held": Held(write=("/",)), "permission_table": False}, None),
     ],
 )
 def test_what_the_agent_may_do_is_a_table_in_the_environment(
@@ -350,7 +358,6 @@ def test_what_the_agent_may_do_is_a_table_in_the_environment(
     said: dict[str, Any],
     table: dict[str, str] | None,
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     monkeypatch.delenv("OPENCODE_PERMISSION", raising=False)
     spawned = spawning(monkeypatch, opening=_TURN)
     agent = _agent(**said)
@@ -359,39 +366,6 @@ def test_what_the_agent_may_do_is_a_table_in_the_environment(
     _turn(agent.new(tmp_path))
 
     assert _permitted(spawned[0].env) == table
-
-
-def test_each_turn_is_written_down_as_held_by_what_held_its_own_process(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    spawned = spawning(monkeypatch, opening=_TURN)
-    standing_in = controller.shared()
-    started = standing_in.start_turn
-
-    def fenced(*asked: Any, **said: Any) -> Any:
-        turned = started(*asked, **said)
-        turned.backend = "landlock"  # as the controller answers the fence it put up
-        return turned
-
-    monkeypatch.setattr(standing_in, "start_turn", fenced)
-    agent = _agent(fence=Fence(online=False))
-    heard(agent)
-    agent.epic = run = Run(tmp_path)
-    session = agent.new(tmp_path)
-
-    _turn(session)
-    agent.reconfigure(replace(agent.config, fence=None))
-    _turn(session)
-
-    # A turn of the controller's, fenced; then the CLI started as it is, which nothing holds:
-    # the session as the process of its last turn was held, never as an earlier one was.
-    assert [one.launch is not None for one in spawned] == [True, False]
-    exposed = [{"code": "local-endpoints", "where": "here"}]
-    assert run.holders == [
-        ("ses_1", {"kind": "fence", "backend": "landlock", "limitations": exposed}),
-        ("ses_1", {"kind": "none", "limitations": []}),
-    ]
 
 
 def test_an_error_event_fails_the_turn_whatever_it_exited_with(
@@ -449,7 +423,7 @@ def test_a_run_that_exits_nonzero_fails_with_what_it_said(
     ],
 )
 def test_a_fence_lets_through_the_host_its_provider_is_configured_at(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, url: str, host: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, work: Path, url: str, host: str
 ) -> None:
     configured = tmp_path / "config" / "opencode"
     configured.mkdir(parents=True)
@@ -458,18 +432,18 @@ def test_a_fence_lets_through_the_host_its_provider_is_configured_at(
     )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
 
-    agent = _agent(model="local/m1", fence=Fence(online=False))
-    fence = agent.fenced()
+    spawning(monkeypatch, opening=_TURN)
+    agent, owner = _held(work, [("/", "read")], online=False, model="local/m1")
+    _turn(agent.new(work))
 
-    assert fence is not None
-    assert host in fence.hosts
+    assert _reached(owner) == [host]
 
 
 @pytest.mark.parametrize(
     "written", [None, "not json", json.dumps({"provider": {"other": {}}})]
 )
 def test_a_fence_is_left_alone_where_no_provider_is_configured(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, written: str | None
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, work: Path, written: str | None
 ) -> None:
     configured = tmp_path / "opencode"
     configured.mkdir()
@@ -477,12 +451,11 @@ def test_a_fence_is_left_alone_where_no_provider_is_configured(
         (configured / "opencode.json").write_text(written)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
 
-    fence = _agent(model="local/m1", fence=Fence(online=False)).fenced()
-    plain = _agent(model="other/m1", fence=Fence(online=False)).fenced()
+    spawning(monkeypatch, opening=_TURN)
+    agent, owner = _held(work, [("/", "read")], online=False, model="local/m1")
+    _turn(agent.new(work))
 
-    assert fence is not None
-    assert plain is not None
-    assert fence.hosts == plain.hosts
+    assert _reached(owner) == []
 
 
 @pytest.mark.parametrize(
@@ -490,7 +463,7 @@ def test_a_fence_is_left_alone_where_no_provider_is_configured(
     ["config.json", "opencode.jsonc", "OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT"],
 )
 def test_a_fence_reads_the_provider_from_every_config_the_cli_reads(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, where: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, work: Path, where: str
 ) -> None:
     configured = tmp_path / "config" / "opencode"
     configured.mkdir(parents=True)
@@ -508,14 +481,15 @@ def test_a_fence_reads_the_provider_from_every_config_the_cli_reads(
     else:
         (configured / where).write_text(written)
 
-    fence = _agent(model="local/m1", fence=Fence(online=False)).fenced()
+    spawning(monkeypatch, opening=_TURN)
+    agent, owner = _held(work, [("/", "read")], online=False, model="local/m1")
+    _turn(agent.new(work))
 
-    assert fence is not None
-    assert "gw.example:8443" in fence.hosts
+    assert _reached(owner) == ["gw.example:8443"]
 
 
 def test_a_fence_lets_through_the_provider_the_last_config_says(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, work: Path
 ) -> None:
     configured = tmp_path / "opencode"
     configured.mkdir()
@@ -527,17 +501,16 @@ def test_a_fence_lets_through_the_provider_the_last_config_says(
     (configured / "opencode.json").write_text(at("https://first.example"))
     monkeypatch.setenv("OPENCODE_CONFIG_CONTENT", at("https://last.example"))
 
-    fence = _agent(model="local/m1", fence=Fence(online=False)).fenced()
+    spawning(monkeypatch, opening=_TURN)
+    agent, owner = _held(work, [("/", "read")], online=False, model="local/m1")
+    _turn(agent.new(work))
 
-    assert fence is not None
-    assert "last.example" in fence.hosts
-    assert "first.example" not in fence.hosts
+    assert _reached(owner) == ["last.example"]
 
 
 def _fenced_table(
     monkeypatch: pytest.MonkeyPatch, work: Path, **said: Any
 ) -> dict[str, Any]:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     monkeypatch.delenv("OPENCODE_PERMISSION", raising=False)
     spawned = spawning(monkeypatch, opening=_TURN)
     agent = _agent(**said)
@@ -561,9 +534,9 @@ def test_a_fence_narrows_the_file_tools_to_what_it_lets_be_read_and_written(
 ) -> None:
     shared = tmp_path / "shared"
     shared.mkdir()
-    fence = Fence(read=(str(shared),), write=(str(work),), online=False)
+    held = Held(read=(str(shared),), write=(str(work),), online=False)
 
-    table = _fenced_table(monkeypatch, work, fence=fence)
+    table = _fenced_table(monkeypatch, work, held=held)
 
     edit, read = table["edit"], table["read"]
     # Read last rule first: the workdir is everything, less what climbs out of it.
@@ -589,40 +562,25 @@ def test_a_fence_that_writes_nothing_never_widens_its_denied_edit(
     monkeypatch: pytest.MonkeyPatch, work: Path
 ) -> None:
     # Nothing written but what the CLI itself is granted, which is not the agent's to edit.
-    fence = Fence(read=(str(work),), online=True)
+    held = Held(read=(str(work),), online=True)
 
-    table = _fenced_table(monkeypatch, work, fence=fence, web_search=True)
+    table = _fenced_table(monkeypatch, work, held=held, web_search=True)
 
     assert table["edit"] == "deny"
     assert table["bash"] == "allow"
     assert {table[named] for named in _REACHES} == {"allow"}
 
 
-def test_a_read_only_twin_withholds_the_edit_its_agent_had(
-    monkeypatch: pytest.MonkeyPatch, work: Path
-) -> None:
-    fence = Fence(write=(str(work),)).reading()
-
-    table = _fenced_table(monkeypatch, work, fence=fence)
-
-    assert table["edit"] == "deny"
-    assert table["bash"] == "allow"
-
-
 def test_a_fence_that_lets_everything_be_read_says_nothing_of_reading(
     monkeypatch: pytest.MonkeyPatch, work: Path
 ) -> None:
-    fence = Fence(read=("/",), write=(str(work),))
+    held = Held(read=("/",), write=(str(work),))
 
-    table = _fenced_table(monkeypatch, work, fence=fence)
+    table = _fenced_table(monkeypatch, work, held=held)
 
     assert "read" not in table
     assert "external_directory" not in table
     assert isinstance(table["edit"], dict)
-
-
-def test_an_agent_without_a_fence_has_none() -> None:
-    assert _agent().fenced() is None
 
 
 def test_the_flows_skills_are_named_in_its_config_and_nothing_is_mounted(
@@ -673,13 +631,14 @@ def _listing(
     """Answers the CLI's `debug` listings with what is given, and returns what was asked."""
     asked: list[list[str]] = []
 
-    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        del kwargs
+    def run(
+        _owner: Scripted, _start: Any, argv: list[str], **_said: Any
+    ) -> subprocess.CompletedProcess[bytes]:
         asked.append(list(argv))
         said = {"config": config, "skill": skills}[argv[-1]]
-        return subprocess.CompletedProcess(argv, status, json.dumps(said), "")
+        return subprocess.CompletedProcess(argv, status, json.dumps(said).encode(), b"")
 
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(Scripted, "runs", run)
     return asked
 
 
@@ -717,6 +676,30 @@ def test_the_catalog_is_the_cli_s_commands_its_skills_and_a_file(
     ]
     session.natives()
     assert len(asked) == 2  # listed once a session
+
+
+def test_a_home_an_owner_builds_for_a_question_is_closed_once_it_is_answered(
+    monkeypatch: pytest.MonkeyPatch, work: Path
+) -> None:
+    """Where the CLI is started in one at all."""
+    agent, owner = _held(work, None)
+
+    def runs(*said: Any, **_more: Any) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.CompletedProcess(said[1], 0, b"{}", b"")
+
+    monkeypatch.setattr(owner, "runs", runs)
+    owned = agent.owned
+    assert owned is not None
+
+    def housed(edits: Edits | None = None) -> Housed:
+        return owned.houses(edits or Edits())
+
+    monkeypatch.setattr(agent, "housed", housed)
+
+    agent.new(work).natives()
+
+    assert owner.opened
+    assert not owner.homes
 
 
 def test_a_cli_that_cannot_be_asked_has_its_built_ins_and_a_file(
@@ -790,3 +773,326 @@ def test_a_line_that_is_not_native_input_is_sent_as_words(
     assert "--command" not in process.args
     assert "--file" not in process.args
     assert process.told == [prompt]
+
+
+#: The rules of permissions, as a flow says them.
+_RULES = {
+    "read-only": [("/", "read")],
+    "workspace-write": [("/", "read"), (".", "write")],
+    "carved": [
+        ("/", "read"),
+        (".", "write"),
+        ("~/.ssh", "none"),
+        ("./vendor", "read"),
+        ("~/notes", "write"),
+    ],
+    "nothing else": [("/", "none"), (".", "write")],
+    "nothing": [("/", "none")],
+    "home": [("/", "read"), ("~", "write")],
+    "a file of the home": [("/", "read"), ("~/notes", "write")],
+    "everything": [("/", "write")],
+}
+
+
+#: Where opencode keeps what is its own, of every home that it is started in.
+_KEEPS = [
+    f"~/{one}/opencode" for one in (".config", ".local/share", ".cache", ".local/state")
+] + ["~/.opencode"]
+
+
+def _writes(everywhere: str, *roots: str) -> dict[str, str]:
+    """A table of `edit`: what the work comes to, and each root with all beneath it."""
+    beneath = {path: "allow" for one in roots for path in (one, f"{one}/*")}
+    return {"*": everywhere, **beneath}
+
+
+def _reads(everywhere: str, *roots: str) -> dict[str, str]:
+    """A table of `read`, which asks again beneath each root of what may hold a secret."""
+    told = {"*": everywhere}
+    for one in ([""] if everywhere == "allow" else []) + [f"{one}/" for one in roots]:
+        secret = {"*.env": "ask", "*.env.*": "ask", "*.env.example": "allow"}
+        told |= {f"{one}*": "allow"} | {
+            f"{one}{name}": how for name, how in secret.items()
+        }
+    return told | dict.fromkeys(roots, "allow")
+
+
+def _goes(*roots: str) -> dict[str, str]:
+    """A table of `external_directory`: nowhere but to each root."""
+    return {"*": "deny", **{f"{one}/*": "allow" for one in roots}}
+
+
+#: What each permission comes to in opencode's table, of its work, its home and the skill that it
+#: is given: as `edit` alone where everything is read, or as all three tables. Recorded from the
+#: engine that drew a fence for an agent of no owner, as it last was.
+_TOLD: dict[str, dict[str, Any]] = {
+    "read-only": {"edit": "deny"},
+    "workspace-write": {"edit": _writes("allow", *_KEEPS) | {"../*": "deny"}},
+    "carved": {"edit": _writes("allow", "~/notes", *_KEEPS) | {"../*": "deny"}},
+    "nothing else": {
+        "edit": _writes("allow", *_KEEPS) | {"../*": "deny"},
+        "read": _reads("allow", "{skill}", *_KEEPS) | {"../*": "deny"},
+        "external_directory": _goes("{work}", "{skill}", *_KEEPS),
+    },
+    "nothing": {
+        "edit": "deny",
+        "read": _reads("deny", "{skill}", *_KEEPS),
+        "external_directory": _goes("{skill}", *_KEEPS),
+    },
+    "home": {"edit": "allow"},
+    "a file of the home": {"edit": _writes("deny", "~/notes", *_KEEPS)},
+    "everything": {"edit": "allow"},
+}
+
+
+@pytest.mark.parametrize("online", [True, False])
+@pytest.mark.parametrize("named", _RULES)
+def test_an_agent_is_told_the_table_its_permission_comes_to(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    work: Path,
+    named: str,
+    *,
+    online: bool,
+) -> None:
+    monkeypatch.delenv("OPENCODE_PERMISSION", raising=False)
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    spawned = spawning(monkeypatch, opening=_TURN)
+    home = str(Path.home())
+    skill = tmp_path / "skills/review"
+    skill.mkdir(parents=True)
+    given = {"~": home, ".": str(work)}
+    rules = [
+        (given.get(path[0], path[0]) + path[1:], access)
+        for path, access in _RULES[named]
+    ]
+    whole = named in {"home", "everything"}
+    agent, owner = _held(work, rules, online=online, whole=whole, web_search=online)
+    agent.loads([Loaded("review", skill)])
+
+    _turn(agent.new(work))
+
+    def at(path: str) -> str:
+        """Where a path of a table is, which is of the work where it is of nowhere else."""
+        for name, root in (("~", home), ("{work}", str(work)), ("{skill}", str(skill))):
+            path = path.replace(name, root, 1) if path.startswith(name) else path
+        return path
+
+    def told(tool: str, table: Any) -> Any:
+        """A table of a tool's, of the directories of this test alone, each named in full."""
+        if isinstance(table, str):
+            return table
+        names = {at(path): how for path, how in table.items()}
+        if tool != "external_directory":
+            names = {
+                path if path in ("*", "../*") else os.path.normpath(work / path): how
+                for path, how in names.items()
+            }
+        ours = (str(tmp_path), "*", "..")
+        return {
+            path: how
+            for path, how in names.items()
+            if path.startswith(ours) and "/hmz." not in path
+        }
+
+    table = _permitted(spawned[0].env) or {}
+    web = dict.fromkeys(_REACHES, "allow" if online else "deny")
+    expected = {"bash": "allow", **web, **_TOLD[named]}
+    assert {tool: told(tool, one) for tool, one in table.items()} == {
+        tool: told(tool, one) for tool, one in expected.items()
+    }
+    if "read" in table:
+        assert (
+            table["external_directory"]["/usr/*"] == "allow"
+        )  # what any program reads
+    assert "--auto" in spawned[0].args
+    assert owner.asked[-1]["session_id"] == "s1"
+
+
+@pytest.mark.parametrize(
+    ("rules", "whole"),
+    [
+        ([("/", "read"), ("~", "write")], True),
+        # Where it works is the home, and that alone is no word of the home.
+        ([("/", "read"), (".", "write")], False),
+    ],
+)
+def test_an_agent_that_works_in_the_home_is_told_what_its_permission_comes_to(
+    monkeypatch: pytest.MonkeyPatch,
+    rules: list[tuple[str, str]],
+    *,
+    whole: bool,
+) -> None:
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
+    monkeypatch.delenv("OPENCODE_PERMISSION", raising=False)
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    spawned = spawning(monkeypatch, opening=_TURN)
+    home = Path.home()
+    home.mkdir(exist_ok=True)
+    there = [(str(home) if path in ("~", ".") else path, one) for path, one in rules]
+    agent, _ = _held(home, there, whole=whole)
+
+    _turn(agent.new(home))
+
+    # Beside the home and what every permission writes, a path of anyone's.
+    edit = (_permitted(spawned[0].env) or {})["edit"]
+    allows = isinstance(edit, str) or edit.get("*") == "allow"
+    assert allows is whole, edit
+
+
+def test_what_an_owner_s_agent_is_held_to_nothing_by_is_said_as_everything(
+    monkeypatch: pytest.MonkeyPatch, work: Path
+) -> None:
+    spawned = spawning(monkeypatch, opening=_TURN)
+    agent, _ = _held(work, None)
+
+    _turn(agent.new(work))
+
+    assert _permitted(spawned[0].env) == {"edit": "allow", "bash": "allow"}
+    assert "--auto" in spawned[0].args
+
+
+def _declares(at: Path, url: str) -> None:
+    """Writes a configuration of a provider of the user's own."""
+    at.parent.mkdir(parents=True, exist_ok=True)
+    said = {"provider": {"local": {"options": {"baseURL": url}}}}
+    at.write_text(json.dumps(said), encoding="utf-8")
+
+
+def _reached(owner: Scripted) -> list[str]:
+    """The hosts its last program was asked to be let reach."""
+    return cast("dict[str, Any]", owner.asked[-1].get("needs", {})).get("hosts", [])
+
+
+def test_a_program_of_an_owner_s_needs_the_host_the_user_has_the_model_at(
+    monkeypatch: pytest.MonkeyPatch, work: Path
+) -> None:
+    spawning(monkeypatch, opening=_TURN)
+    _declares(
+        Path.home() / ".config/opencode/opencode.json", "https://gw.example:8443/v1"
+    )
+    agent, owner = _held(work, [("/", "read")], online=False, model="local/m1")
+    other, others = _held(work, [("/", "read")], online=False, model="other/m1")
+
+    for one in (agent, other):
+        _turn(one.new(work))
+
+    assert _reached(owner) == ["gw.example:8443"]
+    assert _reached(others) == []
+
+
+@pytest.mark.parametrize("how", ["file", "text", "config home", "relative", "linked"])
+def test_no_host_is_opened_by_a_project_nor_by_a_flow(
+    monkeypatch: pytest.MonkeyPatch, work: Path, how: str
+) -> None:
+    """Whatever names the file, one in the work is for whoever writes there to change."""
+    spawning(monkeypatch, opening=_TURN)
+    _declares(work / "opencode.json", "https://project.example")
+    _declares(work / "opencode/opencode.json", "https://project.example")
+    agent, owner = _held(work, [("/", "read")], online=False, model="local/m1")
+    match how:
+        case "file":
+            monkeypatch.setenv("OPENCODE_CONFIG", str(work / "opencode.json"))
+        case "text":
+            text = (work / "opencode.json").read_text(encoding="utf-8")
+            agent.env_vars = {"OPENCODE_CONFIG_CONTENT": text}
+        case "config home":
+            monkeypatch.setenv("XDG_CONFIG_HOME", str(work))
+        case "relative":
+            monkeypatch.chdir(work)
+            monkeypatch.setenv("OPENCODE_CONFIG", "opencode.json")
+        case _:
+            link = Path.home() / ".config/opencode/opencode.json"
+            link.parent.mkdir(parents=True)
+            link.symlink_to(work / "opencode.json")
+
+    _turn(agent.new(work))
+
+    assert _reached(owner) == []
+
+
+@pytest.mark.parametrize(
+    ("how", "reached"),
+    [
+        ("text", []),
+        ("config home", []),
+        ("empty config home", []),
+        ("file", []),
+        ("file of the user's variable", []),
+        # Which the user has the model at as well.
+        ("the same", ["gw.example"]),
+    ],
+)
+def test_no_host_is_opened_that_its_cli_is_configured_away_from(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    work: Path,
+    how: str,
+    reached: list[str],
+) -> None:
+    """The user's own, which this CLI never calls, as what overrides it says another."""
+    spawning(monkeypatch, opening=_TURN)
+    _declares(Path.home() / ".config/opencode/opencode.json", "https://gw.example")
+    file = work / "opencode.json"
+    _declares(file, "https://other.example")
+    _declares(tmp_path / "moved/opencode/opencode.json", "https://other.example")
+    agent, owner = _held(work, [("/", "read")], online=False, model="local/m1")
+    match how:
+        case "text":
+            text = file.read_text(encoding="utf-8")
+            agent.env_vars = {"OPENCODE_CONFIG_CONTENT": text}
+        case "config home":
+            agent.env_vars = {"XDG_CONFIG_HOME": str(tmp_path / "moved")}
+        case "empty config home":
+            agent.env_vars = {"XDG_CONFIG_HOME": str(tmp_path / "empty")}
+        case "file":
+            agent.env_vars = {"OPENCODE_CONFIG": str(file)}
+        case "file of the user's variable":
+            monkeypatch.setenv("OPENCODE_CONFIG", str(file))
+        case _:
+            _declares(file, "https://gw.example/v2")
+            agent.env_vars = {"OPENCODE_CONFIG": str(file)}
+
+    _turn(agent.new(work))
+
+    assert _reached(owner) == reached
+
+
+def test_the_user_s_own_configuration_is_theirs_where_the_work_is_their_home(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spawning(monkeypatch, opening=_TURN)
+    _declares(Path.home() / ".config/opencode/opencode.json", "https://gw.example")
+    agent, owner = _held(Path.home(), [("/", "read")], online=False, model="local/m1")
+
+    _turn(agent.new(Path.home()))
+
+    assert _reached(owner) == ["gw.example"]
+
+
+def test_a_config_with_no_table_is_refused_a_fence_only_that_carries() -> None:
+    agent = _agent(permission_table=False)
+    assert "writes nothing" in agent.refuses(Fence(read=("/",)))
+    assert "cuts the network" in agent.refuses(Fence(write=("/",), online=False))
+    assert not agent.refuses(Fence(write=("/",)))
+    assert not _agent().refuses(Fence(read=("/",), online=False))
+
+
+@pytest.mark.parametrize(("where", "carried"), [("here", True), ("there", False)])
+def test_the_flow_s_skills_are_for_a_cli_of_this_machine(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    work: Path,
+    where: str,
+    *,
+    carried: bool,
+) -> None:
+    spawned = spawning(monkeypatch, opening=_TURN)
+    agent, _ = _held(work, None, where=where)
+    agent.loads([Loaded("review", tmp_path / "review")])
+
+    _turn(agent.new(work))
+
+    said = json.loads((spawned[0].env or {}).get("OPENCODE_CONFIG_CONTENT", "{}"))
+    paths = said.get("skills", {}).get("paths", [])
+    assert paths == ([str(tmp_path / "review")] if carried else [])

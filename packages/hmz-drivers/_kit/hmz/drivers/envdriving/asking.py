@@ -69,8 +69,7 @@ class _Given(Params):
 
 class _Request(_Given):
     name: Annotated[str, Field(min_length=1)]
-    machine: str = ""
-    runtime: str = ""
+    machine: str
     role: str
     workdir: str
     image: str = ""
@@ -79,8 +78,6 @@ class _Request(_Given):
 
     @model_validator(mode="after")
     def _whole(self) -> Self:
-        if not self.model_fields_set & {"machine", "runtime"}:
-            raise ValueError("a request has a machine")
         if len(set(self.needs)) != len(self.needs):
             raise ValueError("each of needs is said once")
         return self
@@ -93,11 +90,7 @@ class Opening(Configured):
 
     def asks(self) -> OpenRequest:
         """The request, as a driver is handed it."""
-        said = self.request.model_dump()
-        legacy = said.pop("runtime")
-        if "machine" not in self.request.model_fields_set:
-            said["machine"] = legacy
-        return OpenRequest.model_validate(said)
+        return OpenRequest.model_validate(self.request.model_dump())
 
 
 class _Box(Params):

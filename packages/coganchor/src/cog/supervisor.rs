@@ -1,5 +1,4 @@
-//! The ptrace event loop that keeps the agent honest about where it runs. Port of
-//! `hmz.coganchor.supervisor`. [Unit 10]
+//! The ptrace event loop that keeps the agent honest about where it runs.
 //!
 //! The agent is forked under the trap filter (and the fence's filters and walls), stops
 //! itself, and only then is the client started and the handshake made: no thread may exist
@@ -28,7 +27,7 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 
@@ -51,7 +50,7 @@ use crate::proto::{Meta, Op, RemoteError, hello_fences};
 use crate::sys::ptrace::{self, Regs, SyscallStop};
 use crate::sys::{procfs, syscalls};
 
-/// `hmz.coganchor.backends.SIGNS` classifies this prefix as `sandboxed`.
+/// A turn that failed with this prefix is known by it to be one no sandbox could hold.
 const PID_NAMESPACE_REFUSAL: &str = "cannot start the supervisor in this PID namespace";
 
 /// The agent to start.
@@ -348,9 +347,13 @@ static SIGNAL_FD: AtomicI32 = AtomicI32::new(-1);
 /// What `SIGCHLD` did before this process took it, where that was a handler: called on.
 static CHAINED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Wakes the loops and does nothing else: `SIGCHLD`, and `SIGINT` where the supervisor stands
-/// for its agent alone (which it so ignores, leaving `^C` to the agent).
-extern "C" fn on_signal(signal: libc::c_int) {
+/// Whether that one takes what is known of the signal besides, as `SA_SIGINFO` has it. Told
+/// before [`CHAINED`] is.
+static CHAINED_WHOLE: AtomicBool = AtomicBool::new(false);
+
+/// Wakes the loops and does nothing else: `SIGINT` where the supervisor stands for its agent alone
+/// (which it so ignores, leaving `^C` to the agent).
+extern "C" fn on_signal(_: libc::c_int) {
     let fd = SIGNAL_FD.load(Ordering::Relaxed);
     if fd >= 0 {
         // SAFETY: write(2) is async-signal-safe; errno is put back for the code interrupted.
@@ -361,11 +364,39 @@ extern "C" fn on_signal(signal: libc::c_int) {
             *libc::__errno_location() = saved;
         }
     }
-    let chained = CHAINED.load(Ordering::Relaxed);
-    if signal == libc::SIGCHLD && chained != 0 {
-        // SAFETY: a handler `sigaction` gave, called as the kernel would have.
-        let before: extern "C" fn(libc::c_int) = unsafe { std::mem::transmute(chained) };
-        before(signal);
+}
+
+/// Wakes the loops on `SIGCHLD`, and calls on the handler there was before.
+extern "C" fn on_child(
+    signal: libc::c_int,
+    info: *mut libc::siginfo_t,
+    context: *mut libc::c_void,
+) {
+    on_signal(signal);
+    let chained = CHAINED.load(Ordering::SeqCst);
+    if chained == 0 {
+        return;
+    }
+    // SAFETY: a handler `sigaction` gave, of the kind it said, called as the kernel would have.
+    unsafe {
+        if CHAINED_WHOLE.load(Ordering::SeqCst) {
+            std::mem::transmute::<
+                usize,
+                extern "C" fn(libc::c_int, *mut libc::siginfo_t, *mut libc::c_void),
+            >(chained)(signal, info, context);
+        } else {
+            std::mem::transmute::<usize, extern "C" fn(libc::c_int)>(chained)(signal);
+        }
+    }
+}
+
+/// Has [`on_child`] call on `before`, where that is a handler.
+fn chain(before: &libc::sigaction) {
+    let handler = before.sa_sigaction;
+    if ![libc::SIG_DFL, libc::SIG_IGN, on_child as *const () as usize].contains(&handler) {
+        let whole = before.sa_flags & libc::SA_SIGINFO != 0;
+        CHAINED_WHOLE.store(whole, Ordering::SeqCst);
+        CHAINED.store(handler, Ordering::SeqCst);
     }
 }
 
@@ -393,8 +424,8 @@ impl Wakes {
         Ok(WAKES.get_or_init(|| wakes))
     }
 
-    /// The handler, its pipe and the thread reading it. A handler `SA_SIGINFO` installed
-    /// before is replaced, not called on: nothing in this program installs one.
+    /// The handler, its pipe and the thread reading it. A handler installed before is called on:
+    /// the runtime of a node's channels has one, which whoever waits for a child there hears from.
     fn install() -> io::Result<Wakes> {
         let (read, write) = nix::unistd::pipe2(nix::fcntl::OFlag::O_CLOEXEC)?;
         nix::fcntl::fcntl(
@@ -431,17 +462,21 @@ impl Wakes {
             })?;
         // The write end is the handler's for good: never closed, so never another's.
         SIGNAL_FD.store(std::os::fd::IntoRawFd::into_raw_fd(write), Ordering::SeqCst);
-        let action = SigAction::new(
-            SigHandler::Handler(on_signal),
-            SaFlags::SA_RESTART,
-            SigSet::empty(),
-        );
-        // SAFETY: the handler only calls write(2), and the handler it replaced.
-        let was = unsafe { sigaction(Signal::SIGCHLD, &action) }.map_err(io::Error::from)?;
-        if let SigHandler::Handler(before) = was.handler()
-            && before as usize != on_signal as *const () as usize
-        {
-            CHAINED.store(before as usize, Ordering::SeqCst);
+        // SAFETY: all zeros is a valid sigaction to be written over; the handler only calls
+        // write(2), and the handler it replaces.
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = on_child as *const () as usize;
+            action.sa_flags = libc::SA_RESTART | libc::SA_SIGINFO;
+            libc::sigemptyset(&mut action.sa_mask);
+            let mut before: libc::sigaction = std::mem::zeroed();
+            // Known before its own is there, which may be called at once; and again, for one that
+            // came in between.
+            for action in [std::ptr::null(), &raw const action] {
+                let asked = libc::sigaction(libc::SIGCHLD, action, &raw mut before);
+                nix::errno::Errno::result(asked)?;
+                chain(&before);
+            }
         }
         Ok(wakes)
     }
@@ -1079,7 +1114,7 @@ impl Running {
                 self.launching = script(Path::new(&to_os(program)));
                 return true;
             }
-            return self.launching || self.router.runs_locally(program);
+            return self.launching || self.is_agents(program);
         }
         if self.launching
             && launched(pid, self.root, parent_of, |p| {
@@ -1088,7 +1123,12 @@ impl Running {
         {
             return true;
         }
-        self.router.runs_locally(program)
+        self.is_agents(program)
+    }
+
+    /// Whether a program is one named to run here, or one that the agent's own package brings.
+    fn is_agents(&self, program: &str) -> bool {
+        self.router.runs_locally(program) || self.router.is_packaged(program)
     }
 
     /// One of the tracee's standard descriptors, or `/dev/null` where it cannot be borrowed.
@@ -1458,9 +1498,7 @@ fn local(path: &str) -> PathBuf {
 impl LiveSession<'_> {
     fn mirror_operand(&self, path: &str) -> Option<(&ShadowTree, PathBuf)> {
         let shadow = self.shadow?;
-        let path = self
-            .router
-            .canonical(&crate::cog::statepaths::abspath(path));
+        let path = self.router.canonical(&crate::cog::ospath::abspath(path));
         self.router
             .layouts()
             .iter()
@@ -1572,6 +1610,7 @@ impl Session for LiveSession<'_> {
 #[cfg(test)]
 mod tests {
     use std::io::Write;
+    use std::time::{Duration, Instant};
 
     use super::*;
 
@@ -1595,6 +1634,71 @@ mod tests {
         );
         // A real-time signal is a signal like any other here.
         assert_eq!(classify(stopped(40, 0)), Stop::Signal(40));
+    }
+
+    /// The child whose end a handler installed before this process's was told of, by either kind.
+    static TOLD: AtomicI32 = AtomicI32::new(0);
+
+    extern "C" fn told(_: libc::c_int) {
+        TOLD.store(-1, Ordering::SeqCst);
+    }
+
+    extern "C" fn told_of(_: libc::c_int, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
+        if !context.is_null() {
+            // SAFETY: what the kernel, or the handler it called, says of a `SIGCHLD`.
+            TOLD.store(unsafe { (*info).si_pid() }, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    #[ignore = "run by the test below"]
+    fn says_what_a_handler_of_before_is_told() {
+        let whole = std::env::var_os("WHOLE").is_some();
+        let (handler, flags) = match whole {
+            true => (SigHandler::SigAction(told_of), SaFlags::SA_SIGINFO),
+            false => (SigHandler::Handler(told), SaFlags::empty()),
+        };
+        // SAFETY: each only stores a number.
+        unsafe {
+            sigaction(
+                Signal::SIGCHLD,
+                &SigAction::new(handler, flags, SigSet::empty()),
+            )
+        }
+        .unwrap();
+        let wakes = Wakes::get().unwrap();
+        let (read, write) = nix::unistd::pipe().unwrap();
+        wakes.join(Arc::new(write));
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let pid = i32::try_from(child.id()).unwrap();
+        child.wait().unwrap();
+        // This process's own is told as well.
+        nix::unistd::read(&read, &mut [0]).unwrap();
+        // Told next, on whichever thread heard the signal.
+        let until = Instant::now() + Duration::from_secs(10);
+        while TOLD.load(Ordering::SeqCst) == 0 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let said = TOLD.load(Ordering::SeqCst);
+        assert_eq!(said, if whole { pid } else { -1 });
+    }
+
+    /// Whoever had `SIGCHLD` before the supervisor goes on being told of it, as it asked to be:
+    /// with what it says of the child, where it takes that.
+    #[test]
+    fn who_heard_of_children_before_still_does() {
+        let this = "cog::supervisor::tests::says_what_a_handler_of_before_is_told";
+        for whole in [false, true] {
+            let mut ran = std::process::Command::new(std::env::current_exe().unwrap());
+            ran.args(["--ignored", "--exact", this]);
+            if whole {
+                ran.env("WHOLE", "1");
+            }
+            let ran = ran.output().unwrap();
+            let said = String::from_utf8_lossy(&ran.stdout);
+            assert!(ran.status.success(), "{whole}: {said}");
+            assert!(said.contains("1 passed"), "{said}");
+        }
     }
 
     #[test]

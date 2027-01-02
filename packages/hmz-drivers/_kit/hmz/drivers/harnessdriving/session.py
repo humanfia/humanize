@@ -7,16 +7,15 @@ import shutil
 import threading
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 
 from hmz.drivers._internal.wire import Fault
 
-from . import landing
+from . import landing, owning
 from .channel import Channel
 from .cutting import Origin
 from .faults import session_error, told, unsupported
 from .moments import Moments, Program, Tool
-from .placing import apart, runs_at
 from .printing import Printer
 from .recorded import Record
 from .waiting import waited
@@ -24,15 +23,15 @@ from .waiting import waited
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from hmz.coganchor.agents import AgentBase, AgentConfig, Event, SessionBase, Usage
-    from hmz.coganchor.machines import MachineConfig
-    from hmz.coganchor.owned import Owned, Owner, Runs
-    from hmz.coganchor.prices import Listing
-    from hmz.coganchor.types import Billing, Counting
+    from hmz.drivers._internal.model.budget import Billing, Counting
     from hmz.drivers._internal.peer import Cancelled, Peer
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
+    from hmz.harnessdrivers._engine.config import AgentConfig
+    from hmz.harnessdrivers._engine.event import Event, Usage
+    from hmz.harnessdrivers._engine.owned import Owned, Owner
+    from hmz.harnessdrivers._engine.prices import Listing
 
     from . import params
-    from .asking import Machines
     from .configuring import Agent
     from .placing import Placement
 
@@ -47,6 +46,7 @@ class Session:
       agent: What it was opened as.
       engine: The engine's agent, which is this session's alone.
       conversation: The engine's conversation.
+      owned: The same session as its owner has it: where its CLI runs, and what it is held to.
       channel: The wire of the turn in flight, or else of the last one, or None before any.
       printer: What tells the owner the lines its CLI writes to its standard error.
       hung: The hooks that decide how the CLI is started, as they are hung.
@@ -58,20 +58,20 @@ class Session:
 
     engine: AgentBase
     conversation: SessionBase
+    owned: Owned
 
     def __init__(
         self,
         id_: str,
         agent: Agent,
         peer: Peer,
-        machines: Machines,
+        owner: Owner,
         *,
         placement: Placement,
         permission: params.Permission,
         prices: Listing,
         asked: params.SessionOpen,
         origin: Origin | None,
-        owner: Owner | None = None,
     ) -> None:
         self.id = id_
         self.agent = agent
@@ -82,11 +82,9 @@ class Session:
         self.printer = Printer(peer, id_, {} if account is None else account.env)
         self.sessions = asked.sessions
         self._owner = owner
-        #: Where and how the owner runs its CLI, where that starts it.
-        self._runs = asked.runs
         self._peer = peer
-        self._machines = machines
         self._permission = permission
+        self.owned = self._held(asked.runs, placement)
         self._prices = prices
         self._skills = [(one.name, Path(one.at)) for one in asked.skills]
         self._tools = [
@@ -105,7 +103,7 @@ class Session:
         #: from the one before by the turn after.
         self._left: list[tuple[AgentBase, SessionBase]] = []
         kept_in = Path(asked.sessions) if asked.sessions else None
-        self._epic = Record(peer, id_, kept_in, self._ran)
+        self._epic = Record(peer, id_, kept_in)
         self._moments = Moments(self)
         self.steering = threading.Lock()
         self.unasked = False
@@ -153,11 +151,9 @@ class Session:
         if kept is not None:
             self._keeps_to(kept)
         self.engine, self.conversation = self._built(
-            self.placement,
-            cancelled,
-            origin=origin,
-            kept=kept,
+            self.owned, self.placement, cancelled, origin=origin, kept=kept
         )
+        self._offers(self.engine, self.conversation, self.placement, self.owned)
         self._listens()
 
     def _keeps_to(self, kept: params.Kept) -> None:
@@ -182,77 +178,23 @@ class Session:
         if agent.profile is None or not agent.profile.forks:
             raise unsupported(f"{agent.harness} cannot fork a session")
 
+    def _held(self, runs: params.Runs, placement: Placement) -> Owned:
+        """It as its owner has it, with its CLI run as that says."""
+        return owning.held(
+            self._owner, self.id, runs, self._permission, placement, self.agent.profile
+        )
+
     def _built(
         self,
+        owned: Owned,
         placement: Placement,
         cancelled: Cancelled,
         *,
         origin: Origin | None,
         kept: params.Kept | None,
     ) -> tuple[AgentBase, SessionBase]:
-        """An agent of its own where it works, and its conversation there."""
-        agent = self.agent
-        if self._owner is not None:
-            return self._given(self._owner, placement, cancelled, origin, kept)
-        cwd = placement.opened_at()
-        config = waited(
-            lambda: agent.settled(
-                self._permission, placement, self.hung, placement.machine
-            ),
-            cancelled,
-        )
-        # A copy is cut here, where what it is cut from is. One gone on with in its place is
-        # where the harness was: here, if it is found here, or wherever that is decided anew.
-        here = kept is not None and (
-            not self._regains
-            or (
-                placement.harness.kind == "auto"
-                and self._had_here(kept, config, placement)
-            )
-        )
-        machine = landing.landed(
-            agent,
-            placement,
-            config,
-            self._machines,
-            cancelled,
-            hung=self.hung,
-            was=None if origin is None else origin.machine,
-            follows=origin is not None,
-            carrying=here,
-        )
-        if machine is None and (why := waited(agent.missing, cancelled)):
-            raise told("HarnessNotInstalled", why)
-        # Its fence drawn again for the machine it was put on: around the mirror of the work
-        # here, for a CLI run here in one.
-        return waited(
-            lambda: self._made(
-                agent.settled(self._permission, placement, self.hung, machine),
-                placement,
-                cwd,
-                origin,
-                kept,
-            ),
-            cancelled,
-            undo=lambda made: _stopped(*made),
-        )
-
-    def _given(
-        self,
-        owner: Owner,
-        placement: Placement,
-        cancelled: Cancelled,
-        origin: Origin | None,
-        kept: params.Kept | None,
-    ) -> tuple[AgentBase, SessionBase]:
-        """The same, of a CLI the owner starts where it says, held as it says."""
-        from .owning import held
-
-        agent = self.agent
-        owned = held(
-            owner, self.id, self._runs, self._permission, placement, agent.profile
-        )
-        here = owned.runs.where == "here"
+        """An agent of its own whose CLI the owner starts, and its conversation there."""
+        agent, here = self.agent, owned.runs.where == "here"
         if kept is not None and not self._regains and not here:
             raise unsupported(
                 f"{agent.harness} cannot carry a kept conversation onto another machine its "
@@ -267,62 +209,39 @@ class Session:
         if why := waited(lambda: agent.missing(here=here), cancelled):
             raise told("HarnessNotInstalled", why)
         config = waited(
-            lambda: agent.settled(
-                self._permission, placement, self.hung, None, owned=True
-            ),
-            cancelled,
+            lambda: agent.settled(self._permission, placement, self.hung), cancelled
         )
         if not here and agent.stays(config):
+            if placement.harness.kind == "env":
+                raise landing.remembering(agent, placement, config)
             # Its owner opens it again where it can.
             raise unsupported(
                 f"{agent.harness} keeps its own memory as it was asked to only where it runs "
                 "on this machine"
             )
         return waited(
-            lambda: self._made(
-                config, placement, owned.runs.cwd, origin, kept, owned=owned
-            ),
+            lambda: self._made(config, placement, owned, origin, kept),
             cancelled,
             undo=lambda made: _stopped(*made),
         )
-
-    def _had_here(
-        self, kept: params.Kept, config: AgentConfig, placement: Placement
-    ) -> bool:
-        """Whether a CLI here holds a conversation of its run's.
-
-        Among those of the run, as the owner says; or where the CLI keeps its own, as it does
-        where none are kept with the run.
-        """
-        kind = self.agent.kind
-        if kind.has(Path(kept.at), kept.id):
-            return True
-        try:
-            engine = self.agent.asked(config)
-        except ValueError:
-            return False  # which building the session's own says
-        engine.env_vars = dict(placement.harness.env_vars or {})
-        engine.epic = self._epic
-        own = engine.kept()
-        return own is not None and kind.has(own, kept.id)
 
     def _made(
         self,
         config: AgentConfig,
         placement: Placement,
-        cwd: str | None,
+        owned: Owned,
         origin: Origin | None,
         kept: params.Kept | None,
-        *,
-        owned: Owned | None = None,
     ) -> tuple[AgentBase, SessionBase]:
-        from hmz.coganchor.agents.skills import Loaded
+        from hmz.harnessdrivers._engine.skills import Loaded
 
-        landing.crossed(self.agent, config.machine, cwd)
+        cwd = owned.runs.cwd
         engine = self.agent.builds(
-            config, prices=self._prices, env_vars=placement.harness.env_vars
+            config,
+            prices=self._prices,
+            env_vars=placement.harness.env_vars,
+            owned=owned,
         )
-        engine.owned = owned
         engine.loads(Loaded(name=name, at=at) for name, at in self._skills)
         engine.epic = self._epic
         engine.errors_to = self.printer
@@ -333,9 +252,7 @@ class Session:
                 held = engine.recall(kept.id, Path(kept.at), cwd)
                 self._mirrored(
                     held,
-                    mirrored=apart(config.machine)
-                    if owned is None
-                    else owned.afar
+                    mirrored=owned.afar
                     and owned.runs.where == "here"
                     and owned.runs.cwd != str(placement.workdir),
                 )
@@ -347,7 +264,11 @@ class Session:
             with contextlib.suppress(Exception):
                 engine.stop()
             if isinstance(why, NotImplementedError):
-                raise unsupported(str(why)) from why
+                said = unsupported(str(why))
+                is_afar = owned.runs.where != "here"
+                if is_afar and placement.harness.kind == "env":
+                    said = landing.refused(self.agent, placement, said)
+                raise said from why
             if isinstance(why, (RuntimeError, ValueError, OSError)):
                 does = "go on" if self._regains and kept is not None else "be forked"
                 raise session_error(f"the session cannot {does}: {why}") from why
@@ -366,25 +287,38 @@ class Session:
                 "another machine's work"
             )
 
+    def _offers(
+        self,
+        engine: AgentBase,
+        conversation: SessionBase,
+        placement: Placement,
+        owned: Owned,
+    ) -> None:
+        """Has an agent made for it offered the flow's own tools, or ends one that cannot be.
+
+        Raises:
+          Fault: UnsupportedOperation, where its CLI cannot be offered them where it runs.
+        """
+        try:
+            # A fork comes with its original's, which are the original's owner's to answer.
+            if self._tools or conversation.tools:
+                conversation.offers(self._tools)
+            if self._programs or conversation.clis:
+                conversation.shelves(self._programs)
+        except BaseException as why:
+            _stopped(engine, conversation)
+            if not isinstance(why, NotImplementedError):
+                raise
+            said = unsupported(str(why))
+            if owned.runs.where != "here" and placement.harness.kind == "env":
+                said = landing.refused(self.agent, placement, said)
+            raise said from why
+
     def _listens(self) -> None:
         """Has what its agent says, spends and asks reach the owner."""
         self._moments.hangs(self.hung)
         self.engine.watch(self._heard)
         self.conversation.bills(self._bills)
-        self.conversation.pid_told(self.hosts)
-        # A fork comes with its original's, which are the original's owner's to answer.
-        if self._tools or self.conversation.tools:
-            self.conversation.offers(self._tools)
-        if self._programs or self.conversation.clis:
-            self.conversation.shelves(self._programs)
-
-    def _ran(self, engine: AgentBase) -> str | None:
-        """Where an agent of its own runs its CLI, where that was left to be decided here."""
-        if self._owner is not None:
-            return None  # Which it decided, and records.
-        if self.placement.harness.kind != "auto" or self.placement.machine is None:
-            return None
-        return "env" if runs_at(engine.config.machine)[0] else "local"
 
     def _heard(
         self, agent: AgentBase, session: SessionBase | None, event: Event
@@ -392,14 +326,6 @@ class Session:
         del session
         if agent is self.engine and self.channel is not None:
             self.channel.tells(event)
-
-    def hosts(self) -> None:
-        """Tells the owner the process its CLI runs in, where another program started that."""
-        if self._owner is not None:
-            return  # Which started it.
-        pid = self.conversation.pid_here
-        if pid is not None and self.channel is not None:
-            self.channel.runs(pid)
 
     def _bills(
         self, agent: AgentBase
@@ -409,11 +335,6 @@ class Session:
         return _unbilled if channel is None else channel.attempts(agent.counting)
 
     # ------------------------------------------------------------------------ a turn
-
-    @property
-    def machine(self) -> MachineConfig | None:
-        """Where its CLI's turns land."""
-        return self.engine.config.machine
 
     def turns(self, turn_id: str) -> Channel:
         """The wire of a turn, which its attempt is to open on."""
@@ -451,8 +372,8 @@ class Session:
           Fault: UnsupportedOperation, where one would gate the tools of a CLI driven on
             another machine.
         """
-        agent, was, runs = self.agent, self.engine.config, self.engine.runs
-        if runs_at(was.machine)[0] if runs is None else runs.where != "here":
+        agent, was = self.agent, self.engine.config
+        if self.owned.runs.where != "here":
             try:
                 landing.ungated(agent, hung)
             except Fault as why:
@@ -460,14 +381,7 @@ class Session:
         self._moments.gates(hung)
         if hung == self.hung:
             return
-        now = agent.settled(
-            self._permission,
-            self.placement,
-            hung,
-            was.machine,
-            base=was,
-            owned=self._owner is not None,
-        )
+        now = agent.settled(self._permission, self.placement, hung, base=was)
         if now != was:
             if getattr(now, "features", ()) != getattr(was, "features", ()):
                 # An argument of the server its turns run on.
@@ -497,132 +411,64 @@ class Session:
             agent=self.agent,
             conversation=conversation,
             placement=self.placement,
-            machine=self.machine,
             sessions=self.sessions,
             landed=landed,
             sent=conversation.sent,
-            where="" if self.engine.runs is None else self.engine.runs.where,
+            where=self.owned.runs.where,
         )
 
     def moves(
-        self,
-        placement: Placement,
-        cancelled: Cancelled,
-        runs: params.Runs | None = None,
+        self, placement: Placement, runs: params.Runs, cancelled: Cancelled
     ) -> bool:
         """Has its next turns work somewhere else, and says whether in a new conversation.
 
-        In the same place nothing moves, but for a harness asked to run elsewhere before its
-        first turn. Anywhere else the conversation carries on as a fork of itself, from an
-        agent of its own built there; one that has taken no turn starts afresh there, unless
-        it goes on with a conversation in its place.
+        One that works in the same place in the same way is only told what else its next process
+        is started with, and started again where that is anything new. Anywhere else the
+        conversation carries on as a fork of itself, from an agent of its own built there; one
+        that has taken no turn starts afresh there, unless it goes on with a conversation in its
+        place.
 
         Args:
           placement: Where to.
+          runs: Where and how the owner runs its CLI there.
           cancelled: Whether the call was given up.
-          runs: Where and how the owner runs its CLI there, where that starts it.
 
         Raises:
           Fault: What refuses it, which leaves it where it was.
         """
-        if self._owner is None:
-            return self._moves(placement, cancelled)
-        before, self._runs = self._runs, runs
-        try:
-            return self._goes(self._owner, placement, cancelled)
-        except BaseException:
-            self._runs = before
-            raise
-
-    def _goes(
-        self,
-        owner: Owner,
-        placement: Placement,
-        cancelled: Cancelled,
-    ) -> bool:
-        """The same, for a CLI the owner starts.
-
-        One that works in the same place in the same way is only told what else its next process
-        is started with, and started again where that is anything new.
-        """
-        from .owning import held
-
-        agent, was = self.agent, self.placement
-        owned = held(
-            owner, self.id, self._runs, self._permission, placement, agent.profile
-        )
-        now, then = owned.runs, cast("Runs", self.engine.runs)
+        was, owned = self.placement, self._held(runs, placement)
+        now, then = owned.runs, self.owned.runs
         named = self.conversation.named is not None
         if named and now.where != then.where:
             raise unsupported(
-                f"{agent.harness} carries a session on only where its harness first ran"
+                f"{self.agent.harness} carries a session on only where its harness first ran"
             )
         same = was.machine == placement.machine and was.workdir == placement.workdir
         where = (now.where, now.cwd, now.home, now.kept)
         if same and where == (then.where, then.cwd, then.home, then.kept):
-            self.engine.owned = owned
+            self.owned = self.engine.owned = owned
             self.engine.env_vars = dict(placement.harness.env_vars or {})
             if now != then or was.harness.env_vars != placement.harness.env_vars:
                 self.conversation.starts_again()
             self.placement = placement
             return False
-        return self._rebuilt(placement, cancelled, named=named)
-
-    def _moves(self, placement: Placement, cancelled: Cancelled) -> bool:
-        """The same, for a CLI this process starts."""
-        was, agent = self.placement, self.agent
-        named = self.conversation.named is not None
-        there = was.harness.kind, was.harness.on
-        same = was.machine == placement.machine and was.workdir == placement.workdir
-        if same and (named or there == (placement.harness.kind, placement.harness.on)):
-            now = waited(
-                lambda: agent.settled(
-                    self._permission,
-                    placement,
-                    self.hung,
-                    self.machine,
-                    base=self.engine.config,
-                ),
-                cancelled,
-            )
-            if there != (placement.harness.kind, placement.harness.on):
-                landing.landed(
-                    agent,
-                    placement,
-                    now,
-                    self._machines,
-                    cancelled,
-                    hung=self.hung,
-                    was=self.machine,
-                    follows=True,
-                )
-            if was.harness.env_vars != placement.harness.env_vars:
-                # Where its account is reached, which its fence lets it to, may be one of them.
-                self.engine.reconfigure(now)
-                self.engine.env_vars = dict(placement.harness.env_vars)
-                self.conversation.starts_again()
-            self.placement = placement
-            return False
-        return self._rebuilt(placement, cancelled, named=named)
-
-    def _rebuilt(
-        self, placement: Placement, cancelled: Cancelled, *, named: bool
-    ) -> bool:
-        """Goes on in a conversation of its own there, cut from the one it has had so far."""
-        # A conversation gone on with in its place is there to be cut from, as one that has
-        # taken a turn is.
+        # Goes on in a conversation of its own there, cut from the one it has had so far. One
+        # gone on with in its place is there to be cut from, as one that has taken a turn is.
         origin = self.origin() if named else self._origin
         if origin is not None:
             origin.reaches(self.agent, placement, doing="move")
         engine, conversation = self._built(
+            owned,
             placement,
             cancelled,
             origin=origin,
             kept=None if origin is not None else self._carries,
         )
+        # Before anything of the one it has is let go of: refused there, it stays where it is.
+        self._offers(engine, conversation, placement, owned)
         self._left.append((self.engine, self.conversation))
         self._moments.lets_go()
-        self.engine, self.conversation = engine, conversation
+        self.engine, self.conversation, self.owned = engine, conversation, owned
         self.placement, self._origin = placement, origin
         self._listens()
         return True
@@ -634,10 +480,10 @@ class Session:
           Fault: UnsupportedOperation, where it cannot be kept here; SessionError, where there
             is nothing to keep.
         """
-        from hmz.coganchor.agents.base import KEPT, afar
+        from hmz.harnessdrivers._engine.base import KEPT
 
         harness = self.agent.harness
-        if afar(self.machine):
+        if self.owned.runs.where != "here":
             raise unsupported(
                 f"{harness} keeps a conversation on another machine, not here"
             )
@@ -669,22 +515,11 @@ class Session:
             for one in self.conversation.natives()
         ]
 
-    def fence(self) -> dict[str, Any] | None:
-        """What a command run beside it is held to, or None for nothing."""
-        from hmz.coganchor.launch import Launch
-
-        fence = self.engine.fenced()
-        if fence is None or fence.open:
-            return None
-        backend = self.engine.config.fence_backend
-        return Launch(()).fenced(fence, sandbox=backend).fence
-
     def closes(self) -> None:
         """Lets go of its conversations and of the CLIs serving them."""
         for made in [(self.engine, self.conversation), *self._left]:
             _stopped(*made)
-        if self._owner is not None:
-            self._owner.leaves(self.id)
+        self._owner.leaves(self.id)
         self.printer.closes()
         self._left = []
         self.cut_loose()

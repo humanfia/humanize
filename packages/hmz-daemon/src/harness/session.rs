@@ -7,12 +7,11 @@ use std::time::Duration;
 
 use crate::wire::flow::{Moment, Verdict};
 use crate::wire::harness::{
-    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionFenceParams,
-    SessionFenceResult, SessionKeepParams, SessionNativesParams, SessionNativesResult,
-    TurnSteerParams, method,
+    Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionKeepParams,
+    SessionNativesParams, SessionNativesResult, TurnSteerParams, method,
 };
 use async_trait::async_trait;
-use serde_json::{Map, Value, json};
+use serde_json::json;
 
 use super::driver::Driver;
 use super::meter::{Meter, afford, spent};
@@ -21,7 +20,7 @@ use super::seat::{CLOSING, From, Seat, session_error};
 use super::turn::Flight;
 use super::{answers, hooks};
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Answer, Opening, Said, TurnRequest};
+use crate::seam::agent::{AgentDriver, AgentSession, Answer, Confined, Opening, Said, TurnRequest};
 use crate::seam::env::Placement;
 use crate::seam::money::{Usage, UsageSink};
 use crate::seam::reach::Picked;
@@ -195,6 +194,18 @@ impl Talk {
         self.tells("notice", text);
     }
 
+    /// Whether what a fence of it takes away was not said yet, which it is from now on.
+    fn is_news(&self, text: &str) -> bool {
+        lock(&self.state).fenced.insert(text.to_owned())
+    }
+
+    /// Says what a fence of it takes away, once.
+    pub fn warns(&self, text: String) {
+        if self.is_news(&text) {
+            self.narrates(text);
+        }
+    }
+
     /// Says that the round going was cut off, once: a driver on Humanize's own Python engine has
     /// said so by itself.
     pub fn cut_off(&self, why: &str) {
@@ -314,8 +325,7 @@ impl Talk {
         }
         if event.kind == EventKind::Notice {
             self.reasoned(&mut event.text);
-            let fenced = event.text.starts_with(FENCED);
-            if fenced && !lock(&self.state).fenced.insert(event.text.clone()) {
+            if event.text.starts_with(FENCED) && !self.is_news(&event.text) {
                 return;
             }
         } else {
@@ -409,7 +419,7 @@ impl Talk {
         }
         over?;
         if flight.is_interrupted() {
-            return Err(interrupted());
+            return Err(asked(interrupted()));
         }
         // One to a schema too: whoever asked for it reads the value out of it.
         said.map(Answer::Text)
@@ -522,7 +532,7 @@ impl AgentSession for Talk {
     async fn relocate(&self, placement: Placement) -> Result<bool, Failure> {
         let _turning = self.turning.lock().await;
         self.open()?;
-        if self.placement().wire == placement.wire {
+        if self.placement().spot == placement.spot {
             return Ok(false);
         }
         let current = self.current();
@@ -572,14 +582,10 @@ impl AgentSession for Talk {
         Arc::new(Driver::of(self.who.copied(name, own)))
     }
 
-    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
-        let live = self.current().opens().await?;
-        let asked = SessionFenceParams {
-            session_id: live.id,
-        };
-        let said = live.driving.call(method::SESSION_FENCE, &asked).await?;
-        let said: SessionFenceResult = said;
-        Ok(said.fence)
+    async fn fence(&self) -> Result<Option<Confined>, Failure> {
+        // One that is lost says so, whatever is asked of it.
+        self.current().opens().await?;
+        self.holds_beside().await
     }
 
     fn interrupt(&self) {

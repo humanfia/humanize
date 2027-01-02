@@ -321,7 +321,7 @@ impl Worker {
     ) -> Result<Self, Failure> {
         let held = workers.hold()?;
         let placement = far.env.placement();
-        let anchor = placement.wire.anchor.as_ref();
+        let anchor = placement.spot.anchor.as_ref();
         let target = anchor.map(|one| one.target.clone()).ok_or_else(|| {
             unstarted(format!(
                 "{} is no other machine to run a flow on",

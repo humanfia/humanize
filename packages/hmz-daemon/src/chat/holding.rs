@@ -96,7 +96,7 @@ impl Chat {
         permission: &Permission,
         at: &Placement,
     ) -> Result<(), Failure> {
-        let (wire, workdir) = (&at.wire, Some(at.wire.workdir.as_str()));
+        let (wire, workdir) = (&at.spot, Some(at.spot.workdir.as_str()));
         if wire.unfenced == Some(true) && needs_fence(driver, permission, workdir) {
             return Err(fenceless(
                 driver,

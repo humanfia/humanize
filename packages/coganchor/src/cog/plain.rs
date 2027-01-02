@@ -556,9 +556,7 @@ fn answered(plain: &Plain, seat: &Seat) -> Ended {
         .iter()
         .map(|(_, instead)| PathBuf::from(instead))
         .collect();
-    let refreshing: Vec<PathBuf> = lending::refreshing(&credentials, false)
-        .into_iter()
-        .collect();
+    let refreshing: Vec<PathBuf> = lending::refreshing(&credentials).into_iter().collect();
     let _lent = match lending::lent(&refreshing, false) {
         Ok(lent) => lent,
         Err(why) => {

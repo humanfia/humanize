@@ -41,6 +41,7 @@ use crate::node::control::{Context, Handed, Many, Notify, Ops, Refusal, Start, r
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
 use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
 use crate::node::ops::AnchorOps;
+use crate::node::queue::Queue;
 use crate::node::wiring;
 use crate::node::{flow_callback, flow_fence, flow_report};
 use crate::processes::Tree;
@@ -58,9 +59,13 @@ const ACCEPTING: Duration = Duration::from_millis(100);
 /// How long the processes of a stopped flow are waited for once they were killed.
 const LEAVING: Duration = Duration::from_secs(5);
 
-/// How long what still holds a worker's output open is read once the worker has ended, beyond
-/// what the worker itself wrote.
+/// How long whatever still holds a worker's output open is waited for to write more once the
+/// worker has ended.
 const LINGERING: Duration = Duration::from_millis(300);
+
+/// How long what it writes is read at most, the time until the channel has room for it included:
+/// well within what a controller gives a flow to stop.
+const DRAINING: Duration = Duration::from_secs(3);
 
 /// How long the end of a flow waits for its directories to be taken away.
 const TAKING_AWAY: Duration = Duration::from_millis(300);
@@ -407,6 +412,7 @@ impl FlowOps {
         let flows_ref = Arc::clone(&self.flows);
         let flow_id = flow.clone();
         let notify_out = Arc::clone(&notify);
+        let queue = context.queue;
         let (tells, told) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             use base64::Engine as _;
@@ -445,8 +451,8 @@ impl FlowOps {
                 );
             };
             let (_, _, status) = tokio::join!(
-                pumped(stdout, over.subscribe(), |data| says(1, data)),
-                pumped(stderr, over.subscribe(), |data| says(2, data)),
+                pumped(stdout, over.subscribe(), &queue, |data| says(1, data)),
+                pumped(stderr, over.subscribe(), &queue, |data| says(2, data)),
                 ends,
             );
 
@@ -496,13 +502,14 @@ impl FlowOps {
             .get("flow")
             .and_then(Value::as_str)
             .ok_or_else(|| refuse(-32602, "flow.stop needs flow."))?;
-        let (tree, ending) = {
+        let (tree, ending, socket) = {
             let mut flows = self.locked();
             let entry = flows
                 .get_mut(flow)
                 .ok_or_else(|| refuse(404, format!("There is no flow {flow}.")))?;
-            entry.revoke();
-            (entry.tree.clone(), Arc::clone(&entry.ending))
+            entry.grants.clear();
+            let socket = entry.stop_tx.take();
+            (entry.tree.clone(), Arc::clone(&entry.ending), socket)
         };
         let mut left = ending.left.subscribe();
         if !ending.stopping.swap(true, Ordering::SeqCst) {
@@ -510,6 +517,9 @@ impl FlowOps {
             // Apart from this call, which may be given up.
             tokio::spawn(async move {
                 let killed = killed(tree).await;
+                // Not before: a worker that found it closed would take its session for gone, and
+                // say so, where that only stops it.
+                drop(socket);
                 let there = killed.gone(Instant::now() + LEAVING).await;
                 if there > 0 {
                     ending.given_up.notify_one();
@@ -624,19 +634,27 @@ async fn killed(tree: Tree) -> crate::processes::Killed {
         .unwrap_or_default()
 }
 
-/// Hands what a worker writes on one of its streams to `says`: to its end, or, once the worker is
-/// `over`, all that was written by then, and what comes for a moment after, whatever holds it
-/// open still.
+/// Hands what a worker writes on one of its streams to `says`, as `queue` has room, so that a
+/// worker that writes more than is taken waits: to its end, or, once the worker is `over`, all
+/// that was written by then, room or not, which is no more than its pipe holds, and then what
+/// comes while whatever holds it open still is waited for, no longer than that says in all. The
+/// time until there is room is none of that, but the whole takes no longer than [`DRAINING`], after
+/// which all that is there by then is told, room or not.
 async fn pumped(
     from: Option<impl AsyncRead + std::os::fd::AsRawFd + Unpin>,
     mut over: watch::Receiver<Option<Duration>>,
+    queue: &Queue,
     says: impl Fn(&[u8]),
 ) {
     let Some(mut from) = from else { return };
     let mut data = [0u8; 8192];
     loop {
+        let read = async {
+            queue.comes_room().await;
+            from.read(&mut data).await
+        };
         let read = tokio::select! {
-            read = from.read(&mut data) => read,
+            read = read => read,
             _ = over.wait_for(Option::is_some) => break,
         };
         match read {
@@ -644,35 +662,54 @@ async fn pumped(
             _ => return,
         }
     }
+    if !told(&mut from, &says).await {
+        return;
+    }
+    let mut lingering = over.borrow().unwrap_or_default();
+    if lingering.is_zero() {
+        return;
+    }
+    let until = tokio::time::Instant::now() + DRAINING;
+    loop {
+        // Read before there is room for it: an end is not waited for that has come.
+        let began = Instant::now();
+        let read = match tokio::time::timeout(lingering, from.read(&mut data)).await {
+            Ok(Ok(read)) if read > 0 => read,
+            _ => return,
+        };
+        lingering = lingering.saturating_sub(began.elapsed());
+        let _ = tokio::time::timeout_at(until, queue.comes_room()).await;
+        says(&data[..read]);
+        if tokio::time::Instant::now() >= until {
+            told(&mut from, &says).await;
+            return;
+        }
+    }
+}
+
+/// Hands all that waits to be read on `from` by now to `says`, and says whether more may come.
+async fn told(
+    from: &mut (impl AsyncRead + std::os::fd::AsRawFd + Unpin),
+    says: &impl Fn(&[u8]),
+) -> bool {
     let mut owed: libc::c_int = 0;
     // SAFETY: FIONREAD writes one int, on a descriptor `from` holds open.
     if unsafe { libc::ioctl(from.as_raw_fd(), libc::FIONREAD, &raw mut owed) } != 0 {
         owed = 0;
     }
     let mut owed = usize::try_from(owed).unwrap_or(0);
-    let lingering = over.borrow().unwrap_or_default();
-    let until = tokio::time::Instant::now() + lingering;
-    loop {
-        // What is owed is there, and waited for by nobody.
-        let read = if owed > 0 {
-            from.read(&mut data).await
-        } else {
-            match tokio::time::timeout_at(until, from.read(&mut data)).await {
-                Ok(read) => read,
-                Err(_) => return,
-            }
-        };
-        match read {
+    let mut data = [0u8; 8192];
+    while owed > 0 {
+        // It is there, and waited for by nobody.
+        match from.read(&mut data).await {
             Ok(read) if read > 0 => {
                 owed = owed.saturating_sub(read);
                 says(&data[..read]);
             }
-            _ => return,
-        }
-        if owed == 0 && tokio::time::Instant::now() >= until {
-            return;
+            _ => return false,
         }
     }
+    true
 }
 
 /// Takes away a flow's directories, which waits where it must for what ends with the flow.

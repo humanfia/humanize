@@ -29,7 +29,7 @@ struct Hold {
 /// one workdir would otherwise both be handed the one directory the id names.
 static HELD: LazyLock<Mutex<HashMap<Key, Hold>>> = LazyLock::new(Mutex::default);
 
-/// What making and removing what is at one place takes turns by.
+/// What making and removing what is at one place takes turns by, and adding to one repository.
 static TURNS: LazyLock<Mutex<HashMap<Key, Weak<tokio::sync::Mutex<()>>>>> =
     LazyLock::new(Mutex::default);
 

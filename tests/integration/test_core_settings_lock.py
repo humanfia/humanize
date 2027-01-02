@@ -38,24 +38,17 @@ HOLD = {
         f"packages/{package}/hmz/{name}/_internal/settings.py": (
             "writes in `changes`, under the lock"
         )
+        # A client without a copy writes by the SDK's.
         for package, name in (
-            ("hmz-drivers/_kit", "coganchor"),
-            ("hmz-drivers/_kit", "drivers"),
-            # A client without a copy writes by the SDK's.
-            *((f"{CLIENTS[client]}/src", client) for client in copies("settings")),
+            (f"{CLIENTS[client]}/src", client) for client in copies("settings")
         )
     },
     "packages/hmz-sdk-python/src/hmz/sdk/frontend.py": "says it, in `settings_file`",
     "packages/hmz/src/hmz/cli/doctor.py": "names it in what it says",
-    **dict.fromkeys(
-        (
-            "packages/hmz-drivers/_kit/hmz/coganchor/agents/acp.py",
-            "packages/hmz-drivers/_kit/hmz/coganchor/machines/store.py",
-        ),
-        "names it in what it says",
-    ),
-    "packages/hmz-drivers/_kit/hmz/coganchor/backends.py": "looks whether it changed",
+    "packages/hmz-drivers/_kit/hmz/harnessdrivers/_engine/acp.py": "names it in what it says",
+    "packages/hmz-drivers/_kit/hmz/harnessdrivers/_engine/backends.py": "looks whether it changed",
     "packages/hmz-connector/src/paths.rs": "reads it",
+    "packages/hmz-drivers/_kit/hmz/drivers/_internal/settings.py": "reads it",
     "packages/hmz-daemon/src/harness/composing/guard.rs": "keeps it out of every fence",
     "packages/hmz-daemon/src/places.rs": "writes by `update_settings`, under the lock",
 }

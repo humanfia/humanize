@@ -11,8 +11,9 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from hmz.harnessdrivers._shared.placed import is_here, is_online, writes
 from hmz.harnessdrivers.engine import (
     AgentBase,
     Failed,
@@ -24,6 +25,7 @@ from hmz.harnessdrivers.engine import (
     run,
 )
 
+from . import claude_clouds
 from .claude_settings import MANAGED_MCP, managed
 
 if TYPE_CHECKING:
@@ -93,7 +95,8 @@ _CLAUDE_ID = re.compile(
 )
 
 #: The switches that send a turn to a cloud rather than to an endpoint of somebody's own:
-#: every model a cloud serves under them is Anthropic's. On as Claude Code reads one (:func:`_on`).
+#: every model a cloud serves under them is Anthropic's. On as Claude Code reads one
+#: (:func:`.claude_clouds.is_on`).
 _CLOUDS = (
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
@@ -102,11 +105,6 @@ _CLOUDS = (
     "CLAUDE_CODE_USE_ANTHROPIC_AWS",
     "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
 )
-
-
-def _on(value: str | None) -> bool:
-    """Whether a switch is on, as Claude Code reads one: `0` and `false` are off."""
-    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 #: Every variable a choice of model for a turn is read from (:meth:`ClaudeCodeSession._aliased`).
@@ -141,12 +139,6 @@ def anthropic(model: str) -> bool:
 #: mode above all, which holds an agent that may change nothing by having it work everything
 #: out and do none of it. An agent that writes nothing is held by its tools instead (see
 #: :data:`_WRITING_TOOLS`), and runs at this mode as well.
-#:
-#: An agent with no fence, one driven by hand, is told no mode at all: the flag is left off
-#: altogether, which leaves it at whatever `claude --print` would have run at on this account
-#: -- the way :meth:`ClaudeCodeSession._command` says `--effort` only where there is an
-#: effort. A mode spelled "" would be a flag carrying nothing, which is a mode named badly
-#: rather than a mode unasked for.
 #:
 #: An account's managed settings may forbid this mode (`"disableBypassPermissionsMode":
 #: "disable"`), and a Claude told it on such an account does not refuse: it starts the turn at
@@ -220,6 +212,19 @@ class Launching(StreamSessionBase):
         environ[_BACKGROUND] = self._switch
         return environ
 
+    def _starts(self) -> Mapping[str, Any]:
+        """What each process of it reaches beyond the session's permission.
+
+        Hosts alone, for where the session has no network: those of the cloud its account is
+        on, without which no turn is taken and which its owner cannot tell. By what the account
+        says, or this process's own environment where it runs as none, and never by a variable
+        of the flow's or a setting of the project's, neither of which is to open a host.
+        """
+        account = self._agent.provider
+        signed = os.environ if account is None else account.env
+        hosts = claude_clouds.hosts(signed)
+        return {"needs": {"hosts": hosts}} if hosts else {}
+
     def _background_switch(self) -> str:
         """The engine applies account overrides to inherited variables before we decide."""
         value = self._launch_environment().get(_BACKGROUND, "")
@@ -238,7 +243,7 @@ class Launching(StreamSessionBase):
                 probe = run(
                     argv,
                     env=environ,
-                    cwd=None if self._agent.anchor is not None else self._workspace(),
+                    cwd=self._workspace(),
                     capture_output=True,
                     text=True,
                     timeout=15,
@@ -317,22 +322,18 @@ class Launching(StreamSessionBase):
         and one that names it by a family's alias has chosen that family as Claude Code makes
         it, which is left unpointed.
 
-        And only for a `claude` started here, whose environment is this process's: a native
-        placement starts it in the target's environment, and a harness on another machine in
-        that machine's, either of which may choose models of its own that settings said here
-        would outrank.
+        And only for a `claude` started here, whose environment is this process's: one on
+        another machine starts in that machine's, which may choose models of its own that
+        settings said here would outrank.
 
         Returns:
           The variables to set, or nothing.
         """
-        from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
-
-        anchor = self._agent.anchor
-        if anchor is not None and (anchor.native or elsewhere(anchor)):
+        if not is_here(self._agent):
             return {}
         around = self._surroundings()
         if not around.get("ANTHROPIC_BASE_URL") or any(
-            _on(around.get(one)) for one in _CLOUDS
+            claude_clouds.is_on(around.get(one)) for one in _CLOUDS
         ):
             return {}
         model = self._runs_on(around)
@@ -386,7 +387,7 @@ class Launching(StreamSessionBase):
         """
         return self._agent.hooks.hooked(Moment.PRE_TOOL_USE)
 
-    def _configured(self) -> tuple[tuple[str, ...], bool, bool, bool | None, bool]:
+    def _configured(self) -> tuple[tuple[str, ...], bool, bool, bool, bool]:
         """What of the config a Claude started now would be built with and cannot be told.
 
         Claude's own tool rules -- the allow rules, the web tools withheld, and the grant its
@@ -409,29 +410,22 @@ class Launching(StreamSessionBase):
             self._asks(),
         )
 
-    def _grant(self) -> bool | None:
-        """What the fence lets a Claude started now write, read off the fence itself.
+    def _grant(self) -> bool:
+        """Whether the session's permission lets a Claude started now write anywhere.
 
-        Returns:
-          None for an agent with no fence, which is told nothing; else whether its fence
-          writes anywhere (:attr:`Fence.writes`). The config's own fence, not the one widened
-          for the account: what is widened is the CLI's own state, which every fence grants.
+        By its rules alone: what its fence has besides is the CLI's own state, which every one
+        of them grants.
         """
-        fence = self._agent.config.fence
-        return None if fence is None else fence.writes
+        return writes(self._agent)
 
     def _offline(self) -> bool:
         """Whether a Claude started now is to be refused the web.
 
         Returns:
-          True where the flow said no to web search, or its fence cuts the network: see
-          :data:`_WEB_TOOLS`. The config's own fence, not the one widened for the account,
-          since what is widened is paths and the model's hosts and never the network itself.
+          True where the flow said no to web search, or its permission cuts the network: see
+          :data:`_WEB_TOOLS`.
         """
-        config = self._agent.config
-        return config.web_search is False or (
-            config.fence is not None and not config.fence.online
-        )
+        return self._agent.config.web_search is False or not is_online(self._agent)
 
     def _canonical(self, model: str) -> str:
         """The name a model is counted under: the turn's own, for a gateway's name for it.
@@ -463,13 +457,13 @@ class Launching(StreamSessionBase):
 
         Read off the files Claude itself reads them from, before it is started, rather than
         found out by starting one: a launch the settings forbid is then never made. Nothing
-        for an anchored session, whose Claude runs under another machine's settings -- what
+        for work on another machine, whose Claude runs under that machine's settings -- what
         that one refuses is still found out as it refuses it.
 
         Returns:
           Each setting forbidding something, against the file that says so.
         """
-        if self._agent.anchor is not None:
+        if self._agent.works_afar:
             return {}
         return managed(self._home())
 
@@ -482,7 +476,7 @@ class Launching(StreamSessionBase):
 
         Returns:
           Where the account's `CLAUDE_CONFIG_DIR` moves it, else `.claude` under its `HOME`:
-          the account's own, never the copy a process is given (:mod:`hmz.coganchor.homes`).
+          the account's own, never the copy a process is given.
         """
         from .claude_profile import PROFILE
 
@@ -493,22 +487,13 @@ class Launching(StreamSessionBase):
 
         Raises:
           Unserved: If they drop the flow's own callbacks, which reach Claude only on an
-            `--mcp-config`, or the allow rules an agent with no fence was given, which are the
-            only grant such an agent has: started, it would run without either and say
-            nothing of it.
+            `--mcp-config`: started, it would run without them and say nothing of it.
         """
         offers = bool(self._agent.toolbox.names())
-        bounds = self._grant() is None and bool(
-            getattr(self._agent.config, "allowed_tools", ())
-        )
         dropped = [
-            f"{key} in {self._forbidding[key]} drops {what}"
-            for key, what, needed in (
-                ("disableSideloadFlags", "the flow's callbacks", offers),
-                (MANAGED_MCP, "the flow's callbacks", offers),
-                ("allowManagedPermissionRulesOnly", "allowed_tools", bounds),
-            )
-            if needed and key in self._forbidding
+            f"{key} in {self._forbidding[key]} drops the flow's callbacks"
+            for key in ("disableSideloadFlags", MANAGED_MCP)
+            if offers and key in self._forbidding
         ]
         if dropped:
             raise Unserved(

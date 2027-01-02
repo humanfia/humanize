@@ -13,6 +13,7 @@ import fcntl
 import hashlib
 import json
 import os
+import select
 import subprocess
 import sys
 import termios
@@ -132,6 +133,30 @@ def unchanged(moment: Mapping[str, Any]) -> dict[str, Any]:
     return {"hook": moment["hook"], **said[moment["hook"]]}
 
 
+def runs_here(method: str, asked: dict[str, Any]) -> dict[str, Any]:
+    """What a session is opened or moved with, its CLI run here where that says nothing of it.
+
+    Of a harness that asks for no program, and has nothing of its own kept.
+    """
+    if method not in ("session.open", "session.move") or "runs" in asked:
+        return asked
+    said = {
+        "where": "here",
+        "cwd": str(Path(asked["placement"]["workdir"]).expanduser()),
+        "home": None,
+        "kept": None,
+        "given": None,
+        "unpacked": None,
+        "skills": None,
+        "answers": False,
+        "fenced": False,
+        "native": False,
+        "tools": ["hmz-tools", "--stdio"],
+        "hook": ["hmz-hook"],
+    }
+    return {**asked, "runs": said}
+
+
 #: Has a package be one of Humanize's own.
 OWN = """
 import pathlib
@@ -149,6 +174,8 @@ class Owner:
       on: What answers each method it calls, given its params: a dict, or a Fault-like dict
         under `error`.
       wrong: What of all it sent the document does not allow.
+      adds: What it says besides in what it calls, given that: where a session's CLI runs.
+      lets_go: Ends the CLIs it started, once their driver is gone.
     """
 
     def __init__(
@@ -158,7 +185,6 @@ class Owner:
         env: Mapping[str, str] | None = None,
         hello: bool = True,
         before: str = "",
-        starts: bool = False,
     ) -> None:
         """Starts it.
 
@@ -167,8 +193,6 @@ class Owner:
           env: Variables of its environment, besides this test's.
           hello: Whether to say hello.
           before: Python it runs first, which shortens a wait that is not to be waited out.
-          starts: Whether its driver is one of Humanize's own that has this owner start its CLIs,
-            and says so.
         """
         import tomllib
 
@@ -181,6 +205,8 @@ class Owner:
         }
         self.heard: list[tuple[str, Any]] = []
         self.wrong: list[str] = []
+        self.adds: Callable[[str, dict[str, Any]], dict[str, Any]] = runs_here
+        self.lets_go: Callable[[], None] = lambda: None
         self.on: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "hook.invoke": lambda params: unchanged(params["moment"]),
             "session.record": lambda _params: {},
@@ -196,8 +222,6 @@ class Owner:
         self.reading = threading.Event()
         self.reading.set()
         started = ["-EPm", "hmz.drivers"]
-        if starts:
-            before = f"{OWN.format(root=str(root))}{before}"
         if before:
             runs = "import runpy; runpy.run_module('hmz.drivers', run_name='__main__')"
             started = ["-EPc", f"{before}\n{runs}"]
@@ -212,8 +236,7 @@ class Owner:
         for reads in (self._reads, self._logs):
             threading.Thread(target=reads, daemon=True).start()
         if hello:
-            said = {"starts": "owner"} if starts else {}
-            assert self.hello() == {"protocol": "1", **said}
+            assert self.hello() == {"protocol": "1", "starts": "owner"}
 
     def __enter__(self) -> Self:
         return self
@@ -236,6 +259,8 @@ class Owner:
             self.process.kill()
             self.process.wait()
             return -1
+        finally:
+            self.lets_go()
 
     def goes(self) -> None:
         """Ends its input and reads no more of it, as an owner that ends does."""
@@ -262,6 +287,7 @@ class Owner:
 
     def start(self, method: str, /, **params: Any) -> Pending:
         """Sends a call, which the document allows."""
+        params = self.adds(method, params)
         errors = list(PARAMS[method].iter_errors(params))
         assert not errors, errors[0].message
         return self.raw(method, params)
@@ -313,9 +339,11 @@ class Owner:
         pipe = cast("Any", self.process.stdout).fileno()
         held = bytearray(4)
         fcntl.ioctl(pipe, termios.FIONREAD, held)
-        return int.from_bytes(held, sys.byteorder) >= fcntl.fcntl(
-            pipe, fcntl.F_GETPIPE_SZ
+        # What was read already of its first page is room that nothing can be written to.
+        room = fcntl.fcntl(pipe, fcntl.F_GETPIPE_SZ) - int.from_bytes(
+            held, sys.byteorder
         )
+        return room < select.PIPE_BUF
 
     def _logs(self) -> None:
         for line in cast("Any", self.process.stderr):

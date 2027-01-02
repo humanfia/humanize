@@ -18,7 +18,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from hmz.coganchor.types import Model, Provider
 from hmz.harnessdrivers import (
     Accounting,
     Adoption,
@@ -28,6 +27,7 @@ from hmz.harnessdrivers import (
     Profile,
     Tallying,
 )
+from hmz.harnessdrivers.engine import Model
 
 from . import traces
 from .profile import PROFILE, SDK
@@ -158,7 +158,7 @@ def _ready(where: Path) -> bool:
     return native_ready(where)
 
 
-def _usable(account: Provider) -> bool:
+def _usable(account: Any) -> bool:
     """Whether a turn of it runs under an account: one made by a way of its own, with a key.
 
     Every one of its ways asks for `DEEPSEEK_API_KEY` -- the key on its own, or a gateway's

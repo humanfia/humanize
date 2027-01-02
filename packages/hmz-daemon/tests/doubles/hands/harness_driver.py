@@ -7,6 +7,8 @@ A text holds one as `#<id> {...}`, whose members are, of the one a turn begins w
   process with it; or `mute`, refused before anything is heard of it, where it is no first turn of
   a conversation.
 - `flood`, how many texts of 250 000 letters are said first, and `asks`, what the person is asked.
+  No more than `AHEAD` of them are said before whoever is to keep up has taken them, each of which
+  is a byte of the file `taken` beside this one.
 
 And of one put into a turn, `word`: `take`; `silent`, never said to be taken; `early`, refused once
 as said between turns; `refuse`, refused once as one the harness will not have; `nowhere`, as one it
@@ -33,6 +35,9 @@ HERE = Path(__file__).parent
 SCRIPT = re.compile(r"#([\w.-]+) (\{[^{}]*\})")
 
 Whose = tuple[str, str]
+
+#: How many texts of a flood may wait to be taken: far less than a host keeps.
+AHEAD = 16
 
 #: Held as the agent is given anything, a turn is over, or its process ends.
 deciding = threading.Lock()
@@ -135,7 +140,9 @@ def turned(session: str, turn: str, prompt: str, words: queue.Queue) -> object:
     hearing[whose] = not does.get("deaf")
     try:
         says(whose, "text", f"on {ident}")
-        for _ in range(does.get("flood", 0)):
+        for count in range(does.get("flood", 0)):
+            while (HERE / "taken").stat().st_size + AHEAD <= count:
+                time.sleep(0.005)
             says(whose, "text", "x" * 250_000)
         if question := does.get("asks"):
             says(whose, "asks", question)

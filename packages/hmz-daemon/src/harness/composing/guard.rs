@@ -1,9 +1,10 @@
 //! What a driver may name for a program of a session, which is nothing that Humanize keeps to
 //! itself: REQ-HRNDRV-052.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use super::paths::{Entry, entry, is_there, real};
+use super::paths::{Entry, entry, held, is_there, real};
 use crate::accounts::profile::normal;
 use crate::places::Places;
 use crate::wire::Fault;
@@ -14,6 +15,8 @@ use crate::wire::harness::ErrorKind;
 #[derive(Debug, Clone)]
 pub struct Guard {
     kept: Vec<Kept>,
+    /// Each store by its name, which a file of another name may be too.
+    stores: Vec<PathBuf>,
     own: Vec<PathBuf>,
 }
 
@@ -85,11 +88,8 @@ pub fn stores(places: &Places) -> Result<Vec<String>, Fault> {
     stores_of(places, crate::places::home(), moved())
 }
 
-fn stores_of(
-    places: &Places,
-    home: Option<PathBuf>,
-    moved: Option<PathBuf>,
-) -> Result<Vec<String>, Fault> {
+/// What Humanize keeps now, each directory followed by what of it is a store itself.
+fn named(places: &Places) -> Vec<PathBuf> {
     let kinds: [(&PathBuf, &[&str]); 5] = [
         (&places.config, CONFIG),
         (&places.data, DATA),
@@ -102,6 +102,15 @@ fn stores_of(
         all.push(root.clone());
         all.extend(named.iter().map(|one| root.join(one)));
     }
+    all
+}
+
+fn stores_of(
+    places: &Places,
+    home: Option<PathBuf>,
+    moved: Option<PathBuf>,
+) -> Result<Vec<String>, Fault> {
+    let mut all = named(places);
     let of_mac = home.iter().filter(|_| !MAC.is_empty());
     let of_mac = of_mac.flat_map(|home| {
         let named = MAC.iter().copied().chain([MAC_FILE]);
@@ -145,6 +154,7 @@ impl Guard {
         });
         Self {
             kept: kept.collect(),
+            stores: named(places),
             own: own
                 .iter()
                 .flat_map(|one| [normal(one), real(one)])
@@ -155,6 +165,21 @@ impl Guard {
     /// Refuses a path that is one of them, holds one or leads to one, as it leads now. `also` is
     /// more that is the session's by now: the homes it has open.
     pub fn refuses(&self, what: &str, path: &Path, also: &[PathBuf]) -> Result<(), Fault> {
+        self.judges(what, path, entry(&real(path)), also)
+    }
+
+    /// The same of a file that was opened, by what it is as well as by the path it was found at.
+    pub fn refuses_opened(&self, what: &str, file: &File, at: &Path) -> Result<(), Fault> {
+        self.judges(what, at, held(file), &[])
+    }
+
+    fn judges(
+        &self,
+        what: &str,
+        path: &Path,
+        itself: Option<Entry>,
+        also: &[PathBuf],
+    ) -> Result<(), Fault> {
         let leads = real(path);
         let home = crate::places::home();
         // Nothing of these is looked at here, nor is one that holds them taken for one of them.
@@ -169,7 +194,6 @@ impl Guard {
         let also = also.iter().map(|one| real(one));
         let own = self.own.iter().cloned().chain(also);
         let own: Vec<_> = own.filter(|one| leads.starts_with(one)).collect();
-        let itself = entry(&leads);
         let is_kept = |kept: &Kept| {
             // What is the session's in it. One that is in what is the session's stays kept: a
             // session may work in the user's home.
@@ -188,7 +212,8 @@ impl Guard {
             };
             is_named || itself.is_some_and(|one| kept.entries.contains(&one)) || is_in()
         };
-        if is_of_mac || self.kept.iter().any(is_kept) {
+        let is_store = || itself.is_some() && self.stores.iter().any(|one| entry(one) == itself);
+        if is_of_mac || self.kept.iter().any(is_kept) || is_store() {
             let why = format!(
                 "{what} names {}, which Humanize keeps to itself",
                 path.display()

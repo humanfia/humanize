@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_daemon::coganchor::failure::{errno, is_gone};
+use hmz_daemon::coganchor::running::Fenced;
+use hmz_daemon::coganchor::turns::{Taking, Turn};
 use hmz_daemon::coganchor::{CogAnchorClient, PROTOCOL};
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::reach::{Answers, Asked, Controller, ControllerSession};
@@ -131,10 +133,13 @@ async fn a_refusal_is_the_machines_or_the_ways() {
         (json!({ "code": 502, "message": "no" }), None, true),
         (json!({ "code": 404, "message": "no" }), None, false),
         (
-            json!({ "code": 409, "message": "no", "data": { "errno": 2, "strerror": "no" } }),
+            json!({ "code": 409, "message": "no", "data": {
+                "errno": 2, "strerror": "no", "filename": "/work/gone"
+            } }),
             Some(2),
             false,
         ),
+        (json!({ "code": -32603, "message": "no" }), None, false),
     ] {
         let call = calls(&session, "fs.stat", json!({}));
         if wire.is_none() {
@@ -147,6 +152,8 @@ async fn a_refusal_is_the_machines_or_the_ways() {
         assert_eq!((errno(&why), is_gone(&why)), (number, gone), "{error}");
         assert_eq!(why.code, error["code"].as_i64());
         assert_eq!(why.message, "no");
+        // Which file it is of too, where the machine says.
+        assert_eq!(why.fields.get("filename"), error["data"].get("filename"));
     }
 }
 
@@ -186,6 +193,35 @@ async fn what_is_told_early_is_followed_from_its_first() {
     assert_eq!(told.recv().await, None);
 }
 
+/// What is told of a turn before its start is answered is kept, in order: that a command of it was
+/// fenced, which says nothing of the turn itself, and what fenced the turn.
+#[tokio::test]
+async fn what_fenced_a_turn_and_a_command_of_it_is_told_apart() {
+    let far = Scripted::new();
+    let session = far.home.session();
+    let starts = tokio::spawn(async move { Turn::start(&session, Taking::default()).await });
+    let mut wire = far.greets().await;
+    let asked = wire.next().await.unwrap();
+    let fenced = |backend: &str, command: bool| Fenced {
+        backend: backend.to_owned(),
+        command,
+    };
+    let told = [fenced("landlock", true), fenced("bwrap", false)];
+    for one in &told {
+        let said = json!({ "sub": "sub-1", "backend": one.backend, "command": one.command });
+        wire.tells("turns.fenced", said).await;
+    }
+    wire.answers(
+        &asked,
+        json!({ "turn": "turn-1", "sub": "sub-1", "pid": 7 }),
+    )
+    .await;
+    let turn = starts.await.unwrap().unwrap();
+    let of_itself = turn.running.is_fenced(PATIENCE).await;
+    assert_eq!(of_itself.as_deref(), Some("bwrap"));
+    assert_eq!(turn.running.fenced(), told);
+}
+
 // Another controller counts its names from the start again: what an older one named is refused,
 // and never taken for what the newer one named the same.
 #[tokio::test]
@@ -193,6 +229,7 @@ async fn a_handle_ends_with_its_connection() {
     let far = Scripted::new();
     let session = far.home.session();
     let mut names = Vec::new();
+    let mut before: Option<String> = None;
     for round in 0..3 {
         let call = calls(&session, "anchors.open", json!({}));
         let mut wire = far.greets().await;
@@ -213,6 +250,12 @@ async fn a_handle_ends_with_its_connection() {
         wire.answers(&asked, json!({ "exec": "exec-2", "sub": "sub-3" }))
             .await;
         let exec = call.await.unwrap().unwrap()["exec"].clone();
+        // One of an older connection, which nobody had followed yet.
+        if let Some(older) = before.replace(exec.as_str().unwrap().to_owned()) {
+            let mut told = session.follow(&older);
+            assert_eq!(told.recv().await, Some(("closed".into(), json!({}))));
+            assert_eq!(told.recv().await, None);
+        }
         // A grant is what a worker names to its machine, and never named to the controller.
         let call = calls(&session, "flows.grant_scope", json!({}));
         let asked = wire.next().await.unwrap();
@@ -306,8 +349,10 @@ async fn a_line_sent_back_is_answered_by_whoever_opened_its_handle() {
     let said = wire.asks(4, "callbacks.call", turn).await;
     assert_eq!(said["result"], json!({ "line": "x" }));
     let heard = echoes.0.lock().unwrap().clone();
-    assert_eq!(heard.first(), Some(&("flow-1".into(), "flow".into())));
-    assert_eq!(heard.last(), Some(&("turn-1".into(), "cli".into())));
+    // The one too long to be handed on is not.
+    let one = ("flow-1".to_owned(), "flow".to_owned());
+    let all = [vec![one; 4], vec![("turn-1".into(), "cli".into())]];
+    assert_eq!(heard, all.concat());
 
     let close = calls(&session, "callbacks.close", json!({ "callbacks": handle }));
     let asked = wire.next().await.unwrap();
@@ -470,17 +515,33 @@ async fn one_is_started_as_the_settings_say() {
         "printf '%s ' \"$@\" >\"$0.said\"; cat >>\"$0.said\"",
     );
     home.sets(&format!(
-        "coganchor = {says:?}\nssh_reuse = false\nice_servers = [\"stun:one\"]\n"
+        "coganchor = {says:?}\nssh_reuse = false\nice_servers = [\"stun:one\", {{ urls = \"stun:two\" }}]\n"
     ));
     home.client().open().await.err().unwrap();
     let said = std::fs::read_to_string(says.with_extension("said")).unwrap();
     let (sock, record) = (home.places.coganchor_sock(), home.record());
     let line = format!(
-        "--no-ssh-reuse controller --socket {} --record {} {{\"ice_servers\":[\"stun:one\"]}}\n",
+        "--no-ssh-reuse controller --socket {} --record {} {{\"ice_servers\":[\"stun:one\",{{\"urls\":\"stun:two\"}}]}}\n",
         sock.display(),
         record.display()
     );
     assert_eq!(said, line);
+}
+
+// One that holds its record is used, and no other is started, though it is asked several times.
+#[tokio::test]
+async fn while_one_runs_no_other_is_started() {
+    let far = Scripted::new();
+    let started = far.home.script("started", "touch \"$0.ran\"; exit 1");
+    far.home.sets(&format!("coganchor = {started:?}\n"));
+    for _ in 0..2 {
+        let call = calls(&far.home.session(), "fence.able", json!({}));
+        let mut wire = far.greets().await;
+        let asked = wire.next().await.unwrap();
+        wire.answers(&asked, json!({ "fs": true })).await;
+        call.await.unwrap().unwrap();
+    }
+    assert!(!started.with_extension("ran").exists());
 }
 
 // The log is everybody's who starts one at that moment, and its last line may be half written.

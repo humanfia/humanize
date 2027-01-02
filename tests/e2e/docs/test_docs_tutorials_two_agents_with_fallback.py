@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 
 from playwright.sync_api import expect
 
+from hmz.sdk._internal.places import machine
 from tests.e2e.docs import shots
 from tests.e2e.web.doubles_browser import go
 
@@ -169,9 +170,7 @@ def scripted(said):
 
 def _priced() -> None:
     """Keeps a price list where a fetched one is kept: what a turn cost is then said."""
-    from hmz.coganchor import prices
-
-    at = prices.where()
+    at = machine() / "prices.json"
     at.parent.mkdir(parents=True, exist_ok=True)
     at.write_text(json.dumps(_PRICES | {"fetched": time.time()}))
 

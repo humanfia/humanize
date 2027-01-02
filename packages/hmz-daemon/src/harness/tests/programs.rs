@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::*;
 use crate::coganchor::fake::{Asks, Does, FakeController};
 use crate::harness::Owning;
-use crate::wire::harness::{DriverHelloResult, OUTPUT};
+use crate::wire::harness::OUTPUT;
 use crate::wire::peer::CallError;
 use crate::wire::{Call, Fault, Peer, PeerConfig, Serve};
 
@@ -144,7 +144,7 @@ fn info(also: &Value) -> Value {
 
 /// A driver, and its owner, which starts programs by the double where it said that it does.
 pub(in crate::harness) struct Pair {
-    driver: Peer,
+    pub driver: Peer,
     owner: Peer,
     pub owning: Arc<Owning>,
     pub got: Arc<Mutex<Got>>,
@@ -208,8 +208,10 @@ impl Pair {
         if starts {
             hello["starts"] = "owner".into();
         }
-        let hello: DriverHelloResult = serde_json::from_value(hello).unwrap();
-        self.owning.greeted(&hello);
+        let Value::Object(hello) = hello else {
+            unreachable!()
+        };
+        assert_eq!(self.owning.greeted("acme", hello).is_ok(), starts);
     }
 
     pub async fn asks(&self, method: &str, params: Value) -> Result<Value, String> {

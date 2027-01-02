@@ -46,7 +46,7 @@ _WIDTHS = [1280, 390]
 
 
 @pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` alone on PATH, asked what it runs, and a project to serve."""
     project = install(tmp_path, monkeypatch)
     (tmp_path / "home").mkdir(exist_ok=True)

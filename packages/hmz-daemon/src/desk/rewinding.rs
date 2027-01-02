@@ -28,9 +28,9 @@ pub(crate) struct Machine {
 impl Machine {
     pub fn of(at: &Placement) -> Self {
         Self {
-            driver: at.wire.driver.clone(),
-            provider: at.wire.provider.clone(),
-            target: at.wire.anchor.as_ref().map(|one| one.target.clone()),
+            driver: at.spot.driver.clone(),
+            provider: at.spot.provider.clone(),
+            target: at.spot.anchor.as_ref().map(|one| one.target.clone()),
         }
     }
 
@@ -44,8 +44,7 @@ impl Machine {
 /// A session whose turn is open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Working {
-    /// The epic or chat it is of, as a person reads it. "" from a runner of an earlier release.
-    #[serde(default)]
+    /// The epic or chat it is of, as a person reads it.
     pub of: String,
     pub role: String,
     pub workdir: String,
@@ -98,7 +97,7 @@ pub(crate) async fn worked_by<'a>(
     driver: &dyn EnvDriver,
     working: &'a [Working],
 ) -> Result<Option<&'a Working>, Failure> {
-    let own = driver.placement().wire.workdir;
+    let own = driver.placement().spot.workdir;
     let here = working.iter().find(|one| one.workdir == own);
     if here.is_some() || working.is_empty() {
         return Ok(here);

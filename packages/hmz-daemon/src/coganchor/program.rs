@@ -79,7 +79,9 @@ mod tests {
         assert_eq!(said("~/mine"), Some(whole.clone()));
         assert_eq!(said(whole.to_str().unwrap()), Some(whole));
         assert_eq!(said("~/other"), None);
+        assert_eq!(said("~nobody/mine"), None);
         assert_eq!(said(""), None);
+        assert_eq!(said("  "), None);
         assert_eq!(named(&json!({}), Some(held.path())), None);
     }
 

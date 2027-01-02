@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import harnessed
 from hmz.drivers import harnessdriving
 from hmz.drivers._internal.places import cache, data
 from hmz.drivers.envdriving import site
@@ -35,6 +34,7 @@ from hmz.drivers.manifest import (
     loads,
     read,
 )
+from hmz.harnessdrivers._engine import harnessed
 
 from .doubles_u10 import settle
 
@@ -209,7 +209,7 @@ def test_what_is_no_driver_is_refused(home: Path) -> None:
         driven("toy")
 
 
-def test_this_registry_is_coganchors(home: Path) -> None:
+def test_this_registry_is_the_one_the_engine_asks(home: Path) -> None:
     del home
     assert isinstance(harnessed.registry(), harnessdriving.Registry)
 

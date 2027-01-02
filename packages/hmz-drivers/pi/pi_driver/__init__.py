@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from hmz.coganchor.types import Asked, Model, Way
 from hmz.harnessdrivers import (
     Adoption,
     Launcher,
@@ -23,6 +22,8 @@ from hmz.harnessdrivers import (
     Profile,
 )
 from hmz.harnessdrivers._shared.pi import LADDER, dated, traces
+from hmz.harnessdrivers._shared.ways import Asked, Way
+from hmz.harnessdrivers.engine import Model
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -96,10 +97,10 @@ PROFILE = Profile(
     # flow names by path is `--skill`, as `PiAgentConfig(skill_paths=...)`.
     skills=("skills/*/SKILL.md",),
     shared=(".agents/skills/*/SKILL.md",),
-    # What it is started with a copy of in a virtual home for each process
-    # (:mod:`hmz.coganchor.homes`): `models.json`, into which the provider an account on a
-    # gateway is declared as is written, and `settings.json`, where pi saves the thinking
-    # level and the model a turn moves to as the defaults for the next. Both go with it.
+    # What it is started with a copy of in a virtual home for each process: `models.json`,
+    # into which the provider an account on a gateway is declared as is written, and
+    # `settings.json`, where pi saves the thinking level and the model a turn moves to as the
+    # defaults for the next. Both go with it.
     rewrites=("models.json", "settings.json"),
     # And a flow's own skills go beside the user's, in that same home.
     lodges="skills",

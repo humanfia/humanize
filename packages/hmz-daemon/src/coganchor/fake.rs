@@ -71,7 +71,8 @@ pub struct FakeController {
     pub(super) calls: Mutex<Vec<(String, Value)>>,
     pub(super) failing: Mutex<HashMap<String, VecDeque<Failure>>>,
     pub(super) unfenced: Mutex<bool>,
-    pub(super) numbering: Mutex<bool>,
+    pub(super) untold: Mutex<bool>,
+    pub(super) numbering: Mutex<Option<i32>>,
     pub(super) saying: Mutex<HashMap<String, Value>>,
     pub(super) keeping: Mutex<HashMap<String, Arc<Semaphore>>>,
     pub(super) answering: Mutex<HashMap<String, Arc<dyn Answers>>>,
@@ -89,6 +90,7 @@ impl FakeController {
             calls: Mutex::default(),
             failing: Mutex::default(),
             unfenced: Mutex::default(),
+            untold: Mutex::default(),
             numbering: Mutex::default(),
             saying: Mutex::default(),
             keeping: Mutex::default(),
@@ -142,10 +144,21 @@ impl FakeController {
         *lock(&self.unfenced) = true;
     }
 
+    /// Says nothing from now on of what holds a turn elsewhere, as its machine does of one that
+    /// failed first.
+    pub fn leaves_untold(&self) {
+        *lock(&self.untold) = true;
+    }
+
     /// Says a pid from now on of a turn of this machine, as is so of one that was started: one
     /// that no process ever has.
     pub fn numbers(&self) {
-        *lock(&self.numbering) = true;
+        self.numbers_as(i32::MAX);
+    }
+
+    /// The same of a process there is.
+    pub fn numbers_as(&self, pid: i32) {
+        *lock(&self.numbering) = Some(pid);
     }
 
     /// Keeps the answers of a method to itself from now on, though what is asked is done: each is

@@ -25,6 +25,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.harnessdrivers._shared.placed import is_here, refuses_gate
 from hmz.harnessdrivers.engine import (
     DRAIN_SECONDS,
     EVERYWHERE,
@@ -34,7 +35,6 @@ from hmz.harnessdrivers.engine import (
     AgentConfig,
     Event,
     Failed,
-    Gate,
     Moment,
     NativeCommand,
     Unrecoverable,
@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.harnessdrivers.engine import Fence
+    from hmz.harnessdrivers.engine import Process
 
 
 #: Noninteractive orchestration tools that can move work beyond the ordinary turn HMZ owns.
@@ -317,8 +317,7 @@ class ClaudeCodeAgentConfig(AgentConfig):
         Humanize to answer: yes, unless a hook hung on `PERMISSION_REQUEST` says no. Off, it
         runs at Claude's `bypassPermissions`, which asks nothing, so such a hook would have
         nothing to refuse. None, the default, is on while such a hook is hung on the agent; a
-        flow says which, since it hangs one on every agent it drives. Nothing for an agent
-        with no fence, which Humanize tells nothing.
+        flow says which, since it hangs one on every agent it drives.
     """
 
     allowed_tools: tuple[str, ...] = ()
@@ -369,7 +368,7 @@ class ClaudeCodeSession(Reading):
     #: for; whether a given agent asks is `ClaudeCodeAgentConfig.partial_messages`, on unless
     #: a flow says otherwise. A fact about driving this CLI rather than one about the CLI
     #: itself -- it is this driver that asks for the fragments and :meth:`_streaming` that
-    #: reads them -- which is why it is declared here rather than in `hmz.coganchor.backends`.
+    #: reads them -- which is why it is declared here rather than in its profile.
     narrates: ClassVar[bool] = True
 
     #: Claude keeps a conversation under the directory it was held in, and `--resume` looks
@@ -507,10 +506,7 @@ class ClaudeCodeSession(Reading):
         """
         import glob
 
-        from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
-
-        anchor = self._agent.anchor
-        if anchor is not None and (anchor.native or elsewhere(anchor)):
+        if not is_here(self._agent):
             return None
         kept = self._agent.kept()
         if kept is None:
@@ -531,8 +527,6 @@ class ClaudeCodeSession(Reading):
     def _spelled(self, where: str) -> tuple[str, ...]:
         """The directory Claude is run in for work in `where`, as either spelling of it."""
         at = os.path.abspath(where)  # noqa: PTH100
-        if (anchor := self._agent.anchor) is not None:
-            at = self._mirrored(anchor, at)
         return tuple(dict.fromkeys((at, os.path.realpath(at))))
 
     def _command(self) -> list[str]:
@@ -591,56 +585,43 @@ class ClaudeCodeSession(Reading):
                 else []
             ),
             *self._holding(),
-            *(
-                # The mode the fence means, where there is a fence (:data:`BYPASS`), said
-                # the way the effort below is. An agent with no fence at all is one Humanize
-                # says nothing to Claude about, which leaves it at whatever mode `claude
-                # --print` would have run at on this account. The flag carrying "" would not
-                # be that -- it would be a mode named badly -- and Claude has no mode of its
-                # own meaning "whatever you were going to do", so the two words go onto the
-                # line together or neither of them does.
-                ["--permission-mode", self._launching] if self._launching else []
-            ),
+            # The mode a permission means (:data:`BYPASS`).
+            "--permission-mode",
+            self._launching,
             *(
                 # A fence that writes nothing holds its agent by the tools it is given: its
                 # file-writing ones taken off the default set (:data:`_WRITING_TOOLS`, where
                 # the `--disallowedTools` half of it is said), its shell kept.
-                ["--tools", "default"] if self._grant() is False else []
+                ["--tools", "default"] if not self._grant() else []
             ),
-            *(
-                # A fenced agent runs where nothing is asked, so nobody is at a prompt to
-                # answer for it -- and what is still asked, Humanize answers: whatever Claude
-                # asks at `bypassPermissions` regardless (a question for its user, which an
-                # `ASK_USER` hook is hung for), everything the account's own mode asks where
-                # it forbids that one, and everything while a hook is hung on
-                # `PERMISSION_REQUEST`. An agent with no fence is not that agent: what it
-                # stops to ask about is between it and the account it runs on, and taking
-                # the deciding for one would be Humanize answering a question nobody put to
-                # it.
-                #
-                # `stdio` routes every request to us: each one is read as a
-                # `control_request` and answered -- `allow`, unless a `PERMISSION_REQUEST`
-                # hook says no, with the account's own hard `deny` list still the CLI's to
-                # enforce.
-                #
-                # Not in `claude --help` any more. What 2.1.272 documents is
-                # `--permission-prompts <host|none>`, "who answers permission prompts with
-                # --print", defaulting to `host` -- "the SDK host or --permission-prompt-tool"
-                # -- which reads as though the routing were already the default and this the
-                # legacy spelling of it. Tried, it is not: a 2.1.272 run at `--permission-mode
-                # manual` without this flag sends no `control_request` at all, with or without
-                # `--permission-prompts host` said outright. It denies the tool by itself and
-                # names it in the result's `permission_denials`, and the turn ends having
-                # asked for something and changed nothing. The host it means is one that
-                # announced itself over the control protocol, and a reader of the stream is
-                # not that. So the flag stays: without it a fenced agent would decide
-                # nothing, a flow's `PERMISSION_REQUEST` hooks would see none of what they
-                # are hung for, and a question for its user would be declined before any
-                # `ASK_USER` hook heard it.
-                ["--permission-prompt-tool", "stdio"]
-                if self._grant() is not None
-                else []
-            ),
+            # A fenced agent runs where nothing is asked, so nobody is at a prompt to
+            # answer for it -- and what is still asked, Humanize answers: whatever Claude
+            # asks at `bypassPermissions` regardless (a question for its user, which an
+            # `ASK_USER` hook is hung for), everything the account's own mode asks where
+            # it forbids that one, and everything while a hook is hung on
+            # `PERMISSION_REQUEST`.
+            #
+            # `stdio` routes every request to us: each one is read as a
+            # `control_request` and answered -- `allow`, unless a `PERMISSION_REQUEST`
+            # hook says no, with the account's own hard `deny` list still the CLI's to
+            # enforce.
+            #
+            # Not in `claude --help` any more. What 2.1.272 documents is
+            # `--permission-prompts <host|none>`, "who answers permission prompts with
+            # --print", defaulting to `host` -- "the SDK host or --permission-prompt-tool"
+            # -- which reads as though the routing were already the default and this the
+            # legacy spelling of it. Tried, it is not: a 2.1.272 run at `--permission-mode
+            # manual` without this flag sends no `control_request` at all, with or without
+            # `--permission-prompts host` said outright. It denies the tool by itself and
+            # names it in the result's `permission_denials`, and the turn ends having
+            # asked for something and changed nothing. The host it means is one that
+            # announced itself over the control protocol, and a reader of the stream is
+            # not that. So the flag stays: without it a fenced agent would decide
+            # nothing, a flow's `PERMISSION_REQUEST` hooks would see none of what they
+            # are hung for, and a question for its user would be declined before any
+            # `ASK_USER` hook heard it.
+            "--permission-prompt-tool",
+            "stdio",
             "--settings",
             told := json.dumps(self._settings(), separators=(",", ":")),
             "--model",
@@ -664,7 +645,7 @@ class ClaudeCodeSession(Reading):
         # one whose fence writes nothing the three it writes files with. Everything else it
         # may reach for is what its fence lets it reach.
         denied: list[str] = []
-        if self._grant() is False:
+        if not self._grant():
             denied += _WRITING_TOOLS
         if not self._agent.goals_enabled:
             denied += _CONTINUATION_TOOLS
@@ -701,7 +682,7 @@ class ClaudeCodeSession(Reading):
             self._classifies(told)
         return argv
 
-    def _start(self, argv: list[str]) -> subprocess.Popen[str]:
+    def _start(self, argv: list[str]) -> Process:
         """Starts the process if it is not up, the one decision of whether one starts.
 
         The process up, still up, goes on taking turns under the classification its launch
@@ -744,8 +725,8 @@ class ClaudeCodeSession(Reading):
         Claude has announced the tool and is about to run it: a flow refusing one would be
         describing what already happened. Claude's own table is the one place it stops and
         waits to be told, so that is where Humanize puts the moment -- pointed at
-        `coganchor internal hook`, which the turn's cog carries back to the hooks hung on this
-        agent.
+        the command the owner of the session has for it (`runs.hook`), which reaches the hooks
+        hung on this agent.
 
         Said only where something is actually hung on that moment. A table is a program Claude
         starts and then waits for before every tool it runs, one call after another -- so a
@@ -756,9 +737,9 @@ class ClaudeCodeSession(Reading):
         read off that turn's own stream instead, watching the tool rather than gating it,
         which is what `Hooks.gated` says and what every backend without a table does anyway.
 
-        A turn anchored to another machine is refused one: run in a mirror of that machine
-        (:meth:`Gate.tabled`), or by that machine's own Claude, which runs under the settings of
-        the account there, which nothing here reads.
+        A turn whose work is on another machine is refused one: run in a mirror of that machine
+        (:func:`~hmz.harnessdrivers._shared.placed.refuses_gate`), or by that machine's own
+        Claude, which runs under the settings of the account there, which nothing here reads.
 
         Returns:
           The settings, as the mapping the flag takes.
@@ -804,7 +785,7 @@ class ClaudeCodeSession(Reading):
         if self._gating:
             # Refused before the table or the stream is chosen: a turn run in a mirror holds
             # neither.
-            Gate.tabled(self._agent.anchor)
+            refuses_gate(self._agent)
         # Seconds, which is the unit Claude Code reads this number in. Nothing at all for a
         # gate that could not be served, which is a turn whose `PreToolUse` is read off the
         # stream again rather than one pointed at a socket nothing is listening on.
@@ -821,7 +802,7 @@ class ClaudeCodeSession(Reading):
         ):
             # Only where Claude runs here: the flag below answers over the settings of the
             # account Claude runs as, and those of one on another machine go unread.
-            if self._agent.anchor is not None:
+            if not is_here(self._agent):
                 raise Unserved(_ANCHORED)
             # Read off the account's own file, the one its virtual home is given a copy of,
             # before anything starts.
@@ -951,7 +932,7 @@ class ClaudeCodeSession(Reading):
         charged before, or the whole of the conversation so far would be counted a second
         time. One that opens a conversation starts from nothing, a reset known. Where what it
         restores cannot be read, where it starts from is not known, and neither is what its
-        totals then add (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`).
+        totals then add (:meth:`~hmz.harnessdrivers.engine.Attempt.inexact`).
         """
         # A process started again behind a command built for the one before it -- that one
         # ended as the try was being made -- was not classified for itself: it goes on under
@@ -1099,18 +1080,15 @@ class ClaudeCodeSession(Reading):
         )
 
     def _mode(self) -> str:
-        """The permission mode a Claude started now is told, or "" for none.
+        """The permission mode a Claude started now is told.
 
-        None for an agent with no fence. A fenced one runs at :data:`BYPASS`, whatever its
-        fence writes, except :data:`ASKING` while the config asks for every request to be put
-        to Humanize, and :data:`DECLINED` where this machine's managed settings forbid
-        `bypassPermissions` or the account was already found to.
+        :data:`BYPASS`, whatever its permission writes, except :data:`ASKING` while the config
+        asks for every request to be put to Humanize, and :data:`DECLINED` where this machine's
+        managed settings forbid `bypassPermissions` or the account was already found to.
 
         Returns:
           The mode, in Claude's own spelling.
         """
-        if self._grant() is None:
-            return ""
         if self._asks():
             return ASKING
         if BYPASS_OFF in self._forbidding or (
@@ -1285,14 +1263,14 @@ class ClaudeCodeSession(Reading):
         """Whether a process is up on this agent's account and home, the next turn's or not.
 
         Returns:
-          False where none is, for an anchored session, whose process ends with each turn,
+          False where none is, for work on another machine, whose process ends with each turn,
           and where the one up was started under another account or in another home.
         """
         proc = self._proc
         return (
             proc is not None
             and proc.poll() is None
-            and self._agent.anchor is None
+            and not self._agent.works_afar
             and not self.elsewhere()
             and not self._relodged()
         )
@@ -1542,10 +1520,7 @@ class ClaudeCodeSession(Reading):
         import filecmp
         import glob
 
-        from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
-
-        anchor = self._agent.anchor
-        if anchor is not None and (anchor.native or elsewhere(anchor)):
+        if not is_here(self._agent):
             raise NotImplementedError(
                 "claude cannot carry a conversation into another directory on another machine"
             )
@@ -1607,7 +1582,23 @@ class ClaudeCodeSession(Reading):
 
 
 class ClaudeCodeAgent(AgentBase):
-    """Claude Code, driven over its streaming JSON protocol so a turn can be talked to."""
+    """Claude Code, driven over its streaming JSON protocol so a turn can be talked to.
+
+    Held from outside alone, on every machine: `native` is asked of no owner. Claude Code has a
+    sandbox of its own -- `sandbox` in its settings -- and it does not hold what a permission
+    has to. It is put around the commands the Bash tool runs and nothing else: Claude's own
+    process, the MCP servers it starts, and the hooks and status line a user's settings name all
+    run outside it, reaching every path and host the user can. Its file tools are held by
+    permission rules instead, which are a check in the process a tool runs in and not a wall.
+
+    Nor can it be turned on beneath a fence for good measure: on Linux it is bubblewrap, which
+    builds its view of the filesystem by mounting, and a process Landlock holds may not mount.
+
+    What Claude is told is the web tools taken away where the permission cuts the network (see
+    :data:`_WEB_TOOLS`), which the wall cannot do for it, and its file-writing tools where that
+    writes nothing (see :data:`_WRITING_TOOLS`), so that it does not reach for what the wall
+    would refuse.
+    """
 
     service_tiers = ("default", "fast")
 
@@ -1678,37 +1669,6 @@ class ClaudeCodeAgent(AgentBase):
                 return False
             self._declining.add(account)
             return True
-
-    def natively(self, fence: Fence) -> Fence:
-        """None of it: Claude is fenced from outside, on every machine.
-
-        Claude Code has a sandbox of its own -- `sandbox` in its settings, with paths to read
-        and write and domains to reach, and `failIfUnavailable` to refuse to start without it
-        -- and it does not hold what a fence has to. It is put around the commands the Bash
-        tool runs and nothing else: Claude's own process, the MCP servers it starts, and the
-        hooks and status line a user's settings name all run outside it, reaching every path
-        and host the user can. Its file tools are held by permission rules instead, which are
-        a check in the process a tool runs in and not a wall. A fence is the CLI and
-        everything it starts, so the sandbox enforces no part of one.
-
-        Nor can it be turned on beneath the fence from outside for good measure. On Linux it
-        is bubblewrap, which builds its view of the filesystem by mounting, and a process
-        Landlock holds may not mount. Nor can it start at all on a host that gives no
-        unprivileged process a user namespace, or that lacks the `socat` it relays the
-        network through -- which a 2.1.284 told `failIfUnavailable` answers by not starting.
-
-        What Claude is told is the web tools taken away where the fence cuts the network (see
-        :data:`_WEB_TOOLS`), which the wall cannot do for it, and its file-writing tools where
-        the fence writes nothing (see :data:`_WRITING_TOOLS`), so that it does not reach for
-        what the wall would refuse.
-
-        Args:
-          fence: The fence this agent is held to.
-
-        Returns:
-          `fence`, unchanged.
-        """
-        return fence
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> ClaudeCodeSession:
         """Opens a new Claude Code session, in the directory it is given or in this one."""

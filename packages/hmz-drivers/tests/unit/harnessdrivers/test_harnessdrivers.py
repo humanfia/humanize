@@ -34,6 +34,7 @@ from hmz.harnessdrivers import (
     Tallying,
     alike,
     engine,
+    profile,
 )
 
 #: What every one of the capabilities is asked by, and the protocol it is told apart by.
@@ -125,8 +126,41 @@ def test_a_profile_says_what_a_cli_is() -> None:
 
 
 def test_the_interface_and_the_engine_hand_out_what_they_name() -> None:
-    for module in (harnessdrivers, engine):
+    for module in (harnessdrivers, engine, profile):
         missing = [one for one in module.__all__ if not hasattr(module, one)]
         assert not missing, missing
     assert issubclass(engine.CommandSessionBase, engine.SessionBase)
     assert issubclass(engine.StreamSessionBase, engine.SessionBase)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "AnchorConfig",
+        "AnchoredConfig",
+        "Fence",
+        "Home",
+        "Virtual",
+        "anchored",
+        "copied",
+        "elsewhere",
+        "fetched",
+        "inside",
+        "merged",
+        "merger",
+        "natives",
+        "open_everywhere",
+        "providers",
+        "runs_elsewhere",
+        "spawnable",
+        "supervises",
+        "unlinked",
+    ],
+)
+def test_the_engine_has_nothing_to_start_a_cli_or_fence_it_with(name: str) -> None:
+    """Whoever still takes one is told which, by Python itself."""
+    from hmz.harnessdrivers import engine
+
+    assert name not in engine.__all__
+    with pytest.raises(ImportError, match=f"cannot import name '{name}'"):
+        exec(f"from hmz.harnessdrivers.engine import {name}", {})  # noqa: S102

@@ -2,35 +2,27 @@
 
 from __future__ import annotations
 
+import errno
 import json
-from typing import TYPE_CHECKING, Any, Self
+import os
+import uuid
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import AnchorConfig, fence
-from hmz.coganchor.agents import (
-    Failed,
-    Moment,
-    Question,
-    Unrecoverable,
-    driver,
-)
-from hmz.coganchor.agents.skills import Loaded
-from hmz.coganchor.fence import Fence
-from hmz.coganchor.homes import build
-from hmz.coganchor.machines import AnchoredConfig
-from hmz.coganchor.opened import Opened
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.event import Failed, Question, Unrecoverable
+from hmz.harnessdrivers._engine.harnessed import driver
+from hmz.harnessdrivers._engine.hooks import UNTABLED, Moment
+from hmz.harnessdrivers._engine.owned import Refused
 from qwen_driver.qwen_agent import (
     QwenCodeAgent,
     QwenCodeAgentConfig,
     QwenCodeSession,
 )
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import fenceable
-from tests.support.coganchor.doubles_u5 import (
-    afar,
-    carried,
+from tests.support.harness.doubles_u5 import (
     configured,
     heard,
     housed,
@@ -39,13 +31,13 @@ from tests.support.coganchor.doubles_u5 import (
     spawning,
 )
 
-from ..support import client
+from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
-    from hmz.coganchor.agents.event import Event
+    from hmz.harnessdrivers._engine.event import Event
 
 
 @pytest.fixture(autouse=True)
@@ -57,7 +49,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 _SYSTEM = "QWEN_CODE_SYSTEM_SETTINGS_PATH"
@@ -79,8 +71,27 @@ def _home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv(_SYSTEM, str(tmp_path / "no-machine/settings.json"))
 
 
-def _agent(**said: Any) -> QwenCodeAgent:
-    return QwenCodeAgent(QwenCodeAgentConfig(**configured("qwen3-coder", said)))
+def _agent(held: Held | None = None, **said: Any) -> QwenCodeAgent:
+    agent = QwenCodeAgent(QwenCodeAgentConfig(**configured("qwen3-coder", said)))
+    return agent if held is None else held.on(agent)
+
+
+def _owned(
+    tmp_path: Path,
+    rules: Sequence[tuple[str, str]] | None = None,
+    *,
+    online: bool = True,
+    afar: bool = False,
+    **said: Any,
+) -> tuple[QwenCodeAgent, Scripted]:
+    """An agent whose owner starts its CLI and holds it to those rules, and that owner."""
+    agent = _agent(**said)
+    heard(agent)
+    owner = Scripted(tmp_path / uuid.uuid4().hex, tmp_path / "home/.qwen")
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    agent.owned = owner.session(work, rules, online=online, afar=afar)
+    return agent, owner
 
 
 def _message(*content: dict[str, Any], marked: str = "m1") -> str:
@@ -271,24 +282,22 @@ _WRITES = ("/somewhere",)
 
 
 @pytest.mark.parametrize(
-    ("said", "approval", "excluded"),
+    ("said", "excluded"),
     [
-        # No fence: an agent driven by hand is told nothing.
-        ({}, None, None),
-        ({"web_search": False}, None, "web_search,web_fetch"),
+        # Held to nothing: every tool.
+        ({}, None),
+        ({"web_search": False}, "web_search,web_fetch"),
         # A fence that writes nothing: the writers withheld, the shell and monitor kept.
-        ({"fence": Fence(online=True)}, "yolo", _WRITERS),
+        ({"held": Held(online=True)}, _WRITERS),
         (
-            {"fence": Fence(online=False)},
-            "yolo",
+            {"held": Held(online=False)},
             f"{_WRITERS},web_search,web_fetch",
         ),
         # A fence that writes somewhere: every tool, the web decided by the network alone.
-        ({"fence": Fence(write=_WRITES, online=True)}, "yolo", None),
-        ({"fence": Fence(write=_WRITES, online=False)}, "yolo", "web_search,web_fetch"),
+        ({"held": Held(write=_WRITES, online=True)}, None),
+        ({"held": Held(write=_WRITES, online=False)}, "web_search,web_fetch"),
         (
-            {"fence": Fence(write=_WRITES, online=True), "web_search": False},
-            "yolo",
+            {"held": Held(write=_WRITES, online=True), "web_search": False},
             "web_search,web_fetch",
         ),
     ],
@@ -297,22 +306,19 @@ def test_what_the_agent_may_do_goes_on_the_command_line(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     said: dict[str, Any],
-    approval: str | None,
     excluded: str | None,
 ) -> None:
     spawned = spawning(monkeypatch, answers=_answering(*_TURN))
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     agent = _agent(**said)
     heard(agent)
 
     _turn(agent.new(tmp_path))
 
     argv = spawned[0].args
-    assert option(argv, "--approval-mode") == approval
+    assert option(argv, "--approval-mode") == "yolo"
     assert option(argv, "--exclude-tools") == excluded
-    # Its warning about running at `yolo` hushed exactly where the fence holds the grant.
-    hushed = (spawned[0].env or {}).get("QWEN_CODE_SUPPRESS_YOLO_WARNING")
-    assert hushed == ("1" if approval == "yolo" else None)
+    # Its warning about running at `yolo` hushed, as its owner holds the grant.
+    assert (spawned[0].env or {}).get("QWEN_CODE_SUPPRESS_YOLO_WARNING") == "1"
 
 
 def test_the_effort_is_merged_into_a_copy_of_the_user_s_settings(
@@ -348,6 +354,32 @@ def test_the_effort_is_merged_into_a_copy_of_the_user_s_settings(
     }
     assert settings["mcpServers"] == {"mine": {"command": "mine"}}
     assert json.loads(theirs.read_text()) == said
+
+
+@pytest.mark.parametrize(
+    ("mode", "kept"), [(None, False), (0o700, True), (0o770, False)]
+)
+def test_what_node_compiles_is_kept_in_the_machine_directory_where_it_is_the_users_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: int | None, kept: bool
+) -> None:
+    run = tmp_path / "run"
+    run.mkdir(mode=0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
+    machine = run / "hmz"
+    if mode is not None:
+        machine.mkdir()
+        machine.chmod(mode)
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    housed(monkeypatch, "QWEN_HOME")
+    agent = _agent()
+    heard(agent)
+
+    _turn(agent.new(tmp_path))
+
+    told = (spawned[0].env or {}).get("NODE_COMPILE_CACHE")
+    assert told == (str(machine / "compiled/qwen") if kept else None)
+    # Nobody but the daemon makes that directory, and the cache is for Node to make.
+    assert [one.name for one in run.rglob("*")] == ([] if mode is None else ["hmz"])
 
 
 def test_without_headless_defaults_none_is_said(
@@ -404,28 +436,6 @@ def test_a_turn_that_keeps_memory_out_says_it_off_and_has_none_of_the_users(
         "enableManagedAutoDream": False,
         "enableTeamMemory": True,
     }
-
-
-def test_the_flow_s_skills_are_lodged_in_the_virtual_home_not_the_workspace(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    skill = tmp_path / "flow/greet"
-    skill.mkdir(parents=True)
-    (skill / "SKILL.md").write_text("---\nname: greet\n---\n")
-    spawning(monkeypatch, answers=_answering(*_TURN))
-    homes = housed(monkeypatch, "QWEN_HOME")
-    agent = _agent()
-    agent.loads([Loaded("greet", skill)])
-    heard(agent)
-    work = tmp_path / "work"
-    work.mkdir()
-
-    _turn(agent.new(work))
-
-    (home,) = homes
-    assert "skills/greet/SKILL.md" in home
-    assert not (work / ".agents").exists()
-    assert not (tmp_path / "home/.qwen/skills").exists()
 
 
 def test_an_unreadable_user_settings_file_refuses_the_turn(
@@ -537,36 +547,6 @@ def test_a_shaped_turn_is_a_command_of_its_own_holding_the_schema(
     assert "".join(process.told).startswith("is it done?")
 
 
-def test_a_closed_fence_is_left_as_it_is(tmp_path: Path) -> None:
-    fence = Fence(write=(str(tmp_path),), online=False)
-
-    assert _agent().natively(fence) is fence
-
-
-def test_a_harness_on_another_machine_has_the_run_s_settings_merged_there(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
-    agent = _agent(effort="high", machine=afar(monkeypatch, tmp_path))
-    heard(agent)
-
-    _turn(agent.new(tmp_path))
-
-    told = carried(spawned[0])
-    assert told.variable == "QWEN_HOME"
-    far = tmp_path / "far"
-    (far / ".qwen").mkdir(parents=True)
-    (far / ".qwen" / "settings.json").write_text('{"model": {"name": "theirs"}}')
-    home = build(told, {"HOME": str(far)}, under=tmp_path)
-    assert json.loads((home.at / "settings.json").read_text())["model"] == {
-        "name": "theirs",
-        "reasoningEffort": "high",
-    }
-    assert json.loads((far / ".qwen" / "settings.json").read_text()) == {
-        "model": {"name": "theirs"}
-    }
-
-
 def test_before_a_turn_the_catalog_is_a_file_alone(tmp_path: Path) -> None:
     catalog = _agent().new(tmp_path).natives()
 
@@ -631,7 +611,6 @@ def _policed(
     at.parent.mkdir(parents=True)
     at.write_text(system)
     monkeypatch.setenv(_SYSTEM, str(at))
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     work = tmp_path / "work/repo"
     work.mkdir(parents=True)
     return work
@@ -643,12 +622,13 @@ def _trusting(tmp_path: Path, rules: dict[str, str]) -> None:
     trusts.write_text(json.dumps(rules))
 
 
+@pytest.mark.parametrize("held", [Held(write=_WRITES), None])
 def test_a_folder_folder_trust_has_not_trusted_runs_at_default_said_once(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, held: Held | None
 ) -> None:
     work = _policed(monkeypatch, tmp_path)
     spawned = spawning(monkeypatch, answers=_answering(*_TURN))
-    agent = _agent(fence=Fence(write=_WRITES, online=True))
+    agent = _agent(held=held)
     heard(agent)
 
     first = _turn(agent.new(work))
@@ -687,7 +667,7 @@ def test_the_deepest_trusted_folders_rule_over_the_folder_decides(
     work = _policed(monkeypatch, tmp_path)
     _trusting(tmp_path, {key.format(work=work): value for key, value in rules.items()})
     spawned = spawning(monkeypatch, answers=_answering(*_TURN))
-    agent = _agent(fence=Fence(online=True))
+    agent = _agent(held=Held(online=True))
     heard(agent)
 
     _turn(agent.new(work))
@@ -712,26 +692,12 @@ def test_the_system_layer_outranks_the_user_s(
     theirs.parent.mkdir(parents=True)
     theirs.write_text(json.dumps({"security": {"folderTrust": {"enabled": True}}}))
     spawned = spawning(monkeypatch, answers=_answering(*_TURN))
-    agent = _agent(fence=Fence(online=True))
+    agent = _agent(held=Held(online=True))
     heard(agent)
 
     _turn(agent.new(work))
 
     assert option(spawned[0].args, "--approval-mode") == mode
-
-
-def test_an_agent_with_no_fence_is_told_nothing_whatever_the_policy(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    work = _policed(monkeypatch, tmp_path)
-    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
-    agent = _agent()
-    heard(agent)
-
-    events = _turn(agent.new(work))
-
-    assert option(spawned[0].args, "--approval-mode") is None
-    assert "notice" not in [one.kind for one in events]
 
 
 def test_hooks_the_system_layer_turns_off_refuse_the_turn_before_a_process(
@@ -806,44 +772,6 @@ def test_a_memory_the_system_layer_turns_on_refuses_a_turn_that_keeps_it_out(
     else:
         _turn(agent.new(work))
     assert len(spawned) == (0 if refused else 1)
-
-
-def test_a_memory_a_far_workspace_turns_on_refuses_a_turn_kept_here(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Read off the work's machine, the folder trusted or not where this one mirrors it."""
-    _policed(monkeypatch, tmp_path)
-    mirror = tmp_path / "mirror"
-    (mirror / "desk/.qwen").mkdir(parents=True)
-    (mirror / "desk/.qwen/settings.json").write_text("{}")
-    _trusting(tmp_path, {str(mirror): "TRUST_FOLDER"})
-    there = {
-        "/far/desk/.qwen/settings.json": b'{"memory": {"enableManagedAutoMemory": true}}'
-    }
-
-    class Far:
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(self, *_: object) -> None:
-            return None
-
-        def read(self, path: str) -> bytes:
-            return there[path]
-
-    def at(_cls: type[Opened], anchor: AnchorConfig) -> tuple[Far, str]:
-        del anchor
-        return Far(), "/far"
-
-    monkeypatch.setattr(Opened, "at", classmethod(at))
-    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
-    anchor = AnchorConfig(target="ssh://box", workspace="/far", shadow=str(mirror))
-    agent = _agent(memory=False, machine=AnchoredConfig(anchor=anchor))
-    heard(agent)
-
-    with pytest.raises(Unrecoverable, match=r"/far/desk/\.qwen/settings\.json turns"):
-        _turn(agent.new("/far/desk"))
-    assert not spawned
 
 
 def _asking(request: dict[str, Any]) -> Callable[[str], Iterable[str]]:
@@ -931,8 +859,9 @@ def test_a_control_request_not_served_here_is_answered_with_an_error(
     assert _replied(spawned[0].told)["subtype"] == "error"
 
 
+@pytest.mark.parametrize("is_owned", [False, True])
 def test_a_mode_qwen_says_it_moved_itself_to_is_said_once(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, is_owned: bool
 ) -> None:
     moved = {
         "type": "system",
@@ -941,9 +870,11 @@ def test_a_mode_qwen_says_it_moved_itself_to_is_said_once(
         "permission_mode": "default",
     }
     spawning(monkeypatch, answers=_answering(line(moved), *_TURN[1:]))
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    agent = _agent(fence=Fence(online=True))
-    heard(agent)
+    if is_owned:
+        agent, _ = _owned(tmp_path, [("/", "read")])
+    else:
+        agent = _agent(held=Held(online=True))
+        heard(agent)
     session = agent.new(tmp_path)
 
     said = [*_turn(session), *_turn(session)]
@@ -953,3 +884,203 @@ def test_a_mode_qwen_says_it_moved_itself_to_is_said_once(
         "qwen: it moved itself off yolo, so it runs at default, where what it asks is"
         " granted"
     )
+
+
+def test_the_run_s_settings_are_merged_in_the_home_an_owner_builds_not_in_the_user_s(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    theirs = tmp_path / "home/.qwen/settings.json"
+    theirs.parent.mkdir(parents=True)
+    said = json.dumps({"model": {"name": "theirs"}, "general": {"vimMode": True}})
+    theirs.write_text(said)
+    spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, owner = _owned(tmp_path, effort="high")
+
+    _turn(agent.new(tmp_path / "work"))
+
+    settings = json.loads(owner.written["settings.json"])
+    assert settings["model"] == {"name": "theirs", "reasoningEffort": "high"}
+    assert settings["general"]["vimMode"] is True
+    assert settings["general"]["enableAutoUpdate"] is False
+    assert not owner.opened[0].get("without")
+    assert not owner.opened[0].get("scoped")
+    assert theirs.read_text() == said
+
+
+def test_settings_an_owner_reads_that_are_not_plain_json_refuse_the_turn(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    theirs = tmp_path / "home/.qwen/settings.json"
+    theirs.parent.mkdir(parents=True)
+    theirs.write_text("// mine\n{}")
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, _ = _owned(tmp_path)
+
+    with pytest.raises(Unrecoverable, match="cannot be read as plain JSON"):
+        _turn(agent.new(tmp_path / "work"))
+
+    assert not spawned
+
+
+@pytest.mark.parametrize(
+    ("lets", "mode"),
+    [
+        (True, 0o600),
+        (False, 0o600),
+        pytest.param(
+            True,
+            0,
+            marks=pytest.mark.skipif(
+                os.geteuid() == 0, reason="root opens a file whatever its mode"
+            ),
+        ),
+    ],
+)
+def test_settings_an_owner_could_not_read_as_text_refuse_the_turn(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lets: bool, mode: int
+) -> None:
+    """Rather than go missing from it unsaid; those its permission keeps from it are none."""
+    theirs = tmp_path / "home/.qwen/settings.json"
+    theirs.parent.mkdir(parents=True)
+    theirs.write_bytes(b'{"a": "\xff"}' if mode else b"{}")
+    theirs.chmod(mode)
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    rules = None if lets else (("/", "write"), (str(theirs), "none"))
+    agent, _ = _owned(tmp_path, rules)
+
+    if lets:
+        with pytest.raises(Refused, match=r"settings\.json is no text in UTF-8"):
+            _turn(agent.new(tmp_path / "work"))
+        assert not spawned
+    else:
+        _turn(agent.new(tmp_path / "work"))
+        assert spawned
+
+
+def test_an_owner_is_asked_for_a_home_without_the_memory_a_turn_keeps_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, owner = _owned(tmp_path, memory=False)
+
+    _turn(agent.new(tmp_path / "work"))
+
+    assert {"QWEN.md", "memories"} <= set(owner.opened[0]["without"])
+    assert not owner.opened[0].get("scoped")
+    settings = json.loads(owner.written["settings.json"])
+    assert settings["memory"]["enableManagedAutoMemory"] is False
+
+
+def test_an_owner_is_asked_for_the_memory_of_a_flow_s_own_in_place_of_the_user_s(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, owner = _owned(tmp_path, memory_dir=tmp_path / "kept")
+
+    _turn(agent.new(tmp_path / "work"))
+
+    (asked,) = owner.opened
+    assert asked["without"] == ["QWEN.md"]
+    assert str(tmp_path / "kept/memories") in str(asked["scoped"])
+
+
+@pytest.mark.parametrize(
+    ("access", "online", "excluded"),
+    [
+        # Open, which nobody watches either.
+        (None, True, None),
+        ("read", True, _WRITERS),
+        ("read", False, f"{_WRITERS},web_search,web_fetch"),
+        ("write", True, None),
+        ("write", False, "web_search,web_fetch"),
+    ],
+)
+def test_an_owner_s_permission_is_said_as_a_fence_s_was(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    access: str | None,
+    online: bool,
+    excluded: str | None,
+) -> None:
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    rules = (
+        None if access is None else [("/", "read"), (str(tmp_path / "work"), access)]
+    )
+    agent, _ = _owned(tmp_path, rules, online=online)
+
+    _turn(agent.new(tmp_path / "work"))
+
+    argv = spawned[0].args
+    assert option(argv, "--approval-mode") == "yolo"
+    assert option(argv, "--exclude-tools") == excluded
+    assert (spawned[0].env or {}).get("QWEN_CODE_SUPPRESS_YOLO_WARNING") == "1"
+
+
+def test_a_folder_an_owner_s_turn_may_write_and_nobody_trusts_runs_at_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _policed(monkeypatch, tmp_path)
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, _ = _owned(tmp_path, [(str(tmp_path / "work"), "write")])
+
+    said = _turn(agent.new(tmp_path / "work"))
+
+    assert option(spawned[0].args, "--approval-mode") == "default"
+    (notice,) = [one for one in said if one.kind == "notice"]
+    assert "runs at default" in notice.text
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        # Said as the person has it, who knows nothing of where this machine shows it.
+        (
+            b'{"memory": {"enableManagedAutoMemory": true}}',
+            "qwen: the project's .qwen/settings.json on the machine of its work turns memory.",
+        ),
+        (b"{}", ""),
+        (None, ""),
+        # What the permission keeps from it, its Qwen Code cannot read either.
+        ("HarnessSandboxed", ""),
+        ("EnvUnreachable", "it is not read"),
+    ],
+)
+def test_a_memory_a_far_workspace_turns_on_is_read_by_the_owner(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    answer: bytes | str | None,
+    why: str,
+) -> None:
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    rules = [(str(tmp_path / "work"), "write")]
+    agent, owner = _owned(tmp_path, rules, afar=True, memory=False)
+    if isinstance(answer, str):
+        refused = Refused(errno.EACCES, "it is not read")
+        refused.kind = answer
+        owner.files[".qwen/settings.json"] = refused
+    elif answer is not None:
+        owner.files[".qwen/settings.json"] = answer
+
+    if why:
+        with pytest.raises((Unrecoverable, OSError)) as refused:
+            _turn(agent.new(tmp_path / "work"))
+        assert why in str(refused.value)
+        assert str(tmp_path / "work") not in str(refused.value)
+        assert not spawned
+    else:
+        _turn(agent.new(tmp_path / "work"))
+        assert len(spawned) == 1
+
+
+def test_a_hook_that_may_refuse_is_told_to_no_qwen_an_owner_keeps_in_a_mirror(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_answering(*_TURN))
+    agent, _ = _owned(tmp_path, afar=True)
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda _: None)
+
+    with pytest.raises(Unserved) as refused:
+        _turn(agent.new(tmp_path / "work"))
+
+    assert str(refused.value) == UNTABLED
+    assert not spawned

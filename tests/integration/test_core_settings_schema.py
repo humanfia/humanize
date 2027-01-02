@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from jsonschema import Draft202012Validator
 
-from hmz.coganchor import backends
 from hmz.sdk._internal import settings as kept
 from hmz.sdk._internal.model.notices import KINDS
 from hmz.sdk._internal.model.nous import POLICIES as WAITS
@@ -92,8 +91,8 @@ UNWRITTEN = {
         "test_the_setting_connector_names_the_program_before_the_path_does",
     ),
     "coganchor": (
-        "packages/hmz-drivers/tests/unit/coganchor/test_binary.py",
-        "test_the_variable_chooses_a_file",
+        "packages/hmz/tests/unit/cli/test_meta_and_control.py",
+        "test_doctor_finds_the_coganchor_that_agents_are_run_with",
     ),
 }
 
@@ -261,7 +260,9 @@ def _written(workspace: Path) -> dict[str, Any]:
             }
         )
     )
-    backends.remember("", ["my-agent", "--acp"])
+    kept.changes(
+        lambda held: held["clis"]["my-agent"].update(command=["my-agent", "--acp"])
+    )
     Daemons().write(
         "box",
         {

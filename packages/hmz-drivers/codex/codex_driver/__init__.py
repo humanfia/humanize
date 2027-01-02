@@ -21,7 +21,6 @@ import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from hmz.coganchor.types import Model
 from hmz.harnessdrivers import (
     Adoption,
     Flowing,
@@ -30,7 +29,7 @@ from hmz.harnessdrivers import (
     Profile,
     Tallying,
 )
-from hmz.harnessdrivers.engine import loaded, rungs
+from hmz.harnessdrivers.engine import Model, loaded, rungs
 
 from . import runtime, traces
 from .profile import PROFILE

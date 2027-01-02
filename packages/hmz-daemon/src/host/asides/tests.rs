@@ -199,7 +199,7 @@ async fn a_side_conversation_is_a_fork_that_writes_nothing() {
     let of = opening.fork_of.clone().expect("a fork");
     assert_eq!(of.id(), seat.id());
     assert_eq!(opening.sessions, PathBuf::from("/run/sessions"));
-    assert_eq!(opening.placement.wire.workdir, "/work");
+    assert_eq!(opening.placement.spot.workdir, "/work");
     assert!(opening.skills.is_empty() && opening.tools.is_empty());
     assert!(opening.hooks.kinds().is_empty() && opening.memory.is_none());
     let granted = |path: &str, access| Grant {
@@ -246,7 +246,7 @@ async fn a_side_conversation_works_where_its_session_was_moved_to() {
     open(&alice, about.clone(), true).await;
     flow.closes(&seat).await;
     open(&alice, about, true).await;
-    let at = |one: &Opening| one.placement.wire.workdir.clone();
+    let at = |one: &Opening| one.placement.spot.workdir.clone();
     let opened: Vec<_> = making.openings().iter().map(at).collect();
     assert_eq!(opened, ["/moved", "/moved"]);
 }
@@ -341,7 +341,7 @@ async fn an_earlier_epics_session_is_carried_on_apart() {
         assert_eq!(opened[0].carry_on, fork.then_some(kept));
         let last = opened.last().unwrap();
         assert_eq!(last.carry_on.is_some(), forked);
-        assert_eq!(last.placement.wire.workdir, cwd);
+        assert_eq!(last.placement.spot.workdir, cwd);
         assert_eq!(last.permission.preset, Preset::ReadOnly);
         assert_eq!(scratches(&held), std::slice::from_ref(&last.sessions));
         alice.asks("unaside", json!({"side": side})).await;

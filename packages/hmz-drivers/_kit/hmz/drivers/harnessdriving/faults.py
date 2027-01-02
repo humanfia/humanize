@@ -129,9 +129,9 @@ def raised(error: BaseException, harness: str) -> Fault:
     """
     import subprocess
 
-    from hmz.coganchor.agents import Failed, Stopped, Unfenced
-    from hmz.coganchor.anchor import NotInstalled
-    from hmz.coganchor.owned import Refused
+    from hmz.harnessdrivers._engine.config import Unfenced
+    from hmz.harnessdrivers._engine.event import Failed, Stopped
+    from hmz.harnessdrivers._engine.owned import Refused
 
     if isinstance(error, Fault):
         return error
@@ -142,8 +142,6 @@ def raised(error: BaseException, harness: str) -> Fault:
         if isinstance(cause, Fault) and cause.kind in _CODES:
             return cause
         return unrecoverable(error.strerror or said)
-    if isinstance(error, NotInstalled):
-        return told("HarnessNotInstalled", said)
     if isinstance(error, Unfenced):
         return told("HarnessSandboxed", said)
     if isinstance(error, Stopped):
@@ -192,7 +190,7 @@ def withheld(why: Fault, conversation: str, *, own: bool) -> Fault | None:
 
 def _failed(error: subprocess.CalledProcessError, fault: str, fix: str) -> Fault:
     """A turn whose CLI failed, by what kind of failure it was read as."""
-    from hmz.coganchor.agents import Unrecoverable
+    from hmz.harnessdrivers._engine.event import Unrecoverable
 
     kind = FAULTS.get(fault, "HarnessUnrecoverable")
     if fault == "missing" and error.returncode == _NOTHING_TO_RUN:
@@ -209,7 +207,7 @@ def _failed(error: subprocess.CalledProcessError, fault: str, fix: str) -> Fault
 
 def _classified(error: subprocess.CalledProcessError, harness: str) -> str:
     """Which kind of failure a failed process nobody classified reads as."""
-    from hmz.coganchor import backends
+    from hmz.harnessdrivers._engine import backends
 
     return backends.trouble(
         harness, _text(error.stderr), _text(error.output), status=error.returncode

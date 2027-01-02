@@ -40,8 +40,9 @@ from tests.support.doubles_core import (
     started,
     write_flow,
 )
+from tests.support.doubles_ssh import faked
 from tests.support.homes import setting
-from tests.support.records import ACCOUNTING, epics
+from tests.support.records import ACCOUNTING, epics, lines
 from tests.support.unfenced import cannot_fence
 
 #: Every epic here is held by a daemon of the test's own.
@@ -163,7 +164,7 @@ async def scribed(task, *, agents, envs, params, ctx):
 REPRICED = """
 import json
 
-from hmz.coganchor import prices
+from hmz.sdk._internal.places import machine
 from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, flow
 
 
@@ -176,7 +177,7 @@ async def repriced(task, *, agents, envs, params, ctx):
     worker = agents["worker"]
     session = await worker.spawn()
     first = await worker.run(task, session=session)
-    kept = prices.where()
+    kept = machine() / "prices.json"
     listed = json.loads(kept.read_text())
     for one in listed["models"].values():
         one["per_million"] = {kind: 100 * rate for kind, rate in one["per_million"].items()}
@@ -533,8 +534,9 @@ def test_a_failed_first_turn_fails_the_run_with_what_the_cli_said() -> None:
 
 
 def test_a_spent_duration_ends_a_loop_as_an_ordinary_stop(project: Path) -> None:
+    # Long enough for a round on a busy machine too: what a run starts with is of its duration.
     ran = hmz_run(
-        "-f", "ralph_loop", "-a", f"agent={AGENT}", "-p", "budget.duration=2s", "work"
+        "-f", "ralph_loop", "-a", f"agent={AGENT}", "-p", "budget.duration=15s", "work"
     )
 
     assert ran.returncode == 0, ran.stderr
@@ -548,7 +550,7 @@ def test_a_spent_duration_ends_a_loop_as_an_ordinary_stop(project: Path) -> None
     assert ran_as is not None
     assert ran_as.budget is not None
     # In seconds, as the epic record says a duration: `Budget`'s own JSON says `PT2S`.
-    assert ran_as.budget["duration"] == 2
+    assert ran_as.budget["duration"] == 15
 
 
 def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
@@ -844,13 +846,12 @@ def test_strict_cost_caps_refuse_a_route_nobody_prices_before_any_agent_starts(
 def test_a_virtual_entry_pin_does_not_hide_an_unpriced_fallback(
     tmp_path: Path, project: Path
 ) -> None:
-    from hmz.coganchor import nous
-    from hmz.coganchor._internal.model.nous import Nous, chain
+    from hmz.sdk._internal.model.nous import Nous, chain
 
     priced(MODEL)
     primary = f"{AGENT}:high"
     fallback = "mcode/plain"
-    nous.put(Nous("smart", graph=chain([primary, fallback])))
+    Hmz(project).nous.put(Nous("smart", graph=chain([primary, fallback])))
     agents = {"worker": "smart"}
     checked = Hmz(project).run("goal", "go", agents=agents, budget={"cost": 1})
     assert checked.holders == {
@@ -872,11 +873,11 @@ def test_a_virtual_entry_pin_does_not_hide_an_unpriced_fallback(
 def test_strict_cost_caps_refuse_a_fallback_nobody_prices_and_a_harness_that_cannot_count(
     project: Path,
 ) -> None:
-    from hmz.coganchor import nous, prices
-    from hmz.coganchor._internal.model.nous import Nous, chain
+    from hmz.sdk._internal.model.nous import Nous, chain
+    from hmz.sdk._internal.places import machine
 
     priced(MODEL, "gpt-5.4")
-    kept = prices.where()
+    kept = machine() / "prices.json"
     listed = json.loads(kept.read_text())
     # Listed, but for what it reads alone: what it writes has no price.
     listed["models"]["claude-opus-4-1"] = {
@@ -885,7 +886,9 @@ def test_strict_cost_caps_refuse_a_fallback_nobody_prices_and_a_harness_that_can
         "per_million": {"input": RATES["input"]},
     }
     kept.write_text(json.dumps(listed))
-    nous.put(Nous(AGENT, then=chain(["claude/claude-opus-4-1", "codex/gpt-5.4"])))
+    Hmz(project).nous.put(
+        Nous(AGENT, then=chain(["claude/claude-opus-4-1", "codex/gpt-5.4"]))
+    )
     setting("strict_cost_caps", value=True)
 
     with pytest.raises(Refused) as refused:
@@ -1232,7 +1235,7 @@ def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
     said = str(refused.value)
     assert refused.value.code == 409
     assert said.startswith(
-        "goal: 'worker': ClaudeCodeAgent cannot be held to its permission on this machine"
+        "goal: 'worker': claude cannot be held to its permission on this machine"
     )
     ran = hmz_run("-f", "goal", "-a", f"worker={AGENT}", "-p", "budget.cost=1", "win")
     assert ran.returncode == 2, ran.stderr
@@ -1260,39 +1263,28 @@ def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
 
 
 @pytest.mark.parametrize(
-    ("envs", "refused"),
+    "envs",
     [
-        # Elsewhere, its harness supervised from here, which cannot wall it in.
-        ({"there": "ssh@[nowhere.invalid]/x"}, True),
-        # There at `/`, where its fence holds nothing.
-        ({"there": "ssh@[nowhere.invalid]/"}, False),
-        # Here at `/`, whatever the other environment is.
-        ({"files": "local/", "there": "ssh@[nowhere.invalid]/x"}, False),
+        {"there": "ssh@[nowhere.invalid]/x"},
+        {"there": "ssh@[nowhere.invalid]/"},
+        {"files": "local/", "there": "ssh@[nowhere.invalid]/x"},
     ],
 )
-def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
-    tmp_path: Path,
-    project: Path,
-    envs: dict[str, str],
-    refused: bool,
+@pytest.mark.parametrize("harness", ["mcode", "qwen"])
+def test_a_role_that_must_stay_here_is_not_refused_before_its_work_is_reached(
+    tmp_path: Path, project: Path, harness: str, envs: dict[str, str]
 ) -> None:
+    """One that keeps its own memory out of a flow's turn only where this machine starts it."""
     # A machine that can neither fence nor supervise: no Landlock, no bubblewrap.
     cannot_fence()
     flow = write_flow(tmp_path / "flows", "mixed", MIXED)
-    # A harness that keeps its own memory out of a flow's turn only where this machine starts
-    # it, so that a session of it elsewhere is supervised from here.
     run = Hmz(project).run(
         flow,
         "work",
-        agents={"worker": "qwen/qwen3-coder-plus"},
+        agents={"worker": f"{harness}/a-model"},
         envs=envs,
         budget={"cost": 1},
     )
-    if refused:
-        with pytest.raises(Refused, match="cannot be held to its permission"):
-            run.start()
-        assert epics(project) == []
-        return
     # Started, and stopped by the machine there is none of, not by the permission.
     run.start()
     try:
@@ -1300,6 +1292,45 @@ def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
         assert "there is no ssh host [nowhere.invalid]" in str(run.raised)
     finally:
         run.close()
+
+
+@pytest.mark.parametrize("harness", ["mcode", "qwen"])
+def test_a_role_that_must_stay_here_is_refused_as_it_is_placed_where_nothing_holds_it(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch, harness: str
+) -> None:
+    """One whose CLI the daemon starts, once its work is reached: nothing of it is started."""
+    far = tmp_path / "far"
+    far.mkdir()
+    faked(far, monkeypatch)
+    there = far / "work"
+    there.mkdir()
+    log = tmp_path / f"{harness}.log"
+    cli = tmp_path / f"bin/{harness}"
+    cli.write_text(f'#!/bin/sh\necho "$*" >> {log}\n')
+    cli.chmod(0o755)
+    cannot_fence()
+    flow = write_flow(tmp_path / "flows", "mixed", MIXED)
+    run = Hmz(project).run(
+        flow,
+        "work",
+        agents={"worker": f"{harness}/a-model"},
+        envs={"there": f"ssh@[box]{there}"},
+        budget={"cost": 1},
+    )
+
+    run.start()
+    try:
+        assert run.wait(60)
+    finally:
+        run.close()
+
+    why = f"{harness} cannot be held to its permission on this machine"
+    assert str(run.raised).startswith(f"HarnessSandboxed: {why}")
+    (epic,) = epics(project)
+    last = lines(epic)[-1]
+    assert (last["event"], last["how"]) == ("ended", "failed")
+    assert last["error"] == "HarnessSandboxed"
+    assert not log.exists()
 
 
 def test_a_grant_the_cli_refuses_anywhere_is_refused_by_the_check(
@@ -1351,12 +1382,11 @@ def test_the_check_says_what_would_hold_each_role(
 def test_the_check_says_what_would_hold_each_route_of_a_balance(
     tmp_path: Path, project: Path
 ) -> None:
-    from hmz.coganchor import nous
-    from hmz.coganchor._internal.model.nous import Graph, Node, Nous
+    from hmz.sdk._internal.model.nous import Graph, Node, Nous
 
     balanced = (("qwen/qwen3-coder-plus", 1), ("litellm/openai/gpt-5", 2))
     pool = Node("pool", balance="least-busy", among=balanced)
-    nous.put(Nous("mix", tries=1, graph=Graph("pool", (pool,))))
+    Hmz(project).nous.put(Nous("mix", tries=1, graph=Graph("pool", (pool,))))
     flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
 
     def holders(**envs: str) -> dict[str, tuple[Predicted, ...]] | None:

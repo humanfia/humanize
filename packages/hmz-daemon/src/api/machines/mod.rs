@@ -1,5 +1,4 @@
 //! `machines.*`: the machines environments may be put on, and what their drivers say of them.
-//! `runtimes.*` is the same under its earlier name, which has no `auto`.
 
 mod asking;
 mod known;
@@ -38,6 +37,8 @@ methods! {
 const ANSWERING: Duration = Duration::from_secs(30);
 /// How long past that is waited, for a driver that keeps to the time itself.
 const PAST: Duration = Duration::from_secs(5);
+/// The settings a saved slurm machine may still hold that its driver has no more.
+const SAID_NO_MORE: [&str; 2] = ["python", "via"];
 
 /// What a driver answers, or that it does not in the time it is given.
 async fn in_time<T>(
@@ -51,20 +52,36 @@ async fn in_time<T>(
 }
 
 pub async fn list(ask: Ask) -> RpcResult {
-    Ok(listed(&ask.app, ask.method.starts_with("runtimes.")))
+    Ok(listed(&ask.app))
 }
 
 /// Every machine saved, and this one, which is none of them.
-fn listed(app: &DaemonApp, earlier: bool) -> Value {
+fn listed(app: &DaemonApp) -> Value {
     let held = settings::read(&app.places.settings_toml());
-    let mut saved: Vec<Value> = machines::all(&held).iter().map(Machine::held).collect();
-    if !earlier {
-        return json!({ "local": local(), "machines": saved });
+    let mut saved = machines::all(&held);
+    without_said_no_more(&app.places, &mut saved);
+    let saved: Vec<Value> = saved.iter().map(Machine::held).collect();
+    json!({ "local": local(), "machines": saved })
+}
+
+/// Takes out of the machines of Humanize's own slurm driver the settings it once had, which it
+/// ignores: they are neither shown nor saved again. A driver somebody added in its place may have
+/// settings of those names.
+fn without_said_no_more(places: &Places, all: &mut [Machine]) {
+    let holds = |one: &&mut Machine| {
+        one.driver == "slurm" && SAID_NO_MORE.iter().any(|key| one.config.contains_key(*key))
+    };
+    let mut held = all.iter_mut().filter(holds).peekable();
+    if held.peek().is_none() {
+        return;
     }
-    for one in saved.iter_mut().filter_map(Value::as_object_mut) {
-        one.shift_remove("auto");
+    let found = discover_plugins(places, Kind::Env).remove("slurm");
+    if found.is_none_or(|one| one.origin == "builtin") {
+        held.for_each(|one| {
+            one.config
+                .retain(|key, _| !SAID_NO_MORE.contains(&key.as_str()))
+        });
     }
-    json!({ "local": local(), "runtimes": saved })
 }
 
 fn local() -> Value {
@@ -191,7 +208,8 @@ async fn described_by(ask: &Ask, workspace: &Path) -> Result<Machine, RpcError> 
             fields.insert(one.to_owned(), said.clone());
         }
     }
-    let made = Machine::new(driver, name, fields).map_err(RpcError::bad_request)?;
+    let mut made = Machine::new(driver, name, fields).map_err(RpcError::bad_request)?;
+    without_said_no_more(&ask.app.places, std::slice::from_mut(&mut made));
     let config = json!({ "config": made.settings() });
     let taken = driving(&ask.app, workspace, driver, async move |asking| {
         asking.call::<Value>(method::ENV_VALIDATE, config).await
@@ -214,7 +232,7 @@ pub async fn set(ask: Ask) -> RpcResult {
     let one = described_by(&ask, &workspace).await?;
     let (settings, replace) = (ask.app.places.settings_toml(), ask.flag("replace"));
     machines::write(&settings, one, replace).await?;
-    Ok(listed(&ask.app, ask.method.starts_with("runtimes.")))
+    Ok(listed(&ask.app))
 }
 
 pub async fn remove(ask: Ask) -> RpcResult {
@@ -223,7 +241,7 @@ pub async fn remove(ask: Ask) -> RpcResult {
     settings::read_settings_json(&settings)?;
     let one = saved(&ask)?;
     machines::remove(&settings, one).await?;
-    Ok(listed(&ask.app, ask.method.starts_with("runtimes.")))
+    Ok(listed(&ask.app))
 }
 
 pub async fn check(ask: Ask) -> RpcResult {

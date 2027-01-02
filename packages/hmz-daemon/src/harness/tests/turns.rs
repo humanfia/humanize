@@ -3,6 +3,7 @@
 use crate::wire::harness::ErrorKind;
 
 use super::*;
+use crate::coganchor::fake::{Does, FakeController};
 use crate::seam::agent::{Opened, Said, ToolAnswer, ToolCall, Watch};
 use crate::trace::own;
 
@@ -26,57 +27,30 @@ impl ToolCall for Says {
     }
 }
 
-/// A process a turn's CLI runs in is a program of the run until the turn is
-/// answered, however it ends; one told for a turn there is not, or that has ended, is none.
+/// The CLI of a session is a program of the run from its start until it ended, though whoever
+/// started it is of none.
 #[tokio::test]
-async fn the_process_of_a_turn_is_the_runs_until_it_is_answered() {
-    let sleeping = || {
-        let started = std::process::Command::new("sleep").arg("60").spawn();
-        started.unwrap()
-    };
-    let counted = |pid: u32| {
+async fn the_cli_of_a_session_is_the_runs_until_it_ended() {
+    let sleeping = std::process::Command::new("sleep").arg("60").spawn();
+    let mut sleeping = sleeping.unwrap();
+    let pid = i32::try_from(sleeping.id()).unwrap();
+    let counted = || {
         let turns = own::roots().turns;
-        turns.iter().filter(|one| one.pid as u32 == pid).count()
+        turns.iter().filter(|one| one.pid == pid).count()
     };
-    let bench = Bench::new();
-    let holds = bench.holds(HookKind::PreToolUse, |_| {
-        Ok(Verdict::PreToolUse {
-            block: false,
-            reason: String::new(),
-        })
-    });
+    let far = FakeController::new(|_| Does::Echoes);
+    far.numbers_as(pid);
+    let bench = Bench::new().reaching(&far);
     let session = bench.session().await;
-    let (mut its, mut other, mut ended) = (sleeping(), sleeping(), sleeping());
-    ended.kill().unwrap();
-    ended.wait().unwrap();
-    let ends = [
-        json!({"answer": "done"}),
-        json!({"fail": "HarnessError", "why": "no"}),
-    ];
-    for (before, end) in ends.into_iter().enumerate() {
-        let told = json!([
-            {"hosted": other.id(), "of": "another"},
-            {"hosted": ended.id()},
-            {"hosted": its.id()},
-            {"hosted": its.id()},
-            {"say": "told"},
-            {"hook": {"hook": "pre_tool_use", "tool": "sh", "input": {}}},
-            &end,
-        ]);
-        let told = does(told);
-        let went = tokio::join!(bench.turn(&session, &told), async {
-            holds.asked_of(before + 1).await;
-            assert_eq!(counted(its.id()), 1);
-            assert_eq!(counted(other.id()) + counted(ended.id()), 0);
-            holds.opens();
-        });
-        assert_eq!(went.0.is_ok(), end.get("answer").is_some());
-        assert_eq!(counted(its.id()), 0);
-    }
-    for one in [&mut its, &mut other] {
-        one.kill().unwrap();
-        one.wait().unwrap();
-    }
+    let starts = json!([{"owner": "process.start", "params": {"argv": ["cat"]}}]);
+    bench.turn(&session, &does(starts)).await.unwrap();
+    assert_eq!(counted(), 1);
+    let stops = json!({"process": "$process", "grace_ms": 0});
+    let stops = json!([{"owner": "process.stop", "params": stops}]);
+    bench.turn(&session, &does(stops)).await.unwrap();
+    waited("the end of its CLI", || counted() == 0).await;
+    sleeping.kill().unwrap();
+    sleeping.wait().unwrap();
 }
 
 pub(super) fn stop(reason: &str) -> Verdict {
@@ -713,7 +687,7 @@ async fn req_daemon_030_a_turn_its_cli_was_not_asked_leaves_its_line() {
 
     let taken = readied(&bench, &session).await;
     session.interrupt();
-    assert!(taken.await.unwrap().is_err());
+    assert!(!taken.await.unwrap().unwrap_err().asked);
     assert_eq!((given(&bench), left(&bench)), (2, vec!["a line".into()]));
     // Cut off for words, it goes on with all it was to be asked.
     lock(&bench.heard.lines).clear();
@@ -732,7 +706,7 @@ async fn req_daemon_030_a_turn_its_cli_was_not_asked_leaves_its_line() {
     })
     .await;
     session.interrupt();
-    assert!(taken.await.unwrap().is_err());
+    assert!(taken.await.unwrap().unwrap_err().asked);
     assert_eq!((given(&bench), left(&bench)), (4, Vec::new()));
 }
 

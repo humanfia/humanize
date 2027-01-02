@@ -12,7 +12,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use async_trait::async_trait;
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::env::{Command, Entry, EntryKind, EnvDriver, Hardware, Placement, Pty, Ran};
-use hmz_daemon::wire::harness;
+use hmz_daemon::seam::spot::Spot;
 use serde_json::json;
 use tokio::io::unix::AsyncFd;
 use tokio::sync::{Notify, watch};
@@ -225,7 +225,7 @@ impl EnvDriver for Machine {
     }
     fn placement(&self) -> Placement {
         Placement {
-            wire: harness::Placement {
+            spot: Spot {
                 driver: self.driver.clone(),
                 provider: String::new(),
                 workdir: self.workdir.clone(),

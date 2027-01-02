@@ -300,7 +300,7 @@ A value is either a command (list of strings) or a mapping:
 | --- | --- | --- |
 | `command` | list of strings | Non-empty command that starts the CLI. |
 | `hosts` | list of strings | Hosts the CLI may reach when a flow blocks network access: hostname, `name:port`, `*.suffix`, IP address, or URL (host part kept). Edited by hand. |
-| `state` | list of strings | Extra writable paths for the CLI. Edited by hand. |
+| `state` | list of strings | Extra writable paths for the CLI, each absolute, or in a home as `~/...` or `~user/...`; any other is left out, and logged. Read each time a program of the CLI starts. Edited by hand. |
 
 Editing a CLI in the interfaces preserves `hosts` and `state`.
 
@@ -375,8 +375,6 @@ Requires `host` or `alias`.
 | --- | --- | --- |
 | `partition`, `account`, `qos`, `constraint` | string | `""` |
 | `time` | string | `""`. Minutes, `MM:SS`, `HH:MM:SS`, `D-HH[:MM[:SS]]`, `UNLIMITED`, or `INFINITE`. |
-| `via` | `srun` or `tcp` | `srun`. Accepted and ignored. |
-| `python` | string | `""`. Accepted and ignored. |
 | `run_args` | list of strings | `[]` |
 | `cpus` | number | `0` |
 | `memory`, `max_jobs` | integer | `0` |

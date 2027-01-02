@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize EnvDriver Wire Protocol",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "description": "JSON-RPC 2.0, one object per line, that hmz and an env-driver process speak over the process's standard input and output (transport: asyncapi.yaml). The owner -- the hmz process that opens environments of the driver: the daemon or a flow runner -- starts the process and is its only caller; a driver sends responses and `env.progress` notifications and no request. The process is the `[exec].command` of a format 1 package, or hmz's Python driver host for a format 0 package, and speaks this document alike in both cases. Every error is {code, message, data} with data.kind one of ErrorKind; a caller decides by kind, never by code or message.",
     "license": {
       "name": "Apache-2.0"
@@ -178,7 +178,7 @@
     {
       "name": "env.open",
       "summary": "Bring up the machine of one role, or answer the one already up under request.name.",
-      "description": "Idempotent by request.name within one process. Runs as long as the platform takes, a job queue included, and reports lines by env.progress until it answers. Once it has read a cancel it answers no sandbox, but Cancelled once the machine is down or its platform has refused to remove it, one the driver brings up regardless being closed; the same request.name may be asked for again after that answer.",
+      "description": "Idempotent by request.name within one process. Runs as long as the platform takes, a job queue included, and reports lines by env.progress until it answers. Once it has read a cancel it answers no sandbox, but Cancelled once the machine is down or its platform has refused to remove it, one the driver brings up regardless being closed; the same request.name may be asked for again after that answer. It answers what the platform brought up, not having reached it through coganchor: its owner does, and closes a managed machine that it cannot reach or that lacks the working directory.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -834,20 +834,9 @@
         "type": "object",
         "required": [
           "name",
+          "machine",
           "role",
           "workdir"
-        ],
-        "anyOf": [
-          {
-            "required": [
-              "machine"
-            ]
-          },
-          {
-            "required": [
-              "runtime"
-            ]
-          }
         ],
         "additionalProperties": false,
         "properties": {
@@ -859,11 +848,6 @@
           "machine": {
             "type": "string",
             "description": "The machine's name; `` for the driver's defaults and for one read by env.address."
-          },
-          "runtime": {
-            "type": "string",
-            "deprecated": true,
-            "description": "Legacy spelling of machine: read where machine is absent, never written."
           },
           "role": {
             "type": "string",

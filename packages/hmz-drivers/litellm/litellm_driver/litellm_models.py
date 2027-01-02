@@ -1,7 +1,7 @@
 """What litellm can call: the catalogue it ships, read as the models a turn may name.
 
-What a turn of the `litellm` harness may name: :mod:`hmz.coganchor.models` asks this
-harness's listing (:class:`~hmz.harnessdrivers.Listing`) for it.
+What a turn of the `litellm` harness may name, which this harness's listing
+(:class:`~hmz.harnessdrivers.Listing`) answers with.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor.types import Model
+from hmz.harnessdrivers.engine import Model
 
 if TYPE_CHECKING:
     from collections.abc import Callable

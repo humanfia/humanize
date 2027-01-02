@@ -12,22 +12,26 @@ import pytest
 from claude_driver import claude_agent as driver
 from claude_driver import claude_reading
 from claude_driver.background import Background
-from hmz.coganchor import nous
-from hmz.coganchor.agents import Budget, Failed, Moment, Unrecoverable, Verdict
-from hmz.coganchor.agents.session_process import StreamSessionBase
 from hmz.drivers._internal.model.accounts import Provider
 from hmz.drivers._internal.model.budget import Counting
+from hmz.harnessdrivers._engine.config import Budget
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
+from hmz.harnessdrivers._engine.hooks import Moment, Verdict
+from hmz.harnessdrivers._engine.session_process import StreamSessionBase
 from tests.support.doubles_agents import Standins, standins
 from tests.support.homes import setting
 
+from ..support import book
 from ..support.harness_owner import BUILTIN, Owner
+from ..support.harness_programs import starting
 from ..support.harness_talk import Talk, agent
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents import Occasion, Usage
+    from hmz.harnessdrivers._engine.event import Usage
+    from hmz.harnessdrivers._engine.hooks import Occasion
 
 SWITCH = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
 CONFIG = driver.ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")
@@ -520,31 +524,23 @@ def claude(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
 def test_only_an_explicit_false_opts_in(
     claude: Standins,
     monkeypatch: pytest.MonkeyPatch,
-    request: pytest.FixtureRequest,
     daemon: str | None,
     account: str | None,
     expected: str,
 ) -> None:
-    if account is not None:
-        # A turn under a named account is supervised, on linux alone: asked here, in the
-        # test's own places, and not as the module is imported.
-        request.getfixturevalue("supervised")
     if daemon is None:
         monkeypatch.delenv(SWITCH)
     else:
         monkeypatch.setenv(SWITCH, daemon)
     agent = driver.ClaudeCodeAgent(CONFIG)
     if account is not None:
-        held = Provider(
-            "claude", "work", way="env", env={SWITCH: account}, args=("--wrapped",)
-        )
+        held = Provider("claude", "work", way="env", env={SWITCH: account})
         monkeypatch.setattr(agent, "node", lambda: held)
     enabled = expected != "1"
     assert agent.new()("monitor") == ("late" if enabled else "early")
     assert claude.said() == (["version", "monitor"] if enabled else ["monitor"])
     for call in claude.calls():
         assert call.env[SWITCH] == expected
-        assert ("--wrapped" in call.argv) == (account is not None)
     launch = claude.calls()[-1]
     assert ("--replay-user-messages" in launch.argv) == enabled
 
@@ -1048,7 +1044,7 @@ def test_a_stand_in_keeps_the_turns_deadline(
     claude: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(claude_reading, "BACKGROUND_WAIT", 0.15)
-    nous.then("claude/claude-gone", ["claude/claude-stand-in"])
+    book.then("claude/claude-gone", ["claude/claude-stand-in"])
     agent = driver.ClaudeCodeAgent(
         driver.ClaudeCodeAgentConfig(model="claude-gone", effort="high")
     )
@@ -1066,7 +1062,7 @@ def test_a_stand_in_keeps_the_turns_deadline(
 
 def test_a_failed_turn_or_a_ceiling_abandons_its_work(claude: Standins) -> None:
     agent = driver.ClaudeCodeAgent(CONFIG)
-    nous.retrying(agent.spec, 2, "constant", 0)
+    book.retrying(agent.spec, 2, "constant", 0)
     session = agent.new()
     with pytest.raises(Unrecoverable, match="failed turn"):
         session("failure")
@@ -1138,7 +1134,7 @@ def flow(
         said = WAITS.format(
             wait=wait, asked=str(asked), done=str(done), driver=str(driver)
         )
-        return Owner(driver, before=said)
+        return starting(Owner(driver, before=said), tmp_path)
 
     return starts
 

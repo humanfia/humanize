@@ -20,7 +20,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from hmz.coganchor.types import Asked, Model, Way
 from hmz.harnessdrivers import (
     Adoption,
     Flowing,
@@ -31,7 +30,8 @@ from hmz.harnessdrivers import (
     Profile,
     Tallying,
 )
-from hmz.harnessdrivers.engine import loaded, mapping, rungs
+from hmz.harnessdrivers._shared.ways import Asked, Way
+from hmz.harnessdrivers.engine import Model, loaded, mapping, rungs
 
 from . import kimi_traces
 

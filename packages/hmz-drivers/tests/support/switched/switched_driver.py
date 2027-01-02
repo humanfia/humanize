@@ -13,8 +13,8 @@ from hmz.harnessdrivers.engine import (
     CommandSessionBase,
     Edits,
     Event,
-    Fence,
     Model,
+    Permit,
     SessionBase,
     StreamSessionBase,
     work_file,
@@ -51,13 +51,17 @@ def _merged(read: Mapping[str, str | None]) -> dict[str, str]:
 EDITS = Edits(reads=("config.json",), files=_merged, own=(("logs", True),))
 
 
-class Once(CommandSessionBase):
-    """A conversation that is one run of the CLI a turn."""
-
-    takes_tools: ClassVar[bool] = True
+class Housed(SessionBase):
+    """One whose CLI is started in a home of the owner's."""
 
     def _edits(self) -> Edits:
         return EDITS
+
+
+class Once(Housed, CommandSessionBase):
+    """A conversation that is one run of the CLI a turn."""
+
+    takes_tools: ClassVar[bool] = True
 
     def _turn(self, prompt: str) -> tuple[list[str], str | None]:
         if prompt.startswith("work:"):
@@ -70,7 +74,7 @@ class Once(CommandSessionBase):
         return "once"
 
 
-class Open(StreamSessionBase):
+class Open(Housed, StreamSessionBase):
     """A conversation that is one run of the CLI, held open."""
 
     takes_tools: ClassVar[bool] = True
@@ -79,9 +83,6 @@ class Open(StreamSessionBase):
         if self._agent.config.model != "open-listening":
             return {}
         return {"needs": {"listen": [8080]}, "native": True}
-
-    def _edits(self) -> Edits:
-        return EDITS
 
     def _command(self) -> list[str]:
         return ["switched", "serve"]
@@ -101,7 +102,7 @@ class Open(StreamSessionBase):
 
 
 class SwitchedAgent(AgentBase):
-    """An agent of it: a model called `open-*` holds its CLI open."""
+    """An agent of it: a model called `open*` holds its CLI open."""
 
     memories: ClassVar[bool] = False
 
@@ -114,16 +115,14 @@ def _models(profile: Profile, run: Callable[..., str]) -> list[Model]:
     return [Model(one, profile.efforts) for one in said]
 
 
-def _unoffered(fence: Fence | None) -> str | None:
-    if fence is not None and not fence.writes:
+def _unoffered(permit: Permit | None) -> str | None:
+    if permit is not None and not permit.writes(permit.cwd):
         return "it writes nothing"
     return None
 
 
 class Switched:
     """The harness driver its `hmz.toml` names."""
-
-    starts = "owner"
 
     profile = PROFILE
     agent = SwitchedAgent

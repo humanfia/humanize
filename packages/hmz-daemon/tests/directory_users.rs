@@ -139,7 +139,7 @@ impl System {
     /// A client that gives no name.
     fn client(&self) -> RpcClient {
         let mut client = RpcClient::connect(&self.env.sock());
-        let hers = json!({"protocol": "4.16.0", "client": {"name": "", "kind": "cli"}});
+        let hers = json!({"protocol": "5.0.0", "client": {"name": "", "kind": "cli"}});
         client.does("session.hello", hers);
         client
     }

@@ -324,6 +324,144 @@ fn a_turn_is_walked_as_the_table_says() {
     }
 }
 
+/// Everywhere a turn at a nous of these rows may be taken.
+fn reached(rows: &Value, root: &str) -> Vec<String> {
+    let row = json!({"rows": rows, "seed": 1});
+    let routes = reading(&row, &FakeClock::new(true)).among(&HARNESSES.profiles, root);
+    let routes = routes.unwrap_or_else(|why| panic!("{root}: {}", why.message));
+    routes.into_iter().map(|one| one.route.nous).collect()
+}
+
+/// Every member of a balance, what a nous nested in one of them goes on to and what each of them
+/// does, in the order a walk comes to them, and not in the one they are written in.
+#[test]
+fn every_route_is_named_in_the_order_a_walk_comes_to_it() {
+    let pool = json!({
+        "balance": "cost", "among": {"claude@team/a:xhigh": 2, "inner": 1}, "spread": 1,
+        "on": {"*": "last"},
+    });
+    let rows = json!({
+        "inner": {"graph": ["pi/c", "codex/b"]},
+        "codex/b": {"then": ["kimi/k"]},
+        "smart": {
+            "graph": {"start": "pool", "nodes": {"last": {"use": "agy/d"}, "pool": pool}},
+            "then": ["claude/o:low"],
+        },
+    });
+    let all = [
+        "claude@team/a:xhigh",
+        "pi/c",
+        "codex/b",
+        "kimi/k",
+        "agy/d",
+        "claude/o:low",
+    ];
+    assert_eq!(reached(&rows, "smart"), all);
+    // A harness with no word for the effort named takes no turn, and its `then` is gone on to.
+    let rows = json!({
+        "v": {"graph": ["claude/a", "kimi/d:xhigh"]},
+        "kimi/d:xhigh": {"then": ["pi/g"]},
+    });
+    assert_eq!(reached(&rows, "v"), ["claude/a", "pi/g"]);
+}
+
+/// A nous that comes round to one it is in is none, and one nested deeper than a walk goes is not
+/// come to until it is named nearer.
+#[test]
+fn what_is_reached_is_no_further_round_or_deeper_than_a_walk() {
+    let rows = json!({
+        "r": {"graph": ["claude/one", "x"]},
+        "x": {"graph": ["y", "codex/two"]},
+        "y": {"graph": ["x", "kimi/three"]},
+    });
+    assert_eq!(reached(&rows, "r"), ["claude/one", "codex/two"]);
+
+    let mut rows = Map::new();
+    for at in 0..29 {
+        rows.insert(format!("v{at}"), json!({"graph": [format!("v{}", at + 1)]}));
+        let next = if at < 28 {
+            format!("level{}", at + 1)
+        } else {
+            "kimi/final".to_owned()
+        };
+        let long: Vec<_> = (0..35)
+            .map(|_| "claude/a".to_owned())
+            .chain([next])
+            .collect();
+        rows.insert(format!("level{at}"), json!({ "graph": long }));
+    }
+    rows.insert("v29".into(), json!({"graph": ["far"]}));
+    rows.insert("far".into(), json!({"graph": ["codex/far"]}));
+    rows.insert("root".into(), json!({"graph": ["claude/first", "v0"]}));
+    let mut rows = Value::Object(rows);
+    assert_eq!(reached(&rows, "level0"), ["claude/a", "kimi/final"]);
+    assert_eq!(reached(&rows, "root"), ["claude/first"]);
+    rows["root"]["graph"] = json!(["claude/first", "v0", "far"]);
+    assert_eq!(reached(&rows, "root"), ["claude/first", "codex/far"]);
+}
+
+/// A node is left only by the edges of what may be wrong with a turn there: a nous fails as the
+/// last of its `then` does, or, past its own time, as its last turn did.
+#[test]
+fn a_node_is_left_only_by_what_it_can_fail_with() {
+    let mut rows = Map::new();
+    for at in 0..40 {
+        rows.insert(format!("d{at}"), json!({"graph": [format!("d{}", at + 1)]}));
+    }
+    rows.insert(
+        "v".into(),
+        json!({"graph": {"start": "top", "nodes": {
+            "top": {"use": "claude/top", "on": {"*": "deep"}},
+            "deep": {"use": "d0", "on": {"spent": "never", "missing": "after"}},
+            "never": {"use": "codex/never"},
+            "after": {"use": "pi/after"},
+        }}}),
+    );
+    let rows = Value::Object(rows);
+    assert_eq!(reached(&rows, "v"), ["claude/top", "pi/after"]);
+
+    let rows = json!({
+        "v": {"graph": {"start": "a", "nodes": {
+            "a": {"use": "claude/a", "on": {"throttled": "b", "missing": "c"}},
+            "b": {"use": "codex/b"},
+            "c": {"use": "pi/c"},
+        }}},
+        "claude/a": {"then": ["ghost"]},
+    });
+    assert_eq!(reached(&rows, "v"), ["claude/a", "pi/c"]);
+
+    let mut rows = json!({
+        "x": {"timeout": 5, "graph": ["claude/a", "codex/b"]},
+        "codex/b": {"then": ["ghost"]},
+        "r": {"graph": {"start": "x", "nodes": {
+            "x": {"use": "x", "on": {"spent": "s", "missing": "m"}},
+            "s": {"use": "pi/s"},
+            "m": {"use": "kimi/m"},
+        }}},
+    });
+    assert_eq!(
+        reached(&rows, "r"),
+        ["claude/a", "codex/b", "pi/s", "kimi/m"]
+    );
+    rows["x"]["timeout"] = json!(0);
+    assert_eq!(reached(&rows, "r"), ["claude/a", "codex/b", "kimi/m"]);
+
+    // One whose time is over before its balance picks hands on what it was come to with.
+    let pick = json!({"start": "b", "nodes": {"b": {"balance": "shuffle", "among": {"ghost": 1}}}});
+    let mut rows = json!({
+        "timed": {"timeout": 1e-9, "graph": pick},
+        "r": {"graph": {"start": "a", "nodes": {
+            "a": {"use": "claude/a", "on": {"*": "timed"}},
+            "timed": {"use": "timed", "on": {"refused": "s", "missing": "m"}},
+            "s": {"use": "codex/s"},
+            "m": {"use": "kimi/m"},
+        }}},
+    });
+    assert_eq!(reached(&rows, "r"), ["claude/a", "codex/s", "kimi/m"]);
+    rows["timed"]["timeout"] = json!(0);
+    assert_eq!(reached(&rows, "r"), ["claude/a", "kimi/m"]);
+}
+
 /// A turn, each go of which comes to what the table says it did.
 fn walked(
     reading: &Reading,

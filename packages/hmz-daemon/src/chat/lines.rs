@@ -61,12 +61,18 @@ pub fn resolve(
     match sigil {
         Sigil::Slash if RESERVED.contains(&name) => return is(Kind::Reserved, name, rest),
         Sigil::Bang | Sigil::At => {
-            return match catalog.iter().find(of) {
+            // One may be named by more characters, as `!!` is.
+            let of = catalog.iter().filter(of);
+            let of = of.filter_map(|one| Some((one, body.strip_prefix(&*one.name)?)));
+            return match of.max_by_key(|(one, _)| one.name.len()) {
                 None => is(Kind::Prose, "", ""),
-                Some(entry) if entry.how == How::Refuse => {
-                    is(Kind::Refused(entry.about.clone()), "", body)
+                Some((entry, rest)) => {
+                    let kind = match entry.how {
+                        How::Refuse => Kind::Refused(entry.about.clone()),
+                        _ => Kind::Native(entry.clone()),
+                    };
+                    is(kind, &entry.name, rest)
                 }
-                Some(entry) => is(Kind::Native(entry.clone()), "", body),
             };
         }
         _ => {}
@@ -141,6 +147,13 @@ mod tests {
         );
         assert_eq!(read("", "native", true), Kind::Prose);
         assert_eq!(resolve("/nope", &[], &[], "native", true).kind, Kind::Prose);
+        // The longer of two names is the one meant.
+        let both = ["", "!"].map(|name| entry(Sigil::Bang, name, How::Call));
+        for (line, at, rest) in [("!ls !!", 0, "ls !!"), ("!!ls", 1, "ls"), ("!!", 1, "")] {
+            let said = resolve(line, &both, &[], "native", true);
+            assert_eq!(said.kind, Kind::Native(both[at].clone()), "{line}");
+            assert_eq!((&said.name, &*said.rest), (&both[at].name, rest), "{line}");
+        }
         // In the harness's words, of what it serves itself alone.
         let shell = [entry(Sigil::Bang, "", How::Refuse)];
         let said = resolve("!ls", &shell, &[], "native", true).kind;

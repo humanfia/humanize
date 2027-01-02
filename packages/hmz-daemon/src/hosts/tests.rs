@@ -35,7 +35,7 @@ impl Serve for Far {
             "env_on" => {
                 json!({"ok": true, "on": {"driver": "local", "provider": "", "target": null}})
             }
-            "hold" => json!({"working": [{"role": "one", "workdir": "/work"}]}),
+            "hold" => json!({"working": [{"of": "e1", "role": "one", "workdir": "/work"}]}),
             _ => json!({"ok": true}),
         };
         call.answer(answer);
@@ -71,7 +71,7 @@ impl Daemon {
     fn dials(&self, slot: &str, version: &str) -> (Peer, Asked) {
         let (session, far, asked) = self.session(None);
         let said = json!({
-            "workspace": "/work", "slot": slot, "pid": 1, "started": "", "protocol": "4.16.0",
+            "workspace": "/work", "slot": slot, "pid": 1, "started": "", "protocol": "5.0.0",
             "version": version,
         });
         self.hosts().hello(&session, &said).unwrap();
@@ -86,7 +86,7 @@ impl Daemon {
         let (from, to) = tokio::io::split(far);
         let far = Peer::new(from, to, PeerConfig::SESSION, serve);
         let said = json!({
-            "workspace": workspace, "slot": "", "pid": 1, "started": "", "protocol": "4.16.0",
+            "workspace": workspace, "slot": "", "pid": 1, "started": "", "protocol": "5.0.0",
             "version": "9999.0",
         });
         self.hosts().hello(&session.unwrap(), &said).unwrap();
@@ -675,8 +675,9 @@ async fn req_daemon_025_an_earlier_build_keeps_its_slot() {
     let (_, lock_of) = daemon.record("", &json!({"pid": 4242}));
     runs(&lock_of);
     let why = daemon.hosts().opened("/work", "").await.err().unwrap();
-    let held = "these runs are held by an earlier Humanize (pid 4242); stop it with that version";
-    assert_eq!((why.code, why.message.as_str()), (409, held));
+    let held = "The host (pid 4242) runs another version of hmz, which this daemon cannot reach.";
+    assert_eq!(why.code, 409);
+    assert!(why.message.starts_with(held), "{}", why.message);
 }
 
 /// A folderless workspace is removed with its last host, unless something of it
@@ -1010,13 +1011,13 @@ async fn ends_as_it_attaches(let_go: bool) {
     let mute = Arc::new(Mute(Mutex::default()));
     let stuck = Peer::new(from, to, PeerConfig::SESSION, mute.clone());
     let said = json!({
-        "workspace": "/work", "slot": "exec:0a", "pid": 1, "started": "", "protocol": "4.16.0",
+        "workspace": "/work", "slot": "exec:0a", "pid": 1, "started": "", "protocol": "5.0.0",
         "version": "9999.0",
     });
     hosts.hello(&admitted.unwrap(), &said).unwrap();
 
     let (session, client, mut told) = daemon.session(None);
-    let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+    let hello = json!({"protocol": "5.0.0", "client": {"name": "one", "kind": "cli"}});
     client.call("session.hello", hello).await.unwrap();
     let at = json!({"workspace": "/work", "slot": "", "attempt": "attempt-1"});
     let asking = client.clone();
@@ -1170,7 +1171,7 @@ async fn req_daemon_026_nobody_attaches_to_a_host_told_to_stop() {
     let daemon = Daemon::new();
     let (_runner, mut asked) = daemon.dials("", "9999.0");
     let (_session, client, _told) = daemon.session(None);
-    let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+    let hello = json!({"protocol": "5.0.0", "client": {"name": "one", "kind": "cli"}});
     client.call("session.hello", hello).await.unwrap();
     let at = json!({"workspace": "/work", "slot": ""});
     client.call("hosts.stop", at.clone()).await.unwrap();
@@ -1194,7 +1195,7 @@ async fn goes_after(ends: impl FnOnce(&Arc<Hosted>)) {
     let near = tokio::io::split(near);
     let session = Sessions::admit(&daemon.app, near, Carried::local(), || true).unwrap();
     let said = json!({
-        "workspace": "/work", "slot": "exec:01", "pid": 1, "started": "", "protocol": "4.16.0",
+        "workspace": "/work", "slot": "exec:01", "pid": 1, "started": "", "protocol": "5.0.0",
         "version": "9999.0",
     });
     daemon.hosts().hello(&session, &said).unwrap();
@@ -1262,12 +1263,12 @@ impl Forgetting {
         let (from, to) = tokio::io::split(far);
         let runner = Peer::new(from, to, PeerConfig::SESSION, Arc::new(Asks(asks)));
         let said = json!({
-            "workspace": "/work", "slot": "ai:0a", "pid": 1, "started": "", "protocol": "4.16.0",
+            "workspace": "/work", "slot": "ai:0a", "pid": 1, "started": "", "protocol": "5.0.0",
             "version": "9999.0",
         });
         daemon.hosts().hello(&session, &said).unwrap();
         let (_session, client, _told) = daemon.session(None);
-        let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+        let hello = json!({"protocol": "5.0.0", "client": {"name": "one", "kind": "cli"}});
         client.call("session.hello", hello).await.unwrap();
         let said = tokio::spawn(async move {
             let _open = (_session, _told);
@@ -1368,7 +1369,7 @@ impl Daemon {
         let (from, to) = tokio::io::split(far);
         let runner = Peer::new(from, to, PeerConfig::SESSION, Arc::new(Asks(asks)));
         let said = json!({
-            "workspace": workspace, "slot": slot, "pid": 1, "started": "", "protocol": "4.16.0",
+            "workspace": workspace, "slot": slot, "pid": 1, "started": "", "protocol": "5.0.0",
             "version": "9999.0",
         });
         self.hosts().hello(&session, &said).unwrap();
@@ -1382,7 +1383,7 @@ impl Daemon {
         params: Value,
     ) -> tokio::task::JoinHandle<Result<Value, crate::wire::peer::CallError>> {
         let (session, client, told) = self.session(None);
-        let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+        let hello = json!({"protocol": "5.0.0", "client": {"name": "one", "kind": "cli"}});
         client.call("session.hello", hello).await.unwrap();
         tokio::spawn(async move {
             let _open = (session, told);
@@ -1565,13 +1566,13 @@ async fn req_daemon_026_a_runner_that_goes_on_is_ended_with_its_group() {
     let (session, _far, _asked) = daemon.session(None);
     let mut said = left("running", Value::Null);
     said["pid"] = json!(runner.id());
-    said["protocol"] = json!("4.16.0");
+    said["protocol"] = json!("5.0.0");
     said["version"] = json!("9999.0");
     let (_record, lock) = daemon.record("", &said);
     runs(&lock);
     daemon.hosts().hello(&session, &said).unwrap();
     let (_caller, client, _told) = daemon.session(None);
-    let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+    let hello = json!({"protocol": "5.0.0", "client": {"name": "one", "kind": "cli"}});
     client.call("session.hello", hello).await.unwrap();
     let at = json!({"workspace": "/work", "slot": ""});
     client.call("hosts.stop", at).await.unwrap();
@@ -1589,7 +1590,7 @@ async fn req_daemon_026_a_runner_that_goes_on_is_ended_with_its_group() {
 async fn req_daemon_026_a_stop_is_answered_before_the_host_closes() {
     let daemon = Daemon::new();
     let (session, client, _told) = daemon.session(None);
-    let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+    let hello = json!({"protocol": "5.0.0", "client": {"name": "one", "kind": "cli"}});
     client.call("session.hello", hello).await.unwrap();
     for round in 0..100 {
         let slot = format!("exec:{round:02x}");
@@ -1604,7 +1605,7 @@ async fn req_daemon_026_a_stop_is_answered_before_the_host_closes() {
         let (from, to) = tokio::io::split(far);
         let link = Peer::new(from, to, PeerConfig::SESSION, Arc::new(runner));
         let said = json!({
-            "workspace": "/work", "slot": slot, "pid": 1, "started": "", "protocol": "4.16.0",
+            "workspace": "/work", "slot": slot, "pid": 1, "started": "", "protocol": "5.0.0",
             "version": "9999.0",
         });
         daemon.hosts().hello(&admitted, &said).unwrap();
@@ -1774,7 +1775,7 @@ async fn req_daemon_034_a_host_that_dials_during_a_rewind_waits_for_it() {
     let rewinding = hosts.rewinds(&by, "1:local").await.unwrap();
     assert_eq!(
         rewinding.working,
-        json!([{"of": "", "role": "one", "workdir": "/work"}])
+        json!([{"of": "e1", "role": "one", "workdir": "/work"}])
     );
     let (method, hold) = holds(&mut others).await;
     assert_eq!(method, "hold");
@@ -1802,7 +1803,7 @@ async fn the_others_wait_for_as_long_as_a_flow_rewinds() {
         said.await.unwrap()
     };
     let told = |does: &str, hold: &str| (does.to_owned(), json!(hold));
-    let one = json!([{"of": "", "role": "one", "workdir": "/work"}]);
+    let one = json!([{"of": "e1", "role": "one", "workdir": "/work"}]);
     assert_eq!(begins("a").await, json!({"working": one}));
     assert_eq!(holds(&mut others).await, told("hold", "a"));
     tokio::time::sleep(Duration::from_secs(101)).await;
@@ -1921,7 +1922,7 @@ async fn who_went_is_let_go_of_and_is_mistaken_for_nobody() {
             let (session, client, _told) = daemon.session(None);
             (Arc::downgrade(&session), client)
         };
-        let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
+        let hello = json!({"protocol": "5.0.0", "client": {"name": "one", "kind": "cli"}});
         client.call("session.hello", hello).await.unwrap();
         let at = json!({"workspace": "/work", "slot": ""});
         client.call("epic.attach", at).await.unwrap();

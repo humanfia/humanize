@@ -402,8 +402,8 @@ impl Machine for Brought {
         let sandbox = &up.sandbox;
         let mut placement = up.on.placement(&self.there(&up, workdir));
         placement.env = driver::spelled(self.id(), self.provider(), workdir);
-        placement.wire.unfenced = up.unfenced;
-        if let Some(anchor) = &mut placement.wire.anchor {
+        placement.spot.unfenced = up.unfenced;
+        if let Some(anchor) = &mut placement.spot.anchor {
             let is_apart = |workspace: &String| {
                 let mirrored = lock(&self.mirrored).get(workspace).copied();
                 let is_apart = is_apart(sandbox) || mirrored == Some(Mirrored::Apart);
@@ -425,6 +425,11 @@ impl Machine for Brought {
         placement
     }
 
+    fn is_brought_apart(&self) -> bool {
+        let up = self.is_up();
+        up.is_some_and(|up| !up.is_here() && up.sandbox.is_managed())
+    }
+
     fn has(&self, tool: &str) -> Option<bool> {
         self.is_up()?.on.has(tool)
     }
@@ -440,7 +445,7 @@ impl Machine for Brought {
         if is_apart(&up.sandbox) {
             return Ok(());
         }
-        let anchor = up.on.placement(&self.there(&up, workdir)).wire.anchor;
+        let anchor = up.on.placement(&self.there(&up, workdir)).spot.anchor;
         let Some(workspace) = anchor.and_then(|one| one.workspace) else {
             return Ok(());
         };

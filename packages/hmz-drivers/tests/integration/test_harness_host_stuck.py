@@ -5,12 +5,14 @@ from __future__ import annotations
 import shutil
 import sys
 import textwrap
+import threading
 from typing import TYPE_CHECKING, Any
 
 import psutil
 import pytest
 
 from ..support.harness_owner import OWN, SCRIPTED, Owner
+from ..support.harness_programs import fault
 from ..support.harness_talk import Talk, agent, allowed, homed, opening
 
 if TYPE_CHECKING:
@@ -26,7 +28,6 @@ CHECKING: dict[str, Any] = {
     "dirs": [],
     "elsewhere": False,
     "fenceless": False,
-    "probe": False,
 }
 
 
@@ -337,23 +338,22 @@ def test_an_install_that_fails_says_why(work: Path) -> None:
 
 @pytest.mark.parametrize("late", [False, True])
 def test_models_asked_of_a_cli_can_be_given_up(work: Path, late: bool) -> None:
-    asked = work.parent / "asked"
-    cli = work.parent / "bin" / "scripted"
-    cli.write_text(f"#!/bin/sh\necho $$ >> {asked}\nexec sleep 600\n")
+    """Its owner is told to stop that CLI, and not waited for until it has."""
     package = changed(work, "    del run\n", '    run(["models"])\n')
-    # A call answered only once its CLI is gone is given up on all the same.
-    before = (
-        "from hmz.drivers.harnessdriving import serving\n"
-        "if hasattr(serving, 'waited'):\n"
-        "    serving.waited = lambda does, *_, **__: does()"
-        if late
-        else ""
-    )
-    with Owner(package, before=before) as owner:
+    stopped, answers = threading.Event(), threading.Event()
+    with Owner(package) as owner:
+
+        def runs(asked: dict[str, Any]) -> dict[str, Any]:
+            assert asked["argv"] == ["scripted", "models"]
+            owner.waits(lambda: asked["id"] in owner.cancelled)
+            stopped.set()
+            assert not late or answers.wait(60)
+            return fault("Cancelled", "it was given up on")
+
+        owner.on["process.run"] = runs
         lists = owner.start("models.list", account=None)
-        owner.waits(asked.exists)
-        owner.waits(asked.read_text)
-        pid = int(asked.read_text())
+        owner.waits(lambda: owner.of("process.run"))
         lists.cancel()
         assert lists.refused(SOON).kind == "Cancelled"
-        owner.waits(lambda: not psutil.pid_exists(pid))
+        assert stopped.wait(SOON)
+        answers.set()

@@ -9,9 +9,9 @@ here, each under its own name.
 
 from __future__ import annotations
 
-from hmz.coganchor.types import Asked, Way
 from hmz.harnessdrivers import Bundled, Profile
 from hmz.harnessdrivers._shared.opencode import VARIANTS, opencoded
+from hmz.harnessdrivers._shared.ways import Asked, Way
 
 __all__ = ["PROFILE", "VARIANTS"]
 

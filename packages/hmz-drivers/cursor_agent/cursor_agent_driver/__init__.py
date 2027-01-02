@@ -14,9 +14,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hmz.coganchor.types import Asked, Way
 from hmz.harnessdrivers import Launcher, Listing, Mirroring, Profile, Sign
 from hmz.harnessdrivers._shared import grokbuild
+from hmz.harnessdrivers._shared.ways import Asked, Way
 
 if TYPE_CHECKING:
     from .agent import CursorAgent, CursorAgentConfig
@@ -45,8 +45,8 @@ _GROK_HOME = f"~/{grokbuild.HOME_DIR}"
 #: was offered.
 _LADDER = ("max", "xhigh", "extra-high", "high", "medium", "low", "minimal", "none")
 
-#: What a gateway is asked for, in the words `hmz.coganchor.backends` says it in for every
-#: harness it still holds: one question, whoever is dialling the endpoint.
+#: What a gateway is asked for, in the words every harness says it in: one question, whoever is
+#: dialling the endpoint.
 _GATEWAY = (
     "an endpoint speaking this CLI's own protocol -- a proxy, a router, another vendor"
 )

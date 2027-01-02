@@ -69,7 +69,7 @@ fn reading(asks: &Asks) -> Option<(&str, u64, u64)> {
 }
 
 /// Does what is asked of the other machine as it would, with its own programs before all others.
-fn runs(asks: &Asks, own: &Path) -> Does {
+pub(super) fn runs(asks: &Asks, own: &Path) -> Does {
     let mut path = std::ffi::OsString::from(own);
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap());
@@ -305,6 +305,45 @@ async fn nothing_is_read_through_a_link() {
     }
 }
 
+/// Nor through one that the CLI puts there once its log was listed.
+#[tokio::test]
+async fn a_log_swapped_for_a_link_once_listed_is_not_read() {
+    let far = Far::new();
+    let secrets = far.at.path().join("secrets");
+    fs::create_dir(&secrets).unwrap();
+    fs::write(secrets.join("c-1.jsonl"), b"secret\n").unwrap();
+    fs::create_dir(far.there("sessions/b")).unwrap();
+    for log in [LOG, "sessions/b/c-1.jsonl"] {
+        adds(&far.there(log), b"own\n");
+    }
+    // A log is now a link to another file, and the directory of another one to that one's.
+    let (log, beside) = (far.there(LOG), far.there("sessions/b"));
+    let (secret, at, was) = (
+        secrets.join("c-1.jsonl"),
+        secrets.display(),
+        far.there("was"),
+    );
+    let swaps = format!(
+        "#!/bin/sh\nlisted=$(PATH=${{PATH#*:}} && find \"$@\")\n\
+         ln -sfn '{}' '{}'\n\
+         [ -h '{beside}' ] || {{ mv '{beside}' '{}' && ln -s '{at}' '{beside}'; }}\n\
+         printf '%s\\n' \"$listed\"\n",
+        secret.display(),
+        log.display(),
+        was.display(),
+        beside = beside.display(),
+    );
+    let find = far.at.path().join("bin/find");
+    fs::write(&find, swaps).unwrap();
+    fs::set_permissions(&find, fs::Permissions::from_mode(0o755)).unwrap();
+    let process = far.starts().await;
+    far.ends(&process).await;
+    assert!(log.is_symlink() && beside.is_symlink());
+    for name in [LOG, "sessions/b/c-1.jsonl"] {
+        assert_ne!(far.here(name).as_deref(), Some(&b"secret\n"[..]), "{name}");
+    }
+}
+
 /// A copy is written neither through a link nor to a file that has another name, whoever put it
 /// there: an agent of this machine may write where the copies are.
 #[tokio::test]
@@ -331,6 +370,86 @@ async fn nothing_is_written_through_a_link() {
     far.ends(&process).await;
     assert_eq!(fs::read(mine.join("file")).unwrap(), b"mine");
     assert_eq!(fs::read_dir(&mine).unwrap().count(), 1);
+}
+
+/// A copy is its user's alone to read, whatever else makes files here; and one whose user has let
+/// others read it goes on as they left it.
+#[tokio::test]
+async fn a_copy_is_its_users_alone() {
+    let far = Far::new();
+    let theirs = "sessions/b/c-1.jsonl";
+    fs::create_dir_all(far.kept().join("sessions/b")).unwrap();
+    fs::write(far.kept().join(theirs), b"one\n").unwrap();
+    let mode = fs::Permissions::from_mode(0o640);
+    fs::set_permissions(far.kept().join(theirs), mode).unwrap();
+    fs::create_dir(far.there("sessions/b")).unwrap();
+    let process = far.starts().await;
+    for log in [LOG, theirs] {
+        adds(&far.there(log), b"one\ntwo\n");
+    }
+    fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
+    far.ends(&process).await;
+    for (name, want, mode) in [
+        (LOG, &b"one\ntwo\n"[..], 0o600),
+        ("c-1.sqlite", b"whole", 0o600),
+        (theirs, b"one\ntwo\n", 0o640),
+    ] {
+        assert_eq!(far.here(name).as_deref(), Some(want), "{name}");
+        let found = fs::metadata(far.kept().join(name)).unwrap();
+        assert_eq!(found.permissions().mode() & 0o777, mode, "{name}");
+    }
+}
+
+/// A machine may say that it has more than it was asked for: what is not of the conversation, or
+/// is not in the home, is neither asked for nor written anywhere.
+#[tokio::test]
+async fn what_a_machine_says_besides_is_not_copied() {
+    let far = Far::new();
+    let process = far.starts().await;
+    let all = [
+        LOG,
+        "sessions/../../escaped/c-1.jsonl",
+        "sessions/../c-1.jsonl",
+        "../c-1.jsonl",
+        "/sessions/c-1.jsonl",
+        ".credentials.json",
+        "sessions/a/c-2.jsonl",
+    ];
+    for name in [".credentials.json", "sessions/a/c-2.jsonl", "c-1.jsonl"] {
+        fs::write(far.there(name), b"secret\n").unwrap();
+    }
+    fs::write(far.at.path().join("c-1.jsonl"), b"secret\n").unwrap();
+    fs::create_dir(far.at.path().join("escaped")).unwrap();
+    fs::write(far.at.path().join("escaped/c-1.jsonl"), b"secret\n").unwrap();
+    fs::write(far.there(LOG), b"own\n").unwrap();
+    let asked = Arc::<Mutex<Vec<String>>>::default();
+    let asks = asked.clone();
+    far.fates(move |path, _, _| {
+        lock(&asks).push(path.to_owned());
+        None
+    });
+    let said = all.map(|name| {
+        // One whose name leads to no file is said to be another's.
+        let found = fs::metadata(far.at.path().join("home").join(name));
+        let (size, dev, ino) = found.map_or((7, 1, 1), |one| (one.len(), one.dev(), one.ino()));
+        format!("{size} {dev}:{ino} {name}\n")
+    });
+    *lock(&far.lists) = Some(said.concat());
+    far.ends(&process).await;
+    assert_eq!(far.here(LOG).as_deref(), Some(&b"own\n"[..]));
+    let mut asked = lock(&asked).clone();
+    asked.dedup();
+    assert_eq!(asked, [LOG]);
+    // Of what is here, nothing but that.
+    let mut left = vec![far.kept()];
+    let mut files = Vec::new();
+    while let Some(at) = left.pop() {
+        for one in fs::read_dir(at).unwrap() {
+            let one = one.unwrap().path();
+            if one.is_dir() { &mut left } else { &mut files }.push(one);
+        }
+    }
+    assert_eq!(files, [far.kept().join(LOG)]);
 }
 
 /// A machine that does not answer fails nothing, and what was missed is copied
@@ -363,7 +482,7 @@ async fn a_conversation_named_late_is_copied_then() {
     fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
     far.ends(&process).await;
     assert_eq!(far.here(LOG), None);
-    let record = json!({"session_id": "one", "conversation": "c-1", "holder": null});
+    let record = json!({"session_id": "one", "conversation": "c-1"});
     far.pair.asks("session.record", record).await.unwrap();
     assert_eq!(far.here(LOG).unwrap(), b"one\n");
     assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
@@ -917,7 +1036,7 @@ async fn a_database_that_is_not_put_in_place_is_not_copied() {
         // Enough for it once, at a half of this for one copy.
         far.has_free(50 << 20);
         let process = far.starts().await;
-        let record = json!({"session_id": "one", "conversation": "c-2", "holder": null});
+        let record = json!({"session_id": "one", "conversation": "c-2"});
         far.pair.asks("session.record", record).await.unwrap();
         let whole = vec![b'a'; 20 << 20];
         fs::write(far.there("c-1.sqlite"), &whole).unwrap();

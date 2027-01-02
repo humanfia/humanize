@@ -1,6 +1,5 @@
 //! A CLI's virtual home: copies of what it rewrites, links to the rest, the flow's skills
-//! beside. Port of `hmz/tests/unit/coganchor/test_homes.py` (the cases of what this crate builds:
-//! `virtual`, `merged` and `Home.spelled` stay Python's) and of the mergers' own.
+//! beside.
 
 use std::collections::HashMap;
 use std::fs;
@@ -8,11 +7,11 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use coganchor::cog::homes::{Answers, BACK, Home, Options, SCRIPT, Virtual, build_with, words};
-use coganchor::cog::mergers;
-use serde_json::{Value, json};
 
 #[path = "common/alone.rs"]
 mod alone;
@@ -318,7 +317,6 @@ fn a_virtual_home_reads_back_as_itself() {
         private: vec![s("state_*.sqlite*")],
         made: vec![s("sessions")],
         skills: vec![(s("review"), s("/flow/review"))],
-        merges: vec![(s("qwen:settings"), s("{\"effort\": \"high\"}"))],
         records: vec![(s("state_*.sqlite"), s("threads"), s("rollout_path"))],
         keeps: s("/epic/sessions/codex"),
         ..Virtual::default()
@@ -335,9 +333,9 @@ fn a_virtual_home_reads_back_as_itself() {
             "record=state_*.sqlite=threads=rollout_path",
         ]
     );
-    // What an older `hmz` said, before `flag`, `merges`, `records` and `keeps` were.
-    let older = r#"{"variable":"X","default":".x","rewrites":[],"outside":[],"lodges":"","secures":"","private":[],"made":[],"kept":[],"skills":[]}"#;
-    assert_eq!(Virtual::loads(older).map(|one| one.variable), Ok(s("X")));
+    // What may be left out.
+    let least = r#"{"variable":"X","default":".x","rewrites":[],"outside":[],"lodges":"","secures":"","private":[],"made":[],"kept":[],"skills":[]}"#;
+    assert_eq!(Virtual::loads(least).map(|one| one.variable), Ok(s("X")));
 }
 
 #[test]
@@ -609,109 +607,6 @@ fn a_replaced_credential_goes_back_to_the_account_a_provider_answers_with() {
     assert_eq!(read(&user.join(".claude/.credentials.json")), "token\n");
 }
 
-#[test]
-fn what_a_driver_manages_is_merged_into_the_copies() {
-    let tmp = tmp();
-    let user = tmp.path.join("user");
-    write(&user.join(".qwen/settings.json"), "{\"theirs\": true}\n");
-    let spec = Virtual {
-        variable: s("QWEN_HOME"),
-        default: s(".qwen"),
-        rewrites: vec![s("settings.json")],
-        merges: vec![(
-            s("qwen:settings"),
-            s(r#"{"managed": {"effort": "high"}, "headless": false}"#),
-        )],
-        ..Virtual::default()
-    };
-
-    let home = built(
-        &Virtual::loads(&spec.dumps()).expect("read back"),
-        &env(&user),
-        &tmp.path,
-    );
-
-    let merged: Value =
-        serde_json::from_str(&read(&home.dir().join("settings.json"))).expect("JSON");
-    assert_eq!(merged, json!({"theirs": true, "effort": "high"}));
-    assert_eq!(
-        read(&user.join(".qwen/settings.json")),
-        "{\"theirs\": true}\n"
-    );
-}
-
-#[test]
-fn what_a_merge_made_its_own_is_never_written_back() {
-    let tmp = tmp();
-    let user = tmp.path.join("user");
-    write(
-        &user.join(".gemini/antigravity-cli/agents/mine.md"),
-        "the user's own\n",
-    );
-    let spec = Virtual {
-        variable: s(""),
-        default: s(".gemini/antigravity-cli"),
-        flag: s("--app_data_dir"),
-        merges: vec![(s("agy:agents"), s("null"))],
-        ..Virtual::default()
-    };
-
-    let home = built(&spec, &env(&user), &tmp.path);
-    let mut names: Vec<String> = fs::read_dir(home.dir().join("agents"))
-        .expect("listed")
-        .map(|one| {
-            one.expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    names.sort();
-    assert_eq!(
-        names,
-        [
-            "hmz-offline.md",
-            "hmz-read-only-web.md",
-            "hmz-read-only.md",
-            "mine.md"
-        ]
-    );
-    assert!(!home.linked().iter().any(|one| one == "agents"));
-    home.drop_home().expect("dropped");
-
-    let theirs: Vec<_> = fs::read_dir(user.join(".gemini/antigravity-cli/agents"))
-        .expect("listed")
-        .map(|one| one.expect("an entry").file_name())
-        .collect();
-    assert_eq!(theirs, ["mine.md"]);
-}
-
-#[test]
-fn a_merge_humanize_has_no_merger_for_leaves_no_home() {
-    let tmp = tmp();
-    let user = user(&tmp.path);
-    let spec = Virtual {
-        variable: s("CLAUDE_CONFIG_DIR"),
-        default: s(".claude"),
-        merges: vec![
-            (s("hmz.nowhere:_merge"), s("null")),
-            (s("os:system"), s("\"true\"")),
-        ],
-        ..Virtual::default()
-    };
-
-    let error = build_with(&spec, &env(&user), under(&tmp.path))
-        .err()
-        .expect("refused");
-
-    assert!(error.to_string().contains("no merger"));
-    let left: Vec<_> = fs::read_dir(&tmp.path)
-        .expect("listed")
-        .map(|one| one.expect("an entry").file_name())
-        .collect();
-    assert_eq!(left, ["user"]);
-}
-
 fn threads(at: &Path) -> rusqlite::Connection {
     rusqlite::Connection::open(at).expect("a database")
 }
@@ -774,6 +669,45 @@ fn a_path_of_the_home_the_cli_wrote_down_is_followed_as_it_goes() {
             (s("other"), other),
         ])
     );
+}
+
+/// A link that the CLI left in its home where it writes paths down is judged by where it leads: a
+/// database that it could not have written stays as it is.
+#[test]
+fn a_database_a_link_of_the_home_leads_to_is_judged_where_it_leads() {
+    let tmp = tmp();
+    let (user, homes) = (tmp.path.join("user"), tmp.path.join("homes"));
+    for one in [&user.join(".codex/sessions"), &homes] {
+        fs::create_dir_all(one).expect("made");
+    }
+    let home = build_with(
+        &codex(),
+        &env(&user),
+        Options {
+            readable: inside(&[&user, &homes]),
+            writable: inside(&[&user, &homes]),
+            ..under(&homes)
+        },
+    )
+    .expect("built");
+    write(&home.dir().join("sessions/a.jsonl"), "{}\n");
+    let written = home.dir().join("sessions/a.jsonl").display().to_string();
+    let (store, own) = (tmp.path.join("store.sqlite"), user.join("own.sqlite"));
+    for (at, name) in [(&store, "state_5.sqlite"), (&own, "state_6.sqlite")] {
+        let connection = threads(at);
+        let table = "create table threads (id text, rollout_path text)";
+        connection.execute(table, []).expect("made");
+        connection
+            .execute("insert into threads values ('a', ?)", [&written])
+            .expect("inserted");
+        symlink(at, home.dir().join(name)).expect("linked");
+    }
+
+    home.drop_home().expect("dropped");
+
+    assert_eq!(rows(&store), HashMap::from([(s("a"), written)]));
+    let users = user.join(".codex/sessions/a.jsonl").display().to_string();
+    assert_eq!(rows(&own), HashMap::from([(s("a"), users)]));
 }
 
 /// Codex's home, its conversations in the user's, as `homes.virtual` makes it.
@@ -1017,6 +951,169 @@ fn a_directory_planted_as_a_link_is_not_written_through() {
     assert!(!outside.join(".bashrc").exists());
 }
 
+/// Claude's home in `user`, with a sign-in that is a while old, and another's files in `store`,
+/// which are newer.
+fn beside_a_store(tmp: &Path) -> (PathBuf, PathBuf) {
+    let (user, store) = (user(tmp), tmp.join("store"));
+    write(&store.join(".credentials.json"), "stored\n");
+    timed(&store.join(".credentials.json"), 2_000_000);
+    timed(&user.join(".claude/.credentials.json"), 1_000_000);
+    fs::create_dir(tmp.join("homes")).expect("made");
+    (user, store)
+}
+
+/// What is written back lands in the directory that was judged, though another program of the
+/// user's puts a link in its place the moment it was.
+#[test]
+fn a_directory_swapped_for_a_link_once_judged_is_not_written_through() {
+    let tmp = tmp();
+    let (user, store) = beside_a_store(&tmp.path);
+    let (real, moved) = (user.join(".claude"), user.join("moved"));
+    let granted = inside(&[&user]);
+    let (judged, led, to) = (real.join(".credentials.json"), store.clone(), moved.clone());
+    let at = real.clone();
+    let home = build_with(
+        &claude(),
+        &env(&user),
+        Options {
+            writable: Box::new(move |path| {
+                let allowed = granted(path);
+                if Path::new(path) == judged && !to.exists() {
+                    fs::rename(&at, &to).expect("moved");
+                    symlink(&led, &at).expect("linked");
+                }
+                allowed
+            }),
+            ..under(&tmp.path.join("homes"))
+        },
+    )
+    .expect("built");
+
+    renamed(&home.dir().join(".credentials.json"), "refreshed\n", None);
+    home.drop_home().expect("dropped");
+
+    assert!(is_link(&real));
+    assert_eq!(read(&store.join(".credentials.json")), "stored\n");
+    assert_eq!(read(&moved.join(".credentials.json")), "refreshed\n");
+}
+
+/// What the CLI rewrites is copied out of the directory that was judged, though another program of
+/// the user's puts a link in its place the moment it was.
+#[test]
+fn a_cli_home_swapped_for_a_link_once_judged_is_not_copied_through() {
+    let tmp = tmp();
+    let (user, store) = beside_a_store(&tmp.path);
+    write(&store.join("settings.json"), "stored\n");
+    let (real, moved) = (user.join(".claude"), user.join("moved"));
+    let granted = inside(&[&user]);
+    let (judged, led, to) = (real.join("settings.json"), store.clone(), moved.clone());
+    let at = real.clone();
+    let home = build_with(
+        &claude(),
+        &env(&user),
+        Options {
+            readable: Box::new(move |path| {
+                let allowed = granted(path);
+                if Path::new(path) == judged && !to.exists() {
+                    fs::rename(&at, &to).expect("moved");
+                    symlink(&led, &at).expect("linked");
+                }
+                allowed
+            }),
+            ..under(&tmp.path.join("homes"))
+        },
+    )
+    .expect("built");
+
+    assert!(is_link(&real));
+    assert_eq!(
+        read(&home.dir().join("settings.json")),
+        read(&moved.join("settings.json"))
+    );
+    assert!(!home.dir().join(".credentials.json").exists());
+    home.drop_home().expect("dropped");
+    assert_eq!(read(&store.join("settings.json")), "stored\n");
+}
+
+/// What a program saved in its home is read as it was looked at, though a link is put in its place
+/// while where it goes is judged.
+#[test]
+fn a_saved_file_swapped_for_a_link_once_looked_at_is_not_read_through() {
+    let tmp = tmp();
+    let (user, store) = beside_a_store(&tmp.path);
+    let real = user.join(".claude/.credentials.json");
+    let granted = inside(&[&user]);
+    let (judged, led) = (real.clone(), store.join(".credentials.json"));
+    let homes = tmp.path.join("homes");
+    let (under_homes, swapped) = (homes.clone(), Arc::new(AtomicBool::new(false)));
+    let swaps = Arc::clone(&swapped);
+    let home = build_with(
+        &claude(),
+        &env(&user),
+        Options {
+            writable: Box::new(move |path| {
+                if Path::new(path) == judged {
+                    let home = fs::read_dir(&under_homes).expect("listed").next();
+                    let saved = home.expect("a home").expect("its name").path();
+                    let saved = saved.join(".credentials.json");
+                    fs::remove_file(&saved).expect("unlinked");
+                    symlink(&led, &saved).expect("linked");
+                    swaps.store(true, Ordering::Relaxed);
+                }
+                granted(path)
+            }),
+            ..under(&homes)
+        },
+    )
+    .expect("built");
+
+    renamed(&home.dir().join(".credentials.json"), "refreshed\n", None);
+    home.drop_home().expect("dropped");
+
+    assert!(swapped.load(Ordering::Relaxed));
+    assert_eq!(read(&real), "refreshed\n");
+    assert_eq!(read(&store.join(".credentials.json")), "stored\n");
+}
+
+/// A user who keeps the CLI's files elsewhere, with links to them, has them read and written there.
+#[test]
+fn the_users_own_links_are_followed_where_they_lead() {
+    let tmp = tmp();
+    let user = user(&tmp.path);
+    let dotfiles = user.join("dotfiles");
+    write(&dotfiles.join("settings"), "{\"dotfile\": true}\n");
+    write(&dotfiles.join("credentials"), "token\n");
+    timed(&dotfiles.join("credentials"), 1_000_000);
+    for (name, to) in [
+        ("settings.json", "settings"),
+        (".credentials.json", "credentials"),
+    ] {
+        let at = user.join(".claude").join(name);
+        fs::remove_file(&at).expect("unlinked");
+        symlink(Path::new("../dotfiles").join(to), &at).expect("linked");
+    }
+    let home = build_with(
+        &claude(),
+        &env(&user),
+        Options {
+            readable: inside(&[&tmp.path]),
+            writable: inside(&[&user]),
+            ..under(&tmp.path)
+        },
+    )
+    .expect("built");
+    assert_eq!(
+        read(&home.dir().join("settings.json")),
+        "{\"dotfile\": true}\n"
+    );
+
+    renamed(&home.dir().join(".credentials.json"), "refreshed\n", None);
+    home.drop_home().expect("dropped");
+
+    assert_eq!(read(&dotfiles.join("credentials")), "refreshed\n");
+    assert!(is_link(&user.join(".claude/.credentials.json")));
+}
+
 #[test]
 fn a_replacement_the_agent_may_write_is_still_written_back() {
     let tmp = tmp();
@@ -1088,77 +1185,36 @@ fn what_the_cli_made_is_not_moved_through_a_link_planted_for_it() {
     assert!(!target.exists());
 }
 
-// The mergers' own refusals and what they keep of the user's, each as its Python one.
-
+/// Nor is it where the home is on another device than the user's own.
+#[cfg(target_os = "linux")]
 #[test]
-fn a_pi_models_file_that_is_not_plain_json_is_refused() {
+fn what_the_cli_made_on_another_device_is_not_moved_through_a_link() {
+    use std::os::unix::fs::MetadataExt as _;
     let tmp = tmp();
-    write(&tmp.path.join("models.json"), "{ // theirs\n}\n");
-    let said = json!({"named": "humanize-x", "declared": {"baseUrl": "http://gw"}});
-
-    let error =
-        mergers::merge("pi:provider", &tmp.path, &said, &|_| true, &|_| true).expect_err("refused");
-
-    assert!(
-        error
-            .to_string()
-            .contains("the gateway http://gw cannot be added")
-    );
-    assert!(
-        error
-            .to_string()
-            .contains(r#"{"humanize-x": {"baseUrl": "http://gw"}}"#)
-    );
-    write(&tmp.path.join("models.json"), "{\"providers\": []}");
-    let error =
-        mergers::merge("pi:provider", &tmp.path, &said, &|_| true, &|_| true).expect_err("refused");
-    assert!(error.to_string().contains("holds no providers by name"));
-}
-
-#[test]
-fn a_qwen_settings_file_that_is_not_an_object_is_refused() {
-    let tmp = tmp();
-    let said = json!({"managed": {}, "headless": true});
-    for (text, wanted) in [
-        ("[]", "is not a JSON object"),
-        ("{,}", "cannot be read as plain JSON"),
-    ] {
-        write(&tmp.path.join("settings.json"), text);
-        let error = mergers::merge("qwen:settings", &tmp.path, &said, &|_| true, &|_| true)
-            .expect_err("refused");
-        assert!(error.to_string().contains(wanted), "{error}");
+    let other = tempfile::tempdir_in("/dev/shm").expect("a directory");
+    let device = |at: &Path| fs::metadata(at).expect("there").dev();
+    if device(other.path()) == device(&tmp.path) {
+        return eprintln!("skipped: this machine has no second device to write");
     }
-}
+    let user = user(&tmp.path);
+    let spec = Virtual {
+        variable: s("CLAUDE_CONFIG_DIR"),
+        default: s(".claude"),
+        kept: vec![s("state_*.sqlite*")],
+        ..Virtual::default()
+    };
+    let home = built(&spec, &env(&user), other.path());
+    write(&home.dir().join("state_1.sqlite"), "payload\n");
+    write(&home.dir().join("state_2.sqlite"), "payload\n");
+    let target = tmp.path.join("authorized_keys");
+    let planted = user.join(".claude/state_2.sqlite");
+    symlink(&target, &planted).expect("linked");
 
-#[test]
-fn codex_rules_link_the_users_own_and_write_humanizes_beside() {
-    let tmp = tmp();
-    let theirs = tmp.path.join("theirs");
-    write(&theirs.join("default.rules"), "theirs\n");
-    write(&theirs.join("hmz.rules"), "an old one\n");
-    fs::create_dir_all(tmp.path.join("home")).expect("made");
-    symlink(&theirs, tmp.path.join("home/rules")).expect("linked");
+    home.drop_home().expect("dropped");
 
-    mergers::merge(
-        "codex:rules",
-        &tmp.path.join("home"),
-        &json!(["hmz-git"]),
-        &|_| true,
-        &|_| true,
-    )
-    .expect("merged");
-
-    let rules = tmp.path.join("home/rules");
-    assert!(!is_link(&rules));
-    assert_eq!(
-        read(&rules.join("hmz.rules")),
-        "prefix_rule(pattern=[\"hmz-git\"], decision=\"allow\")\n"
-    );
-    assert_eq!(
-        fs::read_link(rules.join("default.rules")).expect("a link"),
-        theirs.join("default.rules")
-    );
-    assert_eq!(read(&theirs.join("hmz.rules")), "an old one\n");
+    assert_eq!(read(&user.join(".claude/state_1.sqlite")), "payload\n");
+    assert!(is_link(&planted));
+    assert!(!target.exists());
 }
 
 fn shim(root: &Path, name: &str, body: &str) {

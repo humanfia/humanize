@@ -533,7 +533,7 @@ impl RpcClient {
         self.call(
             "session.hello",
             json!({
-                "protocol": "4.16.0",
+                "protocol": "5.0.0",
                 "client": { "name": "test", "kind": "cli" }
             }),
         )

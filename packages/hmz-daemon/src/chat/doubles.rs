@@ -7,12 +7,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::wire::harness::{Anchor, Kept, NativeCommand};
+use crate::seam::spot::Anchor;
+use crate::wire::harness::{Kept, NativeCommand};
 use async_trait::async_trait;
-use serde_json::{Map, Value};
 
 use crate::seam::Failure;
-use crate::seam::agent::{AgentDriver, AgentSession, Answer, TurnRequest};
+use crate::seam::agent::{AgentDriver, AgentSession, Answer, Confined, TurnRequest};
 use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
 use crate::seam::fake::{FakeAgent, placed};
 use crate::seam::money::{Usage, UsageSink};
@@ -23,7 +23,7 @@ fn unserved<T>() -> Result<T, Failure> {
 }
 
 /// A conversation held to a fence, to nothing, or to what it cannot say.
-pub struct Fenced(pub Result<Option<Map<String, Value>>, Failure>);
+pub struct Fenced(pub Result<Option<Confined>, Failure>);
 
 #[async_trait]
 impl AgentSession for Fenced {
@@ -66,7 +66,7 @@ impl AgentSession for Fenced {
     fn copies(&self, name: &str) -> Arc<dyn AgentDriver> {
         FakeAgent::serving(name, &[], Vec::new())
     }
-    async fn fence(&self) -> Result<Option<Map<String, Value>>, Failure> {
+    async fn fence(&self) -> Result<Option<Confined>, Failure> {
         self.0.clone()
     }
     fn interrupt(&self) {}
@@ -133,7 +133,7 @@ impl EnvDriver for Here {
     }
     fn placement(&self) -> Placement {
         let mut at = placed(self.workdir());
-        at.wire.anchor = self.target.map(|target| Anchor {
+        at.spot.anchor = self.target.map(|target| Anchor {
             target: target.to_owned(),
             ..Anchor::default()
         });

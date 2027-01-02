@@ -62,7 +62,7 @@ impl Flowing {
         let with = (epic.talk().clone(), dispatch);
         let workers = &*self.workers;
         let elsewhere = epic.up().flow_env.as_ref();
-        let elsewhere = elsewhere.filter(|one| one.placement().wire.anchor.is_some());
+        let elsewhere = elsewhere.filter(|one| one.placement().spot.anchor.is_some());
         let Some(env) = elsewhere else {
             let own = epic.up().flow_env.as_ref();
             let own = own.map(|one| Path::new(one.workdir()));

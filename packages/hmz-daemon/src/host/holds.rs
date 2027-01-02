@@ -93,7 +93,7 @@ impl Host {
         let there = |(of, role, session): (String, String, Arc<dyn AgentSession>)| {
             let at = session.placement()?;
             let is_there = on.as_ref().is_none_or(|on| on.is(&Machine::of(&at)));
-            let workdir = at.wire.workdir;
+            let workdir = at.spot.workdir;
             is_there.then_some(Working { of, role, workdir })
         };
         working.into_iter().filter_map(there).collect()
@@ -159,7 +159,7 @@ mod tests {
         };
         let here = || Some(Machine::of(&placed("/work")));
         let mut far = placed("/work");
-        far.wire.driver = "ssh".to_owned();
+        far.spot.driver = "ssh".to_owned();
         let working = |on: Option<Machine>, hold: &str| {
             let working = held.host.holds(hold, on);
             held.host.unholds(hold);

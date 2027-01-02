@@ -224,7 +224,7 @@ pub fn foreign(epic: &Path) -> String {
 
 fn elsewhere(events: &[Event]) -> String {
     if events.iter().any(|one| is(one, MIGRATED)) {
-        return "the run was copied as history by hmz migrate".to_owned();
+        return "the run was copied as history from an earlier release".to_owned();
     }
     // The last: one imported, exported again and imported here is on the commit it was exported
     // from the second time.

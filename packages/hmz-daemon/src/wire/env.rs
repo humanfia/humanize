@@ -67,8 +67,8 @@ macro_rules! read_from {
 
 read_from!(String: ErrorKind Protocol Capability SchemaType Need);
 read_from!(Map<String, Value>: ErrorData Nothing Owner Plugin DriverInfo Resources Given Sandbox);
-read_from!(Map<String, Value>: Check Details HelloParams HelloResult ConfigParams OpenParams);
-read_from!(Map<String, Value>: CloseParams DiscoverParams DiscoverResult AddressParams);
+read_from!(Map<String, Value>: Check Details HelloParams HelloResult ConfigParams OpenRequest);
+read_from!(Map<String, Value>: OpenParams CloseParams DiscoverParams DiscoverResult AddressParams);
 read_from!(Map<String, Value>: UnfencedResult CancelParams ProgressParams);
 
 /// Reads an integer, which `4.0` is too.
@@ -521,8 +521,6 @@ pub enum Need {
 }
 
 /// The sandbox a role asks for. An amount that is None or 0 asks for none.
-///
-/// Its `machine` is also read from the legacy `runtime`, which is never written.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct OpenRequest {
@@ -581,25 +579,6 @@ pub struct OpenRequest {
         deserialize_with = "present"
     )]
     pub labels: Option<BTreeMap<String, String>>,
-}
-
-impl Serialize for OpenRequest {
-    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
-        Self::serialize(self, to)
-    }
-}
-
-impl<'de> Deserialize<'de> for OpenRequest {
-    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-        let mut members = Map::deserialize(from)?;
-        if let Some(runtime) = members.remove("runtime") {
-            if !runtime.is_string() {
-                return Err(D::Error::custom("runtime is no string"));
-            }
-            members.entry("machine").or_insert(runtime);
-        }
-        Self::deserialize(Value::Object(members)).map_err(D::Error::custom)
-    }
 }
 
 /// A sandbox that is up.

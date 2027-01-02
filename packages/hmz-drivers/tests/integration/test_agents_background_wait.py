@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import sys
 import threading
 import time
@@ -33,22 +32,21 @@ import pytest
 from codex_driver import server as codex_server
 from codex_driver.agent import CodexAgent
 from codex_driver.config import CodexAgentConfig
-from hmz.coganchor.agents import (
+from hmz.harnessdrivers._engine.base import (
     AgentBase,
-    AgentConfig,
     CommandSessionBase,
-    Event,
-    Failed,
     SessionBase,
     StreamSessionBase,
-    Unrecoverable,
 )
-from hmz.coganchor.agents.watchdog import WATCHDOG
+from hmz.harnessdrivers._engine.config import AgentConfig
+from hmz.harnessdrivers._engine.event import Event, Failed, Unrecoverable
+from hmz.harnessdrivers._engine.watchdog import WATCHDOG
 from kimi_driver import kimi_agent
 from tests.support.doubles_agents import Standins, standins
 from tests.support.homes import setting
 
 if TYPE_CHECKING:
+    import os
     import subprocess
     from collections.abc import Iterable
 
@@ -357,48 +355,6 @@ def _pid_alive(pid: int) -> bool:
     return False
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX process groups")
-def test_command_session_waits_for_background_child_and_tears_down_on_expiry(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from hmz.coganchor.agents import background as bg_mod
-
-    marker = tmp_path / "done.txt"
-    pidfile = tmp_path / "child.pid"
-    # 1. Short-lived background child finishes before deadline.
-    child_code = f"import pathlib, time; time.sleep(0.2); pathlib.Path({json.dumps(str(marker))}).write_text('ok')"
-    short_script = (
-        "import subprocess, sys; "
-        f"subprocess.Popen([sys.executable, '-c', {json.dumps(child_code)}], "
-        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
-        "print('main-done')"
-    )
-    session = _CmdAgent(AgentConfig(model="m", effort="")).new(tmp_path)
-    events = list(session.stream(short_script))
-    assert events[-1].kind == "result"
-    assert events[-1].text == "main-done"
-    assert marker.read_text() == "ok"
-
-    # 2. Long-lived background child hits deadline -> torn down + Unrecoverable.
-    monkeypatch.setattr(bg_mod, "BACKGROUND_WAIT", 0.12)
-    monkeypatch.setattr(bg_mod, "BACKGROUND_CLEANUP", 0.1)
-    long_script = (
-        "import pathlib, subprocess, sys; "
-        "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], "
-        "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); "
-        f"pathlib.Path({str(pidfile)!r}).write_text(str(p.pid)); "
-        "print('main-done')"
-    )
-    with pytest.raises(Unrecoverable, match="opencode background wait exceeded"):
-        list(session.stream(long_script))
-
-    child_pid = int(pidfile.read_text().strip())
-    deadline = time.monotonic() + 2.0
-    while _pid_alive(child_pid) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    assert not _pid_alive(child_pid), "background process group was not torn down"
-
-
 class _UnreadSession(_CmdSession):
     def _turn(self, prompt: str) -> tuple[list[str], str | None]:
         # More than any pipe holds.
@@ -577,7 +533,7 @@ def test_a_session_is_closed_under_whoever_writes_to_what_reads_nothing(
 def test_stream_session_waits_for_turn_children_and_preserves_baseline_helpers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.coganchor.agents import background as bg_mod
+    from hmz.harnessdrivers._engine import background as bg_mod
 
     script = tmp_path / "cli.py"
     script.write_text(STREAM_CLI)
@@ -624,14 +580,20 @@ def test_stream_session_waits_for_turn_children_and_preserves_baseline_helpers(
 
 
 def test_kimi_background_activity_constants_align_with_shared_defaults() -> None:
-    from hmz.coganchor.agents import BACKGROUND_CLEANUP, BACKGROUND_WAIT
+    from hmz.harnessdrivers._engine.background import (
+        BACKGROUND_CLEANUP,
+        BACKGROUND_WAIT,
+    )
 
     assert kimi_agent.BACKGROUND_WAIT == BACKGROUND_WAIT
     assert kimi_agent.BACKGROUND_CLEANUP == BACKGROUND_CLEANUP
 
 
 def test_codex_background_constants_align_with_shared_defaults() -> None:
-    from hmz.coganchor.agents import BACKGROUND_CLEANUP, BACKGROUND_WAIT
+    from hmz.harnessdrivers._engine.background import (
+        BACKGROUND_CLEANUP,
+        BACKGROUND_WAIT,
+    )
 
     assert codex_server.BACKGROUND_WAIT == BACKGROUND_WAIT
     assert codex_server.BACKGROUND_CLEANUP == BACKGROUND_CLEANUP

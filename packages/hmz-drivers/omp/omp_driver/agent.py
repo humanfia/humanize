@@ -39,12 +39,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.harnessdrivers._shared.clouds import FOUNDRY, hosts
 from hmz.harnessdrivers._shared.pi.agent import PiAgent, PiSession, listed
 from hmz.harnessdrivers.engine import AgentConfig, Event, serve
 
 if TYPE_CHECKING:
     import os
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
+
+    from hmz.harnessdrivers.engine import AgentBase
 
 #: The command omp is installed as.
 _COMMAND = "omp"
@@ -60,8 +63,7 @@ NATIVES = "PI_NATIVES_DIR"
 #: tier of its gate it is -- a read, a write, or something it executes -- and the gate only asks.
 #: Asking is not a grant hmz may hold, and a turn waiting
 #: on an approval nobody is there to give is a flow that has stopped. So whatever the fence writes,
-#: omp is asked nothing and the fence holds the grant; an agent with no fence, one driven by
-#: hand, is told no mode at all, leaving omp wherever its own configuration leaves it.
+#: omp is asked nothing and the fence holds the grant.
 #:
 #: Nothing can forbid it, so nothing is read for it first: `--approval-mode` is a runtime
 #: override, above every layer omp reads -- the agent directory's `config.yml`, a project's,
@@ -98,12 +100,19 @@ PREFIX = "humanize_"
 _MODELS = ("models.yml", "models.yaml")
 
 #: The overlay a turn that keeps the CLI's memory out is started with
-#: (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`): every memory backend of omp's off,
+#: (`AgentConfig.memory`): every memory backend of omp's off,
 #: over the agent directory's `config.yml` and a project's, which is as high as any layer it
 #: reads goes but the runtime one -- where 19.7.0's RPC mode keeps memory off by itself only
 #: while neither of those names a backend. A file of this package's, so the omp of such a turn
 #: is one started on this machine (:attr:`OhMyPiAgent.forgets_afar`).
 _FORGETTING = Path(__file__).with_name("forgetting.yml")
+
+
+def _unpacked(agent: AgentBase) -> str:
+    """Where a turn held away from its work unpacks its native addons, or ""."""
+    if agent.runs.where == "there" or not agent.runs.fenced:
+        return ""
+    return str(agent.unpacked())
 
 
 class OhMyPiSession(PiSession):
@@ -146,7 +155,7 @@ class OhMyPiSession(PiSession):
         config = self._turn_config
         argv = [_COMMAND, "--mode", "rpc", "--model", config.model]
         if not config.memory:
-            argv += ["--config", str(_FORGETTING)]
+            argv += ["--config", str(self._lends(_FORGETTING))]
         self._thinking(argv)
         if self._id is not None:
             argv += ["--resume", self._id]
@@ -157,9 +166,7 @@ class OhMyPiSession(PiSession):
             self._named = None
             if self._forked_from is not None:
                 argv += ["--fork", self._forked_from]
-        if config.fence is not None:
-            argv += ["--approval-mode", _UNATTENDED]
-        return argv
+        return [*argv, "--approval-mode", _UNATTENDED]
 
     def _state_query(self) -> str:
         if self._id is None:
@@ -198,13 +205,8 @@ class OhMyPiSession(PiSession):
         machine, where to unpack its native addons (:data:`NATIVES`).
         """
         said = dict(super(PiSession, self)._environment())
-        fence, anchor = self._agent.config.fence, self._agent.anchor
-        if (
-            fence is not None
-            and not fence.open
-            and (anchor is None or not anchor.native)
-        ):
-            said[NATIVES] = str(self._agent.unpacked())
+        if unpacked := _unpacked(self._agent):
+            said[NATIVES] = unpacked
         return said
 
     def _write(self, text: str, ticket: str = "") -> str:
@@ -503,31 +505,32 @@ class OhMyPiAgent(PiAgent):
     #: on this machine that an omp on another one cannot read.
     forgets_afar: ClassVar[bool] = False
 
-    def _declared(self, home: Path) -> Any:
+    def hosts(self, environ: Mapping[str, str], work: str | None = None) -> list[str]:
+        """What pi's are, and Azure's where it is switched onto that cloud."""
+        return [*super().hosts(environ, work), *hosts((FOUNDRY,), environ)]
+
+    def _declared(self, read: Callable[[str], str | None]) -> Any:
         """What this machine's omp declares of its own providers, read out of `models.yml`.
 
         Args:
-          home: omp's home, as a turn will find it.
+          read: The text of a file of the user's in omp's home, by its name, or None for none.
 
         Returns:
-          The file, as read.
+          The file, as read, or None where there is neither spelling of it.
 
         Raises:
-          OSError: If there is neither spelling of it, or it cannot be read.
+          OSError: If it cannot be read.
           ValueError: If it is not YAML.
         """
         import yaml
 
-        for name in _MODELS:
-            try:
-                text = (home / name).read_text(encoding="utf-8")
-            except FileNotFoundError:
-                continue
-            try:
-                return yaml.safe_load(text)
-            except yaml.YAMLError as unread:
-                raise ValueError(str(unread)) from unread
-        raise FileNotFoundError(home / _MODELS[0])
+        text = next(
+            (said for name in _MODELS if (said := read(name)) is not None), None
+        )
+        try:
+            return None if text is None else yaml.safe_load(text)
+        except yaml.YAMLError as unread:
+            raise ValueError(str(unread)) from unread
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> OhMyPiSession:
         """Opens a new omp session, in the directory it is given or in this one."""

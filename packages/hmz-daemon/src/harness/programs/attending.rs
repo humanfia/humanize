@@ -353,6 +353,74 @@ mod tests {
         assert_eq!(has("../auth.json"), None);
     }
 
+    /// Where an account moves the home of a CLI, its conversation is copied as it runs from each
+    /// home its turns say they were given, and from no other: nothing is asked of the machine
+    /// before one is said.
+    #[tokio::test]
+    async fn each_home_that_is_told_of_is_followed_and_no_other() {
+        let at = tempfile::tempdir().unwrap();
+        let text = |name: &str| at.path().join(name).to_str().unwrap().to_owned();
+        for name in ["first/in/a/c", "second/in/a/c", "third/in/a/c"] {
+            fs::create_dir_all(at.path().join(name)).unwrap();
+        }
+        // What a turn put a link in place of is not followed.
+        std::os::unix::fs::symlink(text("third"), text("linked")).unwrap();
+        fs::write(text("first/in/a/c/log.jsonl"), "one\n").unwrap();
+        fs::write(text("second/in/a/c/more.jsonl"), "{}\n").unwrap();
+        for name in ["log", "linked"] {
+            let at = text(&format!("third/in/a/c/{name}.jsonl"));
+            fs::write(at, "nobody told of it\n").unwrap();
+        }
+        let asked = Arc::<Mutex<Vec<Vec<String>>>>::default();
+        let asks = asked.clone();
+        let far = crate::coganchor::fake::FakeController::new(move |one| {
+            lock(&asks).push(one.argv.clone());
+            let ran = std::process::Command::new(&one.argv[0])
+                .args(&one.argv[1..])
+                .output();
+            let ran = ran.unwrap();
+            let code = ran.status.code().unwrap_or(-1);
+            crate::coganchor::fake::Does::Ends(code, ran.stdout, ran.stderr)
+        });
+        let mut of = (*profile("in")).clone();
+        let more = ["a/{ident}/more.jsonl", "a/{ident}/linked.jsonl"];
+        of.logs.extend(more.map(str::to_owned));
+        let tails = async |told: Told, kept: &Path| {
+            let session = crate::seam::reach::Controller::open(&*far).await.unwrap();
+            let copies = Copies::of(Arc::new(of.clone()));
+            Tail::of(copies, session, afar(kept), Some(told), true)
+        };
+        let kept = at.path().join("none");
+        let tail = tails(Told::at_all(at.path().join("unsaid")), &kept).await;
+        tail.ends(tail.leaves(), std::future::pending()).await;
+        assert!(lock(&asked).is_empty() && !kept.exists());
+
+        let kept = at.path().join("kept");
+        let told = Told::at_all(at.path().join("told"));
+        for (turn, home) in [("1", "first"), ("2", "linked"), ("3", "second")] {
+            let said = format!("OTHER={}\nX_HOME={}\n", text("third"), text(home));
+            fs::write(told.at().join(turn), said).unwrap();
+        }
+        let tail = tails(told, &kept).await;
+        let has = |name: &str| fs::read_to_string(kept.join("a/c").join(name)).ok();
+        let since = std::time::Instant::now();
+        while has("log.jsonl").is_none() || has("more.jsonl").is_none() {
+            assert!(
+                since.elapsed() < Duration::from_secs(20),
+                "it was not followed"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tail.ends(tail.leaves(), std::future::pending()).await;
+        assert_eq!(has("log.jsonl").as_deref(), Some("one\n"));
+        assert_eq!(has("more.jsonl").as_deref(), Some("{}\n"));
+        assert_eq!(has("linked.jsonl"), None);
+        let homes = [text("first"), text("linked"), text("second")];
+        for one in &*lock(&asked) {
+            assert!(homes.iter().any(|home| one.contains(home)), "{one:?}");
+        }
+    }
+
     /// The databases other CLIs work in, in the same directory of a run, are let be
     /// with all that is beside them, as the home of one that ends is brought back.
     #[tokio::test]

@@ -21,12 +21,11 @@ import pytest
 
 from codex_driver.agent import CodexAgent
 from codex_driver.config import CodexAgentConfig
-from hmz.coganchor import providers
-from hmz.coganchor.agents import Unrecoverable
 from hmz.drivers._internal.model.accounts import Provider
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
+from hmz.harnessdrivers._engine import providers
+from hmz.harnessdrivers._engine.event import Unrecoverable
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import Process, Spawner
 from tests.support.daemon.agents_helpers import (
     CodexServer as _Server,
 )
@@ -39,15 +38,15 @@ from tests.support.daemon.agents_helpers import (
 from tests.support.daemon.agents_helpers import (
     codex_servers as _servers,
 )
-
-from ..support import client
+from tests.support.harness.doubles_u4 import Process, Spawner
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents import AgentBase, SessionBase, Usage
-    from hmz.coganchor.agents.metering import Charge
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
+    from hmz.harnessdrivers._engine.event import Usage
+    from hmz.harnessdrivers._engine.metering import Charge
 
 _URL = "https://gateway.example/v1"
 _KEY = "CODEX_PROVIDER_KEY"
@@ -82,15 +81,14 @@ def _alone(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Driven against stand-in processes alone, every agent on the gateway or the login."""
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
     def find(cli: str, name: str) -> Provider | None:
         del cli
         return {one.name: one for one in (_GATEWAY, _LOGIN)}.get(name)
 
     monkeypatch.setattr(providers, "find", find)
-    for where in ("hmz.coganchor.providers", "hmz.coganchor.providers.store"):
-        monkeypatch.setattr(f"{where}.swaps", _unswapped)
+    monkeypatch.setattr(providers, "swaps", _unswapped)
 
 
 def _unswapped(provider: Provider) -> tuple[tuple[str, str], ...]:

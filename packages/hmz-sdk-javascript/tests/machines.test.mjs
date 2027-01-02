@@ -82,8 +82,6 @@ test('Client.machines sends the matching method with the params given', async ()
 const madeAgain = (written) => async () => {
   assert.ok(WRITES.has('machines.set'), 'WRITES must include machines.set')
   assert.ok(WRITES.has('machines.remove'), 'WRITES must include machines.remove')
-  assert.ok(WRITES.has('runtimes.set'), 'WRITES must retain runtimes.set')
-  assert.ok(WRITES.has('runtimes.remove'), 'WRITES must retain runtimes.remove')
 
   let opens = 0
   const idems = []

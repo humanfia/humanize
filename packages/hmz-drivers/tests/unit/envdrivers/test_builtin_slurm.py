@@ -1,8 +1,9 @@
-"""The `slurm` env driver shipped with hmz, with the cluster and coganchor's job stood in for."""
+"""The `slurm` env driver shipped with hmz, with the cluster and its job stood in for."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 import socket
@@ -14,8 +15,7 @@ import pydantic
 import pytest
 
 import hmz.drivers._internal.places as _hmz_places
-from hmz.coganchor import AnchorConfig, machines
-from hmz.coganchor.machines import slurm as coganchor_slurm
+import slurm_driver
 from hmz.envdrivers import (
     EnvConnectionError,
     EnvDriver,
@@ -40,7 +40,7 @@ class _Job:
 
 
 class _Slurm:
-    """The job coganchor submits, polls and cancels, standing in for `Slurm`."""
+    """The job the driver submits, polls and cancels, standing in for its `Job`."""
 
     made: list[dict[str, Any]]
     states: list[tuple[str, str, str] | None]
@@ -64,15 +64,10 @@ class _Slurm:
         return self.job
 
     def poll(self) -> tuple[str, str, str] | None:
-        states = type(self).states
-        return states.pop(0) if len(states) > 1 else states[0]
-
-    def start(self) -> AnchorConfig:
         if self.fails is not None:
             raise self.fails
-        return AnchorConfig(
-            target=f"slurm://{self.job}", workspace=self.said["workspace"]
-        )
+        states = type(self).states
+        return states.pop(0) if len(states) > 1 else states[0]
 
     def stop(self) -> None:
         if self.job:
@@ -99,9 +94,9 @@ def cluster(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> type[_Slurm]:
         return f"/usr/bin/{name}" if name in ("sbatch", "squeue") else None
 
     monkeypatch.setattr(shutil, "which", which)
-    monkeypatch.setattr(coganchor_slurm, "jobs", jobs)
-    monkeypatch.setattr(coganchor_slurm, "POLL", 0.0)
-    monkeypatch.setattr(machines, "SlurmConfig", Slurm)
+    monkeypatch.setattr(slurm_driver, "jobs", jobs)
+    monkeypatch.setattr(slurm_driver, "POLL", 0.0)
+    monkeypatch.setattr(slurm_driver, "JobConfig", Slurm)
     monkeypatch.setattr(_hmz_places, "machine", lambda: tmp_path)
     monkeypatch.setattr(_hmz_places, "state", lambda: tmp_path / "state")
     Slurm.listed = listed
@@ -145,19 +140,49 @@ def test_it_is_an_env_driver_whose_config_reads_a_runtime_as_it_was_written() ->
         {"partition": "a b"},
         {"time": "soon"},
         {"constraint": "-x"},
-        {"via": "ssh"},
-        {"python": "py3"},
         {"run_args": ["a\nb"]},
         {"cpus": -1},
         {"max_jobs": True},
         {"memory": "1G"},
         {"made": "imported"},
         {"host": "x"},
+        {"pyton": "/opt/py"},
     ],
 )
 def test_a_runtime_sbatch_would_refuse_is_refused(said: dict[str, Any]) -> None:
     with pytest.raises(pydantic.ValidationError):
         ClusterConfig.model_validate({"name": "c", **said})
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"python": "/usr/bin/python3", "via": "tcp"},
+        {"python": "", "via": "srun"},
+        {"python": "py3"},
+        {"via": 7},
+        {"via": None, "python": ["a\nb"]},
+    ],
+)
+def test_a_runtime_saved_with_the_python_or_the_way_it_once_named_is_read_without_them(
+    said: dict[str, Any],
+) -> None:
+    saved: dict[str, Any] = {"name": "c", "partition": "gpu", "cpus": 8.0}
+
+    read = ClusterConfig.model_validate({**saved, **said})
+
+    assert read == ClusterConfig.model_validate(saved)
+    assert not {"python", "via"} & read.model_dump().keys()
+    assert (
+        not {"python", "via"} & ClusterConfig.model_json_schema()["properties"].keys()
+    )
+    assert ClusterConfig.model_validate_json(json.dumps({**saved, **said})) == read
+
+
+def test_a_runtime_saying_what_none_ever_had_is_refused_naming_it_alone() -> None:
+    with pytest.raises(pydantic.ValidationError) as raised:
+        ClusterConfig.model_validate({"name": "c", "python": "/p", "pyton": "/p"})
+    assert [one["loc"] for one in raised.value.errors()] == [("pyton",)]
 
 
 # ------------------------------------------------------------------------ bringing one up
@@ -174,8 +199,6 @@ async def test_a_job_is_submitted_with_its_share_labelled_and_reached_where_it_r
         qos="high",
         time="4:00:00",
         constraint="a100",
-        python="/opt/py",
-        via="tcp",
         max_wait=600,
         run_args=("--exclusive",),
     )
@@ -194,12 +217,7 @@ async def test_a_job_is_submitted_with_its_share_labelled_and_reached_where_it_r
         "high",
         "4:00:00",
     )
-    assert (made["constraint"], made["python"], made["via"]) == (
-        "a100",
-        "/opt/py",
-        "tcp",
-    )
-    assert (made["sbatch_args"], made["placing"]) == (("--exclusive",), 600.0)
+    assert (made["constraint"], made["sbatch_args"]) == ("a100", ("--exclusive",))
     labels = made["labels"]
     assert (labels[PROVIDER], labels[ROLE], labels[OWNER]) == (
         "c",
@@ -243,7 +261,7 @@ async def test_the_clusters_defaults_ask_for_nothing_but_the_role(
     )
 
     (made,) = cluster.made
-    assert (made["partition"], made["via"], made["placing"]) == ("", "srun", None)
+    assert made["partition"] == ""
     assert (made["cpus"], made["memory"], made["gpus"]) == (None, None, 0)
     assert made["name"].startswith("humanize-local-")
     assert made["labels"][PROVIDER] == "local"
@@ -282,6 +300,25 @@ async def test_a_job_waiting_is_told_and_cancelled_once_the_wait_is_over(
     assert cluster.stopped == ["77"]
 
 
+async def test_a_job_is_asked_after_less_and_less_often_while_it_waits(
+    cluster: type[_Slurm], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting = ("PENDING", "Priority", "")
+    # A controller that did not answer once among them, which is asked again.
+    cluster.states = [waiting, None, *[waiting] * 5, ("RUNNING", "None", "n1")]
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(slurm_driver, "POLL", 1.0)
+    monkeypatch.setattr(slurm_driver.asyncio, "sleep", sleep)
+
+    await SlurmDriver().open(ClusterConfig(name="c"), _req())
+
+    assert [one for one in slept if one >= 1] == [1, 2, 4, 8, 10, 10, 10]
+
+
 async def test_an_open_given_up_on_while_its_job_waits_cancels_the_job(
     cluster: type[_Slurm],
 ) -> None:
@@ -306,10 +343,8 @@ async def test_an_open_given_up_on_while_its_job_waits_cancels_the_job(
         (RuntimeError("Invalid account"), None, EnvUnavailable),
         (OSError("sbatch did not answer"), None, EnvConnectionError),
         (None, RuntimeError("job 77 is failed before it ran"), EnvUnavailable),
-        (None, OSError("node unreachable"), EnvConnectionError),
-        (None, coganchor_slurm.Unplaced("pending for Resources"), ResourceUnmet),
     ],
-    ids=["refused", "silent", "failed", "gone", "unplaced"],
+    ids=["refused", "silent", "failed"],
 )
 async def test_a_job_that_would_not_run_says_why(
     cluster: type[_Slurm],
@@ -342,7 +377,7 @@ async def test_a_cluster_that_cannot_be_asked_is_a_connection_error(
     def refused(*_: Any, **__: Any) -> Any:
         raise OSError("slurm_load_jobs error")
 
-    monkeypatch.setattr(coganchor_slurm, "jobs", refused)
+    monkeypatch.setattr(slurm_driver, "jobs", refused)
 
     with pytest.raises(EnvConnectionError, match="slurm_load_jobs"):
         await SlurmDriver().open(ClusterConfig(), _req())

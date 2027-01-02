@@ -1,7 +1,7 @@
 """Which models Claude Code runs, asked of Claude Code itself: its driver's listing.
 
 :func:`read` is the :attr:`hmz.harnessdrivers.Listing.read` of its driver; what asks it, and
-keeps what it says, is :mod:`hmz.coganchor.models`.
+keeps what it says, is the engine's.
 """
 
 from __future__ import annotations
@@ -10,8 +10,7 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor.types import Model
-from hmz.harnessdrivers.engine import rungs
+from hmz.harnessdrivers.engine import Model, rungs
 
 if TYPE_CHECKING:
     from collections.abc import Callable

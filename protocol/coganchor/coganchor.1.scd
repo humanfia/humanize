@@ -176,8 +176,8 @@ why and goes on.
 
 	A turn with a target runs its program with its work landing on the
 	target *--target* names. Paths the agent names inside the workspace are
-	answered from the target through a mirror directory; paths outside it,
-	*--local-path* paths and the harness's own state are answered locally.
+	answered from the target through a mirror directory; paths outside it and
+	*--local-path* paths are answered locally.
 	Every program the agent starts runs on the target in the counterpart of
 	its working directory, except the harness itself, the programs of its
 	package and its interpreter, and each *--local-exec*; it behaves as a
@@ -384,14 +384,14 @@ against the turn's *cwd* where it has one.
 	Where the work lands; a target spelling. Default *local*. One of
 	*local*[:_dir_], *ssh://*[_user_@]_host_[:_port_][?_keyword_=_value_&...],
 	*docker://*_container_[?_options_][@_endpoint_], *apple-container://*_container_,
-	*slurm://*_jobid_[?python=_path_], *tcp://*_host_:_port_, or
-	*exec://*_name_[?argv=_word_&...][&cache=_dir_][&mirrors=_dir_][&quote=1][&owned=1]:
+	*slurm://*_jobid_, *tcp://*_host_:_port_, or
+	*exec://*_name_[?argv=_word_&...][&cache=_dir_][&quote=1][&owned=1]:
 	the machine _name_ names, reached by running the *argv* words here ahead of
 	each command (as one shell-quoted *exec* string under *quote=1*), coganchor
 	kept in *cache* (absolute; default *${XDG_CACHE_HOME:-$HOME/.cache}/hmz* there),
-	refused unless the far user's alone under *owned=1*; *mirrors* (absolute) is
-	taken and has no effect; with no *argv*, each command runs here as it is. Values are
-	URL-quoted; *cache* and *mirrors* may not hold *$*, *`*, *"* or *\\*.
+	refused unless the far user's alone under *owned=1*;
+	with no *argv*, each command runs here as it is. Values are
+	URL-quoted; *cache* may not hold *$*, *`*, *"* or *\\*.
 	Choose a *cache* directory only Humanize uses. Fences on the target
 	exclude a separate *cache* from broader grants only if the far user owns
 	it, nobody else can write it and it is neither */* nor that user's home.
@@ -529,10 +529,9 @@ against the turn's *cwd* where it has one.
 	The program's virtual config home: an object with the string keys
 	*variable*, *default*, *lodges*, *secures*, *flag*, *keeps*, *at*, the
 	string-list keys *rewrites*, *private*, *made*, *kept*, *copies*, the
-	pair-list keys *outside*, *skills*, *own*, *scoped*, *files*, *merges* and
+	pair-list keys *outside*, *skills*, *own*, *scoped*, *files* and
 	the triple-list key *records*. *flag*, *keeps*, *at*, *own*, *copies*,
-	*scoped*, *files*, *merges* and *records* may be left out, and are then
-	empty.
+	*scoped*, *files* and *records* may be left out, and are then empty.
 	*at*: a directory *homes.open* (_openrpc.json_) answered. The home is
 	built there for the first turn that names it, is the same for each later
 	one, and is taken away as *homes.close* is called or the session ends;
@@ -577,7 +576,8 @@ against the turn's *cwd* where it has one.
 	*--project* directory are, whatever their size; a relative *skills* path
 	is taken from the turn's directory. A *skills* directory that leads
 	through a symbolic link a program the *--fence* holds could have made is
-	not carried, and the turn runs without it.
+	not carried, and the turn runs without it. A home with any other
+	key is refused.
 
 *--installs* _line_
 	Under *--native*: the shell line installing what the program needs on the

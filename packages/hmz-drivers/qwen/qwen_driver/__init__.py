@@ -18,7 +18,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from hmz.coganchor.types import Asked, Model, Way
 from hmz.harnessdrivers import (
     Adoption,
     Hooked,
@@ -27,6 +26,8 @@ from hmz.harnessdrivers import (
     Mirroring,
     Profile,
 )
+from hmz.harnessdrivers._shared.ways import Asked, Way
+from hmz.harnessdrivers.engine import Model
 
 from . import qwen_traces
 
@@ -128,7 +129,7 @@ PROFILE = Profile(
     works=(".qwen/skills/*/SKILL.md", ".agents/skills/*/SKILL.md"),
     # What it rewrites as it starts: `settings.json`, which it migrates to the schema it
     # is at -- and into which the run's own effort, hook table and the flow's callbacks are
-    # merged. A copy in a virtual home for each process (:mod:`hmz.coganchor.homes`).
+    # merged. A copy in a virtual home for each process.
     rewrites=("settings.json",),
     # And a flow's own skills go beside the user's, in that same home.
     lodges="skills",

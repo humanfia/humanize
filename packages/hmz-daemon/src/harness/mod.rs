@@ -3,6 +3,7 @@
 pub mod added;
 mod admitting;
 mod answers;
+mod beside;
 mod check;
 pub(crate) mod composing;
 mod crossing;
@@ -51,6 +52,7 @@ pub use names::codename;
 use plan::{Plan, Who};
 pub use process::Driving;
 pub(crate) use process::Owning;
+pub(crate) use programs::OURS;
 use seat::given_as;
 use session::Talk;
 use spec::Spec;
@@ -239,7 +241,7 @@ impl Harnesses {
         self.drivers.known(plugin)
     }
 
-    /// What reaches other machines, and starts the CLIs of the drivers that have this start them.
+    /// What reaches other machines, and starts the CLIs of every driver.
     fn controller(&self) -> Option<&Arc<dyn Controller>> {
         self.means.controller.as_ref()
     }

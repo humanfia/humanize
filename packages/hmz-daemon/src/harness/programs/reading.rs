@@ -9,7 +9,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
-use super::homes::READ;
+use super::homes::{READ, as_text};
 use super::{Of, Programs, blocks, broken};
 use crate::coganchor::anchor::{Anchor, Start};
 use crate::coganchor::failure::errno;
@@ -282,7 +282,7 @@ fn bytes(account: &Path, name: &str) -> Result<Found, Fault> {
 fn text(name: &str, held: Found) -> Result<Option<String>, Fault> {
     match held {
         Found::Bytes(held) if held.len() as u64 > READ => Err(too_large(name)),
-        Found::Bytes(held) => Ok(String::from_utf8(held).ok()),
+        Found::Bytes(held) => as_text(name, held).map(Some),
         Found::Nothing | Found::Odd | Found::Denied => Ok(None),
     }
 }
@@ -309,7 +309,7 @@ fn reads_here(of: &Of, at: &str) -> Result<Found, Fault> {
     if !reads_opened(sees.as_ref(), &file, &leads) {
         return Ok(Found::Denied);
     }
-    composer.refuses("path", &leads.to_string_lossy(), &[])?;
+    composer.refuses_opened("path", &file, &leads)?;
     if !file.metadata().map_err(failed)?.is_file() {
         return Ok(Found::Odd);
     }

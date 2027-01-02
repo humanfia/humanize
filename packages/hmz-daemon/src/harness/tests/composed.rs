@@ -11,7 +11,8 @@ use crate::harness::composing::fence::Machine;
 use crate::harness::composing::session::{Composer, Opened};
 use crate::harness::placing::{Found, Put};
 use crate::places::Places;
-use crate::wire::harness::{Permission, Placement, Profile};
+use crate::seam::spot::Spot;
+use crate::wire::harness::{Permission, Profile};
 
 /// The directories of a machine of its own, away from those every fence lets be written.
 pub(in crate::harness) struct World {
@@ -46,6 +47,17 @@ impl World {
         }
     }
 
+    /// Has the settings declare where a CLI added as this harness keeps its state.
+    pub fn declares(&self, state: &[&str]) {
+        let at = self.places.settings_toml();
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(
+            at,
+            format!("[clis.x]\ncommand = [\"x\"]\nstate = {state:?}\n"),
+        )
+        .unwrap();
+    }
+
     /// A path of it.
     pub fn at(&self, name: &str) -> String {
         self.at.path().join(name).to_str().unwrap().to_owned()
@@ -67,14 +79,15 @@ impl World {
             profile: Arc::new(self.profile.clone()),
             harness: "x".to_owned(),
             program: "x".to_owned(),
+            is_added: false,
             account: None,
-            placement: serde_json::from_value(placed).unwrap(),
+            placement: serde_json::from_value(placed.clone()).unwrap(),
             permission,
             skills: Vec::new(),
             kept: None,
             memory: None,
             sandbox: "auto".to_owned(),
-            put: Put::nowhere(),
+            put: Put::nowhere(&serde_json::from_value(placed).unwrap()),
             answers: true,
             machine: Machine::known(),
             machines: Arc::default(),
@@ -96,7 +109,7 @@ pub(in crate::harness) fn elsewhere(opened: &mut Opened, target: &str, place: Pl
         "driver": "ssh", "provider": "lab", "workdir": workdir,
         "anchor": {"target": target, "workspace": workdir}, "harness": {"kind": "auto"},
     });
-    opened.placement = serde_json::from_value::<Placement>(placed).unwrap();
+    opened.placement = serde_json::from_value::<Spot>(placed).unwrap();
     opened.put.place = place;
     opened.put.is_left = true;
     opened.put.far.target = target.to_owned();

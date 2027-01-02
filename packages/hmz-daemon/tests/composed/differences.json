@@ -33,13 +33,6 @@
     "why": "The driver's own, which it gives in the env of its call."
   },
   {
-    "of": "fence.read",
-    "without": ["/etc/devin/system.json", "{homes}/given/hmz.devin.{random}/config.json"],
-    "drivers": ["devin"],
-    "places": ["mirror"],
-    "why": "What the driver needs is recorded beside a fence put up here alone. Both are in what this permission writes, and in what is given to every session."
-  },
-  {
     "of": "fence.keep",
     "with": ["{root}/disk/claude/local", "{root}/disk/codex/packages"],
     "drivers": ["claude", "codex"],
@@ -155,13 +148,6 @@
     "places": ["here", "mirror"],
     "variants": ["skill led out"],
     "why": "Narrower: a skill that is a link out of its flow is not started with. The engine let its CLI read wherever that led."
-  },
-  {
-    "of": "refused",
-    "with": ["HarnessSandboxed"],
-    "drivers": ["mcode"],
-    "variants": ["not kept"],
-    "why": "Narrower: where its run keeps no conversation, the engine has the CLI's lock in the machine directory of Humanize, which `needs` may not name. The driver has a directory of the session's own for that, `runs.unpacked`."
   },
   {
     "of": "refused",

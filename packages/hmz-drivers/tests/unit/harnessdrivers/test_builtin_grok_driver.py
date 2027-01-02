@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from grok_driver import PROFILE, GrokDriver
@@ -18,7 +19,7 @@ from hmz.harnessdrivers import (
     CanReadTraces,
     HarnessDriver,
 )
-from hmz.harnessdrivers.engine import Fence
+from hmz.harnessdrivers.engine import Permit
 
 
 def test_it_is_a_harness_driver_with_every_capability_grok_had() -> None:
@@ -104,6 +105,8 @@ def test_its_home_stays_on_this_machine() -> None:
 def test_a_fence_writing_nothing_is_offered_no_flow_tools() -> None:
     unoffered = GrokDriver().flowing().unoffered
     assert unoffered is not None
-    assert "writes nothing" in (unoffered(Fence(online=True)) or "")
-    assert unoffered(Fence(write=("/somewhere",), online=True)) is None
+    reads = Permit(rules=(("/", "read"),), cwd="/w", online=True, fenced=True)
+    assert "writes nothing" in (unoffered(reads) or "")
+    writes = (("/", "read"), ("/somewhere", "write"))
+    assert unoffered(replace(reads, rules=writes)) is None
     assert unoffered(None) is None

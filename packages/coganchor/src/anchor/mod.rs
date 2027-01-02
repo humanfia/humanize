@@ -1,9 +1,8 @@
 //! The anchor: on the machine the work lands on, carrying out what a cog asks for.
 //!
-//! Port of `hmz.coganchor.serve` and `hmz internal anchor serve`. A connection carries the
-//! `coganchor.v1` gRPC services of [`grpc`]: short filesystem operations run off the async
-//! threads, and long-lived work (commands, tunnels) is handed to [`Sink`]s that stream their
-//! output back through an [`Outbox`] from threads of their own.
+//! A connection carries the `coganchor.v1` gRPC services of [`grpc`]: short filesystem operations
+//! run off the async threads, and long-lived work (commands, tunnels) is handed to [`Sink`]s that
+//! stream their output back through an [`Outbox`] from threads of their own.
 
 pub mod exports;
 pub mod fsops;
@@ -15,6 +14,9 @@ pub mod sessions;
 pub mod tunnel;
 
 pub use exports::{Export, ExportTable};
+
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use crate::cli::AnchorArgs;
 use crate::proto::{Frame, ProtocolError, RemoteError, Stream};
@@ -42,6 +44,12 @@ pub trait Sink: Send {
     /// Whether the exchange has closed (its `RSP` or `ERR` sent), so it can be forgotten.
     fn is_done(&self) -> bool {
         false
+    }
+    /// What to set once the exchange is to end, where feeding it may wait for the other side, and
+    /// whoever ends it does not have it meanwhile: it then waits for one that takes nothing no
+    /// longer.
+    fn leaving(&self) -> Option<Arc<AtomicBool>> {
+        None
     }
     /// The connection has gone: stop, killing whatever was started.
     fn shutdown(&mut self);

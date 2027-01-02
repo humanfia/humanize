@@ -1,7 +1,9 @@
 //! The native drive against a fake anchor that records every command it is asked to run.
-//! Ports the drive cases of `hmz/tests/unit/coganchor/test_anchor.py`, and replays the turn
-//! `tests/fixtures/unit13_capture.py` captured from Python's `drive` to check this one asks
-//! the target exactly the same things in the same order.
+//! And one whole turn replayed, `tests/fixtures/unit13_drive.json`: its settings, the files it
+//! carried, and each command it ran in order, with what was fed to it and what the target answered.
+//! It was captured on 2026-11-16 of the Python implementation that this one took the place of, and
+//! changed by hand since (last on 2026-12-17) where what is asked of the target changed; nothing
+//! writes it any more. This one has to ask the target the same things in the same order.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -1088,7 +1090,7 @@ fn virtual_home(skill: &Path, secures: &str) -> Virtual {
             "variable": "CLAUDE_CONFIG_DIR", "default": ".claude", "rewrites": ["settings.json"],
             "outside": [["settings.json", ".claude.json"]], "lodges": "skills", "secures": secures,
             "private": ["projects"], "made": [], "kept": [], "skills": [["review", skill]],
-            "flag": "", "merges": [], "records": [["db/*.sqlite", "t", "c"]], "keeps": "",
+            "flag": "", "records": [["db/*.sqlite", "t", "c"]], "keeps": "",
         })
         .to_string(),
     )
@@ -1239,9 +1241,9 @@ fn a_skill_is_found_from_the_turns_directory_and_one_that_is_no_directory_fails_
     assert!(said.contains("could not read the skill review"), "{said}");
 }
 
-// ---------------------------------------------------------------- the turn Python took
+// ---------------------------------------------------------------- a whole turn replayed
 
-/// The fixture `unit13_capture.py` wrote.
+/// The turn as it was captured.
 fn fixture() -> Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -1255,7 +1257,7 @@ fn unhexed(said: &Value) -> Vec<u8> {
 }
 
 #[test]
-fn a_native_turn_asks_the_target_what_pythons_asked_in_the_same_order() {
+fn a_native_turn_asks_the_target_what_the_captured_one_did_in_the_same_order() {
     let fixture = fixture();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -1336,7 +1338,7 @@ fn a_native_turn_asks_the_target_what_pythons_asked_in_the_same_order() {
         // Key for key, in the same order.
         assert_eq!(
             serde_json::to_string(&one.request).unwrap(),
-            // Python was asked on `main`, where the version is 0.0.0; a release says its own.
+            // It was captured on `main`, where the version is 0.0.0; a release says its own.
             serde_json::to_string(&expected["request"])
                 .unwrap()
                 .replace(

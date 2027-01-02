@@ -303,6 +303,37 @@ async fn one_no_longer_prepared_is_ended() {
     until("it was left running", async || is_gone(&pid)).await;
 }
 
+/// A harness driver of another protocol is refused by its name before it is asked to prepare itself;
+/// an env driver, which starts nobody's CLI, says nothing of who does.
+#[tokio::test]
+async fn one_of_another_protocol_is_not_prepared() {
+    for (answer, why) in [
+        (
+            json!({"protocol": "1"}),
+            "is written for an earlier protocol",
+        ),
+        (
+            json!({"protocol": "2", "starts": "owner"}),
+            "speaks protocol \"2\"",
+        ),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let says = json!({"driver.hello": {"answer": answer}}).to_string();
+        let one = harness(root.path(), &says);
+        let refused = pool(None).prepare(&one, &CancellationToken::new()).await;
+        let refused = refused.unwrap_err();
+        assert!(
+            refused.contains(&format!("The harness driver one {why}")),
+            "{refused}"
+        );
+        assert!(refused.contains("author"), "{refused}");
+        assert_eq!(
+            (hellos(root.path()), heard(root.path(), "driver.prepare")),
+            (1, 0)
+        );
+    }
+}
+
 /// Every process of a harness driver has ended once they are closed, one that hangs
 /// as it ends among them: at rest, renewed, or used on by somebody where its package is another.
 #[tokio::test]

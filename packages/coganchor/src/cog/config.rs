@@ -1,9 +1,7 @@
-//! A session's settings, checked. Port of `AnchorConfig` and `argv.settings` in
-//! `hmz.coganchor.{anchor,argv}`. [Unit 12]
+//! A session's settings, checked.
 //!
-//! What the command line says is read here and refused here, as `AnchorConfig.__post_init__`
-//! refuses it (anchor.py:276-371): settings no session could run under are bad arguments, and
-//! [`crate::cog::run`] exits 2 with usage for them, as argparse does.
+//! What the command line says is read here and refused here: settings no session could run under
+//! are bad arguments, and [`crate::cog::run`] exits 2 with usage for them, as argparse does.
 
 use std::ffi::OsString;
 use std::io;
@@ -138,7 +136,7 @@ impl AnchorConfig {
     ///
     /// `REAL` is `--remote-path` where given, whatever the target; a `local:` target's own
     /// path otherwise, since any other target's path is something else of its own -- a
-    /// ticket, a container's daemon (`AnchorConfig.mount`, anchor.py:468-485).
+    /// ticket, a container's daemon.
     pub fn export(&self) -> String {
         let real = self
             .remote_path
@@ -172,7 +170,7 @@ impl AnchorConfig {
     }
 }
 
-/// Refuses what `AnchorConfig.__post_init__` refuses (anchor.py:276-346), `harness` being
+/// Refuses settings that no session could run under, `harness` being
 /// [`AnchorConfig::harnessed`] and `net` the `--net` as written.
 pub fn refused(config: &AnchorConfig, harness: &Target, net: &str) -> Result<(), String> {
     if config.native && harness.scheme != "local" {
@@ -279,7 +277,7 @@ pub fn refused(config: &AnchorConfig, harness: &Target, net: &str) -> Result<(),
     Ok(())
 }
 
-/// `AnchorConfig._fenceable` (anchor.py:348-371): a fence this session could not hold.
+/// Refuses a fence this session could not hold.
 fn fenceable(fence: &Fence, harness: &str, net_remote: bool) -> Result<(), String> {
     if fence.drawn.is_empty() {
         return Err(
@@ -403,8 +401,7 @@ pub fn py_repr(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    //! The validation, `export()` and pair cases of `hmz/tests/unit/coganchor/test_anchor.py` and
-    //! `test_argv.py`. Targets are written out rather than parsed, `Target::parse` being
+    //! The validation, `export()` and the pairs. Targets are written out rather than parsed, `Target::parse` being
     //! unit 7's; the cases that go through it are ignored until it lands.
 
     use super::*;
@@ -769,6 +766,7 @@ mod tests {
             "--tell=relative",
             "--target-path=relative",
             "--target-path=/a:/b",
+            "--target-path=/a\n/b",
             "--target=nonsense://x",
             "--harness=nowhere",
         ] {
@@ -802,17 +800,21 @@ mod tests {
             assert_eq!(taken.is_ok(), native.is_empty(), "{taken:?}");
         }
         AnchorConfig::from_args(&args(&[home, "claude"])).unwrap();
+        // Nor is one refused to a CLI that runs where its work is, on a machine of its own.
+        let taken = AnchorConfig::from_args(&args(&["--harness=same", home, "claude"])).unwrap();
+        assert!(taken.home.is_some());
         let with_target_paths = AnchorConfig::from_args(&args(&[
             "--target=ssh://box",
             "--native",
             "--target-path=~/bin",
+            "--target-path=~",
             "--target-path=/opt/tools/bin",
             "claude",
         ]))
         .unwrap();
         assert_eq!(
             with_target_paths.target_paths,
-            vec!["~/bin".to_owned(), "/opt/tools/bin".to_owned()]
+            ["~/bin", "~", "/opt/tools/bin"]
         );
     }
 }

@@ -31,7 +31,7 @@ _OTHER = {"name": "other", "id": "", "routes": ["unix:"]}
 
 
 @pytest.fixture
-def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` alone on PATH, asked what it runs, and a project to serve."""
     project = install(tmp_path, monkeypatch)
     # The home it gives the CLI is this machine's home, which the daemon's own settings are of.

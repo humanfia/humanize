@@ -22,7 +22,7 @@ from urllib.parse import parse_qs
 import litellm
 import pytest
 
-from hmz.coganchor.agents import Failed
+from hmz.harnessdrivers._engine.event import Failed
 from hmz.harnessdrivers.engine import litellm_params
 from litellm_driver import litellm_agent
 from litellm_driver.litellm_agent import (

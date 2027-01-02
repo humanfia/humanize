@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import types
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self, cast
+from typing import TYPE_CHECKING, Any, Self
 
 import pytest
 import yaml
@@ -20,32 +19,21 @@ from dsh_driver.agent import (
     native_ready,
 )
 from dsh_driver.skilling import configuration
-from hmz.coganchor import fence
-from hmz.coganchor.agents import (
-    AgentBase,
-    Failed,
-    SessionBase,
-    driver,
-)
-from hmz.coganchor.agents.event import Unrecoverable
-from hmz.coganchor.agents.skills import Loaded
-from hmz.coganchor.anchor import AnchorConfig
-from hmz.coganchor.fence import Fence
-from hmz.coganchor.holding import Reporter
-from hmz.coganchor.machines import AnchoredConfig
 from hmz.drivers._internal.model.accounts import Provider
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
+from hmz.harnessdrivers._engine.harnessed import driver
+from hmz.harnessdrivers._engine.skills import Loaded
 from tests.support import standing
-from tests.support.coganchor.doubles_core import Run
-from tests.support.coganchor.doubles_u4 import fenceable
-from tests.support.coganchor.doubles_u5 import configured, heard
+from tests.support.harness.doubles_core import Run
+from tests.support.harness.doubles_u5 import configured, heard
 
-from ..support import client
+from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from hmz.coganchor.agents.event import Event
-    from hmz.coganchor.controller import Turn
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
+    from hmz.harnessdrivers._engine.event import Event
 
 
 @pytest.fixture(autouse=True)
@@ -57,7 +45,7 @@ def _alone(
     Named to come before this module's other autouse fixtures, which pytest runs in the
     order of their names: they set up on top of it, as they did under the unit conftest.
     """
-    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 @dataclass(frozen=True)
@@ -158,7 +146,10 @@ class _Harness:
     def __init__(self, runtime: _Runtime, **made: Any) -> None:
         self.made = made
         self.launch: tuple[str, ...] = made["_launch_args"]
-        written = Path(_option(self.launch, "--patch")).read_text(encoding="utf-8")
+        # Beside what has its owner start the runtime, whose command is said to nobody else.
+        patches = Path(self.launch[3]).parent.glob("hmz.*/humanize.patch.yml")
+        self.patched = max(patches, key=lambda one: one.stat().st_mtime_ns)
+        written = self.patched.read_text(encoding="utf-8")
         self.patch: list[dict[str, Any]] = (
             yaml.safe_load(written.replace("!!js ", "")) or []
         )
@@ -169,8 +160,6 @@ class _Harness:
 
     def start(self) -> None:
         self.started = True
-        if self.runtime.carrying is not None:
-            self.runtime.carrying(self)
 
     def close(self) -> None:
         self.closed = True
@@ -179,17 +168,6 @@ class _Harness:
         if self.runtime.unresumable is not None:
             raise self.runtime.unresumable
         self.runtime.resumed.append((self, session_id))
-
-
-#: The module a runtime the controller holds is carried by, in a process the SDK spawns.
-_CARRIER = "hmz.coganchor.launch"
-
-
-def _option(argv: tuple[str, ...], flag: str) -> str:
-    if argv[1:3] == ("-EPm", _CARRIER):
-        # A runtime the controller holds, carried by a process the SDK spawns.
-        argv = tuple(json.loads(argv[3])["argv"])
-    return argv[argv.index(flag) + 1]
 
 
 @dataclass
@@ -206,8 +184,6 @@ class _Runtime:
     prompts: list[tuple[str, list[dict[str, Any]]]] = field(
         default_factory=list[tuple[str, list[dict[str, Any]]]]
     )
-    #: What the process the SDK spawns for a runtime does as it starts, where a test says.
-    carrying: Callable[[_Harness], None] | None = None
 
 
 @pytest.fixture
@@ -258,8 +234,10 @@ def made() -> Iterator[Callable[..., DshAgent]]:
         if session is not None and session not in sessions:
             sessions.append(session)
 
-    def make(**said: Any) -> DshAgent:
+    def make(held: Held | None = None, **said: Any) -> DshAgent:
         agent = DshAgent(DshAgentConfig(**configured("deepseek-v4", said)))
+        if held is not None:
+            held.on(agent)
         agent.watch(hold)
         return agent
 
@@ -330,11 +308,6 @@ def test_the_runtime_is_started_where_the_session_works_with_its_key(
     assert started["model"] == "deepseek-v4"
     assert started["reasoning_effort"] == "high"
     assert started["cwd"] == str(tmp_path)
-    # The bundled runtime under the SDK's own profile, with Humanize's patch over it.
-    assert harness.launch[-5:-1] == ("/dsh/runtime.js", "--profile", "sdk", "--patch")
-    node = harness.launch[-6]
-    # `node` by name, or by the path a machine that keeps it off `PATH` has it at.
-    assert Path(node).name == "node"
     env = started["env"]
     assert env["DEEPSEEK_API_KEY"] == "test-key"
     assert env["DSH_PERMISSION_MODE"] == "danger-full-access"
@@ -493,27 +466,30 @@ def test_only_a_compression_other_than_the_sdks_own_is_patched_in(
     compression: str,
     patch: list[dict[str, Any]],
 ) -> None:
-    """An agent at every one of the SDK's own settings is told nothing over its profile."""
+    """An agent at every one of the SDK's own settings is told its permission alone."""
     agent = made(session_compression=compression)
 
     _turn(agent.new(tmp_path))
 
-    assert runtime.harnesses[0].patch == patch
+    pinned, *rest = runtime.harnesses[0].patch
+    assert pinned["id"] == "permission"
+    assert rest == patch
 
 
-def test_a_fenced_agent_is_pinned_at_full_access_whatever_preset_its_home_picks(
+@pytest.mark.parametrize("held", [Held(online=False), None])
+def test_an_agent_is_pinned_at_full_access_whatever_preset_its_home_picks(
     made: Callable[..., DshAgent],
     runtime: _Runtime,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     dsh_home: Path,
+    held: Held | None,
 ) -> None:
     """A person's own default preset would ask approvals nobody here answers."""
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     settings = "permission:\n  defaultPreset: workspace-write\n"
     (dsh_home / "settings.yaml").write_text(settings)
 
-    _turn(made(fence=Fence(online=False)).new(tmp_path))
+    _turn(made(held=held).new(tmp_path))
 
     (pinned,) = [one for one in runtime.harnesses[0].patch if one["id"] == "permission"]
     presets = pinned["config"]["presets"]
@@ -533,55 +509,13 @@ def test_a_fenced_runtime_loads_and_unpacks_only_in_its_agents_own_directories(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    agent = made(fence=Fence(online=False))
+    agent = made(held=Held(online=False))
 
     _turn(agent.new(tmp_path))
 
     (harness,) = runtime.harnesses
     assert harness.made["env"]["PKG_NATIVE_CACHE_PATH"] == str(agent.unpacked())
-    assert Path(_option(harness.launch, "--patch")).is_relative_to(agent.given())
-
-
-def test_a_session_is_written_down_as_each_runtime_it_ran_in_reported_its_fence(
-    made: Callable[..., DshAgent],
-    runtime: _Runtime,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    backends = iter(["landlock", "bwrap"])
-
-    def carried(harness: _Harness) -> None:
-        # As `hmz.coganchor.launch` carries the runtime's turn: the fence it was answered
-        # with, reported as the report's name is taken away, and then nothing more.
-        spec = json.loads(harness.launch[harness.launch.index(_CARRIER) + 1])
-        turn = types.SimpleNamespace(pid=None, backend=next(backends), fenced=())
-        told = Reporter.into(spec["report"], cast("Turn", turn))
-        assert told is not None
-        told.close()
-
-    runtime.carrying = carried
-    agent = made(fence=Fence(online=False))
-    agent.epic = run = Run(tmp_path)
-    session = agent.new(tmp_path)
-
-    _turn(session)
-    session.effort = "high"  # which a runtime of its own takes the next turn at
-    _turn(session)
-
-    assert [(holder or {}).get("backend") for _, holder in run.holders] == [
-        "landlock",
-        "bwrap",
-    ]
-
-
-def test_an_agent_no_fence_holds_keeps_its_homes_own_preset(
-    made: Callable[..., DshAgent], runtime: _Runtime, tmp_path: Path
-) -> None:
-    _turn(made().new(tmp_path))
-
-    assert all(one["id"] != "permission" for one in runtime.harnesses[0].patch)
+    assert harness.patched.is_relative_to(agent.given())
 
 
 @pytest.mark.parametrize(
@@ -837,8 +771,8 @@ def test_a_project_env_file_names_no_base_url_for_the_runtime(
         "DEEPSEEK_API_KEY=from-the-project\n"
         "DEEPSEEK_BASE_URL=https://elsewhere.example\n"
     )
-    there = AnchorConfig(target="ssh://box", workspace=str(project))
-    agent = made(**({"machine": AnchoredConfig(anchor=there)} if afar else {}))
+    agent = made()
+    _owned(tmp_path, agent, cwd=project, afar=afar)
 
     _turn(agent.new(project))
 
@@ -884,7 +818,7 @@ def test_the_users_own_base_url_stands_over_a_project_env_file(
         (None, "DEEPSEEK_BASE_URL=http://[::1]:8080/v1\n", "[::1]:8080"),
     ],
 )
-def test_a_fence_lets_through_the_endpoint_an_installed_dsh_is_pointed_at(
+def test_an_owner_is_asked_for_the_endpoint_an_installed_dsh_is_pointed_at(
     made: Callable[..., DshAgent],
     monkeypatch: pytest.MonkeyPatch,
     dsh_home: Path,
@@ -892,40 +826,14 @@ def test_a_fence_lets_through_the_endpoint_an_installed_dsh_is_pointed_at(
     dotenv: str | None,
     host: str | None,
 ) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     if settings is not None:
         (dsh_home / "settings.yaml").write_text(settings)
     if dotenv is not None:
         (dsh_home / ".env").write_text(dotenv)
 
-    held = made(fence=Fence(online=False)).fenced()
-
-    assert held is not None
     # The settings' endpoint is the one dsh uses, ahead of its home's `.env`.
-    assert (host or "proxy.example:8443") in held.hosts
-    if settings is not None and dotenv is not None:
-        assert "dotenv.example" not in held.hosts
-
-
-def test_a_fence_under_an_account_is_left_to_the_account(
-    made: Callable[..., DshAgent], monkeypatch: pytest.MonkeyPatch, dsh_home: Path
-) -> None:
-    monkeypatch.setattr(fence, "enforceable", fenceable)
-    (dsh_home / "settings.yaml").write_text(
-        "llm-deepseek:\n  baseURL: https://proxy.example/v1\n"
-    )
-    account = Provider(cli="dsh", name="mine", way="key", env={"DEEPSEEK_API_KEY": "k"})
-
-    def find(cli: str, name: str) -> Provider | None:
-        del cli
-        return account if name == account.name else None
-
-    monkeypatch.setattr("hmz.coganchor.providers.find", find)
-
-    held = made(provider="mine", fence=Fence(online=False)).fenced()
-
-    assert held is not None
-    assert "proxy.example" not in held.hosts
+    agent = made(held=Held(online=False))
+    assert agent.hosts() == [host or "proxy.example:8443"]
 
 
 def _skill(at: Path, name: str, *resources: str) -> Loaded:
@@ -991,7 +899,7 @@ def test_flow_skills_are_a_provider_of_their_own_beside_the_stock_one(
     (harness,) = runtime.harnesses
     # The runtime's home is the user's, which the stock row reads as it always does.
     assert _stock(harness) == []
-    beside = Path(_option(harness.launch, "--patch")).parent
+    beside = harness.patched.parent
     assert _provided(harness) == {
         "providerName": f"humanize-{beside.name}",
         "includeDefaultRoots": False,
@@ -1024,7 +932,7 @@ def test_a_runtime_given_the_epics_home_still_reads_the_users_own_skills(
 ) -> None:
     """The stock row told the user's home and nothing else; the flow's in a row of its own."""
     agent = made()
-    agent.keeps = tmp_path / "epic" / "sessions"
+    _owned(tmp_path, agent, kept=str(tmp_path / "epic/sessions/dsh"))
     agent.loads([_skill(tmp_path / "flow", "review")])
 
     _turn(agent.new(tmp_path))
@@ -1043,7 +951,7 @@ def test_an_agent_with_no_flow_skills_kept_in_an_epic_reads_the_users_alone(
     made: Callable[..., DshAgent], runtime: _Runtime, tmp_path: Path, dsh_home: Path
 ) -> None:
     agent = made()
-    agent.keeps = tmp_path / "epic" / "sessions"
+    _owned(tmp_path, agent, kept=str(tmp_path / "epic/sessions/dsh"))
 
     _turn(agent.new(tmp_path))
 
@@ -1089,7 +997,7 @@ def test_two_sessions_carry_their_own_subsets_and_take_them_away_when_closed(
     first, second = runtime.harnesses
     assert _lodged(first) == {"review": ["SKILL.md"]}
     assert _lodged(second) == {"write": ["SKILL.md"]}
-    held = Path(_option(first.launch, "--patch")).parent
+    held = first.patched.parent
     reading.close()
     assert not held.exists()
     assert _lodged(second) == {"write": ["SKILL.md"]}
@@ -1139,10 +1047,8 @@ def test_a_fenced_agent_is_given_only_what_its_fence_reads_of_its_skills(
 ) -> None:
     """Only what the agent may read of its skills is copied, a link in one as a link.
 
-    A link to what it may not read is left out, and a skill reached through a link the agent
-    could have made altogether.
+    A link to what it may not read is left out, and a skill that leads there altogether.
     """
-    monkeypatch.setattr(fence, "enforceable", fenceable)
     work = tmp_path / "work"
     flow = work / "flow"
     review = _skill(flow, "review")
@@ -1152,7 +1058,13 @@ def test_a_fenced_agent_is_given_only_what_its_fence_reads_of_its_skills(
     (review.at / "notes").symlink_to(secret)
     (review.at / "alias").symlink_to("SKILL.md")
     (flow / "write").symlink_to(_skill(tmp_path / "elsewhere", "write").at)
-    agent = made(fence=Fence(write=(str(work),), deny=(str(secret),), online=False))
+    agent = made(
+        held=Held(
+            write=(str(work),),
+            deny=(str(secret), str(tmp_path / "elsewhere")),
+            online=False,
+        )
+    )
     agent.loads([review, Loaded("write", flow / "write", "flow")])
 
     _turn(agent.new(work))
@@ -1202,7 +1114,7 @@ def test_a_user_can_disable_the_stock_skill_provider(
     _user_patch(dsh_home, "- id: skill-filesystem\n  disabled: true\n")
     assert configuration(dsh_home) is None
     agent = made()
-    agent.keeps = tmp_path / "epic"
+    _owned(tmp_path, agent, kept=str(tmp_path / "epic/dsh"))
     agent.loads([_skill(tmp_path / "flow", "review")])
     _turn(agent.new(tmp_path))
     assert _stock(runtime.harnesses[0]) == [
@@ -1229,7 +1141,7 @@ def test_only_skill_configuration_is_carried_to_an_epic(
         "    customSkillDirs: [custom]\n    includeDefaultRoots: false\n",
     )
     agent = made()
-    agent.keeps = tmp_path / "epic"
+    _owned(tmp_path, agent, kept=str(tmp_path / "epic/dsh"))
     _turn(agent.new(tmp_path))
     assert _stock(runtime.harnesses[0]) == [
         {"id": "skill-filesystem", "config": configuration(dsh_home)}
@@ -1259,7 +1171,97 @@ def test_unsupported_skill_configuration_is_refused_without_enabling_defaults(
 ) -> None:
     _user_patch(dsh_home, f"- id: skill-filesystem\n  {setting}\n")
     agent = made()
-    agent.keeps = tmp_path / "epic"
+    _owned(tmp_path, agent, kept=str(tmp_path / "epic/dsh"))
     with pytest.raises(ValueError, match="dsh skill provider"):
         _turn(agent.new(tmp_path))
     assert runtime.harnesses == []
+
+
+# ------------------------------------------------------------- started by its owner
+
+
+def _owned(tmp_path: Path, agent: DshAgent, **over: Any) -> Scripted:
+    """An agent whose owner starts its runtime, and that owner."""
+    owner = Scripted(tmp_path, tmp_path / "dsh-home")
+    for name in ("given", "unpacked"):
+        (tmp_path / name).mkdir(exist_ok=True)
+        over.setdefault(name, str(tmp_path / name))
+    cwd, rules = over.pop("cwd", tmp_path), over.pop("rules", None)
+    agent.owned = owner.session(cwd, rules, **over)
+    return owner
+
+
+@pytest.mark.parametrize("rules", [None, (("/", "read"),)])
+def test_the_sdk_is_given_what_has_the_owner_start_the_runtime(
+    made: Callable[..., DshAgent],
+    runtime: _Runtime,
+    tmp_path: Path,
+    rules: tuple[tuple[str, str], ...] | None,
+) -> None:
+    agent = made()
+    owner = _owned(tmp_path, agent, rules=rules)
+    session = agent.new()
+
+    _turn(session)
+
+    (harness,) = runtime.harnesses
+    assert harness.launch[1] == "-IS"
+    assert Path(harness.launch[2]).name == "relay.py"
+    assert Path(harness.launch[3]).parent == tmp_path / "given"
+    # Its command is nowhere but with the owner: whoever reads this one's learns no more.
+    assert len(harness.launch) == 4
+    started = harness.made
+    assert (started["cwd"], started["runtime_cwd"]) == (str(tmp_path), str(Path.cwd()))
+    assert started["env"]["PKG_NATIVE_CACHE_PATH"] == str(tmp_path / "unpacked")
+    assert harness.patch[0]["id"] == "permission"
+    assert owner.asked == []
+    session.close()
+    assert harness.closed
+
+
+@pytest.mark.parametrize(
+    ("where", "said", "host"),
+    [
+        ("settings.yaml", "llm-deepseek: {baseURL: 'https://mine.example/v1'}", True),
+        (".env", "DEEPSEEK_BASE_URL=https://mine.example/v1", True),
+        (None, "DEEPSEEK_BASE_URL=https://theirs.example/v1", False),
+    ],
+)
+def test_an_owner_is_asked_for_the_host_the_users_own_files_name_alone(
+    made: Callable[..., DshAgent],
+    dsh_home: Path,
+    tmp_path: Path,
+    where: str | None,
+    said: str,
+    host: bool,
+) -> None:
+    """And for none that a project's do."""
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / ".env" if where is None else dsh_home / where).write_text(said)
+    agent = made()
+    agent.env_vars = {"DEEPSEEK_BASE_URL": "https://flows.example/v1"}
+    _owned(tmp_path, agent, cwd=str(project), online=False)
+
+    assert agent.hosts() == (["mine.example"] if host else [])
+
+
+def test_an_owner_is_asked_for_no_host_of_an_account(
+    made: Callable[..., DshAgent],
+    dsh_home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Which the owner lets through by itself."""
+    (dsh_home / ".env").write_text("DEEPSEEK_BASE_URL=https://mine.example/v1")
+    account = Provider(cli="dsh", name="mine", way="key", env={"DEEPSEEK_API_KEY": "k"})
+
+    def find(cli: str, name: str) -> Provider | None:
+        del cli
+        return account if name == account.name else None
+
+    monkeypatch.setattr("hmz.harnessdrivers._engine.providers.find", find)
+    agent = made(provider="mine")
+    _owned(tmp_path, agent, online=False)
+
+    assert agent.hosts() == []

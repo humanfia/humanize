@@ -21,13 +21,6 @@ pub(super) const ANSWERING: Duration = Duration::from_secs(5);
 /// What a host that is going, or has gone, refuses what it is asked with.
 pub const CLOSED: &str = "this host has closed";
 
-/// The setting that has every finite cost cap held strictly: off only where absent or false,
-/// so that one misspelt is not read as off.
-const STRICT: &str = "strict_cost_caps";
-/// The first protocols whose runners say what a start is called, and hold strict cost caps.
-const NAMING: (u64, u64) = (4, 5);
-const STRICTNESS: (u64, u64) = (4, 13);
-
 /// One host this daemon took on, reached down its link.
 pub struct Hosted {
     pub workspace: String,
@@ -55,7 +48,7 @@ impl Hosted {
         let text = |name: &str| said[name].as_str().unwrap_or("").to_owned();
         let (workspace, slot) = (text("workspace"), text("slot"));
         let own: Option<pep440_rs::Version> = env!("CARGO_PKG_VERSION").parse().ok();
-        // Runners before 0.4.1 say no version, and one that cannot be read is no better.
+        // One that cannot be read is taken for an earlier one.
         let theirs: Option<pep440_rs::Version> = text("version").parse().ok();
         let about = json!({
             "pid": said["pid"], "workspace": workspace, "started": said["started"],
@@ -218,30 +211,6 @@ impl Hosted {
             "The host (pid {}) runs an earlier release of hmz, so once its runs end, run \
              `{stop}` on the daemon's machine ({machine}) and retry.",
             self.said["pid"]
-        )))
-    }
-
-    /// Refuses an epic's start to a runner that cannot carry it out as this daemon says it will:
-    /// one that cannot say what the start is called, or, where these `settings` hold cost caps
-    /// strictly, cannot hold them so. One of an earlier release is refused as it is asked.
-    pub fn starts_epics(&self, settings: &Value) -> Result<(), RpcError> {
-        if self.older {
-            return Ok(());
-        }
-        let spoken = self.said["protocol"].as_str().unwrap_or("");
-        let version = semver::Version::parse(spoken).ok();
-        let version = version.map_or((0, 0), |one| (one.major, one.minor));
-        let strict = !matches!(settings.get(STRICT), None | Some(Value::Bool(false)));
-        let cannot = if version < NAMING {
-            "say what a start is called"
-        } else if version < STRICTNESS && strict {
-            "hold strict cost caps"
-        } else {
-            return Ok(());
-        };
-        Err(RpcError::conflict(format!(
-            "This host's runner speaks protocol {spoken}, which cannot {cannot}: stop the host, \
-             and start the epic again."
         )))
     }
 

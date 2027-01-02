@@ -79,13 +79,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.host import named_merger
+from hmz.harnessdrivers._shared.placed import is_there
 from hmz.harnessdrivers.engine import (
     EVERYWHERE,
     SUBAGENTS,
     AgentBase,
     AgentConfig,
     CommandSessionBase,
+    Edits,
     Event,
     Failed,
     Moment,
@@ -93,29 +94,21 @@ from hmz.harnessdrivers.engine import (
     Unserved,
     Usage,
     backends,
-    merged,
     models,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator, Mapping
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.types import Model
-    from hmz.coganchor.types import (
-        ReflectiveToolProtocol as ReflectiveTool,
-    )
-    from hmz.harnessdrivers.engine import (
-        Fence,
-    )
+    from hmz.harnessdrivers.engine import Model
 
 #: What the CLI is installed as. Its installer writes two names and this is the one that can
 #: only be this CLI: `agent` is a name anything on a machine could have taken.
 _COMMAND = "cursor-agent"
 
-#: What a fenced turn is run with, whatever its fence writes, and said to no other turn, in
-#: Cursor's own vocabulary:
+#: What every turn is run with, whatever its fence writes, in Cursor's own vocabulary:
 #: `--force` is Run Everything, which asks nothing, and `--sandbox disabled` leaves Cursor's
 #: own sandbox out of it. Its command line has no flag that withholds the tools that write
 #: files while keeping the shell -- what it takes away is all or nothing, `--mode plan` and
@@ -125,10 +118,6 @@ _COMMAND = "cursor-agent"
 #: that fence (see the module) and because, under an anchor, the command it wraps is run on
 #: the target while the wrapper opens its user namespace here, which this machine may not lend
 #: and which holds nothing of the target either way.
-#:
-#: A turn nobody fenced, one driven by hand, is not given this or any other flag, and runs in
-#: the posture `cursor-agent` keeps for a turn nobody has said anything about: what it asks
-#: before, what it runs itself, which sandbox it opens in.
 #:
 #: What a team's admin may forbid of this is kept on Cursor's servers, set in its dashboard and
 #: fetched with the sign-in as a run starts: no file on this machine says it and no command of
@@ -440,77 +429,48 @@ def effort_flag(model: str, effort: str, *, grok: bool) -> tuple[str, ...]:
     return ("--effort", _GROK_RUNGS.get(effort, effort))
 
 
-@named_merger("cursor-agent:servers")
 def _served(
-    home: Path,
     given: dict[str, Any],
-    readable: Callable[[str], bool],
-    writable: Callable[[str], bool],
-) -> None:
-    """Puts the flow's callbacks among the user's MCP servers, in a virtual home's `mcp.json`.
+) -> Callable[[Mapping[str, str | None]], dict[str, str]]:
+    """The flow's callbacks among the user's MCP servers, as the home's own `mcp.json`.
 
-    The home's `mcp.json` is a copy of the user's own (:attr:`~hmz.harnessdrivers.Profile.
-    rewrites`), made only where the agent may read theirs, and theirs is never written. Their
-    servers stay, bar one of the same name as Humanize's, which this one stands in for while the
-    run lasts. A server here is the user's level, which Cursor runs with no per-project
-    approval, so nothing of a workspace's own is approved by it.
+    Theirs is never written, and is asked of the owner, which answers with it only where the
+    agent may read it. Their servers stay, bar one of the same name as Humanize's, which this one
+    stands in for while the run lasts. A server here is the user's level, which Cursor runs with
+    no per-project approval, so nothing of a workspace's own is approved by it.
 
     Args:
-      home: The virtual home, whose copy is not there for a user with no file of their own or
-        one the agent may not read.
       given: The servers to add, by name, as :meth:`~hmz.harnessdrivers.engine.Toolbox.config`
         says them under `mcpServers`.
-      readable: What the agent may read, which this merge has no need to ask.
-      writable: What it may write, which it has no need to ask either.
 
-    Raises:
-      Unrecoverable: If the user's `mcp.json` is there and is not a JSON object whose
-        `mcpServers` is one. Refused rather than written over: Cursor reads a file it cannot
-        parse as no servers at all, so a turn run against it would be run without theirs.
+    Returns:
+      What makes the home's `mcp.json` of the user's. It raises :class:`~hmz.harnessdrivers.
+      engine.Unrecoverable` if theirs is there and is not a JSON object whose `mcpServers` is
+      one. Refused rather than written over: Cursor reads a file it cannot parse as no servers
+      at all, so a turn run against it would be run without theirs.
     """
-    del readable, writable
-    at = home / _SERVERS
-    try:
-        raw: object = json.loads(at.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        raw = {}
-    except (OSError, UnicodeError, ValueError) as unread:
-        said = (
-            f"{_COMMAND}: the user's {_SERVERS} cannot be read as JSON ({unread}), so the "
-            "flow's own tools cannot be added to a copy of it"
-        )
-        raise Unrecoverable(1, [_COMMAND], "", said) from unread
-    held = cast("dict[str, Any]", raw) if isinstance(raw, dict) else None
-    theirs: object = {} if held is None else held.get("mcpServers") or {}
-    if held is None or not isinstance(theirs, dict):
-        said = f"{_COMMAND}: the user's {_SERVERS} is not a JSON object of mcpServers"
-        raise Unrecoverable(1, [_COMMAND], "", said)
-    held["mcpServers"] = cast("dict[str, Any]", theirs) | given
-    # Unlinked first all the same, so that whatever is there, what is written is the home's.
-    at.unlink(missing_ok=True)
-    at.write_text(json.dumps(held, indent=2) + "\n", encoding="utf-8")
 
+    def files(read: Mapping[str, str | None]) -> dict[str, str]:
+        said = read[_SERVERS]
+        try:
+            raw: object = {} if said is None else json.loads(said)
+        except ValueError as unread:
+            why = (
+                f"{_COMMAND}: the user's {_SERVERS} cannot be read as JSON ({unread}), so "
+                "the flow's own tools cannot be added to a copy of it"
+            )
+            raise Unrecoverable(1, [_COMMAND], "", why) from unread
+        held = cast("dict[str, Any]", raw) if isinstance(raw, dict) else None
+        theirs: object = {} if held is None else held.get("mcpServers") or {}
+        if held is None or not isinstance(theirs, dict):
+            why = (
+                f"{_COMMAND}: the user's {_SERVERS} is not a JSON object of mcpServers"
+            )
+            raise Unrecoverable(1, [_COMMAND], "", why)
+        held["mcpServers"] = cast("dict[str, Any]", theirs) | given
+        return {_SERVERS: json.dumps(held, indent=2) + "\n"}
 
-def _unasked(config: AgentConfig) -> None:
-    """Refuses the flow's callbacks to an agent whose turns are not run asking nothing.
-
-    A turn nobody fenced is given none of :data:`_UNASKED`, and a print run without `--force`
-    declines whatever it would have asked about -- an MCP tool among them, unless the user's
-    own permission rules happen to allow it. So the model would be shown the flow's tools and
-    refused each call of them, which is a flow quietly not doing what it says.
-
-    Args:
-      config: What the agent is configured with.
-
-    Raises:
-      Unserved: If it is held to no fence.
-    """
-    if config.fence is None:
-        raise Unserved(
-            f"{_COMMAND}: a turn held to no permission is not run with --force, and a print "
-            "run without it declines every MCP tool call it would have asked about, the "
-            "flow's own tools among them; give this agent a permission to offer it tools"
-        )
+    return files
 
 
 class CursorSession(CommandSessionBase):
@@ -601,7 +561,7 @@ class CursorSession(CommandSessionBase):
             # worked on here in its copy, and the far path is one this machine may not have.
             "--workspace",
             self._workspace(),
-            *(_UNASKED if configured.fence is not None else ()),
+            *_UNASKED,
         ]
         if getattr(configured, "trust", True):
             # It asks before it trusts a workspace it has not seen, and there is nobody at a
@@ -621,32 +581,44 @@ class CursorSession(CommandSessionBase):
         # After `--`, so that a prompt opening with a dash is a prompt rather than a flag.
         return [*argv, "--", prompt], None
 
-    def offers(self, tools: Iterable[ReflectiveTool] | None) -> None:
+    def offers(self, tools: Iterable[Any] | None) -> None:
         """Says which of the flow's callbacks the agent may reach for, as every session does.
 
         Raises:
-          Unserved: If the agent is held to no fence (:func:`_unasked`).
+          NotImplementedError: If Cursor runs on the machine of its work, whose home is given no
+            file: its owner may open the session again with the CLI on this one. One on a third
+            machine is.
         """
-        if tools:
-            _unasked(self._agent.config)
+        if tools and is_there(self._agent):
+            raise NotImplementedError(
+                f"{_COMMAND} is offered the flow's mcp-mode tools anywhere but on the "
+                "machine of the work; pass no harness_env, or that of another machine"
+            )
         super().offers(tools)
 
-    def _merges(self) -> tuple[tuple[str, str], ...]:
+    def _edits(self) -> Edits | None:
         """The flow's callbacks, for the `mcp.json` of the home this turn is started in.
 
         Asked every turn, each being a process of its own in a home built for it: so a tool
         offered or taken back between two turns is in front of the next one, and a turn with
         nothing offered adds nothing to the copy of the user's file.
-
-        Raises:
-          Unserved: If callbacks are offered and the agent has since been configured with no
-            fence (:func:`_unasked`).
         """
         box = self._agent.toolbox
         if not box.offered():
-            return ()
-        _unasked(self._agent.config)
-        return (merged(_served, box.config()["mcpServers"]),)
+            return None
+        return Edits(reads=(_SERVERS,), files=_served(box.config()["mcpServers"]))
+
+    def _starts(self) -> dict[str, Any]:
+        """With where Cursor keeps its sign-in to write, beside what its home lets it.
+
+        On Linux the sign-in is not under `~/.cursor` but in `auth.json` under the directory
+        every program keeps its configuration in, and a token refreshed mid-turn is written
+        back there. A turn that may only read it would fail that write, and end with it.
+        """
+        configs = os.environ.get("XDG_CONFIG_HOME") or ""
+        if not os.path.isabs(configs):  # noqa: PTH117 -- one that is not counts as none said
+            configs = os.path.expanduser("~/.config")  # noqa: PTH111
+        return {"needs": {"write": [os.path.join(configs, "cursor")]}}  # noqa: PTH118
 
     def _stream(
         self, prompt: str, *, schema: type[BaseModel] | None = None
@@ -904,7 +876,11 @@ class CursorAgentConfig(AgentConfig):
 
 
 class CursorAgent(AgentBase):
-    """Cursor Agent, driven through its own command line, one run per turn."""
+    """Cursor Agent, driven through its own command line, one run per turn.
+
+    It holds itself to nothing of its permission, for the reasons the module says: all of it is
+    held from outside.
+    """
 
     #: Some of its models are listed twice, once as themselves and once with `-fast` on the
     #: end -- `composer-2.5-fast` -- which is the same thing every other backend here calls a
@@ -959,7 +935,7 @@ class CursorAgent(AgentBase):
             grok=grok,
         )
 
-    def refuses(self, fence: Fence) -> str:
+    def refuses(self, fence: Any) -> str:
         """Every fence that cuts the network, wherever Cursor would run.
 
         Asked of the fence as it was written rather than of what it comes to once Cursor's own
@@ -980,24 +956,6 @@ class CursorAgent(AgentBase):
             "model, where nothing here can tell them apart or switch them off; grant "
             f"it network=True to use {_COMMAND}"
         )
-
-    def natively(self, fence: Fence) -> Fence:
-        """The whole fence, to be held from outside, with where Cursor keeps its sign-in.
-
-        Nothing is enforced natively, for the reasons the module says. What is added is the
-        one place a turn writes that the fence does not already grant: on Linux the sign-in
-        is not under `~/.cursor` but in `auth.json` under the directory every program keeps
-        its configuration in, and a token refreshed mid-turn is written back there. A home
-        the fence only lets be read would fail that write, and the turn with it.
-
-        Args:
-          fence: The fence this agent is held to.
-
-        Returns:
-          `fence`, with that directory to write.
-        """
-        configs = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")  # noqa: PTH111
-        return fence.granting(write=[os.path.join(configs, "cursor")])  # noqa: PTH118
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> CursorSession:
         """Opens a new Cursor chat, in the directory it is given or in this one."""

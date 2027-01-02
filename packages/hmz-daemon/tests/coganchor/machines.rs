@@ -118,6 +118,13 @@ async fn files_are_read_and_written_whole() {
         (EntryKind::File, whole.len() as u64)
     );
     assert_eq!(stat.mode & 0o777, 0o640);
+    // Written again with none said, it keeps its own.
+    anchor
+        .write("/work/a/deep/one", &whole, None)
+        .await
+        .unwrap();
+    let again = anchor.stat("/work/a/deep/one").await.unwrap();
+    assert_eq!(again.mode & 0o777, 0o640);
     anchor.symlink("/work/a/link", "deep/one").await.unwrap();
     let mut names = anchor.list("/work/a").await.unwrap();
     names.sort_by(|one, next| one.0.cmp(&next.0));

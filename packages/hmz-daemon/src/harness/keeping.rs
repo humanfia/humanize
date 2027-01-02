@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::wire::harness::{Placement, Profile};
+use crate::seam::spot::Spot;
+use crate::wire::harness::Profile;
 use serde_json::json;
 
 use super::plan::Plan;
@@ -112,7 +113,7 @@ fn is_linked(profile: &Profile, sessions: &[String]) -> bool {
 
 /// The variables the CLI of a route is started with beside those of this process, None for one
 /// that is taken away: those of its account, and over them those its placement has for it.
-fn variables(plan: &Plan, placement: &Placement) -> BTreeMap<String, Option<String>> {
+fn variables(plan: &Plan, placement: &Spot) -> BTreeMap<String, Option<String>> {
     let account = plan.account.as_ref().and_then(|one| one.env.as_ref());
     let account = account.into_iter().flatten();
     let placed = placement.harness.as_ref();
@@ -125,14 +126,14 @@ fn variables(plan: &Plan, placement: &Placement) -> BTreeMap<String, Option<Stri
 }
 
 /// The own home of the CLI of a route, placed so.
-pub(super) fn own(plan: &Plan, profile: &Profile, placement: &Placement) -> PathBuf {
+pub(super) fn own(plan: &Plan, profile: &Profile, placement: &Spot) -> PathBuf {
     directory(profile, &variables(plan, placement))
 }
 
 /// Where a driver is to look for the conversations a CLI keeps in its own home: where that leads,
 /// as nobody else made it a link. But one in what an agent works in, or in what its run keeps, an
 /// agent may have made, so it is left for the driver to refuse.
-pub(super) fn found(home: &Path, placement: &Placement, sessions: &Path) -> PathBuf {
+pub(super) fn found(home: &Path, placement: &Spot, sessions: &Path) -> PathBuf {
     let home = std::path::absolute(home).unwrap_or_else(|_| home.to_owned());
     let real = |at: &Path| at.canonicalize().unwrap_or_else(|_| at.to_owned());
     let is_at = match (home.parent(), home.file_name()) {
@@ -166,7 +167,7 @@ impl Harnesses {
         &self,
         profile: &Profile,
         sessions: &Path,
-        (placement, ran): (&Placement, &str),
+        (placement, ran): (&Spot, &str),
     ) {
         let at = (placement.anchor.is_some(), ran);
         let is_told = [true, false].map(|able| is_kept(profile, at, able));
@@ -182,7 +183,7 @@ impl Harnesses {
         plan: &Plan,
         profile: Option<&Profile>,
         sessions: &Path,
-        (placement, ran): (&Placement, &str),
+        (placement, ran): (&Spot, &str),
     ) -> Option<PathBuf> {
         // A harness somebody added is the protocol's, which says nothing of where it keeps any.
         let profile = profile.filter(|_| plan.command.is_none())?;

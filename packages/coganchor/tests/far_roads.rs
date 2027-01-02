@@ -206,7 +206,7 @@ fn a_road_follows_the_hosts_ssh_config() {
     }
 }
 
-/// A job of a Slurm cluster is reached by `srun`, over the Python it is told of there.
+/// A job of a Slurm cluster is reached by `srun`.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_slurm_job_is_reached_by_srun() {
@@ -216,8 +216,7 @@ fn a_slurm_job_is_reached_by_srun() {
     fs::write(project.join("a.txt"), "a").unwrap();
     let mut control = machine.controlled();
 
-    let target = format!("slurm://101?python={}", python());
-    let anchor = control.anchor(&target, "/project", &project);
+    let anchor = control.anchor("slurm://101", "/project", &project);
     let ran = control.ran(
         json!({
             "anchor": anchor, "cwd": "/project", "env": {}, "tty": false,

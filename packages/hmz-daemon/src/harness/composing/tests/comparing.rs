@@ -145,7 +145,10 @@ impl Recorded {
         // Written by whoever recorded it too.
         let settings = root.join("home/.config/hmz/settings.toml");
         std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
-        std::fs::write(settings, "[sandbox]\nnative = []\n").unwrap();
+        // With what a person who added this harness's CLI would declare of it.
+        let state = said(&root.join("data/my-agent"));
+        let declared = format!("[clis.{id}]\ncommand = [\"my-agent\"]\nstate = [{state:?}]\n");
+        std::fs::write(settings, format!("[sandbox]\nnative = []\n{declared}")).unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread();
         let runtime = { runtime }.enable_all().build().unwrap();
         let echoes = |_: &_| Does::Echoes;
@@ -192,7 +195,12 @@ impl Recorded {
     /// Where such a session is put, as its placement says.
     fn put(&self, place: Place) -> Put {
         if place == Place::Here {
-            return Put::nowhere();
+            return Put {
+                place,
+                far: Far::default(),
+                found: None,
+                is_left: false,
+            };
         }
         Put {
             place,
@@ -203,8 +211,13 @@ impl Recorded {
                 harness: (place == Place::Apart).then(|| THIRD.to_owned()),
                 ..Far::default()
             },
-            found: (place == Place::There).then(|| Found {
-                home: "/home/there".to_owned(),
+            found: match place {
+                Place::There => Some("/home/there"),
+                Place::Apart => Some("/home/third"),
+                _ => None,
+            }
+            .map(|home| Found {
+                home: home.to_owned(),
                 moved: String::new(),
             }),
             is_left: false,
@@ -217,18 +230,33 @@ impl Recorded {
         if let (Some(account), "arguments") = (&mut account, &*case.variant) {
             account.args = Some(ADDED.map(str::to_owned).to_vec());
         }
+        if let (Some(account), "cloud") = (&mut account, &*case.variant) {
+            account.env = read(&if self.id == "omp" {
+                json!({
+                    "CLAUDE_CODE_USE_FOUNDRY": "1",
+                    "ANTHROPIC_FOUNDRY_RESOURCE": "a-resource",
+                })
+            } else {
+                json!({ "CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "eu-west-1" })
+            });
+        }
         let skill = match &*case.variant {
             "linked skill" => "flow/skills/linked",
             "skill led out" => "flow/skills/out",
             _ => "skills/note",
         };
         let kept = self.root.join("epic/sessions").join(&self.profile.name);
+        let is_added = case.is_added();
         Composer::new(Opened {
             places: &Places::resolve().unwrap(),
             settings: &json!({ "sandbox": { "native": native } }),
             profile: self.profile.clone(),
             harness: self.id.clone(),
-            program: self.profile.name.clone(),
+            program: match is_added {
+                true => self.at("data/my-agent/bin/my-agent"),
+                false => self.profile.name.clone(),
+            },
+            is_added,
             account,
             placement: read(&self.placement(case)),
             permission: read(&self.permission(case)),
@@ -254,6 +282,11 @@ impl Recorded {
 
     /// The permission of a case: one of every driver's, or of what the CLI of this one keeps.
     fn permission(&self, case: &Case) -> Value {
+        if case.variant == "declared state, home written" {
+            let granular = json!([{"path": "~", "access": "write"}]);
+            let preset = "workspace-write";
+            return json!({"preset": preset, "network": false, "granular": granular});
+        }
         if case.variant != "state denied" {
             return case.permission.clone();
         }
@@ -328,9 +361,15 @@ impl Recorded {
 
         let placing = Names::of(names.clone());
         let native = recorded["needs"]["native"] == true;
+        // What its driver says of the home alone, which the record of its engine has nothing of.
+        let mut own: Vec<Value> = Vec::new();
         let mut asked = json!({
-            "session_id": session, "argv": self.said(case, recorded), "native": native,
-            "answered": placing.placed(&json!(self.asks(recorded))),
+            "session_id": session, "argv": placing.placed(&self.said(case, recorded)),
+            "native": native,
+            "answered": placing.placed(&match &recorded["answered"] {
+                Value::Null => json!(self.asks(recorded)),
+                answered => answered.clone(),
+            }),
         });
         if !native && !recorded["needs"].is_null() {
             asked["needs"] = placing.placed(&recorded["needs"]);
@@ -340,6 +379,13 @@ impl Recorded {
                 .asks("home.open", json!({ "session_id": session }))
                 .await?;
             asked["home"] = home["home"].clone();
+            if let Some(at) = home["at"].as_str() {
+                let named = asked["answered"].as_array().into_iter().flatten();
+                let named = named.filter(|one| one[0].as_str().unwrap().starts_with("{home}"));
+                let names = Names::of(vec![(at.to_owned(), "{home}")]);
+                own = named.map(|one| names.placed(one)).collect();
+                asked["answered"] = names.placed(&asked["answered"]);
+            }
         }
         let answer = pair.asks("process.start", asked).await?;
         let calls = pair.far.calls().into_iter().rev();
@@ -361,6 +407,12 @@ impl Recorded {
         assert_eq!(turn["preload"].as_str(), preload.as_deref());
 
         let mut started = turn.clone();
+        for pair in &own {
+            assert!(
+                takes(&mut started, pair),
+                "{session}: {pair} is not answered"
+            );
+        }
         if let Some(told) = started["cog"]["tell"].as_str().map(PathBuf::from) {
             let within = self.root.join("run/hmz/told");
             assert!(told.starts_with(within), "{}", told.display());
@@ -407,7 +459,8 @@ impl Recorded {
     /// The words of a program, its own as a command: which on this machine is where the CLI is.
     fn words(&self, case: &Case, argv: &Value) -> Value {
         let mut argv: Vec<String> = read(argv);
-        if case.place.is_here() {
+        // One that a person added is asked for by where it is.
+        if case.place.is_here() && !case.is_added() {
             let is = Path::new(&argv[0]).canonicalize().unwrap();
             let found = &self.about["beside"][0]["program"];
             assert_eq!(Some(said(&is).as_str()), found.as_str());
@@ -416,10 +469,14 @@ impl Recorded {
         json!(argv)
     }
 
-    /// Checks what is this machine's own of a session whose work is mirrored here: the state and
-    /// the programs that the driver names, all of them and nothing else. Says what is not so.
-    fn local(&self, now: &Value) -> Vec<String> {
-        let home = said(&self.root.join("home"));
+    /// Checks what is answered on the machine of the CLI, of a session whose work is on another:
+    /// the state that its driver names and the CLI's own home, and where that is this machine its
+    /// programs, all of them and nothing else. Says what is not so.
+    fn local(&self, place: Place, now: &Value) -> Vec<String> {
+        let home = match place {
+            Place::Apart => "/home/third".to_owned(),
+            _ => said(&self.root.join("home")),
+        };
         let placed = |all: &Value| -> Vec<String> {
             let all = all.as_array().into_iter().flatten();
             let all = all.map(|one| one.as_str().unwrap().to_owned());
@@ -430,10 +487,19 @@ impl Recorded {
             .collect()
         };
         let names = Names::of(vec![(said(&self.root), "{root}")]);
-        let wants = [
-            ("local-path", placed(&self.about["mirror"]["state_paths"])),
-            ("local-exec", placed(&self.about["beside"][0]["programs"])),
-        ];
+        let mut state = placed(&self.about["mirror"]["state_paths"]);
+        let mut runs = state.clone();
+        if place == Place::Apart && !self.profile.home_dir.is_empty() {
+            // What an account moves it to is not given to a CLI there.
+            let own = format!("{home}/{}", self.profile.home_dir);
+            if !state.contains(&own) {
+                state.push(own);
+            }
+            runs.clone_from(&state);
+        } else {
+            runs.extend(placed(&self.about["beside"][0]["programs"]));
+        }
+        let wants = [("local-path", state), ("local-exec", runs)];
         let mut wrong = Vec::new();
         for (name, want) in wants {
             let has: Vec<String> = read(&match &now["cog"][name] {
@@ -473,6 +539,30 @@ fn home_of(said: &Value) -> &Value {
         Value::Null => &said["home"],
         home => home,
     }
+}
+
+/// Takes what is answered of a path out of what a program is started with, where it is there.
+fn takes(started: &mut Value, pair: &Value) -> bool {
+    let joined = || {
+        Some(json!(format!(
+            "{}={}",
+            pair[0].as_str()?,
+            pair[1].as_str()?
+        )))
+    };
+    for (under, name, one) in [
+        ("cred", "keep", Some(pair.clone())),
+        ("cog", "redirect", joined()),
+    ] {
+        let Some(all) = started[under][name].as_array_mut() else {
+            continue;
+        };
+        if let Some(at) = all.iter().position(|had| Some(had) == one.as_ref()) {
+            all.remove(at);
+            return true;
+        }
+    }
+    false
 }
 
 fn each(said: &Value, does: &dyn Fn(&str) -> String) -> Value {
@@ -527,6 +617,11 @@ fn permission(name: &str) -> Value {
 }
 
 impl Case {
+    /// Whether its CLI is one that a person added and declared the state of.
+    fn is_added(&self) -> bool {
+        self.variant.starts_with("declared state")
+    }
+
     fn of(name: &str) -> Self {
         let words: Vec<_> = name.split(" | ").collect();
         let place = match words[1] {
@@ -603,11 +698,12 @@ fn parts(said: &Value, place: Place) -> Parts {
         adds(format!("cred.{name}"), one);
     }
     let mut elsewhere = vec!["fence", "home"];
-    // Those of a mirror are what its driver names, whatever the engine said.
+    // Those of a CLI whose work is on another machine are what its driver names, whatever the
+    // engine said.
     elsewhere.extend(
         ["local-path", "local-exec"]
             .iter()
-            .filter(|_| place == Place::Mirror),
+            .filter(|_| matches!(place, Place::Mirror | Place::Apart)),
     );
     for (name, one) in named("cog").filter(|one| !elsewhere.contains(&one.0.as_str())) {
         adds(format!("cog.{name}"), one);
@@ -713,8 +809,8 @@ fn case_compared(recorded: &Recorded, case: &Case, said: &Value) -> Compared {
                 .extend(wider.map(|one| format!("reaches {one}")));
         }
     }
-    if case.place == Place::Mirror {
-        found.wrong.extend(recorded.local(&now));
+    if matches!(case.place, Place::Mirror | Place::Apart) {
+        found.wrong.extend(recorded.local(case.place, &now));
     }
     found
 }
@@ -737,6 +833,7 @@ pub fn compared(fixture: &Path, root: &Path, listed: &[Difference]) -> Value {
         if said["refused"]["by"] == "driver" {
             continue;
         }
+        let mut sides = BTreeMap::<usize, BTreeSet<bool>>::new();
         let found = case_compared(&recorded, &case, &said);
         let found_wrong = found.wrong.into_iter();
         wrong.extend(found_wrong.map(|one| format!("{}: {one}", case.name)));
@@ -753,11 +850,21 @@ pub fn compared(fixture: &Path, root: &Path, listed: &[Difference]) -> Value {
                     && is_of(&known.variants, &case.variant)
             };
             match listed.iter().position(is_it) {
-                Some(at) => drop(met.insert(at)),
+                Some(at) => {
+                    met.insert(at);
+                    sides.entry(at).or_default().insert(is_with);
+                }
                 None => {
                     let how = if is_with { "with" } else { "without" };
                     wrong.push(format!("{}: {of} {how} {one}", case.name));
                 }
+            }
+        }
+        // Of one thing in the place of another, neither is there alone.
+        for (at, sides) in sides {
+            let known = &listed[at];
+            if sides.len() < 2 && !known.with.is_empty() && !known.without.is_empty() {
+                wrong.push(format!("{}: {} is listed of both", case.name, known.of));
             }
         }
     }

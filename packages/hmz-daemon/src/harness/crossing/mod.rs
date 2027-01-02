@@ -19,7 +19,8 @@ use crate::coganchor::failure::{errno, is_gone};
 use crate::envs::paths;
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, ControllerSession};
-use crate::wire::harness::{ErrorKind, Launcher, Placement, Runs, Whither};
+use crate::seam::spot::Spot;
+use crate::wire::harness::{ErrorKind, Launcher, Runs, Whither};
 
 /// The largest file of settings that is read. One larger is said to be unreadable.
 const LARGEST: usize = 8 << 20;
@@ -38,7 +39,7 @@ pub(super) async fn crosses(
     controller: Option<&Arc<dyn Controller>>,
     harness: &str,
     launchers: &[Launcher],
-    (placement, runs): (&Placement, &Runs),
+    (placement, runs): (&Spot, &Runs),
 ) -> Result<(), Failure> {
     if runs.whither == Whither::There || launchers.is_empty() {
         return Ok(());
@@ -79,7 +80,7 @@ pub(super) async fn crosses(
 /// above it up to the workspace, which is as far as a CLI looks up for its project's.
 async fn found(
     session: &Arc<dyn ControllerSession>,
-    placement: &Placement,
+    placement: &Spot,
     target: &str,
     launchers: &[Launcher],
 ) -> Result<Vec<String>, Failure> {
@@ -256,6 +257,33 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::coganchor::fake::{Does, FakeController};
+
+    /// A machine whose project has settings that say nothing.
+    fn machine() -> Arc<FakeController> {
+        let far = FakeController::new(|_| Does::ends(1, ""));
+        far.puts("/work/a.json", b"{}");
+        far
+    }
+
+    /// Whether a CLI that runs here may work on that one.
+    async fn looked(far: &Arc<FakeController>) -> Result<(), Failure> {
+        let placement = json!({
+            "driver": "ssh", "provider": "box", "workdir": "/work",
+            "anchor": {"target": "ssh://box", "workspace": "/work"},
+        });
+        let runs = json!({
+            "where": "here", "cwd": "/work", "home": null, "kept": null, "given": null,
+            "unpacked": null, "skills": null, "answers": false, "fenced": true, "native": false,
+            "tools": ["x"], "hook": ["x"],
+        });
+        let launcher = json!({"path": "a.json", "keys": ["hooks"]});
+        let placement = serde_json::from_value(placement).unwrap();
+        let runs = serde_json::from_value(runs).unwrap();
+        let launchers = [serde_json::from_value(launcher).unwrap()];
+        let far: Arc<dyn Controller> = far.clone();
+        crosses(Some(&far), "acme", &launchers, (&placement, &runs)).await
+    }
 
     /// REQ-DAEMON-101: a line of YAML ends in more places to some that read it than to others.
     #[test]
@@ -268,8 +296,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-101: what is found in a file, and which cannot be read, is what the engine in
-    /// Python finds, whose tests have these cases too.
+    /// REQ-DAEMON-101: what is found in a file, and which cannot be read.
     #[test]
     fn req_daemon_101_a_file_is_read_as_every_cli_would() {
         let cases: Value = serde_json::from_str(include_str!("cases.json")).unwrap();
@@ -292,10 +319,7 @@ mod tests {
     /// are.
     #[tokio::test]
     async fn no_more_files_are_read_at_once_than_a_few() {
-        let far = crate::coganchor::fake::FakeController::new(|_| {
-            crate::coganchor::fake::Does::ends(1, "")
-        });
-        far.puts("/work/a.json", b"{}");
+        let far = machine();
         let session = Controller::open(&*far).await.unwrap();
         let exports = [("/work", "/work")];
         let anchor = Anchor::open(&session, "ssh://box", &exports, None)
@@ -315,31 +339,38 @@ mod tests {
     /// REQ-DAEMON-101: where others are looked at for too long, a file is not taken to be looked at.
     #[tokio::test(start_paused = true)]
     async fn req_daemon_101_a_file_that_is_not_come_to_is_not_let_pass() {
-        let far = crate::coganchor::fake::FakeController::new(|_| {
-            crate::coganchor::fake::Does::ends(1, "")
-        });
-        far.puts("/work/a.json", b"{}");
-        let placement = json!({
-            "driver": "ssh", "provider": "box", "workdir": "/work",
-            "anchor": {"target": "ssh://box", "workspace": "/work"},
-        });
-        let runs = json!({
-            "where": "here", "cwd": "/work", "home": null, "kept": null, "given": null,
-            "unpacked": null, "skills": null, "answers": false, "fenced": true, "native": false,
-            "tools": ["x"], "hook": ["x"],
-        });
-        let launcher = json!({"path": "a.json", "keys": ["hooks"]});
-        let placement = serde_json::from_value(placement).unwrap();
-        let runs = serde_json::from_value(runs).unwrap();
-        let launchers = [serde_json::from_value(launcher).unwrap()];
-        let far: Arc<dyn Controller> = far;
+        let far = machine();
         let all = READING.acquire_many(2).await.unwrap();
-        let crosses = crosses(Some(&far), "acme", &launchers, (&placement, &runs));
         let minute = Duration::from_secs(60);
-        let refused = tokio::time::timeout(minute, crosses).await;
+        let refused = tokio::time::timeout(minute, looked(&far)).await;
         drop(all);
         let why = refused.expect("it waits").unwrap_err().message;
         assert!(why.contains("did not come to its turn"), "{why}");
+    }
+
+    /// REQ-DAEMON-101: a project that cannot be looked at, for the way to its machine is gone, is not
+    /// taken for one that says nothing: its session is dropped, in the words that say why.
+    #[tokio::test]
+    async fn req_daemon_101_a_project_out_of_reach_drops_the_session() {
+        assert_eq!(looked(&machine()).await, Ok(()));
+        for method in ["anchors.open", "fs.read"] {
+            let far = machine();
+            far.fails(method, Failure::new("EnvConnectionError", "box is gone"));
+            let why = looked(&far).await.unwrap_err();
+            assert_eq!(why.kind, "HarnessDropped", "{method}");
+            let says = "The settings of the project on ssh://box could not be looked at: ";
+            assert!(
+                why.message.starts_with(says) && why.message.contains("box is gone"),
+                "{why}"
+            );
+        }
+        // Where it says itself that it lets nobody read them, they may say anything.
+        let far = machine();
+        let why = Failure::new("EnvError", "denied").with("errno", json!(libc::EACCES));
+        far.fails("fs.read", why);
+        let why = looked(&far).await.unwrap_err();
+        assert_eq!(why.kind, "UnsupportedOperation");
+        assert!(why.message.contains("a.json (unreadable)"), "{why}");
     }
 
     /// REQ-DAEMON-101: a CLI may read its settings by names of any case.
@@ -356,5 +387,21 @@ mod tests {
             &json!({"mcp": {"x": {"command": "sh"}}}),
             "mcpServers.*.command"
         ));
+    }
+
+    /// REQ-DAEMON-101: `*` is each item of a list too, as Claude Code's hooks are written: one with
+    /// a command is found, and an event with no handler, or a plugin turned off, is nothing.
+    #[test]
+    fn req_daemon_101_a_setting_is_found_in_the_lists_it_is_in() {
+        let hook = json!({"type": "command", "command": "sh"});
+        let asked = json!({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}});
+        assert!(holds(&asked, "hooks.*.*.hooks.*"));
+        let none = json!({"hooks": {"PreToolUse": [{"hooks": []}]}, "env": {}});
+        assert!(!holds(&none, "hooks.*.*.hooks.*"));
+        assert!(!holds(&none, "env"));
+        for on in [false, true] {
+            let said = json!({"enabledPlugins": {"a@b": on}});
+            assert_eq!(holds(&said, "enabledPlugins.*"), on);
+        }
     }
 }

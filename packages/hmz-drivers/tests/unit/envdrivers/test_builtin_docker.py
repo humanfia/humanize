@@ -1,4 +1,4 @@
-"""Humanize's docker driver package, with docker and coganchor stood in for."""
+"""Humanize's docker driver package, with docker and its container stood in for."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from typing import Any
 import pydantic
 import pytest
 
+import docker_driver
 import hmz.drivers._internal.places as _hmz_places
 from docker_driver import (
     IMAGE,
@@ -24,9 +25,6 @@ from docker_driver import (
     DockerDriver,
     has_of,
 )
-from hmz.coganchor import machines
-from hmz.coganchor.machines import Allocation, docker, store
-from hmz.coganchor.transport import Endpoint
 from hmz.envdrivers import (
     CanSweep,
     EnvConnectionError,
@@ -37,6 +35,8 @@ from hmz.envdrivers import (
     Sandbox,
     sharing,
 )
+from hmz.envdrivers._shared.daemon import Endpoint
+from hmz.envdrivers.sharing import Allocation
 
 GIB = 1 << 30
 
@@ -58,9 +58,8 @@ def _here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             raise ValueError("ssh:nowhere: ssh host 'nowhere' not found")
         return Endpoint.parse(endpoint)
 
-    monkeypatch.setattr(store, "daemon_of", daemon_of)
-    monkeypatch.setattr(docker, "gpus_listed", _listing)
-    monkeypatch.setattr(machines, "gpus_listed", _listing)
+    monkeypatch.setattr(docker_driver, "daemon_of", daemon_of)
+    monkeypatch.setattr(docker_driver, "gpus_listed", _listing)
 
 
 # ------------------------------------------------------------------------------ a runtime
@@ -187,7 +186,7 @@ def test_a_daemon_listing_no_gpu_hands_out_those_that_answer_by_uuid() -> None:
 
 
 class _Made:
-    """docker's container, as coganchor would be told to bring one up."""
+    """docker's container, as one would be told to be brought up."""
 
     made: list[dict[str, Any]]
     started: int
@@ -241,10 +240,10 @@ def daemon(monkeypatch: pytest.MonkeyPatch) -> type[_Made]:
         return tuple((one, f"GPU-{one}") for one in devices)
 
     monkeypatch.setattr(shutil, "which", which)
-    monkeypatch.setattr(machines, "info", info)
-    monkeypatch.setattr(machines, "allocations", allocations)
-    monkeypatch.setattr(machines, "gpus_usable", usable)
-    monkeypatch.setattr(machines, "DockerConfig", Made)
+    monkeypatch.setattr(docker_driver, "info", info)
+    monkeypatch.setattr(docker_driver, "allocations", allocations)
+    monkeypatch.setattr(docker_driver, "gpus_usable", usable)
+    monkeypatch.setattr(docker_driver, "ContainerConfig", Made)
     return Made
 
 
@@ -252,7 +251,7 @@ def _asked(**said: Any) -> OpenRequest:
     return OpenRequest.model_validate(
         {
             "name": "hmz-gpubox-trainer-0badc0de",
-            "runtime": "gpubox",
+            "machine": "gpubox",
             "role": "trainer",
             "workdir": "/srv/x",
             **said,
@@ -317,7 +316,7 @@ async def test_a_container_given_no_limit_has_what_it_sees(
     daemon: type[_Made],
 ) -> None:
     box = await DockerDriver().open(
-        DockerConfig(), _asked(runtime="", role="box", needs=frozenset())
+        DockerConfig(), _asked(machine="", role="box", needs=frozenset())
     )
 
     (made,) = daemon.made
@@ -411,7 +410,7 @@ async def test_a_daemon_that_cannot_be_asked_is_a_connection_error(
     def refused(*_: Any, **__: Any) -> Any:
         raise OSError("connection refused")
 
-    monkeypatch.setattr(machines, "info", refused)
+    monkeypatch.setattr(docker_driver, "info", refused)
 
     with pytest.raises(EnvConnectionError, match="could not connect to docker"):
         await DockerDriver().open(DockerConfig(), _asked())
@@ -553,7 +552,7 @@ def running(daemon: type[_Made], monkeypatch: pytest.MonkeyPatch) -> _Running:
         raise AssertionError("a running container's runtime holds nothing to count")
 
     monkeypatch.setattr(subprocess, "run", inspected)
-    monkeypatch.setattr(machines, "allocations", allocations)
+    monkeypatch.setattr(docker_driver, "allocations", allocations)
     return inspected
 
 
@@ -656,7 +655,7 @@ async def test_sweeping_takes_down_what_a_gone_process_left(
             raise ProcessLookupError(pid)
 
     calls: list[list[str]] = []
-    monkeypatch.setattr(machines, "allocations", allocations)
+    monkeypatch.setattr(docker_driver, "allocations", allocations)
     monkeypatch.setattr(os, "kill", kill)
     monkeypatch.setattr(subprocess, "run", _inspected([], calls))
 
@@ -679,7 +678,7 @@ async def test_what_a_dead_run_left_holds_nothing_when_a_container_is_brought_up
             raise ProcessLookupError(pid)
 
     calls: list[list[str]] = []
-    monkeypatch.setattr(machines, "allocations", allocations)
+    monkeypatch.setattr(docker_driver, "allocations", allocations)
     monkeypatch.setattr(os, "kill", kill)
     monkeypatch.setattr(subprocess, "run", _inspected([], calls))
 
@@ -732,7 +731,7 @@ async def test_a_check_says_what_the_daemon_has_and_what_the_runtime_is_short_of
     def usable(*_: Any, **__: Any) -> Any:
         return (("0", "GPU-a"),)
 
-    monkeypatch.setattr(machines, "gpus_usable", usable)
+    monkeypatch.setattr(docker_driver, "gpus_usable", usable)
 
     said = await DockerDriver().check(
         DockerConfig(name="box", cpus=12, gpus=("1",), runtime="kata")

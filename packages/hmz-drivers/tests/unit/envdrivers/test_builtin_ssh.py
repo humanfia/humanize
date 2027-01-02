@@ -1,4 +1,4 @@
-"""Humanize's own ssh driver, `packages/hmz-drivers/ssh/`, with coganchor stood in for."""
+"""Humanize's own ssh driver, `packages/hmz-drivers/ssh/`, with ssh stood in for."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 import pydantic
 import pytest
 
-from hmz.coganchor import transport
 from hmz.envdrivers import (
     CanAddress,
     CanDiscover,
@@ -259,23 +258,10 @@ def ran(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """Every command a check runs, answered with what the test puts first in the list."""
     asked: list[Any] = []
 
-    class Road:
-        def __init__(self, target: str) -> None:
-            self.target = target
-
-        @classmethod
-        def to(cls, target: str) -> Road:
-            return cls(target)
-
-        def line(self, argv: list[str]) -> list[str]:
-            return ["ssh", self.target, *argv]
-
     async def started(*argv: str, **kwargs: Any) -> Process:
         asked.append((argv, kwargs))
         return asked.pop(0)
 
-    monkeypatch.setattr(transport, "Road", Road)
-    monkeypatch.setattr(transport.Target, "parse", str)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", started)
     return asked
 
@@ -298,7 +284,8 @@ async def test_a_host_is_asked_what_a_run_asks_it(ran: list[Any]) -> None:
         cpu_count=8, memory=1024 * 1024, gpu_count=1, gpu_memory=80 << 20
     )
     ((argv, kwargs),) = ran
-    assert argv[:2] == ("ssh", "ssh://me@gpu")
+    assert (argv[0], argv[-2]) == ("ssh", "me@gpu")
+    assert argv[-1].startswith("exec /bin/sh -c ")
     assert kwargs["start_new_session"] is True
     assert kwargs["env"]["SSH_ASKPASS_REQUIRE"] == "never"
 

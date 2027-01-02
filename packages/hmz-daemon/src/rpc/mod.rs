@@ -7,7 +7,7 @@ use crate::wire::Fault;
 use serde_json::{Map, Value, json};
 
 /// Canonical daemon protocol version (synchronized with `protocol/daemon/openrpc.json`).
-pub const PROTOCOL_VERSION: &str = "4.16.0";
+pub const PROTOCOL_VERSION: &str = "5.0.0";
 
 /// Canonical OpenRPC document embedded at compile time from `protocol/daemon/openrpc.json`.
 pub const OPENRPC_RAW: &str = include_str!("../../../../protocol/daemon/openrpc.json");

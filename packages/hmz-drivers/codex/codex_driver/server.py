@@ -18,7 +18,6 @@ import itertools
 import json
 import os
 import queue
-import signal
 import subprocess
 import threading
 import time
@@ -46,7 +45,6 @@ from hmz.harnessdrivers.engine import (
     Usage,
     popen,
     prices,
-    signalled,
 )
 
 from . import accounted
@@ -71,7 +69,7 @@ if TYPE_CHECKING:
         Mapping,
     )
 
-    from hmz.harnessdrivers.engine import Attempt, Fence, Home
+    from hmz.harnessdrivers.engine import Attempt
 
     from .agent import CodexAgent
     from .ledger import Ledger
@@ -153,10 +151,10 @@ _APPROVALS = (
 
 #: What an app server knows and cannot be told again: the account it was started as, the
 #: names of the flow's own callbacks it was told about, the command it was started with and
-#: the fence it was started inside -- and where the agent's shelf was, whose command lines
+#: what it is held to -- and where the agent's shelf was, whose command lines
 #: are on its PATH only if it was anywhere (:meth:`Shelf.where`), and the flow's skills its
-#: virtual home was built carrying -- and what of that fence was put around it from outside,
-#: which is none of it where Codex's own sandbox held it (:meth:`CodexAgent.natively`) --
+#: virtual home was built carrying -- and whether nothing was put around it from outside, Codex's
+#: own sandbox holding what it is held to (:meth:`CodexAgent.holds`) --
 #: and where the turns of an account it was launched accounted for go, None for a launch that
 #: is not (:func:`~.accounted.route`). See
 #: :meth:`CodexAgent._knowing`.
@@ -164,10 +162,10 @@ type _Knows = tuple[
     str,
     tuple[str, ...],
     tuple[str, ...],
-    Fence | None,
+    object,
     tuple[str, ...],
     tuple[str, ...],
-    Fence | None,
+    bool,
     accounted.Route | None,
 ]
 
@@ -218,7 +216,7 @@ class _AppServer:
         self,
         argv: list[str],
         env: Mapping[str, str] | None = None,
-        home: Home | None = None,
+        home: Any = None,
         errors: Callable[[IO[str]], Iterable[str]] = iter,
     ) -> None:
         """Starts the server, which its owner holds before :meth:`initialize` waits on it.
@@ -242,9 +240,11 @@ class _AppServer:
         #: has been set up as something its server reads only as it starts, starts another
         #: rather than going on talking to this one. Kept here rather than on the agent, so
         #: that two starting at once cannot leave the agent believing either is the other.
-        self.knows: _Knows = ("", (), (), None, (), (), None, None)
+        self.knows: _Knows = ("", (), (), None, (), (), False, None)
         #: The virtual home it was started in, dropped once it is down.
         self.home = home
+        #: The directory for what is temporary that it was started with, "" for none.
+        self.tmpdir = (env or os.environ).get("TMPDIR", "")
         #: Whose turns run here, so that what is teed can be what nobody is watching. Held
         #: weakly: the agent holds the server, and the finalizer that takes the server down is
         #: the agent's -- so a server holding its agent back would be an agent nothing could
@@ -291,8 +291,8 @@ class _AppServer:
         #: the stream reads the answer (:meth:`_route`).
         self._accepting: dict[int, tuple[str, str]] = {}
         #: The price list the long-context lines of its requests are read off: its agent's
-        #: (`AgentBase.prices`), set by whoever started it, or None for the list as it is kept.
-        self.prices: prices.Listing | None = None
+        #: (`AgentBase.prices`), set by whoever started it.
+        self.prices: prices.Listing = prices.NOTHING
         #: What each thread this server has open was opened or picked back up under, so that
         #: a turn asking for exactly that does not ask the server to read the thread again.
         self._holding: dict[str, dict[str, Any]] = {}
@@ -348,6 +348,11 @@ class _AppServer:
         # Read from a thread of its own, so that a turn can wait on the server for a while
         # rather than only for as long as it takes.
         threading.Thread(target=self._pump, daemon=True).start()
+
+    @property
+    def native(self) -> bool:
+        """Whether it was started with no fence, Codex's own sandbox holding what runs on it."""
+        return self.knows[6]
 
     def initialize(self, *, forgets: bool = False) -> None:
         """Introduces this flow to the server, taking it down where it is not introduced to.
@@ -1311,13 +1316,10 @@ class _AppServer:
 
         Returns:
           The usage, with every long-context line, tier and place it is past or served at
-          beside its kinds (:meth:`~hmz.coganchor.prices.Listing.tiered`).
+          beside its kinds (:meth:`~hmz.harnessdrivers.engine.prices.Listing.tiered`).
         """
-        listing = self.prices
         place = "" if self.route is None else self.route.place
-        tiered = (prices.tiered if listing is None else listing.tiered)(
-            kinds, model, tier=tier, place=place
-        )
+        tiered = self.prices.tiered(kinds, model, tier=tier, place=place)
         return Usage(dict(kinds), tiered=tiered)
 
     def _completed(
@@ -1376,8 +1378,7 @@ class _AppServer:
             kind: float(tokens)
             for kind, tokens in kinds(counted.get("last") or {}).items()
         }
-        listing = self.prices
-        tiered = (prices.tiered if listing is None else listing.tiered)(last, model)
+        tiered = self.prices.tiered(last, model)
         usage: dict[str, Any] = counted.get("total") or {}
         held = Counter(kinds(usage))
         if not sum(held.values()):
@@ -1407,10 +1408,7 @@ class _AppServer:
             marked: min(tokens, rose.get(marked.partition(">")[0], 0.0))
             for marked, tokens in tiered.items()
         }
-        try:
-            listed = (prices.price if listing is None else listing.price)(model)
-        except prices.PriceError:
-            listed = None
+        listed = self.prices.price(model)
         if listed is not None and listed.tiers:
             # Requests no `last` said, whose prompts nothing here shows.
             tiered |= {
@@ -1480,41 +1478,26 @@ class _AppServer:
         with self._stopping:
             if self._stopped:
                 return
-            if os.name == "nt":
-                if self._proc.poll() is None:
-                    self._proc.terminate()
-                    try:
-                        self._proc.wait(timeout=_STOP_SECONDS)
-                    except subprocess.TimeoutExpired:
-                        self._proc.kill()
-            else:
-                # Provider wrappers and Codex share this dedicated group. Taking down the group
-                # prevents a stopped flow from leaving either wrapper or server behind. A group
-                # already gone is refused on macOS as EPERM rather than ESRCH.
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    signalled(self._proc, signal.SIGTERM)
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    self._proc.wait(timeout=_STOP_SECONDS)
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    signalled(self._proc, signal.SIGKILL)
-                # And the server itself, in case its group refused the signal.
-                with contextlib.suppress(OSError):
-                    self._proc.kill()
+            # The owner's to end, all of it at once and waited for, and to see to where it will
+            # not: its home too.
             try:
-                # Reaped rather than left: a flow that runs agent after agent would otherwise
-                # gather a zombie for each one it let go of. Waited on for a while rather than
-                # for ever: a server no signal reaches must not hold its agent's stop, and the
-                # flow's process with it, past the end of the flow.
-                with contextlib.suppress(subprocess.TimeoutExpired):
-                    self._proc.wait(timeout=_STOP_SECONDS)
-            finally:
-                try:
-                    if self.home is not None:
+                with contextlib.suppress(OSError):
+                    self._proc.stops(_STOP_SECONDS)
+                if self.home is not None:
+                    with contextlib.suppress(OSError):
                         self.home.drop()
-                finally:
-                    # Down whether or not its home would go: a group signalled again once
-                    # reaped could be somebody else's by then.
-                    self._stopped = True
+            finally:
+                self._stopped = True
+
+    def forgets(self) -> None:
+        """Has it taken down by another thread, where whoever says so may be the collector.
+
+        Which may be the thread that reads what the owner says, and is then not to wait for an
+        answer of it.
+        """
+        self._proc.forgets()
+        if self.home is not None:
+            self.home.forgets()
 
     def _write(self, message: dict[str, Any]) -> None:
         """Puts one JSON-RPC message on the server's stdin.
@@ -1883,7 +1866,7 @@ class _AppServer:
         again or a turn moved to another model: each is spending on threads, by requests or at
         models nothing this server reports as spent, so neither the attempt the message is of
         nor the one under way on its thread -- a turn's, a goal's or an operation's -- is exact
-        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`). Read before anything routes
+        (:meth:`~hmz.harnessdrivers.engine.Attempt.inexact`). Read before anything routes
         the message, which drops what a turn no longer reading its thread says.
 
         Args:
@@ -1915,7 +1898,7 @@ class _AppServer:
 
         The attempt the turn named is of, and the one under way on the thread -- a turn's, a
         goal's or an operation's -- each for good
-        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`).
+        (:meth:`~hmz.harnessdrivers.engine.Attempt.inexact`).
         """
         with self._routing:
             active = self._turning.get(thread)
@@ -1999,14 +1982,6 @@ class _AppServer:
         waits on, which is this one, so a hook hung on `PERMISSION_REQUEST` gets it first and
         may say no.
 
-        For an agent with no fence the answer is no. Codex opened that thread at its own
-        defaults and asks over them, and Humanize -- told nothing about this agent -- has
-        nothing to say yes with. The hook is still fired there, so a flow watching its agent
-        sees the moment and can put its own words on the refusal; what it cannot do is turn
-        one round, `Verdict` carrying a refusal and no yes at all. So the answer there is no
-        either way, in the hook's words where it gave any, which Codex ends as a turn that ran
-        and did not do the thing.
-
         The three requests take two shapes of answer: a decision for a command and for a file
         change, and the permissions themselves for a request to widen the sandbox -- where
         granting is handing back the profile it asked for, and refusing is handing back none.
@@ -2038,10 +2013,11 @@ class _AppServer:
             if self._agents
             else None
         )
-        # A hook's no, or an agent with no fence -- and where there are no agents left to
-        # ask, the grant is unreadable too, which is a request nothing here is driving and so
-        # one more thing not to grant.
-        granted = bool(self._agents) and cast("CodexAgent", self._agents[0]).grants()
+        # A hook's no -- and where there are no agents left to ask, the grant is unreadable
+        # too, which is a request nothing here is driving and so one more thing not to grant.
+        granted = bool(self._agents) and cast("CodexAgent", self._agents[0]).grants(
+            self
+        )
         refused = not granted or (asking is not None and asking.refused)
         if message["method"] == _APPROVALS[2]:
             answer: dict[str, Any] = (

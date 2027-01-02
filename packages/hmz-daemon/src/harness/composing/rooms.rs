@@ -160,6 +160,11 @@ fn makes(under: &Path, named: &str) -> io::Result<Own> {
 impl Lodging {
     /// Makes those of a session, in the machine directory of this process.
     pub fn new(machine: &Path, skills: &[Skill]) -> Result<Self, Fault> {
+        Self::within(machine, &temporary(), skills)
+    }
+
+    /// The same with this temporary directory, where what was left is taken away too.
+    fn within(machine: &Path, temporary: &Path, skills: &[Skill]) -> Result<Self, Fault> {
         let failed = |why: String| {
             let why = format!("The session has no directory of its own: {why}");
             ErrorKind::HarnessUnrecoverable.fault(why)
@@ -168,7 +173,7 @@ impl Lodging {
             let machine = machine.canonicalize()?;
             let homes = machine.join("homes");
             ensure_own_dir(&homes)?;
-            let temporary = temporary().canonicalize()?;
+            let temporary = temporary.canonicalize()?;
             let mut swept = left(&homes, NAMED);
             swept.extend(left(&temporary, SCRATCH));
             drops(swept);
@@ -233,9 +238,10 @@ mod tests {
         let rooms = lodging.rooms.clone();
         let of = |lodging: &Lodging| std::fs::read_link(lodging.skills.join("note")).unwrap();
         assert_eq!(of(&lodging), Path::new("/etc"));
-        // One held is never taken for one left behind.
+        // One held is never taken for one left behind, which another test may have left there.
         assert!(left(&machine.path().join("homes"), NAMED).is_empty());
-        assert!(left(rooms.scratch.parent().unwrap(), SCRATCH).is_empty());
+        let mut others = left(rooms.scratch.parent().unwrap(), SCRATCH).into_iter();
+        assert!(others.all(|one| one.at.file_name() != rooms.scratch.file_name()));
         assert!(rooms.given.is_dir() && rooms.scratch.is_dir());
         drop(lodging);
         assert!(!rooms.given.parent().unwrap().exists() && !rooms.scratch.exists());
@@ -269,7 +275,11 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn what_was_left_in_the_temporary_directory_goes() {
         let machine = tempfile::tempdir().unwrap();
-        let lodging = Lodging::new(machine.path(), &[]).unwrap();
+        // Of its own: any session that begins takes away what is left in the one all have.
+        let temporary = tempfile::tempdir().unwrap();
+        let temporary = &temporary.path().canonicalize().unwrap();
+        let lodges = |at: &Path| Lodging::within(at, temporary, &[]).unwrap();
+        let lodging = lodges(machine.path());
         let scratch = lodging.rooms.scratch.clone();
         let shut = |at: &Path| {
             std::fs::create_dir_all(at.join("a/b")).unwrap();
@@ -283,7 +293,7 @@ mod tests {
         assert!(!scratch.exists());
         drop(lodging);
 
-        let temporary = scratch.parent().unwrap();
+        assert_eq!(scratch.parent(), Some(&**temporary));
         let named = |prefix: &str| {
             let one = Own::let_go(makes(temporary, prefix).unwrap());
             shut(&one.join("shut"));
@@ -304,7 +314,7 @@ mod tests {
         none(&closed);
         // One that a session has is never taken, whatever its CLI made of it.
         std::fs::create_dir(machine.path().join("other")).unwrap();
-        let living = Lodging::new(&machine.path().join("other"), &[]).unwrap();
+        let living = lodges(&machine.path().join("other"));
         let used = living.rooms.scratch.clone();
         File::open(&used).unwrap().set_modified(later).unwrap();
         none(&used);
@@ -317,7 +327,7 @@ mod tests {
         std::fs::create_dir(&kept).unwrap();
         none(&kept);
         symlink(&kept, &link).unwrap();
-        let next = Lodging::new(machine.path(), &[]).unwrap();
+        let next = lodges(machine.path());
         for _ in 0..500 {
             if ![&ours, &closed, &ahead].iter().any(|one| one.exists()) {
                 break;
@@ -346,6 +356,13 @@ mod tests {
         fn let_go(self) -> PathBuf {
             let at = self.at.clone();
             let one = std::mem::ManuallyDrop::new(self);
+            // Said, as closing it is not enough: a process that another test forks has it as well,
+            // until it is the program it starts.
+            // SAFETY: `flock` on a descriptor that is held.
+            assert_eq!(
+                unsafe { libc::flock(one.held.as_raw_fd(), libc::LOCK_UN) },
+                0
+            );
             // SAFETY: a descriptor of this one's alone, which nothing closes after this.
             drop(unsafe { std::os::fd::OwnedFd::from_raw_fd(one.held.as_raw_fd()) });
             at

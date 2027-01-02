@@ -7,58 +7,86 @@ within: what its engine is configured with is no part of any answer.
 from __future__ import annotations
 
 import contextlib
-import io
+import errno
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import harnessed
-from hmz.coganchor.providers import lent
 from hmz.drivers._internal.hello import Plugin
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers._internal.wire import Fault
 from hmz.drivers.harnessdriving import params, placing
-from hmz.drivers.harnessdriving.asking import Machines
 from hmz.drivers.harnessdriving.opening import opened
 from hmz.drivers.harnessdriving.served import Served
 from hmz.drivers.harnessdriving.turn import Turn
+from hmz.harnessdrivers._engine import harnessed, providers
+from hmz.harnessdrivers._engine.owned import Owner, Refused
 
 from ...support.harness_owner import SCRIPTED, unchanged
 from ...support.harness_talk import opening
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
-    from pathlib import Path
 
     from hmz.drivers.harnessdriving.cutting import Origin
     from hmz.drivers.harnessdriving.session import Session
 
-AUTO = {"kind": "auto"}
-BOX = {"target": "ssh://box", "workspace": "/w"}
-#: Work on another machine, whose mirror here is at a path of its own.
-SHADOW = {**BOX, "shadow": "/mirrors/w"}
-ENV = {"kind": "env"}
+AUTO: dict[str, Any] = {"kind": "auto"}
+ENV: dict[str, Any] = {"kind": "env"}
 #: On this machine, wherever the work is.
-HERE = {
+HERE: dict[str, Any] = {
     "kind": "env",
-    "on": {"driver": "local", "provider": "", "workdir": "/", "anchor": None},
+    "on": {"driver": "local", "provider": "", "workdir": "/"},
 }
 #: On the machine another environment of the run is open on.
 GPU: dict[str, Any] = {
     "kind": "env",
-    "on": {
-        "driver": "ssh",
-        "provider": "gpu",
-        "workdir": "/",
-        "anchor": {"target": "ssh://gpu", "workspace": "/"},
-    },
+    "on": {"driver": "ssh", "provider": "gpu", "workdir": "/"},
 }
-#: What :func:`runs` says of each.
-IN_MIRROR = ("ssh://box", False, "local", "/mirrors/w")
-NATIVE = ("ssh://box", True, "local", None)
-AFAR = ("ssh://box", False, "ssh://gpu", None)
+
+
+@dataclass(frozen=True, slots=True)
+class At:
+    """Where a session works, and where its owner has put its CLI for that.
+
+    Attributes:
+      driver: The env driver of the work.
+      provider: Which of its machines.
+      harness: Where the harness was asked to run.
+      where: Where it runs, as `runs` says.
+      cwd: What directory it runs in, where that is not the one of the work.
+    """
+
+    driver: str = "ssh"
+    provider: str = "box"
+    harness: Mapping[str, Any] = field(default_factory=lambda: AUTO)
+    where: str = "here"
+    cwd: str | None = None
+
+    def asks(self, **over: Any) -> At:
+        """The same, its harness asked for with that besides."""
+        return replace(self, harness={**self.harness, **over})
+
+    def placement(self, workdir: str) -> dict[str, Any]:
+        return {
+            "driver": self.driver,
+            "provider": self.provider,
+            "workdir": workdir,
+            "harness": self.harness,
+        }
+
+
+#: This machine has both.
+LOCAL = At("local", "")
+#: Work on another machine, whose CLI runs here in a mirror at a path of its own.
+MIRRORED = At(cwd="/mirrors/w")
+#: The CLI runs where the work is.
+THERE = At(where="there")
+#: And on a third machine.
+APART = At(harness=GPU, where="apart")
 
 
 class Peer:
@@ -90,20 +118,52 @@ class Peer:
 
 
 class Host:
-    """One package served in this process, with sessions opened on it."""
+    """One package served in this process, with sessions opened on it.
+
+    Attributes:
+      owner: Who starts its CLIs: one that has started none, unless a test has another.
+      asked: What the owner was asked besides, which it refused.
+    """
 
     def __init__(self, root: Path, id_: str = "scripted") -> None:
         # The manifest says which object it is, which only a driver of another format reads here.
         self.served = Served(Plugin(id=id_, root=root, format="0", object="x:y"))
         self.served.registers()
-        self.machines = Machines()
         self.peer = Peer()
+        self.asked: list[str] = []
+        self.owner = Owner(self._refuses)
         self.n = 0
+
+    def _refuses(self, method: str, *_: Any, **__: Any) -> dict[str, Any]:
+        self.asked.append(method)
+        raise Refused(errno.EACCES, f"this owner does no {method}")
+
+    def runs(
+        self, at: At, workdir: str, sessions: str | None = None, **over: Any
+    ) -> dict[str, Any]:
+        """Where the owner runs the CLI of a session."""
+        named = f".{self.served.id}"
+        home = str(Path.home() / named) if at.where == "here" else f"/home/it/{named}"
+        kept = home if sessions is None else f"{sessions}/{self.served.id}"
+        return {
+            "where": at.where,
+            "cwd": at.cwd or workdir,
+            "home": home,
+            "kept": kept,
+            "given": None,
+            "unpacked": None,
+            "skills": None,
+            "answers": False,
+            "fenced": False,
+            "native": False,
+            "tools": ["hmz-tools", "--stdio"],
+            "hook": ["hmz-hook"],
+            **over,
+        }
 
     def opens(
         self,
-        anchor: Mapping[str, Any] | None,
-        harness: Mapping[str, Any] = AUTO,
+        at: At = LOCAL,
         *,
         workdir: str = "/w/desk",
         cancelled: Cancelled | None = None,
@@ -111,18 +171,28 @@ class Host:
         **over: Any,
     ) -> Session:
         self.n += 1
-        self.placement = there(anchor, harness, workdir=workdir)
-        self.placement.update(over.pop("where", {}))
-        asked = opening(workdir, f"s{self.n}", placement=self.placement, **over)
+        runs = self.runs(at, workdir, over.get("sessions"), **over.pop("runs", {}))
+        placement = {**at.placement(workdir), **over.pop("placed", {})}
+        asked = opening(workdir, f"s{self.n}", placement=placement, runs=runs, **over)
         peer: Any = self.peer
         return opened(
             self.served,
             params.SessionOpen.model_validate(asked),
             peer,
-            self.machines,
+            self.owner,
             Cancelled() if cancelled is None else cancelled,
             forked,
         )
+
+    def moves(
+        self, session: Session, at: At = LOCAL, *, workdir: str = "/w/desk", **over: Any
+    ) -> bool:
+        """Has a session's next turns work somewhere else."""
+        said = params.Placement.model_validate(at.placement(workdir))
+        runs = params.Runs.model_validate(
+            self.runs(at, workdir, session.sessions, **over)
+        )
+        return session.moves(placing.placed(said), runs, Cancelled())
 
     def turn(
         self,
@@ -145,13 +215,13 @@ class Host:
 
 @contextlib.contextmanager
 def serving(root: Path, id_: str = "scripted") -> Generator[Host]:
-    """A host of one package, coganchor's registry and store put back after."""
+    """A host of one package, the engine's registry and store put back after."""
     before = harnessed.register(None)
-    lent.lends(on=True)
+    providers.begins()
     try:
         yield Host(root, id_)
     finally:
-        lent.lends(on=False)
+        providers.begins()
         harnessed.register(before)
 
 
@@ -184,34 +254,6 @@ def lacking(package: Path, *mixins: str) -> None:
     manifest.write_text(said, encoding="utf-8")
 
 
-def there(
-    anchor: Mapping[str, Any] | None,
-    harness: Mapping[str, Any] = AUTO,
-    *,
-    workdir: str = "/w/desk",
-) -> dict[str, Any]:
-    """A placement on the machine an anchor reaches, or on this one."""
-    return {
-        "driver": "local" if anchor is None else "ssh",
-        "provider": "" if anchor is None else "box",
-        "workdir": workdir,
-        "anchor": anchor,
-        "harness": harness,
-    }
-
-
-def moves(
-    session: Session,
-    anchor: Mapping[str, Any] | None,
-    harness: Mapping[str, Any] = AUTO,
-    *,
-    workdir: str = "/w/desk",
-) -> bool:
-    """Has a session's next turns work somewhere else."""
-    said = params.Placement.model_validate(there(anchor, harness, workdir=workdir))
-    return session.moves(placing.placed(said), Cancelled())
-
-
 def refusal(does: Callable[[], object], kind: str) -> str:
     """What something is refused with, which is of this kind."""
     with pytest.raises(Fault) as refused:
@@ -220,42 +262,6 @@ def refusal(does: Callable[[], object], kind: str) -> str:
     return str(refused.value)
 
 
-def runs(session: Session) -> tuple[str, bool, str, str | None] | None:
-    """Where a session's CLI runs: the work's target, natively, elsewhere, or in what mirror."""
-    machine: Any = session.machine
-    if machine is None:
-        return None
-    anchor = machine.anchor
-    return anchor.target, anchor.native, anchor.harness, anchor.shadow
-
-
-class Answer:
-    """A machine asked something as a turn of the controller's, which exits as told."""
-
-    def __init__(self, returncode: int | None = 0) -> None:
-        self.pid = None
-        self.returncode = returncode
-        self.sent: list[int] = []
-        self.stdin, self.stdout, self.stderr = io.BytesIO(), io.BytesIO(), io.BytesIO()
-
-    def poll(self) -> int | None:
-        return self.returncode
-
-    def wait(self, timeout: float | None = None) -> int | None:
-        del timeout
-        return self.returncode
-
-    def send_signal(self, sig: int) -> None:
-        self.sent.append(sig)
-
-
-@dataclass
-class Asking:
-    """Every machine asked whether it has the CLI, counted: it has, unless told otherwise."""
-
-    returncode: int = 0
-    asked: list[Any] = field(default_factory=list[Any])
-
-    def __call__(self, *argv: Any, **_: Any) -> Answer:
-        self.asked.append(argv)
-        return Answer(self.returncode)
+def runs(session: Session) -> tuple[str, str]:
+    """Where a session's CLI runs, and in what directory."""
+    return session.owned.runs.where, session.owned.runs.cwd

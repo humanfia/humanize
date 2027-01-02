@@ -1,7 +1,5 @@
 //! A CLI's virtual home: a directory standing in for its own home for one process of it, built
-//! as it starts and dropped when it stops. Port of `hmz.coganchor.homes` (`Virtual`, `build`,
-//! `Home.drop`, `_respelled`, `SCRIPT`, `BACK`, `words`) and the `atomic.writes` dropping
-//! uses; the mergers it names are [`crate::cog::mergers`]. [Unit 14]
+//! as it starts and dropped when it stops.
 //!
 //! - what the CLI rewrites (`Virtual::rewrites`) is a *copy* of the user's own, so what it
 //!   writes lands in the copy and goes with it;
@@ -32,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -40,11 +38,11 @@ use std::sync::Arc;
 use nix::errno::Errno;
 use nix::fcntl::{OFlag, open, openat};
 use nix::sys::stat::{Mode, mkdirat};
-use nix::unistd::{UnlinkatFlags, unlinkat};
+use nix::unistd::{UnlinkatFlags, symlinkat, unlinkat};
 use serde_json::{Map, Value};
 
 use crate::beneath::Root;
-use crate::cog::mergers::{self, pyjson};
+use crate::proto::json::to_os;
 
 pub use answers::{Answers, Pairs};
 pub use lodge::{Homeless, Lodged, Lodgings, finish, opened};
@@ -52,8 +50,13 @@ pub use paths::realpath;
 pub use reach::Judge;
 pub use scripts::{BACK, SCRIPT, words};
 
-/// What one CLI's virtual home is made of, wherever it is built: `hmz.coganchor.homes.Virtual`,
-/// field for field (its docstring says what each is).
+/// Every key `--home` may have.
+const KEYS: [&str; 18] = [
+    "variable", "default", "lodges", "secures", "flag", "keeps", "at", "rewrites", "private",
+    "made", "kept", "copies", "outside", "skills", "own", "scoped", "files", "records",
+];
+
+/// What one CLI's virtual home is made of, wherever it is built: what `--home` is given.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Virtual {
     /// The variable that moves the CLI's home, set to the virtual one; "" for a CLI only a
@@ -80,8 +83,6 @@ pub struct Virtual {
     pub skills: Vec<(String, String)>,
     /// The flag that moves the home where no variable does, or "".
     pub flag: String,
-    /// What a driver merges in once it is built, as `(merger, its argument as JSON)`.
-    pub merges: Vec<(String, String)>,
     /// Where the CLI writes down paths of its home, as `(database glob, table, column)`.
     pub records: Vec<(String, String, String)>,
     /// The absolute directory its conversations are kept in instead of the user's home, or "".
@@ -104,12 +105,18 @@ pub struct Virtual {
 }
 
 impl Virtual {
-    /// Reads `--home JSON`: what `Virtual.dumps` wrote, and refuses what `Virtual` refuses.
+    /// Reads `--home JSON`, and refuses a home with any other key or one that breaks the rules of
+    /// its keys.
     pub fn loads(said: &str) -> Result<Virtual, String> {
         let wrong = || format!("not a virtual home: {said:?}");
         let held: Value =
             serde_json::from_str(said).map_err(|error| format!("{}: {error}", wrong()))?;
         let held = held.as_object().ok_or_else(wrong)?;
+        if let Some(other) = held.keys().find(|one| !KEYS.contains(&one.as_str())) {
+            return Err(format!(
+                "not a virtual home: it may not have the key {other:?}"
+            ));
+        }
         let text = |key: &str, required: bool| -> Result<String, String> {
             match held.get(key) {
                 Some(Value::String(one)) => Ok(one.clone()),
@@ -166,7 +173,6 @@ impl Virtual {
             kept: names("kept")?,
             skills: pairs("skills", true)?,
             flag: text("flag", false)?,
-            merges: pairs("merges", false)?,
             records: tuples("records", 3, false)?
                 .into_iter()
                 .map(|one| (one[0].clone(), one[1].clone(), one[2].clone()))
@@ -182,7 +188,7 @@ impl Virtual {
         Ok(spec)
     }
 
-    /// It, as the one JSON line `Virtual.dumps` writes: the same bytes.
+    /// It, as the one line of JSON that [`Virtual::loads`] reads.
     pub fn dumps(&self) -> String {
         let strings =
             |all: &[String]| Value::Array(all.iter().cloned().map(Value::String).collect());
@@ -207,7 +213,6 @@ impl Virtual {
         held.insert("kept".into(), strings(&self.kept));
         held.insert("skills".into(), pairs(&self.skills));
         held.insert("flag".into(), self.flag.clone().into());
-        held.insert("merges".into(), pairs(&self.merges));
         held.insert(
             "records".into(),
             Value::Array(
@@ -224,7 +229,7 @@ impl Virtual {
             ),
         );
         held.insert("keeps".into(), self.keeps.clone().into());
-        // What Python's `Virtual` has not, only where it says something.
+        // Each of these only where it says something.
         if !self.at.is_empty() {
             held.insert("at".into(), self.at.clone().into());
         }
@@ -240,11 +245,10 @@ impl Virtual {
                 held.insert(key.into(), pairs(all));
             }
         }
-        pyjson::dumps(&Value::Object(held), pyjson::Layout::Compact)
+        Value::Object(held).to_string()
     }
 
-    /// `Virtual.__post_init__`: refuses a virtual home that would name something outside
-    /// itself.
+    /// Refuses a virtual home that would name something outside itself.
     pub fn checked(&self) -> Result<(), String> {
         for name in [&self.variable, &self.secures] {
             if !name.is_empty() && !name.chars().all(|one| one == '_' || one.is_alphanumeric()) {
@@ -316,7 +320,8 @@ pub struct Options {
     pub writable: Reaches,
     /// What the fences the program was held to let it reach, all of which are asked too.
     pub judges: Vec<Arc<Judge>>,
-    /// The directory, made and empty, that is to be the home, rather than one made in `under`.
+    /// The directory, made and empty, that is to be the home, rather than one made in `under`:
+    /// where it is, with no link on the way, and none followed.
     pub at: Option<PathBuf>,
     /// The `coganchor` that is started to read a database, or `None` for the one that runs.
     pub program: Option<PathBuf>,
@@ -336,7 +341,7 @@ impl Default for Options {
     }
 }
 
-/// A virtual home built on this machine: `hmz.coganchor.homes.Home`.
+/// A virtual home built on this machine.
 pub struct Home {
     /// Where it is, every link in its path followed: the spelling a CLI is told.
     dir: PathBuf,
@@ -390,6 +395,12 @@ pub struct Homing {
 }
 
 impl Homing {
+    /// A directory for a home, made in it as it is held: where that is, which is not followed
+    /// should something else be put there.
+    fn made(&self) -> io::Result<PathBuf> {
+        Ok(self.dir.join(made_in(&self.lock)?))
+    }
+
     /// Lets go of its lock, and leaves it and all in it: for a sweep, once that is old.
     pub fn left(mut self) {
         self.dir = PathBuf::new();
@@ -470,7 +481,7 @@ fn locked(held: &fs::File) -> io::Result<()> {
 }
 
 /// Takes away each directory of homes its maker left behind in `homes`, held open
-/// (`homes._swept`): one named as [`mkdtemp`] names them, held through no link, old enough that
+/// (`homes._swept`): one named as [`made_in`] names them, held through no link, old enough that
 /// no maker can still be about to lock it -- told before its lock is tried, since a lock tried
 /// on one just made would fail its maker's, and again under the lock -- and found unlocked; the
 /// lock held until it is gone.
@@ -499,7 +510,7 @@ fn swept(homes: &OwnedFd) {
     }
 }
 
-/// Whether `name` is one [`mkdtemp`] makes, a virtual home's or a directory of homes': `hmz.`
+/// Whether `name` is one [`made_in`] makes, a virtual home's or a directory of homes': `hmz.`
 /// and eight of [`CHARACTERS`] (`homes._HOMED`).
 pub(crate) fn homed(name: &std::ffi::OsStr) -> bool {
     name.to_str()
@@ -521,8 +532,7 @@ fn environment() -> HashMap<String, String> {
 /// # Errors
 ///
 /// Whatever stopped it being built -- a turn that must not run, since a CLI pointed at half a
-/// home is one that has lost its settings -- with nothing of it left; `InvalidInput` for a
-/// merge no merger has, and whatever a merger refused.
+/// home is one that has lost its settings -- with nothing of it left.
 pub fn build_with(
     spec: &Virtual,
     environ: &HashMap<String, String>,
@@ -530,9 +540,15 @@ pub fn build_with(
 ) -> io::Result<Home> {
     let real = spec.real(environ);
     let dir = match &options.at {
-        Some(at) => realpath(at),
-        None => realpath(&mkdtemp(options.under.as_deref())?),
+        Some(at) => at.clone(),
+        None => {
+            let under = options.under.clone().unwrap_or_else(std::env::temp_dir);
+            let under = realpath(&under);
+            let held = crate::beneath::unlinked(&under, &|_, _| false)?;
+            under.join(made_in(held)?)
+        }
     };
+    // Held as it was made, or not at all: a link there by now is not followed.
     let root = Root::led(&dir, &dir)?;
     if crate::beneath::entries(root.fd())?.next().is_some() {
         return Err(io::Error::new(
@@ -547,27 +563,13 @@ pub fn build_with(
         home: &root,
     };
     let outside = outside(spec, environ);
-    let built = built(&outside, &dir, &laying).and_then(|(linked, mut owned)| {
-        let mut theirs: Vec<OsString> = Vec::new();
-        for (name, argument) in &spec.merges {
-            let said: Value = serde_json::from_str(argument)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-            let reaches = |write| {
-                let options = &options;
-                move |path: &str| options.reaches(Path::new(path), write)
-            };
-            theirs.extend(
-                mergers::merge(name, &dir, &said, &reaches(false), &reaches(true))?
-                    .into_iter()
-                    .map(OsString::from),
-            );
-        }
+    let built = built(&outside, &laying).and_then(|(linked, mut owned)| {
         laying.files(&owned)?;
         laying.built(&mut owned);
         let layout = laying.layout(&owned)?;
-        Ok((linked, theirs, owned, layout))
+        Ok((linked, owned, layout))
     });
-    let ((linked, held), theirs, owned, layout) = match built {
+    let ((linked, held), owned, layout) = match built {
         Ok(one) => one,
         Err(error) => {
             // The directory itself is its maker's, where the caller said it.
@@ -578,16 +580,6 @@ pub fn build_with(
             return Err(error);
         }
     };
-    // What a merge made the home's own in place of a link is the driver's, never written back
-    // -- unless the merger said its files are still the user's.
-    let linked: Vec<OsString> = linked
-        .into_iter()
-        .filter(|one| is_link(&dir.join(one)) || theirs.contains(one))
-        .collect();
-    let held: Vec<OsString> = held
-        .into_iter()
-        .filter(|one| linked.contains(one))
-        .collect();
     // Paths an earlier home never dropped wrote down, followed before the CLI reads them.
     records::Respelling {
         at: &dir,
@@ -677,35 +669,14 @@ impl Between<'_> {
     }
 }
 
-/// What may follow `hmz.` in a name [`mkdtemp`] picks, as `tempfile.mkdtemp` picks them.
+/// What may follow `hmz.` in a name [`made_in`] picks, as `tempfile.mkdtemp` picks them.
 const CHARACTERS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789_";
 
-/// `tempfile.mkdtemp(prefix="hmz.", dir=under)`: a directory of its own, `0700`.
-fn mkdtemp(under: Option<&Path>) -> io::Result<PathBuf> {
-    let under = match under {
-        Some(one) => one.to_path_buf(),
-        None => std::env::temp_dir(),
-    };
-    let under = if under.is_absolute() {
-        under
-    } else {
-        std::env::current_dir()?.join(under)
-    };
-    loop {
-        let at = under.join(named());
-        match fs::DirBuilder::new().mode(0o700).create(&at) {
-            Ok(()) => return Ok(at),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
-        }
-    }
-}
-
-/// [`mkdtemp`] in the directory `dir` holds: its name there.
-pub(crate) fn made_in(dir: &OwnedFd) -> io::Result<String> {
+/// Makes a directory of its own, `0700`, in the one `dir` holds: its name there.
+pub(crate) fn made_in(dir: impl AsFd) -> io::Result<String> {
     loop {
         let name = named();
-        match mkdirat(dir, name.as_str(), Mode::from_bits_truncate(0o700)) {
+        match mkdirat(&dir, name.as_str(), Mode::from_bits_truncate(0o700)) {
             Err(Errno::EEXIST) => {}
             made => return made.map(|()| name).map_err(io::Error::from),
         }
@@ -753,12 +724,13 @@ fn globbed(name: &str, globs: &[String]) -> bool {
     globs.iter().any(|one| paths::fnmatch(name, one))
 }
 
-/// `at.symlink_to(to)`, leaving one already there as it is: whether it linked it.
-fn link(at: &Path, to: &Path) -> io::Result<bool> {
-    match std::os::unix::fs::symlink(to, at) {
+/// Makes `name` in the directory `dir` holds a link to `to`, leaving one already there as it is:
+/// whether it linked it.
+fn link(dir: &OwnedFd, name: &OsStr, to: &Path) -> io::Result<bool> {
+    match symlinkat(to, dir, name) {
         Ok(()) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-        Err(error) => Err(error),
+        Err(Errno::EEXIST) => Ok(false),
+        Err(why) => Err(why.into()),
     }
 }
 
@@ -766,17 +738,14 @@ fn link(at: &Path, to: &Path) -> io::Result<bool> {
 /// kept, and of those the latter.
 type Linked = (Vec<OsString>, Vec<OsString>);
 
-/// Fills a virtual home in (`homes._built`), returning what it linked and what is its own.
-fn built(
-    outside: &[(String, PathBuf)],
-    at: &Path,
-    laying: &own::Laying,
-) -> io::Result<(Linked, own::Owned)> {
+/// Fills a virtual home in (`homes._built`), as it is held open, returning what it linked and what
+/// is its own.
+fn built(outside: &[(String, PathBuf)], laying: &own::Laying) -> io::Result<(Linked, own::Owned)> {
     let own::Laying {
         spec,
         real,
         options,
-        ..
+        home,
     } = *laying;
     let mut linked = Vec::new();
     let mut held = Vec::new();
@@ -788,10 +757,9 @@ fn built(
             whence.clone_from(there);
         }
         let source = options.answers(whence);
-        let into = paths::pure(&format!("{}/{one}", at.display()));
-        if let Some(parent) = into.parent() {
-            fs::create_dir_all(parent)?;
-        }
+        let at = crate::proto::json::from_os(paths::pure(one).as_os_str());
+        let (parent, name) = own::parted(&at);
+        let (into, name) = (home.unlinked(parent, &|_, _| true)?, to_os(name));
         let Ok(place) = reach::Place::of(&source) else {
             continue;
         };
@@ -800,12 +768,7 @@ fn built(
         };
         if what.is_dir() {
             // A directory the CLI writes into starts empty: none of the user's is read back.
-            match fs::create_dir(&into) {
-                Err(error) if !(error.kind() == io::ErrorKind::AlreadyExists && into.is_dir()) => {
-                    return Err(error);
-                }
-                _ => {}
-            }
+            home.unlinked(one, &|_, _| true)?;
         } else if what.is_file() {
             let file = match options.read(&place) {
                 Ok(Some(file)) => file,
@@ -818,18 +781,11 @@ fn built(
                     continue;
                 }
             };
-            let into = reach::Place::of(&into)?;
-            if into.seen()?.is_some() {
-                crate::beneath::remove_in(&into.dir, &into.name)?;
+            if reach::seen(&into, &name)?.is_some() {
+                crate::beneath::remove_in(&into, &name)?;
             }
             let mode = what.mode() & 0o7777;
-            reach::put(
-                &into.dir,
-                &into.name,
-                reach::From::File(&file),
-                mode,
-                Some(&what),
-            )?;
+            reach::put(&into, &name, reach::From::File(&file), mode, Some(&what))?;
         }
     }
     let copied: Vec<&str> = spec
@@ -858,7 +814,7 @@ fn built(
     let owned = laying.owned()?;
     // What a key gave the home already stays as it is, and what one leaves out stays out.
     let link = |name: &OsStr, to: &Path| -> io::Result<bool> {
-        Ok(!spec.takes(&crate::proto::json::from_os(name)) && link(&at.join(name), to)?)
+        Ok(!spec.takes(&crate::proto::json::from_os(name)) && link(home.fd(), name, to)?)
     };
     for name in made().filter(|name| !copied.contains(&name.as_str())) {
         if link(OsStr::new(name), &sessions.join(name))? {
@@ -902,8 +858,7 @@ fn built(
     }
     let link = self::link;
     if !spec.lodges.is_empty() {
-        let into = paths::pure(&format!("{}/{}", at.display(), spec.lodges));
-        fs::create_dir_all(&into)?;
+        let into = home.unlinked(&spec.lodges, &|_, _| true)?;
         let theirs = paths::pure(&format!("{}/{}", real.display(), spec.lodges));
         for name in options
             .listed(&options.answers(theirs.clone()))?
@@ -911,11 +866,11 @@ fn built(
             .flat_map(|one| one.names)
         {
             if !spec.skills.iter().any(|(one, _)| *one.as_str() == *name) {
-                link(&into.join(&name), &theirs.join(&name))?;
+                link(&into, &name, &theirs.join(&name))?;
             }
         }
         for (name, whence) in &spec.skills {
-            link(&into.join(name), &paths::pure(whence))?;
+            link(&into, OsStr::new(name), &paths::pure(whence))?;
         }
     }
     laying.scoped()?;
@@ -1131,7 +1086,7 @@ impl Home {
         let moved = self.written_back(&|at| between.apart(at));
         drop(between);
         self.led_to(&moved)?;
-        // Built where this one is, whose path a merger may write down, and this one put back.
+        // Built where this one is, whose path `files` may say, and this one put back.
         let aside = loop {
             let aside = self.dir.with_file_name(named());
             if fs::symlink_metadata(&aside).is_err() {
@@ -1182,7 +1137,7 @@ impl Home {
         let into = self.keeps.as_ref().unwrap_or(&self.real).clone();
         for name in moved {
             let to = into.join(name);
-            if !link(&self.dir.join(name), &to)? {
+            if !link(self.root.fd(), name, &to)? {
                 continue;
             }
             let at = crate::proto::json::from_os(name);
@@ -1417,6 +1372,9 @@ mod tests {
         for one in [&left, &young, &alien] {
             std::fs::create_dir(one).unwrap();
         }
+        // With a home in it, and what its program left there.
+        std::fs::create_dir(left.join("hmz.h0m30000")).unwrap();
+        std::fs::write(left.join("hmz.h0m30000/auth.json"), "a token").unwrap();
         std::os::unix::fs::symlink(elsewhere.path(), &linked).unwrap();
         let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
         for one in [&live.dir, &left, &alien, elsewhere.path()] {
@@ -1478,16 +1436,16 @@ mod tests {
             Some(vec![("HOME".into(), user.path().as_os_str().to_owned())]),
             None,
         );
-        let root = user.path().join("homes");
+        let root = super::realpath(user.path()).join("homes");
         let spec = super::Virtual {
             variable: "X".into(),
             default: ".x".into(),
-            merges: vec![("no merger's".into(), "{}".into())],
+            files: vec![("x".into(), "not base64".into())],
             ..super::Virtual::default()
         };
         let homing = super::homing_in(&root).unwrap();
         let options = super::Options {
-            at: Some(super::mkdtemp(Some(&homing.dir)).unwrap()),
+            at: Some(homing.made().unwrap()),
             ..super::Options::default()
         };
         assert!(super::build_with(&spec, &super::environment(), options).is_err());

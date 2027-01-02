@@ -435,11 +435,14 @@ fn a_dependency_of_a_flow_is_not_the_users() {
     let on = ["dep @ git+https://elsewhere.example/dep"];
     uses(&flow, &on, "import dep", "pass");
     let (daemon, client) = home.starts();
-    let said = Watching::of(&home, client).starts(&flow);
+    let mut watching = Watching::of(&home, client);
+    let said = watching.starts(&flow);
     let why = said["error"]["message"].as_str().unwrap();
     assert!(why.contains(on[0]) && why.ends_with(WITHHELD), "{why}");
     is_told_nothing(&other);
-    drop(daemon);
+    // Its host would close by itself, just as the next daemon is asked for one.
+    leaves(&home.env, &mut watching.0);
+    drop((daemon, watching));
 
     let configured = home.env.config.join("git/config");
     let stands = std::fs::read_to_string(&configured).unwrap();

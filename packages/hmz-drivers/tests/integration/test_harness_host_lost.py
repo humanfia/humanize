@@ -7,17 +7,16 @@ is: stand-ins on PATH, started for real.
 from __future__ import annotations
 
 import json
-import sys
 from typing import TYPE_CHECKING, Any
 
-import psutil
 import pytest
 
 from tests.support import doubles_core
 from tests.support.daemon.agents_helpers import MCODE
-from tests.support.doubles_agents import Standins, standins
+from tests.support.doubles_agents import CODEX, Standins, standins
 
 from ..support.harness_owner import BUILTIN, Owner
+from ..support.harness_programs import starting
 from ..support.harness_talk import Talk, agent, opening, placement
 
 if TYPE_CHECKING:
@@ -28,7 +27,11 @@ AGY = r"""
 import time
 
 talk = flags.get("--conversation", "conv-agy")
-kept = pathlib.Path(os.environ["HOME"], ".gemini", "antigravity-cli", "conversations")
+data = "antigravity-cli"
+for one in argv:
+    if one.startswith("--app_data_dir="):
+        data = one.partition("=")[2]
+kept = pathlib.Path(os.environ["HOME"], ".gemini", data, "conversations")
 kept.mkdir(parents=True, exist_ok=True)
 for line in sys.stdin:
     said = json.loads(line)["message"]["content"]
@@ -36,7 +39,10 @@ for line in sys.stdin:
     if said == "hang":
         time.sleep(600)
     if said == "stop":  # why is in its journal alone
-        (kept.parent / "cli.log").write_text("HTTP 429 Too Many Requests\n")
+        said = kept.parent / "log" / "cli-stand-in.log"
+        said.parent.mkdir(exist_ok=True)
+        said.write_text("HTTP 429 Too Many Requests\n")
+        (kept.parent / "cli.log").symlink_to(pathlib.Path("log", said.name))
         sys.exit("Agent execution terminated due to error")
     with (kept / (talk + ".db")).open("a+") as log:
         log.write(said + "\n")
@@ -62,6 +68,7 @@ def lost(owner: Owner) -> None:
     """Kills a driver process, as the machine short of memory would."""
     owner.process.kill()
     owner.process.wait()
+    owner.lets_go()
 
 
 def test_a_conversation_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
@@ -81,7 +88,7 @@ def test_a_conversation_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
     holds = (
         f"touch {begun}; while kill -0 $PPID && [ ! -e {done} ]; do sleep 0.05; done"
     )
-    owner = Owner(BUILTIN / "claude")
+    owner = starting(Owner(BUILTIN / "claude"), tmp_path)
     talk = Talk(owner, work, **over)
     talk.start(prompt=f"run: {json.dumps([['/bin/sh', '-c', holds]])}")
     owner.waits(lambda: begun.exists() and bool(owner.of("session.record")))
@@ -90,7 +97,7 @@ def test_a_conversation_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
     (kept,) = sessions.glob(f"claude/projects/*/{id_}.jsonl")
     was = kept.read_text(encoding="utf-8")
 
-    with Owner(BUILTIN / "claude") as another:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as another:
         carry_on = {"harness": "claude", "id": id_, "at": str(sessions / "claude")}
         later = Talk(another, work, **over, carry_on=carry_on)
         assert later.turn(prompt="two")["text"] == "did: two"
@@ -116,13 +123,13 @@ def test_a_harness_that_makes_no_copy_goes_on_only_in_the_lost_conversation_itse
         "agent": agent(harness=harness, model="gemini-stand-in"),
         "sessions": str(sessions),
     }
-    owner = Owner(BUILTIN / harness)
+    owner = starting(Owner(BUILTIN / harness), tmp_path)
     Talk(owner, work, **over).turn(prompt="one")
     lost(owner)
     (id_,) = {one["conversation"] for one in owner.of("session.record")}
     kept = {"harness": harness, "id": id_, "at": str(sessions / harness)}
 
-    with Owner(BUILTIN / harness) as another:
+    with starting(Owner(BUILTIN / harness), tmp_path) as another:
         asked = opening(work, **over, carry_on=kept)
         why = another.refused("session.open", **asked)
         assert why.kind == "UnsupportedOperation"
@@ -149,7 +156,7 @@ def test_a_harness_that_makes_no_copy_goes_on_only_in_the_lost_conversation_itse
 def test_what_a_cli_says_in_its_journal_alone_tells_the_fault(tmp_path: Path) -> None:
     of = agent(harness="agy", model="gemini-stand-in")
     sessions = str(tmp_path / "run")
-    with Owner(BUILTIN / "agy") as owner:
+    with starting(Owner(BUILTIN / "agy"), tmp_path) as owner:
         talk = Talk(owner, tmp_path / "project", agent=of, sessions=sessions)
         why = talk.start(prompt="stop").refused()
     assert (why.kind, why.data["fault"]) == ("HarnessThrottled", "throttled")
@@ -165,14 +172,14 @@ def test_a_harness_that_makes_copies_makes_none_of_the_lost_conversation_it_rega
         "agent": agent(harness="claude", model=doubles_core.MODEL),
         "sessions": str(sessions),
     }
-    owner = Owner(BUILTIN / "claude")
+    owner = starting(Owner(BUILTIN / "claude"), tmp_path)
     Talk(owner, work, **over).turn(prompt="one")
     lost(owner)
     (id_,) = {one["conversation"] for one in owner.of("session.record")}
     (kept,) = sessions.glob("claude/projects/*/*.jsonl")
     was = kept.read_text(encoding="utf-8")
 
-    with Owner(BUILTIN / "claude") as another:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as another:
         carry_on = {"harness": "claude", "id": id_, "at": str(sessions / "claude")}
         talk = Talk(another, work, **over, carry_on=carry_on, regain=True)
         assert talk.turn(prompt="two")["text"] == "did: two"
@@ -193,14 +200,14 @@ def test_a_lost_conversation_is_forked_and_moves_before_its_next_turn(
         "agent": agent(harness="claude", model=doubles_core.MODEL),
         "sessions": str(sessions),
     }
-    owner = Owner(BUILTIN / "claude")
+    owner = starting(Owner(BUILTIN / "claude"), tmp_path)
     Talk(owner, work, **over).turn(prompt="one")
     lost(owner)
     (id_,) = {one["conversation"] for one in owner.of("session.record")}
     (kept,) = sessions.glob("claude/projects/*/*.jsonl")
     was = kept.read_text(encoding="utf-8")
 
-    with Owner(BUILTIN / "claude") as another:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as another:
         carry_on = {"harness": "claude", "id": id_, "at": str(sessions / "claude")}
         talk = Talk(another, work, **over, carry_on=carry_on, regain=True)
         fork = Talk(another, work, "s2", **over, fork_of="s1")
@@ -223,19 +230,28 @@ def test_a_lost_conversation_is_forked_and_moves_before_its_next_turn(
     assert kept.read_text(encoding="utf-8") == was
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="only Linux says a parent died")
-def test_a_cli_ends_with_its_driver_process_and_is_held_between_turns(
+def test_a_codex_thread_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
     held: Standins, tmp_path: Path
 ) -> None:
-    work = tmp_path / "project"
-    owner = Owner(BUILTIN / "agy")
-    talk = Talk(owner, work, agent=agent(harness="agy", model="gemini-stand-in"))
-    talk.turn(prompt="one")
-    talk.turn(prompt="two")
-    # Busy, it does not look whether anyone is still there to answer.
+    # Its threads named apart from those of the one after it, as Codex's are.
+    held.install("codex", CODEX.replace("count(1)", "count(os.getpid())"))
+    work, sessions = tmp_path / "project", tmp_path / "run"
+    over: dict[str, Any] = {
+        "agent": agent(harness="codex", model="gpt-stand-in"),
+        "sessions": str(sessions),
+    }
+    owner = starting(Owner(BUILTIN / "codex"), tmp_path)
+    talk = Talk(owner, work, **over)
+    talk.turn(prompt="log")
     talk.start(prompt="hang")
-    owner.waits(lambda: len(held.calls("agy")) == 3)
-    (pid,) = {one.pid for one in held.calls("agy")}
-    cli = psutil.Process(pid)
+    owner.waits(lambda: "hang" in held.said())
     lost(owner)
-    assert psutil.wait_procs([cli], timeout=10)[1] == []
+    (id_,) = {one["conversation"] for one in owner.of("session.record")}
+
+    with starting(Owner(BUILTIN / "codex"), tmp_path) as another:
+        carry_on = {"harness": "codex", "id": id_, "at": str(sessions / "codex")}
+        later = Talk(another, work, **over, carry_on=carry_on)
+        assert later.turn(prompt="two")["text"] == "two"
+        assert another.of("session.record")
+    (forked,) = [one for one in held.said() if one.startswith("thread/fork")]
+    assert json.loads(forked.partition(" ")[2])["threadId"] == id_

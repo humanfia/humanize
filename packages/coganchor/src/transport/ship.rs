@@ -1,4 +1,4 @@
-//! Putting coganchor on a target. [Unit 7]
+//! Putting coganchor on a target.
 //!
 //! The target is asked its `uname -sm` once; the binary built for that OS and architecture is
 //! found beside this one -- `<shelf>/<os>-<arch>/coganchor`, where this one is
@@ -7,9 +7,8 @@
 //! written aside and renamed, mode 0700, unless a file of that name is already there; files of
 //! that pattern untouched for 14 days are swept.
 //!
-//! This replaces the zipapp `Road.installed` and `_installing` in `hmz.coganchor.transport`
-//! shipped, keeping what made that cheap: a binary is named by its digest, so a machine that
-//! already holds it is only touched, and this process asks each machine once.
+//! What makes that cheap: a binary is named by its digest, so a machine that already holds it is
+//! only touched, and this process asks each machine once.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -174,7 +173,7 @@ pub fn platform(road: &Road) -> io::Result<String> {
 }
 
 /// The directory under `bin/` holding the build for a machine, as `uname -sm` names it:
-/// `linux` or `darwin`, then `x86_64` or `aarch64`. Port of `hmz.coganchor.binary.named`.
+/// `linux` or `darwin`, then `x86_64` or `aarch64`.
 pub fn named(system: &str, machine: &str) -> Option<String> {
     let os = system.trim().to_lowercase();
     let arch = match machine.trim().to_lowercase().as_str() {
@@ -423,6 +422,7 @@ mod tests {
     fn platforms_are_named_as_binary_named_names_them() {
         assert_eq!(named("Linux", "x86_64").as_deref(), Some("linux-x86_64"));
         assert_eq!(named("Darwin", "arm64").as_deref(), Some("darwin-aarch64"));
+        assert_eq!(named("Darwin", "x86_64").as_deref(), Some("darwin-x86_64"));
         assert_eq!(named(" linux ", "AMD64").as_deref(), Some("linux-x86_64"));
         assert_eq!(named("Linux", "aarch64").as_deref(), Some("linux-aarch64"));
         assert_eq!(named("FreeBSD", "amd64"), None);
@@ -433,6 +433,22 @@ mod tests {
     #[test]
     fn this_machine_is_its_own_build() {
         assert_eq!(build(&here().unwrap()).unwrap(), myself().unwrap());
+    }
+
+    /// A build written anew at the path of another is not taken for that one.
+    #[test]
+    fn a_build_is_named_by_what_it_holds_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("coganchor");
+        for (built, seconds) in [(&b"built"[..], 1), (b"again", 2), (b"longer now", 2)] {
+            fs::write(&at, built).unwrap();
+            let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            let file = fs::File::options().write(true).open(&at).unwrap();
+            file.set_modified(when).unwrap();
+            let named = &hex::encode(Sha256::digest(built))[..DIGEST];
+            assert_eq!(digest(&at).unwrap(), named);
+            assert_eq!(digest(&at).unwrap(), named);
+        }
     }
 
     #[test]

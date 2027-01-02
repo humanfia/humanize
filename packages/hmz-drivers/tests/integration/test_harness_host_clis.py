@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
-import time
+import re
+import shutil
+import sys
 from typing import TYPE_CHECKING, Any
 
 import psutil
@@ -11,7 +13,9 @@ import pytest
 
 from tests.support import doubles_agents, doubles_core
 
+from ..support import harness_programs
 from ..support.harness_owner import BUILTIN, ROOT, Owner
+from ..support.harness_programs import TOOLS, copied, fault, runs, starting
 from ..support.harness_talk import Talk, agent, homed, opening, placement
 
 if TYPE_CHECKING:
@@ -31,9 +35,9 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def owner(work: Path) -> Iterator[Owner]:
+def owner(work: Path, tmp_path: Path) -> Iterator[Owner]:
     del work
-    with Owner(BUILTIN / "claude") as one:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as one:
         yield one
 
 
@@ -134,17 +138,17 @@ def test_a_new_turn_not_said_yet_is_said_as_it_is_tried_again(
     once, gone = tmp_path / "once", tmp_path / "gone"
     before = (
         "import pathlib\n"
-        "from hmz.drivers.harnessdriving import turn\n"
+        "from hmz.drivers.harnessdriving.turn import Turn\n"
         "from hmz.drivers.harnessdriving.faults import told\n"
-        "crossed = turn.crossed\n"
-        "def reads(*asked):\n"
+        "offers = Turn._offers\n"
+        "def reads(self):\n"
         f"    if pathlib.Path({str(gone)!r}).exists():\n"
         "        raise told('HarnessDropped', 'the machine is away')\n"
-        "    crossed(*asked)\n"
-        "turn.crossed = reads\n"
+        "    offers(self)\n"
+        "Turn._offers = reads\n"
     )
     prompt = f"run: {json.dumps([['/bin/sh', '-c', _dies(tmp_path, once)]])}"
-    with Owner(BUILTIN / "claude", before=before) as owner:
+    with starting(Owner(BUILTIN / "claude", before=before), tmp_path) as owner:
         talk = Talk(owner, work, agent=claude())
         assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
         if fails == "before it is asked":
@@ -201,74 +205,30 @@ def test_a_new_turn_claude_has_worked_on_is_not_said_again(
     assert len({one["session"] for one in doubles_core.started(tmp_path)}) == 1
 
 
-@pytest.mark.parametrize("preset", ["danger-full-access", "workspace-write"])
-def test_the_process_of_a_cli_the_controller_started_is_told(
-    owner: Owner,
-    work: Path,
-    tmp_path: Path,
-    request: pytest.FixtureRequest,
-    preset: str,
+def test_a_copy_of_a_package_is_driven_as_the_package_is(
+    work: Path, tmp_path: Path
 ) -> None:
-    """Of each turn, before its answer, of a CLI held open over them too."""
-    if preset == "danger-full-access":
-        # Held to nothing, it is started by the controller only to be supervised, which keeps its
-        # sessions in the run: where nothing can supervise it, it is the driver's own.
-        request.getfixturevalue("supervised")
-    sessions = tmp_path / "sessions"
-    sessions.mkdir()
-    grant = {"preset": preset, "network": True}
-    talk = Talk(owner, work, agent=claude(), sessions=str(sessions), permission=grant)
-    for turn in ("s1-t1", "s1-t2"):
-        done = work / turn
-        waits = f"until test -e {done}; do sleep 0.0625; done"
-        going = talk.start(prompt=f"run: {json.dumps([['/bin/sh', '-c', waits]])}")
-        try:
-            owner.waits(lambda turn=turn: owner.of("turn.process", turn_id=turn))
-            (told,) = owner.of("turn.process", turn_id=turn)
-            assert told["session_id"] == "s1"
-            cli = psutil.Process(told["pid"])
-            # Whatever a fence puts between them, the agent's programs are under it.
-            owner.waits(
-                lambda cli=cli, done=done: any(
-                    str(done) in " ".join(one.cmdline())
-                    for one in cli.children(recursive=True)
-                )
-            )
-            assert owner.process.pid not in {one.pid for one in cli.parents()}
-        finally:
-            done.touch()
+    """Its owner starts its CLI, and serves the flow's tools to that: its driver starts nothing."""
+    serves = [sys.executable, "-c", TOOLS, "count"]
+    takes = {"type": "object", "properties": {"n": {"type": "integer"}}}
+    counts = [{"name": "count", "about": "Counts.", "takes": takes}]
+    with starting(Owner(copied("claude", tmp_path)), tmp_path) as owner:
+        talk = Talk(
+            owner,
+            work,
+            agent=claude(),
+            tools=counts,
+            runs=runs(work.parent, cwd=str(work), tools=serves),
+        )
+        landed = talk.turn(prompt='tool: count {"n": 4}')
+        assert landed["text"] == 'tools: count; said: {"n": 4}'
+        going = talk.start(prompt='run: [["/bin/sleep", "0.5"]]')
+        owner.waits(lambda: len(doubles_core.started(tmp_path)) >= 1)
+        assert psutil.Process(owner.process.pid).children(recursive=True) == []
         going.result()
-        assert owner.of("turn.process", turn_id=turn) == [told]
-
-
-def test_the_process_of_a_cli_its_driver_started_is_not_told(
-    owner: Owner, work: Path
-) -> None:
-    talk = Talk(owner, work, agent=claude())
-    assert talk.turn(prompt="one")["text"] == "did: one"
-    assert owner.of("turn.process") == []
-
-
-def test_a_session_moved_to_other_variables_is_fenced_for_them(
-    owner: Owner, work: Path
-) -> None:
-
-    def there(name: str) -> dict[str, Any]:
-        said = {"ANTHROPIC_BASE_URL": f"https://{name}.example"}
-        return placement(work, harness={"kind": "auto", "env_vars": said})
-
-    closed = {"preset": "workspace-write", "network": False}
-    asked = opening(work, agent=claude(), permission=closed, placement=there("one"))
-    owner.call("session.open", **asked)
-
-    def fence() -> str:
-        return json.dumps(owner.call("session.fence", session_id="s1"))
-
-    assert "one.example" in fence()
-    moved = owner.call("session.move", session_id="s1", placement=there("two"))
-    assert moved == {"renamed": False}
-    assert "two.example" in fence()
-    assert "one.example" not in fence()
+        assert {one["argv"][0] for one in owner.of("process.start")} == {"claude"}
+        (named,) = {one["conversation"] for one in owner.of("session.record")}
+        assert named == doubles_core.started(tmp_path)[0]["session"]
 
 
 def test_a_first_turn_interrupted_is_gone_on_with(
@@ -285,35 +245,26 @@ def test_a_first_turn_interrupted_is_gone_on_with(
 
 
 def test_a_tool_of_the_flow_s_is_called_by_claude(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-016."""
-    owner.on["tool.invoke"] = lambda params: {
-        "text": "n=" + str(params["call"]["arguments"]["n"]),
-        "failed": False,
-    }
+    """REQ-HRNDRV-016: of the server its owner names, which asks that owner itself."""
+    serves = [sys.executable, "-c", TOOLS, "count"]
     takes = {"type": "object", "properties": {"n": {"type": "integer"}}}
     talk = Talk(
         owner,
         work,
         agent=claude(),
         tools=[{"name": "count", "about": "Counts.", "takes": takes}],
-        clis=["tix"],
+        runs=runs(work.parent, cwd=str(work), tools=serves),
     )
     landed = talk.turn(prompt='tool: count {"n": 4}')
-    assert landed["text"] == "tools: count; said: n=4"
-    owner.on["tool.invoke"] = lambda params: {
-        "code": 2,
-        "out": "|".join(params["call"]["argv"]),
-        "err": "",
-    }
-    ran = talk.turn(prompt='run: [["tix", "a b", "c"]]')
-    assert json.loads(ran["text"]) == [[2, "a b|c", ""]]
+    assert landed["text"] == 'tools: count; said: {"n": 4}'
+    assert not owner.of("tool.invoke")
 
 
 def test_a_conversation_kept_is_carried_on_in_a_later_run(
     work: Path, tmp_path: Path
 ) -> None:
     run = tmp_path / "run"
-    with Owner(BUILTIN / "claude") as owner:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as owner:
         talk = Talk(owner, work, agent=claude(), sessions=str(run))
         kept_early = owner.refused("session.keep", session_id="s1", sessions=str(run))
         assert kept_early.kind == "SessionError"
@@ -321,7 +272,7 @@ def test_a_conversation_kept_is_carried_on_in_a_later_run(
         kept = owner.call("session.keep", session_id="s1", sessions=str(run))
         assert kept["harness"] == "claude"
         assert talk.turn(prompt="two")["text"] == "did: two"
-    with Owner(BUILTIN / "claude") as owner:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as owner:
         later = Talk(owner, work, agent=claude(), carry_on=kept)
         assert later.turn(prompt="three")["text"] == "did: three"
         (named,) = {one["conversation"] for one in owner.of("session.record")}
@@ -348,30 +299,6 @@ def test_a_variable_changed_reaches_the_cli_the_next_turn_starts(
     assert first["session"] == again["session"]
 
 
-def test_the_end_of_input_leaves_no_cli_running(work: Path) -> None:
-    owner = Owner(BUILTIN / "claude")
-    talk = Talk(owner, work, agent=claude())
-    talk.start(prompt='run: [["/bin/sleep", "60"]]')
-    host = psutil.Process(owner.process.pid)
-
-    def sleeping() -> list[psutil.Process]:
-        return [
-            one
-            for one in host.children(recursive=True)
-            if one.name() == "sleep" and one.is_running()
-        ]
-
-    owner.waits(sleeping)
-    (asleep,) = sleeping()
-    started = [*host.children(recursive=True)]
-    before = time.monotonic()
-    assert owner.ends() == 0
-    assert time.monotonic() - before < 40
-    _, alive = psutil.wait_procs([asleep, *started], timeout=5)
-    assert not alive
-    assert not owner.wrong
-
-
 # ----------------------------------------------------------------------- the other shapes
 
 
@@ -383,7 +310,7 @@ def test_codex_app_server_over_the_wire(
     work = tmp_path / "project"
     work.mkdir()
     codex = agent(harness="codex", model="gpt-5.6-sol", effort="low")
-    with Owner(BUILTIN / "codex") as owner:
+    with starting(Owner(BUILTIN / "codex"), tmp_path) as owner:
         talk = Talk(owner, work, agent=codex)
         assert talk.turn(prompt="hello")["text"]
         assert owner.of("turn.usage", turn_id="s1-t1")[-1]["models"]
@@ -397,6 +324,67 @@ def test_codex_app_server_over_the_wire(
         crashed = talk.start(prompt="crash").refused()
         assert crashed.kind != "Cancelled"
         assert talk.turn(prompt="again", onward=True)["text"]
+
+
+def test_grok_is_refused_elsewhere_where_its_memory_is_kept_out_only_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In the words of a harness that cannot run where it was asked to."""
+    doubles_agents.standins(tmp_path, monkeypatch)
+    grok = agent(harness="grok", model="grok-4.6", effort="high", memory=False)
+    on: dict[str, Any] = {"kind": "env", "on": None, "env_vars": {}}
+    with starting(Owner(BUILTIN / "grok"), tmp_path) as owner:
+        refused = owner.refused(
+            "session.open",
+            **opening(
+                tmp_path,
+                agent=grok,
+                placement=placement(tmp_path, harness=on),
+                runs=runs(tmp_path, where="there", given=None),
+            ),
+        )
+    assert refused.kind == "UnsupportedOperation"
+    assert refused.message == (
+        "local: grok's harness cannot run where harness_env (env) says: grok keeps its own "
+        "memory out of a turn only where this machine starts it; pass no harness_env, or a "
+        "LocalEnv"
+    )
+
+
+@pytest.mark.parametrize(
+    ("package", "harness", "model", "refused"),
+    [
+        ("acp", "my-agent", "default", "process.start"),
+        ("agy", "agy", "gemini-3.8-pro-high", "process.start"),
+        ("agy", "agy", "gemini-3.8-pro-high", "home.open"),
+        ("cursor_agent", "cursor-agent", "composer-2.5", "process.start"),
+        ("devin", "devin", "swe-2-1", "process.start"),
+        ("grok", "grok", "grok-4.6", "process.start"),
+    ],
+)
+def test_a_refusal_of_the_owner_reaches_the_flow_as_it_was_said(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    package: str,
+    harness: str,
+    model: str,
+    refused: str,
+) -> None:
+    held = doubles_agents.standins(tmp_path, monkeypatch)
+    held.install(harness, "sys.exit(9)")
+    work = tmp_path / "project"
+    work.mkdir()
+    one = agent(harness=harness, model=model, effort="")
+    if package == "acp":
+        one["command"] = [harness]
+    with starting(Owner(BUILTIN / package), tmp_path) as owner:
+        talk = Talk(owner, work, agent=one)
+        no = fault("HarnessSandboxed", f"no room, says {refused}", 403)
+        owner.on[refused] = lambda _asked: no
+        why = talk.start(prompt="hello").refused()
+    assert (why.kind, why.message) == ("HarnessSandboxed", f"no room, says {refused}")
+    assert owner.of(refused)
+    assert not held.calls(harness)
 
 
 def test_a_harness_that_starts_no_program(
@@ -416,7 +404,7 @@ def test_a_harness_that_starts_no_program(
                 "LITELLM_GATEWAY_API": "openai",
             },
         }
-        with Owner(BUILTIN / "litellm") as owner:
+        with starting(Owner(BUILTIN / "litellm"), tmp_path) as owner:
             talk = Talk(owner, work, agent={**asks, "account": gate})
             assert talk.turn(prompt="one")["text"] == "one"
             kinds = owner.of("turn.usage")[-1]["models"]["openai/stand-in"]["kinds"]
@@ -449,7 +437,7 @@ out({"session": session, "answer": said.strip(), "tokens": 3})
     work = tmp_path / "project"
     work.mkdir()
     echo = ROOT / "tests" / "e2e" / "harnessdrivers" / "echo-cli"
-    with Owner(echo) as owner:
+    with starting(Owner(echo), tmp_path) as owner:
         talk = Talk(owner, work, agent=agent(harness="echo-cli", model="echo-small"))
         assert talk.turn(prompt="one")["text"] == "one"
         assert talk.turn(prompt="two")["text"] == "two"
@@ -461,6 +449,79 @@ out({"session": session, "answer": said.strip(), "tokens": 3})
         steer = {"session_id": "s1", "turn_id": "s1-t2", "text": "x"}
         assert owner.refused("turn.steer", **steer).kind == "UnsupportedOperation"
         assert held.said("echo-cli") == ["one", "two"]
+        # Which says nothing of who starts its CLI: its owner does, as of any.
+        assert [one["argv"][0] for one in owner.of("process.start")] == ["echo-cli"] * 2
+
+
+#: The home of `echo-cli`, as its profile has it.
+ECHO_HOME = harness_programs.Kept(
+    ".echo-cli", "ECHO_CLI_HOME", "sessions", ("settings.json",)
+)
+
+
+@pytest.fixture
+def guided(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Owner]:
+    """The worked example, with what the guide shows of a home and of where it may run."""
+    monkeypatch.setitem(harness_programs.KEPT, "echo-cli", ECHO_HOME)
+    guide = (ROOT / "docs/builder/harness-drivers.md").read_text(encoding="utf-8")
+    shown = re.findall(r"^```python\n(.*?)^```$", guide, re.MULTILINE | re.DOTALL)
+    (example,) = (one for one in shown if "class Session(CommandSessionBase)" in one)
+    package = tmp_path / "packaged"
+    shutil.copytree(ROOT / "tests/e2e/harnessdrivers/echo-cli", package)
+    with (package / "echo_cli_driver.py").open("a", encoding="utf-8") as driver:
+        driver.write(f"""
+
+{example}
+
+class Session(Session, EchoCliSession):
+    pass
+
+
+class Agent(Agent, EchoCliAgent):
+    pass
+
+
+EchoCliDriver.agent = Agent
+""")
+    held = doubles_agents.standins(tmp_path, monkeypatch)
+    held.install(
+        "echo-cli",
+        """
+sys.stdin.read()
+with open(os.environ["ECHO_CLI_HOME"] + "/settings.json") as settings:
+    out({"session": "echo-0001", "answer": settings.read(), "tokens": 3})
+""",
+    )
+    (tmp_path / "project").mkdir()
+    users = tmp_path / "home" / ".echo-cli"
+    users.mkdir(parents=True)
+    (users / "settings.json").write_text('{"mine": 1, "updates": true}')
+    with starting(Owner(package), tmp_path) as owner:
+        yield owner
+
+
+def test_the_guides_example_is_given_its_files_on_this_machine(
+    guided: Owner, tmp_path: Path
+) -> None:
+    runs_ = agent(harness="echo-cli", model="echo-small")
+    talk = Talk(guided, tmp_path / "project", agent=runs_)
+    assert json.loads(talk.turn(prompt="x")["text"]) == {"mine": 1, "updates": False}
+    users = tmp_path / "home" / ".echo-cli" / "settings.json"
+    assert json.loads(users.read_text()) == {"mine": 1, "updates": True}
+
+
+def test_the_guides_example_is_refused_on_another_machine_as_it_opens(
+    guided: Owner, tmp_path: Path
+) -> None:
+    opens = opening(
+        tmp_path / "project",
+        agent=agent(harness="echo-cli", model="echo-small"),
+        runs=runs(tmp_path, where="there", given=None),
+    )
+    refused = guided.refused("session.open", **opens)
+    assert refused.kind == "UnsupportedOperation"
+    assert "my-cli is given its settings on this machine alone" in refused.message
+    assert guided.of("process.start") == guided.of("home.open") == []
 
 
 @pytest.mark.parametrize("harness", ["dsh", "litellm"])
@@ -479,7 +540,7 @@ def test_a_request_its_model_refuses_is_told_of_by_the_answer_alone(
         monkeypatch.setenv("OPENAI_API_KEY", "sk-stand-in")
         monkeypatch.setenv("DEEPSEEK_BASE_URL", endpoint.url)
         monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-stand-in")
-        with Owner(BUILTIN / harness) as owner:
+        with starting(Owner(BUILTIN / harness), tmp_path) as owner:
             asked = agent(harness=harness, model=model, effort=effort)
             talk = Talk(owner, work, agent=asked)
             why = talk.start(prompt="unfinished").refused()
@@ -500,7 +561,7 @@ def test_an_opencode_that_cannot_be_asked_fails_the_turn_and_not_the_chat(
     program = bare / "opencode"
     program.write_text("#!/bin/sh\necho disk full >&2\nexit 3\n")
     program.chmod(0o755)
-    with Owner(BUILTIN / "opencode") as owner:
+    with starting(Owner(BUILTIN / "opencode"), tmp_path) as owner:
         talk = Talk(
             owner, work, agent=agent(harness="opencode", model="vendor/m", effort="")
         )

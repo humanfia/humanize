@@ -57,7 +57,6 @@ impl Harnesses {
             goals: None,
             memory: None,
             memory_dir: None,
-            fence_backend: None,
             strictness: asked.strictness,
             offered: None,
         };
@@ -67,8 +66,8 @@ impl Harnesses {
             dirs: asked.dirs,
             elsewhere: asked.elsewhere,
             fenceless: asked.fenceless,
-            probe: asked.probe,
         };
-        self.checks(&plan, params).await
+        let probes = asked.probe.then_some(None);
+        self.checks(&plan, params, probes).await
     }
 }

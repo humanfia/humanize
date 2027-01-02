@@ -8,7 +8,7 @@ import json
 import os
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor.beneath import opened
+from hmz.drivers._internal.beneath import opened
 
 if TYPE_CHECKING:
     import pathlib
@@ -98,7 +98,7 @@ def records(path: pathlib.Path) -> Iterator[dict[str, Any]]:
     worth failing a whole trace over, so a line that is not a whole record is skipped rather
     than fatal -- a torn last line as much as one that holds something other than a record.
     And a log lies in a CLI's home, which an agent's fence may write: it is read only as a
-    regular file reached through no link (:func:`hmz.coganchor.beneath.opened`), and one it
+    regular file reached through no link (:func:`hmz.drivers._internal.beneath.opened`), and one it
     cannot so open or read -- a link, or one gone or unreadable -- holds no records.
 
     Args:

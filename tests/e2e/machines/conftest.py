@@ -22,11 +22,6 @@ def _no_real_agents(_temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _asks_its_cli() -> None:
-    """Overrides `e2e`'s: the stand-in is asked for by the test itself."""
-
-
-@pytest.fixture(autouse=True)
 def _priced() -> None:
     """Overrides `e2e`'s: no price list is fetched."""
 

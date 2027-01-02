@@ -1,4 +1,4 @@
-"""Apple's `container` as an env driver, with `container` and coganchor's machine stood in for."""
+"""Apple's `container` as an env driver, with `container` stood in for."""
 
 from __future__ import annotations
 
@@ -14,14 +14,14 @@ from typing import Any
 import pydantic
 import pytest
 
+import apple_container_driver
 from apple_container_driver import (
     IMAGE,
     TRACING,
     AppleContainerDriver,
     ContainerConfig,
 )
-from hmz.coganchor import machines
-from hmz.coganchor.machines import apple_container as coganchor_apple
+from apple_container_driver.container import CONTAINER
 from hmz.envdrivers import (
     CanSweep,
     Check,
@@ -39,13 +39,13 @@ from hmz.envdrivers.sharing import (
 
 WORK = "/Users/me/repo"
 
-#: How coganchor lists containers, which :class:`Mac` stands in for.
-ALLOCATIONS = coganchor_apple.allocations
+#: How containers are listed, which :class:`Mac` stands in for.
+ALLOCATIONS = apple_container_driver.allocations
 
 
 def _asked(**said: Any) -> OpenRequest:
     return OpenRequest.model_validate(
-        {"name": "hmz-mac-builder-1", "runtime": "mac", "workdir": WORK, **said}
+        {"name": "hmz-mac-builder-1", "machine": "mac", "workdir": WORK, **said}
     )
 
 
@@ -145,9 +145,7 @@ class Mac:
         self.status: Any = {"status": "running", "server": {"version": "0.5.0"}}
 
         def which(name: str, *_: Any, **__: Any) -> str | None:
-            return (
-                f"/usr/local/bin/{name}" if name == coganchor_apple.CONTAINER else None
-            )
+            return f"/usr/local/bin/{name}" if name == CONTAINER else None
 
         def status(seconds: float | None = None) -> Any:
             del seconds
@@ -168,15 +166,15 @@ class Mac:
             ]
 
         def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-            assert argv[:3] == [coganchor_apple.CONTAINER, "delete", "--force"]
+            assert argv[:3] == [CONTAINER, "delete", "--force"]
             self.deleted.append(argv[3])
             return subprocess.CompletedProcess(argv, 0, "", "")
 
         monkeypatch.setattr(shutil, "which", which)
-        monkeypatch.setattr(coganchor_apple, "status", status)
-        monkeypatch.setattr(coganchor_apple, "capacity", _mac)
-        monkeypatch.setattr(coganchor_apple, "allocations", allocations)
-        monkeypatch.setattr(machines, "AppleContainerConfig", Made)
+        monkeypatch.setattr(apple_container_driver, "status", status)
+        monkeypatch.setattr(apple_container_driver, "capacity", _mac)
+        monkeypatch.setattr(apple_container_driver, "allocations", allocations)
+        monkeypatch.setattr(apple_container_driver, "RunConfig", Made)
         monkeypatch.setattr(subprocess, "run", run)
 
 
@@ -256,7 +254,7 @@ async def test_a_container_of_no_size_is_said_to_have_its_virtual_machines(
     box = await AppleContainerDriver().open(ContainerConfig(), _asked())
     assert "resources" not in box.model_fields_set
 
-    monkeypatch.setattr(coganchor_apple, "allocations", sized)
+    monkeypatch.setattr(apple_container_driver, "allocations", sized)
     box = await AppleContainerDriver().open(ContainerConfig(), _asked(name="sized"))
     assert box.resources == Resources(cpu_count=4, memory=1 << 30)
 
@@ -341,7 +339,7 @@ async def test_sweeping_takes_down_one_that_runs_no_more(
 
     def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         tool, does, *rest = argv
-        assert tool == coganchor_apple.CONTAINER
+        assert tool == CONTAINER
         if does == "delete":
             force, name = rest
             assert force == "--force"
@@ -365,7 +363,7 @@ async def test_sweeping_takes_down_one_that_runs_no_more(
         ]
         return subprocess.CompletedProcess(argv, 0, json.dumps(there), "")
 
-    monkeypatch.setattr(coganchor_apple, "allocations", ALLOCATIONS)
+    monkeypatch.setattr(apple_container_driver, "allocations", ALLOCATIONS)
     monkeypatch.setattr(subprocess, "run", run)
 
     await AppleContainerDriver().sweep(ContainerConfig())

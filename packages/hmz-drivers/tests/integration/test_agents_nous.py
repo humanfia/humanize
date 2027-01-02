@@ -1,7 +1,7 @@
 """Where a turn goes when the nous taking it cannot: tries again, then its `then`, or a graph.
 
 A concrete nous is `CLI[@ACCOUNT]/MODEL[:EFFORT]`, and what is written down about one with
-`nous.then`, `nous.retrying` and `nous.put` -- into the test's own Humanize home -- is what a
+`book.then`, `book.retrying` and `book.put` -- into the test's own settings -- is what a
 failed turn reads.
 Each place here is a stand-in CLI on PATH: an `opencode run` that fails as many times as the
 file `fails` beside it says before it answers, and a `claude` that is either absent or exits.
@@ -22,25 +22,13 @@ from claude_driver.claude_agent import (
     ClaudeCodeAgentConfig,
 )
 from dsh_driver.agent import DshAgent, DshAgentConfig
-from hmz.coganchor import models, nous
-from hmz.coganchor.agents import (
-    AgentBase,
-    Allowance,
-    Budget,
-    Event,
-    Failed,
-    Ledger,
-    Moment,
-    Occasion,
-    Question,
-    SessionBase,
-    Unrecoverable,
-    Verdict,
-)
-from hmz.coganchor.agents.session_process import StreamSessionBase
-from hmz.coganchor.fence import Fence
-from hmz.coganchor.types import Graph, Node, Nous
 from hmz.drivers._internal.model.accounts import Model
+from hmz.drivers._internal.model.nous import Graph, Node, Nous
+from hmz.harnessdrivers._engine import models
+from hmz.harnessdrivers._engine.config import Budget
+from hmz.harnessdrivers._engine.event import Event, Failed, Question, Unrecoverable
+from hmz.harnessdrivers._engine.hooks import Moment, Occasion, Verdict
+from hmz.harnessdrivers._engine.session_process import StreamSessionBase
 from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
@@ -50,7 +38,6 @@ from mcode_driver.mcode_agent import (
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
 )
-from tests.support.coganchor.doubles_u4 import offering
 from tests.support.daemon.agents_helpers import CLAUDE as CLAUDE_RUN
 from tests.support.daemon.agents_helpers import CLAUDE_SPENDING
 from tests.support.daemon.agents_helpers import OPENCODE as OPENCODE_REACHING
@@ -61,11 +48,17 @@ from tests.support.doubles_agents import (
     serving,
     standins,
 )
+from tests.support.harness.doubles_u4 import offering
 from tests.support.homes import setting
+
+from ..support import book
+from ..support.owner_scripted import fenced, refusing
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
 
 
 CLAUDE = ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")
@@ -116,7 +109,7 @@ def _failing(places: Standins, times: int) -> None:
 def test_a_cli_that_is_not_installed_falls_back_to_the_next_place(
     places: Standins,
 ) -> None:
-    nous.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
+    book.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
     agent = ClaudeCodeAgent(CLAUDE)
 
     assert agent("hello") == "from opencode: hello"
@@ -132,7 +125,7 @@ def test_a_place_whose_turn_fails_falls_back_along_its_chain(
     places: Standins,
 ) -> None:
     places.install("claude", CLAUDE_CRASHING)
-    nous.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
+    book.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
     said: list[Event] = []
     agent = ClaudeCodeAgent(CLAUDE)
     agent.watch(lambda _agent, _session, event: said.append(event))
@@ -153,9 +146,8 @@ def test_a_stand_in_spends_the_sessions_turn_budget_and_is_charged_once(
 ) -> None:
     # Opencode reports on the turn's thread. Codex reports on its shared reader.
     places.install("codex", CODEX)
-    nous.then("claude/claude-stand-in", [fallback])
+    book.then("claude/claude-stand-in", [fallback])
     agent = ClaudeCodeAgent(CLAUDE)
-    agent.allowance = Ledger(Allowance(tokens=1), [agent])
     session = agent.new()
     session.budget = Budget(output=output, then="fail")
 
@@ -166,7 +158,6 @@ def test_a_stand_in_spends_the_sessions_turn_budget_and_is_charged_once(
         assert stood_in is not None
         assert agent.spent().output == 0
         assert session.spent().output == stood_in.spent().output == output
-        assert agent.allowance.reads().output == output
     finally:
         agent.stop()
 
@@ -175,7 +166,7 @@ def test_a_failed_attempt_and_its_stand_in_share_one_turn_budget(
     places: Standins,
 ) -> None:
     places.install("claude", CLAUDE_SPENDING)
-    nous.then("claude/model-cheap", ["claude/model-dear"])
+    book.then("claude/model-cheap", ["claude/model-dear"])
     agent = ClaudeCodeAgent(dataclasses.replace(CLAUDE, model="model-cheap"))
     session = agent.new()
     session.budget = Budget(output=10, then="fail")
@@ -192,7 +183,7 @@ def test_a_failed_attempt_and_its_stand_in_share_one_turn_budget(
 def test_a_hook_is_told_of_the_tool_a_stand_in_reached_for(places: Standins) -> None:
     places.install("claude", CLAUDE_CRASHING)
     places.install("opencode", OPENCODE_REACHING)
-    nous.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
+    book.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
     agent = ClaudeCodeAgent(CLAUDE)
     seen: list[tuple[str, str]] = []
     agent.hooks.on(
@@ -217,36 +208,18 @@ def test_a_hook_gates_the_tool_a_stand_in_of_the_same_harness_reaches_for(
             1,
         ),
     )
-    nous.then("claude/claude-stand-in", ["claude/claude-elsewhere"])
-    agent = ClaudeCodeAgent(CLAUDE)
-    seen: list[Occasion] = []
-
-    def refuse(occasion: Occasion) -> Verdict:
-        seen.append(occasion)
-        return Verdict(refused=True, because="never that")
-
-    agent.hooks.on(Moment.PRE_TOOL_USE, refuse, tool="Bash")
+    book.then("claude/claude-stand-in", ["claude/claude-elsewhere"])
+    agent = refusing(ClaudeCodeAgent(CLAUDE))
+    agent.hooks.on(Moment.PRE_TOOL_USE, lambda _: None, tool="Bash")
 
     decided = json.loads(agent.new()("gate"))["hookSpecificOutput"]
 
-    assert decided["permissionDecisionReason"] == "never that"
-    assert [(one.agent, one.about) for one in seen] == [(agent.id, "rm -rf /")]
+    assert decided["permissionDecisionReason"] == 'never Bash {"command": "rm -rf /"}'
 
 
 def test_a_permission_a_stand_in_asks_for_is_put_to_the_hook_as_its_agents(
-    places: Standins, monkeypatch: pytest.MonkeyPatch
+    places: Standins,
 ) -> None:
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return True
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del fence, sandbox
-        return argv
-
-    # A fence is what routes requests over the stream; the wall itself is not put up.
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     places.install(
         "claude",
         CLAUDE_RUN.replace(
@@ -255,10 +228,9 @@ def test_a_permission_a_stand_in_asks_for_is_put_to_the_hook_as_its_agents(
             1,
         ),
     )
-    nous.then("claude/claude-stand-in", ["claude/claude-elsewhere"])
-    agent = ClaudeCodeAgent(
-        dataclasses.replace(CLAUDE, fence=Fence(write=("/w",), online=True))
-    )
+    book.then("claude/claude-stand-in", ["claude/claude-elsewhere"])
+    # A permission is what routes requests over the stream.
+    agent = fenced(ClaudeCodeAgent(CLAUDE), ("/w", "write"))
     seen: list[Occasion] = []
 
     def refuse(occasion: Occasion) -> Verdict:
@@ -308,7 +280,7 @@ def test_a_place_fallen_back_to_that_the_watchdog_gives_up_on_fails_the_turn(
     # and the turn fails, rather than answering with what a cut-off leaves,
     # which is nothing.
     places.install("claude", CLAUDE_CRASHING)
-    nous.then("claude/claude-stand-in", ["litellm/openai/stand-in"])
+    book.then("claude/claude-stand-in", ["litellm/openai/stand-in"])
     setting("watchdog", value=1)
     for endpoint in serving():
         monkeypatch.setenv("OPENAI_BASE_URL", endpoint.url)
@@ -345,7 +317,7 @@ def test_a_cut_ends_the_turn_where_it_was_moved_on_what_it_had_said(
     # Claude is not installed, so the turn is taken by Codex, on an app server that hears an
     # interrupt only at its next answer -- and the turn sends none after its first words.
     places.install("codex", CODEX)
-    nous.then("claude/claude-stand-in", ["codex/gpt-stand-in"])
+    book.then("claude/claude-stand-in", ["codex/gpt-stand-in"])
     agent = ClaudeCodeAgent(CLAUDE)
     session = agent.new()
     try:
@@ -366,7 +338,7 @@ def test_a_turn_failed_where_it_was_moved_leaves_no_conversation_open_there(
 ) -> None:
     # The budget is the turn's own, and failing it fails the turn wherever the turn went: the
     # conversation opencode named is not one the next turn goes on in.
-    nous.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
+    book.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
     session = ClaudeCodeAgent(CLAUDE).new()
     session.budget = Budget(seconds=3, when="immediately", then="fail")
 
@@ -381,7 +353,7 @@ def test_a_turn_failed_where_it_was_moved_leaves_no_conversation_open_there(
 def test_a_cut_as_the_turn_moves_ends_it_before_the_next_place_is_asked(
     places: Standins,
 ) -> None:
-    nous.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
+    book.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
     agent = ClaudeCodeAgent(CLAUDE)
     session = agent.new()
 
@@ -400,7 +372,7 @@ def test_a_cut_as_the_turn_moves_ends_it_before_the_next_place_is_asked(
 def test_a_place_told_to_try_again_does_so_before_falling_back(
     places: Standins,
 ) -> None:
-    nous.retrying("opencode/opencode/stand-in", 1, "constant", 0)
+    book.retrying("opencode/opencode/stand-in", 1, "constant", 0)
     _failing(places, 1)
 
     assert OpencodeAgent(OPENCODE).new()("hello") == "from opencode: hello"
@@ -411,7 +383,7 @@ def test_a_place_told_to_try_again_does_so_before_falling_back(
 def test_a_place_out_of_tries_and_places_raises_the_last_failure(
     places: Standins,
 ) -> None:
-    nous.retrying("opencode/opencode/stand-in", 1, "constant", 0)
+    book.retrying("opencode/opencode/stand-in", 1, "constant", 0)
     _failing(places, 5)
 
     with pytest.raises(Failed) as failed:
@@ -424,8 +396,8 @@ def test_a_place_out_of_tries_and_places_raises_the_last_failure(
 def test_a_turn_no_try_could_change_is_neither_tried_again_nor_moved(
     places: Standins,
 ) -> None:
-    nous.retrying("opencode/opencode/stand-in", 3, "constant", 0)
-    nous.then("opencode/opencode/stand-in", ["claude/claude-stand-in"])
+    book.retrying("opencode/opencode/stand-in", 3, "constant", 0)
+    book.then("opencode/opencode/stand-in", ["claude/claude-stand-in"])
     places.install("claude", CLAUDE_CRASHING)
     session = OpencodeAgent(OPENCODE).new()
     # Long enough for the stand-in to have started and said so under a loaded runner.
@@ -441,7 +413,7 @@ def test_a_turn_no_try_could_change_is_neither_tried_again_nor_moved(
 def test_a_virtual_nous_is_an_agent_like_any_other(places: Standins) -> None:
     # Configured at `smart`, the agent is built where `smart` starts and its turns are walked
     # through it: claude is not installed, and the edge for that fault goes to opencode.
-    nous.put(
+    book.put(
         Nous(
             "smart",
             graph=Graph(
@@ -501,7 +473,7 @@ def test_only_swarm_backends_keep_the_prefix(places: Standins, level: str) -> No
 def test_a_turn_effort_follows_an_unpinned_fallback(
     places: Standins, configured: str
 ) -> None:
-    nous.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
+    book.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
     session = ClaudeCodeAgent(dataclasses.replace(CLAUDE, effort=configured)).new()
     list(session.stream("hard", effort="ultracode"))
     list(session.stream("default", effort="auto"))
@@ -520,7 +492,7 @@ def test_a_turn_effort_follows_an_unpinned_fallback(
 
 
 def test_configured_agent_effort_wins_over_a_turn_request(places: Standins) -> None:
-    nous.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
+    book.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
     session = ClaudeCodeAgent(dataclasses.replace(CLAUDE, effort="high")).new()
     list(session.stream("try-low", effort="low"))
     list(session.stream("try-auto", effort="auto"))
@@ -535,7 +507,7 @@ def test_configured_agent_effort_wins_over_a_turn_request(places: Standins) -> N
 def test_reconfigured_agent_effort_and_session_effort_propagate_to_fallbacks(
     places: Standins,
 ) -> None:
-    nous.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
+    book.then("claude/claude-stand-in", ["opencode/opencode/stand-in"])
     agent = ClaudeCodeAgent(dataclasses.replace(CLAUDE, effort=""))
     session = agent.new()
     session.effort = "low"
@@ -579,7 +551,7 @@ def test_reconfigured_agent_effort_and_session_effort_propagate_to_fallbacks(
 def test_cached_fallback_follows_catalogue_changes_and_keeps_its_session(
     places: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    nous.then("claude/claude-stand-in", ["opencode/backup"])
+    book.then("claude/claude-stand-in", ["opencode/backup"])
     agent = ClaudeCodeAgent(CLAUDE)
     session = agent.new()
     for allowed in (False, True, False, True):
@@ -625,7 +597,7 @@ out({"type": "exec.completed", "result": {"status": "succeeded"}})
     )
     # Entry node: low runs on mcode, high skips mcode and runs on the eligible fallback,
     # when a named effort is requested.
-    nous.then("mcode/minimax/plain", ["opencode/backup"])
+    book.then("mcode/minimax/plain", ["opencode/backup"])
     entry = MiniMaxCodeAgent(
         MiniMaxCodeAgentConfig(model="minimax/plain", effort="")
     ).new()
@@ -633,7 +605,7 @@ out({"type": "exec.completed", "result": {"status": "succeeded"}})
     list(entry.stream("entry-high", effort="high"))
 
     # Fallback nodes: model-checked drivers (mcode and opencode) skip ineligible fallbacks.
-    nous.then(
+    book.then(
         "claude/claude-stand-in",
         ["mcode/minimax/plain", "opencode/low-only", "opencode/backup"],
     )
@@ -681,7 +653,7 @@ def test_goal_fallback_skips_non_goal_harnesses(
             Node("c", use="claude/claude-backup"),
         ),
     )
-    nous.put(Nous("goal-route", graph=graph))
+    book.put(Nous("goal-route", graph=graph))
     agent = ClaudeCodeAgent(
         ClaudeCodeAgentConfig(model="claude-stand-in", effort="", nous="goal-route")
     )
@@ -704,7 +676,7 @@ def test_same_model_unpinned_fallback_does_not_inherit_entry_pin(
             Node("b", use="opencode/opencode/stand-in"),
         ),
     )
-    nous.put(Nous("same", graph=graph))
+    book.put(Nous("same", graph=graph))
     session = OpencodeAgent(
         dataclasses.replace(OPENCODE, effort="low", nous="same")
     ).new()
@@ -720,7 +692,7 @@ def test_same_model_unpinned_fallback_does_not_inherit_entry_pin(
 
 
 def test_a_fault_with_no_edge_fails_the_graph(places: Standins) -> None:
-    nous.put(
+    book.put(
         Nous(
             "smart",
             graph=Graph(
@@ -752,7 +724,7 @@ def test_a_graph_none_of_whose_nous_can_take_the_turn_fails_as_missing(
 ) -> None:
     # opencode has no effort `zzz`, so the only nous the graph reaches names no stand-in and
     # nothing runs: a failure of the `missing` kind that names it, not a bug.
-    nous.put(
+    book.put(
         Nous(
             "one",
             graph=Graph("only", (Node("only", use="opencode/opencode/stand-in:zzz"),)),
@@ -778,7 +750,7 @@ def test_a_balance_node_carries_on_to_another_member_and_keeps_it(
     # Two accounts' worth of one model, as two members: the one picked first is not installed
     # and the turn goes on to the other, which the conversation then starts at.
     places.install("claude", CLAUDE_CRASHING)
-    nous.put(
+    book.put(
         Nous(
             "pool",
             graph=Graph(
@@ -812,7 +784,7 @@ def test_a_balance_node_skips_unbuildable_members_without_spending_spread(
 ) -> None:
     # The heavier member names an unknown effort, so `stand_in` returns None and skips it
     # before running. Under `spread=1`, the balance still tries the eligible sibling.
-    nous.put(
+    book.put(
         Nous(
             "pool",
             graph=Graph(
@@ -844,7 +816,7 @@ def test_a_balance_node_with_spread_one_stops_after_a_real_failed_attempt(
     places: Standins,
 ) -> None:
     places.install("claude", CLAUDE_CRASHING)
-    nous.put(
+    book.put(
         Nous(
             "pool",
             graph=Graph(
@@ -886,7 +858,7 @@ print("401 unauthorized", file=sys.stderr, flush=True)
 sys.exit(3)
 """,
     )
-    nous.put(
+    book.put(
         Nous(
             "pool",
             graph=Graph(
@@ -975,7 +947,7 @@ def test_a_pool_goes_on_from_a_cli_that_refuses_before_it_is_prompted(
     places: Standins,
 ) -> None:
     places.install("claude", CLAUDE_REFUSING + "sys.exit(3)\n")
-    nous.put(
+    book.put(
         Nous(
             "pool",
             graph=Graph(
@@ -1014,7 +986,7 @@ def test_a_fork_starts_on_the_answering_thread_then_retries_the_recovered_entry(
     places: Standins, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     places.install("opencode", OPENCODE_FORKING)
-    nous.then("claude/claude-stand-in", ["opencode/backup"])
+    book.then("claude/claude-stand-in", ["opencode/backup"])
     monkeypatch.setattr(models, "offered", offering(Model("backup", ("low",))))
     agent = ClaudeCodeAgent(CLAUDE)
     notices: list[str] = []
@@ -1038,7 +1010,7 @@ def test_a_session_answered_at_a_stand_in_is_forked_and_kept_as_that_conversatio
     # Two models dealt in turn: the second session's turns are all the other member's, in a
     # conversation of the stand-in's, and that conversation is the one a fork carries on.
     places.install("opencode", OPENCODE_FORKING)
-    nous.put(
+    book.put(
         Nous(
             "pool",
             graph=Graph(

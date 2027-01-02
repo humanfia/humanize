@@ -216,6 +216,13 @@ def test_machines_under_the_table_of_earlier_releases_are_there_once_it_is_renam
             ("ssh", "older"),
             ("swarm", "hive"),
         ]
+        (hpc,) = (one for one in found if one.driver == "slurm")
+        assert not {"python", "via"} & dict(hpc.config).keys()
+        # Its driver reads it as it is in the file. There is no Slurm here, which is as far as it
+        # gets: that a setting is no longer one is not what stops it.
+        checked = client.machines.check("slurm", "hpc")
+        assert "python" not in checked.said
+        assert "via" not in checked.said
         for one in found:
             # Whose driver takes each as it is: a machine is held to its `Config` as it is saved.
             client.machines.set(
@@ -228,8 +235,13 @@ def test_machines_under_the_table_of_earlier_releases_are_there_once_it_is_renam
             )
         assert client.machines.list().machines == found
     held = tomllib.loads(at.read_text())["machines"]
-    assert held["slurm"]["hpc"]["via"] == "tcp"
-    assert held["slurm"]["hpc"]["python"] == "/usr/bin/python3"
+    hpc = held["slurm"]["hpc"]
+    assert not {"python", "via"} & hpc.keys()
+    assert (hpc["partition"], hpc["time"], hpc["fallback"]) == (
+        "gpu",
+        "1:00:00",
+        ["ssh:gpu"],
+    )
     assert held["ssh"]["older"] == {"host": "older.lab", "fallback": []}
 
 

@@ -19,6 +19,7 @@ import psutil
 import pytest
 
 from ..support.harness_owner import SCRIPTED, Owner, unchanged
+from ..support.harness_programs import runs
 from ..support.harness_talk import Talk, agent, homed, opening, placement
 
 if TYPE_CHECKING:
@@ -50,7 +51,7 @@ def test_a_call_before_hello_is_refused_and_the_process_goes_on(work: Path) -> N
             {"protocol": "2", "owner": {}, "plugin": {}},
         )
         assert other.refused().kind == "ProtocolMismatch"
-        assert owner.hello() == {"protocol": "1"}
+        assert owner.hello() == {"protocol": "1", "starts": "owner"}
         assert owner.start("driver.info").result()["profile"]["name"] == "scripted"
 
 
@@ -609,22 +610,6 @@ def test_a_name_the_run_cannot_write_lands_no_turn(owner: Owner, work: Path) -> 
     assert talk.turn(prompt="hi")["text"] == "did: hi"
 
 
-def test_what_holds_a_conversation_is_said_again_where_it_was_not_written(
-    owner: Owner, work: Path
-) -> None:
-    talk = Talk(owner, work)
-    talk.turn(["name", "conv"], ["held", "native"])
-    error = {"code": -32603, "message": "full", "data": {"kind": "InternalError"}}
-    owner.on["session.record"] = lambda _params: {"error": error}
-    assert talk.turn(["held", "none"], ["end", "on"])["text"] == "on"
-    owner.on["session.record"] = lambda _params: {}
-    before = len(owner.of("session.record"))
-    talk.turn(prompt="hi")
-    talk.turn(prompt="hi")
-    (again,) = owner.of("session.record")[before:]
-    assert again["holder"] == {"kind": "none", "limitations": []}
-
-
 # ------------------------------------------------------------------- forks, moves and copies
 
 
@@ -680,8 +665,7 @@ def test_what_cannot_be_forked_is_refused(owner: Owner, work: Path) -> None:
     assert fork(sessions=str(work)) == "InvalidParams"
     named = {"cli": "scripted", "name": "mine"}
     assert fork(agent=agent(account=named)) == "InvalidParams"
-    anchor = {"target": "ssh://elsewhere", "workspace": "/w"}
-    there = placement(work, driver="ssh", provider="elsewhere", anchor=anchor)
+    there = placement(work, driver="ssh", provider="elsewhere")
     assert fork(placement=there) == "UnsupportedOperation"
     unknown = opening(work, "f", fork_of="nobody")
     assert owner.refused("session.open", **unknown).kind == "SessionError"
@@ -730,24 +714,28 @@ def test_a_harness_that_forks_only_in_place(owner: Owner, work: Path) -> None:
         assert fork.turn(prompt="recall")["text"] == "alpha"
 
 
-def test_giving_up_on_a_session_being_opened_leaves_nothing_of_it(
-    owner: Owner, work: Path
-) -> None:
-    reached = work.parent / "reached"
-    ssh = work.parent / "bin" / "ssh"
-    ssh.write_text(f"#!/bin/sh\ntouch {reached}\nexec sleep 20\n")
-    ssh.chmod(0o755)
-    anchor = {"target": "ssh://elsewhere", "workspace": "/w"}
-    there = placement(work, driver="ssh", provider="elsewhere", anchor=anchor)
-    going = owner.start("session.open", **opening(work, placement=there))
-    owner.waits(reached.exists)
-    going.cancel()
-    assert going.refused(timeout=10).kind == "Cancelled"
-    # What reaches the machine is the controller's of this machine, which other sessions share.
-    host = psutil.Process(owner.process.pid)
-    owner.waits(lambda: not host.children())
-    assert owner.refused("session.natives", session_id="s1").kind == "NotFound"
-    assert Talk(owner, work).turn(prompt="hi")["text"] == "did: hi"
+def test_giving_up_on_a_session_being_opened_leaves_nothing_of_it(work: Path) -> None:
+    gate, comes = work.parent / "gate", work.parent / "comes"
+    package = work.parent / "package"
+    shutil.copytree(SCRIPTED, package)
+    source = package / "scripted.py"
+    opens = "        return Conversation(self, cwd)\n"
+    waits = (
+        f"        pathlib.Path({str(comes)!r}).touch()\n"
+        f"        while not pathlib.Path({str(gate)!r}).exists():\n"
+        "            time.sleep(0.02)\n"
+    )
+    whole = source.read_text(encoding="utf-8")
+    assert whole.count(opens) == 1
+    source.write_text(whole.replace(opens, waits + opens), encoding="utf-8")
+    with Owner(package) as owner:
+        going = owner.start("session.open", **opening(work))
+        owner.waits(comes.exists)
+        going.cancel()
+        assert going.refused(timeout=10).kind == "Cancelled"
+        assert owner.refused("session.natives", session_id="s1").kind == "NotFound"
+        gate.touch()
+        assert Talk(owner, work).turn(prompt="hi")["text"] == "did: hi"
 
 
 def test_a_session_moves_with_what_was_said(owner: Owner, work: Path) -> None:
@@ -762,8 +750,7 @@ def test_a_session_moves_with_what_was_said(owner: Owner, work: Path) -> None:
     assert "conv" in talk.turn(prompt="recall")["text"]
     assert json.loads(talk.turn(prompt="where")["text"])["cwd"] == str(other)
     assert len({one["conversation"] for one in owner.of("session.record")}) == 2
-    anchor = {"target": "ssh://elsewhere", "workspace": "/w"}
-    there = placement(work, driver="ssh", provider="elsewhere", anchor=anchor)
+    there = placement(work, driver="ssh", provider="elsewhere")
     why = owner.refused("session.move", session_id="s1", placement=there)
     assert why.kind == "UnsupportedOperation"
     assert json.loads(talk.turn(prompt="where")["text"])["cwd"] == str(other)
@@ -878,7 +865,7 @@ def test_a_process_whose_owner_is_killed_prints_nothing(
     for n, (method, asked) in enumerate(
         (
             ("driver.hello", {"protocol": "1", "owner": owner, "plugin": plugin}),
-            ("session.open", opening(work)),
+            ("session.open", opening(work, runs=runs(tmp_path))),
             ("turn.start", turn),
         )
     ):

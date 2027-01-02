@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, cast
 
-from hmz.coganchor.types import Model
+from hmz.drivers._internal.model.accounts import Model
 
 if TYPE_CHECKING:
     from collections.abc import Callable

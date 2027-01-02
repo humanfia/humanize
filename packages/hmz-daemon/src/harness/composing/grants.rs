@@ -139,17 +139,24 @@ mod tests {
     use super::*;
 
     fn granted(name: &str, held: &str) -> (Vec<String>, Vec<String>) {
+        granted_of(name, &[("auth.json", held)])
+    }
+
+    /// The same of an account that signs in by more than one file.
+    fn granted_of(name: &str, all: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
         let at = tempfile::tempdir().unwrap();
         let root = at.path().canonicalize().unwrap().join("one");
         std::fs::create_dir_all(root.join("home")).unwrap();
-        std::fs::write(root.join("home/auth.json"), held).unwrap();
+        for (file, held) in all {
+            std::fs::write(root.join("home").join(file), held).unwrap();
+        }
         let account = Account {
             directory: root.to_str().map(str::to_owned),
             ..Account::default()
         };
         let profile = Profile {
             name: name.to_owned(),
-            creds: Some(vec!["auth.json".to_owned()]),
+            creds: Some(all.iter().map(|one| one.0.to_owned()).collect()),
             ..Profile::default()
         };
         let (reads, writes) = of(&account, &profile, at.path()).unwrap();
@@ -182,6 +189,45 @@ mod tests {
         ] {
             assert_eq!(granted(name, held), expected, "{name} {held}");
         }
+        // Whatever the file is written in.
+        let file = "credentials.toml";
+        for (held, expected) in [
+            (
+                "api_key = \"one\"\n",
+                (vec![format!("home/{file}")], none()),
+            ),
+            ("refresh_token = \"one\"\n", (none(), beside())),
+        ] {
+            assert_eq!(granted_of("devin", &[(file, held)]), expected, "{held}");
+        }
+    }
+
+    /// Where a CLI writes its sign-ins in place, or has a command of the user's beside them, the
+    /// files that renew are let be written, and never the directory they are in.
+    #[test]
+    fn a_directory_is_not_written_for_a_file_that_is_written_in_place() {
+        let (auth, mcp) = ("home/auth.json", "home/mcp-auth.json");
+        let key = r#"{"a": {"type": "api", "key": "one"}}"#;
+        let renews = r#"{"a": {"type": "oauth", "refresh": "one"}}"#;
+        for name in ["opencode", "mimo"] {
+            for (held, reads, writes) in [
+                (key, vec![auth], vec![mcp]),
+                (renews, vec![], vec![auth, mcp]),
+            ] {
+                let all = [("auth.json", held), ("mcp-auth.json", "{}")];
+                let granted = granted_of(name, &all);
+                let want = [reads, writes].map(|all| all.iter().map(|one| (*one).into()).collect());
+                let want: [Vec<String>; 2] = want;
+                assert_eq!([granted.0, granted.1], want, "{name} {held}");
+            }
+        }
+        let all = [
+            ("auth.json", r#"{"auth_mode": "external"}"#),
+            ("mcp_credentials.json", r#"{"refresh_token": "one"}"#),
+        ];
+        let (reads, writes) = granted_of("grok", &all);
+        assert!(reads.is_empty(), "{reads:?}");
+        assert_eq!(writes, [auth, "home/mcp_credentials.json"]);
     }
 
     #[test]

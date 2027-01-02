@@ -283,8 +283,6 @@ class Literal:
 
     at: str
     """The file, from the root, and the line."""
-    within: str
-    """The function it is in, or nothing."""
     text: str
 
 
@@ -302,9 +300,7 @@ def _joined(node: ast.JoinedStr) -> str:
 def _python(path: Path) -> Iterator[Literal]:
     """Every text of a Python file but its docstrings, each with where it is."""
 
-    def walks(node: ast.AST, within: str) -> Iterator[Literal]:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            within = node.name
+    def walks(node: ast.AST) -> Iterator[Literal]:
         text = None
         if isinstance(node, ast.JoinedStr):
             text = _joined(node)
@@ -312,15 +308,15 @@ def _python(path: Path) -> Iterator[Literal]:
             text = node.value
         if text is not None:
             assert isinstance(node, ast.expr)
-            yield Literal(f"{path.relative_to(ROOT)}:{node.lineno}", within, text)
+            yield Literal(f"{path.relative_to(ROOT)}:{node.lineno}", text)
             return
         for under in ast.iter_child_nodes(node):
             if not (
                 isinstance(under, ast.Expr) and isinstance(under.value, ast.Constant)
             ):
-                yield from walks(under, within)
+                yield from walks(under)
 
-    yield from walks(ast.parse(path.read_text("utf-8")), "")
+    yield from walks(ast.parse(path.read_text("utf-8")))
 
 
 #: What a Rust file is read as: comments, letters in quotes, and texts, raw or not.
@@ -334,7 +330,7 @@ _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0"}
 
 def _shell(path: Path) -> Iterator[Literal]:
     """A script in a file of its own."""
-    yield Literal(str(path.relative_to(ROOT)), "", path.read_text("utf-8"))
+    yield Literal(str(path.relative_to(ROOT)), path.read_text("utf-8"))
 
 
 def _rust(path: Path) -> Iterator[Literal]:
@@ -356,7 +352,7 @@ def _rust(path: Path) -> Iterator[Literal]:
         # As `format!` writes them, which nothing else has twice.
         text = text.replace("{{", "{").replace("}}", "}")
         line = source.count("\n", 0, found.start()) + 1
-        yield Literal(f"{path.relative_to(ROOT)}:{line}", "", text)
+        yield Literal(f"{path.relative_to(ROOT)}:{line}", text)
 
 
 @cache
@@ -402,8 +398,6 @@ class Unit:
     runs: dict[str, dict[str, int]] = field(default_factory=dict[str, dict[str, int]])
     """Of a file, the functions that run what they are given, a command or a script, and after
     how many words it comes."""
-    anothers: tuple[str, ...] = ()
-    """The functions of these files whose scripts are another unit's."""
 
 
 def _reaching(client: str) -> tuple[str, ...]:
@@ -430,7 +424,6 @@ _REACH = {
     'eval "$(printf %b "$@")"': "",
     '$(printf %b "$0")': "",
 }
-_COGANCHOR = "packages/hmz-drivers/_kit/hmz/coganchor"
 _ENVS = "packages/hmz-daemon/src/envs"
 _DESK = "packages/hmz-daemon/src/desk"
 _DRIVERS = "packages/hmz-drivers/_kit/hmz"
@@ -505,34 +498,15 @@ UNITS = {
             *_own("env-driver"),
             f"{_DRIVERS}/envdrivers/**/*.py",
             f"{_DRIVERS}/drivers/envdriving/**/*.py",
-            f"{_COGANCHOR}/machines/**/*.py",
-            f"{_COGANCHOR}/transport.py",
         ),
-        {},
-    ),
-    "harnessdriver": Unit(
-        (
-            *_own("harness-driver"),
-            f"{_DRIVERS}/harnessdrivers/**/*.py",
-            f"{_DRIVERS}/drivers/harnessdriving/**/*.py",
-            f"{_COGANCHOR}/agents/acp.py",
-            f"{_COGANCHOR}/tailing.py",
-            f"{_COGANCHOR}/transport.py",
-        ),
-        {"env pwd": "env", "{said}": "env"},
-        # What a container or a job does, which an env driver starts.
-        anothers=("idling",),
+        # What a host is told to run over ssh, which is read where it is written.
+        {'$(printf %b "$0")': ""},
     ),
 }
 
-#: The files that start a shell in the packages of the drivers, and are of no driver.
-OTHERS = {
-    # What signs an account in, whose shell pipes a key to the program it was given.
-    f"{_COGANCHOR}/providers/login.py",
-    # The carrier of a route, which the units above have a copy of each.
-    f"{_COGANCHOR}/_internal/reach/dialing.py",
-    f"{_COGANCHOR}/_internal/reach/ssh.py",
-}
+#: What a harness driver has a shell do, which the owner of its session starts as it does the CLI:
+#: `{client:argv}` of `protocol/coganchor/effects.yaml`. No driver starts a shell of its own.
+OWNED = Unit((f"{_DRIVERS}/harnessdrivers/_engine/acp.py",), {"{said}": "env"})
 
 
 def programs(
@@ -569,7 +543,6 @@ def _started(unit: Unit) -> dict[str, set[str]]:
         and not _is_only_tested(path)
         and _starts_a_shell(path)
         for one in _literals(path)
-        if one.within not in unit.anothers
     ]
     scripts = [
         one for one in literals if one.at.endswith(".sh") or _SCRIPT.search(one.text)
@@ -657,10 +630,9 @@ def test_what_carries_a_route_starts_no_program_the_connector_does_not_declare()
 
 
 def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
-    for name in ("envdriver", "harnessdriver"):
-        # A place that has nothing in it is one that was moved: nothing would say so else.
-        empty = [one for one in UNITS[name].files if not any(ROOT.glob(one))]
-        assert empty == [], name
+    # A place that has nothing in it is one that was moved: nothing would say so else.
+    empty = [one for one in UNITS["envdriver"].files if not any(ROOT.glob(one))]
+    assert empty == []
     given = {
         str(path.relative_to(ROOT))
         for unit in UNITS.values()
@@ -669,13 +641,20 @@ def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
     }
     starting = {
         str(path.relative_to(ROOT))
-        for package in (_COGANCHOR, _DRIVERS, "packages/hmz-drivers/*/*_driver")
+        for package in (_DRIVERS, "packages/hmz-drivers/*/*_driver")
         for path in ROOT.glob(f"{package}/**/*.py")
         if _starts_a_shell(path)
     }
 
-    assert starting >= OTHERS
-    assert starting - given == OTHERS
+    assert starting - given == {*OWNED.files}
+
+
+def test_a_shell_of_a_harness_driver_is_started_by_the_owner_of_its_session() -> None:
+    """Nothing of it is the driver's to start, and it is no more than this."""
+    assert {*_started(OWNED)} == {"/bin/sh", "env", "tail"}
+    assert "{client:argv}" in _declared("coganchor")[0]
+    # dsh starts its relay with `env`, and no shell: the one program that both lists name.
+    assert {*_started(OWNED)} & _declared("harnessdriver")[0] == {"env"}
 
 
 @pytest.mark.parametrize(

@@ -9,14 +9,16 @@ use std::time::{Duration, Instant};
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::env::{Command, EntryKind, EnvDriver};
 use hmz_daemon::seam::reach::{Controller, Envs};
+use nix::errno::Errno;
 use nix::sys::signal::Signal;
 use percent_encoding::percent_decode_str;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
 use crate::common::pythons::script;
-use crate::controller::{Double, Over, gone};
+use crate::controller::{Double, Over, gone, refused};
 use crate::home::{Home, ends, reads, says, soon};
+use crate::local::here;
 
 /// The machine `b` is there whoever opens it, and so are `c`, which is another, and `s`, whose
 /// directories are this machine's. `m` is brought up by its driver.
@@ -84,7 +86,7 @@ async fn a_machine_reached_says_what_it_has_and_where_an_agent_is_anchored() {
     assert!(has.memory > 0);
     let placement = there.env.placement();
     assert_eq!(placement.env, there.home.spec("b"));
-    let anchor = placement.wire.anchor.unwrap();
+    let anchor = placement.spot.anchor.unwrap();
     assert_eq!(anchor.target, "ssh://box");
     assert_eq!(anchor.workspace.as_deref(), there.home.work().to_str());
     assert_eq!(anchor.target_paths, None);
@@ -95,7 +97,7 @@ async fn a_machine_reached_says_what_it_has_and_where_an_agent_is_anchored() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_brought_up_is_mirrored_apart() {
     let there = there("m").await;
-    let anchor = there.env.placement().wire.anchor.unwrap();
+    let anchor = there.env.placement().spot.anchor.unwrap();
 
     let shadow = PathBuf::from(anchor.shadow.unwrap());
     let mirrors = there.home.places.state.join("envs/mirrors");
@@ -132,6 +134,8 @@ async fn files_are_written_read_listed_moved_and_removed_there() {
         (link.name.as_str(), link.target.as_deref()),
         ("link", Some("a"))
     );
+    env.mkdir("b/c").await.unwrap();
+    assert_eq!(env.stat("b/c").await.unwrap().kind, EntryKind::Dir);
     env.rename("a/big", "a/small").await.unwrap();
     let why = env.rename("a/empty", "a/small").await.unwrap_err();
     assert!(why.message.ends_with("a/small is already there"), "{why}");
@@ -159,6 +163,10 @@ async fn a_relative_path_never_leads_out_of_the_workspace() {
     let read = there.env.read(whole.to_str().unwrap()).await.unwrap();
 
     assert_eq!(read, b"secret");
+    let aside = work.with_file_name("aside");
+    let written = there.env.write(aside.to_str().unwrap(), b"x").await;
+    written.unwrap();
+    assert_eq!(std::fs::read(aside).unwrap(), b"x");
     let exports = there.double.asked("anchors.open");
     let exports: Vec<_> = exports
         .iter()
@@ -170,7 +178,10 @@ async fn a_relative_path_never_leads_out_of_the_workspace() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_command_runs_there_with_its_variables_and_its_streams_apart() {
     let there = there("b").await;
+    there.double.asked.lock().unwrap().clear();
     let (status, out, err) = there.runs("pwd; echo no >&2; cat; exit 3").await.unwrap();
+    // It is given none of the daemon's own.
+    assert_eq!(there.double.asked("exec.start")[0]["env"], json!({}));
     assert_eq!((status, err.as_str()), (3, "no\n"));
     assert_eq!(out.trim_end(), there.home.work().to_str().unwrap());
 
@@ -195,6 +206,38 @@ async fn a_command_runs_there_with_its_variables_and_its_streams_apart() {
             why.message.starts_with("could not run 'no-such-program'"),
             "{why}"
         );
+    }
+}
+
+/// A command that is over by the time its input is ended is not failed for that, and one nobody
+/// says the end of is not taken to have succeeded.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_there_ends_as_it_says_it_did() {
+    let there = there("b").await;
+    let over = refused(Errno::ESRCH, "exec-1");
+    *there.double.denies.lock().unwrap() = Some(("exec.stdin", over));
+    there.double.asked.lock().unwrap().clear();
+    let (status, out, err) = there.runs("echo out; echo err >&2; exit 3").await.unwrap();
+    there.double.hears("exec.stdin").await;
+    assert_eq!((status, &*out, &*err), (3, "out\n", "err\n"));
+
+    *there.double.denies.lock().unwrap() = None;
+    there.double.ends_unsaid.store(true, Ordering::SeqCst);
+    let (status, out, _) = there.runs("echo out").await.unwrap();
+    assert_eq!((status, &*out), (1, "out\n"));
+}
+
+/// What a command writes that is no text is replaced, here and there, and the rest of it is read.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_command_writes_need_not_be_text() {
+    let there = there("b").await;
+    let here = here().await;
+    for env in [&there.env, &here.env] {
+        let writes = Command::Script(r"printf '\377\376 ok'; printf '\377 no' >&2".into());
+        let ran = env.exec(writes, None, &[]).await.unwrap();
+        assert_eq!(ran.status, 0);
+        assert_eq!(ran.stdout, "\u{fffd}\u{fffd} ok");
+        assert_eq!(ran.stderr, "\u{fffd} no");
     }
 }
 
@@ -226,6 +269,16 @@ async fn a_lost_connection_is_said_and_made_again() {
     assert_eq!(there_is.size, 4);
     assert_eq!(there.double.asked("anchors.open").len(), opened + 1);
     assert_eq!(there.env.read("file").await.unwrap(), b"held");
+
+    // Nor is it lost for good where making it again failed once.
+    there.double.breaks();
+    *there.double.refuses.lock().unwrap() = Some(gone("no route to host"));
+    for _ in 0..2 {
+        let why = there.env.stat("file").await.unwrap_err();
+        assert_eq!(why.kind, "EnvConnectionError");
+    }
+    *there.double.refuses.lock().unwrap() = None;
+    assert_eq!(there.env.stat("file").await.unwrap().size, 4);
 }
 
 /// What was running over a connection that went is heard to have ended with it after another was
@@ -271,11 +324,6 @@ async fn a_machine_that_cannot_be_reached_says_why() {
     let why = home.refuses(&home.spec("b")).await;
     assert_eq!(why.kind, "EnvUnavailable");
     assert_eq!(why.message, format!("there is no ssh host b: {nowhere}"));
-
-    *double.refuses.lock().unwrap() = Some(gone("no route to host"));
-    home.refuses(&home.spec("m")).await;
-    // What its driver brought up is not left for nobody.
-    assert_eq!(home.heard("env.close").len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -398,6 +446,8 @@ async fn closing_kills_what_runs_there_and_lets_go_of_every_anchor() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert_eq!(closed(), opened);
+    there.env.close().await;
+    assert_eq!(closed(), opened);
     assert!(there.env.read("file").await.is_err());
     assert!(!there.env.available());
 }
@@ -464,6 +514,8 @@ async fn what_is_derived_there_is_worked_in_and_removed() {
     scratch.write("file", b"x").await.unwrap();
     let sub = env.subdir("sub").await.unwrap();
     assert_eq!(sub.read("../file").await.unwrap(), b"one");
+    let ran = sub.exec(Command::Script("pwd".into()), None, &[]).await;
+    assert!(ran.unwrap().stdout.ends_with("/sub\n"));
     env.destroy_scratch("id").await.unwrap();
     env.destroy_temp_clone("id").await.unwrap();
 

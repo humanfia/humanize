@@ -12,6 +12,7 @@ use super::Harnesses;
 use super::answers::spelled;
 use super::seat::Seat;
 use super::spec::AUTO;
+use crate::coganchor::fence::BACKENDS;
 use crate::plugins::{DiscoveredPlugin, Wanted};
 use crate::seam::Failure;
 use crate::seam::reach::{Driving as How, Nous, Prices, Route};
@@ -302,6 +303,15 @@ impl Who {
         Some(info.profile.clone())
     }
 
+    /// What its run has every fence of its sessions put up by, None for what the settings choose.
+    pub fn pinned(&self) -> Result<Option<&str>, Failure> {
+        match self.how.fence.as_str() {
+            "" => Ok(None),
+            one if BACKENDS.contains(&one) => Ok(Some(one)),
+            one => Err(Failure::refused(400, format!("{one} puts up no fence."))),
+        }
+    }
+
     /// The agent as a harness driver is told of it, at a route, a model and a rung.
     pub fn agent(
         &self,
@@ -310,11 +320,6 @@ impl Who {
         effort: &str,
         memory: Option<&Path>,
     ) -> Result<Agent, Failure> {
-        let fence = Some(self.how.fence.as_str()).filter(|one| !one.is_empty());
-        let fence = fence.map(|one| {
-            one.parse()
-                .map_err(|_| Failure::refused(400, format!("{one} puts up no fence.")))
-        });
         let models = self.harnesses.means.models.as_ref();
         let offered = models.and_then(|one| one.offered(&at.harness, &at.provider));
         Ok(Agent {
@@ -328,7 +333,6 @@ impl Who {
             goals: self.how.beside.then_some(false),
             memory: Some(self.how.memory),
             memory_dir: memory.map(|one| one.to_string_lossy().into_owned()),
-            fence_backend: fence.transpose()?,
             strictness: self.strictness(),
             offered: offered.map(|one| one.models),
         })

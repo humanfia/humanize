@@ -4,15 +4,21 @@
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 
-use super::holds::{Claim, Key};
+use super::holds::{self, Claim, Key};
 use super::trouble::{error, kind};
 use super::work::{Begun, Work, Works};
 use super::{scripts, words};
 use crate::seam::Failure;
 use crate::seam::env::{Entry, Hardware, Placement, Pty};
+
+/// How often git is asked again for a worktree where it found another half made, and how long after.
+/// That one is whole at once, unless what was making it is gone.
+const ASKED_AGAIN: usize = 20;
+const ASKED_AFTER: Duration = Duration::from_millis(50);
 
 /// Variables laid over a machine's own: a value, or None to unset one.
 pub type Env = [(String, Option<String>)];
@@ -95,6 +101,11 @@ pub trait Machine: Send + Sync {
     /// `seen` is whether the environment at the workdir last found it there, if it looked.
     fn available(&self, workdir: &str, seen: Option<bool>) -> bool;
     fn placement(&self, workdir: &str) -> Placement;
+    /// Whether its driver brought it up, and it is reached as another machine is: one nobody has
+    /// worked on yet, whose workdir may be there and shut to whoever is to work in it.
+    fn is_brought_apart(&self) -> bool {
+        false
+    }
     /// Whether a program is on its PATH, or None before anything has looked.
     fn has(&self, tool: &str) -> Option<bool>;
 
@@ -243,7 +254,26 @@ fn said(status: i32, err: &str) -> String {
     }
 }
 
-/// Adds a worktree of the repository a directory is in, detached.
+/// What tells the repository a directory is in from every other of its machine, whichever of its
+/// worktrees that is in.
+async fn repository(machine: &dyn Machine, work: &Arc<Work>, source: &str) -> Result<Key, Failure> {
+    let argv = script(scripts::REPOSITORY, &[source]);
+    let at = match runs_git(machine, work, &argv, "/").await? {
+        (0, out, _) => out,
+        // In none, of which git says more as it is asked for a worktree.
+        _ => source.to_owned(),
+    };
+    Ok((machine.identity(), at))
+}
+
+/// Whether git failed for a worktree of the repository that is half made: it reads what each of
+/// them says of itself as it adds another, and one being added has that empty for an instant.
+fn is_half_made(err: &str) -> bool {
+    let mut lines = err.lines();
+    lines.any(|one| one.contains("worktrees/") && one.contains("/commondir"))
+}
+
+/// Adds a worktree of the repository a directory is in, detached: one at a time of each repository.
 pub async fn adds_worktree(
     machine: &dyn Machine,
     work: &Arc<Work>,
@@ -272,7 +302,27 @@ pub async fn adds_worktree(
     let argv = argv.into_iter().chain(git_ref).map(str::to_owned);
     let argv: Vec<String> = argv.collect();
     let failed = |why: String| Failure::new(kind::WORKTREE, why);
-    match runs_git(machine, work, &argv, "/").await {
+    let key = repository(machine, work, source).await?;
+    let mut again = ASKED_AGAIN;
+    let ran = loop {
+        let ran = {
+            let turn = async { Ok(holds::turn(&key).await) };
+            let _turn = work.while_wanted(turn).await?;
+            runs_git(machine, work, &argv, "/").await
+        };
+        // Another process's, or the user's own, which take no turns with this one.
+        let is_met = |err: &str| again > 0 && is_half_made(err);
+        if !ran.as_ref().is_ok_and(|one| one.0 != 0 && is_met(&one.2)) {
+            break ran;
+        }
+        again -= 1;
+        let after = async {
+            tokio::time::sleep(ASKED_AFTER).await;
+            Ok(())
+        };
+        work.while_wanted(after).await?;
+    };
+    match ran {
         Ok((0, ..)) => Ok(()),
         Ok((status, out, err)) => {
             let why = words::said(status, &out, &err);

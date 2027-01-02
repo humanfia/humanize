@@ -50,13 +50,12 @@ async def unbounded(task, *, agents, envs, params, ctx):
 
 
 @pytest.fixture
-def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The stand-in `claude` on `PATH`, and the flows of these tests written and set up.
 
     `measures` and `unbounded` say how far along they are; `waits` says nothing of it. Each is
     set up with a budget, which no flow may be run without.
     """
-    del asking
     workspace = stand_in(tmp_path, monkeypatch)
     written(workspace, "measures", PROGRESS)
     written(workspace, "unbounded", UNBOUNDED)

@@ -1,5 +1,4 @@
-//! The syscalls that name a path, and where each keeps them. Port of
-//! `hmz.coganchor.pathcalls`. [Unit 8]
+//! The syscalls that name a path, and where each keeps them.
 //!
 //! One table, read by the cog's supervisor, whether it answers a mirror or a credential. What
 //! it then does with a call is its own business; what is here is only

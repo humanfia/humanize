@@ -12,6 +12,7 @@ mod others;
 mod refs;
 mod written;
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -472,6 +473,8 @@ struct Host {
     certificate: PathBuf,
     /// Each sign-in it was sent.
     heard: PathBuf,
+    /// How many bytes of that were read. It writes on meanwhile, so nothing is taken out of there.
+    read: Cell<usize>,
 }
 
 impl Drop for Host {
@@ -525,6 +528,7 @@ impl Host {
             process,
             certificate,
             heard,
+            read: Cell::new(0),
         }
     }
 
@@ -546,8 +550,10 @@ impl Host {
 
     /// The same, and what it was asked for: `<scheme> <path>`.
     fn hears(&self) -> (Vec<String>, Vec<String>) {
-        let said = std::fs::read_to_string(&self.heard).unwrap();
-        std::fs::write(&self.heard, "").unwrap();
+        let all = std::fs::read_to_string(&self.heard).unwrap();
+        // The last may be half written.
+        let whole = all.rfind('\n').map_or(0, |at| at + 1);
+        let said = &all[self.read.replace(whole)..whole];
         let (mut signs, mut asked) = (Vec::new(), Vec::new());
         for line in said.lines() {
             match line.strip_prefix("asked ") {

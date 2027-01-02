@@ -8,7 +8,6 @@ into it; an `abort` stops it.
 
 from __future__ import annotations
 
-import dataclasses
 import shutil
 import threading
 from pathlib import Path
@@ -16,13 +15,16 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import Failed, ReflectiveTool
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine.event import Failed
 from hmz.harnessdrivers._shared.pi.agent import PiAgent, PiAgentConfig
 from tests.support.doubles_agents import (
     Standins,
     kinds,
     standins,
 )
+
+from ..support.owner_scripted import Held, serving
 
 CONFIG = PiAgentConfig(model="openai-codex/stand-in", effort="")
 
@@ -272,33 +274,20 @@ def test_a_pi_that_exits_mid_session_fails_the_turn(pi: Standins) -> None:
     assert "something broke" in str(failed.value.stderr)
 
 
-@pytest.mark.parametrize(("writes", "withheld"), [(False, "edit,write"), (True, None)])
+@pytest.mark.parametrize(
+    ("held", "withheld"),
+    [(Held(), "edit,write"), (Held(write=("/",)), None), (None, None)],
+)
 def test_a_fence_that_writes_nothing_is_given_no_tools_that_write_and_keeps_its_shell(
-    pi: Standins,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    writes: bool,
-    withheld: str | None,
+    pi: Standins, tmp_path: Path, held: Held | None, withheld: str | None
 ) -> None:
-    from hmz.coganchor.fence import Fence
-
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return True
-
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del fence, sandbox
-        return argv
-
-    # Held by nothing here: what is checked is what pi is told, not what the fence refuses.
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     work = (tmp_path / "work").resolve()
     work.mkdir()
-    drawn = Fence(read=("/",), write=(str(work),) if writes else ())
-    config = dataclasses.replace(CONFIG, fence=drawn)
+    agent = PiAgent(CONFIG)
+    if held is not None:
+        held.on(agent)
 
-    PiAgent(config).new(work)("hello")
+    agent.new(work)("hello")
 
     assert pi.calls()[0].flag("--exclude-tools") == withheld
 
@@ -321,8 +310,34 @@ Promise.resolve(require(extension)({ registerTool: (tool) => tools.set(tool.name
 """
 
 
+#: The command an owner has a flow's tools served by: `shout`, which answers, and `refuse`,
+#: which fails.
+BRIDGE = """
+import json, sys
+
+for line in sys.stdin:
+    asked = json.loads(line)
+    if "id" not in asked:
+        continue
+    given = asked.get("params") or {}
+    if asked["method"] == "tools/list":
+        said = {"tools": [{"name": one, "description": "", "inputSchema": {"type": "object"}}
+                          for one in ("shout", "refuse")]}
+    elif asked["method"] == "tools/call" and given["name"] == "shout":
+        said = {"content": [{"type": "text", "text": given["arguments"]["word"].upper()}],
+                "isError": False}
+    elif asked["method"] == "tools/call":
+        said = {"content": [{"type": "text", "text": "ValueError: not today"}],
+                "isError": True}
+    else:
+        said = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+                "serverInfo": {"name": "humanize", "version": "1"}}
+    print(json.dumps({"jsonrpc": "2.0", "id": asked["id"], "result": said}), flush=True)
+"""
+
+
 @pytest.mark.skipif(NODE is None, reason="no node to load pi's extension with")
-def test_a_callback_offered_is_run_here_when_the_model_reaches_for_it(
+def test_a_callback_offered_is_called_through_the_bridge_the_owner_names(
     pi: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     harness = tmp_path / "harness.cjs"
@@ -333,27 +348,20 @@ def test_a_callback_offered_is_run_here_when_the_model_reaches_for_it(
     class Asked(BaseModel):
         word: str
 
-    heard: list[str] = []
+    def called(asked: Asked | None = None) -> str:
+        raise AssertionError(f"called here, past the bridge: {asked}")
 
-    def shout(asked: Asked) -> str:
-        heard.append(asked.word)
-        return asked.word.upper()
-
-    def refuse() -> str:
-        raise ValueError("not today")
-
-    agent = PiAgent(CONFIG)
+    agent = serving(PiAgent(CONFIG), "shout", BRIDGE)
     session = agent.new()
     session.offers(
         [
-            ReflectiveTool("shout", "Says a word louder.", shout, Asked),
-            ReflectiveTool("refuse", "Says no.", refuse),
+            ReflectiveTool("shout", "Says a word louder.", called, Asked),
+            ReflectiveTool("refuse", "Says no.", called),
         ]
     )
 
     assert session('use humanize_shout {"word": "hi"}') == "HI"
     assert session("use humanize_refuse") == "failed: ValueError: not today"
-    assert heard == ["hi"]
     extension = Path(str(pi.calls()[0].flag("--extension")))
     assert extension.name == "tools.cjs"
     assert "pi_tools.cjs" in extension.read_text(encoding="utf-8")

@@ -1,5 +1,4 @@
-//! Commands run for a client. Port of the exec half of `hmz.coganchor.serve.sessions`.
-//! [Unit 2]
+//! Commands run for a client.
 //!
 //! `EXEC {argv, program, cwd, env, tty, winsize, fence}` starts a command in a new session
 //! (pipes, or a pty with the window size given), streams its output as `CHUNK`s on `Stdout`
@@ -10,12 +9,13 @@
 //! own what it put the fence up with before the program runs: sent as one `FENCED` ahead of
 //! anything of the output, as `open` where the fence drawn here holds nothing.
 //!
-//! Unlike `ExecSession`, which starts its process on a thread of its own, [`exec`] starts the
-//! process before it returns: a fork and an exec are quick, and an exec that fails is then
-//! the `Err` the caller answers with, the child's errno carried back by the standard library's
-//! close-on-exec pipe. Everything that can take long (pumping output, feeding input, waiting
-//! for the exit) runs on threads of the session's own, so the connection's reader never waits
-//! on a command.
+//! The process has started before [`exec`] returns: a fork and an exec are quick, and an exec
+//! that fails is then the `Err` the caller answers with, the child's errno carried back by the
+//! standard library's close-on-exec pipe. It is forked on the session's own thread, which then
+//! waits for it: Linux knows a child as its thread's, and one whose thread has ended as the main
+//! thread's, which collects there what it was handed (`node::daemon`), status and all. Everything
+//! that can take long (pumping output, feeding input, waiting for the exit) runs on threads of the
+//! session's own too, so the connection's reader never waits on a command.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -24,7 +24,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -34,7 +34,7 @@ use std::thread;
 use serde_json::Value;
 
 use crate::anchor::{ExportTable, Outbox, Sink};
-use crate::fence::seat::OPEN;
+use crate::fence::seat::{self, OPEN};
 use crate::killing::kill_group;
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{CHUNK_SIZE, Frame, Meta, RemoteError, Stream};
@@ -250,7 +250,21 @@ impl Request {
     }
 }
 
-/// Starts the command, then the threads that serve it.
+/// A command as it is to be run here.
+struct Ready {
+    argv: Vec<OsString>,
+    program: Option<OsString>,
+    cwd: PathBuf,
+    env: HashMap<OsString, OsString>,
+    tty: bool,
+    winsize: Option<(u16, u16)>,
+    /// What its fence is put up with, where that is known before it runs.
+    fenced: Option<String>,
+    /// Whether it says that itself, on [`FENCED_FD`].
+    reports: bool,
+}
+
+/// Starts the command and what serves it, on a thread of its own that sees it out.
 fn start(
     id: u64,
     request: Request,
@@ -277,9 +291,9 @@ fn start(
     let env = compose_env(client_env, cwd.as_os_str(), request.tty);
     // What the command's fence was put up with: `open` where the fence drawn here holds
     // nothing, and the command is started as it is, `program` and all; else what `internal
-    // fence` says on a pipe of its own (read, write) once it has chosen.
+    // fence` says on a pipe of its own once it has chosen.
     let mut fenced = None;
-    let mut report = None;
+    let mut reports = false;
     if let Some(rules) = &request.fence {
         match place.fenced(&argv, program.as_ref(), rules, request.sandbox.as_deref())? {
             None => fenced = Some(OPEN.to_owned()),
@@ -288,9 +302,7 @@ fn start(
                 // `coganchor internal fence --policy=... -- PROGRAM`: the callback socket and
                 // the descriptor it says its backend on go before its `--`.
                 if let Some(at) = argv.iter().position(|w| w == "--") {
-                    report = Some(
-                        crate::detach::pipe(false).map_err(|e| RemoteError::from_io(&e, None))?,
-                    );
+                    reports = true;
                     argv.insert(at, format!("--fenced-fd={FENCED_FD}").into());
                     if let Some(callback) = &request.callback {
                         argv.insert(at, format!("--callback={callback}").into());
@@ -303,59 +315,123 @@ fn start(
             }
         }
     }
+    let ready = Ready {
+        argv,
+        program,
+        cwd,
+        env,
+        tty: request.tty,
+        winsize: request.winsize,
+        fenced,
+        reports,
+    };
+    let (told, tells) = mpsc::channel();
+    thread::Builder::new()
+        .name(format!("session-{id}"))
+        .spawn(move || match begin(id, &ready, &outbox) {
+            Ok((sink, session)) => {
+                let _ = told.send(Ok(sink));
+                session.see_out(id, &*outbox);
+            }
+            Err(error) => {
+                let _ = told.send(Err(error));
+            }
+        })
+        .map_err(|e| RemoteError::from_io(&e, None))?;
+    let sink = tells
+        .recv()
+        .unwrap_or_else(|_| Err(RemoteError::new(libc::EIO, "the command was not started")))?;
+    Ok(Box::new(sink))
+}
+
+/// A command that runs, as the thread that forked it has it.
+struct Session {
+    child: Child,
+    pumps: Vec<thread::JoinHandle<()>>,
+    stdin: Sender<Option<Vec<u8>>>,
+    shared: Arc<Shared>,
+}
+
+impl Session {
+    /// Waits until all of the command's output is sent and it has ended, and says how it did.
+    fn see_out(mut self, id: u64, outbox: &dyn Outbox) {
+        for pump in self.pumps {
+            let _ = pump.join();
+        }
+        let _ = self.stdin.send(None);
+        let reply = finish(&mut self.child, &self.shared);
+        let mut said = self.shared.said.lock().unwrap_or_else(|e| e.into_inner());
+        *said = None;
+        let _ = outbox.send(reply.map_or_else(
+            |error| Frame::error(id, &error),
+            |meta| Frame::reply(id, meta, Vec::new()),
+        ));
+        self.shared.done.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Starts the command, then the threads that serve it: on the thread that waits for it.
+fn begin(
+    id: u64,
+    ready: &Ready,
+    outbox: &Arc<dyn Outbox>,
+) -> Result<(ExecSink, Session), RemoteError> {
+    let made = |error| RemoteError::from_io(&error, None);
+    // Nothing of these is anything else's that is started meanwhile: a copy of the slave would
+    // keep the master from ever reaching its end, and one of a pipe's writing end its reader.
+    let report = ready.reports.then(seat::pipe).transpose().map_err(made)?;
     let saying = report.as_ref().map(|(_, write)| write.as_raw_fd());
 
     // Looked up before the fork, as `sysconf` is not safe to call between it and the exec.
     // SAFETY: sysconf takes no pointers.
     let max_fd = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) }.clamp(3, 1 << 20) as libc::c_int;
-    let pty = if request.tty {
-        let winsize = request.winsize.map(|(rows, cols)| nix::pty::Winsize {
+    // What the client's stdin goes to, what output comes from, and what a `RESIZE` sets the
+    // window of: a copy of the master, which neither ends the output nor holds it open, since
+    // that ends with the last copy of the slave.
+    let mut terminal = None;
+    let (input, outputs, [stdin, stdout, stderr]);
+    if ready.tty {
+        let winsize = ready.winsize.map(|(rows, cols)| nix::pty::Winsize {
             ws_row: rows,
             ws_col: cols,
             ws_xpixel: 0,
             ws_ypixel: 0,
         });
-        let pty = nix::pty::openpty(winsize.as_ref(), None).map_err(nix_error)?;
-        // Close-on-exec, as `os.openpty` makes them: a copy of the slave anything else here
-        // starts would keep the master from ever reaching its end.
-        for fd in [&pty.master, &pty.slave] {
-            nix::fcntl::fcntl(
-                fd,
-                nix::fcntl::FcntlArg::F_SETFD(nix::fcntl::FdFlag::FD_CLOEXEC),
-            )
-            .map_err(nix_error)?;
-        }
-        Some(pty)
+        let (master, slave) = seat::terminal(winsize.as_ref()).map_err(made)?;
+        let copy = |fd: &OwnedFd| fd.try_clone().map_err(made);
+        [stdin, stdout, stderr] = [copy(&slave)?, copy(&slave)?, slave];
+        input = File::from(copy(&master)?);
+        terminal = Some(copy(&master)?);
+        outputs = vec![(File::from(master), Stream::Stdout)];
     } else {
-        None
-    };
-    let (mut child, master) = match pty {
-        Some(pty) => {
-            // The slave goes to the child; the parent's copies close with `spawn`'s command.
-            let child = spawn(
-                &argv,
-                program.as_deref(),
-                &cwd,
-                &env,
-                Some(&pty.slave),
-                saying,
-                max_fd,
-            )?;
-            drop(pty.slave);
-            (child, Some(File::from(pty.master)))
-        }
-        None => (
-            spawn(&argv, program.as_deref(), &cwd, &env, None, saying, max_fd)?,
-            None,
-        ),
-    };
+        let [(reads, feeds), (out, says), (err, warns)] = [
+            seat::pipe().map_err(made)?,
+            seat::pipe().map_err(made)?,
+            seat::pipe().map_err(made)?,
+        ];
+        // This end is this process's alone. The command's own is not changed by it.
+        nix::fcntl::fcntl(
+            &feeds,
+            nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::O_NONBLOCK),
+        )
+        .map_err(nix_error)?;
+        [stdin, stdout, stderr] = [reads, says, warns];
+        input = File::from(feeds);
+        outputs = vec![
+            (File::from(out), Stream::Stdout),
+            (File::from(err), Stream::Stderr),
+        ];
+    }
+    let mut child = spawn(ready, [&stdin, &stdout, &stderr], saying, max_fd)?;
+    // The command's own from here on: what it writes ends once it closes them.
+    drop([stdin, stdout, stderr]);
     // The command's copy of the report's writing end is its own: once it is closed there,
     // the report reaches its end.
     let report = report.map(|(read, write)| {
         drop(write);
         File::from(read)
     });
-    if let Some(fenced) = &fenced {
+    if let Some(fenced) = &ready.fenced {
         // Before anything of its output, which no thread reads yet.
         let _ = outbox.send(Frame::fenced(id, fenced));
     }
@@ -373,47 +449,11 @@ fn start(
     });
     let (stdin, inbox) = mpsc::channel::<Option<Vec<u8>>>();
 
-    // What the client's stdin goes to, what output comes from, and what a `RESIZE` sets the
-    // window of: a copy of the master, which neither ends the output nor holds it open, since
-    // that ends with the last copy of the slave.
-    let mut terminal = None;
-    let (input, outputs): (Option<File>, Vec<(File, Stream)>) = match master {
-        Some(master) => {
-            let writer = master.try_clone().map_err(|e| abandon(&mut child, &e))?;
-            terminal = Some(OwnedFd::from(
-                master.try_clone().map_err(|e| abandon(&mut child, &e))?,
-            ));
-            (Some(writer), vec![(master, Stream::Stdout)])
-        }
-        None => {
-            let input = child
-                .stdin
-                .take()
-                .map(|pipe| File::from(OwnedFd::from(pipe)));
-            if let Some(input) = &input {
-                // This end is this process's alone. The command's own is not changed by it.
-                nix::fcntl::fcntl(
-                    input,
-                    nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::O_NONBLOCK),
-                )
-                .map_err(|e| abandon(&mut child, &e.into()))?;
-            }
-            let mut outputs = Vec::new();
-            if let Some(out) = child.stdout.take() {
-                outputs.push((File::from(OwnedFd::from(out)), Stream::Stdout));
-            }
-            if let Some(err) = child.stderr.take() {
-                outputs.push((File::from(OwnedFd::from(err)), Stream::Stderr));
-            }
-            (input, outputs)
-        }
-    };
-
     {
         let feeding = Feeding {
             id,
             pid,
-            outbox: Arc::clone(&outbox),
+            outbox: Arc::clone(outbox),
             shared: Arc::clone(&shared),
         };
         if let Err(error) = thread::Builder::new()
@@ -424,7 +464,7 @@ fn start(
         }
     }
     if let Some(report) = report {
-        let (outbox, shared) = (Arc::clone(&outbox), Arc::clone(&shared));
+        let (outbox, shared) = (Arc::clone(outbox), Arc::clone(&shared));
         if let Err(error) = thread::Builder::new()
             .name(format!("fenced-{id}"))
             .spawn(move || said_fenced(id, report, &*outbox, &shared))
@@ -435,7 +475,7 @@ fn start(
     let pumps = outputs
         .into_iter()
         .map(|(file, stream)| {
-            let outbox = Arc::clone(&outbox);
+            let outbox = Arc::clone(outbox);
             let shared = Arc::clone(&shared);
             thread::Builder::new()
                 .name(format!("pump-{id}"))
@@ -446,44 +486,19 @@ fn start(
         Ok(pumps) => pumps,
         Err(error) => return Err(abandon(&mut child, &error)),
     };
-    // The waiting thread owns the child; should it not start, the child comes back to be
-    // abandoned.
-    let (keep, back) = mpsc::channel::<Child>();
-    let _ = keep.send(child);
-    let waiter = {
-        let shared = Arc::clone(&shared);
-        let stdin = stdin.clone();
-        thread::Builder::new()
-            .name(format!("session-{id}"))
-            .spawn(move || {
-                let Ok(mut child) = back.recv() else { return };
-                for pump in pumps {
-                    let _ = pump.join();
-                }
-                let _ = stdin.send(None);
-                let reply = finish(&mut child, &shared);
-                let mut said = shared.said.lock().unwrap_or_else(|e| e.into_inner());
-                *said = None;
-                let _ = outbox.send(reply.map_or_else(
-                    |error| Frame::error(id, &error),
-                    |meta| Frame::reply(id, meta, Vec::new()),
-                ));
-                shared.done.store(true, Ordering::SeqCst);
-            })
+    let session = Session {
+        child,
+        pumps,
+        stdin: stdin.clone(),
+        shared: Arc::clone(&shared),
     };
-    if let Err(error) = waiter {
-        kill_group(pid);
-        // SAFETY: waitpid takes no pointer but the status, which is null.
-        unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) };
-        return Err(RemoteError::from_io(&error, None));
-    }
-
-    Ok(Box::new(ExecSink {
+    let sink = ExecSink {
         pid,
         stdin,
         shared,
         terminal,
-    }))
+    };
+    Ok((sink, session))
 }
 
 /// Kills the command's group and reaps it, when what serves it could not be started: the
@@ -526,21 +541,20 @@ fn home() -> PathBuf {
     crate::fence::wrap::home_of(std::env::var_os("HOME")).into()
 }
 
-/// Starts `argv` (or `program`, given as `argv[0]`) in a session of its own, falling back to
+/// Starts its `argv` (or `program`, given as `argv[0]`) in a session of its own, falling back to
 /// a `PATH` lookup for agent-local tools, as `ExecSession._spawn` does: agents bundle helpers
 /// (ripgrep, for instance) under their own install directory, a path that exists on the
 /// client's machine but not here, so a literal path that is missing is retried by its bare
 /// name on the child's `PATH`. `argv[0]` stays what the client sent. `saying`, where given, is
 /// handed to it as [`FENCED_FD`], the one descriptor past its standard streams it keeps.
 fn spawn(
-    argv: &[OsString],
-    program: Option<&OsStr>,
-    cwd: &Path,
-    env: &HashMap<OsString, OsString>,
-    slave: Option<&OwnedFd>,
+    ready: &Ready,
+    stdio: [&OwnedFd; 3],
     saying: Option<RawFd>,
     max_fd: libc::c_int,
 ) -> Result<Child, RemoteError> {
+    let Ready { argv, cwd, env, .. } = ready;
+    let program = ready.program.as_deref();
     let mut candidates = vec![program.unwrap_or(&argv[0]).to_owned()];
     if let Some(program) = program {
         let bytes = program.as_bytes();
@@ -548,7 +562,7 @@ fn spawn(
             candidates.push(OsStr::from_bytes(&bytes[slash + 1..]).to_owned());
         }
     }
-    let tty = slave.is_some();
+    let tty = ready.tty;
     let mut last = None;
     for executable in candidates {
         let mut command = Command::new(&executable);
@@ -558,24 +572,15 @@ fn spawn(
             .current_dir(cwd)
             .env_clear()
             .envs(env);
-        match slave {
-            Some(slave) => {
-                let stdio = || -> Result<Stdio, RemoteError> {
-                    Ok(Stdio::from(
-                        slave
-                            .try_clone()
-                            .map_err(|e| RemoteError::from_io(&e, None))?,
-                    ))
-                };
-                command.stdin(stdio()?).stdout(stdio()?).stderr(stdio()?);
-            }
-            None => {
-                command
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .stderr(Stdio::piped());
-            }
-        }
+        let copy = |fd: &OwnedFd| -> Result<Stdio, RemoteError> {
+            let copied = fd.try_clone().map_err(|e| RemoteError::from_io(&e, None))?;
+            Ok(copied.into())
+        };
+        let [stdin, stdout, stderr] = stdio;
+        command
+            .stdin(copy(stdin)?)
+            .stdout(copy(stdout)?)
+            .stderr(copy(stderr)?);
         // SAFETY: only async-signal-safe calls (setsid, ioctl, fcntl, dup2, syscall) run
         // between the fork and the exec.
         unsafe {
@@ -651,7 +656,8 @@ fn close_fds_on_exec(max_fd: libc::c_int) {
 /// Writes the client's stdin to the command until the end of it, then closes the pipe (for
 /// a pty, the master's copy this owns), saying after each piece how much the pipe took so far
 /// ([`Feeding::say`]).
-fn feed_stdin(mut input: Option<File>, inbox: mpsc::Receiver<Option<Vec<u8>>>, feeding: Feeding) {
+fn feed_stdin(input: File, inbox: mpsc::Receiver<Option<Vec<u8>>>, feeding: Feeding) {
+    let mut input = Some(input);
     let mut count = 0;
     while let Ok(Some(data)) = inbox.recv() {
         for piece in data.chunks(CHUNK_SIZE) {

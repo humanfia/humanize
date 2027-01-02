@@ -12,7 +12,7 @@ use crate::wire::harness::{
     BlobCloseParams, BlobCreateParams, BlobCreateResult, BlobReadParams, BlobReadResult,
     BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, ErrorData, ErrorKind, Event,
     HookInvokeParams, Owner, Printed, Protocol, SessionRecordParams, ToolInvokeParams,
-    ToolInvokeResult, ToolOffer, TurnProcess, Verdict, method,
+    ToolInvokeResult, ToolOffer, Verdict, method,
 };
 use crate::wire::line::{self, longest};
 use crate::wire::peer::{CallError, Pending};
@@ -26,7 +26,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use super::composing::session::Composer;
-use super::programs::{self, Programs};
+use super::programs::{self, HeldBy, Programs};
 use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Process};
@@ -50,7 +50,6 @@ const HELLO: Duration = Duration::from_secs(60);
 pub trait Route: Send + Sync {
     fn said(&self, event: Event);
     fn charged(&self, charge: Charge);
-    fn hosted(&self, process: TurnProcess);
     fn printed(&self, line: Printed);
     fn recorded(&self, record: SessionRecordParams) -> Result<(), Fault>;
     async fn hook(&self, asked: HookInvokeParams) -> Result<Verdict, Fault>;
@@ -64,8 +63,12 @@ pub trait Route: Send + Sync {
     /// Refuses to start a program of it, where the project's settings would have that act on
     /// another machine than the project's.
     async fn crosses(&self) -> Result<(), Failure>;
-    /// What composes its programs, None where its driver starts them by itself.
+    /// What composes its programs, None before it is opened.
     fn composes(&self) -> Option<Arc<Composer>>;
+    /// Takes in what holds its CLI, as that was started for it.
+    fn holds(&self, by: HeldBy);
+    /// Says what the fence of its CLI takes away to hold it.
+    fn warns(&self, said: Vec<String>);
 }
 
 /// What a session was opened with that a program of its CLI may call.
@@ -165,9 +168,13 @@ impl Owning {
         owning
     }
 
-    /// Takes in what a driver answered as it was said hello to.
-    pub(crate) fn greeted(&self, hello: &DriverHelloResult) {
-        self.programs.greeted(hello.starts);
+    /// Takes in what a driver answered as it was said hello to, or refuses the driver for it: one
+    /// written for another protocol is asked nothing more, and has nothing started for it.
+    pub(crate) fn greeted(&self, id: &str, said: Map<String, Value>) -> Result<(), Failure> {
+        let taken = takes(id, said);
+        // What it asked for before it answered is done from now on, or refused.
+        self.programs.greeted(taken.is_ok());
+        taken
     }
 
     /// Set once nothing is left of what was started for the driver.
@@ -230,7 +237,6 @@ impl Owning {
             match call.method.as_str() {
                 method::TURN_EVENT => route.said(fitting(params)?),
                 method::TURN_USAGE => route.charged(fitting(params)?),
-                method::TURN_PROCESS => route.hosted(fitting(params)?),
                 method::TURN_PRINTED => route.printed(fitting(params)?),
                 _ => return Err(ErrorKind::MethodNotFound.fault("There is no such notification.")),
             }
@@ -407,23 +413,17 @@ impl Driving {
             owner: owner.clone(),
             plugin: plugin.map_err(|why| broken(method::DRIVER_HELLO, &why))?,
         };
-        let hello = driving.call::<DriverHelloResult>(method::DRIVER_HELLO, &hello);
-        match tokio::time::timeout(HELLO, hello).await {
-            Ok(said) => said.map(|said| {
-                owning.greeted(&said);
-                driving.greeted.store(true, Ordering::SeqCst);
-                driving
-            }),
-            Err(_) => {
-                let why = format!("The driver {} did not say hello.", driving.process.id);
+        let hello = driving.call::<Map<String, Value>>(method::DRIVER_HELLO, &hello);
+        let id = &driving.process.id;
+        let said = tokio::time::timeout(HELLO, hello)
+            .await
+            .unwrap_or_else(|_| {
+                let why = format!("The driver {id} did not say hello.");
                 Err(Failure::new(ErrorKind::HarnessDropped.as_str(), why))
-            }
-        }
-    }
-
-    /// Whether the driver has its owner start its CLIs.
-    pub fn starts(&self) -> bool {
-        self.programs.starts()
+            });
+        owning.greeted(id, said?)?;
+        driving.greeted.store(true, Ordering::SeqCst);
+        Ok(driving)
     }
 
     pub fn is_closed(&self) -> bool {
@@ -542,6 +542,35 @@ impl Asked {
     pub fn cancel(&self) {
         self.pending.cancel();
     }
+}
+
+/// Refuses a driver written for another protocol than this speaks, by its answer to
+/// `driver.hello`.
+fn takes(id: &str, said: Map<String, Value>) -> Result<(), Failure> {
+    let refused = |why: &str| {
+        let why = format!("The harness driver {id} {why}");
+        Err(Failure::new(ErrorKind::HarnessUnrecoverable.as_str(), why))
+    };
+    let own = Protocol::One.as_str();
+    let other = said.get("protocol").and_then(Value::as_str);
+    if let Some(other) = other.filter(|one| *one != own) {
+        return refused(&format!(
+            "speaks protocol {other:?} and this Humanize {own:?}: its author is to write it for \
+             protocol {own:?} (protocol/harnessdriver/openrpc.json), or to say which Humanize it \
+             is for."
+        ));
+    }
+    if !said.contains_key("starts") {
+        return refused(
+            "is written for an earlier protocol: it does not say `starts` as it answers \
+             driver.hello. Its author is to have it answer `starts` `owner`, take `runs` of \
+             session.open and session.move, and start its CLI by process.start and process.run \
+             (protocol/harnessdriver/openrpc.json 2.0.0).",
+        );
+    }
+    let said = serde_json::from_value::<DriverHelloResult>(said.into());
+    said.map(drop)
+        .map_err(|why| broken(method::DRIVER_HELLO, &why))
 }
 
 fn broken(of: &str, why: &dyn std::fmt::Display) -> Failure {

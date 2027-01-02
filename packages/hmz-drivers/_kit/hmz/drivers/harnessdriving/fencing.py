@@ -1,8 +1,8 @@
 """How a permission becomes the fence an agent's processes are held to.
 
-Each of its rules -- its preset's, then its own -- is handed to coganchor's
-:class:`~hmz.coganchor.fence.Fence` as it is said, and the last that matches a path decides it.
-Where the network is cut, the hosts of the CLI's model and sign-in are still let through, as the
+Each of its rules -- its preset's, then its own -- is handed to a
+:class:`~hmz.drivers._internal.fence.Fence` as it is said, and the last that matches a path decides
+it. Where the network is cut, the hosts of the CLI's model and sign-in are still let through, as the
 account the session runs as names them.
 """
 
@@ -12,25 +12,16 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from .faults import invalid
-from .params import Permission, Rule
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from hmz.coganchor.fence import Fence
-    from hmz.coganchor.profile import Profile
+    from hmz.drivers._internal.fence import Fence
+    from hmz.harnessdrivers.profile import Profile
 
-__all__ = ["NARROWEST", "confined", "fenced", "permitted", "rules", "unconfined"]
+    from .params import Permission
 
-#: The permission no other is narrower than: nothing reached beyond what every program needs,
-#: and the network cut. A driver of Humanize's own, which holds a fence in full or not at all
-#: short of what it carves out, holds this one where it holds any narrowing of a grant.
-#: Made without reading it, which would build what reads one in every process.
-NARROWEST: Final = Permission.model_construct(
-    preset="read-only",
-    network=False,
-    granular=[Rule.model_construct(path="/", access="none")],
-)
+__all__ = ["fenced", "permitted", "rules", "unconfined"]
 
 #: The rules that each preset stands for, said ahead of a permission's own.
 _EXPANSIONS: Final[Mapping[str, tuple[tuple[str, str], ...]]] = MappingProxyType(
@@ -104,8 +95,8 @@ def fenced(
     Raises:
       ValueError: If it cannot be drawn.
     """
-    from hmz.coganchor import backends
-    from hmz.coganchor.fence import Fence
+    from hmz.drivers._internal.fence import Fence
+    from hmz.harnessdrivers._engine import backends
 
     return Fence.of(
         rules=rules(permission),
@@ -116,16 +107,9 @@ def fenced(
     )
 
 
-def confined(permission: Permission, *, home: str) -> bool:
-    """Whether every fence a permission comes to holds something, drawn anywhere but at `/`."""
-    from hmz.coganchor import fence
-
-    return fence.confined(rules(permission), online=permission.network, home=home)
-
-
 def unconfined(permission: Permission, *, home: str) -> bool:
     """Whether every fence a permission comes to holds nothing, wherever it is drawn."""
-    from hmz.coganchor import fence
+    from hmz.drivers._internal import fence
 
     return fence.unconfined(rules(permission), online=permission.network, home=home)
 

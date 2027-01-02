@@ -28,7 +28,7 @@ test('a harness the daemon names is named as it said by any of its names, one it
 })
 
 test('every rung of every ladder is named, no rung is `Default`, and a fleet is said after its rung', () => {
-  // The rungs of the ladders in hmz/src/hmz/coganchor/backends.py.
+  // The rungs of the ladders in packages/hmz-drivers/_kit/hmz/harnessdrivers/_engine/backends.py.
   const rungs = ['ultracode', 'ultra', 'max', 'xhigh', 'extra-high', 'high', 'medium', 'low', 'minimal', 'none', 'off', 'as configured']
   assert.deepEqual(Object.keys(EFFORTS).sort(), [...rungs].sort())
   assert.equal(effortName('medium'), 'Medium')

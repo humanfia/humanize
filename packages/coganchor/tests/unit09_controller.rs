@@ -753,6 +753,37 @@ fn an_idle_controller_ends() {
     assert!(started.record.exists() && free(&started.record));
 }
 
+/// Nor is it kept by whoever goes on connecting and is refused at its hello.
+#[test]
+fn an_idle_controller_ends_though_sessions_are_refused() {
+    let dir = short();
+    let started = start(dir.path(), "2", "").unwrap();
+    let client = json!({"name": "t", "kind": "cli"});
+    let hello = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "session.hello",
+        "params": {"protocol": newer(PROTOCOL), "client": client},
+    });
+    let (began, mut refused) = (Instant::now(), 0);
+    // Until there is none to connect to.
+    while let Ok(mut stream) = UnixStream::connect(&started.socket) {
+        let mut said = String::new();
+        if writeln!(stream, "{hello}").is_ok()
+            && matches!(BufReader::new(&stream).read_line(&mut said), Ok(read) if read > 0)
+        {
+            let said: Value = serde_json::from_str(&said).unwrap();
+            assert_eq!(said["error"]["code"], 426);
+            refused += 1;
+        }
+        drop(stream);
+        assert!(began.elapsed() < Duration::from_secs(15), "it is kept");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert!(refused > 5, "{refused}");
+    assert!(began.elapsed() >= Duration::from_millis(1800));
+}
+
 /// Whether nobody holds the lock of a record.
 fn free(record: &Path) -> bool {
     let lock = std::fs::File::open(format!("{}.lock", record.display())).unwrap();
@@ -904,6 +935,12 @@ fn ice_servers_come_on_a_line_or_not_at_all() {
         coganchor::controller::ice_servers(&b"{\"ice_servers\":[\"stun:x:1\"]}\n"[..]).unwrap(),
         ["stun:x:1"]
     );
+    let one = json!({"urls": "stun:x:1"});
+    let line = format!("{}\n", json!({"ice_servers": ["stun:y:2", one]}));
+    let read = coganchor::controller::ice_servers(line.as_bytes()).unwrap();
+    assert_eq!(read, [json!("stun:y:2"), one]);
+    coganchor::controller::ice_servers(&br#"{"ice_servers": [{"url": "stun:x"}]}"#[..])
+        .unwrap_err();
     assert!(
         coganchor::controller::ice_servers(&b""[..])
             .unwrap()
@@ -1138,6 +1175,73 @@ fn a_harness_elsewhere_calls_its_tools_back() {
     assert_eq!(called[0]["kind"], "tools");
 }
 
+/// A CLI that npm installed on a machine of its own is a script that starts a native program of its
+/// package. That one runs beside it, whether or not the machine of the work has one of the name;
+/// any other program of the package runs on the machine of the work.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_native_program_of_a_harness_elsewhere_runs_beside_its_launcher() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let here = std::fs::canonicalize(dir.path()).unwrap();
+    let (ws, modules) = (here.join("ws"), here.join("lib/node_modules"));
+    std::fs::create_dir(&ws).unwrap();
+    let put = |at: PathBuf, text: &str| {
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(&at, text).unwrap();
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755)).unwrap();
+        at
+    };
+    // No shell, as node is none: what a shell launcher starts is the agent's by another rule.
+    let launcher = put(
+        modules.join("@x/mimo/bin/mimo.js"),
+        "#!/usr/bin/env python3\n\
+         import os, subprocess, sys\n\
+         os.environ['LAUNCHER'] = str(os.getpid())\n\
+         sys.exit(subprocess.run(sys.argv[1:]).returncode)\n",
+    );
+    std::fs::create_dir(here.join("bin")).unwrap();
+    std::os::unix::fs::symlink(launcher, here.join("bin/mimo")).unwrap();
+    // Started by anything but its launcher, it is on the machine of the work.
+    let native = |there: &str| {
+        format!("#!/bin/sh\nif [ \"$PPID\" = \"$LAUNCHER\" ]; then echo beside; else {there}; fi\n")
+    };
+    let kind = modules.join("@x/mimo/node_modules/@x/mimo-linux-x64/bin");
+    let has_one = put(kind.join("mimo"), &native("echo there"));
+    let has_none = put(kind.join("mimo-host"), &native("exit 127"));
+    let other = put(kind.join("rg"), &native("echo there"));
+
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    for (program, ran) in [
+        (has_one, "beside\n"),
+        (has_none, "beside\n"),
+        (other, "there\n"),
+    ] {
+        let turn = client.ok(
+            "turns.start",
+            json!({
+                "cog": {"target": format!("local:{}", ws.display()), "harness": "exec://elsewhere",
+                        "workspace": "/w", "shadow": here.join("mirror").to_str().unwrap()},
+                "argv": [here.join("bin/mimo").to_str().unwrap(), program.to_str().unwrap()],
+                "env": {"PATH": "/usr/bin:/bin"},
+            }),
+        );
+        let (output, exited) = client.until("turns.exited", &turn["sub"]);
+        let out: Vec<u8> = output
+            .iter()
+            .filter(|one| one["stream"] == 1)
+            .flat_map(|one| unb64(&one["data"]))
+            .collect();
+        assert_eq!(String::from_utf8_lossy(&out), ran, "{program:?}: {exited}");
+        assert_eq!(exited["exit_code"], 0, "{program:?}");
+    }
+}
+
 /// `turns.start` says a pid only where the cog forked the program on this machine: the one the
 /// cog of another machine forked is that machine's, which nothing here may take for one of its
 /// own. A plain turn, forked by this machine's cog, says its own.
@@ -1159,12 +1263,12 @@ fn a_turn_whose_harness_is_another_machine_says_no_pid() {
         json!({
             "cog": {"target": format!("local:{}", ws.display()), "harness": "exec://elsewhere",
                     "workspace": "/w", "shadow": here.join("mirror").to_str().unwrap()},
-            "argv": ["sh", "-c", "echo far"],
+            "argv": ["sh", "-c", "echo far; exit 3"],
             "env": {"PATH": "/usr/bin:/bin"},
         }),
     );
     let (_, exited) = client.until("turns.exited", &far["sub"]);
-    assert_eq!(exited["exit_code"], 0, "{exited}");
+    assert_eq!(exited["exit_code"], 3, "{exited}");
     assert!(far.get("pid").is_none(), "{far}");
     let plain = client.ok("turns.start", json!({"argv": ["true"]}));
     client.until("turns.exited", &plain["sub"]);

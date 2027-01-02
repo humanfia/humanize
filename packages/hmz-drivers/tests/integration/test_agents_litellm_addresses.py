@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, cast
 import litellm
 import pytest
 
-from hmz.coganchor.agents import Failed
-from hmz.harnessdrivers.engine import backends, litellm_params
+from hmz.harnessdrivers._engine.event import Failed
+from hmz.harnessdrivers.engine import litellm_params
 from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
@@ -218,7 +218,7 @@ WAYS = [
 
 def test_every_way_an_account_is_made_by_is_looked_at() -> None:
     assert {way for way, _, _ in WAYS} | {"openai-gateway", "anthropic-gateway"} == {
-        one.name for one in backends.LITELLM_WAYS
+        one.name for one in litellm_params.LITELLM_WAYS
     }
 
 

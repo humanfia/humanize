@@ -11,31 +11,33 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.prices import published
-from hmz.coganchor.types import Strictness
+from hmz.drivers._internal.model.budget import Strictness
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.harnessdriving import configuring, params, placing
 from hmz.drivers.manifest import HarnessDriver, read
+from hmz.harnessdrivers._engine.prices import published
 from tests.support.doubles_agents import standins
+from tests.support.homes import setting
 
 from ...support.harness_owner import BUILTIN
+from ...support.harness_programs import runs
 from ...support.harness_talk import agent, homed
+from ...support.owner_here import Here
 from .harness_here import (
+    At,
     Host,
     lacking,
-    moves,
     refusal,
     scripted,
     serving,
-    there,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from hmz.coganchor.agents import AgentBase, SessionBase
     from hmz.drivers.harnessdriving.session import Session
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
 
 #: Claude Code, asking its user one question: denied by itself unless told to route it.
 CLAUDE = r"""
@@ -108,7 +110,7 @@ def opens(
         host = entered.__enter__()
         held.append(entered)
         said = agent(harness=harness, model="m", effort="", **over.pop("agent", {}))
-        return host.opens(None, workdir=str(work), agent=said, **over)
+        return host.opens(workdir=str(work), agent=said, **over)
 
     yield one
     for entered in reversed(held):
@@ -128,8 +130,7 @@ def test_the_web_goes_with_the_network_where_the_cli_can_be_told(
 ) -> None:
     session = opens("claude", permission=grant)
     assert config(session).web_search is grant["network"]
-    assert config(session).fence.online is grant["network"]
-    assert config(session).fence.writes
+    assert session.owned.permit.online is grant["network"]
 
 
 #: The harnesses that can be told to leave the web alone. The search of some of them is made by
@@ -151,42 +152,19 @@ def test_each_harness_is_told_of_the_web_or_left_alone_where_it_cannot_be(
             asked: dict[str, Any] = {**over, "agent": agent(harness=IDS[kept], **model)}
             if IDS[kept] in ONLINE and not grant["network"]:
                 refusal(
-                    functools.partial(host.opens, None, **asked, permission=CLOSED),
+                    functools.partial(host.opens, **asked, permission=CLOSED),
                     "HarnessSandboxed",
                 )
                 continue
-            session = host.opens(None, **asked, permission=grant)
+            session = host.opens(**asked, permission=grant)
             told = grant["network"] if IDS[kept] in SEARCH else None
             assert config(session).web_search is told
-
-
-def test_the_network_cut_leaves_the_road_to_where_the_account_s_model_is(
-    opens: Callable[..., Session],
-) -> None:
-    """An account of a gateway goes there, whatever a turn's own variables then say."""
-    account = {
-        "cli": "claude",
-        "name": "gate",
-        "env": {"ANTHROPIC_BASE_URL": "https://gate.example:8443"},
-    }
-    session = opens("claude", agent={"account": account}, permission=CLOSED)
-    hosts = set(config(session).fence.hosts)
-    assert {"gate.example:8443", "api.anthropic.com"} <= hosts
-
-    told = {"kind": "env", "env_vars": {"ANTHROPIC_BASE_URL": None}}
-    session = opens(
-        "claude",
-        agent={"account": account},
-        permission=CLOSED,
-        where={"harness": told},
-    )
-    assert "gate.example:8443" not in config(session).fence.hosts
 
 
 def test_a_rule_no_fence_can_be_drawn_by_is_refused(host: Host, tmp_path: Path) -> None:
     grant = {**OPEN, "granular": [{"path": "", "access": "read"}]}
     said = refusal(
-        lambda: host.opens(None, workdir=str(tmp_path), permission=grant),
+        lambda: host.opens(workdir=str(tmp_path), permission=grant),
         "InvalidParams",
     )
     assert said.startswith("permission: ")
@@ -200,13 +178,11 @@ def test_an_agent_is_what_its_owner_said_it_is(host: Host, tmp_path: Path) -> No
         name="roofer",
         goals=False,
         memory=True,
-        fence_backend="bwrap",
         strictness="exact",
     )
     skill = tmp_path / "skills" / "roofing"
     skill.mkdir(parents=True)
     session = host.opens(
-        None,
         workdir=str(tmp_path),
         agent=said,
         skills=[{"name": "roofing", "at": str(skill)}],
@@ -218,7 +194,7 @@ def test_an_agent_is_what_its_owner_said_it_is(host: Host, tmp_path: Path) -> No
     assert [(one.name, one.at) for one in made.loaded] == [("roofing", skill)]
     settled = config(session)
     assert (settled.model, settled.effort) == ("counted-one", "low")
-    assert (settled.memory, settled.fence_backend) == (True, "bwrap")
+    assert settled.memory
     # Asked about rather than driven, it is counted as strictly.
     known = configuring.configured(
         host.served, params.Agent.model_validate(said), Cancelled()
@@ -229,7 +205,7 @@ def test_an_agent_is_what_its_owner_said_it_is(host: Host, tmp_path: Path) -> No
 def test_a_tier_a_harness_has_not_is_refused(host: Host, tmp_path: Path) -> None:
     said = agent(service_tier="fast")
     refused = refusal(
-        lambda: host.opens(None, workdir=str(tmp_path), agent=said),
+        lambda: host.opens(workdir=str(tmp_path), agent=said),
         "HarnessUnrecoverable",
     )
     assert "fast" in refused
@@ -249,7 +225,7 @@ def test_an_agent_has_the_prices_its_run_goes_by(host: Host, tmp_path: Path) -> 
         "unit": "1M tokens",
         "versions": [{"date": "2026-01-01", "models": [model]}],
     }
-    session = host.opens(None, workdir=str(tmp_path), prices=listed)
+    session = host.opens(workdir=str(tmp_path), prices=listed)
     assert session.engine.prices is not None
     price = session.engine.prices.price("counted-one")
     assert price is not None
@@ -257,7 +233,7 @@ def test_an_agent_has_the_prices_its_run_goes_by(host: Host, tmp_path: Path) -> 
 
 
 def test_an_agent_with_goals_off_is_given_none(host: Host, tmp_path: Path) -> None:
-    session = host.opens(None, workdir=str(tmp_path), agent=agent(goals=False))
+    session = host.opens(workdir=str(tmp_path), agent=agent(goals=False))
     with pytest.raises(Exception, match="goal"):
         host.turn(session, "mend it", goal=True)
 
@@ -291,7 +267,7 @@ def test_a_harness_that_keeps_no_memory_of_its_own_is_given_no_directory_for_one
 ) -> None:
     said = agent(memory_dir=str(tmp_path / "memory"))
     refused = refusal(
-        lambda: host.opens(None, workdir=str(tmp_path), agent=said),
+        lambda: host.opens(workdir=str(tmp_path), agent=said),
         "UnsupportedOperation",
     )
     assert "scoped memory" in refused
@@ -329,14 +305,36 @@ def test_an_added_cli_is_run_as_the_command_it_was_added_with(
     said = agent(harness="roofer", model="", effort="")
     with serving(BUILTIN / "acp", "acp") as host:
         known = {**said, "command": [str(program), "--acp"]}
-        session = host.opens(None, workdir=str(tmp_path), agent=known)
+        session = host.opens(workdir=str(tmp_path), agent=known)
         assert session.agent.program == str(program)
         program.unlink()
         gone = refusal(
-            lambda: host.opens(None, workdir=str(tmp_path), agent=known),
+            lambda: host.opens(workdir=str(tmp_path), agent=known),
             "HarnessNotInstalled",
         )
         assert gone.startswith("roofer is not installed here")
+
+
+def test_an_added_cli_whose_hosts_nobody_declared_opens_nothing_off_the_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    homed(tmp_path, monkeypatch)
+    program = tmp_path / "bin" / "roofer-acp"
+    program.write_text("#!/bin/sh\nexit 1\n")
+    program.chmod(0o755)
+    entry: dict[str, Any] = {"command": [str(program), "--acp"]}
+    setting("clis", "roofer", value=entry)
+    said = agent(harness="roofer", model="", effort="", command=entry["command"])
+    with serving(BUILTIN / "acp", "acp") as host:
+
+        def opens(grant: dict[str, Any]) -> Session:
+            return host.opens(workdir=str(tmp_path), agent=said, permission=grant)
+
+        why = refusal(lambda: opens(CLOSED), "HarnessSandboxed")
+        assert "nothing says which hosts roofer's model is at" in why
+        assert opens(OPEN).agent.program == str(program)
+        setting("clis", "roofer", value={**entry, "hosts": ["api.example.com"]})
+        assert opens(CLOSED).agent.program == str(program)
 
 
 # --------------------------------------------------------------------------- its hooks
@@ -375,33 +373,24 @@ def test_a_question_asked_under_a_fence_that_writes_nothing_reaches_its_hook(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """REQ-HRNDRV-016: Claude routes it for every fenced agent, whatever its fence writes."""
-
-    def enforceable(**_: object) -> bool:
-        return True
-
-    def inside(argv: list[str], *_: object, **__: object) -> list[str]:
-        return argv
-
-    # The fence is drawn, and the wall itself not put up: it would keep the stand-in from
-    # writing down its calls, and what is looked at is what Claude is told.
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     claude = standins(tmp_path, monkeypatch)
     claude.install("claude", CLAUDE)
-    work = tmp_path / "work"
-    work.mkdir()
+    # Nothing holds it: a wall would keep the stand-in from writing down its calls.
+    here = Here(tmp_path, "claude")
+    work = str(here.at / "work")
     with serving(BUILTIN / "claude", "claude") as host:
+        host.owner = here.owner
         host.peer.says["ask_user"] = {"answer": "blue"}
         session = host.opens(
-            None,
-            workdir=str(work),
+            workdir=work,
             agent=agent(harness="claude", model="claude-stand-in", effort=""),
             permission={"preset": "read-only", "network": True},
             hooks=["ask_user"],
+            runs=runs(tmp_path, fenced=True),
         )
-        assert not config(session).fence.writes
         said = host.turn(session, hooks=("ask_user",))["text"]
         session.closes()
+    here.programs.ends()
     assert said == "allow:{'Which?': 'blue'}"
     told = [one["moment"] for how, one in host.peer.told if how == "hook.invoke"]
     (asked,) = [one for one in told if one["hook"] == "ask_user"]
@@ -443,11 +432,11 @@ def test_codex_starts_again_for_a_hook_its_server_was_started_without(
 def test_a_copy_is_of_the_account_and_the_run_of_its_original(
     host: Host, tmp_path: Path, over: dict[str, Any], why: str
 ) -> None:
-    first = host.opens(None, workdir=str(tmp_path))
+    first = host.opens(workdir=str(tmp_path))
     host.turn(first)
     said = refusal(
         lambda: host.opens(
-            None, workdir=str(tmp_path), forked=first.origin(), fork_of="s1", **over
+            workdir=str(tmp_path), forked=first.origin(), fork_of="s1", **over
         ),
         "InvalidParams",
     )
@@ -463,16 +452,16 @@ def test_a_harness_that_copies_only_in_place_copies_into_no_other_directory(
     manifest = package / "hmz.toml"
     said = manifest.read_text(encoding="utf-8")
     manifest.write_text(said.replace('"fork"', '"fork-in-place"'))
-    first = host.opens(None, workdir=str(here))
+    first = host.opens(workdir=str(here))
     host.turn(first, "papaya")
 
     def copied(at: Path) -> Session:
-        return host.opens(None, workdir=str(at), forked=first.origin(), fork_of="s1")
+        return host.opens(workdir=str(at), forked=first.origin(), fork_of="s1")
 
     assert host.turn(copied(here), "recall")["text"] == "papaya"
     assert "another workdir" in refusal(lambda: copied(other), "UnsupportedOperation")
     assert "another workdir" in refusal(
-        lambda: moves(first, None, workdir=str(other)), "UnsupportedOperation"
+        lambda: host.moves(first, workdir=str(other)), "UnsupportedOperation"
     )
     # Where it was, and what it was: a move refused leaves both.
     assert host.turn(first, "recall")["text"].splitlines()[0] == "papaya"
@@ -482,18 +471,16 @@ def test_a_harness_that_makes_no_copies_neither_forks_nor_moves(
     package: Path, host: Host, tmp_path: Path
 ) -> None:
     lacking(package, "fork")
-    first = host.opens(None, workdir=str(tmp_path))
+    first = host.opens(workdir=str(tmp_path))
     host.turn(first)
     other = tmp_path / "other"
     other.mkdir()
     assert "cannot fork" in refusal(
-        lambda: host.opens(
-            None, workdir=str(tmp_path), forked=first.origin(), fork_of="s1"
-        ),
+        lambda: host.opens(workdir=str(tmp_path), forked=first.origin(), fork_of="s1"),
         "UnsupportedOperation",
     )
     assert "cannot move" in refusal(
-        lambda: moves(first, None, workdir=str(other)), "UnsupportedOperation"
+        lambda: host.moves(first, workdir=str(other)), "UnsupportedOperation"
     )
 
 
@@ -509,11 +496,11 @@ def test_an_agent_whose_conversation_cannot_be_made_is_stopped(
     def stop(self: AgentBase) -> None:
         stopped.append(self)
 
-    session = host.opens(None, workdir=str(tmp_path))
+    session = host.opens(workdir=str(tmp_path))
     kind = type(session.engine)
     monkeypatch.setattr(kind, "new", new)
     monkeypatch.setattr(kind, "stop", stop)
-    said = refusal(lambda: host.opens(None, workdir=str(tmp_path)), "SessionError")
+    said = refusal(lambda: host.opens(workdir=str(tmp_path)), "SessionError")
     assert "no room for it" in said
     assert len(stopped) == 1
     assert stopped[0] is not session.engine
@@ -524,10 +511,10 @@ def test_what_an_agent_left_behind_still_says_is_no_part_of_a_turn(
 ) -> None:
     other = tmp_path / "other"
     other.mkdir()
-    session = host.opens(None, workdir=str(tmp_path))
+    session = host.opens(workdir=str(tmp_path))
     host.turn(session)
     left = session.conversation
-    moves(session, None, workdir=str(other))
+    host.moves(session, workdir=str(other))
     host.turn(session)
     host.peer.told.clear()
     session.channel = session.turns("next")
@@ -541,7 +528,7 @@ def test_a_conversation_of_another_harness_is_not_carried_on(
 ) -> None:
     kept = {"harness": "claude", "id": "told", "at": str(tmp_path)}
     said = refusal(
-        lambda: host.opens(None, workdir=str(tmp_path), carry_on=kept),
+        lambda: host.opens(workdir=str(tmp_path), carry_on=kept),
         "UnsupportedOperation",
     )
     assert "claude" in said
@@ -571,20 +558,19 @@ def test_a_harness_is_offered_a_flow_s_tools_only_as_it_takes_them(
         said.replace('reflective = ["cli", "mcp"]', f'reflective = ["{left}"]')
     )
     why = refusal(
-        lambda: host.opens(None, workdir=str(tmp_path), **over), "UnsupportedOperation"
+        lambda: host.opens(workdir=str(tmp_path), **over), "UnsupportedOperation"
     )
     assert f"no {refused}-mode tools" in why
-    host.opens(None, workdir=str(tmp_path))
+    host.opens(workdir=str(tmp_path))
 
 
 def test_a_tool_reached_for_between_turns_is_answered_with_why(
     host: Host, tmp_path: Path
 ) -> None:
-    from hmz.coganchor.agents import ToolFailed
+    from hmz.harnessdrivers._engine.tools import ToolFailed
 
     takes: dict[str, Any] = {"type": "object"}
     session = host.opens(
-        None,
         workdir=str(tmp_path),
         tools=[{"name": "count", "about": "Counts.", "takes": takes}],
         clis=["tix"],
@@ -601,51 +587,16 @@ def test_a_tool_reached_for_between_turns_is_answered_with_why(
 # ------------------------------------------------------------------------ where it works
 
 
-def test_a_session_here_is_opened_in_a_directory_there_is(
-    host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("HOME", str(tmp_path))
-    (tmp_path / "desk").mkdir()
-    session = host.opens(None, workdir="~/desk")
-    assert session.conversation.cwd == str(tmp_path / "desk")
-    said = refusal(lambda: host.opens(None, workdir="~/none"), "SessionError")
-    assert said == f"{tmp_path / 'none'} is not a directory to open a session in"
-
-
-def test_a_directory_under_a_login_s_home_is_the_anchor_s_to_find() -> None:
-    def at(workdir: str) -> str | None:
-        anchor = {"target": "ssh://box", "workspace": "/home/me/desk"}
-        said = params.Placement.model_validate(there(anchor, workdir=workdir))
-        return placing.placed(said).opened_at()
-
-    assert at("/w/desk") == "/w/desk"
-    assert at("~/desk") is None
-
-
-def _on(machine_id: str | None, uid: int | None, target: str) -> placing.Placement:
-    said = there({"target": target, "workspace": "/"})
-    ids = {} if machine_id is None else {"machine_id": machine_id, "uid": uid}
-    return placing.placed(params.Placement.model_validate({**said, **ids}))
+def _on(provider: str, **which: Any) -> placing.Placement:
+    said = {**At(provider=provider).placement("/"), **which}
+    return placing.placed(params.Placement.model_validate(said))
 
 
 def test_one_machine_is_known_by_its_id_whatever_the_way_there() -> None:
-    one = _on("m-1", 7, "ssh://box")
-    assert one.same(_on("m-1", 7, "ssh://alias"))
-    assert not one.same(_on("m-1", 0, "ssh://box"))
-    assert not one.same(_on("m-2", 7, "ssh://box"))
+    one = _on("box", machine_id="m-1", uid=7)
+    assert one.same(_on("alias", machine_id="m-1", uid=7))
+    assert not one.same(_on("box", machine_id="m-1", uid=0))
+    assert not one.same(_on("box", machine_id="m-2", uid=7))
     # Known by the way there alone, where nothing says which machine it is.
-    assert _on(None, None, "ssh://box").same(_on(None, None, "ssh://box"))
-    assert not _on(None, None, "ssh://box").same(_on(None, None, "ssh://alias"))
-
-
-def test_an_anchor_is_taken_whole_or_refused() -> None:
-    def anchor(**over: Any) -> Any:
-        said = there({"target": "ssh://box", "workspace": "/w", **over})
-        return placing.placed(params.Placement.model_validate(said))
-
-    made = anchor(target_paths=["/opt/roof/bin"], shadow="/mirrors/w").machine
-    assert made is not None
-    assert made.anchor.target_paths == ("/opt/roof/bin",)
-    assert made.anchor.shadow == "/mirrors/w"
-    said = refusal(lambda: anchor(target="carrier-pigeon://box"), "InvalidParams")
-    assert said.startswith("placement.anchor: ")
+    assert _on("box").same(_on("box"))
+    assert not _on("box").same(_on("alias"))

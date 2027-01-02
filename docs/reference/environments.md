@@ -217,13 +217,13 @@ Read by hmz's own `apple-container` env driver package, as its `ContainerConfig`
 | `qos` | string | `""` | Quality of service. Empty uses the default. |
 | `time` | string | `""` | Time limit passed to `--time`: minutes, `MM:SS`, `HH:MM:SS`, `D-HH[:MM[:SS]]`, `UNLIMITED`, or `INFINITE`. Empty uses the partition default. |
 | `constraint` | string | `""` | Required node features passed to `--constraint`. |
-| `via` | string | `srun` | `srun` or `tcp`; accepted and not used, since the coganchor controller picks how it reaches the job node. |
 | `run_args` | list | `[]` | Extra arguments for `sbatch`. |
 | `cpus` | number | `0` | Total CPUs across jobs. `0` means cluster capacity. |
 | `memory` | integer | `0` | Total bytes of memory across jobs. `0` means cluster capacity. |
 | `max_jobs` | integer | `0` | Maximum queued and running jobs. `0` means no limit. |
 | `max_wait` | integer | `0` | Seconds a job waits for a node before failing. `0` waits indefinitely. |
-| `python` | string | `""` | Accepted and ignored. Nodes do not require Python. If set, must be absolute or under `~/`. |
+
+A `python` or `via` saved by an earlier release is ignored, and left out the next time the machine is saved.
 
 The `slurm` driver is the package shipped with hmz in [`packages/hmz-drivers/slurm/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers/slurm). While a job waits in the queue, its state and Slurm's reason are logged as the environment's progress. A run given up on while its job waits cancels the job. `hmz machine check` asks `sinfo` which nodes of the partition may take a job.
 
@@ -251,8 +251,8 @@ A target identifies a destination machine for `coganchor cog --target` and `--ha
 | `ssh://[USER@]HOST[:PORT][?KEYWORD=VALUE&...]` | Host over ssh. Options pass as `-o KEYWORD=VALUE`; `F` sets the config file. |
 | `docker://CONTAINER[?user=UID[:GID]&env=NAME=VALUE&exec=WORD][@ENDPOINT]` | Running container. `ENDPOINT` is `local`, `unix:///PATH`, `tcp://HOST:PORT[?tls=DIR]`, `ssh://[USER@]HOST[:PORT][?KEYWORD=VALUE&...]`, or `context:NAME`. |
 | `apple-container://CONTAINER` | Running Apple container on this Mac. |
-| `slurm://JOBID[?python=PATH]` | Node of a running Slurm job. `python` is accepted and ignored. |
-| `exec://NAME[?argv=WORD&...][&cache=DIR][&mirrors=DIR][&quote=1][&owned=1]` | Machine reached by running the `argv` words on this machine ahead of each command. `NAME` identifies the machine. `quote=1` passes the command as one shell-quoted `exec` string, for a prefix that hands it to a shell. `cache` and `mirrors` are absolute directories on that machine; they default to `${XDG_CACHE_HOME:-$HOME/.cache}/hmz` and `hmz-mirrors`. They may not contain `$`, a backquote, `"` or `\`. `owned=1` checks they belong to the far user alone. Use a `cache` directory that only Humanize uses. Fences on the target exclude a separate `cache` from broader grants only if the far user owns it, nobody else can write it and it is neither `/` nor that user's home. With no `argv`, each command runs on this machine as it is. Values are URL-quoted. |
+| `slurm://JOBID` | Node of a running Slurm job. |
+| `exec://NAME[?argv=WORD&...][&cache=DIR][&quote=1][&owned=1]` | Machine reached by running the `argv` words on this machine ahead of each command. `NAME` identifies the machine. `quote=1` passes the command as one shell-quoted `exec` string, for a prefix that hands it to a shell. `cache` is an absolute directory on that machine; it defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/hmz`. It may not contain `$`, a backquote, `"` or `\`. `owned=1` checks it belongs to the far user alone. Use a `cache` directory that only Humanize uses. Fences on the target exclude a separate `cache` from broader grants only if the far user owns it, nobody else can write it and it is neither `/` nor that user's home. With no `argv`, each command runs on this machine as it is. Values are URL-quoted. |
 | `tcp://HOST:PORT` | Running anchor listening at this address. |
 
 Every target is reached through `coganchor controller`, a program Humanize starts on this machine and talks to over a Unix-domain socket only. The controller copies `coganchor` to a `local`, `ssh`, `docker`, `apple-container`, `slurm` or `exec` target and reaches the anchor there on that road's own standard input and output: one anchor per machine and user, shared by every session and controller that reaches it and ending once none has for ten minutes (a `slurm` job gets one per session, since a job step's processes end with it). A `tcp` target must already be running. Update its `coganchor` whenever you update Humanize: Humanize refuses an anchor that speaks an older node protocol, saying `the target speaks protocol ..., this Humanize speaks ...`.

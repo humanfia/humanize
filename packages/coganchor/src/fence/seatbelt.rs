@@ -1,5 +1,4 @@
-//! Seatbelt: macOS's sandbox. Port of `hmz.coganchor.darwin.seatbelt` and the macOS branch
-//! of `hmz.coganchor.fence.wrap`. [Unit 5]
+//! Seatbelt: macOS's sandbox.
 //!
 //! The profile is built on every platform (so it can be tested anywhere); only a Mac runs it.
 //!
@@ -195,7 +194,7 @@ impl Sockets {
 /// The virtual homes among `write`, each as given and as it resolves: a grant that is, as
 /// given or as it resolves, `homes/<agent>/<home>` in one of `machines` (each spelling of the
 /// machine directories), or the same in the machine directory of a process's private daemons,
-/// `sdk/<daemons>/`, every name one `hmz/src/hmz/coganchor/homes.py` and `places.scratch` make
+/// `sdk/<daemons>/`, every name one that Humanize makes
 /// ([`crate::cog::homes::homed`]); or `native/<turn>`, the directory a native turn's CLI and
 /// its virtual home are given on the target ([`crate::cog::drive::session_here`]). The home a
 /// process of an agent's CLI runs in is the one such grant of its fence; the agent's `given`,

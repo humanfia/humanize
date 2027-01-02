@@ -23,6 +23,7 @@ import pytest
 from tests.support import doubles_agents, doubles_core
 
 from ..support.harness_owner import BUILTIN, SCRIPTED, Owner
+from ..support.harness_programs import starting
 from ..support.harness_talk import Talk, agent, homed
 
 if TYPE_CHECKING:
@@ -36,6 +37,9 @@ pytestmark = pytest.mark.skipif(
 LINE, LINES, WAITING = 65536, 1024, 1048576
 #: More than any pipe between a driver and its owner holds.
 FILLS = 2 << 20
+#: More than any test has a CLI write while its owner reads nothing. An owner lets less wait, so a
+#: driver that keeps to its bounds here keeps to them with any.
+ROOM = 1 << 26
 
 KEY = "my-own-gateway-key"
 
@@ -56,9 +60,9 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def owner(work: Path) -> Iterator[Owner]:
+def owner(work: Path, tmp_path: Path) -> Iterator[Owner]:
     del work
-    with Owner(BUILTIN / "claude") as one:
+    with starting(Owner(BUILTIN / "claude"), tmp_path, ROOM) as one:
         yield one
 
 
@@ -231,7 +235,7 @@ def test_a_driver_that_tells_none_is_answered_the_same(
         assert owner.of("turn.printed") == []
 
 
-def test_what_the_driver_logs_itself_is_not_told(work: Path) -> None:
+def test_what_the_driver_logs_itself_is_not_told(work: Path, tmp_path: Path) -> None:
     logs = (
         "import sys\n"
         "from hmz.drivers.harnessdriving import turn\n"
@@ -241,7 +245,7 @@ def test_what_the_driver_logs_itself_is_not_told(work: Path) -> None:
         "    return taken(self, asked)\n"
         "turn.Turn.taken = noted\n"
     )
-    with Owner(BUILTIN / "claude", before=logs) as owner:
+    with starting(Owner(BUILTIN / "claude", before=logs), tmp_path) as owner:
         cli = Cli(owner, work)
         cli.turn(b"said by the CLI\n")
         assert b"noted by the driver" in owner.log
@@ -319,7 +323,7 @@ def test_a_cli_of_any_shape_is_told(
     work = tmp_path / "project"
     work.mkdir()
     asked = {"harness": harness, "model": "as configured", "effort": "", **asked}
-    with Owner(BUILTIN / harness) as owner:
+    with starting(Owner(BUILTIN / harness), tmp_path) as owner:
         going = Talk(owner, work, agent=agent(**asked)).start(prompt="hello")
         owner.waits(lambda: owner.of("turn.printed"))
         going.result()
@@ -341,7 +345,7 @@ if sys.stdin.readline():
     work = tmp_path / "project"
     work.mkdir()
     asked = agent(harness=harness, model="as configured", effort="")
-    with Owner(BUILTIN / harness) as owner:
+    with starting(Owner(BUILTIN / harness), tmp_path) as owner:
         why = Talk(owner, work, agent=asked).start(prompt="hello").refused()
         assert "it is not signed in" in str(why)
         said = owner.of("turn.printed")

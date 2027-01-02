@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use chatting::aichan::{hello, hers, link, listed, made, no};
+use chatting::aichan::{hello, hers, is_held_by_bubblewrap, link, listed, made, no};
 use chatting::{Chat, Home, eventually, refused};
 use common::RpcClient;
 
@@ -232,6 +232,37 @@ fn a_conversation_forgotten_before_its_runner_dials_again_closes_its_host() {
     // Well before it would fold away by itself, with nobody there.
     eventually("closed", || (!common::processes::runs(pid)).then_some(()));
     assert_eq!(client.does("chat.list", json!({}))["total"], json!(0));
+}
+
+/// A conversation whose runner speaks another major version of the protocol, and so is never told
+/// to close, is kept for as long as that runs.
+#[test]
+fn a_conversation_of_a_runner_out_of_reach_is_not_forgotten() {
+    use nix::sys::signal::{Signal, kill};
+
+    let mut home = Home::new();
+    let one = made(&home, json!({}));
+    let status = home.client().does("hosts.status", one.chat.slot());
+    let pid = status["pid"].as_i64().unwrap() as i32;
+    let runner = nix::unistd::Pid::from_raw(pid);
+    // It stands still, and another dials for it as one of an earlier version would.
+    kill(runner, Signal::SIGSTOP).unwrap();
+    home.daemon.take();
+    home.daemon = Some(home.env.spawn_foreground());
+    let mut link = RpcClient::connect(&home.env.sock());
+    let old = json!({"name": format!("runner {pid}"), "kind": "runner"});
+    let said = link.call(
+        "session.hello",
+        json!({"protocol": "4.16.0", "client": old}),
+    );
+    assert_eq!(said["error"]["code"], json!(426), "{said}");
+    let mut client = home.client();
+    let why = client.call("aichan.forget", json!({"id": one.id}));
+    let said = why["error"]["message"].as_str().unwrap();
+    let names = format!("It cannot be forgotten: The host (pid {pid}) runs another version");
+    assert!(said.contains(&names), "{why}");
+    assert_eq!(listed(&home).len(), 1);
+    kill(runner, Signal::SIGCONT).unwrap();
 }
 
 /// A conversation is titled with the first line of what began it, whichever
@@ -557,11 +588,11 @@ fn the_widest_reach_has_its_ends() {
     let held = made(&home, json!({}));
     let mut ai = hers(&home, &held.chat.slot);
     let mut named = json!({"driver": "ssh", "name": "box"});
-    let said = ai.call("runtimes.check", named.clone());
+    let said = ai.call("machines.check", named.clone());
     assert_ne!(said["error"]["code"], json!(403), "{said}");
     named["config"] = json!({});
-    let out = "Ai-chan is read-only, and runtimes.check changes things.";
-    assert_eq!(no(&mut ai, "runtimes.check", named), out);
+    let out = "Ai-chan is read-only, and machines.check changes things.";
+    assert_eq!(no(&mut ai, "machines.check", named), out);
 }
 
 /// An epic of hers is on nobody's list of the epics, though only
@@ -724,7 +755,7 @@ fn her_harness_is_held_to_her_scope() {
         (of("danger-full-access"), &mine, "write"),
         (everywhere, "/", "write"),
     ] {
-        made(&home, given);
+        let mut one = made(&home, given);
         let opened = home.last("session.open");
         let permission = &opened["permission"];
         let machine = home.env.runtime().join("hmz");
@@ -734,7 +765,7 @@ fn her_harness_is_held_to_her_scope() {
         ]);
         assert_eq!(permission["granular"], granted);
         assert_eq!(permission["network"], json!(true));
-        assert_eq!(opened["agent"]["fence_backend"], json!("bwrap"), "{opened}");
+        assert!(is_held_by_bubblewrap(&mut one.chat), "{opened}");
         assert_eq!(opened["clis"], json!(["hmz-ai"]));
         assert_eq!(opened["tools"], json!([]));
     }

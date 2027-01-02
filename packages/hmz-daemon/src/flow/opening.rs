@@ -23,7 +23,7 @@ pub fn is_of_the_machine(why: &Failure) -> bool {
 
 /// Whether two environments are one directory of this machine, reached alike.
 fn is_same(one: &Arc<dyn EnvDriver>, other: &Arc<dyn EnvDriver>) -> bool {
-    let (at, there) = (one.placement().wire, other.placement().wire);
+    let (at, there) = (one.placement().spot, other.placement().spot);
     at.anchor.is_none()
         && there.anchor.is_none()
         && (at.driver, at.provider) == (there.driver, there.provider)

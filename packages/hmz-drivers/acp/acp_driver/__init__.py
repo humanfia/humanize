@@ -3,7 +3,7 @@
 The ACP client itself -- :class:`~hmz.harnessdrivers.engine.AcpAgent`, its sessions and its
 config -- is the engine's rather than this package's, for three readers that are not drivers:
 every CLI somebody adds at the prompt is driven by it under its own name, with a profile
-:mod:`hmz.coganchor.backends` makes for that name the way :data:`PROFILE` is made here; the
+the engine makes for that name the way :data:`PROFILE` is made here; the
 agent made for one is told which CLI it is when it is built; and a driver of a CLI that
 speaks the protocol under a name of its own -- Grok Build's -- is written with its pieces,
 which the engine hands out as `ACP_*`. So this driver is the protocol as a harness in its own

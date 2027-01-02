@@ -1,5 +1,4 @@
-//! Has the programs of a session composed, for a driver that has its owner start them: where its
-//! CLI runs, and what holds it there.
+//! Has the programs of a session composed: where its CLI runs, and what holds it there.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -15,10 +14,9 @@ use super::{fence, hooks, kept, said, seat};
 use crate::coganchor::fence::chosen;
 use crate::seam::Failure;
 use crate::seam::agent::Opening;
+use crate::seam::spot::Spot;
 use crate::store::settings::read;
-use crate::wire::harness::{
-    Agent, ErrorKind, GivenSkill, HarnessAt, HarnessRan, Permission, Placement, Profile, Whither,
-};
+use crate::wire::harness::{Agent, ErrorKind, GivenSkill, HarnessAt, Permission, Profile, Whither};
 
 /// What a harness that takes hooks to keep a tool from being used says of itself.
 const BLOCKS: &str = "blocking-pre-tool-use-hook";
@@ -34,19 +32,42 @@ pub(super) struct Goes {
 
 /// Whether a session placed so is opened again with its CLI here, now that its driver refused it
 /// on the machine of the work: only where that was left to its owner.
-pub(super) fn is_unserved(composer: &Composer, at: &Placement, why: &Failure) -> bool {
+pub(super) fn is_unserved(composer: &Composer, at: &Spot, why: &Failure) -> bool {
     let asked = at.harness.as_ref();
     composer.runs.whither == Whither::There
         && asked.is_none_or(|one| one.kind == HarnessAt::Auto)
         && why.kind == ErrorKind::UnsupportedOperation.as_str()
 }
 
+/// Which of its two machines the CLI of a session runs on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ran {
+    /// That of the work.
+    There,
+    /// This one.
+    Here,
+}
+
+impl Ran {
+    fn of(place: Place) -> Self {
+        match place {
+            Place::There => Self::There,
+            _ => Self::Here,
+        }
+    }
+
+    /// As the record of a session says it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::There => "env",
+            Self::Here => "local",
+        }
+    }
+}
+
 /// Which of its two machines the CLI was put on, where that was left to its owner.
-pub(super) fn ran(composer: &Composer) -> Option<HarnessRan> {
-    composer.is_left().then_some(match composer.place {
-        Place::There => HarnessRan::Env,
-        _ => HarnessRan::Local,
-    })
+pub(super) fn ran(composer: &Composer) -> Option<Ran> {
+    composer.is_left().then_some(Ran::of(composer.place))
 }
 
 /// Whether a permission that holds something elsewhere holds nothing where the work is all of its
@@ -91,7 +112,7 @@ impl Seat {
         &self,
         talk: &Talk,
         (agent, permission): (&Agent, &Permission),
-        at: &Placement,
+        at: &Spot,
         (goes, unserved): (&Goes, bool),
     ) -> Result<Arc<Composer>, Failure> {
         let (who, plan) = (&talk.who, &self.plan);
@@ -127,24 +148,20 @@ impl Seat {
                 asks.lands(&harnesses.machines, harnesses.controller())
                     .await?
             }
-            false => placing::Put::nowhere(),
+            false => placing::Put::nowhere(at),
         };
 
-        let ran = match put.place {
-            Place::There => HarnessRan::Env,
-            _ => HarnessRan::Local,
-        };
-        let ran = seat::ran_at(at, Some(ran));
+        let ran = seat::ran_at(at, Some(Ran::of(put.place)));
         let sessions = talk.sessions();
         let homes = harnesses.homes(plan, Some(&profile), sessions, (at, &ran));
         let is_kept = !is_added && homes.is_none();
         let kept = kept(sessions).filter(|_| is_kept);
 
         let settings = read(&harnesses.places.settings_toml());
-        let sandbox = match agent.fence_backend {
-            Some(one) => one.as_str().to_owned(),
-            None => chosen(&settings).to_owned(),
-        };
+        let sandbox = who
+            .pinned()?
+            .unwrap_or_else(|| chosen(&settings))
+            .to_owned();
         let places = harnesses.places.clone();
         let harness = plan.harness.clone();
         let (account, permission) = (agent.account.clone(), permission.clone());
@@ -164,6 +181,7 @@ impl Seat {
                 profile,
                 harness,
                 program,
+                is_added,
                 account,
                 placement,
                 permission,

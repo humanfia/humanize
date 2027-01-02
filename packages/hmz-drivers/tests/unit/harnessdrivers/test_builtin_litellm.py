@@ -18,15 +18,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
+from hmz.drivers._internal.fence import Fence
 from hmz.drivers._internal.model.accounts import Provider
+from hmz.harnessdrivers._engine import providers
 from hmz.harnessdrivers.engine import (
     Failed,
-    Fence,
     ReflectiveCommand,
     ReflectiveTool,
     SessionBase,
     Unrecoverable,
-    providers,
 )
 from litellm_driver.litellm_agent import (
     LOCAL_HEADERS,
@@ -35,7 +35,7 @@ from litellm_driver.litellm_agent import (
     LiteLLMAgentConfig,
     LiteLLMSession,
 )
-from tests.support.coganchor.doubles_core import Run
+from tests.support.harness.doubles_core import Run
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -106,9 +106,7 @@ def _answer(*pieces: str, thinking: str = "", **usage: Any) -> list[Any]:
 
 
 def _agent(tmp_path: Path, **given: Any) -> LiteLLMAgent:
-    agent = LiteLLMAgent(LiteLLMAgentConfig(**_DEFAULTS | given))
-    agent.keeps = tmp_path / "kept"
-    return agent
+    return LiteLLMAgent(LiteLLMAgentConfig(**_DEFAULTS | given))
 
 
 def _kept(agent: LiteLLMAgent, session: SessionBase) -> list[dict[str, Any]]:
@@ -325,7 +323,7 @@ def test_litellm_puts_no_env_file_above_it_into_the_environment(
 
 
 def _finding(account: Provider) -> Callable[[str, str], Provider]:
-    """`hmz.coganchor.providers.find`, for a machine holding that one account."""
+    """`hmz.harnessdrivers._engine.providers.find`, for a machine holding that one account."""
 
     def find(cli: str, name: str) -> Provider:
         del cli, name
@@ -390,6 +388,26 @@ def test_an_account_made_some_other_way_is_refused(
     with pytest.raises(Failed, match="litellm does not offer"):
         _agent(tmp_path, provider="acct").new(tmp_path)("hi")
     assert litellm.calls == []
+
+
+def test_an_endpoint_that_says_the_key_back_has_it_said_to_nobody(
+    litellm: _LiteLLM,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    env = {"OPENAI_API_KEY": "sk-to-be-hushed"}
+    account = Provider(cli="litellm", name="acct", way="openai-key", env=env)
+    monkeypatch.setattr(providers, "find", _finding(account))
+    litellm.raising = RuntimeWarning("the key sk-to-be-hushed is refused")
+    said: list[str] = []
+    with pytest.raises(Failed, match="is refused") as refused:
+        said += [
+            one.text for one in _agent(tmp_path, provider="acct").new().stream("hi")
+        ]
+    told = [*said, str(refused.value), refused.value.stderr, *capfd.readouterr()]
+    is_said = any("sk-to-be-hushed" in one for one in told)
+    assert not is_said
 
 
 def test_a_fork_starts_from_the_conversation_it_was_cut_from(

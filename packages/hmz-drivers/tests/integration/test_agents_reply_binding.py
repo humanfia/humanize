@@ -13,22 +13,20 @@ from claude_driver.claude_agent import (
 )
 from codex_driver.agent import CodexAgent
 from codex_driver.config import CodexAgentConfig
-from hmz.coganchor import nous
-from hmz.coganchor.agents import (
-    Budget,
-    Failed,
-    Moment,
-    Unrecoverable,
-    Verdict,
-)
+from hmz.harnessdrivers._engine.config import Budget
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
+from hmz.harnessdrivers._engine.hooks import Moment, Verdict
 from tests.support.doubles_agents import standins
+
+from ..support import book
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents import Occasion, Question, Usage
     from hmz.drivers._internal.model.budget import Billing, Counting
+    from hmz.harnessdrivers._engine.event import Question, Usage
+    from hmz.harnessdrivers._engine.hooks import Occasion
 
 #: A Codex whose thread runs turns of its own around every requested one: before its start
 #: response, between its items, after it completes, and replays of turns already over.
@@ -204,7 +202,7 @@ def test_a_rejected_codex_start_fails_rather_than_answering_with_another_turn(
 ) -> None:
     cli = standins(tmp_path, monkeypatch)
     cli.install("codex", CODEX)
-    nous.retrying("codex/test", 0, "constant", 0.0)
+    book.retrying("codex/test", 0, "constant", 0.0)
     agent = CodexAgent(CodexAgentConfig(model="test", effort=""))
     session = agent.new()
     try:

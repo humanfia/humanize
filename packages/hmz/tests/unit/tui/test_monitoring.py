@@ -733,3 +733,16 @@ async def test_a_line_of_the_board_is_kept_with_the_letters_its_enter_came_with(
         await _at_once(pilot, "a", "b", "enter", "c", "enter")
 
     assert said == [("ab", "c")]
+
+
+async def test_a_line_is_sent_without_the_spaces_around_it() -> None:
+    app = _Watching()
+    async with app.run_test() as pilot:
+        editor = await app.ready(pilot)
+
+        editor.text = "  sounds  good \n"
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert app.sent == ["sounds  good"]
+        assert editor.text == ""

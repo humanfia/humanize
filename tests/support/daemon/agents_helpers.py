@@ -10,9 +10,9 @@ from codex_driver.config import CodexAgentConfig
 from mcode_driver.mcode_agent import (
     MiniMaxCodeAgentConfig,
 )
-from tests.support.coganchor.doubles_u4 import Process, Spawner
-from tests.support.coganchor.doubles_u5 import Process as ScriptedProcess
-from tests.support.coganchor.doubles_u5 import Script, line, option
+from tests.support.harness.doubles_u4 import Process, Spawner
+from tests.support.harness.doubles_u5 import Process as ScriptedProcess
+from tests.support.harness.doubles_u5 import Script, line, option
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -556,6 +556,10 @@ for at in (state, state / "sessions", kept.parent.parent.parent, kept.parent.par
         print(f"mcode exec failed: Unsafe v2 session artifact directory symlink: {at}",
               file=sys.stderr)
         raise SystemExit(4)
+if (kept / "messages.jsonl").is_symlink():
+    print(f"mcode exec failed: Unsafe v2 session artifact symlink target: {kept}",
+          file=sys.stderr)
+    raise SystemExit(4)
 kept.mkdir(parents=True, exist_ok=True)
 with (kept / "messages.jsonl").open("a") as log:
     log.write(prompt + "\n")

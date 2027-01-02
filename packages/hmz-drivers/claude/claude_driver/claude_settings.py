@@ -30,7 +30,6 @@ __all__ = [
     "layered",
     "managed",
     "parsed",
-    "project_layers",
     "ranked_managed",
     "said",
     "sources",
@@ -66,8 +65,6 @@ MANAGED: tuple[Path, ...] = (
 #: - `allowManagedHooksOnly`, `disableAllHooks` and `strictPluginOnlyCustomization` naming
 #:   hooks: a hook table on the command line is dropped, so `PreToolUse` is served as a hook
 #:   of the SDK's instead, which each of them leaves running.
-#: - `allowManagedPermissionRulesOnly`: `--allowedTools` is dropped (`--disallowedTools`
-#:   still holds).
 #: - `disableSideloadFlags`: an `--mcp-config` serving anything but the SDK's is dropped.
 POLICED: dict[str, Callable[[Any], bool]] = {
     "permissions.disableBypassPermissionsMode": lambda said: said == "disable",
@@ -76,7 +73,6 @@ POLICED: dict[str, Callable[[Any], bool]] = {
     "strictPluginOnlyCustomization": lambda said: (
         said is True or (isinstance(said, list) and "hooks" in said)
     ),
-    "allowManagedPermissionRulesOnly": lambda said: said is True,
     "disableSideloadFlags": lambda said: said is True,
 }
 
@@ -228,15 +224,6 @@ def layered(
 #: The project's settings files Claude Code reads, local before shared, in the `.claude`
 #: folder of the directory a session runs in.
 PROJECT = ("settings.local.json", "settings.json")
-
-
-def project_layers(cwd: Path) -> list[Mapping[str, Any]]:
-    """The project's settings layers of a directory on this machine (:data:`PROJECT`).
-
-    Raises:
-      Unreadable: For a file that is there and cannot be read or decoded.
-    """
-    return [_read(cwd / ".claude" / name) for name in PROJECT]
 
 
 class Unreadable(Exception):  # noqa: N818 -- what a layer is, not a failure of ours

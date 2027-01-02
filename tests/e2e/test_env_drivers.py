@@ -27,9 +27,9 @@ from pathlib import Path
 
 import pytest
 
-from hmz.coganchor.binary import found, named, shipped
 from hmz.sdk import Hmz
 from tests.e2e.doubles_machines import answers
+from tests.support.cogs import found, named
 from tests.support.homes import setting
 
 pytestmark = pytest.mark.timeout(900)
@@ -173,7 +173,12 @@ def docker(tmp_path: Path) -> None:
         check=True,
     ).stdout.strip()
     there, mine = named("Linux", arch), named(platform.system(), platform.machine())
-    built = shipped("Linux", arch)
+    built = found()
+    if there != mine and there is not None:
+        # As `cargo zigbuild --target` leaves one, in the checkout.
+        cross = Path(__file__).parents[2] / f"target/{arch}-unknown-linux-musl"
+        builds = (cross / way / "coganchor" for way in ("release", "debug"))
+        built = next((one for one in builds if one.is_file()), None)
     if there is None or built is None:
         pytest.skip(
             f"needs a coganchor built for linux-{arch}: cargo zigbuild -p coganchor "
