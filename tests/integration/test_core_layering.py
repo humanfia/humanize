@@ -1109,11 +1109,28 @@ def _sources_in(*roots: str) -> Iterator[tuple[Path, str]]:
         yield from ((one, one.read_text()) for one in found)
 
 
+#: What of a Rust source may hold a `//` or a `"`, by what it is: a literal, whose `//` is its
+#: own -- a URL's, or of the other language it holds -- or a comment, each to its own end.
+RUST = re.compile(
+    r"""
+    (?P<literal>
+        (?<![A-Za-z0-9_]) [bc]? r (?P<hashes>\#*) " .*? " (?P=hashes)
+        | " (?: \\. | [^"\\] )* "
+        | ' (?: \\[^\n] [^'\n]* | [^'\\\n] ) '
+    )
+    | // [^\n]*
+    | /\* .*? \*/
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+
+
 def _code(source: Path, text: str) -> str:
     """What a source has beside what it says of itself: no comment and no docstring."""
-    if source.suffix != ".py":
-        comment = r"^\s*//.*|\s//[^\"]*$" if source.suffix == ".rs" else r"^\s*#.*"
-        return re.sub(comment, "", text, flags=re.MULTILINE)
+    if source.suffix == ".rs":
+        return RUST.sub(lambda one: one["literal"] or " ", text)
+    if source.suffix == ".sh":
+        return re.sub(r"^[ \t]*#.*", "", text, flags=re.MULTILINE)
     tree = ast.parse(text)
     for node in ast.walk(tree):
         if (
@@ -1177,13 +1194,28 @@ def test_nothing_under_the_daemon_knows_of_what_is_above_it() -> None:
         ("a.rs", "    /// Of `hmz.sdk`.\n    let a = 1; // hmz.sdk\n", False),
         ("a.rs", 'const A: &str = "import hmz.sdk";\n', True),
         ("a.rs", 'include_str!("../src/hmz/sdk/programs.sh")\n', True),
+        # A comment ends with its line, whatever is on the next ones.
+        ("a.rs", 'let a = 1; // note\nuse hmz::sdk::x;\nlet b = "s";\n', True),
+        ("a.rs", 'let a = 1; // a "note" of hmz.sdk\nlet b = "s";\n', False),
+        ("a.rs", "let a = 1; /* of\n hmz.sdk */ let b = 2;\n", False),
+        # And a literal holds none, but what is another language's there.
+        (
+            "a.rs",
+            'const A: &str = r#"\nhalf = len(sys.argv) // 2\nfrom hmz.sdk import Refused\n"#;\n',
+            True,
+        ),
+        ("a.rs", 'const A: &str = "\n a // b\n import hmz.sdk\n";\n', True),
+        ("a.rs", "let a = ['\"', '\\'']; // hmz.sdk\nlet b = '\"';\n", False),
+        ("a.rs", "fn a<'a>(a: &'a str) {} // hmz.sdk\n", False),
+        ("a.sh", "# hmz.sdk\n\n  # hmz.sdk\necho\n", False),
+        ("a.sh", "# A note.\npython -m hmz.sdk\n", True),
     ],
 )
 def test_what_a_source_says_of_itself_is_told_from_what_it_does(
     name: str, text: str, named: bool
 ) -> None:
     source = ROOT / "packages/hmz-flowrt/src/hmz/flows" / name
-    assert bool(re.search(r"\bhmz[./]sdk\b", _code(source, text))) is named
+    assert bool(re.search(r"\bhmz(?:\.|/|::)sdk\b", _code(source, text))) is named
 
 
 def _stated(module: str) -> set[str]:
