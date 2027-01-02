@@ -95,8 +95,6 @@ pub struct Composer {
     pub site: Site,
     /// The home of the user of the machine of the work, where its CLI runs there and it said it.
     pub there: Option<String>,
-    /// The CLI's own home on a machine that is neither this one nor that of the work.
-    apart: Option<String>,
     permission: Permission,
     put: Put,
     places: Places,
@@ -247,10 +245,8 @@ impl Composer {
                 let said: BTreeMap<_, _> = none.into_iter().chain(said).collect();
                 Some(text(&directory(&profile, &said)))
             }
-            Place::There => found.clone(),
-            Place::Apart => None,
+            Place::There | Place::Apart => found,
         };
-        let apart = found.filter(|_| put.place == Place::Apart);
         // Where its run keeps none of them, a CLI of this machine has them in its own home, and its
         // driver goes on from there. One named by a path that is not whole is where each process of
         // the CLI starts, which is said of nowhere.
@@ -314,7 +310,6 @@ impl Composer {
             rules,
             site,
             there,
-            apart,
             put,
             at,
             lodging,
@@ -415,7 +410,7 @@ impl Composer {
             let why = format!("{machine} did not say where the home of its user is");
             return Err(ErrorKind::HarnessUnrecoverable.fault(why));
         };
-        let own = self.apart.iter().map(PathBuf::from);
+        let own = self.runs.home.iter().map(PathBuf::from);
         let all = all.iter().map(|one| said(one, home)).chain(own);
         let mut found = Vec::new();
         for one in all.filter(|one| one.is_absolute()) {

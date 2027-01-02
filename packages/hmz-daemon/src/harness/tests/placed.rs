@@ -1,6 +1,8 @@
 //! Where the CLI of a session runs, what is recorded of that, and whether its agent is let in at
 //! all: over the double of a driver, and one of the controller.
 
+use std::os::unix::fs::PermissionsExt;
+
 use serde_json::Value;
 
 use super::callbacks::{calls_note, denied, reaches_for};
@@ -231,6 +233,74 @@ async fn a_cli_on_a_third_machine_keeps_its_state_on_that_one() {
             assert_eq!(started["cog"]["target"], "ssh://box");
         }
         assert_eq!(questions(&far), [(json!("ssh://gpu"), json!("/"))]);
+    }
+}
+
+/// What the CLI of a session keeps on a machine that is neither this one nor that of its work is
+/// where its run keeps its conversations before its driver hears that it ended. Of its home there
+/// that is its conversation alone: no other's, and no sign-in.
+#[tokio::test]
+async fn what_a_cli_keeps_on_a_third_machine_is_here_as_it_ends() {
+    for moved in ["", "moved"] {
+        let theirs = tempfile::tempdir().unwrap();
+        let user = theirs.path().to_str().unwrap().to_owned();
+        let moved = Some(moved).filter(|one| !one.is_empty());
+        let moved = moved.map_or_else(String::new, |one| format!("{user}/{one}"));
+        let own = Some(&moved).filter(|one| !one.is_empty());
+        let own = own.map_or_else(|| theirs.path().join(".double"), PathBuf::from);
+        std::fs::create_dir_all(own.join("sessions")).unwrap();
+        let says = format!("{user}\0{moved}");
+        let far = FakeController::new(move |asks| match (asks.method.as_str(), has(asks)) {
+            ("exec.start", _) => tailing::runs(asks, Path::new("/usr/bin")),
+            (_, Does::Ends(0, _, _)) => Does::ends(0, &says),
+            (_, does) => does,
+        });
+        let bench = owned(&[], &far);
+        let says = json!({"logs": ["sessions/{ident}.jsonl"], "creds": ["auth.json"]});
+        let at = bench.package("double").join("profile.json");
+        std::fs::write(at, says.to_string()).unwrap();
+        let agent = bench.agent("double/m").await;
+        let session = agent.open(on_a_third(&bench)).await.unwrap();
+        let runs = bench.asked("double", "session.open").pop().unwrap()["runs"].clone();
+        assert_eq!(runs["where"], "apart");
+        assert_eq!(runs["home"], json!(own));
+        let kept = PathBuf::from(runs["kept"].as_str().unwrap());
+        assert!(kept.starts_with(bench.at("sessions")), "{runs}");
+
+        let starts = json!([
+            {"owner": "process.start", "params": {"argv": ["cat"], "callbacks": false}},
+        ]);
+        bench.turn(&session, &does(starts)).await.unwrap();
+        let log = format!("sessions/{}.jsonl", session.id().unwrap());
+        for (name, said) in [
+            (&*log, "one\ntwo"),
+            ("sessions/another.jsonl", "another's\n"),
+            ("auth.json", "secret"),
+        ] {
+            std::fs::write(own.join(name), said).unwrap();
+        }
+        let stops = json!({"process": "$process", "grace_ms": 0});
+        let stops = json!([{"owner": "process.stop", "params": stops}]);
+        bench.turn(&session, &does(stops)).await.unwrap();
+        let has_ended = || !bench.asked("double", "process.exited").is_empty();
+        waited("the end of its CLI", has_ended).await;
+
+        let copy = kept.join(&log);
+        assert_eq!(
+            std::fs::read_to_string(&copy).unwrap_or_default(),
+            "one\ntwo"
+        );
+        let mode = std::fs::metadata(&copy).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        for name in ["sessions/another.jsonl", "auth.json"] {
+            assert!(!kept.join(name).exists(), "{name}");
+        }
+        let opens = far
+            .calls()
+            .into_iter()
+            .filter(|one| one.0 == "anchors.open");
+        let on: Vec<_> = opens.map(|one| one.1["target"].clone()).collect();
+        assert!(on.contains(&json!("ssh://gpu")), "{on:?}");
     }
 }
 
