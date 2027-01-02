@@ -643,6 +643,44 @@ fn what_one_cut_short_held_is_taken_over_by_the_first_that_claims_it() {
     }
 }
 
+/// Every git the script starts speaks in the C locale, as what it says is read; the setup runs in
+/// the user's own.
+#[test]
+fn git_speaks_in_the_c_locale_and_a_setup_in_the_users_own() {
+    let user = User::new();
+    let commit = user.repository("a");
+    let told = user.at("told");
+    let speaks = format!(
+        "printf '%s|%s\\n' \"${{LC_ALL-unset}}\" \"${{LANGUAGE-unset}}\" >> '{}'\nexec {} \"$@\"",
+        told.display(),
+        real("git")
+    );
+    let stand_ins = user.stand_ins(&[("git", &speaks)]);
+    let ran = user.at("ran");
+    let says = format!(
+        "printf '%s|%s' \"$LANG\" \"${{LC_ALL-unset}}\" > '{}'",
+        ran.display()
+    );
+    for args in [
+        vec!["fetch", "git.test", "a", "goal", "main", ""],
+        vec![
+            "setup", "git.test", "a", "goal", &commit, "--", "sh", "-c", &says,
+        ],
+    ] {
+        let mut command = user.script(Path::new("/"), &args);
+        let command = command
+            .env("PATH", before(&stand_ins))
+            .env("LANG", "de_DE.UTF-8")
+            .env("LANGUAGE", "de");
+        answered(&command.output().unwrap());
+    }
+    let told = std::fs::read_to_string(&told).unwrap();
+    assert!(!told.is_empty());
+    assert!(told.lines().all(|one| one == "C|"), "{told}");
+    let ran = std::fs::read_to_string(&ran).unwrap();
+    assert_eq!(ran, "de_DE.UTF-8|unset");
+}
+
 /// A copy set up and whole as it is judged is taken as it is: nothing of it is made again by a
 /// setup that does not hold it, though it changes after.
 #[test]

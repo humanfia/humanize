@@ -27,6 +27,9 @@ refused() {
 }
 
 command -v git >/dev/null 2>&1 || refused git-missing
+# Every git here speaks in the C locale, as what it says is read; what a setup runs keeps the
+# user's own.
+git() { env LC_ALL=C LANGUAGE= git "$@"; }
 
 # Of the environment, what git is not given: what answers whatever host asks, settings by
 # variables, and where to work other than where it is told.
