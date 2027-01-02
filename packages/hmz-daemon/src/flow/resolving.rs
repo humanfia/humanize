@@ -50,6 +50,9 @@ pub struct Installed {
     fetched: Mutex<Vec<Fetched>>,
     /// The commit each repository at each version is at in the epic, for a flow named by an id.
     commits: Mutex<HashMap<Version, String>>,
+    /// Held by the one resolve of a repository at a version that finds its commit, which the
+    /// others wait for.
+    finding: Mutex<HashMap<Version, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 /// A repository at a version: its host, its path there and the version, or none for its default
@@ -74,6 +77,7 @@ impl Installed {
             resolved: Mutex::default(),
             serves: Mutex::default(),
             fetched: Mutex::default(),
+            finding: Mutex::default(),
             commits: Mutex::new(
                 caller
                     .pinned
@@ -96,20 +100,32 @@ impl Installed {
         let resolved = lock(&self.resolved).entry(key).or_default().clone();
         let resolving = resolved.get_or_try_init(|| async {
             let from = said.from.as_deref().map(|from| self.home(from));
-            // A repository at a version is at the one commit in an epic.
-            let commit = match flow_ids::read(&said.r#ref) {
-                Some(Ok((id, _))) => lock(&self.commits).get(&version_of(&id)).cloned(),
+            // A repository at a version is at the one commit in an epic: the first to find it
+            // finds it alone, and the others are at it.
+            let version = match flow_ids::read(&said.r#ref) {
+                Some(Ok((id, _))) => Some(version_of(&id)),
                 _ => None,
             };
+            let finding = version
+                .as_ref()
+                .map(|one| lock(&self.finding).entry(one.clone()).or_default().clone());
+            let held = match &finding {
+                Some(one) => Some(one.lock().await),
+                None => None,
+            };
+            let commit = version.and_then(|one| lock(&self.commits).get(&one).cloned());
             let by = NamedBy::Flow(from.as_deref());
             let found = self
                 .flows
                 .find_at(&self.workspace, &said.r#ref, by, commit.as_deref());
             let mut found = found.await?;
-            self.lists(&found)?;
-            if let Some(pinned) = &mut found.pinned {
+            if let Some(pinned) = &found.pinned {
                 let id = version_of(&pinned.fetched.id);
                 lock(&self.commits).insert(id, pinned.fetched.commit.clone());
+            }
+            drop(held);
+            self.lists(&found)?;
+            if let Some(pinned) = &mut found.pinned {
                 // Set up where its worker is: here, or there as it is put there.
                 if let (Some(argv), None) = (&pinned.setup, self.far.get()) {
                     pinned.fetched = set_up(&Machine::Here, &pinned.fetched, argv).await?;
@@ -269,7 +285,95 @@ fn states(kind: Kind, of: &PluginManifest) -> DriverGetResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::flow_ids::Pinned;
     use crate::plugins::load_manifest;
+    use async_trait::async_trait;
+    use std::path::Path;
+    use std::time::Duration;
+
+    /// Finds each id at a commit of its own each time a host is asked, as a branch that moves
+    /// meanwhile would be.
+    #[derive(Default)]
+    struct Moving {
+        /// The commit each find was told the epic has.
+        told: Mutex<Vec<Option<String>>>,
+    }
+
+    #[async_trait]
+    impl Flows for Moving {
+        async fn find(&self, at: &Path, named: &str, by: NamedBy<'_>) -> Result<Found, Failure> {
+            self.find_at(at, named, by, None).await
+        }
+        async fn find_at(
+            &self,
+            _: &Path,
+            named: &str,
+            _: NamedBy<'_>,
+            commit: Option<&str>,
+        ) -> Result<Found, Failure> {
+            let asked = {
+                let mut told = lock(&self.told);
+                told.push(commit.map(str::to_owned));
+                told.len()
+            };
+            // Long enough for another to be asked for meanwhile.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let commit = commit.map_or_else(|| format!("{asked:040}"), str::to_owned);
+            let (id, _) = flow_ids::read(named).unwrap().unwrap();
+            let fetched = Fetched {
+                id,
+                machine: "local".to_owned(),
+                commit,
+                root: "/checkout".to_owned(),
+                at: "/checkout/flow".to_owned(),
+                first: false,
+                before: None,
+            };
+            Ok(Found {
+                named: named.to_owned(),
+                at: PathBuf::from("/checkout/flow"),
+                entry: "main".to_owned(),
+                format: "1".to_owned(),
+                pinned: Some(Pinned {
+                    fetched,
+                    setup: None,
+                }),
+                ..Found::default()
+            })
+        }
+        async fn offered(&self, _: &Path) -> Vec<(String, String)> {
+            Vec::new()
+        }
+    }
+
+    /// Flows of one repository at one version that a worker asks for at once are at one commit:
+    /// the first finds it, and the other is told it.
+    #[tokio::test]
+    async fn flows_of_a_repository_at_a_version_asked_for_at_once_are_at_one_commit() {
+        let root = tempfile::tempdir().unwrap();
+        let flows = Arc::new(Moving::default());
+        let at = root.path().to_owned();
+        let installed = Installed::new(Places::under(&at), flows.clone(), at, &Found::default());
+        let asked = |named: &str| FlowResolveParams {
+            r#ref: named.to_owned(),
+            from: None,
+        };
+        let (first, second) = (
+            asked("git.test/t/lib//a@main"),
+            asked("git.test/t/lib//b@main"),
+        );
+        let (first, second) = tokio::join!(installed.resolves(&first), installed.resolves(&second));
+        first.unwrap();
+        second.unwrap();
+        let told = lock(&flows.told).clone();
+        assert_eq!(told, [None, Some(format!("{:040}", 1))]);
+        let commits: Vec<_> = installed
+            .fetched_there()
+            .into_iter()
+            .map(|one| one.commit)
+            .collect();
+        assert_eq!(commits, [format!("{:040}", 1), format!("{:040}", 1)]);
+    }
 
     /// Humanize's own harnesses take a flow's tools both ways and work in an environment, but the
     /// one that is no program.
