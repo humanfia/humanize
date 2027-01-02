@@ -24,7 +24,7 @@ import { notifying } from './notifications.js'
 import { missing, nameOf, workspaceAt } from './places.js'
 import { CHAT_SAID, chatState, epicHow, epicSaid, rowTitle, shortcut, wording } from './sidebar-rows.js'
 import { pressing } from './press.js'
-import { DEFAULTS, GROUPS, SHOWS, SORTS, WIDTHS, arranged, paged, shownFolders, toggled, viewOf, viewText, widthOf } from './sidebar-view.js'
+import { DEFAULTS, GROUPS, SHOWS, SORTS, WIDTHS, arranged, paged, shownFolders, toggled, viewOf, viewText, visibleRange, widthOf } from './sidebar-view.js'
 import { choice, dragged, keep, kept, menu, settleSidebar, submenu, toggleSidebar } from './shell.js'
 
 /** How many chats, and how many epics, a page of the list holds. */
@@ -403,6 +403,149 @@ export function mountSidebar(root, context, where) {
     return rows
   }
 
+  // Open epics keep their variable-height trees in the document. Between them, a chat
+  // takes one line and a flow two. Only their visible neighbours need DOM nodes.
+  const scroll = list.parentElement
+  const windows = []
+  /** Reused `<li>` nodes by row name so unchanged rows and open epic trees survive redraws. */
+  const rowCache = new Map()
+  /** Reused `<section class="side-group">` blocks so unchanged groups stay in place across redraws. */
+  const groupCache = new Map()
+  let listMoreEl = null
+  let listMoreSig = ''
+  let harnessVersion = 0
+  let scrollFrame = 0
+  function refreshWindows() {
+    scrollFrame = 0
+    if (!windows.length) return
+    const top = scroll.getBoundingClientRect().top
+    const height = scroll.clientHeight
+    const starts = windows.map(({ ul }) => top - ul.getBoundingClientRect().top)
+    windows.forEach(({ render }, index) => render(starts[index], height))
+  }
+  function scheduleWindows() {
+    if (!scrollFrame) scrollFrame = requestAnimationFrame(refreshWindows)
+  }
+  scroll.addEventListener('scroll', scheduleWindows, { passive: true })
+  new ResizeObserver(scheduleWindows).observe(scroll)
+  list.addEventListener('focusin', refreshWindows)
+
+  function rowSignature(run, here, parts, isUnseen) {
+    if (run.kind === 'harness') {
+      return `h\0${run.name}\0${run.task}\0${run.harness}\0${run.updated}\0${run.name === here}\0${harnessVersion}`
+    }
+    const chat = chatting(run)
+    const isShown = !chat && (opened.has(run.name) || run.name === here) && !folded.has(run.name)
+    const how = markOf(chat ? run.how : epicHow(run, running), { chat, turn: run.turn, asked: run.asking || [], epic: run.name })
+    const at = run.name === here && (chat || !parts[2])
+    const age = run.held ? '' : ago(run.began)
+    let treeSig = ''
+    if (isShown) {
+      const read = details.get(run.name)
+      const detailKey = read ? (read.detail ? `d:${read.detail.sessions.length}` : read.error ? `e:${read.error.message}` : 'a') : 'n'
+      const route = run.name === here ? `${parts[2] || ''}/${parts[3] || ''}` : ''
+      treeSig = `\0t:${run.agents.length}:${detailKey}:${route}`
+    }
+    return `${chat ? 'c' : 'f'}\0${run.name}\0${run.task}\0${run.flow || ''}\0${how}\0${Boolean(run.held)}\0${Boolean(run.resumable)}\0${run.workspace || ''}\0${run.slot || ''}\0${age}\0${isUnseen}\0${at}\0${isShown}\0${touched.matches}\0${harnessVersion}\0${Object.keys(run.backed || {}).join(',')}${treeSig}`
+  }
+
+  function cachedItem(run, here, parts, isUnseen) {
+    const sig = rowSignature(run, here, parts, isUnseen)
+    const hit = rowCache.get(run.name)
+    if (hit && hit.sig === sig) {
+      if (run.kind !== 'harness' && !chatting(run) && (opened.has(run.name) || run.name === here) && !folded.has(run.name)) {
+        const read = details.get(run.name)
+        const need = !read || read.how !== run.how || (run.held && Date.now() - read.at > 3000)
+        if (need && !(read && read.asking)) tree(run, here, parts)
+      }
+      return hit
+    }
+    const node = item(run, here, parts, isUnseen)
+    const entry = { sig, node, height: 0 }
+    rowCache.set(run.name, entry)
+    return entry
+  }
+
+  function runList(rows, here, parts, unseen, held) {
+    const ul = h('ul', { role: 'list' })
+    const make = (run) => cachedItem(run, here, parts, unseen(run)).node
+    if (rows.length <= PAGE * 2) {
+      ul.append(...rows.map(make))
+      return ul
+    }
+
+    ul.className = 'side-window'
+    const mounted = new Map()
+    const fixed = new Set([0, rows.length - 1])
+    const offsets = [0]
+    function mount(index) {
+      const entry = cachedItem(rows[index], here, parts, unseen(rows[index]))
+      const node = entry.node
+      node.setAttribute('aria-posinset', String(index + 1))
+      node.setAttribute('aria-setsize', String(rows.length))
+      mounted.set(index, entry)
+      return node
+    }
+    rows.forEach((run, index) => {
+      const simple = run.kind === 'harness' || chatting(run)
+      if (run.name === held?.row || run.name === here) fixed.add(index)
+      if (!simple && (opened.has(run.name) || run.name === here) && !folded.has(run.name)) {
+        fixed.add(index)
+        ul.append(mount(index))
+      }
+      // sidebar-list.css: 32px title, 16px flow and 8px padding, 2px between rows.
+      offsets.push(offsets[index] + (simple ? 34 : 58))
+    })
+    const layout = () => {
+      let extra = 0
+      const heights = new Map()
+      for (const [i, entry] of mounted) {
+        if (!entry.height) entry.height = entry.node.offsetHeight
+        heights.set(i, entry.height)
+      }
+      for (let i = 0; i < rows.length; i++) {
+        const base = offsets[i + 1] - offsets[i]
+        offsets[i] += extra
+        if (heights.get(i)) extra += heights.get(i) + 2 - base
+      }
+      offsets[rows.length] += extra
+      ul.style.height = `${offsets[rows.length] - 2}px`
+    }
+    const render = (top, height) => {
+      const wanted = new Set(fixed)
+      const focus = document.activeElement?.closest?.('.side-item') || null
+      // Tab and Shift+Tab can cross either end of a window without skipping a row.
+      if (focus && ul.contains(focus)) {
+        const at = Number(focus.getAttribute('aria-posinset')) - 1
+        for (let i = Math.max(0, at - 1); i <= Math.min(rows.length - 1, at + 1); i++) wanted.add(i)
+      }
+      const range = visibleRange(offsets, top, height, 300)
+      if (range) {
+        for (let i = range.start; i <= range.end; i++) wanted.add(i)
+      }
+      for (const [i, entry] of mounted) {
+        const node = entry.node
+        if (wanted.has(i) || node.contains(focus) || underPress() || node.querySelector('.title-edit') || chain().some(({ anchor }) => anchor && node.contains(anchor))) continue
+        node.remove()
+        mounted.delete(i)
+      }
+      let next = null
+      for (const i of [...wanted].sort((a, b) => b - a)) {
+        let entry = mounted.get(i)
+        if (!entry) {
+          const node = mount(i)
+          entry = mounted.get(i)
+          ul.insertBefore(node, next)
+        }
+        const topPx = `${offsets[i]}px`
+        if (entry.node.style.top !== topPx) entry.node.style.top = topPx
+        next = entry.node
+      }
+    }
+    windows.push({ ul, layout, render })
+    return ul
+  }
+
   function draw() {
     // A row pressed on stands until its click, and a menu open from the list, or at the pointer,
     // acts on the rows it was opened over, as a title's field stands in its row: the list is
@@ -427,117 +570,177 @@ export function mountSidebar(root, context, where) {
     const scrolled = list.parentElement.scrollTop
     const chosen = parts[0] === 'new' ? query.get('workspace') || '' : ''
     const more = data.runs.length < data.total && !dry
+    windows.length = 0
+    const nextWindows = []
+    const neededLayout = []
+    const desired = []
+    const keptGroups = new Set()
     let hidden = 0
-    fill(
-      list,
-      groups.map((group, at) => {
-        // A folder is a workspace, by its path; the rows of none are a group like any other.
-        const folder = group.kind === 'folder' && Boolean(group.path)
-        const open = !shut.has(group.key)
-        const called = folder ? nameOf(group.path) : group.label
-        // A folder whose directory went keeps its rows, which are still read, and starts nothing.
-        const lost = folder && gone(group.path)
-        // After its chats and epics, the sessions each harness had of its own there, where listed.
-        const { rows, more: rest } = paged(folder && open ? [...group.runs, ...outsiders(group.path)] : group.runs, shown.get(group.key), here)
-        hidden += rest
-        // A heading over its rows, not a row: the group's name, said quietly, which folds them
-        // away where it is pressed -- the arrow after it says which way it stands.
-        const toggle = h(
-          'button',
-          { class: 'side-toggle', type: 'button', 'aria-expanded': String(open) },
-          h('span', { class: 'side-folder-name', id: `side-group-${at}`, title: folder ? (lost ? goneAt(group.path) : group.path) : null }, h('span', { class: 'side-label' }, called), lost ? h('span', { class: 'side-gone', 'data-hmz': 'folder-missing' }, t('missing')) : null),
-          icon('chevron'),
-        )
-        /** Gives the focus back to something of this group, once the list was drawn again. */
-        const focus = (selector) => {
-          for (const one of list.querySelectorAll('.side-group')) if (one.dataset.group === group.key) one.querySelector(selector)?.focus()
+    let mutated = false
+    for (let at = 0; at < groups.length; at++) {
+      const group = groups[at]
+      // A folder is a workspace, by its path; the rows of none are a group like any other.
+      const folder = group.kind === 'folder' && Boolean(group.path)
+      const open = !shut.has(group.key)
+      const called = folder ? nameOf(group.path) : group.label
+      // A folder whose directory went keeps its rows, which are still read, and starts nothing.
+      const lost = folder && gone(group.path)
+      // After its chats and epics, the sessions each harness had of its own there, where listed.
+      const { rows, more: rest } = paged(folder && open ? [...group.runs, ...outsiders(group.path)] : group.runs, shown.get(group.key), here)
+      hidden += rest
+      const hasUnseen = !open && group.runs.some(unseen)
+      const isCurrent = folder && chosen === group.path
+      const headSig = `${at}\0${group.kind}\0${group.path}\0${called}\0${open}\0${lost}\0${isCurrent}\0${hasUnseen}\0${rest}\0${loading === group.key}\0${more}\0${group.runs.length}`
+      let bodySig = ''
+      if (open) {
+        if (group.kind === 'folders') {
+          bodySig = group.folders.map((f) => `${f.path}\0${f.count}\0${gone(f.path)}`).join('\x01')
+        } else {
+          const sigs = new Array(rows.length)
+          for (let i = 0; i < rows.length; i++) sigs[i] = rowSignature(rows[i], here, parts, unseen(rows[i]))
+          bodySig = `${held?.row || ''}\x01${sigs.join('\x01')}`
         }
-        toggle.addEventListener('click', () => {
-          if (open) shut.add(group.key)
-          else shut.delete(group.key)
-          keep('hmz-shut', JSON.stringify([...shut].slice(-60)))
-          draw()
-          focus('.side-toggle')
-        })
-        const sort = iconButton('sliders', t('Group and sort'), { class: 'side-sort', 'data-hmz': 'list-menu-open' })
-        menu(sort, (close) => listMenu(close, group.kind === 'folder' ? group.path : null), { label: t('Group and sort') })
-        // The group of no folder starts one in none; any other group names no folder to start in.
-        const where = folder ? `?workspace=${encodeURIComponent(group.path)}` : group.kind === 'folder' ? '?scratch=1' : ''
-        const fresh = `/new/chat${where}`
-        // `+` asks which to start there, a chat or an epic of a flow, in a menu that opens at its
-        // right, from its left edge, out over the page.
-        const add = lost ? null : iconButton('plus', folder ? t('New chat or epic in {name}', { name: called }) : t('New chat or epic'), { class: 'side-add', 'data-hmz': 'group-add' })
-        if (add)
-          menu(
-            add,
-            (close) => [
-              choice({ label: t('New chat'), glyph: 'compose', href: hash(fresh), close }),
-              choice({ label: t('New epic'), glyph: 'epic', href: hash(`/new${where}`), close }),
-            ],
-            { label: t('New'), align: 'start' },
-          )
-        const head = h(
-          'div',
-          { class: ['side-folder', folder && chosen === group.path && 'current', lost && 'gone'] },
-          h('h3', { class: 'side-folder-head' }, toggle),
-          !open && group.runs.some(unseen) ? marked() : null,
-          sort,
+      }
+      const sig = `${headSig}\x02${bodySig}`
+      const cached = groupCache.get(group.key)
+      if (cached && cached.sig === sig) {
+        keptGroups.add(group.key)
+        desired.push(cached.section)
+        if (cached.win) nextWindows.push(cached.win)
+        continue
+      }
+      mutated = true
+      // A heading over its rows, not a row: the group's name, said quietly, which folds them
+      // away where it is pressed -- the arrow after it says which way it stands.
+      const toggle = h(
+        'button',
+        { class: 'side-toggle', type: 'button', 'aria-expanded': String(open) },
+        h('span', { class: 'side-folder-name', id: `side-group-${at}`, title: folder ? (lost ? goneAt(group.path) : group.path) : null }, h('span', { class: 'side-label' }, called), lost ? h('span', { class: 'side-gone', 'data-hmz': 'folder-missing' }, t('missing')) : null),
+        icon('chevron'),
+      )
+      /** Gives the focus back to something of this group, once the list was drawn again. */
+      const focus = (selector) => {
+        for (const one of list.querySelectorAll('.side-group')) if (one.dataset.group === group.key) one.querySelector(selector)?.focus()
+      }
+      toggle.addEventListener('click', () => {
+        if (open) shut.add(group.key)
+        else shut.delete(group.key)
+        keep('hmz-shut', JSON.stringify([...shut].slice(-60)))
+        draw()
+        focus('.side-toggle')
+      })
+      const sort = iconButton('sliders', t('Group and sort'), { class: 'side-sort', 'data-hmz': 'list-menu-open' })
+      menu(sort, (close) => listMenu(close, group.kind === 'folder' ? group.path : null), { label: t('Group and sort') })
+      // The group of no folder starts one in none; any other group names no folder to start in.
+      const whereAt = folder ? `?workspace=${encodeURIComponent(group.path)}` : group.kind === 'folder' ? '?scratch=1' : ''
+      const fresh = `/new/chat${whereAt}`
+      // `+` asks which to start there, a chat or an epic of a flow, in a menu that opens at its
+      // right, from its left edge, out over the page.
+      const add = lost ? null : iconButton('plus', folder ? t('New chat or epic in {name}', { name: called }) : t('New chat or epic'), { class: 'side-add', 'data-hmz': 'group-add' })
+      if (add)
+        menu(
           add,
+          (close) => [
+            choice({ label: t('New chat'), glyph: 'compose', href: hash(fresh), close }),
+            choice({ label: t('New epic'), glyph: 'epic', href: hash(`/new${whereAt}`), close }),
+          ],
+          { label: t('New'), align: 'start' },
         )
-        if (folder) menuOn(head, () => folderMenu(group.path, group.runs.length, { label: open ? t('Collapse') : t('Expand'), glyph: 'chevron', act: () => toggle.click() }))
-        // What the group does not show, brought by its last row: all of it that was read, and,
-        // where the daemon holds more than was, a page more of the list.
-        const last = rest
-          ? h(
-              'button',
-              {
-                class: 'side-more',
-                type: 'button',
-                'data-hmz': 'group-more',
-                // Described by its group's name, as each of several is told from the others unseen.
-                'aria-describedby': `side-group-${at}`,
-                onclick: () => {
-                  // All of it from now on, whatever comes to be listed in it later.
-                  shown.set(group.key, Infinity)
-                  if (more && !loading) further(group.key)
-                  draw()
-                  focus('.side-more')
-                },
-              },
-              t('Show {n} more', { n: rest }),
-            )
-          : loading === group.key
-            ? h('button', { class: 'side-more', type: 'button', 'data-hmz': 'group-more', disabled: true }, t('Loading…'))
-            : null
-        return h(
-          'section',
-          { class: 'side-group', 'data-hmz': folder ? 'workspace' : 'group', 'data-group': group.key, 'data-path': folder ? group.path : null },
-          head,
-          !open
-            ? null
-            : group.kind === 'folders'
-              ? h('ul', { role: 'list' }, group.folders.map(place))
-              : [
-                  rows.length
-                    ? h('ul', { role: 'list' }, rows.map((run) => item(run, here, parts, unseen(run))))
-                    : // Said alone: what starts something in it is the `+` of its heading, and its menu.
-                      h('p', { class: 'side-quiet nested' }, t('Nothing here yet')),
-                  last,
-                ],
-        )
-      }),
-      // Every row read is shown and the daemon holds more: the list ends with what reads a page
-      // more, so that no row waits on something nothing on the page could bring.
-      (more && !hidden && loading === null) || loading === ':list'
+      const head = h(
+        'div',
+        { class: ['side-folder', isCurrent && 'current', lost && 'gone'] },
+        h('h3', { class: 'side-folder-head' }, toggle),
+        hasUnseen ? marked() : null,
+        sort,
+        add,
+      )
+      if (folder) menuOn(head, () => folderMenu(group.path, group.runs.length, { label: open ? t('Collapse') : t('Expand'), glyph: 'chevron', act: () => toggle.click() }))
+      // What the group does not show, brought by its last row: all of it that was read, and,
+      // where the daemon holds more than was, a page more of the list.
+      const last = rest
         ? h(
             'button',
-            { class: 'side-more side-more-list', type: 'button', 'data-hmz': 'list-more', disabled: loading !== null, onclick: () => further(':list') },
-            loading === null ? t('Show more') : t('Loading…'),
+            {
+              class: 'side-more',
+              type: 'button',
+              'data-hmz': 'group-more',
+              // Described by its group's name, as each of several is told from the others unseen.
+              'aria-describedby': `side-group-${at}`,
+              onclick: () => {
+                // All of it from now on, whatever comes to be listed in it later.
+                shown.set(group.key, Infinity)
+                if (more && !loading) further(group.key)
+                draw()
+                focus('.side-more')
+              },
+            },
+            t('Show {n} more', { n: rest }),
           )
-        : null,
-    )
-    list.parentElement.scrollTop = scrolled
-    refocus(held)
+        : loading === group.key
+          ? h('button', { class: 'side-more', type: 'button', 'data-hmz': 'group-more', disabled: true }, t('Loading…'))
+          : null
+      const winBefore = windows.length
+      const section = h(
+        'section',
+        { class: 'side-group', 'data-hmz': folder ? 'workspace' : 'group', 'data-group': group.key, 'data-path': folder ? group.path : null },
+        head,
+        !open
+          ? null
+          : group.kind === 'folders'
+            ? h('ul', { role: 'list' }, group.folders.map(place))
+            : [
+                rows.length
+                  ? runList(rows, here, parts, unseen, held)
+                  : // Said alone: what starts something in it is the `+` of its heading, and its menu.
+                    h('p', { class: 'side-quiet nested' }, t('Nothing here yet')),
+                last,
+              ],
+      )
+      const win = windows.length > winBefore ? windows[windows.length - 1] : null
+      if (win) {
+        nextWindows.push(win)
+        neededLayout.push(win)
+      }
+      groupCache.set(group.key, { section, sig, win })
+      keptGroups.add(group.key)
+      desired.push(section)
+    }
+    for (const key of groupCache.keys()) if (!keptGroups.has(key)) groupCache.delete(key)
+    windows.length = 0
+    windows.push(...nextWindows)
+
+    // Every row read is shown and the daemon holds more: the list ends with what reads a page
+    // more, so that no row waits on something nothing on the page could bring.
+    const showListMore = (more && !hidden && loading === null) || loading === ':list'
+    const nextListMoreSig = showListMore ? `${loading === null}` : ''
+    if (showListMore) {
+      if (!listMoreEl || listMoreSig !== nextListMoreSig) {
+        listMoreSig = nextListMoreSig
+        listMoreEl = h(
+          'button',
+          { class: 'side-more side-more-list', type: 'button', 'data-hmz': 'list-more', disabled: loading !== null, onclick: () => further(':list') },
+          loading === null ? t('Show more') : t('Loading…'),
+        )
+      }
+      desired.push(listMoreEl)
+    } else {
+      listMoreEl = null
+      listMoreSig = ''
+    }
+
+    // Reconcile `list` children in place so unchanged groups are never detached or reflowed.
+    const sameChildren = list.childElementCount === desired.length && desired.every((el, i) => list.children[i] === el)
+    if (!sameChildren) {
+      mutated = true
+      fill(list, desired)
+    }
+    if (mutated) {
+      for (const window of neededLayout) window.layout()
+      if (list.parentElement.scrollTop !== scrolled) list.parentElement.scrollTop = scrolled
+      refreshWindows()
+      for (const [name, entry] of rowCache) if (!entry.node.isConnected) rowCache.delete(name)
+      refocus(held)
+    }
   }
 
   /** What in the list holds the focus, said so that it is found once the list is drawn again. */
@@ -828,6 +1031,7 @@ export function mountSidebar(root, context, where) {
   // The daemon has said what its harnesses are called (`harnessdrivers.list`): a harness's row
   // drawn before it said so is drawn again by name.
   window.addEventListener('hmz:harnesses', () => {
+    harnessVersion += 1
     if (data) draw()
   })
   // The view drawn took another address -- a chat just started, an epic going, named -- whose
@@ -850,6 +1054,11 @@ export function mountSidebar(root, context, where) {
   for (const ended of ['click', 'keyup']) document.addEventListener(ended, () => setTimeout(() => stale && data && draw()), true)
   // Another daemon's epics and workspaces: nothing of the last one's is drawn until they are read.
   window.addEventListener('hmz:daemon', () => {
+    windows.length = 0
+    rowCache.clear()
+    groupCache.clear()
+    listMoreEl = null
+    listMoreSig = ''
     data = null
     read = {}
     running = []

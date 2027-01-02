@@ -2,7 +2,7 @@ import './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { DEFAULTS, GROUP_ROWS, NO_FOLDER, WIDTHS, arranged, paged, shownFolders, sorted, toggled, viewOf, viewText, widthOf } from '../src/hmz/web/static/sidebar-view.js'
+import { DEFAULTS, GROUP_ROWS, NO_FOLDER, WIDTHS, arranged, lowerBound, paged, shownFolders, sorted, toggled, viewOf, viewText, visibleRange, widthOf } from '../src/hmz/web/static/sidebar-view.js'
 
 const run = (name, workspace, began, more = {}) => ({ name, workspace, began, task: name, kind: 'chat', ...more })
 const names = (groups) => groups.filter((one) => one.kind !== 'folders').map((one) => [one.kind === 'folder' && one.path ? one.path : one.label, one.runs.map((row) => row.name)])
@@ -192,4 +192,19 @@ test('a folder whose directory is gone is listed only while it holds something',
   assert.deepEqual(shownFolders(rows).map((one) => one.path), ['/there', '/unsaid', '/gone-epic', '/gone-chat', '/gone-going'])
   assert.deepEqual(shownFolders(null), [])
   assert.deepEqual(shownFolders(), [])
+})
+
+test('a windowed list finds only the rows intersecting the viewport and its overscan', () => {
+  const offsets = [0, 58, 116, 174, 232, 290, 348, 406, 464, 522, 580]
+  assert.equal(lowerBound(offsets, 0), 0)
+  assert.equal(lowerBound(offsets, 117), 3)
+  assert.equal(lowerBound(offsets, 999), offsets.length)
+  assert.equal(visibleRange([0], 0, 200, 50), null)
+  assert.deepEqual(visibleRange(offsets, 0, 120, 0), { start: 0, end: 2 })
+  assert.deepEqual(visibleRange(offsets, 250, 120, 60), { start: 3, end: 7 })
+  assert.equal(visibleRange(offsets, 900, 120, 50), null)
+  // Variable-height expanded row spanning 1000px stays in view throughout its own height.
+  const variable = [0, 1000, 1058, 1116]
+  assert.deepEqual(visibleRange(variable, 400, 200, 50), { start: 0, end: 0 })
+  assert.deepEqual(visibleRange(variable, 900, 200, 50), { start: 0, end: 2 })
 })

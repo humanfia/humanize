@@ -47,6 +47,20 @@ export function viewText(view) {
   return Object.keys(DEFAULTS).every((key) => now[key] === DEFAULTS[key]) ? null : JSON.stringify(now)
 }
 
+/** Bounded cache for ISO date strings so sorting large lists avoids repeated `Date.parse`. */
+const parsedStamps = new Map()
+function parseStamp(value) {
+  if (!value) return 0
+  if (typeof value === 'number') return value
+  let ms = parsedStamps.get(value)
+  if (ms === undefined) {
+    ms = Date.parse(value) || 0
+    if (parsedStamps.size > 8192) parsedStamps.clear()
+    parsedStamps.set(value, ms)
+  }
+  return ms
+}
+
 /** Whether a row is a chat, as its row says it. */
 const byKind = (run) => run.kind === 'chat'
 
@@ -54,11 +68,11 @@ const byKind = (run) => run.kind === 'chat'
 const going = (run) => !byKind(run) && (Boolean(run.held) || run.how === 'running')
 
 /** When a row was last heard of: when it ended, else when it began. */
-const last = (run) => Date.parse(run.ended) || Date.parse(run.began) || 0
+const last = (run) => parseStamp(run.ended) || parseStamp(run.began) || 0
 
 /** Where a row stands under a sort: one going is the last updated of all. */
 function stamp(run, sort, now) {
-  if (sort === 'created') return Date.parse(run.began) || 0
+  if (sort === 'created') return parseStamp(run.began) || 0
   return going(run) ? now : last(run)
 }
 
@@ -135,7 +149,7 @@ export function arranged({ workspaces = [], runs = [], view, pinned = new Set(),
     if (!folders.has(path)) folders.set(path, { key: path || NOWHERE, kind: 'folder', label: path ? '' : NO_FOLDER, path, runs: [] })
     folders.get(path).runs.push(run)
   }
-  const rank = (group) => (group.runs.some((one) => one.held && !byKind(one)) ? 1e14 : 0) + Math.max(0, ...group.runs.map((run) => (view.sort === 'created' ? Date.parse(run.began) || 0 : last(run))))
+  const rank = (group) => (group.runs.some((one) => one.held && !byKind(one)) ? 1e14 : 0) + Math.max(0, ...group.runs.map((run) => (view.sort === 'created' ? parseStamp(run.began) || 0 : last(run))))
   const ordered = [...folders.values()].sort((a, b) => Number(!a.path) - Number(!b.path) || rank(b) - rank(a))
   // A list with no folder and nothing to show keeps the group of none, so that a heading, and
   // `Group and sort` on it, is always there.
@@ -177,4 +191,46 @@ export function widthOf(value) {
   const wide = Math.round(Number(value))
   if (!Number.isFinite(wide) || wide <= 0) return WIDTHS.usual
   return Math.min(WIDTHS.most, Math.max(WIDTHS.least, wide))
+}
+
+/**
+ * The first index in a non-decreasing list of row top offsets whose value is at least `target`,
+ * or `offsets.length` when every offset is smaller.
+ *
+ * @param {number[]} offsets Cumulative row top offsets (length `count + 1`).
+ * @param {number} target Scroll position in pixels.
+ */
+export function lowerBound(offsets, target) {
+  let lo = 0
+  let hi = offsets.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (offsets[mid] < target) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+/**
+ * The inclusive `[start, end]` range of row indices intersecting `[top - overscan, top + height + overscan]`.
+ * Returns `null` when `count` is 0 or no row intersects the window.
+ *
+ * @param {number[]} offsets Cumulative row top offsets (length `count + 1`).
+ * @param {number} top Scroll offset relative to the list top.
+ * @param {number} height Viewport height in pixels.
+ * @param {number} [overscan] Extra pixels rendered above and below the viewport.
+ * @returns {{start: number, end: number} | null}
+ */
+export function visibleRange(offsets, top, height, overscan = 300) {
+  const count = offsets.length - 1
+  if (count <= 0) return null
+  const minY = top - overscan
+  const maxY = top + height + overscan
+  if (offsets[count] <= minY || offsets[0] >= maxY) return null
+  const first = lowerBound(offsets, minY)
+  const start = Math.max(0, Math.min(count - 1, first - 1))
+  let end = lowerBound(offsets, maxY)
+  if (end >= count) end = count - 1
+  while (end > start && offsets[end] >= maxY) end -= 1
+  return { start, end }
 }

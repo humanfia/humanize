@@ -137,6 +137,22 @@
   margin-top: var(--space-2);
 }
 
+.side-window {
+  position: relative;
+  overflow-anchor: none;
+}
+
+.side-window > .side-item {
+  position: absolute;
+  inset-inline: 0;
+  margin-top: 0;
+}
+
+.side-tree > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 28px;
+}
+
 .side-run > a {
   font: 400 var(--text) / 20px var(--sans);
 }
