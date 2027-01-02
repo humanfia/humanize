@@ -32,21 +32,19 @@ const MOST: usize = 4096;
 /// How many names are listed of such a directory at most, those left out with them.
 const LISTED: usize = 16 * MOST;
 /// The directories a tool keeps among the code of a directory, and changes as it is used: its
-/// version control, bytecode, dependencies and environments. None of it is counted, nor read;
-/// nor bytecode's files.
-const KEPT: [&str; 7] = [
-    ".git",
-    ".hg",
-    ".svn",
-    "__pycache__",
-    "node_modules",
-    ".venv",
-    "venv",
-];
+/// version control and bytecode. None of it is counted, nor read; nor bytecode's files.
+const KEPT: [&str; 4] = [".git", ".hg", ".svn", "__pycache__"];
+/// And its dependencies and environments, but in a directory a CLI reads prompts from however
+/// deep: of commands, or of subagents.
+const INSTALLED: [&str; 3] = ["node_modules", ".venv", "venv"];
+const READ_DEEP: [&str; 3] = ["command", "commands", "agents"];
 
-fn kept((name, is): &(String, Is)) -> bool {
+/// Whether an entry below a directory is left out of it: `installed` where what is installed
+/// is too.
+fn kept((name, is): &(String, Is), installed: bool) -> bool {
+    let name = name.as_str();
     match is {
-        Is::Dir => KEPT.contains(&name.as_str()),
+        Is::Dir => KEPT.contains(&name) || (installed && INSTALLED.contains(&name)),
         Is::File => name.ends_with(".pyc"),
         _ => false,
     }
@@ -243,41 +241,25 @@ impl Walk {
     }
 }
 
-/// Each directory from `start` up to the top of its repository, and none above it: every one up
-/// to the machine's root where it is in none, a `.git` that git would not take being none. Each
-/// as far as it may be looked, and never the home.
+/// Each directory from `start` up to the top of the repository it is in, and none above it:
+/// every one up to the machine's root where it is in none, a `.git` that git would not take
+/// being passed over. Each as far as it may be looked, and never the home.
 async fn directories(looks: &dyn Looks, start: &str, bounds: &Bounds) -> Result<Walk, Failure> {
     let mut ups = Vec::new();
     let mut at = start.to_owned();
     let found = loop {
         ups.push(at.clone());
-        if looks.is(&paths::join(&at, ".git")).await? != Is::Nothing {
-            break Some(at);
+        // One that git would not take is passed over, for one above that it does.
+        if looks.is(&paths::join(&at, ".git")).await? != Is::Nothing
+            && let (root, true) = root(looks, &at).await?
+        {
+            break Some((at, root));
         }
         let up = paths::parent(&at);
         if up == at || bounds.top.as_deref() == Some(at.as_str()) {
             break None;
         }
         at = up;
-    };
-    let found = match found {
-        Some(top) => match root(looks, &top).await? {
-            (root, true) => Some((top, root)),
-            // Taken for none, as git takes it: on up from there.
-            (_, false) => {
-                let mut at = top;
-                loop {
-                    let up = paths::parent(&at);
-                    if up == at || bounds.top.as_deref() == Some(at.as_str()) {
-                        break;
-                    }
-                    ups.push(up.clone());
-                    at = up;
-                }
-                None
-            }
-        },
-        None => None,
     };
     let alone = |dir: String| Place {
         bound: dir.clone(),
@@ -455,7 +437,8 @@ async fn one(
         if is != Is::Dir {
             return Ok(Vec::new());
         }
-        return match tree(looks, &place.bound, &at, left).await {
+        let installed = !READ_DEEP.contains(&paths::name(&path));
+        return match tree(looks, &place.bound, &at, installed, left).await {
             Err(_) => untrustable(UNREAD),
             Ok(Tree::Out) => untrustable(OUT),
             Ok(Tree::Over) => untrustable(OVER),
@@ -530,7 +513,13 @@ enum Tree {
 
 /// What a directory under `top` holds, whole, the links in it followed while they stay under
 /// `top`, and what a tool keeps in it left out.
-async fn tree(looks: &dyn Looks, top: &str, dir: &str, left: &mut usize) -> Result<Tree, Failure> {
+async fn tree(
+    looks: &dyn Looks,
+    top: &str,
+    dir: &str,
+    installed: bool,
+    left: &mut usize,
+) -> Result<Tree, Failure> {
     let mut said = Vec::new();
     // Each directory left: its path within `dir`, where it is, and how deep.
     let mut pending = vec![(String::new(), dir.to_owned(), 0)];
@@ -544,7 +533,7 @@ async fn tree(looks: &dyn Looks, top: &str, dir: &str, left: &mut usize) -> Resu
         // What is directly in `dir` is the launcher's own, whatever it is called.
         let mut entries: Vec<_> = all
             .into_iter()
-            .filter(|one| deep == 0 || !kept(one))
+            .filter(|one| deep == 0 || !kept(one, installed))
             .collect();
         many += entries.len();
         if many > MOST {
@@ -597,10 +586,11 @@ pub(crate) fn machine(driver: &str, provider: &str) -> String {
     }
 }
 
-/// Refuses a session whose project holds what its harness's launchers count, where the user has
-/// not trusted each of those as it is now. Work on another machine whose CLI runs here or on a
-/// third is left to [`crossing`], which refuses such settings whatever is trusted. `there` is the
-/// home of the user of the machine of the work, where it runs there and is known.
+/// Refuses a session whose CLI runs on the machine of its work, where its project holds what its
+/// harness's launchers count and the user has not trusted each of those as it is now. A CLI
+/// apart from its work, whichever machine either is on, is left to [`crossing`], which refuses
+/// what launchers not named for trust alone count there, whatever is trusted. `there` is the home
+/// of the user of the machine of the work, where it runs there and is known.
 pub(crate) async fn refuses(
     controller: Option<&std::sync::Arc<dyn crate::seam::reach::Controller>>,
     harness: &str,

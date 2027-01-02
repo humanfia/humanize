@@ -361,7 +361,8 @@ async fn req_daemon_168_no_repository_is_looked_at_up_to_the_root() {
 }
 
 /// REQ-DAEMON-168: a home that is a repository is one, its own files left out; a `.git` that git
-/// would not take is none, and each directory above it is counted.
+/// would not take is passed over for the repository around it, or where there is none, each
+/// directory above it is counted.
 #[tokio::test]
 async fn req_daemon_168_a_home_may_be_a_repository() {
     let made = tempfile::tempdir().unwrap();
@@ -392,6 +393,15 @@ async fn req_daemon_168_a_home_may_be_a_repository() {
     assert_eq!(
         (looked.root.clone(), looked.said()),
         (
+            at(&home),
+            vec!["work/.claude/settings.json: hooks.*.*.hooks.*".to_owned()]
+        )
+    );
+    fs::remove_dir_all(home.join(".git")).unwrap();
+    let looked = looked_in(&home.join("work/deep"), &bounds).await;
+    assert_eq!(
+        (looked.root.clone(), looked.said()),
+        (
             at(&home.join("work/deep")),
             vec![
                 format!("{}/.mcp.json: mcpServers.*.command", at(&above)),
@@ -404,8 +414,28 @@ async fn req_daemon_168_a_home_may_be_a_repository() {
     );
 }
 
+/// This machine, with a file system mounted in a repository: each path asked of it.
+#[derive(Default)]
+struct Mounted(std::sync::Mutex<Vec<String>>);
+
+#[async_trait::async_trait]
+impl Looks for Mounted {
+    async fn is(&self, path: &str) -> Result<Is, Failure> {
+        self.0.lock().unwrap().push(path.to_owned());
+        Here.is(path).await
+    }
+    async fn list(&self, path: &str, most: usize) -> Result<Vec<(String, Is)>, Failure> {
+        self.0.lock().unwrap().push(path.to_owned());
+        Here.list(path, most).await
+    }
+    async fn read(&self, path: &str, most: usize) -> Result<Vec<u8>, Failure> {
+        self.0.lock().unwrap().push(path.to_owned());
+        Here.read(path, most).await
+    }
+}
+
 /// REQ-DAEMON-168: a repository is found across a file system mounted in it, and nothing above
-/// its root is counted.
+/// its root is looked at.
 #[tokio::test]
 async fn req_daemon_168_a_repository_is_found_across_a_mount() {
     let (made, repo) = repository();
@@ -419,7 +449,10 @@ async fn req_daemon_168_a_repository_is_found_across_a_mount() {
         ..Bounds::default()
     };
     let start = mount.join("deep").to_string_lossy().into_owned();
-    let looked = looked(&Here, &start, &bounds, &launchers()).await.unwrap();
+    let mounted = Mounted::default();
+    let looked = looked(&mounted, &start, &bounds, &launchers())
+        .await
+        .unwrap();
     assert_eq!(looked.root, repo);
     assert_eq!(
         looked.said(),
@@ -428,6 +461,61 @@ async fn req_daemon_168_a_repository_is_found_across_a_mount() {
             "mnt/deep/.claude/settings.json: hooks.*.*.hooks.*",
         ]
     );
+    let asked = mounted.0.lock().unwrap().clone();
+    assert!(!asked.is_empty());
+    let above: Vec<&String> = asked
+        .iter()
+        .filter(|one| !paths::is_under(one, &repo))
+        .collect();
+    assert_eq!(above, Vec::<&String>::new());
+}
+
+/// REQ-DAEMON-168: a `.git` that git would not take, in a repository that it does, is passed
+/// over for that repository, and nothing above its root is counted.
+#[tokio::test]
+async fn req_daemon_168_a_stale_worktree_in_a_repository_is_of_that_repository() {
+    let (made, repo) = repository();
+    let above = made.path().canonicalize().unwrap();
+    let tree = Path::new(&repo).join("tree");
+    let gone = Path::new(&repo).join(".git/worktrees/tree");
+    write(&tree.join(".git"), &format!("gitdir: {}\n", gone.display()));
+    write(&tree.join(".acme/hooks.json"), "{}");
+    write(&above.join(".mcp.json"), SERVER);
+    let bounds = Bounds {
+        top: Some(above.to_string_lossy().into_owned()),
+        ..Bounds::default()
+    };
+    let looked = looked_in(&tree, &bounds).await;
+    assert_eq!(
+        (looked.root.as_str(), looked.said()),
+        (repo.as_str(), vec!["tree/.acme/hooks.json".to_owned()])
+    );
+}
+
+/// REQ-DAEMON-168: in a directory of commands, which a CLI reads however deep, only version
+/// control and bytecode are left out.
+#[tokio::test]
+async fn req_daemon_168_a_directory_of_commands_is_counted_but_for_version_control() {
+    let (_made, repo) = repository();
+    let commands = [Launcher {
+        path: ".acme/commands/".to_owned(),
+        ..Launcher::default()
+    }];
+    let bounds = Bounds::default();
+    let look = || looked(&Here, &repo, &bounds, &commands);
+    let at = Path::new(&repo).join(".acme/commands");
+    write(&at.join("ops/.git/index"), "a");
+    write(&at.join("ops/__pycache__/x.pyc"), "b");
+    let held = trusting(&look().await.unwrap());
+    write(&at.join("ops/.git/index"), "c");
+    write(&at.join("ops/__pycache__/x.pyc"), "d");
+    assert_eq!(look().await.unwrap().untrusted(&held, ""), [""; 0]);
+    for kept in ["venv", ".venv", "node_modules"] {
+        write(&at.join("ops").join(kept).join("deploy.toml"), "e");
+        let looked = look().await.unwrap();
+        assert_eq!(looked.untrusted(&held, ""), [".acme/commands/"], "{kept}");
+        fs::remove_dir_all(at.join("ops").join(kept)).unwrap();
+    }
 }
 
 async fn looked_in(at: &Path, bounds: &Bounds) -> Looked {
