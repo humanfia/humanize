@@ -69,7 +69,7 @@ fn reading(asks: &Asks) -> Option<(&str, u64, u64)> {
 }
 
 /// Does what is asked of the other machine as it would, with its own programs before all others.
-fn runs(asks: &Asks, own: &Path) -> Does {
+pub(super) fn runs(asks: &Asks, own: &Path) -> Does {
     let mut path = std::ffi::OsString::from(own);
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap());

@@ -1,6 +1,7 @@
 //! One client among several: what it asks, and what it is told.
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,9 @@ use super::wire::{Closed, Wire};
 
 /// How long an answer, or what has to be told, is waited for on a machine with much else to do.
 pub const PATIENCE: Duration = Duration::from_secs(60);
+
+/// How long each text of a flood is.
+const FLOOD: usize = 250_000;
 
 /// What a call came to, or what it was refused with.
 pub type Answer = Result<Value, (i64, String)>;
@@ -60,6 +64,8 @@ pub struct Hand {
     /// The call it waits for the answer of, as it was noted.
     waits: Option<String>,
     began: Instant,
+    /// Where it notes each text of a flood it was told, which no more is said before.
+    pub takes: Option<PathBuf>,
     /// Whether its daemon goes nowhere, which keeps what it answered a call only while it is there.
     pub steady: bool,
 }
@@ -89,6 +95,7 @@ impl Hand {
             log: Vec::new(),
             waits: None,
             began: Instant::now(),
+            takes: None,
             steady: true,
         };
         hand.connects();
@@ -184,6 +191,13 @@ impl Hand {
         let view = self.views.get_mut(sub);
         let view = view.unwrap_or_else(|| panic!("told of {sub} before it was answered: {said}"));
         view.told(message.clone());
+        let is_of_flood = message["text"]
+            .as_str()
+            .is_some_and(|one| one.len() >= FLOOD);
+        if let Some(at) = self.takes.as_ref().filter(|_| is_of_flood) {
+            let mut taken = std::fs::OpenOptions::new().append(true).open(at).unwrap();
+            taken.write_all(b".").unwrap();
+        }
     }
 
     fn sends(&mut self, method: &str, params: &Value) -> u64 {
@@ -341,6 +355,7 @@ impl Hand {
     }
 
     /// Reads nothing until it is let go of, which another is told, and comes back from where it was.
+    /// What it missed meanwhile may be kept no more: the other alone was told it.
     pub fn falls_behind(&mut self, watch: &mut Self) {
         let is_alone = |watch: &Self| {
             let clients = &watch.view().snapshots["clients"]["clients"];
@@ -348,10 +363,7 @@ impl Hand {
             !clients.any(|one| one["name"] == json!(self.name))
         };
         while !is_alone(watch) {
-            // It is told as much, and may be let go of as well.
-            if watch.is_gone() {
-                watch.returns();
-            }
+            assert!(!watch.is_gone(), "{} was let go of too", watch.name);
             // For as long as it is told more: what puts the other behind is still under way.
             let told = watch.records().count();
             let goes_on = |one: &Self| one.records().count() > told;

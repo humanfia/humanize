@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Plans `full-check.yml`: holds its map of runtimes (RUNTIMES, in YAML) to every suite there is, and
-# writes what its jobs go by to GITHUB_OUTPUT. ONLY names the runtimes asked for, or none for all.
+# writes what its jobs go by to GITHUB_OUTPUT.
 set -euo pipefail
 
 matrix="$(yq -o=json '.' <<< "$RUNTIMES")"
@@ -22,16 +22,8 @@ jq -n --argjson runtimes "$matrix" --argjson py_pkgs "$py_pkgs" --argjson topics
   | if $errors != [] then error($errors | join("; ")) else empty end
 '
 
-matrix="$(jq --arg only "${ONLY:-}" '
-  [$only | splits("[ ,]+") | select(. != "")] as $only
-  | ($only - map(.id)) as $unknown
-  | if $unknown != [] then error("no such runtime: \($unknown | join(", "))") else . end
-  | map(select($only == [] or (.id | IN($only[]))))
-' <<< "$matrix")"
-
 {
   printf 'matrix=%s\n' "$(jq -c '.' <<< "$matrix")"
   printf 'expected=%s\n' "$(jq -c '[.[] | {id, os, tasks}]' <<< "$matrix")"
   printf 'commit_subject=%s\n' "$(git log -1 --format=%s | tr '\r\n' '  ' | head -c 160)"
-  printf 'debug_bins=%s\n' "$(jq 'any(.needs_debug_bins)' <<< "$matrix")"
 } >> "$GITHUB_OUTPUT"
