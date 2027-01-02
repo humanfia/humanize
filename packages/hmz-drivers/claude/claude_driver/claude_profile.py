@@ -39,11 +39,12 @@ _CLAUDE_KEYS = (
     "env",
 )
 
-#: The MCP servers a project's `.mcp.json` has a CLI spawn over stdio, and the command one
-#: over HTTP asks for its headers. Claude's spelling, which other CLIs read too, each of them
-#: writing it down again in its own profile.
+#: The MCP servers a project's `.mcp.json` has a CLI spawn over stdio, the command one over
+#: HTTP asks for its headers, and the address of one over HTTP. Claude's spelling, which other
+#: CLIs read too, each of them writing it down again in its own profile.
 _MCP_JSON = Launcher(
-    ".mcp.json", ("mcpServers.*.command", "mcpServers.*.headersHelper")
+    ".mcp.json",
+    ("mcpServers.*.command", "mcpServers.*.headersHelper", "mcpServers.*.url"),
 )
 
 #: Project files that can act on Claude Code's machine.

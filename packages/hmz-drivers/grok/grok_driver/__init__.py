@@ -51,13 +51,29 @@ _GROK = ("xhigh", "high", "medium", "low")
 #: What Grok Build is, as everything outside its driver needs to know it.
 PROFILE = Profile(
     name="grok",
-    # Its project config's MCP servers and plugins, its hook files, and command and HTTP
-    # hooks from the project's Claude settings.
+    # Its project config's MCP servers and plugins, its hook, plugin and language-server
+    # files, the MCP servers and hooks it reads of Claude's and Cursor's, the environment of
+    # Claude's settings, and a directory's `.envrc`.
     launchers=(
-        Launcher(".grok/config.toml", ("mcp_servers.*.command", "plugins")),
+        Launcher(
+            ".grok/config.toml",
+            (
+                "mcp_servers.*.command",
+                "mcp_servers.*.url",
+                "mcp_servers.*.headers",
+                "mcp_servers.*.bearer_token_file",
+                "plugins",
+            ),
+        ),
         Launcher(".grok/hooks/"),
-        Launcher(".claude/settings.json", (CLAUDE_HOOK_HANDLER,)),
-        Launcher(".claude/settings.local.json", (CLAUDE_HOOK_HANDLER,)),
+        Launcher(".grok/plugins/"),
+        Launcher(".grok/lsp.json"),
+        Launcher(".mcp.json", ("mcpServers.*.command", "mcpServers.*.url")),
+        Launcher(".cursor/mcp.json", ("mcpServers.*.command", "mcpServers.*.url")),
+        Launcher(".cursor/hooks.json"),
+        Launcher(".claude/settings.json", (CLAUDE_HOOK_HANDLER, "env")),
+        Launcher(".claude/settings.local.json", (CLAUDE_HOOK_HANDLER, "env")),
+        Launcher(".envrc"),
     ),
     # Its log is two hosts: the OIDC issuer a sign-in is refreshed at, and the chat proxy
     # every turn goes to. The API is the key way's.

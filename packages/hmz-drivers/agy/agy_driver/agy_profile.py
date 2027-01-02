@@ -9,7 +9,7 @@ from __future__ import annotations
 from hmz.harnessdrivers import Launcher, Profile, Sign
 from hmz.harnessdrivers._shared.ways import Asked, Way
 
-__all__ = ["PROFILE"]
+__all__ = ["PROFILE", "ROOTS"]
 
 #: What Antigravity CLI calls its reasoning levels, hardest first: the six `--effort` takes,
 #: `none|low|medium|high|xhigh|max` in agy 1.5.27's `--help`. `xhigh`, `max` and `none` came
@@ -17,15 +17,26 @@ __all__ = ["PROFILE"]
 #: `claude-opus-5-5-max` -- which a ladder of three read as models carrying no rung at all.
 _AGY = ("max", "xhigh", "high", "medium", "low", "none")
 
+#: The directories of a workspace's that agy reads its settings out of.
+ROOTS = (".agents", ".agent", "_agents", "_agent")
+
 #: Antigravity CLI.
 PROFILE = Profile(
     name="agy",
-    # Its MCP servers, its hooks -- a table per hook name, of events -- and the plugins
-    # it loads out of the workspace's `.agents`, each of which may bring both.
-    launchers=(
-        Launcher(".agents/mcp_config.json", ("mcpServers.*.command",)),
-        Launcher(".agents/hooks.json", ("*.*.*.hooks.*.command",)),
-        Launcher(".agents/plugins/"),
+    # Its MCP servers, by command or by address, its hooks, and the plugins it loads, each
+    # of which may bring both: out of each directory of the workspace's it reads them from.
+    launchers=tuple(
+        one
+        for root in ROOTS
+        for one in (
+            Launcher(
+                f"{root}/mcp_config.json",
+                ("mcpServers.*.command", "mcpServers.*.serverUrl"),
+            ),
+            Launcher(f"{root}/hooks.json"),
+            Launcher(f"{root}/plugins/"),
+            Launcher(f"{root}/plugins.json"),
+        )
     ),
     # Its log is every request going to `daily-cloudcode-pa`, the binary names the plain
     # one beside it, the sign-in is refreshed at `oauth2` and read back at `www`'s

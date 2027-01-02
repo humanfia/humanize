@@ -41,8 +41,16 @@ PROFILE = Profile(
         Launcher(".omp/mcp.json", ("mcpServers.*.command",)),
         Launcher(".omp/.mcp.json", ("mcpServers.*.command",)),
         Launcher("mcp.json", ("mcpServers.*.command",)),
-        # A project's own `.mcp.json`, as Claude Code reads it.
+        # A project's own `.mcp.json`, as Claude Code reads it, and the MCP servers it
+        # reads of Claude's, Codex's and OpenCode's.
         Launcher(".mcp.json", ("mcpServers.*.command", "mcpServers.*.headersHelper")),
+        Launcher(".claude/.mcp.json", ("mcpServers.*.command",)),
+        Launcher(".claude/mcp.json", ("mcpServers.*.command",)),
+        Launcher(".codex/config.toml", ("mcp_servers.*.command",)),
+        Launcher("opencode.json", ("mcp.*.command",)),
+        Launcher("opencode.jsonc", ("mcp.*.command",)),
+        # Read into its environment from the directory it starts in, which is its work.
+        Launcher(".env"),
         *(
             Launcher(f".{under}/{kind}/")
             for under in ("omp", "claude", "codex", "gemini")

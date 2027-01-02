@@ -51,8 +51,12 @@ _KIMI = ("max", "high", "medium", "low")
 #: What Kimi Code is, as everything outside its driver needs to know it.
 PROFILE = Profile(
     name="kimi",
-    # Its project's MCP servers; its hooks and its status line are its user's alone.
-    launchers=(Launcher(".kimi-code/mcp.json", ("mcpServers.*.command",)),),
+    # Its project's MCP servers, its own and a `.mcp.json`; its hooks and its status line
+    # are its user's alone.
+    launchers=(
+        Launcher(".kimi-code/mcp.json", ("mcpServers.*.command",)),
+        Launcher(".mcp.json", ("mcpServers.*.command",)),
+    ),
     # Two regions, each an OAuth host and a coding API -- `.com` mainland, `.ai` global --
     # and the Moonshot platform's own two for a key.
     hosts=(

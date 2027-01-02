@@ -9,7 +9,8 @@ each with lines of JSON; `switched models` says what it runs. A step is a list, 
 - `["config"]` says its configuration, `["write", name, text]` a file of its home
 - `["exit", status]`, `["kill", signal]`
 
-`SWITCHED_EAGER` has a turn say so before it reads its prompt.
+`SWITCHED_EAGER` has a turn say so before it reads its prompt; `SWITCHED_WHERE` names a file
+`switched models` writes the directory it was started in to, and what that directory held.
 """
 
 # ruff: noqa: T201
@@ -80,6 +81,13 @@ def takes(step: list[Any]) -> None:
 def main() -> None:
     match sys.argv[1]:
         case "models":
+            if where := os.environ.get("SWITCHED_WHERE"):
+                cwd = pathlib.Path.cwd()
+                here = {
+                    "cwd": str(cwd),
+                    "held": sorted(one.name for one in cwd.iterdir()),
+                }
+                pathlib.Path(where).write_text(json.dumps(here))
             key = os.environ.get("SWITCHED_KEY")
             print(json.dumps(["small", "large", *([key] if key else [])]))
         case "turn":

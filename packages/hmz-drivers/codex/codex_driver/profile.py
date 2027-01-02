@@ -19,7 +19,8 @@ _LADDER = ("ultra", "max", "xhigh", "high", "medium", "low")
 PROFILE = Profile(
     name="codex",
     # What a trusted project's `.codex` has it start: its MCP servers, the command one
-    # over HTTP asks for its headers, and its hooks, in its config or a file of their own.
+    # over HTTP asks for its headers and the variables it sends them from, and its hooks,
+    # in its config or a file of their own.
     # The rest that would -- `notify`, a provider's auth command -- it ignores there, as it
     # does its provider settings: codex 0.175.0 warns "Ignored unsupported project-local
     # config keys" for `model_provider`, `model_providers`, `openai_base_url`,
@@ -27,7 +28,13 @@ PROFILE = Profile(
     launchers=(
         Launcher(
             ".codex/config.toml",
-            ("mcp_servers.*.command", "mcp_servers.*.http_headers_helper", "hooks"),
+            (
+                "mcp_servers.*.command",
+                "mcp_servers.*.http_headers_helper",
+                "mcp_servers.*.bearer_token_env_var",
+                "mcp_servers.*.env_http_headers",
+                "hooks",
+            ),
         ),
         Launcher(".codex/hooks.json", ("hooks.*.*.hooks.*.command",)),
     ),

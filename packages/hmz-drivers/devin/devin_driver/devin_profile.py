@@ -24,11 +24,26 @@ PROFILE = Profile(
     # (Cursor, Claude Code, OpenCode, Zed): project configs can re-enable imports even when
     # the user config disables them, so the cross-machine crossing check must inspect all.
     launchers=(
-        Launcher(".devin/mcp_config.json", ("mcpServers.*.command",)),
-        Launcher(".devin/mcp_config.local.json", ("mcpServers.*.command",)),
+        # A server it starts, or one it reaches by address.
+        *(
+            Launcher(f".devin/{name}", ("mcpServers.*.command", "mcpServers.*.url"))
+            for name in ("mcp_config.json", "mcp_config.local.json")
+        ),
+        Launcher(".devin/hooks.json"),
         Launcher(".devin/hooks.v1.json"),
-        Launcher(".devin/config.json", ("hooks", "mcpServers.*.command")),
-        Launcher(".devin/config.local.json", ("hooks", "mcpServers.*.command")),
+        # `read_config_from` names which other files it reads too.
+        *(
+            Launcher(
+                f".devin/{name}",
+                (
+                    "hooks",
+                    "mcpServers.*.command",
+                    "mcpServers.*.url",
+                    "read_config_from",
+                ),
+            )
+            for name in ("config.json", "config.local.json")
+        ),
         Launcher(".cursor/mcp.json", ("mcpServers.*.command",)),
         Launcher(".mcp.json", ("mcpServers.*.command",)),
         # Devin reads both command and prompt hooks from Claude settings.

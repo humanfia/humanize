@@ -55,19 +55,24 @@ _QWEN_MODELS = ("qwen3-coder-plus", "qwen3-coder-flash")
 #: What Qwen Code is, as everything outside its driver needs to know it.
 PROFILE = Profile(
     name="qwen",
-    # Its hooks, MCP servers, the commands that discover and call a project's own tools,
-    # and its status line: read unless the folder is untrusted, which by default none is.
+    # Its hooks, MCP servers, model providers and environment, the commands that discover
+    # and call a project's own tools, and its status line: read unless the folder is
+    # untrusted, which by default none is. And the MCP servers of a `.mcp.json`.
     launchers=(
         Launcher(
             ".qwen/settings.json",
             (
-                "hooks.*.*.hooks.*.command",
-                "mcpServers.*.command",
+                "hooks",
+                "mcpServers",
+                "modelProviders",
+                "fastModel",
+                "env",
                 "tools.discoveryCommand",
                 "tools.callCommand",
                 "ui.statusLine.command",
             ),
         ),
+        Launcher(".mcp.json", ("mcpServers.*.command",)),
     ),
     # Where a turn goes when no variable says where: the DashScope API in either region,
     # and the Coding Plan's and Token Plan's own hosts in either, which is where the

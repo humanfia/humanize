@@ -109,6 +109,7 @@ def runner(
         capture_output: bool,
         text: bool,
         check: bool,
+        cwd: str | None = None,
     ) -> subprocess.CompletedProcess[Any]:
         del capture_output, text, check  # Always so, as the one asking says.
         if cancelled:
@@ -120,6 +121,7 @@ def runner(
             launch,
             input=input.encode(),
             env=env,
+            cwd=cwd,
             timeout=timeout,
             given_up=cancelled,
         )

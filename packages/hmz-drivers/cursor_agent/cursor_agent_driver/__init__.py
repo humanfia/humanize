@@ -58,10 +58,11 @@ PROFILE = Profile(
     # this name, because a backend here is called what it is installed as, so that `-a`
     # takes the word somebody would type at a shell to run the thing itself.
     name="cursor-agent",
-    # Its hooks and its MCP servers, which it shares with the editor.
+    # Its hooks, its MCP servers and its plugins, which it shares with the editor.
     launchers=(
-        Launcher(".cursor/hooks.json", ("hooks.*.*.command",)),
+        Launcher(".cursor/hooks.json"),
         Launcher(".cursor/mcp.json", ("mcpServers.*.command",)),
+        Launcher(".cursor/settings.json", ("plugins",)),
     ),
     # `api2.cursor.sh` signs in and configures; the host a turn then goes to is one the
     # server names at run time, under `cursor.sh` rather than written in the bundle. And

@@ -26,6 +26,7 @@ import json
 import os
 import re
 import socket
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -154,7 +155,8 @@ def _asking(
       profile: The backend.
       provider: The account, or "" for the CLI as it already runs.
       seconds: How long it is given to answer.
-      runs: What runs its command, :func:`hmz.harnessdrivers._engine.launch.run` where None.
+      runs: What runs its command, :func:`hmz.harnessdrivers._engine.launch.run` where None,
+        as `subprocess.run` takes it.
 
     Returns:
       The environment a turn of that account runs under, and what runs the backend's own
@@ -181,16 +183,21 @@ def _asking(
     def run(args: list[str], said: str = "") -> str:
         # By name, for whoever starts it here to find, under the account it is told of: that
         # account's credential paths are the whole of what makes the answer that account's
-        # rather than this machine's.
-        done = (runs or launch.run)(
-            launch.Launch([profile.name, *args], owned=unsessioned(held)),
-            input=said,
-            capture_output=True,
-            text=True,
-            timeout=seconds,
-            check=False,
-            env=environ,
-        )
+        # rather than this machine's. In an empty directory of its own, so that no project's
+        # settings are read into the answer, and none is left behind.
+        with tempfile.TemporaryDirectory(
+            prefix="~hmz.", ignore_cleanup_errors=True
+        ) as empty:
+            done = (runs or launch.run)(
+                launch.Launch([profile.name, *args], owned=unsessioned(held)),
+                input=said,
+                capture_output=True,
+                text=True,
+                timeout=seconds,
+                check=False,
+                env=environ,
+                cwd=empty,
+            )
         if done.returncode != 0:
             # The last line it said, which is where these put the reason: a CLI that is not
             # signed in says so, and that is the whole of what somebody needs to read.
