@@ -1133,8 +1133,13 @@ class FlowHarness:
             )
         if self._profile is None or not self._profile.forks:
             raise UnsupportedOperation(f"{self.harness} cannot {doing} a session")
+        from hmz.coganchor.agents.base import afar
+
         was = session.placement
-        if was.machine != placement.machine:
+        on, to = was.machine, placement.machine
+        if afar(session.agent.config.machine):  # and so it works in no mirror here
+            on, to = _unmirrored(on), _unmirrored(to)
+        if on != to:
             raise UnsupportedOperation(
                 f"{self.harness} cannot {doing} a session onto another machine"
             )
@@ -1728,6 +1733,16 @@ def _native(machine: AnchoredConfig) -> AnchoredConfig:
     """The machine an anchor reaches, with the CLI there driven natively: no mirror here."""
     native = dataclasses.replace(machine.anchor, native=True, shadow=None)
     return dataclasses.replace(machine, anchor=native)
+
+
+def _unmirrored(machine: MachineConfig | None) -> MachineConfig | None:
+    """A machine without where the work on it is mirrored here."""
+    from hmz.coganchor.machines import AnchoredConfig
+
+    if not isinstance(machine, AnchoredConfig):
+        return machine
+    anchor = dataclasses.replace(machine.anchor, shadow=None)
+    return dataclasses.replace(machine, anchor=anchor)
 
 
 def settled(

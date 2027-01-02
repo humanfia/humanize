@@ -842,6 +842,102 @@ fn a_supervised_cog_turn_works_on_the_target_through_its_mirror() {
     cog_turn(false);
 }
 
+/// A turn of `/bin/sh -c script` whose mirror is the target's own directory `real`: its exit
+/// code, and what it wrote to its standard error.
+fn own_turn(client: &mut Client, real: &Path, script: &str) -> (Option<i64>, String) {
+    let turn = client.ok(
+        "turns.start",
+        json!({
+            "cog": {"target": format!("local:{}", real.display()), "workspace": real,
+                    "shadow": real},
+            "argv": ["/bin/sh", "-c", script],
+        }),
+    );
+    client.ok(
+        "turns.stdin",
+        json!({"turn": turn["turn"], "data": b64(b""), "eof": true}),
+    );
+    let (output, exited) = client.until("turns.exited", &turn["sub"]);
+    let err: Vec<u8> = output
+        .iter()
+        .filter(|one| one["stream"] == 2)
+        .flat_map(|one| unb64(&one["data"]))
+        .collect();
+    let code = exited["exit_code"].as_i64();
+    (code, String::from_utf8_lossy(&err).into_owned())
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut found: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|one| one.unwrap().file_name().into_string().unwrap())
+        .collect();
+    found.sort();
+    found
+}
+
+/// A mirror that is the target's own directory is refused, and nothing in it changed: a mirror's
+/// files are made anew of what the target lists, over what they held.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_mirror_that_is_the_targets_own_directory_is_refused() {
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let real = std::fs::canonicalize(dir.path()).unwrap().join("target");
+    std::fs::create_dir(&real).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    // Empty, there is nothing in it to lose, and it is a mirror's from then on.
+    let (code, err) = own_turn(&mut client, &real, "for one in *; do :; done");
+    assert_eq!(code, Some(0), "{err}");
+    std::fs::create_dir(real.join("sub")).unwrap();
+    for (name, held) in [("one", "the user's\n"), ("sub/two", "as well\n")] {
+        std::fs::write(real.join(name), held).unwrap();
+    }
+
+    let (code, err) = own_turn(
+        &mut client,
+        &real,
+        "read a < one; read b < sub/two; echo $a $b",
+    );
+
+    assert_eq!(std::fs::read(real.join("one")).unwrap(), b"the user's\n");
+    assert_eq!(std::fs::read(real.join("sub/two")).unwrap(), b"as well\n");
+    assert_eq!(names(&real), ["one", "sub"]);
+    assert_ne!(code, Some(0), "{err}");
+    let why = "cannot keep the local copy of the work at";
+    let why = format!("hmz: {why} {}: ", real.display());
+    assert!(err.contains(&why), "{err}");
+}
+
+/// Nor is what comes to be there only as the turn goes on.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_directory_of_a_mirror_that_is_the_targets_own_is_left_as_it_is() {
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let real = std::fs::canonicalize(dir.path()).unwrap().join("target");
+    std::fs::create_dir(&real).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let makes = "/bin/mkdir sub; /bin/cp /bin/sh sub/two; for one in *; do :; done; \
+                 read a < sub/two; exit 0";
+
+    own_turn(&mut client, &real, makes);
+
+    let (is, was) = (
+        std::fs::read(real.join("sub/two")),
+        std::fs::read("/bin/sh"),
+    );
+    assert!(is.unwrap() == was.unwrap(), "it holds what was put there");
+}
+
 /// A supervised turn's own directory is first on its `PATH`, ahead of every `--path`, as
 /// `--callbacks` says.
 #[cfg(all(
