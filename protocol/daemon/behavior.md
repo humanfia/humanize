@@ -370,7 +370,7 @@ IF the directory an id names, or its `hmz.toml`, leads out of its checkout, link
 
 ### Requirement: REQ-DAEMON-168 Project settings of a folder not trusted
 
-IF a session's project holds, from its directory up to its repository's root, and on up to `/` where its CLI reads that far, a setting its harness lists as a launcher, and the user has not trusted those files as they are now, THEN the daemon SHALL refuse the session `FolderUntrusted` naming each file and setting, and start no program of it.
+IF a session's project holds, from its directory up to its repository's root, or on up to `/` where it is in none, the home's own files excepted, a setting its harness lists as a launcher, and the user has not trusted those files as they are now, THEN the daemon SHALL refuse the session `FolderUntrusted` naming each file and setting, and start no program of it.
 
 #### Scenario: A hook in a repository not trusted
 - **GIVEN** a repository whose `.claude/settings.json` gives `claude` a hook

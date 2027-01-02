@@ -1738,7 +1738,7 @@ _TRUST = (
         says=(
             "Trusts the project settings of a folder as they are now: the files a CLI "
             "would act on there, from the folder up to its repository's root, or to `/` "
-            "where a CLI reads that far. A chat or an epic whose project holds such "
+            "where it is in none. A chat or an epic whose project holds such "
             "settings is refused until they are trusted, and again once they change."
         ),
         args=(

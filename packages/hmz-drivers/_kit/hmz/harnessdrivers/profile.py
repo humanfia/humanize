@@ -104,10 +104,13 @@ class Launcher:
         string, an empty table or an empty list; an empty table counts too for `formatter`
         and `lsp`, whose presence alone turns something on. Empty for a file whose presence
         alone counts, and for a directory.
+      trust_only: Counted only for whether the user trusts the project's settings, and not
+        before the CLI is run apart from its work: what it names runs where the work is.
     """
 
     path: str
     keys: tuple[str, ...] = ()
+    trust_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)

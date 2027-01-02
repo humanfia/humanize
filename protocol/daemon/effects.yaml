@@ -43,7 +43,7 @@
 # {import:archive}: a .hmzepic that a client uploads
 # {route:tmpdir}: TMPDIR or /tmp on the destination of an ssh or WSL stdio carrier
 # {sdk:original-tmpdir}: the temporary directory of a program that runs an SDK's private daemon
-# {repository}: each directory from a session's, or a folder folders.trust names, up to its repository's root, and on up to / where a CLI reads that far; and the checkout a worktree or a submodule of it is of
+# {repository}: each directory from a session's, or a folder folders.trust names, up to its repository's root, or on up to / where it is in none; and the checkout a worktree or a submodule of it is of
 # {launcher}: a file or directory that a harness's profile names among its launchers
 version: 1
 unit: daemon

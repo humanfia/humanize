@@ -57,8 +57,8 @@ PROFILE = Profile(
     name="qwen",
     # Its hooks, MCP servers, model providers and environment, the commands that discover
     # and call a project's own tools, and its status line: read unless the folder is
-    # untrusted, which by default none is. And the MCP servers of a `.mcp.json`, and its
-    # commands, whose prompts run the shell they quote as they are called.
+    # untrusted, which by default none is. And the MCP servers of a `.mcp.json`; and, for
+    # trust alone, its commands, whose prompts run the shell they quote where the work is.
     launchers=(
         Launcher(
             ".qwen/settings.json",
@@ -74,7 +74,7 @@ PROFILE = Profile(
             ),
         ),
         Launcher(".mcp.json", ("mcpServers.*.command",)),
-        Launcher(".qwen/commands/"),
+        Launcher(".qwen/commands/", trust_only=True),
     ),
     # Where a turn goes when no variable says where: the DashScope API in either region,
     # and the Coding Plan's and Token Plan's own hosts in either, which is where the

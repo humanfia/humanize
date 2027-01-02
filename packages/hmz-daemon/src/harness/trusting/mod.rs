@@ -1,6 +1,6 @@
 //! Whether the user trusts the project settings that a session's CLI would read: the files that
 //! its harness's launchers name, from the session's directory up to its repository's root, or up
-//! to the machine's root where a CLI may read that far.
+//! to the machine's root where it is in none, the home's own files excepted.
 //!
 //! Each such file, or each setting of one that is named, is trusted on its own, by the digest of
 //! its path within the root and of what it holds or says: one that changes, or that comes after,
@@ -29,6 +29,23 @@ const HOPS: usize = 16;
 /// How deep, and how much, a directory that a launcher names is read.
 const DEEPEST: usize = 8;
 const MOST: usize = 4096;
+/// How many names are listed of such a directory at most, those left out with them.
+const LISTED: usize = 16 * MOST;
+/// What a tool keeps among the code of a directory, and changes as it is used: its version
+/// control, bytecode, dependencies and environments. None of it is counted, nor read.
+const KEPT: [&str; 7] = [
+    ".git",
+    ".hg",
+    ".svn",
+    "__pycache__",
+    "node_modules",
+    ".venv",
+    "venv",
+];
+
+fn kept(name: &str) -> bool {
+    KEPT.contains(&name) || name.ends_with(".pyc")
+}
 /// How much is read at most in one look.
 const MOST_READ: usize = 64 << 20;
 /// The settings key they are kept under.
@@ -506,14 +523,19 @@ enum Tree {
 }
 
 /// What a directory under `top` holds, whole, the links in it followed while they stay under
-/// `top`.
+/// `top`, and what a tool keeps in it left out.
 async fn tree(looks: &dyn Looks, top: &str, dir: &str, left: &mut usize) -> Result<Tree, Failure> {
     let mut said = Vec::new();
     // Each directory left: its path within `dir`, where it is, and how deep.
     let mut pending = vec![(String::new(), dir.to_owned(), 0)];
-    let mut many = 0;
+    let (mut many, mut listed) = (0, 0);
     while let Some((within, real, deep)) = pending.pop() {
-        let mut entries = looks.list(&real, MOST - many).await?;
+        let all = looks.list(&real, MOST.min(LISTED - listed)).await?;
+        listed += all.len();
+        if all.len() > MOST || listed > LISTED {
+            return Ok(Tree::Over);
+        }
+        let mut entries: Vec<_> = all.into_iter().filter(|one| !kept(&one.0)).collect();
         many += entries.len();
         if many > MOST {
             return Ok(Tree::Over);

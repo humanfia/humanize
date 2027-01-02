@@ -605,6 +605,7 @@ async fn crossed_in(
         .map(|(path, keys)| Launcher {
             path: path.to_owned(),
             keys: (!keys.is_empty()).then(|| keys.into_iter().map(str::to_owned).collect()),
+            ..Launcher::default()
         })
         .collect();
     let controller: Arc<dyn crate::seam::reach::Controller> = far.clone();
@@ -723,7 +724,7 @@ async fn a_cli_that_reads_no_settings_has_no_machine_asked() {
     // One that reads any cannot do without.
     let reads = Launcher {
         path: ".mcp.json".to_owned(),
-        keys: None,
+        ..Launcher::default()
     };
     let why = crosses(&[reads]).await.unwrap_err();
     assert_eq!(why.kind, "HarnessDropped");

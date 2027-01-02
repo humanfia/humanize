@@ -41,6 +41,13 @@ pub(super) async fn crosses(
     launchers: &[Launcher],
     (placement, runs): (&Spot, &Runs),
 ) -> Result<(), Failure> {
+    // What is named for trust alone runs where the work is.
+    let launchers: Vec<Launcher> = launchers
+        .iter()
+        .filter(|one| !one.trust_only)
+        .cloned()
+        .collect();
+    let launchers = launchers.as_slice();
     if runs.whither == Whither::There || launchers.is_empty() {
         return Ok(());
     }
@@ -274,6 +281,11 @@ mod tests {
 
     /// Whether a CLI that runs here may work on that one.
     async fn looked(far: &Arc<FakeController>) -> Result<(), Failure> {
+        looked_by(far, &[json!({"path": "a.json", "keys": ["hooks"]})]).await
+    }
+
+    /// The same, by those launchers.
+    async fn looked_by(far: &Arc<FakeController>, launchers: &[Value]) -> Result<(), Failure> {
         let placement = json!({
             "driver": "ssh", "provider": "box", "workdir": "/work",
             "anchor": {"target": "ssh://box", "workspace": "/work"},
@@ -283,12 +295,28 @@ mod tests {
             "unpacked": null, "skills": null, "answers": false, "fenced": true, "native": false,
             "tools": ["x"], "hook": ["x"],
         });
-        let launcher = json!({"path": "a.json", "keys": ["hooks"]});
         let placement = serde_json::from_value(placement).unwrap();
         let runs = serde_json::from_value(runs).unwrap();
-        let launchers = [serde_json::from_value(launcher).unwrap()];
+        let launchers: Vec<Launcher> = launchers
+            .iter()
+            .map(|one| serde_json::from_value(one.clone()).unwrap())
+            .collect();
         let far: Arc<dyn Controller> = far.clone();
         crosses(Some(&far), "acme", &launchers, (&placement, &runs)).await
+    }
+
+    /// REQ-DAEMON-101: what a launcher names for trust alone keeps no CLI from work elsewhere;
+    /// the same named as any other does.
+    #[tokio::test]
+    async fn req_daemon_101_what_is_named_for_trust_alone_does_not_refuse() {
+        let far = machine();
+        far.puts("/work/.claude/commands/x.md", b"Say `!ls`.");
+        let commands = json!({"path": ".claude/commands/", "trust_only": true});
+        let hooks = json!({"path": "a.json", "keys": ["hooks"]});
+        looked_by(&far, &[commands, hooks]).await.unwrap();
+        let commands = json!({"path": ".claude/commands/"});
+        let why = looked_by(&far, &[commands]).await.unwrap_err();
+        assert_eq!(why.kind, "UnsupportedOperation");
     }
 
     /// REQ-DAEMON-101: a line of YAML ends in more places to some that read it than to others.

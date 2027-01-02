@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz.drivers.harnessdriving import info
 from hmz.harnessdrivers._engine import backends
 
 if TYPE_CHECKING:
@@ -19,9 +20,19 @@ _CLAUDE = (".claude/settings.json", ".claude/settings.local.json")
 
 
 def _named(cli: str) -> dict[str, tuple[str, ...]]:
+    """Each file or directory named, with every setting of it named, once each."""
     profile = backends.named(cli)
     assert profile is not None
-    return {one.path: one.keys for one in profile.launchers}
+    named: dict[str, tuple[str, ...]] = {}
+    for one in profile.launchers:
+        named[one.path] = (*named.get(one.path, ()), *one.keys)
+    return named
+
+
+def _for_trust_alone(cli: str) -> set[tuple[str, tuple[str, ...]]]:
+    profile = backends.named(cli)
+    assert profile is not None
+    return {(one.path, one.keys) for one in profile.launchers if one.trust_only}
 
 
 @pytest.mark.parametrize("path", _CLAUDE)
@@ -126,6 +137,36 @@ def test_claude_names_the_directories_whose_hooks_servers_and_shell_it_runs() ->
 
 def test_qwen_names_its_commands_whose_prompts_run_shell() -> None:
     assert _named("qwen")[".qwen/commands/"] == ()
+
+
+def test_what_runs_where_the_work_is_is_named_for_trust_alone() -> None:
+    """What runs its shell where the work is counts for trust, not apart from the work.
+
+    A directory of prompts or of scripts a hook names, and a prompt's command: they count for
+    whether a project is trusted, and not before a CLI is run apart from its work.
+    """
+    assert _for_trust_alone("claude") == {
+        (f".claude/{kind}/", ()) for kind in ("skills", "agents", "commands", "hooks")
+    }
+    assert _for_trust_alone("qwen") == {(".qwen/commands/", ())}
+    for cli, name in (("opencode", "opencode"), ("mimo", "mimocode")):
+        configs = (f"{name}.json", f"{name}.jsonc", f".{name}/{name}.json")
+        assert _for_trust_alone(cli) == {
+            (f".{name}/command/", ()),
+            (f".{name}/commands/", ()),
+            *((config, ("command",)) for config in (*configs, f".{name}/{name}.jsonc")),
+        }
+    for profile in backends.harnesses():
+        if profile.name not in {"claude", "qwen", "opencode", "mimo"}:
+            assert not any(one.trust_only for one in profile.launchers), profile.name
+
+
+def test_a_launcher_named_for_trust_alone_says_so() -> None:
+    profile = backends.named("claude")
+    assert profile is not None
+    said = {one["path"]: one for one in info.profiled(profile)["launchers"]}
+    assert said[".claude/commands/"]["trust_only"] is True
+    assert said[".claude/settings.json"]["trust_only"] is False
 
 
 def test_mimo_names_a_server_of_claude_code_s_that_it_would_start() -> None:

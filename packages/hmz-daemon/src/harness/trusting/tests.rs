@@ -1,11 +1,15 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use super::*;
 use crate::coganchor::fake::{Does, FakeController};
+use crate::seam::env::{Command, Entry, EnvDriver, Hardware, Placement, Pty, Ran};
 use crate::seam::spot::Spot;
 use crate::wire::harness::{Runs, Whither};
 
@@ -23,6 +27,7 @@ fn launchers() -> Vec<Launcher> {
     .map(|(path, keys)| Launcher {
         path: path.to_owned(),
         keys: (!keys.is_empty()).then(|| keys.into_iter().map(str::to_owned).collect()),
+        ..Launcher::default()
     })
     .collect()
 }
@@ -204,6 +209,36 @@ async fn req_daemon_168_a_directory_is_told_by_all_it_holds() {
     assert_eq!(looked.untrusted(&held, ""), looked.untrustable());
 }
 
+/// REQ-DAEMON-168: what a tool keeps beside the code of a directory is not counted: its version
+/// control, bytecode, dependencies and environments. What is left of it still is.
+#[tokio::test]
+async fn req_daemon_168_what_tools_keep_in_a_directory_is_not_counted() {
+    let (_made, repo) = repository();
+    let plugins = Path::new(&repo).join(".acme/plugins");
+    write(&plugins.join("skill/run.py"), "1");
+    write(&plugins.join("skill/.git/index"), "a");
+    let held = trusting(&look(&repo).await);
+    write(&plugins.join("skill/.git/index"), "b");
+    write(&plugins.join("skill/__pycache__/run.cpython-312.pyc"), "c");
+    write(&plugins.join("skill/run.pyc"), "d");
+    for kept in [".hg", ".svn", "node_modules", ".venv", "venv"] {
+        write(&plugins.join("skill").join(kept).join("x"), "e");
+    }
+    assert_eq!(look(&repo).await.untrusted(&held, ""), [""; 0]);
+    write(&plugins.join("skill/run.py"), "2");
+    assert_eq!(look(&repo).await.untrusted(&held, ""), [".acme/plugins/"]);
+
+    // However much they hold.
+    let modules = plugins.join("skill/node_modules");
+    for one in 0..=MOST {
+        write(&modules.join(format!("{one}.js")), "f");
+    }
+    write(&modules.join("big.js"), &"g".repeat(LARGEST + 1));
+    let looked = look(&repo).await;
+    assert_eq!(looked.untrustable(), [""; 0]);
+    assert_eq!(looked.said(), [".acme/plugins/"]);
+}
+
 /// REQ-DAEMON-168: of a file whose settings are named, what those settings say is trusted: another
 /// setting of it that changes is not asked about again.
 #[tokio::test]
@@ -222,6 +257,7 @@ async fn req_daemon_168_what_a_setting_says_is_what_is_trusted() {
     let hooks = [Launcher {
         path: ".claude/settings.json".to_owned(),
         keys: Some(vec!["hooks.*.*.hooks.*".to_owned()]),
+        ..Launcher::default()
     }];
     let alone = looked(&Here, &repo, &Bounds::default(), &hooks)
         .await
@@ -463,7 +499,7 @@ async fn req_daemon_168_work_on_another_machine_is_trusted_by_its_machine() {
     far.makes("/work/repo/deep");
     far.puts("/work/repo/.claude/settings.json", HOOK.as_bytes());
     let (placement, runs) = far_session("/work/repo/deep");
-    let controller: std::sync::Arc<dyn crate::seam::reach::Controller> = far.clone();
+    let controller: Arc<dyn crate::seam::reach::Controller> = far.clone();
     let settings = tempfile::tempdir().unwrap();
     let kept = settings.path().join("settings.toml");
     let launching = launchers();
@@ -699,6 +735,148 @@ async fn req_daemon_168_a_file_of_another_machine_is_read_no_larger() {
     assert_eq!(why.kind, looks::TOO_LARGE);
 }
 
+/// A machine that runs what it is asked to, and answers nothing else: no file of it is read
+/// whole, nor asked about.
+struct Shell;
+
+fn unserved<T>() -> Result<T, Failure> {
+    Err(Failure::new("EnvError", "This double does not do that."))
+}
+
+#[async_trait::async_trait]
+impl EnvDriver for Shell {
+    fn driver(&self) -> &str {
+        "ssh"
+    }
+    fn provider(&self) -> &str {
+        ""
+    }
+    fn workdir(&self) -> &str {
+        "/"
+    }
+    fn spelled(&self) -> String {
+        "ssh@/".to_owned()
+    }
+    fn capabilities(&self) -> BTreeSet<String> {
+        BTreeSet::new()
+    }
+    fn hardware(&self) -> Hardware {
+        Hardware::default()
+    }
+    fn available(&self) -> bool {
+        true
+    }
+    fn placement(&self) -> Placement {
+        crate::seam::fake::placed("/")
+    }
+    async fn exec(
+        &self,
+        command: Command,
+        _: Option<Duration>,
+        _: &[(String, Option<String>)],
+    ) -> Result<Ran, Failure> {
+        let Command::Argv(argv) = command else {
+            return unserved();
+        };
+        let ran = std::process::Command::new(&argv[0])
+            .args(&argv[1..])
+            .output()
+            .unwrap();
+        Ok(Ran {
+            status: ran.status.code().unwrap_or(1),
+            stdout: String::from_utf8_lossy(&ran.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&ran.stderr).into_owned(),
+        })
+    }
+    async fn read(&self, _: &str) -> Result<Vec<u8>, Failure> {
+        unserved()
+    }
+    async fn write(&self, _: &str, _: &[u8]) -> Result<(), Failure> {
+        unserved()
+    }
+    async fn list(&self, _: &str) -> Result<Vec<Entry>, Failure> {
+        unserved()
+    }
+    async fn stat(&self, _: &str) -> Result<Entry, Failure> {
+        unserved()
+    }
+    async fn mkdir(&self, _: &str) -> Result<(), Failure> {
+        unserved()
+    }
+    async fn rename(&self, _: &str, _: &str) -> Result<(), Failure> {
+        unserved()
+    }
+    async fn remove(&self, _: &str) -> Result<(), Failure> {
+        unserved()
+    }
+    async fn pty(&self, _: Option<Vec<String>>, _: u16, _: u16) -> Result<Arc<dyn Pty>, Failure> {
+        unserved()
+    }
+    async fn subdir(&self, _: &str) -> Result<Arc<dyn EnvDriver>, Failure> {
+        unserved()
+    }
+    async fn worktree(
+        &self,
+        _: Option<&str>,
+        _: Option<&str>,
+    ) -> Result<Arc<dyn EnvDriver>, Failure> {
+        unserved()
+    }
+    async fn temp_clone(&self, _: &str, _: &str) -> Result<Arc<dyn EnvDriver>, Failure> {
+        unserved()
+    }
+    async fn destroy_temp_clone(&self, _: &str) -> Result<(), Failure> {
+        unserved()
+    }
+    async fn scratch(&self, _: &str) -> Result<Arc<dyn EnvDriver>, Failure> {
+        unserved()
+    }
+    async fn destroy_scratch(&self, _: &str) -> Result<(), Failure> {
+        unserved()
+    }
+    async fn snapshot(&self, _: Option<&str>) -> Result<String, Failure> {
+        unserved()
+    }
+    async fn rewind(&self, _: &str, _: bool) -> Result<(), Failure> {
+        unserved()
+    }
+    async fn snapshots(&self) -> Result<Vec<String>, Failure> {
+        unserved()
+    }
+    async fn released(&self) {}
+    async fn close(&self) {}
+}
+
+/// REQ-DAEMON-168: a file of another machine is read there no further than one past what is read,
+/// whatever it says it holds; what is no file is not read.
+#[tokio::test]
+async fn req_daemon_168_a_file_of_another_machine_is_read_no_further() {
+    let made = tempfile::tempdir().unwrap();
+    let dir = made.path().canonicalize().unwrap();
+    let bytes: Vec<u8> = (0..=255).collect();
+    fs::write(dir.join("all"), &bytes).unwrap();
+    let on = OnMachine(std::sync::Arc::new(Shell));
+    let all = dir.join("all").to_string_lossy().into_owned();
+    assert_eq!(on.read(&all, 256).await.unwrap(), bytes);
+    assert_eq!(on.read(&all, 255).await.unwrap_err().kind, looks::TOO_LARGE);
+    assert_eq!(on.read(&all, 0).await.unwrap_err().kind, looks::TOO_LARGE);
+    fs::write(dir.join("none"), "").unwrap();
+    let none = dir.join("none").to_string_lossy().into_owned();
+    assert_eq!(on.read(&none, 0).await.unwrap(), b"");
+    assert!(on.read(&dir.to_string_lossy(), 10).await.is_err());
+    symlink(dir.join("all"), dir.join("link")).unwrap();
+    assert!(
+        on.read(&dir.join("link").to_string_lossy(), 256)
+            .await
+            .is_err()
+    );
+    assert!(
+        on.read(&dir.join("gone").to_string_lossy(), 10)
+            .await
+            .is_err()
+    );
+}
+
 /// REQ-DAEMON-168: on another machine the work is looked at as on this one: up to the machine's
 /// root where it is in no repository, its user's home left out.
 #[tokio::test]
@@ -708,7 +886,7 @@ async fn req_daemon_168_another_machine_is_looked_at_as_this_one() {
     far.puts("/home/u/.claude/settings.json", HOOK.as_bytes());
     far.puts("/home/u/work/.mcp.json", SERVER.as_bytes());
     let (placement, runs) = far_session("~/work/deep");
-    let controller: std::sync::Arc<dyn crate::seam::reach::Controller> = far.clone();
+    let controller: Arc<dyn crate::seam::reach::Controller> = far.clone();
     let settings = tempfile::tempdir().unwrap();
     let kept = settings.path().join("settings.toml");
     let at = (&placement, &runs, Some("/home/u"));

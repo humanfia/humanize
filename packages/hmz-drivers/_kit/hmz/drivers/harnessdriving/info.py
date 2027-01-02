@@ -129,7 +129,8 @@ def profiled(profile: Profile) -> dict[str, Any]:
     said["ways"] = [_way(one) for one in profile.ways]
     said["signs"] = [{"fault": one.fault, "says": one.says} for one in profile.signs]
     said["launchers"] = [
-        {"path": one.path, "keys": list(one.keys)} for one in profile.launchers
+        {"path": one.path, "keys": list(one.keys), "trust_only": one.trust_only}
+        for one in profile.launchers
     ]
     return said
 

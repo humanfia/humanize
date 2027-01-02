@@ -5,13 +5,16 @@ use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 
 use crate::coganchor::anchor::Anchor;
 use crate::coganchor::failure::{errno, is_gone};
 use crate::seam::Failure;
-use crate::seam::env::{EntryKind, EnvDriver};
+use crate::seam::env::{Command, EntryKind, EnvDriver};
 
 /// What a path is, a link not followed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,6 +194,13 @@ impl Looks for Far<'_> {
 /// Another machine, through an environment opened on it.
 pub(crate) struct OnMachine(pub Arc<dyn EnvDriver>);
 
+/// Prints no more of a file than is asked, as base64: a file alone, no link.
+const READS: &str = r#"if [ -h "$1" ] || [ ! -f "$1" ]; then echo "it is not a file" >&2; exit 1; fi
+if [ ! -r "$1" ]; then echo "it cannot be read" >&2; exit 1; fi
+head -c "$2" -- "$1" | base64"#;
+/// How long a file is read for there.
+const READING: Duration = Duration::from_secs(60);
+
 #[async_trait]
 impl Looks for OnMachine {
     async fn is(&self, path: &str) -> Result<Is, Failure> {
@@ -210,16 +220,26 @@ impl Looks for OnMachine {
             .collect())
     }
 
-    /// Not read where it says it is larger than `most`.
+    /// Read there no further than one past `most`, by what the machine has to read with.
     async fn read(&self, path: &str, most: usize) -> Result<Vec<u8>, Failure> {
-        let entry = self.0.stat(path).await?;
-        if entry.kind != EntryKind::File {
-            return Err(Failure::new("EnvError", format!("{path} is not a file")));
+        let argv = [
+            "/bin/sh",
+            "-c",
+            READS,
+            "sh",
+            path,
+            &most.saturating_add(1).to_string(),
+        ];
+        let argv = argv.map(str::to_owned).to_vec();
+        let ran = self.0.exec(Command::Argv(argv), Some(READING), &[]).await?;
+        if ran.status != 0 {
+            let why = ran.stderr.trim();
+            return Err(Failure::new("EnvError", format!("{path}: {why}")));
         }
-        if entry.size > u64::try_from(most).unwrap_or(u64::MAX) {
-            return Err(too_large(path));
-        }
-        let said = self.0.read(path).await?;
+        let text: String = ran.stdout.split_whitespace().collect();
+        let said = STANDARD
+            .decode(text)
+            .map_err(|why| Failure::new("EnvError", format!("{path}: {why}")))?;
         if said.len() > most {
             return Err(too_large(path));
         }
