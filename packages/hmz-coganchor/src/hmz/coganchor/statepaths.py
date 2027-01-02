@@ -16,8 +16,10 @@ import shutil
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from hmz.coganchor.fence.judged import Judged
+
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.harnessed import Mirroring
@@ -228,15 +230,12 @@ def programs(name: str, fence: Fence | None = None) -> list[str]:
     if resolved is None:
         return []
     written = resolved.local_paths if fence is None else (*fence.write, fence.tmp)
-    roots = {os.path.normpath(one) for one in written if one}
-    roots |= {os.path.realpath(one) for one in roots}
+    # Each as the system judges it: on a Mac one path goes by many names.
+    roots = _judged(one for one in written if one)
 
     def reached(path: str) -> bool:
-        path = os.path.normpath(path)
-        return any(
-            path == root or path.startswith(root.rstrip(os.sep) + os.sep)
-            for root in roots
-        )
+        is_ = Judged.of(os.path.normpath(path))
+        return any(is_.is_under(root) for root in roots)
 
     state = set(resolved.local_paths)
     found = [
@@ -308,10 +307,12 @@ def _trees(paths: Iterable[str]) -> list[str]:
     """
     from pathlib import Path
 
-    homes = (Path.home(), Path.home().resolve())
+    home = os.path.normpath(Path.home())
+    homes = _judged([home])
 
     def holding_home(directory: Path) -> bool:
-        return any(home.is_relative_to(directory) for home in homes)
+        at = Judged.of(os.path.normpath(directory))
+        return any(one.is_under(at) for one in homes)
 
     found: list[str] = []
     for program in paths:
@@ -421,29 +422,41 @@ def held(
     Returns:
       The paths to keep to reading.
     """
-
-    def spelled(named: Iterable[str | os.PathLike[str]]) -> set[str]:
-        normal = {os.path.normpath(str(one)) for one in named}
-        return normal | {os.path.realpath(one) for one in normal}
-
-    def beneath(path: str, root: str) -> bool:
-        return path.startswith(root.rstrip(os.sep) + os.sep)
-
-    roots = spelled(own)
-    asked = spelled(fence.requested if fence.drawn else fence.write)
+    # Each as the system judges it, where the fence is put up here: on a Mac one path goes by
+    # many names. One of another machine is compared as it is said, as all of that fence is.
+    judge = Judged.of if here else Judged.elsewhere
+    roots = _judged(own, judge)
+    asked = _judged(fence.requested if fence.drawn else fence.write, judge)
 
     def kept(path: str) -> bool:
+        is_ = judge(path)
         if (
-            not any(beneath(path, root) for root in roots)
-            or any(root == path or beneath(root, path) for root in roots)
-            or any(path == one or beneath(path, one) for one in asked)
+            not any(is_.is_under(root) for root in roots)
+            or any(root.is_under(is_) for root in roots)
+            or any(is_.is_granted_by(one) for one in asked)
         ):
             return False
-        return not here or os.path.lexists(path) or os.path.dirname(path) in roots
+        return (
+            not here or os.path.lexists(path) or judge(os.path.dirname(path)) in roots
+        )
 
     paths = list(paths)
     led = [link for one in paths for link in _led(one)]
-    return sorted(path for path in spelled([*paths, *led]) if kept(path))
+    return sorted(path for path in _spelled([*paths, *led]) if kept(path))
+
+
+def _spelled(named: Iterable[str | os.PathLike[str]]) -> set[str]:
+    """These, each as it is named and where its links lead."""
+    normal = {os.path.normpath(str(one)) for one in named}
+    return normal | {os.path.realpath(one) for one in normal}
+
+
+def _judged(
+    named: Iterable[str | os.PathLike[str]],
+    judge: Callable[[str], Judged] = Judged.of,
+) -> list[Judged]:
+    """These, each as it is named and where its links lead, as the system judges it."""
+    return [judge(one) for one in sorted(_spelled(named))]
 
 
 def _expand(path: str) -> str:
