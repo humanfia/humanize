@@ -150,7 +150,7 @@ hmz machine rm docker sandbox
 | `hmz machine add DRIVER NAME [FIELD=VALUE...]` | Adds a machine of any driver. Pass `auto=true` or `auto=false` to opt in or out of auto-selection. With `--replace`, changes a saved one and keeps the fields you do not set. |
 | `hmz machine check DRIVER NAME` | Has the machine's driver check it and prints what it has. Exits with status 1 if it did not answer. |
 | `hmz machine discover DRIVER [--source PATH]` | Lists the machines a driver finds set up already, such as the hosts of your SSH config. |
-| `hmz machine import DRIVER [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
+| `hmz machine import DRIVER [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. Says which it leaves out, and why. |
 | `hmz machine rm DRIVER NAME` | Removes a machine. |
 
 Each value is read by the type the driver's schema gives its field. Repeat a field for each item of a list (`gpus=0 gpus=1`), and write `FIELD=KEY=VALUE` for a mapping (`options=Compression=yes`). `workdir` and `fallback` are every runtime's own. See the [CLI reference](../reference/cli.md#hmz-machine).

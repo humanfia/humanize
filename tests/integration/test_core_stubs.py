@@ -148,7 +148,15 @@ def _held(package: str, stubs: Path, allowlist: Path | None) -> None:
     assert done.returncode == 0, done.stdout + done.stderr
 
 
-def test_an_earlier_driver_still_finds_a_name_the_engine_offers_no_more() -> None:
+def test_the_engine_offers_what_its_stub_lists() -> None:
+    """And hands through no other name, as for a driver of an earlier release."""
     engine = importlib.import_module("hmz.harnessdrivers.engine")
-    assert engine.ReflectiveToolProtocol.__name__ == "ReflectiveToolProtocol"
-    assert "ReflectiveToolProtocol" not in engine.__all__
+    stub = ROOT / "protocol/harnessdriver/sdk/hmz/harnessdrivers/engine.pyi"
+    (listed,) = (
+        ast.literal_eval(one.value)
+        for one in ast.parse(stub.read_text()).body
+        if isinstance(one, ast.Assign) and ast.unparse(one.targets[0]) == "__all__"
+    )
+    assert sorted(engine.__all__) == sorted(listed)
+    assert [one for one in listed if not hasattr(engine, one)] == []
+    assert set(vars(engine)["_WRITTEN"]) <= set(listed)

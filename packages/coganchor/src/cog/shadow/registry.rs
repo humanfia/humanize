@@ -80,7 +80,7 @@ pub(super) fn prepare_in(
             format!(
                 "{shown} already contains files and is not a Humanize mirror. \
                  Humanize replaces this directory with the target's contents and \
-                 would delete them. Use an empty directory, or pass --force."
+                 would delete them. Use an empty directory."
             ),
         ));
     }

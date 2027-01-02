@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.cli._internal.words import t
@@ -320,25 +321,24 @@ def run_discover(call: Call) -> None:
     )
 
 
+def _alias(one: Any) -> str:
+    """What a machine is called where its driver found it."""
+    return str(one.config.get("alias") or one.name)
+
+
 def run_import(call: Call) -> None:
     """Import discovered machines into settings."""
     from hmz.sdk import Refused
 
     machines = _family(call)
     found = machines.discover(call.driver, _source(call), whole("."))
+    # An alias is one host's own, where a name may be made of several.
     offered: dict[str, Any] = {}
-    for one in found:
-        for key in (str(one.config.get("alias") or ""), one.name):
-            if key:
-                offered.setdefault(key, one)
-    wanted: list[str] = list(call.names or ()) or [
-        key
-        for key in dict.fromkeys(
-            str(one.config.get("alias") or "") or one.name for one in found
-        )
-        if key
-    ]
-    if missing := [one for one in wanted if one not in offered]:
+    for key, one in [(_alias(one), one) for one in found] + [
+        (one.name, one) for one in found
+    ]:
+        offered.setdefault(key, one)
+    if missing := [one for one in call.names or () if one not in offered]:
         raise Refused(
             t(
                 "The {driver} driver found no {names}.",
@@ -347,25 +347,72 @@ def run_import(call: Call) -> None:
             ),
             code=400,
         )
-    listed = machines.list()
-    saved = {one.name: one for one in listed.machines if one.driver == call.driver}
+    alike: dict[str, list[Any]] = {}
+    for one in [offered[key] for key in call.names] if call.names else found:
+        under = alike.setdefault(one.name, [])
+        if not any(one is other for other in under):
+            under.append(one)
+    saved = {
+        one.name: one for one in machines.list().machines if one.driver == call.driver
+    }
+    # All of it is decided before any is saved.
     writing: list[tuple[Any, MachineRecord | None]] = []
-    for key in dict.fromkeys(wanted):
-        one = offered[key]
-        there = saved.get(one.name)
-        if not one.name or (there is not None and not call.update):
-            continue
-        if there is not None and there.made != "imported":
-            if call.names:
-                raise Refused(
-                    t(
-                        "{name} was typed in, and an import does not write over it.",
-                        name=one.name,
-                    ),
-                    code=400,
+    passed: list[str] = []
+    for name, under in alike.items():
+        there = saved.get(name)
+        # The one it was imported from, where that is there, and else the first.
+        taken = next(
+            (one for one in under if there and _alias(one) == _alias(there)), under[0]
+        )
+        left = [
+            t(
+                "{alias} was not imported: {other} is found under the same name, {name}.",
+                alias=_alias(one),
+                other=_alias(taken),
+                name=name,
+            )
+            for one in under
+            if one is not taken
+        ]
+        if not name:
+            left = [
+                t(
+                    "{alias} was not imported: no name can be made of it.",
+                    alias=_alias(one) or "?",
                 )
-            continue
-        writing.append((one, there))
+                for one in under
+            ]
+        elif there is not None and there.made != "imported":
+            typed = t(
+                "{name} was typed in, and an import does not write over it.", name=name
+            )
+            if call.update:
+                left = [typed]
+            else:
+                passed.append(typed)
+        elif there is not None and not call.update:
+            passed.append(
+                t(
+                    "{name} was not imported: it is saved already, and --update refreshes it.",
+                    name=name,
+                )
+                if _alias(there) == _alias(taken)
+                # Updated, it would be another host from then on.
+                else t(
+                    "{alias} was not imported: {name} is saved already, from {other}.",
+                    alias=_alias(taken),
+                    name=name,
+                    other=_alias(there),
+                )
+            )
+        else:
+            writing.append((taken, there))
+        if left and call.names:
+            raise Refused(" ".join(left), code=400)
+        passed += left
+    if not (call.quiet or call.json):
+        for why in passed:
+            print(f"hmz {' '.join(call.path)}: {why}", file=sys.stderr)
     after: Listed | None = None
     for one, there in writing:
         set_kwargs: dict[str, Any] = {

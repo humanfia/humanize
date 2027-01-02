@@ -168,8 +168,15 @@ def test_a_kept_session_the_clis_home_went_on_with_is_not_put_back(
 
     assert later.returncode != 0
     assert f"another copy of conversation {told['session']} is kept at" in later.stderr
+    assert "turn the setting sessions_in_epic on" in later.stderr
     assert held.read_bytes() == went_on
     assert len(started(tmp_path)) == 1
+
+    # Which is what goes on with it, from where its state kept it.
+    setting("sessions_in_epic", value=True)
+    assert "mango" not in _said(_remembers(tmp_path, "-p", "step=continue", "--resume"))
+    assert held.read_bytes() == went_on
+    assert len(started(tmp_path)) == 2
 
 
 # ------------------------------------------------------------------------------------ chats
