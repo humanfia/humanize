@@ -554,11 +554,11 @@ impl Fence {
         }
         let mut writing: Vec<String> = DEVICES.iter().map(|one| (*one).to_owned()).collect();
         writing.extend(accelerators());
-        let least = reading.iter().chain(&writing);
-        let least: Vec<Judged> = least.map(|one| Judged::of(&absolute(one))).collect();
         reading.extend(read.iter().cloned());
         writing.extend(write.iter().cloned());
-        let fence = fence.at(&held, &least);
+        let besides = reading.iter().chain(&writing);
+        let besides = besides.flat_map(|one| ways_to(Judged::of(&absolute(one))));
+        let fence = fence.at(&held, &besides.collect::<Vec<_>>());
         Ok(fence.granting(&reading, &writing, &[], &[]))
     }
 
@@ -567,8 +567,8 @@ impl Fence {
     /// Shallowest first, so that each is set against what those above it already gave: a level
     /// wider than that is granted and one narrower carved out. Retain explicit writes
     /// even under another write: Landlock may have to withdraw that ancestor. What a rule keeps out
-    /// of reach beneath one of `least`, granted whatever the rules, is carved out of that too.
-    fn at(&self, held: &[Laid], least: &[Judged]) -> Fence {
+    /// of reach beneath one of `besides`, granted whatever the rules, is carved out of that too.
+    fn at(&self, held: &[Laid], besides: &[Judged]) -> Fence {
         let mut order: Vec<&Laid> = held.iter().collect();
         order.sort_by_key(|(is, _)| is.depth());
         // Whether what comes by way of a volume, as this does, is held to less than `want` there.
@@ -576,6 +576,11 @@ impl Fence {
             let way = is.way();
             let mut held = held.iter().filter(|(one, _)| way.contains(one));
             held.any(|(_, access)| rank(access).unwrap_or(0) < want)
+        };
+        // Beneath, and not there itself: at one path the grant decides.
+        let is_opened = |is: &Judged| {
+            let mut ways = ways_to(is.clone()).into_iter();
+            ways.any(|is| besides.iter().any(|one| is != *one && is.is_under(one)))
         };
         let mut fence = self.clone();
         let mut levels = fence.levels();
@@ -602,9 +607,7 @@ impl Fence {
                     fence.keep.push(path);
                     levels.carve(is, 1);
                 }
-            } else if want < most
-                || want == 0 && least.iter().any(|one| is != one && is.is_under(one))
-            {
+            } else if want < most || is_opened(is) {
                 fence.deny.push(path);
                 levels.carve(is, 0);
             }
@@ -1274,6 +1277,12 @@ fn compiled(rules: &[(String, String)], dots: &[String], home: &str) -> Result<V
         }
     }
     Ok(held)
+}
+
+/// A path, and where its links lead, which may be beneath another than it is itself.
+fn ways_to(is: Judged) -> Vec<Judged> {
+    let led = Judged::of(&realpath(is.at()));
+    if led == is { vec![is] } else { vec![is, led] }
 }
 
 /// The access compiled rules give a path: that of the deepest one it is at or beneath, and

@@ -723,8 +723,11 @@ impl Composer {
             .chain(outside)
             .flat_map(|one| [led(&one), judged(&one)]);
         let whole: Vec<_> = whole.collect();
-        let mut carved = ruled.deny.iter().chain(&ruled.keep).chain(&ruled.read);
-        let within = |cut: &&String| {
+        // What nothing grants by the rules a home of its own would hold too.
+        let shut = ruled.shut.iter().map(Judged::said);
+        let carved = ruled.deny.iter().chain(&ruled.keep).chain(&ruled.read);
+        let mut carved = carved.map(String::as_str).chain(shut);
+        let within = |cut: &&str| {
             let cut = Path::new(cut);
             let names = [judged(cut), led(cut)];
             (names.iter()).any(|cut| whole.iter().any(|one| cut.is_under(one)))

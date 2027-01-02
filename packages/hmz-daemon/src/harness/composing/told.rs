@@ -331,15 +331,14 @@ impl<'a> Plainly<'a> {
     }
 
     /// What a path of the tree may be had as: `None` where the state of a CLI, or a second directory,
-    /// says so and no rule.
+    /// says so and no rule. In that state a rule does where it keeps something out of reach.
     pub(crate) fn level(&self, at: &str) -> Option<usize> {
-        if [&self.plain.state, &self.plain.second]
-            .iter()
-            .any(|one| beneath(at, one))
-        {
+        let (path, level) = over(&self.laid, at);
+        let state = &self.plain.state;
+        let is_kept = level == 0 && path != state && beneath(path, state);
+        if beneath(at, &self.plain.second) || beneath(at, state) && !is_kept {
             return None;
         }
-        let (path, level) = over(&self.laid, at);
         let mut written = self.written.iter();
         let is_written = written.any(|one| beneath(at, one) && one.len() >= path.len());
         Some(if is_written { 2 } else { level })
@@ -726,6 +725,21 @@ pub(crate) const GIVEN: &[Given] = &[
         ],
     ),
     (
+        "the state of a CLI opens nothing that is kept in it",
+        &[
+            ("/", "none"),
+            (".", "write"),
+            ("@/STATE/kept", "none"),
+            ("%/state/kept/given", "read"),
+        ],
+        &[
+            ("@/state/x", "write"),
+            ("@/state/kept/x", "none"),
+            ("@/state/kept/given/x", "read"),
+            ("@/u/x", "none"),
+        ],
+    ),
+    (
         "a name near to another is not that one",
         &[("/", "read"), ("@/u", "write"), ("@/u/PRIVATE", "none")],
         &[
@@ -746,6 +760,7 @@ pub(crate) const TREE: &[&str] = &[
     "u/private.ini",
     "u/pr\u{131}vate.ini",
     "elsewhere",
+    "state/kept/given",
 ];
 
 /// One of [`GIVEN`]'s paths: `@` is the tree, and `%` the same by its volume.

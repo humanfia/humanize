@@ -735,3 +735,45 @@ fn grants_nothing_through_a_link() {
         assert_eq!(levels(&drawn, &at, &at), ["none"; 2], "{said_as}");
     }
 }
+
+/// What a CLI writes whatever the rules opens nothing that a rule keeps in it, where that is kept
+/// beneath another such rule too, and by whatever link the one or the other is said.
+#[test]
+fn the_state_of_a_cli_opens_nothing_that_is_kept_in_it() {
+    let _held = seat::hold(Some(Vec::new()), None);
+    let (_tree, root, _put) = tree(&within(), Some(true), &["u/state/kept", "u/beside"]);
+    std::os::unix::fs::symlink(format!("{root}/u/state"), format!("{root}/u/link")).unwrap();
+    for above in ["none", "read"] {
+        for (state, kept) in [
+            ("u/state", "@/u/state/kept"),
+            ("u/link", "@/u/state/kept"),
+            ("u/state", "@/u/link/kept"),
+            ("u/link", "@/u/link/kept"),
+        ] {
+            let rules = [("/", above), (kept, "none")];
+            let said = Said {
+                state: format!("{root}/{state}"),
+                ..said(&root, &rules, "elsewhere")
+            };
+            let drawn = drawn(&said, true).unwrap();
+            for (at, level) in [
+                ("state/x", "write"),
+                ("state/kept/x", "none"),
+                ("beside/x", above),
+            ] {
+                let at = format!("{root}/u/{at}");
+                let [cog, profile] = levels(&drawn, &at, &at);
+                assert_eq!(cog, level, "{at} of {said:?}");
+                // The profile has a state that is a link by that name, and where it leads is added
+                // as the wall is put up.
+                let is_led = state == "u/link" && level == "write";
+                assert!(is_led || profile == level, "{at} of {said:?}: {profile}");
+            }
+        }
+        // At the very path of the state it is granted, as it is wherever it lies.
+        let rules = [("/", above), ("@/state", "none")];
+        let drawn = drawn(&said(&root, &rules, "elsewhere"), true).unwrap();
+        let at = format!("{root}/state/x");
+        assert_eq!(levels(&drawn, &at, &at), ["write"; 2], "{above}");
+    }
+}

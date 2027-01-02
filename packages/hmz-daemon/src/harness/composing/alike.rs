@@ -361,3 +361,45 @@ fn what_the_system_does_not_tell_of_is_refused() {
         );
     }
 }
+
+/// What a CLI writes whatever the rules opens nothing that a rule keeps in it, where that is kept
+/// beneath another such rule too, and by whatever link the one or the other is said.
+#[test]
+fn the_state_of_a_cli_opens_nothing_that_is_kept_in_it() {
+    let (_tree, root, _put) = tree(&within(), Some(true), &["u/state/kept", "u/beside"]);
+    std::os::unix::fs::symlink(format!("{root}/u/state"), format!("{root}/u/link")).unwrap();
+    for above in ["none", "read"] {
+        for (state, kept) in [
+            ("u/state", "@/u/state/kept"),
+            ("u/link", "@/u/state/kept"),
+            ("u/state", "@/u/link/kept"),
+            ("u/link", "@/u/link/kept"),
+        ] {
+            let rules = [("/", above), (kept, "none")];
+            let said = Said {
+                state: format!("{root}/{state}"),
+                ..said(&root, &rules, "elsewhere")
+            };
+            let fence = fenced(&said).unwrap();
+            // The controller is told of it, and that alone.
+            assert_eq!(fence.deny, [placed(&root, kept)], "{said:?}");
+            let seen = Seen::of(&fence);
+            for (at, want) in [
+                ("state/x", "write"),
+                ("state/kept/x", "none"),
+                ("beside/x", above),
+            ] {
+                let at = format!("{root}/u/{at}");
+                assert_eq!(given_of(&seen, &at), want, "{at} of {said:?}");
+            }
+        }
+        // At the very path of the state it is granted, as it is wherever it lies.
+        let rules = [("/", above), ("@/state", "none")];
+        let seen = drawn(&said(&root, &rules, "elsewhere")).unwrap();
+        assert_eq!(
+            given_of(&seen, &format!("{root}/state/x")),
+            "write",
+            "{above}"
+        );
+    }
+}

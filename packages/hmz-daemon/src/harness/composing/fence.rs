@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::judged::{Judged, Levels};
-use super::paths::{real, text};
+use super::paths::{led, real, text};
 use crate::coganchor::fence as anchor;
 use crate::wire::Fault;
 use crate::wire::harness::{Access, ErrorKind, Permission, Preset};
@@ -145,6 +145,13 @@ pub struct Fence {
     /// Where copies of credentials are kept for what it holds to read.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub stage: String,
+    /// What its rules keep out of reach where nothing was granted above it: carved out once anything
+    /// is. For this process alone, as what is carved out is all there is to tell.
+    #[serde(skip)]
+    pub(crate) shut: Vec<Judged>,
+    /// Whether its paths are another machine's, whose links are not followed here.
+    #[serde(skip)]
+    pub(crate) is_elsewhere: bool,
 }
 
 /// What of this machine a fence is drawn by.
@@ -394,6 +401,7 @@ impl Fence {
             requested: if works { vec![at] } else { Vec::new() },
             temporary: machine.temporary.clone(),
             drawn: rules,
+            is_elsewhere: machine.is_elsewhere,
             ..Self::default()
         };
         fence.grants(&[], &writes);
@@ -401,21 +409,15 @@ impl Fence {
         let reads: Vec<_> = system.chain(developer()).collect();
         let devices = DEVICES.iter().map(|one| (*one).to_owned());
         let writes: Vec<_> = devices.chain(accelerators()).collect();
-        let least: Vec<_> = reads.iter().chain(&writes).map(|one| judge(one)).collect();
-        fence.rules(laid_out, judge, &least);
+        fence.rules(laid_out, judge);
         fence.grants(&reads, &writes);
         Ok(fence)
     }
 
     /// Holds each path that rules land on to its access, the shallowest first: what is wider than
-    /// it has by then is granted, and what is narrower carved out: of `least` too, which is granted
-    /// whatever the rules.
-    fn rules(
-        &mut self,
-        mut laid: Vec<(Judged, Access)>,
-        judge: fn(&str) -> Judged,
-        least: &[Judged],
-    ) {
+    /// it has by then is granted, and what is narrower carved out: of what is granted after too,
+    /// whatever the rules ([`Self::grants`]).
+    fn rules(&mut self, mut laid: Vec<(Judged, Access)>, judge: fn(&str) -> Judged) {
         laid.sort_by_key(|(path, _)| path.depth());
         let kept = laid.iter().filter(|(_, access)| *access == Access::None);
         let kept: Vec<_> = kept.map(|(path, _)| path.clone()).collect();
@@ -425,7 +427,6 @@ impl Fence {
         for (is, access) in laid {
             let (has, most) = (levels.rank(&is), levels.most(&is));
             let path = is.said().to_owned();
-            let is_opened = || least.iter().any(|one| is != *one && is.is_under(one));
             match access {
                 Access::Write => {
                     self.requested.push(path.clone());
@@ -444,11 +445,11 @@ impl Fence {
                         levels.carve(&is, 1);
                     }
                 }
-                Access::None if most != 0 || is_opened() => {
+                Access::None if most != 0 => {
                     self.deny.push(path);
                     levels.carve(&is, 0);
                 }
-                _ => {}
+                Access::None => self.shut.push(is),
             }
         }
         self.settles();
@@ -470,11 +471,39 @@ impl Fence {
         self.keep.retain(|one| !self.deny.contains(one));
     }
 
-    /// Lets more through, whatever is carved out above it.
+    /// Lets more through, whatever is carved out above it. What a rule keeps out of reach beneath it
+    /// stays so.
     pub fn grants(&mut self, read: &[String], write: &[String]) {
+        self.carves_beneath(read.iter().chain(write));
         self.read.extend_from_slice(read);
         self.write.extend_from_slice(write);
         self.settles();
+    }
+
+    /// Carves out what a rule keeps beneath any of these, by its name or by where a link leads, and
+    /// not at one itself, where the grant decides.
+    fn carves_beneath<'a>(&mut self, granted: impl Iterator<Item = &'a String>) {
+        if self.shut.is_empty() {
+            return;
+        }
+        let ways = |is: Judged| match self.is_elsewhere {
+            true => vec![is],
+            false => vec![led(Path::new(is.at())), is],
+        };
+        let judge = match self.is_elsewhere {
+            true => Judged::elsewhere,
+            false => Judged::of,
+        };
+        let granted: Vec<_> = granted.flat_map(|one| ways(judge(one))).collect();
+        let is_opened = |is: &Judged| {
+            let mut ways = ways(is.clone()).into_iter();
+            ways.any(|is| granted.iter().any(|one| is != *one && is.is_under(one)))
+        };
+        let (opened, shut) = self.shut.iter().cloned().partition(is_opened);
+        let opened: Vec<Judged> = opened;
+        self.shut = shut;
+        let opened = opened.iter().map(|one| one.said().to_owned());
+        self.deny.extend(opened);
     }
 
     /// Holds these to reading.

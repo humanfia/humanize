@@ -128,6 +128,51 @@ async fn req_hrndrv_050_a_program_is_held_to_the_permission_of_its_session() {
     assert_eq!(all, least);
 }
 
+/// REQ-HRNDRV-050: what a rule keeps out of reach in the state of its CLI, or in what its driver
+/// says that it needs, is opened by neither, where all about it is out of reach too.
+#[tokio::test]
+async fn req_hrndrv_050_what_a_cli_needs_opens_nothing_that_is_kept_in_it() {
+    for above in ["/", "home"] {
+        let one = One::of(written(), |world, opened| {
+            for name in ["home/.x/kept", "home/.more/kept", "home/other"] {
+                std::fs::create_dir_all(world.at(name)).unwrap();
+                std::fs::write(world.at(&format!("{name}/a")), "held").unwrap();
+            }
+            std::fs::write(world.at("home/.x/a"), "held").unwrap();
+            let rules = [
+                (above, "none"),
+                ("work", "write"),
+                ("home/.x/kept", "none"),
+                ("home/.more/kept", "none"),
+            ];
+            let at = |path: &str| match path {
+                "/" => path.to_owned(),
+                _ => world.at(path),
+            };
+            let rules = rules.map(|(path, access)| json!({"path": at(path), "access": access}));
+            opened.permission.granular = serde_json::from_value(json!(rules)).unwrap();
+        });
+        for (at, is_read) in [
+            ("home/.x/a", true),
+            ("home/.x/kept/a", false),
+            ("home/other/a", false),
+        ] {
+            let asked = json!({"session_id": "s", "path": one.at(at)});
+            let said = one.pair.asks("work.read", asked).await;
+            assert_eq!(said.is_ok(), is_read, "{at} beneath {above}: {said:?}");
+        }
+        let needs = json!({"needs": {"write": [one.at("home/.more")]}});
+        let (plain, more) = (json!({}), needs);
+        for (asked, is_more) in [(plain, false), (more, true)] {
+            let turn = one.starts(asked).await.unwrap();
+            let deny = listed(&policy(&turn), "deny");
+            assert!(deny.contains(&one.at("home/.x/kept")), "{above}: {deny:?}");
+            let is_kept = deny.contains(&one.at("home/.more/kept"));
+            assert_eq!(is_kept, is_more, "{above}: {deny:?}");
+        }
+    }
+}
+
 /// A directory its driver says that it writes is made first, as no fence lets that be made which it
 /// was not put up around: but no file, nor anything for a program that nothing holds.
 #[tokio::test]
@@ -1519,6 +1564,27 @@ async fn a_native_program_has_no_home_of_what_is_kept_from_it() {
         assert_eq!(ran.map(drop), said.map_err(str::to_owned), "{access}");
         // With none, that sandbox is chosen as before.
         assert!(one.starts(json!({"native": true})).await.is_ok());
+    }
+}
+
+/// Nor where the permission keeps it beneath what it keeps besides.
+#[tokio::test]
+async fn a_native_program_has_no_home_of_what_is_kept_twice_from_it() {
+    let chosen: &Value = Box::leak(Box::new(json!({"sandbox": {"native": ["x"]}})));
+    for (is_kept, said) in [(true, Err("HarnessSandboxed")), (false, Ok(()))] {
+        let one = One::of(written(), |world, opened| {
+            opened.settings = chosen;
+            std::fs::write(world.at("home/.x/config.toml"), "theirs").unwrap();
+            let mut kept = vec![json!({"path": world.at("home"), "access": "none"})];
+            if is_kept {
+                kept.push(json!({"path": world.at("home/.x/config.toml"), "access": "none"}));
+            }
+            opened.permission.granular = serde_json::from_value(json!(kept)).unwrap();
+        });
+        let home = one.pair.asks("home.open", json!({"session_id": "s"})).await;
+        let home = home.unwrap()["home"].clone();
+        let ran = one.starts(json!({"native": true, "home": home})).await;
+        assert_eq!(ran.map(drop), said.map_err(str::to_owned), "{is_kept}");
     }
 }
 
