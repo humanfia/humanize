@@ -301,6 +301,17 @@ async fn req_daemon_168_a_worktree_is_of_the_repository_it_is_a_worktree_of() {
     let looked = look(&tree.to_string_lossy()).await;
     assert_eq!(looked.root, repo);
     assert_eq!(looked.untrusted(&held, ""), [""; 0]);
+
+    // One whose `.git` names another kind of directory is a repository of its own.
+    let module = made.path().canonicalize().unwrap().join("module");
+    let gitdir = Path::new(&repo).join(".git/modules/module");
+    write(&gitdir.join("HEAD"), "ref: refs/heads/main\n");
+    write(
+        &module.join(".git"),
+        &format!("gitdir: {}\n", gitdir.display()),
+    );
+    let module = module.to_string_lossy();
+    assert_eq!(look(&module).await.root, module);
 }
 
 fn far_session(workdir: &str) -> (Spot, Runs) {

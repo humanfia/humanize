@@ -201,7 +201,7 @@ async fn directories(
 }
 
 /// The root of the repository whose top is `top`: that of the checkout a worktree is of, where
-/// its `.git` says so.
+/// its `.git` names a directory among that checkout's worktrees, as git makes them.
 async fn root(looks: &dyn Looks, top: &str) -> Result<String, Failure> {
     let dot = paths::join(top, ".git");
     if looks.is(&dot).await? != Is::File {
@@ -215,12 +215,10 @@ async fn root(looks: &dyn Looks, top: &str) -> Result<String, Failure> {
         return Ok(top.to_owned());
     };
     let gitdir = paths::normal(&paths::join(top, gitdir.trim()));
-    let Ok(common) = looks.read(&paths::join(&gitdir, "commondir"), 4096).await else {
-        return Ok(top.to_owned());
-    };
-    let common = String::from_utf8_lossy(&common);
-    let common = paths::normal(&paths::join(&gitdir, common.trim()));
-    if paths::name(&common) != ".git" || looks.is(&common).await? != Is::Dir {
+    let worktrees = paths::parent(&gitdir);
+    let common = paths::parent(&worktrees);
+    let named = paths::name(&worktrees) == "worktrees" && paths::name(&common) == ".git";
+    if !named || looks.is(&common).await? != Is::Dir {
         return Ok(top.to_owned());
     }
     Ok(paths::parent(&common))
