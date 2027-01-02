@@ -59,7 +59,7 @@
   {
    "error": {
     "code": 409,
-    "message": "This daemon speaks protocol 5.1.0, not 3.0.0."
+    "message": "This daemon speaks protocol 5.2.0, not 3.0.0."
    },
    "method": "runners.hello",
    "params": {
@@ -103,7 +103,7 @@
   {
    "error": {
     "code": 409,
-    "message": "This daemon speaks protocol 5.1.0, not four."
+    "message": "This daemon speaks protocol 5.2.0, not four."
    },
    "method": "runners.hello",
    "params": {
