@@ -346,12 +346,17 @@ IF a version is a commit id that no branch or tag of that repository reaches, TH
 
 ### Requirement: REQ-DAEMON-141 `git` for an id, on any machine
 
-The daemon SHALL have a `git` that fetches what an id names run no hook and no file watcher, ask for a password by no prompt and no askpass program, leave credential helpers as they are, use no transport that REQ-DAEMON-059 refuses, and send a token to no large-file store of another host.
+The daemon SHALL have a `git` that fetches what an id names run no hook and no file watcher, ask for a password by no prompt and no askpass program, leave credential helpers as they are, follow no server that sends it on, and send a token to no large-file store of another host.
 
 #### Scenario: Settings that would run something
 - **GIVEN** user settings of `git` that name a hooks directory, a file watcher and a filter, and a repository whose `.gitattributes` asks for that filter and that holds a submodule
 - **WHEN** `flows.check` names an id of it
 - **THEN** none of these ran, and the directory of the submodule is empty
+
+#### Scenario: A server that sends git on
+- **GIVEN** a host that answers for the repository of an id with a redirect to the same over plain `http`
+- **WHEN** `flows.check` names that id
+- **THEN** it is refused, and nothing is asked over `http`
 
 ### Requirement: REQ-DAEMON-142 A directory that leads out
 
