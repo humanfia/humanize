@@ -241,6 +241,54 @@ fn req_coganchor_022_what_the_program_may_not_read_is_left_out() {
     }
 }
 
+/// REQ-COGANCHOR-022: nor is one that the fence keeps by another case of its name, or that is asked
+/// for by one, which a Mac's volume has alike; and nothing goes back to it.
+#[cfg(target_os = "macos")]
+#[test]
+fn req_coganchor_022_what_the_program_may_not_read_is_left_out_in_any_case() {
+    if !fences() {
+        return;
+    }
+    let mut found = Vec::new();
+    for shut in [
+        ["shut.json", "d/shut", "kept.json"],
+        ["Shut.json", "D/SHUT", "KEPT.json"],
+    ] {
+        let machine = Machine::new();
+        for name in ["shut.json", "d/shut", "kept.json"] {
+            aged(&machine.has(name, "secret"), 100);
+        }
+        for name in ["open.json", "d/open", "free.json"] {
+            aged(&machine.has(name, "open"), 100);
+        }
+        let cli = machine.cli();
+        let denied = shut.map(|one| cli.join(one));
+        let denied = denied.each_ref().map(PathBuf::as_path);
+        for names in [
+            ["shut.json", "open.json", "d"],
+            ["SHUT.json", "OPEN.json", "D"],
+        ] {
+            let said = homed(
+                &machine,
+                "cd \"$CLI\"; cat shut.json d/shut; cat open.json d/open; \
+                 for one in kept free; do echo new > .new; mv .new $one.json; done",
+                json!({"copies": names}),
+                json!({"fence": machine.fence(&[&cli], &denied)}),
+            );
+            let back = ["kept.json", "free.json"];
+            let back = back.map(|one| fs::read_to_string(cli.join(one)).unwrap());
+            found.push((shut[0], names[0], said.text(), back));
+        }
+    }
+    let want = |shut, asked| {
+        let back = ["secret", "new\n"].map(str::to_owned);
+        (shut, asked, "openopen".to_owned(), back)
+    };
+    let want = ["shut.json", "Shut.json"]
+        .map(|shut| ["shut.json", "SHUT.json"].map(|asked| want(shut, asked)));
+    assert_eq!(found, want.concat());
+}
+
 /// Whatever a program is held to, nothing its user's home has as a link into procfs is copied into
 /// a home built for it, nor written to as that goes. Every other link of the user's is followed,
 /// and the rest of the home is what it was.

@@ -1,0 +1,737 @@
+//! Rules said by any names of their paths come to what they come to as the disk has those: by the
+//! cog's judgement, and by the profile a program is walled in with.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use unicode_normalization::UnicodeNormalization;
+
+use super::judged::told::{
+    self, Disk, Finds, GIVEN, Plainly, Random, Said, TREE, VOLUME, World, placed, said, tree,
+};
+use super::private::Outside;
+use super::seatbelt::{Sockets, profile};
+use super::{Backend, Fence, seat};
+
+/// What is asked of a profile.
+const ASKED: [&str; 5] = [
+    "file-read-data",
+    "file-write-data",
+    "file-write-create",
+    "file-write-unlink",
+    "process-exec",
+];
+
+/// A word of a profile, or a list of them.
+#[derive(Debug)]
+enum Word {
+    Of(String),
+    All(Vec<Word>),
+}
+
+impl Word {
+    fn all(&self) -> &[Word] {
+        match self {
+            Word::All(all) => all,
+            Word::Of(_) => &[],
+        }
+    }
+
+    fn text(&self) -> &str {
+        match self {
+            Word::Of(text) => text,
+            Word::All(_) => "",
+        }
+    }
+}
+
+fn words(text: &str) -> Vec<Word> {
+    let mut stack: Vec<Vec<Word>> = vec![Vec::new()];
+    let mut rest = text;
+    while let Some(first) = rest.chars().next() {
+        rest = &rest[first.len_utf8()..];
+        match first {
+            '(' => stack.push(Vec::new()),
+            ')' => {
+                let all = stack.pop().unwrap();
+                stack.last_mut().unwrap().push(Word::All(all));
+            }
+            '"' => {
+                let (text, after) = rest.split_once('"').unwrap();
+                stack.last_mut().unwrap().push(Word::Of(text.to_owned()));
+                rest = after;
+            }
+            one if one.is_whitespace() => {}
+            one => {
+                let end = rest.find(|one: char| one.is_whitespace() || "()\"".contains(one));
+                let (more, after) = rest.split_at(end.unwrap_or(rest.len()));
+                let word = Word::Of(format!("{one}{more}"));
+                stack.last_mut().unwrap().push(word);
+                rest = after;
+            }
+        }
+    }
+    stack.pop().unwrap()
+}
+
+/// The names of a path, each as it is and letter for letter in one case. Neither form of an accent
+/// is taken for the other, nor a sharp s for two: nothing says that Seatbelt does.
+struct Names(Vec<[String; 2]>);
+
+impl Names {
+    fn of(path: &str) -> Self {
+        let lower = |one: char| {
+            let mut all = one.to_lowercase();
+            let lower = all.next().filter(|_| all.next().is_none());
+            lower.filter(|_| one != '\u{1e9e}').unwrap_or(one)
+        };
+        let names = path.split('/').filter(|one| !one.is_empty());
+        let names = names.map(|one| [one.to_owned(), one.chars().map(lower).collect()]);
+        Self(names.collect())
+    }
+}
+
+/// A path asked for, as on disk: its names, and how many of them are there.
+struct Asked {
+    names: Names,
+    there: usize,
+}
+
+impl Asked {
+    fn of(at: &str) -> Self {
+        let there = Path::new(at)
+            .ancestors()
+            .find(|one| one.symlink_metadata().is_ok());
+        Self {
+            names: Names::of(at),
+            there: there.map_or(0, |one| one.iter().count() - 1),
+        }
+    }
+}
+
+/// What a rule of a profile is of.
+enum Filter {
+    Subpath(Names),
+    Literal(Names),
+    Any(Vec<Filter>),
+    All(Vec<Filter>),
+    Not(Box<Filter>),
+    Is(bool),
+}
+
+impl Filter {
+    fn of(word: &Word, params: &HashMap<String, String>) -> Self {
+        let (first, rest) = word.all().split_first().unwrap();
+        let path = || match &rest[0] {
+            Word::Of(path) => Names::of(path),
+            named => Names::of(&params[named.all()[1].text()]),
+        };
+        let each = || rest.iter().map(|one| Self::of(one, params)).collect();
+        match first.text() {
+            "subpath" => Self::Subpath(path()),
+            "literal" => Self::Literal(path()),
+            "require-any" => Self::Any(each()),
+            "require-all" => Self::All(each()),
+            "require-not" => Self::Not(Box::new(Self::of(&rest[0], params))),
+            // What is asked of is a directory.
+            "vnode-type" => Self::Is(rest[0].text() == "DIRECTORY"),
+            "regex" => Self::Is(false),
+            other => panic!("{other}"),
+        }
+    }
+}
+
+/// A rule of a profile: whether it allows, what of, and where, which is anywhere where it is empty.
+struct Rule {
+    allows: bool,
+    on: Vec<String>,
+    filters: Vec<Filter>,
+}
+
+/// A profile, read as Seatbelt reads one: the last rule that holds decides.
+struct Profile {
+    rules: Vec<Rule>,
+    folds: bool,
+}
+
+impl Profile {
+    fn of(fence: &Fence, folds: bool) -> Self {
+        let (text, params) = profile(fence, None, &Sockets::default());
+        let params = params.into_iter().collect();
+        let rules = words(&text);
+        let rules = rules.iter().map(|rule| {
+            let (head, rest) = rule.all().split_first().unwrap();
+            let (on, filters): (Vec<&Word>, Vec<&Word>) =
+                rest.iter().partition(|one| matches!(one, Word::Of(_)));
+            let on = on.iter().map(|one| one.text().to_owned());
+            let filters = filters.iter().map(|one| Filter::of(one, &params));
+            (head.text() != "version").then(|| Rule {
+                allows: head.text() == "allow",
+                on: on.collect(),
+                filters: filters.collect(),
+            })
+        });
+        Self {
+            rules: rules.flatten().collect(),
+            folds,
+        }
+    }
+
+    /// Whether `at` is `root` or beneath it. A name that is not there is one in another case too,
+    /// where the volume has it so; any other is the one it has on disk.
+    fn is_under(&self, at: &Asked, root: &Names) -> bool {
+        let mut names = at.names.0.iter().enumerate();
+        root.0.iter().all(|[one, folded]| {
+            names.next().is_some_and(|(index, [name, lower])| {
+                name == one || self.folds && index >= at.there && lower == folded
+            })
+        })
+    }
+
+    fn holds(&self, filter: &Filter, at: &Asked) -> bool {
+        match filter {
+            Filter::Subpath(path) => self.is_under(at, path),
+            Filter::Literal(path) => path.0.len() == at.names.0.len() && self.is_under(at, path),
+            Filter::Any(all) => all.iter().any(|one| self.holds(one, at)),
+            Filter::All(all) => all.iter().all(|one| self.holds(one, at)),
+            Filter::Not(one) => !self.holds(one, at),
+            Filter::Is(is) => *is,
+        }
+    }
+
+    fn allows(&self, what: &str, at: &Asked) -> bool {
+        let is_on = |one: &String| match one.strip_suffix('*') {
+            Some(head) => what.starts_with(head),
+            None => one == what || one == "default",
+        };
+        let said = self.rules.iter().rev().find(|rule| {
+            let mut filters = rule.filters.iter();
+            rule.on.iter().any(is_on)
+                && (rule.filters.is_empty() || filters.any(|one| self.holds(one, at)))
+        });
+        said.is_some_and(|rule| rule.allows)
+    }
+}
+
+/// What a fence of one saying comes to; why it is refused, where it is.
+struct Drawn {
+    outside: Outside,
+    profile: Profile,
+}
+
+fn drawn(said: &Said, folds: bool) -> Result<Drawn, String> {
+    let of = Fence::of(
+        &said.rules,
+        true,
+        &said.work,
+        &said.home,
+        "",
+        &[],
+        &[],
+        std::slice::from_ref(&said.state),
+    );
+    let fence = of?.beside(&said.second, &said.home);
+    let held = fence.protected(Backend::Seatbelt);
+    let held = held.map_err(|why| super::policy::spelled(&why))?;
+    let outside = Outside::of(&held).map_err(|why| why.to_string())?;
+    let profiled = Fence {
+        write: held.to_reach(None),
+        ..held
+    };
+    Ok(Drawn {
+        outside,
+        profile: Profile::of(&profiled, folds),
+    })
+}
+
+/// How many answers were nothing, reading and writing.
+#[derive(Default)]
+struct Given([usize; 3]);
+
+impl Given {
+    fn add(&mut self, [reads, writes]: [bool; 2]) {
+        self.0[usize::from(reads) + usize::from(writes)] += 1;
+    }
+}
+
+/// All that was asked, and what of that was answered otherwise than for the rules as on disk.
+fn counted(sets: usize, seed: u64) -> (Given, Vec<String>) {
+    let within = &within();
+    let _held = seat::hold(Some(Vec::new()), None);
+
+    let mut random = Random(seed);
+    let (mut asked, mut wrong) = (Given::default(), Vec::new());
+    for _ in 0..sets / 20 {
+        let world = World::new(within, &mut random);
+        for _ in 0..20 {
+            let [plain, other] = world.draws(&mut random);
+            let (is, again) = match (drawn(&plain, world.folds()), drawn(&other, world.folds())) {
+                (Ok(is), Ok(again)) => (is, again),
+                (Err(_), Err(_)) => continue,
+                (is, again) => {
+                    let (is, again) = (is.err(), again.err());
+                    wrong.push(format!("{other:?}: {again:?}, and {is:?} as on disk"));
+                    continue;
+                }
+            };
+            let rules = [Plainly::of(&plain, &plain), Plainly::of(&plain, &other)];
+            for path in world.asked() {
+                let at = world.at(&path);
+                // By the rules alone: no more than they give, and all of it where the volume is
+                // known to take for one what it does.
+                let differs = |[reads, writes]: [bool; 2], most: Option<usize>| {
+                    let found = usize::from(reads) + usize::from(writes);
+                    let is_less = |most| world.is_known() && found < most;
+                    let most = most.filter(|_| world.tells(&path))?;
+                    (found > most || is_less(most)).then_some(())?;
+                    Some(format!("of {at}: {found} for {most} by {other:?}"))
+                };
+                for way in [false, true] {
+                    let volume = if way { VOLUME } else { "" };
+                    let by = world.other(&mut random, &path, way);
+                    let found = [(&is, format!("{volume}{at}")), (&again, by)].map(|(one, by)| {
+                        [false, true].map(|write| one.outside.allows(&by, &[], write))
+                    });
+                    asked.add(found[0]);
+                    for (found, rules) in found.into_iter().zip(&rules) {
+                        let most = match way {
+                            false => rules.level(&at),
+                            // What a Mac is granted for what it has on the way is not in the rules.
+                            true if cfg!(target_os = "macos") => None,
+                            true => rules.by_volume(&at),
+                        };
+                        let how = if way { ", by the volume," } else { "" };
+                        let told = differs(found, most).map(|one| format!("the cog{how} {one}"));
+                        wrong.extend(told);
+                    }
+                    if !way && found[0] != found[1] {
+                        let told = format!("{:?} for {:?} by {other:?}", found[1], found[0]);
+                        wrong.push(format!("the cog of {at}: {told}"));
+                    }
+                }
+                // What is there has one form of its accents, and what is not may be made in either.
+                let forms = match Path::new(&at).exists() {
+                    true => vec![at.clone()],
+                    false => {
+                        let there = world.there(&path);
+                        let (there, rest) = (world.at(there), &path[there.len()..]);
+                        let forms: [String; 2] = [rest.nfc().collect(), rest.nfd().collect()];
+                        forms.map(|rest| format!("{there}{rest}")).to_vec()
+                    }
+                };
+                for form in forms
+                    .iter()
+                    .take(if world.volume.1 == Finds::Exact { 1 } else { 2 })
+                {
+                    let at_of = Asked::of(form);
+                    let of = |one: &Profile| ASKED.map(|what| one.allows(what, &at_of));
+                    let (want, found) = (of(&is.profile), of(&again.profile));
+                    asked.add([want[0], want[1]]);
+                    for all in [want, found] {
+                        let told = differs([all[0], all[1]], rules[0].level(&at));
+                        wrong.extend(told.map(|one| format!("the profile {one}")));
+                    }
+                    if want != found {
+                        let told = format!("{found:?} for {want:?} by {other:?}");
+                        wrong.push(format!("the profile of {form}: {told}"));
+                    }
+                }
+            }
+        }
+    }
+    (asked, wrong)
+}
+
+/// How many sets of rules are drawn.
+const SETS: usize = 600;
+
+fn holds_what_is_drawn() {
+    let all =
+        (1..=4).map(|seed| std::thread::spawn(move || counted(SETS / 4, seed << 32 | 0x5eed)));
+    let all: Vec<_> = all
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|one| one.join().unwrap())
+        .collect();
+    let given = [0, 1, 2].map(|at| all.iter().map(|(asked, _)| asked.0[at]).sum::<usize>());
+    let asked: usize = given.iter().sum();
+    let wrong: Vec<String> = all.into_iter().flat_map(|(_, wrong)| wrong).collect();
+    let first = wrong.iter().take(5).cloned().collect::<Vec<_>>().join("\n");
+    let first = first.replace(within().to_str().unwrap(), "");
+    assert!(wrong.is_empty(), "{} of {asked}:\n{first}", wrong.len());
+    assert!(
+        given.iter().all(|one| one * 20 > asked),
+        "{given:?} says little of each level"
+    );
+    println!("{asked} answers ({given:?}), each as on disk");
+}
+
+/// REQ-COGANCHOR-022.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn rules_come_to_what_they_do_as_on_disk_whatever_they_are_said_as() {
+    holds_what_is_drawn();
+}
+
+/// A directory no fence grants, or keeps, for what it is: that of the program that runs is a store.
+fn within() -> std::path::PathBuf {
+    let program = std::env::current_exe().unwrap();
+    program.ancestors().nth(2).unwrap().to_owned()
+}
+
+/// What the cog, and the profile, give of a path.
+fn levels(drawn: &Drawn, at: &str, is: &str) -> [&'static str; 2] {
+    let named = |read, write| match (read, write) {
+        (_, true) => "write",
+        (true, _) => "read",
+        _ => "none",
+    };
+    let (cog, is) = (&drawn.outside, Asked::of(is));
+    let allows = |what| drawn.profile.allows(what, &is);
+    [
+        named(cog.allows(at, &[], false), cog.allows(at, &[], true)),
+        named(allows("file-read-data"), allows("file-write-data")),
+    ]
+}
+
+fn holds_what_is_given() {
+    let _held = seat::hold(Some(Vec::new()), None);
+    let (_tree, root, _put) = tree(&within(), Some(true), TREE);
+    for (case, rules, given) in GIVEN {
+        let drawn = drawn(&said(&root, rules, "elsewhere/second"), true).unwrap();
+        for (path, level) in *given {
+            let [cog, profile] = levels(&drawn, &placed(&root, path), &placed(&root, path));
+            assert_eq!(cog, *level, "{case}: {path}");
+            // A program is judged by the system's own path alone, whatever it asks by.
+            let is_by_volume = path.starts_with('%');
+            assert!(
+                is_by_volume || profile == *level,
+                "{case}: {path}: {profile}"
+            );
+        }
+    }
+}
+
+/// REQ-COGANCHOR-022.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn each_rule_is_held_by_any_name_of_its_path() {
+    holds_what_is_given();
+}
+
+/// The same of a volume of a Mac itself, by what the system says of it.
+#[cfg(target_os = "macos")]
+mod on_a_mac {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    use std::time::Duration;
+
+    use super::*;
+
+    /// REQ-COGANCHOR-022.
+    #[test]
+    fn rules_come_to_what_they_do_as_on_disk_whatever_they_are_said_as() {
+        holds_what_is_drawn();
+    }
+
+    /// REQ-COGANCHOR-022.
+    #[test]
+    fn each_rule_is_held_by_any_name_of_its_path() {
+        holds_what_is_given();
+    }
+
+    #[test]
+    fn a_second_directory_is_held_to_the_rules_beneath_it() {
+        holds_a_second_directory();
+    }
+
+    #[test]
+    fn a_rule_through_a_link_grants_nothing_of_its_own() {
+        grants_nothing_through_a_link();
+    }
+
+    /// Names that differ in case alone are two on a volume that says so: of directories, and of
+    /// files.
+    #[test]
+    fn a_volume_that_tells_cases_apart_has_a_rule_for_each() {
+        let _held = seat::hold(Some(Vec::new()), None);
+        let volume = told::Image::new(&within());
+        tells_cases_apart(&volume.root());
+    }
+
+    /// What a rule says by its number is held by every name of it, a directory that may be gone
+    /// through and not listed too, and nothing beside it is.
+    #[test]
+    fn what_is_kept_by_its_number_is_kept_by_each_name_of_it() {
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
+        let _held = seat::hold(Some(Vec::new()), None);
+        let all = ["u/drop/a.ini", "u/file.ini", "u/beside.ini"];
+        let (_tree, root, _put) = tree(&within(), Some(true), &all);
+        let drop = format!("{root}/u/drop");
+        let opens = |mode| std::fs::set_permissions(&drop, std::fs::Permissions::from_mode(mode));
+        opens(0o311).unwrap();
+        for (kept, within) in [("u/drop", "/a.ini"), ("u/file.ini", "")] {
+            let is = std::fs::symlink_metadata(format!("{root}/{kept}")).unwrap();
+            let number = format!("/.vol/{}/{}", is.dev(), is.ino());
+            let rules = [("/", "write"), (number.as_str(), "none")];
+            let drawn = drawn(&said(&root, &rules, "elsewhere"), true).unwrap();
+            let at = format!("{root}/{kept}{within}");
+            for by in [
+                at.clone(),
+                at.to_uppercase(),
+                format!("{VOLUME}{at}"),
+                format!("{number}{within}"),
+            ] {
+                assert_eq!(levels(&drawn, &by, &at), ["none"; 2], "{by}");
+            }
+            let beside = format!("{root}/u/beside.ini");
+            assert_eq!(levels(&drawn, &beside, &beside), ["write"; 2], "{kept}");
+        }
+        opens(0o755).unwrap();
+    }
+
+    /// Nothing is opened that a path is of: one that waits for a pipe to be read waits on.
+    #[test]
+    fn a_path_is_judged_and_what_is_there_left_alone() {
+        let held = tempfile::tempdir_in(within()).unwrap();
+        let at = held.path().canonicalize().unwrap().join("pipe");
+        nix::unistd::mkfifo(&at, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        let writes = {
+            let at = at.clone();
+            std::thread::spawn(move || std::fs::OpenOptions::new().write(true).open(at).is_ok())
+        };
+        for _ in 0..50 {
+            assert!(super::super::judged::Judged::of(at.to_str().unwrap()).is_told());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!writes.is_finished());
+        // Now it is read.
+        let reads = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(nix::libc::O_NONBLOCK)
+            .open(&at);
+        assert!(writes.join().unwrap());
+        drop(reads);
+    }
+}
+
+/// A second directory is held to each rule beneath it, as the work is.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_second_directory_is_held_to_the_rules_beneath_it() {
+    holds_a_second_directory();
+}
+
+fn holds_a_second_directory() {
+    let _held = seat::hold(Some(Vec::new()), None);
+    let (_tree, root, _put) = tree(&within(), Some(true), TREE);
+    for kept in ["@/u/REF/kept", "%/u/ref/kept", "@/u/ref/KEPT"] {
+        for access in ["read", "none"] {
+            let rules = [("/", "read"), (".", "write"), (kept, access)];
+            let drawn = drawn(&said(&root, &rules, "u/ref"), true).unwrap();
+            let at = format!("{root}/u/ref/kept/x");
+            assert_eq!(levels(&drawn, &at, &at), [access; 2], "{kept}");
+            let at = format!("{root}/u/ref/x");
+            assert_eq!(levels(&drawn, &at, &at), ["write"; 2], "{kept}");
+        }
+    }
+}
+
+/// Names that differ in case alone are two where a volume says so, and there each has its own: of
+/// directories, and of files.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_volume_that_tells_cases_apart_has_a_rule_for_each() {
+    let _held = seat::hold(Some(Vec::new()), None);
+    let (_tree, root, _put) = tree(&within(), Some(false), &[]);
+    tells_cases_apart(&root);
+}
+
+fn tells_cases_apart(root: &str) {
+    for name in ["u/CAF\u{c9}", "u/caf\u{e9}", "u/file"] {
+        std::fs::create_dir_all(format!("{root}/{name}")).unwrap();
+    }
+    for name in ["CAF\u{c9}", "caf\u{e9}"] {
+        std::fs::write(format!("{root}/u/file/{name}"), "held").unwrap();
+    }
+    for (kept, upper, lower) in [
+        ("CAFE\u{301}", "none", "write"),
+        ("cafe\u{301}", "write", "none"),
+    ] {
+        let (one, other) = (format!("@/u/{kept}"), format!("@/u/file/{kept}"));
+        let rules = [
+            ("/", "read"),
+            ("@/u", "write"),
+            (one.as_str(), "none"),
+            (other.as_str(), "none"),
+        ];
+        let drawn = drawn(&said(root, &rules, "elsewhere"), false).unwrap();
+        for (name, level) in [
+            ("CAF\u{c9}/x", upper),
+            ("caf\u{e9}/x", lower),
+            ("file/CAF\u{c9}", upper),
+            ("file/caf\u{e9}", lower),
+        ] {
+            let at = format!("{root}/u/{name}");
+            assert_eq!(levels(&drawn, &at, &at), [level; 2], "{kept}: {name}");
+        }
+    }
+}
+
+/// Names that a volume tells apart, where it does not say so or not all that it does: a rule that
+/// gives the one takes nothing from a rule that keeps the other, and gives none of that.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn what_is_kept_is_given_by_no_rule_of_a_name_beside_it() {
+    let _held = seat::hold(Some(Vec::new()), None);
+    for (folds, finds, [kept, given]) in [
+        (None, Finds::Cased, ["a", "A"]),
+        (None, Finds::Cased, ["A", "a"]),
+        (Some(true), Finds::Simply, ["Masse", "Ma\u{df}e"]),
+        (Some(true), Finds::Simply, ["Ma\u{df}e", "Masse"]),
+        (Some(true), Finds::Simply, ["\u{1c90}", "\u{10d0}"]),
+        (Some(false), Finds::Exact, ["caf\u{e9}", "cafe\u{301}"]),
+        (Some(false), Finds::Exact, ["cafe\u{301}", "caf\u{e9}"]),
+    ] {
+        let all = [kept, given].map(|one| format!("p/{one}"));
+        let (_tree, root, _put) = tree(&within(), folds, &all.each_ref().map(String::as_str));
+        let _told = told::put(Disk::new(root.clone().into(), folds).by(finds));
+        let [shut, open] = [kept, given].map(|one| format!("@/p/{one}"));
+        let (p, shut, open) = (("@/p", "write"), (shut.as_str(), "none"), open.as_str());
+        let after = [("/", "read"), p, shut, (open, "write")];
+        let before = [("/", "read"), p, (open, "write"), shut];
+        let work = [("/", "read"), (".", "write"), shut];
+        for (rules, work, is_given) in [
+            (&after[..], "elsewhere", true),
+            (&before, "elsewhere", false),
+            (&work, all[1].as_str(), false),
+        ] {
+            let said = Said {
+                work: format!("{root}/{work}"),
+                ..said(&root, rules, "elsewhere")
+            };
+            let drawn = drawn(&said, false).unwrap();
+            let at = |name: &str| format!("{root}/p/{name}/x");
+            let of = |name: &str| levels(&drawn, &at(name), &at(name));
+            assert_eq!(of(kept), ["none"; 2], "{kept} by {rules:?}");
+            if is_given {
+                assert_eq!(of(given), ["write"; 2], "{given} by {rules:?}");
+            }
+        }
+        // Nor is a rule of the other taken away by one that gives as much of the one.
+        let of = format!("{open}/x");
+        let rules = [("/", "write"), (of.as_str(), "read"), (shut.0, "read")];
+        let seen = drawn(&said(&root, &rules, "elsewhere"), false).unwrap();
+        for name in [kept, given] {
+            let at = format!("{root}/p/{name}/x");
+            assert_eq!(levels(&seen, &at, &at), ["read"; 2], "{name}");
+        }
+        // What is given to write in the one gives the work, or a second directory, nothing in the
+        // other.
+        let rules = [("/", "read"), (open, "write")];
+        for (work, second) in [(&all[0], "elsewhere"), (&"elsewhere".to_owned(), &all[0])] {
+            let said = Said {
+                work: format!("{root}/{work}"),
+                ..said(&root, &rules, second)
+            };
+            let seen = drawn(&said, false).unwrap();
+            for (name, level) in [(kept, "read"), (given, "write")] {
+                let at = format!("{root}/p/{name}/x");
+                assert_eq!(levels(&seen, &at, &at), [level; 2], "{name} of {work}");
+            }
+        }
+        // Nor does a second directory in the one open what is kept in the other.
+        let rules = [("/", "read"), (open, "none"), (shut.0, "write")];
+        let seen = drawn(&said(&root, &rules, &all[0]), false).unwrap();
+        let at = format!("{root}/p/{given}/x");
+        assert_eq!(levels(&seen, &at, &at), ["none"; 2], "{given}");
+        // What is kept to reading beneath the other is so for itself.
+        let rules = [("/", "write"), shut, (&format!("{open}/x"), "read")];
+        let seen = drawn(&said(&root, &rules, "elsewhere"), false).unwrap();
+        let at = format!("{root}/p/{given}/x");
+        assert_eq!(levels(&seen, &at, &at), ["read"; 2], "{given}");
+    }
+}
+
+/// Where a volume does not say how it compares names, a rule that keeps is of every case of them,
+/// and one that grants of none but its own.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_volume_that_does_not_say_how_it_compares_names_gives_no_more() {
+    let _held = seat::hold(Some(Vec::new()), None);
+    let (_tree, root, _put) = tree(&within(), None, &["u/open", "u/shut"]);
+    let rules = [
+        ("/", "none"),
+        ("@/u/open", "write"),
+        ("@/u/open/shut", "none"),
+    ];
+    let drawn = drawn(&said(&root, &rules, "elsewhere"), true).unwrap();
+    for (name, level) in [
+        ("open/x", "write"),
+        ("open/shut/x", "none"),
+        ("open/SHUT/x", "none"),
+        ("open/new/OPEN", "write"),
+    ] {
+        let at = format!("{root}/u/{name}");
+        assert_eq!(levels(&drawn, &at, &at)[0], level, "{name}");
+    }
+    let rules = [("/", "none"), ("@/u/new", "write")];
+    let drawn = super::alike::drawn(&said(&root, &rules, "elsewhere"), true).unwrap();
+    for (name, level) in [("new/x", "write"), ("NEW/x", "none")] {
+        let at = format!("{root}/u/{name}");
+        assert_eq!(levels(&drawn, &at, &at)[0], level, "{name}");
+    }
+}
+
+/// Where the system says of a path what cannot be of it, a fence with a rule on it is refused, and
+/// so is what is asked for by it.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn what_the_system_does_not_tell_of_is_refused() {
+    let _held = seat::hold(Some(Vec::new()), None);
+    for other in ["/.vol/1/2", "/elsewhere/else", "no/path"] {
+        let (_tree, root, _put) = tree(&within(), Some(true), &["u/astray", "u/shut"]);
+        let mut disk = Disk::new(root.clone().into(), Some(true));
+        disk.astray = Some((format!("{root}/u/astray").into(), other.into()));
+        let _told = told::put(disk);
+        let rules = [("/", "write"), ("@/u/astray", "none")];
+        let why = drawn(&said(&root, &rules, "elsewhere"), true).err();
+        assert!(why.is_some_and(|why| why.contains("u/astray")), "{other}");
+        let rules = [("/", "write"), ("@/u/shut", "none")];
+        let drawn = drawn(&said(&root, &rules, "elsewhere"), true).unwrap();
+        let level = |at: &str| {
+            levels(
+                &drawn,
+                &format!("{root}/u/{at}/x"),
+                &format!("{root}/u/{at}/x"),
+            )
+        };
+        assert_eq!(level("astray")[0], "none", "{other}");
+        assert_eq!(level("other")[0], "write", "{other}");
+    }
+}
+
+/// A rule that gives nothing more than the one above it grants nothing where a link of it leads.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_rule_through_a_link_grants_nothing_of_its_own() {
+    grants_nothing_through_a_link();
+}
+
+fn grants_nothing_through_a_link() {
+    let _held = seat::hold(Some(Vec::new()), None);
+    let (_tree, root, _put) = tree(&within(), Some(true), &["u/p/q/real/x"]);
+    std::os::unix::fs::symlink(format!("{root}/u/p/q/real"), format!("{root}/u/p/q/link")).unwrap();
+    for said_as in ["@/u/p/q/link/x", "@/u/P/q/link/x", "%/u/p/q/link/x"] {
+        let rules = [
+            ("/", "read"),
+            ("@/u/p", "none"),
+            ("@/u/p/q", "read"),
+            (said_as, "read"),
+            ("@/u/p/q/real", "none"),
+        ];
+        let drawn = drawn(&said(&root, &rules, "elsewhere"), true).unwrap();
+        let at = format!("{root}/u/p/q/real/x");
+        assert_eq!(levels(&drawn, &at, &at), ["none"; 2], "{said_as}");
+    }
+}

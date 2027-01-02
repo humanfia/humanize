@@ -1,9 +1,10 @@
 //! The fence a flow's worker is started in, as `flow.start` says it.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Map, Value};
 
+use crate::fence::judged::Judged;
 use crate::fence::policy::rules;
 use crate::fence::seatbelt::realpath;
 use crate::fence::{Fence, wrap};
@@ -38,10 +39,13 @@ pub(super) fn held(
     // name it was given where the worker is to go by that, which is no way in from outside to a
     // store of that name alone.
     let apart = |mut fence: Fence| {
-        let within = realpath(&machine.to_string_lossy());
+        // Judged before a link of it is followed and again after, as the system judges it.
+        let led = |path: &str| Judged::of(&realpath(Judged::of(path).at()));
+        let (is, own) = (led(&machine.to_string_lossy()), Judged::of(dir));
+        let within = is.at().to_owned();
         let granted = |one: &String| {
-            let one = PathBuf::from(realpath(one));
-            !one.starts_with(&within) || one.starts_with(dir)
+            let one = led(one);
+            !one.is_under(&is) || one.is_granted_by(&own)
         };
         fence.read.retain(granted);
         fence.write.retain(granted);
@@ -93,6 +97,29 @@ pub(super) fn held(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fence::judged::told::{VOLUME, tree};
+
+    // REQ-COGANCHOR-011: nothing else in the machine directory is granted by any name of it.
+    #[test]
+    fn nothing_beside_its_own_is_granted_to_a_worker_by_any_name() {
+        let here = tempfile::tempdir().unwrap();
+        let (_tree, root, _put) = tree(here.path(), Some(true), &["hmz/tmp/one", "hmz/homes/two"]);
+        let (own, machine) = (format!("{root}/hmz/tmp/one"), format!("{root}/hmz"));
+        for other in ["hmz", "HMZ", "HMZ/homes", "hmz/Homes/two", "hmz/TMP"] {
+            for other in [format!("{root}/{other}"), format!("{VOLUME}{root}/{other}")] {
+                for access in ["read", "write"] {
+                    let said = serde_json::json!({"rules": [["/usr", "read"], [other, access]]});
+                    let socket = Path::new(&own).join("s");
+                    let machine = Path::new(&machine);
+                    let held = held(said.as_object().unwrap(), &own, &socket, machine, None);
+                    let held = held.unwrap_or_else(|_| panic!("refused")).unwrap();
+                    let granted = [&held.read[..], &held.write[..]].concat();
+                    assert!(!granted.contains(&other), "{other}: {granted:?}");
+                    assert!(held.write.contains(&own));
+                }
+            }
+        }
+    }
 
     // REQ-COGANCHOR-011, of a socket the worker is given by the name of a link: that name is read
     // and kept private, so that whatever holds the fence has the link there.

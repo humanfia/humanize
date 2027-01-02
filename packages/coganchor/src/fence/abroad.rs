@@ -14,7 +14,8 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::anchor::ExportTable;
-use crate::fence::policy::{normpath, rules, truthy, under};
+use crate::fence::judged::Judged;
+use crate::fence::policy::{normpath, rules, truthy};
 use crate::fence::{Fence, bubblewrap, wrap};
 use crate::proto::RemoteError;
 
@@ -236,27 +237,24 @@ pub fn drawn(
 /// and each that is here: what is said of the program that this machine has not got is passed
 /// over, and nothing is made for it.
 fn held(programs: &[String], own: &[String], asked: &[String]) -> Vec<String> {
-    let spelled = |paths: &[String]| -> Vec<String> {
-        let mut all: Vec<String> = paths.iter().map(|one| normpath(one)).collect();
-        all.extend(
-            paths
-                .iter()
-                .map(|one| resolve(Path::new(one)).to_string_lossy().into_owned()),
-        );
+    let led = |path: &String| resolve(Path::new(path)).to_string_lossy().into_owned();
+    let judged = |paths: &[String]| -> Vec<Judged> {
+        let named = paths.iter().map(|one| normpath(one));
+        let mut all: Vec<String> = named.chain(paths.iter().map(led)).collect();
         all.sort();
         all.dedup();
-        all
+        all.iter().map(|one| Judged::of(one)).collect()
     };
-    let beneath = |path: &str, root: &str| under(path, root) && path != root;
-    let (roots, asked) = (spelled(own), spelled(asked));
-    spelled(programs)
+    let (roots, asked) = (judged(own), judged(asked));
+    judged(programs)
         .into_iter()
         .filter(|path| {
-            roots.iter().any(|root| beneath(path, root))
-                && !roots.iter().any(|root| under(root, path))
-                && !asked.iter().any(|one| under(path, one))
-                && std::fs::symlink_metadata(path).is_ok()
+            (roots.iter()).any(|root| path.is_under(root) && path != root)
+                && !roots.iter().any(|root| root.is_under(path))
+                && !asked.iter().any(|one| path.is_under(one))
+                && std::fs::symlink_metadata(path.at()).is_ok()
         })
+        .map(|path| path.at().to_owned())
         .collect()
 }
 
@@ -270,14 +268,18 @@ pub fn ready(fence: &Fence, home: &str) {
     if normpath(home) == "/" {
         return;
     }
-    let root = format!("{}/", normpath(home).trim_end_matches('/'));
+    let root = Judged::of(&normpath(home));
     for one in &fence.write {
         let name = Path::new(one)
             .file_name()
             .map(|name| name.to_string_lossy().trim_start_matches('.').to_owned())
             .unwrap_or_default();
-        if one.starts_with(&root) && !name.contains('.') && std::fs::symlink_metadata(one).is_err()
-        {
+        let beneath = || {
+            Judged::of(one)
+                .beneath(&root)
+                .is_some_and(|names| !names.is_empty())
+        };
+        if !name.contains('.') && std::fs::symlink_metadata(one).is_err() && beneath() {
             let _ = fence.reach(one, true);
         }
     }
@@ -441,10 +443,12 @@ fn tree(real: &Path) -> Vec<String> {
 /// a directory above it, `/` among them, which a program kept loose there would otherwise hand
 /// over whole as its install tree.
 fn holds_home(directory: &Path, home: &str) -> bool {
-    let home = Path::new(home);
-    directory == Path::new("/")
-        || home.starts_with(directory)
-        || resolve(home).starts_with(directory)
+    let is = |path: &Path| Judged::of(&normpath(&path.to_string_lossy()));
+    let (home, directory) = (Path::new(home), is(directory));
+    directory.depth() == 0
+        || [is(home), is(&resolve(home))]
+            .iter()
+            .any(|home| home.is_under(&directory))
 }
 
 #[cfg(test)]

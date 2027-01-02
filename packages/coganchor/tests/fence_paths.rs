@@ -400,6 +400,53 @@ fn a_machine_directory_named_through_a_link_is_out_of_reach_on_a_mac() {
     keeps_the_machine_directory_out("auto");
 }
 
+/// What Humanize keeps is out of reach by every name of it, where a variable says by its volume
+/// where that is.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_store_a_variable_says_by_its_volume_is_out_of_reach() {
+    const VOLUME: &str = "/System/Volumes/Data";
+    if backends(&Machine::new()).is_empty() {
+        return;
+    }
+    let temporary = format!("hmz-{}/kept", nix::unistd::getuid());
+    for (variable, file) in [
+        ("XDG_CONFIG_HOME", "hmz/settings.toml"),
+        ("XDG_DATA_HOME", "hmz/secrets.json"),
+        ("XDG_STATE_HOME", "hmz/history.jsonl"),
+        ("XDG_CACHE_HOME", "hmz/archives/kept"),
+        ("XDG_RUNTIME_DIR", "hmz/homes/kept"),
+        ("TMPDIR", &temporary),
+        ("HUMANIZE_HOME", "kept"),
+        ("HOME", ".hmz/kept"),
+    ] {
+        let mut machine = Machine::new();
+        let top = machine.directory("top");
+        let said = machine.directory("top/said");
+        let kept = said.join(file);
+        fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        for one in kept.ancestors().skip(1).take_while(|one| *one != top) {
+            fs::set_permissions(one, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let beside = top.join("beside");
+        for one in [&kept, &beside] {
+            fs::write(one, "kept").unwrap();
+        }
+        machine.set(variable, format!("{VOLUME}{}", said.display()));
+
+        let policy = raw(&["/"], &[text(&top)]).to_string();
+        let other = said.join(file.to_uppercase());
+        let volume = format!("{VOLUME}{}", kept.display());
+        let tries = py(EITHER, &[text(&beside), text(&kept), text(&other), &volume]);
+        let work = machine.dir.clone();
+        let said = well(&done(&mut put_up(&machine, &policy, "auto", &work, &tries)));
+
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(lines, ["rw", "refused", "refused", "refused"], "{variable}");
+        assert_eq!(fs::read_dir(kept.parent().unwrap()).unwrap().count(), 1);
+    }
+}
+
 // --- what a fence writes --------------------------------------------------------------------
 
 /// How a turn of a test's own is put up.
