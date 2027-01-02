@@ -10,14 +10,11 @@ import pytest
 import yaml
 from pydantic import BaseModel
 
-from hmz.coganchor import models
-from hmz.coganchor.agents import (
-    Failed,
-    ReflectiveTool,
-    Unrecoverable,
-    Unserved,
-)
 from hmz.drivers._internal.model.accounts import Model
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine import models
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
 from mcode_driver.mcode_agent import (
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
@@ -25,7 +22,7 @@ from mcode_driver.mcode_agent import (
     taken,
 )
 from tests.support import standing
-from tests.support.coganchor.doubles_u4 import Spawner, offering
+from tests.support.harness.doubles_u4 import Spawner, offering
 
 from ..support.owner_scripted import Held
 

@@ -8,7 +8,7 @@ import threading
 from collections import Counter
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-from hmz.coganchor.types import Billing, Counting
+from hmz.drivers._internal.model.budget import Billing, Counting
 from hmz.drivers._internal.peer import Cancelled, LostError
 from hmz.drivers._internal.wire import Fault
 
@@ -17,9 +17,9 @@ from .waiting import Late, waited
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from hmz.coganchor.agents import Event
-    from hmz.coganchor.agents import Usage as Tokens
     from hmz.drivers._internal.peer import Peer
+    from hmz.harnessdrivers._engine.event import Event
+    from hmz.harnessdrivers._engine.event import Usage as Tokens
 
 __all__ = ["KINDS", "Channel"]
 

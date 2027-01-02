@@ -14,9 +14,9 @@ from .placing import HERE, Placement
 from .waiting import waited
 
 if TYPE_CHECKING:
-    from hmz.coganchor.agents import AgentBase
-    from hmz.coganchor.fence import Fence
+    from hmz.drivers._internal.fence import Fence
     from hmz.drivers._internal.peer import Cancelled
+    from hmz.harnessdrivers._engine.base import AgentBase
 
     from . import params
     from .configuring import Agent

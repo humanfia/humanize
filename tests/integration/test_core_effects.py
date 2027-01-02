@@ -10,6 +10,7 @@ where each unit runs.
 from __future__ import annotations
 
 import ast
+import json
 import re
 from functools import cache
 from pathlib import Path
@@ -44,11 +45,9 @@ PACKAGES = {
     "hmz-web": ("web",),
 }
 
-#: The parts of a package held to other units than the rest of it: `hmz.coganchor` and
-#: `hmz.harnessdrivers` are what harness drivers are made with, and `hmz.tui` is what `hmz tui`
-#: opens.
+#: The parts of a package held to other units than the rest of it: `hmz.harnessdrivers` is what
+#: harness drivers are made with, and `hmz.tui` is what `hmz tui` opens.
 PARTS = {
-    "packages/hmz-drivers/_kit/hmz/coganchor/": ("harnessdriver",),
     "packages/hmz-drivers/_kit/hmz/harnessdrivers/": ("harnessdriver",),
     "packages/hmz/src/hmz/tui/": ("tui",),
 }
@@ -58,15 +57,18 @@ PARTS = {
 #: `protocol/harnessdriver/effects.yaml` gives as `{account:variables}`.
 HANDED = {
     "packages/hmz-drivers/_kit/hmz/harnessdrivers/_shared/clouds.py": ("hosts",),
-    "packages/hmz-drivers/_kit/hmz/coganchor/backends.py": ("reachable",),
-    "packages/hmz-drivers/_kit/hmz/coganchor/models.py": ("_pointed", "_secret"),
+    "packages/hmz-drivers/_kit/hmz/harnessdrivers/_engine/backends.py": ("reachable",),
+    "packages/hmz-drivers/_kit/hmz/harnessdrivers/_engine/models.py": (
+        "_pointed",
+        "_secret",
+    ),
 }
 
 #: The variables that only some functions of a module read, which the packages hold a copy of
 #: each: where nothing in a package calls those, its programs do not read them.
 COPIED = {
     "places": {
-        "XDG_CACHE_HOME": ("cache", "location_environment"),
+        "XDG_CACHE_HOME": ("cache",),
     },
     "unix": {"HUMANIZE_AICHAN_LINK": ("linked",)},
 }
@@ -589,6 +591,18 @@ def test_a_program_names_no_variable_its_manifest_does_not(package: str) -> None
         f"{', protocol/'.join(PACKAGES[package])}) reads or sets what none of their "
         f"effects.yaml declares, or by a key its source does not tell:\n{said}"
     )
+
+
+def test_what_is_kept_from_every_agent_is_one_list() -> None:
+    """The crate keeps an agent from it, and the drivers hand none of it over."""
+    crate, drivers = (
+        json.loads((ROOT / at / "fence/private.json").read_text())
+        for at in (
+            "packages/coganchor/src",
+            "packages/hmz-drivers/_kit/hmz/drivers/_internal",
+        )
+    )
+    assert crate == drivers
 
 
 def test_what_a_program_is_let_off_is_still_so() -> None:

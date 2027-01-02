@@ -15,9 +15,9 @@ from devin_driver.devin_agent import (
     DevinAgent,
     DevinAgentConfig,
 )
-from hmz.coganchor import backends, harnessed, providers
-from hmz.coganchor.agents import ReflectiveTool
 from hmz.drivers._internal.model.accounts import Provider
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine import backends, harnessed, providers
 from tests.support.doubles_agents import Standins, kinds, standins
 
 from ..support.owner_here import Here, owning

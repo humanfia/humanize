@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from dsh_driver.agent import DshAgent, DshAgentConfig
-from hmz.coganchor.agents import Failed
-from hmz.coganchor.agents.skills import Loaded
+from hmz.harnessdrivers._engine.event import Failed
+from hmz.harnessdrivers._engine.skills import Loaded
 from tests.support.doubles_agents import Endpoint, serving
 
 from ..support.listed import skills

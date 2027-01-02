@@ -60,8 +60,7 @@ jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
       run_unit: true,
       run_int: true,
       run_js: true,
-      run_vendor: true,
-      run_rust: true
+      run_vendor: true
     } + $opts;
 
   # Every unit/pkg-integration/topic filter must belong to PR_INVENTORY.
@@ -100,16 +99,11 @@ jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
            timeout: 20, needs_rust: true, rust_cache_key: "ubuntu-0-native"
          })]
        else [] end)
-    + ( (hit("rust-coganchor")) as $rs
-      # The unit tests of `hmz.coganchor` are of hmz-drivers.
-      | (hit("unit-hmz-drivers")) as $u
-      | if ($rs or $u) then
-          [item("coganchor"; "coganchor"; {
-            timeout: 30, needs_uv: true, needs_rust: $rs,
-            rust_cache_key: "ubuntu-0-native",
-            run_rust: $rs, run_unit: $u
-          })]
-        else [] end)
+    + (if hit("rust-coganchor") then
+         [item("coganchor"; "coganchor"; {
+           timeout: 30, needs_uv: true, needs_rust: true, rust_cache_key: "ubuntu-0-native"
+         })]
+       else [] end)
     + (if hit("rust-hmz-daemon") then
          [item("hmz-daemon"; "hmz-daemon"; {
            timeout: 30, needs_uv: true, needs_rust: true,

@@ -17,9 +17,9 @@ import litellm
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import Failed, ReflectiveTool
-from hmz.coganchor.agents.event import Unrecoverable
-from hmz.coganchor.backends import trouble
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine.backends import trouble
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
 from litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,

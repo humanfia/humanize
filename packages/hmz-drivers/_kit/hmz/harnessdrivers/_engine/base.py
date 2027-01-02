@@ -1,0 +1,1869 @@
+"""The common configuration, capabilities and lifecycle of a coding agent."""
+
+# The agent and its sessions share state within this package.
+# pyright: reportPrivateUsage=false
+
+from __future__ import annotations
+
+import contextlib
+import errno
+import functools
+import os
+import threading
+import weakref
+from abc import ABC, abstractmethod
+from typing import (
+    IO,
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Protocol,
+    overload,
+)
+
+from hmz.drivers._internal.model.accounts import AUTO, Provider
+from hmz.drivers._internal.model.budget import Counting, Strictness
+from hmz.harnessdrivers._engine.prices import NOTHING, Listing
+
+from . import stderr
+from .clis import Shelf
+from .codenames import codename
+from .config import Unserved, checked_effort
+from .event import Event, Question, Usage
+from .hooks import EVERYWHERE, Hooks, Moment, Occasion
+from .session import (
+    KEPT,
+    WINDOW,
+    Meter,
+    SessionBase,
+    _naming,
+    fenced_blocks,
+)
+from .session_process import DRAIN_SECONDS, CommandSessionBase, StreamSessionBase
+from .tools import Toolbox
+from .watchdog import held
+
+if TYPE_CHECKING:
+    from collections.abc import (
+        Callable,
+        Iterable,
+        Iterator,
+        Mapping,
+    )
+    from pathlib import Path
+
+    from pydantic import BaseModel
+
+    from hmz.drivers._internal.fence import Fence
+    from hmz.drivers._internal.model.nous import Nous
+    from hmz.harnessdrivers._engine.launch import Launch
+    from hmz.harnessdrivers._engine.owned import Edits, Housed, Owned, Permit, Runs
+
+    from .config import AgentConfig
+    from .skills import Loaded
+
+
+__all__ = [
+    "DRAIN_SECONDS",
+    "KEEPING",
+    "KEPT",
+    "WINDOW",
+    "AgentBase",
+    "CommandSessionBase",
+    "Journal",
+    "Meter",
+    "SessionBase",
+    "StreamSessionBase",
+    "fenced_blocks",
+    "identifying",
+]
+
+
+class Journal(Protocol):
+    """Where an agent writes down a session it opened, which is the run it is part of.
+
+    Named rather than imported: a run is written out of the agents it drove, so naming the
+    run from here would be a circle. This is the whole of what an agent asks of one.
+    """
+
+    @property
+    def keeps(self) -> Path:
+        """Where the run keeps the sessions its agents open, a directory per backend inside."""
+        ...
+
+    def opened(self, agent: AgentBase, session: str, parent: str = "") -> None:
+        """Writes down a session one of the agents has just opened, and what it came from."""
+        ...
+
+
+#: The setting that says Humanize keeps no session of its own: `false`, and every CLI keeps its
+#: sessions where it always has. Its owner reads it, which says where they are
+#: (:attr:`~hmz.harnessdrivers._engine.owned.Runs.kept`).
+KEEPING = "sessions_in_epic"
+
+
+#: What the ways through the local LiteLLM gateway Humanize once started were called, in front
+#: of the litellm way each went through: an account made by one is refused (`_unrouted`).
+_ROUTED = "litellm-"
+
+
+def _unheard(agent: AgentBase, session: SessionBase | None, event: Event) -> None:
+    """Hears a stand-in's words for the agent whose turn they come back through, and drops them.
+
+    Args:
+      agent: The stand-in.
+      session: Its conversation.
+      event: What it said, which the agent it stands in for is already telling its own
+        watchers.
+    """
+    del agent, session, event
+
+
+def _built(
+    place: str,
+    like: AgentBase,
+    cached: AgentBase | None = None,
+    *,
+    prepare: bool = True,
+    name: str | None = None,
+) -> AgentBase | None:
+    """One agent to stand in at a place, configured as the agent that could not run was.
+
+    A step is written between two places rather than between two agents: what failed is the
+    CLI, the account and the model, and everything else about the agent -- how hard it thinks,
+    what it may reach for, whether it may search the web, where its turns land -- is what that
+    agent *is*, settled where it was made. So it comes across the step rather than being
+    written down again beside it.
+
+    What "everything else" comes to is read against the CLI taking over, since that is what
+    makes any of it mean anything. A step onto the same CLI -- another model of it, another
+    account of it, which is the ordinary step -- brings the whole of what that backend was
+    configured with, its own vocabulary included. A step onto another CLI brings the settings
+    every backend shares and leaves that vocabulary where it was, none of it being a word the
+    one arriving knows.
+
+    Made here rather than by whatever wrote the step down, because it is made at the moment a
+    turn has nowhere left to go: a chain of four places that were all started when the run was
+    would be three CLIs held open for a failure that never came. Only a route pin belongs
+    in the configuration. Each step resolves the turn's effort separately.
+
+    Args:
+      place: Where the turn goes, the concrete nous `HARNESS[@ACCOUNT]/MODEL[:EFFORT]`.
+      like: The agent that could not run, which is what the one taking over is configured as.
+      cached: An existing stand-in for `place` to reconfigure in place, or None to build one.
+      prepare: Whether what the harness driver taking over depends on is installed where it
+        is not yet (:func:`.harnessed.driver`): False for an agent only asked about.
+      name: What it is called, or None for a codename of its own: an agent only asked about
+        draws none of the codenames a process gives out once each.
+
+    Returns:
+      The agent, or None for a place that no longer names one -- a CLI nobody has installed
+      here, a step written down against a backend that has gone, one that cannot be told
+      something this agent was told. A turn then fails the way it failed before anybody wrote
+      a step down, which is the answer that says what went wrong rather than the one about
+      the step.
+    """
+    from dataclasses import fields, replace
+
+    from hmz.drivers._internal.model.agents import parted
+    from hmz.harnessdrivers._engine import backends, nous
+    from hmz.harnessdrivers._engine.harnessed import driver
+
+    from .config import AgentConfig as Common
+
+    said = nous.reads(place)
+    backend, _, rest = said.partition("/")
+    model, effort = parted(rest)
+    backend, _, provider = backend.partition("@")
+    profile = backends.named(backend)
+    if "/" not in said or profile is None:
+        return None
+    try:
+        kind, config = driver(profile.name, prepare=prepare)
+    except KeyError:
+        return None
+    # Only a node pin belongs to the stand-in. The owner's default may be
+    # overridden by a session, and may not even be offered by this model.
+    moved: dict[str, Any] = {
+        "model": model,
+        "effort": effort,
+        "provider": provider,
+        "nous": "",
+    }
+    try:
+        if profile.name == like.backend and isinstance(like.config, config):
+            # The same CLI at another model or another account of it, which is the ordinary
+            # step. What that backend was told, it was told in a vocabulary it still speaks:
+            # dropping a rule Claude reads as an allowed tool on the way from one Claude to
+            # the next would un-configure the agent halfway through a run, silently and in
+            # the one direction nobody is watching -- and where such a setting carries a
+            # protocol literal, the word an installed ACP peer answers to, it is worse than
+            # less configured: every turn after the step is refused at the handshake.
+            #
+            # So the whole config comes across, off the class it was declared on rather than
+            # off a list kept here. A backend that gains a setting tomorrow carries it across
+            # its own steps without anybody remembering to come back and say so, which is the
+            # only version of this that stays true. Which CLI it is comes across with it --
+            # it is the same one, by the name this branch was entered for.
+            #
+            # Less the settings that were true of the model rather than of the CLI, where the
+            # step is one that changes the model. Codex's `model_context_window` is the plain
+            # case: it is a measurement of the model that has just failed, and handing it to
+            # the next one describes something the new model does not have. Nothing refuses
+            # it and no line of any log says it is wrong -- the turns just overrun a window
+            # that was somebody else's. So they go back to what the CLI works out for itself,
+            # which is what the agent would have been given had this model been asked for
+            # first. A step that keeps the model keeps them: they are still true.
+            if model != like.config.model:
+                moved |= _unscoped(config)
+            wanted = replace(like.config, **moved)
+        else:
+            # Another CLI, and now the reverse holds: an agent is what it was made as, but what
+            # one backend was told in its own vocabulary -- a codex override, a rule Claude reads
+            # as an allowed tool -- says nothing to the CLI taking the turn over. Only the common
+            # settings cross, and what the backend arriving makes of the rest is its own default,
+            # which is what it would have been given had it been asked for first.
+            #
+            # All of which is about how an agent is set up; what it *is* is not narrowed away
+            # with the rest. See :func:`identifying`: the name of the CLI being driven is part of
+            # which agent this is, and it is read off the place the step names rather than off
+            # the agent leaving -- a step between two CLIs somebody added by hand comes through
+            # here, and would otherwise hand the arriving one the departing one's name.
+            common = {
+                one.name: getattr(like.config, one.name) for one in fields(Common)
+            }
+            wanted = config(**(common | moved), **identifying(config, profile.name))
+        if cached is None:
+            cached = kind(wanted, name=name)
+        elif cached.config != wanted:
+            cached.reconfigure(wanted)
+    except (ValueError, TypeError):
+        return None
+    cached.strictness = like.strictness
+    cached.nous_rules = like.nous_rules
+    return cached
+
+
+def _unscoped(config: type[AgentConfig]) -> dict[str, Any]:
+    """A config class's model-scoped settings, each back at the value that says nothing.
+
+    Which settings those are is the class's own to say, as
+    :attr:`hmz.harnessdrivers._engine.config.AgentConfig.of_model`: a driver that adds a number
+    measured off one model declares it beside the field, rather than leaving whoever takes a
+    step to keep a list of other people's fields in step with them.
+
+    Back at the default rather than dropped, because a config is a frozen value with no
+    absent state: every one of these is a setting whose default is the backend working the
+    answer out for itself, which is exactly what the model arriving needs it to do.
+
+    Every field named here has one. A setting that is a measurement of the model is a setting
+    the CLI can arrive at by itself, which is what its default already is; a class that named
+    a field with no default would be saying that a number belonging to one model has to be
+    said about every model, which is a class to correct rather than a case to handle.
+
+    Args:
+      config: The class the agent arriving is built from.
+
+    Returns:
+      What to set, by field name, which is nothing at all for the classes that declare none.
+    """
+    from dataclasses import MISSING, fields
+
+    held: dict[str, Any] = {}
+    for one in fields(config):
+        if one.name in config.of_model:
+            make = one.default_factory
+            held[one.name] = one.default if make is MISSING else make()
+    return held
+
+
+def identifying(config: type[AgentConfig], backend: str) -> dict[str, Any]:
+    """What a config class has to be told before the agent built from it knows what it is.
+
+    Almost none has to be told anything. A backend Humanize drives is one class apiece, so
+    the class is the answer: a `ClaudeCodeAgentConfig` could not be a config for anything but
+    `claude`, and nothing beside it has to say so. One class is not one backend -- the one
+    that drives every CLI somebody adds by hand, the Agent Client Protocol being the whole of
+    what is known about such a CLI -- and it carries the name instead.
+
+    Which is why that name survives a narrowing that drops everything else, and the
+    distinction is worth writing down rather than re-arguing. A stand-in is configured as the
+    agent that could not run was, less what that backend was told in its own vocabulary: an
+    override one CLI reads says nothing to another, so it goes. `cli` is not in any CLI's
+    vocabulary. Nothing is ever said to a CLI about it; no byte of it goes over the protocol.
+    It is the name of the CLI being driven -- which agent this is, not how it is set up --
+    and dropping it does not build a differently-configured agent, it builds one that does
+    not know what it is. That agent answers `acp` when asked its backend, runs at a place
+    called `acp/MODEL` that nobody wrote a step about, and ends its first turn on `no command
+    to start it with`.
+
+    Read off the place the agent is arriving at rather than off the one it is leaving. A step
+    between two added CLIs would otherwise hand the arriving one the departing one's name,
+    which is the same bug with a longer fuse.
+
+    The class is asked outright rather than searched for a field called `cli`. A field name is
+    a cheap thing to collide with: a driver that one day has a `cli` of its own meaning
+    something else -- a path on this machine, a subcommand -- would have a backend's name
+    written over it here and start the wrong thing, saying nothing about it. Asked outright, a
+    class that comes to need the same and is not named here fails the way this one already
+    failed -- loudly, at the first turn -- which is the better of the two failures to have.
+
+    Not the command, though it is written down beside the name where a CLI is added. There is
+    nothing to gain: a command is looked up from the name whenever one is needed, and the
+    name is here. There is something to lose twice over -- the command the agent that could
+    not run was started by is the failed CLI's own, so a stand-in built with it would start
+    the very process the step exists to get away from, and a command frozen here would go on
+    being the one that was written down on the day the step was taken.
+
+    Args:
+      config: The class the agent arriving is built from.
+      backend: The backend it is arriving at, by its own name rather than a spelling of it.
+
+    Returns:
+      What to tell that class about which backend it is, which is nothing at all for a class
+      that is the answer by itself.
+    """
+    from .acp import AcpAgentConfig
+
+    return {"cli": backend} if issubclass(config, AcpAgentConfig) else {}
+
+
+def _within(fence: Fence | None, *, write: bool) -> Callable[[str], bool]:
+    """Whether a path, every link in it followed, is inside what a fence grants.
+
+    What is asked before this process reads or writes for an agent outside what holds it, so
+    that a link the agent put where it may write leads nowhere the agent could not go itself.
+
+    Args:
+      fence: What holds the agent (:meth:`AgentBase.permitted`), or None for nothing.
+      write: Whether the path is to be written, rather than read.
+
+    Returns:
+      The test: true for every path where there is no fence.
+    """
+    if fence is None:
+        return lambda _path: True
+    from dataclasses import replace
+
+    def reached(roots: tuple[str, ...]) -> list[str]:
+        held = list(roots)
+        for root in roots:
+            # And as the fence reaches it: a root kept elsewhere through a link holds where
+            # it leads, unless that is a link the agent could have made, which leads nowhere.
+            with contextlib.suppress(ValueError, OSError):
+                fd, at = fence.reach(root)
+                if fd is not None:
+                    os.close(fd)
+                held.append(at)
+        return held
+
+    # With its scratch, which the wall lets be written beside the paths it names; and what it
+    # carves out, as given and as it resolves, which can only keep out more.
+    writes = (*fence.write, fence.tmp) if fence.tmp else fence.write
+    seen = replace(
+        fence,
+        read=tuple(reached(fence.read)),
+        write=tuple(reached(writes)),
+        keep=(*fence.keep, *(os.path.realpath(one) for one in fence.keep)),
+        deny=(*fence.deny, *(os.path.realpath(one) for one in fence.deny)),
+    )
+    return lambda path: seen.allows(os.path.realpath(path), write=write)
+
+
+class AgentBase(ABC):
+    """A coding agent behind a uniform interface: structure only, and no history.
+
+    An agent says which model to run at which effort, and is one agent apart from that: a flow
+    that reviews its own work runs two of them at one configuration, and they are not the same
+    agent. The conversation lives in the :class:`SessionBase` it opens, so a flow decides for
+    itself whether turns share context -- a fresh session per turn is a Ralph loop, one session
+    across turns is a stateful one.
+    """
+
+    #: The moments of a turn a hook may be hung on here. Every backend reaches the ones that
+    #: are read off the turn itself; one that also lets a turn be answered mid-flight names
+    #: more, and a flow that needs one of those says so where it declares the agents it drives.
+    moments: ClassVar[frozenset[Moment]] = EVERYWHERE
+
+    #: Whether this backend has a goal feature of its own -- one where the agent decides for
+    #: itself that an objective has been met, and a turn that would have ended starts another
+    #: instead, which is what `pursue` reaches for. Four of them have; a flow that runs its
+    #: agent under a goal says so where it declares them, and is then refused an agent that
+    #: has not rather than raising on the first turn.
+    pursues: ClassVar[bool] = False
+
+    #: Provider service tiers this backend can express exactly. A backend opts into ``fast``
+    #: only when it has a native request setting for it, so unsupported requests fail before
+    #: the first provider turn.
+    service_tiers: ClassVar[tuple[str, ...]] = ("default",)
+
+    #: Which kinds of token this backend reports, out of :data:`.event.KINDS`.
+    #: Declared here rather than worked out from what a turn happened to say: a kind nothing
+    #: was spent on this turn is missing from that turn's `Usage` exactly as a kind the CLI
+    #: never counts is, and a reader cannot tell the two apart afterwards. What a driver reads
+    #: out of its backend's own counters is what it says here, which is why each of them says
+    #: it off the same table it parses with.
+    #:
+    #: Empty for a CLI that reports nothing at all -- an ACP peer says whatever its own
+    #: protocol says, which is nothing agreed. A run that mixes one of those with a CLI that
+    #: counts everything MUST say that the figures it draws are a floor rather than pass them
+    #: off for the whole of what was spent: a column quietly short of one agent's tokens is
+    #: worse than a column marked as short of them.
+    counts: ClassVar[frozenset[str]] = frozenset()
+
+    #: Whether the flow's callbacks reach this backend's CLI over the pipe it is driven
+    #: through rather than over the bridge (:meth:`Toolbox.command`). One that does is asked
+    #: for each call where it is already talking to this process, wherever it runs, so
+    #: nothing is started or carried for them, here or on the machine the CLI runs on.
+    pipes_tools: ClassVar[bool] = False
+
+    #: Whether this backend keeps its CLI's own memory out of a turn
+    #: (:attr:`~hmz.harnessdrivers._engine.config.AgentConfig.memory`) wherever that CLI runs, or
+    #: only where this machine starts it. True for one told in a flag or a variable, which go
+    #: with the command wherever it is started; False for one told in a file -- a copy in the
+    #: virtual home this machine builds, an overlay shipped with its driver -- which a CLI
+    #: started on another machine never reads, for one whose store this machine's supervisor
+    #: keeps out of reach, and for one whose overriding settings are read off this machine's
+    #: files. A flow's session that keeps memory out has the CLI of such a backend here, and
+    #: is refused it anywhere else.
+    forgets_afar: ClassVar[bool] = True
+
+    def __init__(self, config: AgentConfig, *, name: str | None = None) -> None:
+        """Initializes an agent that has opened nothing yet, and has no owner.
+
+        Args:
+          config: The model and effort every session of this agent runs at.
+          name: What to call this agent, defaulting to one nothing else answers to -- a
+            designation out of Amphoreus, from :mod:`.codenames`, which may be
+            a Chrysos Heir's or may be `Golem99`. Two agents sharing a name are one agent to a
+            trace, which is how the roles of a flow survive being restarted; two
+            left unnamed are two, which is how one configuration driven twice -- an actor and the
+            reviewer reading its work -- stays two.
+        """
+        # Written before it is checked, and not because the order is convenient: what a CLI
+        # can be told is read off which CLI it is, and for the one driver that is more than
+        # one backend -- an added CLI, named by a setting rather than by its class -- which
+        # CLI it is *is* this config. Checked first, the agent would be asked what it can be
+        # told before it knew what it was. An agent whose config is refused here is one
+        # nothing ever gets a reference to, so a half-built one is no state anybody can reach.
+        self._config = config
+        self._by_owner: Owned | None = None
+        self._serves(config)
+        #: What this agent's turns are to think at, where a flow has said something other
+        #: than what it was configured with, and None where it has not.
+        self._effort: str | None = None
+        #: What every session of this agent has cost and how fast, kept here as well as on
+        #: each of them: a Ralph loop drops a session a turn, and what the agent has spent
+        #: must outlive the conversations it spent it in.
+        self._meter = Meter()
+        self._id = name or codename()
+        #: What this agent has opened, is watched by, and still holds. Every one of them is
+        #: written from whichever thread a turn is running on and read from whichever thread
+        #: is asking, and a flow may have ten thousand of both, so each is touched under this
+        #: one lock. Re-entrant because dropping the last reference to a session runs the
+        #: bookkeeping that forgets it, and that can happen under any line that lets go of one
+        #: -- including a line already holding this.
+        self._holding = threading.RLock()
+        #: Every session this agent has opened and somebody still holds, oldest first, each
+        #: under a number of its own. A mapping rather than a list: an agent that has opened
+        #: ten thousand drops them one at a time and in no particular order, and a list would
+        #: search itself for each of them.
+        self._sessions: dict[int, weakref.ref[SessionBase]] = {}
+        self._holds = 0  # what the next session is filed under
+        self._opened: list[str] = []
+        self._watchers: list[
+            Callable[[AgentBase, SessionBase | None, Event], None]
+        ] = []
+        #: What is hung on this agent's moments, which a flow adds to and takes from while
+        #: the agent is running: the hooks are the flow's own callables rather than a table
+        #: the backend read out of a settings file before anything started.
+        self._hooks = Hooks(type(self).moments, self._id)
+        self._stopped = False
+        #: Asked as each turn starts for anything said to this agent while no turn was open,
+        #: which goes into that turn. Left unset by a flow driven from the command line,
+        #: where there is nobody to say anything mid-run.
+        self.waiting: Callable[[], list[str]] | None = None
+        #: Asked when a turn of this agent stops to ask its user something, and answers with
+        #: what was said or None when nobody is there to say it. Left unset by a flow driven
+        #: from the command line, where there is nobody at all.
+        self.ask: Callable[[Question], str | None] | None = None
+        #: Told what each process of a conversation writes to its stderr, by a driver whose
+        #: owner is to hear of it. Read by whatever starts one, as it does.
+        self.errors_to: stderr.Listener | None = None
+        #: Asked by a flow between turns for the next thing to say to this agent, and answers
+        #: with it or None once there will be nothing more. Left unset by a flow driven from
+        #: the command line, where nobody is at a prompt. It MUST answer within a while of the
+        #: agent being stopped: nothing releases a flow waiting inside it but itself.
+        self.prompting: Callable[[], str | None] | None = None
+        #: The run this agent is part of, set by whatever is driving the flow and told of
+        #: every session this agent opens. Left unset by an agent driven by hand, which is
+        #: not a run of anything.
+        self.epic: Journal | None = None
+        #: What its turns are run with on top of its account, None for a variable they are run
+        #: without. Read as each of its processes starts.
+        self.env_vars: Mapping[str, str | None] = {}
+        #: Where this agent keeps its sessions where somebody has said, which is where the
+        #: conversation it was forked into life from is kept -- None for where its CLI keeps
+        #: them -- and whether anybody has: nobody having said is wherever its run keeps them.
+        self._keeps: Path | None = None
+        self._said = False
+        #: The nous book this agent's turns are walked through, as the run it is part of read
+        #: it once as it began (`nous.book`): a nous written while the run goes
+        #: is the next run's. Set by whatever is driving the flow; left unset by an agent
+        #: driven by hand, and by a chat's, each of whose turns reads the book as it then is.
+        self.nous_rules: Mapping[str, Nous] | None = None
+        #: The price list this agent's turns are priced by -- the cheapest member of a
+        #: balance, the long-context lines its requests are marked past, what they came to --
+        #: as the owner said it with the session; one that prices nothing until it did.
+        self.prices: Listing = NOTHING
+        #: How strictly the run it is part of holds its finite cost limits, as it read it as
+        #: it began, set by whatever drives the flow: what a driver whose turns can be
+        #: accounted configures them for (:attr:`counting`). Off for an agent driven by hand.
+        self.strictness = Strictness.OFF
+        #: The skills the flow driving this agent brings, lodged where every session it
+        #: opens reads them. Set by whatever started the flow, since a skill is the flow's
+        #: rather than the agent's: the same agent under another flow carries that flow's
+        #: instead.
+        self._loads: tuple[Loaded, ...] = ()
+        #: Which account its turns run as: the one it was configured with, or the one this
+        #: machine is signed into. Looked up once, when the first turn needs it, and held
+        #: from then on -- an account taken away while a flow is running is not a reason for
+        #: the next turn of that flow to sign in as somebody else. None until it is asked for.
+        self._at: Provider | None = None
+        self._starting = threading.Lock()
+        #: One agent per concrete route, independent of the effort carried to it.
+        self._stand_ins: dict[str, AgentBase] = {}
+        #: The agent this one takes turns for, for a stand-in, or None for one a flow made.
+        #: Weakly, as it is that agent that holds this one.
+        self._stands_for: weakref.ref[AgentBase] | None = None
+        #: The flow's own callbacks this agent's conversations are offering. The agent's
+        #: rather than a session's because a CLI is told about its tools where it is started,
+        #: and some of these are started once per agent.
+        self._toolbox = Toolbox()
+        #: The flow's own command lines this agent's conversations are shelving, which the
+        #: cog of a turn puts on its PATH.
+        self._shelf = Shelf()
+
+    @property
+    def owned(self) -> Owned:
+        """The session of the owner's that this agent drives.
+
+        Set by whatever drives the flow before the agent opens anything. The owner starts its CLI,
+        and knows where that runs and what holds it: the agent asks :attr:`runs` and
+        :attr:`permit`.
+
+        Raises:
+          RuntimeError: If no owner has opened one for it: it is only asked about, and starts
+            nothing.
+        """
+        if self._by_owner is None:
+            raise RuntimeError(f"{self._id}: its owner opened no session for it")
+        return self._by_owner
+
+    @owned.setter
+    def owned(self, owned: Owned) -> None:
+        self._by_owner = owned
+        self._toolbox.relay = owned.runs.tools
+        self._hooks.relay = owned.runs.hook
+
+    @property
+    def is_owned(self) -> bool:
+        """Whether its owner has opened a session for it: false of one that is only asked about."""
+        return self._by_owner is not None
+
+    @property
+    def runs(self) -> Runs:
+        """Where and how the owner runs this agent's CLI."""
+        return self.owned.runs
+
+    @property
+    def permit(self) -> Permit:
+        """What this agent's session is held to."""
+        return self.owned.permit
+
+    @property
+    def works_afar(self) -> bool:
+        """Whether its work is on another machine than this, wherever its CLI runs."""
+        return self.owned.afar
+
+    @property
+    def id(self) -> str:
+        """What this agent is called, and what a trace groups its sessions under."""
+        return self._id
+
+    @property
+    def toolbox(self) -> Toolbox:
+        """The flow's own callbacks this agent's conversations are offering, as one list.
+
+        Nothing is started until one of them offers something: an agent whose flow hands it
+        no callbacks has no socket, no thread and no bridge, and its turns are the turns they
+        always were.
+        """
+        return self._toolbox
+
+    @property
+    def shelf(self) -> Shelf:
+        """The flow's own command lines this agent's conversations are shelving, as one list.
+
+        Nothing is made until one of them shelves something: an agent whose flow hands it no
+        command lines has no directory, no socket and nothing added to its PATH.
+        """
+        return self._shelf
+
+    def reconfigure(self, config: AgentConfig) -> None:
+        """Sets this agent up as something else, from its next turn on.
+
+        The config is frozen because a session resumes under the settings it opened with, and
+        an agent that quietly changed model halfway through a conversation would be one
+        conversation split across two. This is the one thing that is not that: it is asked for
+        by hand, by whoever is watching the run, about an agent that is thinking too little or
+        is allowed too much -- and what it says is that everything from here on is to be the
+        other thing. The turn under way keeps what it started with, a model not thinking
+        harder halfway through an answer.
+
+        What an agent is cannot be changed this way: a backend is the class this is, and one
+        of those becoming another is another object, which is a thing only building the flow
+        again does.
+
+        Args:
+          config: What every turn of it is to run at from now on.
+
+        Raises:
+          Unserved: If the backend cannot express the service tier asked for. The same
+            refusal as at construction, and for the same reason: a tier that cannot be sent
+            must be said no to rather than silently served at another one. And for a change of
+            :attr:`~hmz.harnessdrivers._engine.config.AgentConfig.memory`, which is the agent's.
+        """
+        if (
+            config.memory != self._config.memory
+            or config.memory_dir != self._config.memory_dir
+        ):
+            # Read once, as a process of the CLI starts, and a process may be held open
+            # across turns: what it was started with would go on holding.
+            raise Unserved(
+                f"{type(self).__name__}: whether its CLI's own memory is kept out is fixed "
+                "for the agent, and is not changed between turns; make another agent for it"
+            )
+        # Put in place before it is checked, and put back where it is refused: what a CLI
+        # enforces natively is read off the config the driver would build its command from,
+        # which is this one and not the one it is replacing.
+        was, self._config = self._config, config
+        try:
+            self._serves(config)
+        except BaseException:
+            self._config = was
+            raise
+
+    def _serves(self, config: AgentConfig) -> None:
+        """Refuses a config this backend has no way of expressing.
+
+        Three of them: an effort its ladder has no rung for, a service tier it cannot send,
+        and web search it cannot switch off. Each is refused wherever the config arrives --
+        where the agent is made, and where one already running is set up as something else --
+        since a setting a backend quietly ignored would be a setting that lies about what the
+        agent is doing.
+
+        Args:
+          config: What the agent is to run at.
+
+        Raises:
+          Unserved: If the effort is not a rung this backend's ladder has, if the tier is not
+            one of :attr:`service_tiers`, or if web search was switched off for a backend with
+            no way of being told. Switched off rather than left unsaid: an agent nobody was
+            asked about goes on reaching the web exactly as its CLI lets it, which is the thing
+            this refusal exists to be honest about rather than the thing it forbids. Reading
+            the silence as a no would refuse every backend that cannot be told the moment a
+            config stopped answering for one.
+        """
+        self._thinks(config.effort)
+        if config.service_tier not in self.service_tiers:
+            raise Unserved(
+                f"{type(self).__name__} does not support service tier "
+                f"{config.service_tier!r}; expected {', '.join(self.service_tiers)}"
+            )
+        if config.web_search is False and not self._tellable():
+            raise Unserved(
+                f"{type(self).__name__} has no way of being told not to search the web; "
+                "web_search must be on for it"
+            )
+        self._unrouted(config)
+
+    def _unrouted(self, config: AgentConfig) -> None:
+        """Refuses an account made by a way through the local LiteLLM gateway Humanize had.
+
+        Such a way, named `litellm-` and then the litellm way it went through, put a gateway
+        between the CLI and the account, and there is none any more: the account is litellm's
+        credentials, which this CLI has no way of reading. Refused rather than handed to the
+        CLI, which would run on whatever else it found and say nothing of why.
+
+        Args:
+          config: What the agent is to run at.
+
+        Raises:
+          Unserved: If the account was made by such a way.
+        """
+        if not config.provider:
+            return
+        from hmz.harnessdrivers._engine import providers
+
+        held = providers.find(self.backend, config.provider)
+        if held is not None and held.way.startswith(_ROUTED):
+            raise Unserved(
+                f"{type(self).__name__}: the {config.provider} account was made by "
+                f"{held.way}, through a local LiteLLM gateway Humanize no longer starts; "
+                "make it again by one of this CLI's own ways, such as a gateway to an "
+                "endpoint that speaks its API"
+            )
+
+    def refuses(self, fence: Fence) -> str:
+        """Why this CLI refuses to be held to a fence wherever it runs, if it refuses.
+
+        The hook a driver overrides where its CLI has no way of keeping to some grant at all
+        -- one whose web tools run on its vendor's servers, through the very hosts its model is
+        at, cannot be kept off the web by a fence that cuts the network -- whatever machine it
+        would run on and whatever paths the fence was drawn around. Asked before a session is
+        opened, of an agent that has no owner yet. The default refuses nothing.
+
+        Args:
+          fence: The fence this agent would be held to.
+
+        Returns:
+          The refusal, in words; "" where it takes the grant.
+        """
+        del fence
+        return ""
+
+    def natively(self, fence: Fence) -> Fence:
+        """What is left of a fence once this agent's CLI has enforced its own part of it.
+
+        Asked before a session is opened, of an agent that has no owner yet, to say whether the
+        CLI's own sandbox would hold all of it. As one is opened the owner says whether that
+        sandbox may (:attr:`~.owned.Runs.native`), and the driver whether it does
+        (`native` of :meth:`SessionBase._starts`).
+
+        A driver claims a part only where its CLI's sandbox starts on this machine, which it asks
+        of the CLI, and is at least as narrow as the fence. What it holds is the commands the CLI
+        runs and not the CLI itself, which is why none is believed but where the person at this
+        machine named the CLI in `sandbox.native` (:func:`~hmz.drivers._internal.fence.natives`).
+
+        Args:
+          fence: The fence this agent would be held to.
+
+        Returns:
+          What is left to hold from outside: `fence` itself where the CLI enforces none of it, as
+          here; and best said with :meth:`Fence.without
+          <hmz.drivers._internal.fence.Fence.without>`.
+        """
+        return fence
+
+    def lets(self, *, write: bool) -> Callable[[str], bool]:
+        """What of this machine is read, or written, for this agent outside what holds it.
+
+        Where the owner keeps the session's files, however a link there leads, and for a CLI of
+        this machine also what its permission allows, as a link in its own home may lead anywhere.
+        """
+        kept = self.kept()
+        if kept is None:
+            return lambda _path: False
+        root = os.path.realpath(kept)
+        here = self.runs.where == "here"
+        allowed = self.permits(write=write)
+        return lambda path: (
+            (at := os.path.realpath(path)) == root
+            or at.startswith(f"{root}{os.sep}")
+            or (here and allowed(path))
+        )
+
+    def permitted(self) -> Fence | None:
+        """What its CLI touches of this machine, or None where nothing holds it.
+
+        Its :attr:`permit` with the directories the owner has for it and those of the skills it was
+        opened with, and nothing else of Humanize's stores. A CLI of another machine, whose paths
+        its permit has, touches here only what the owner copies from there.
+        """
+        from dataclasses import replace
+
+        from hmz.drivers._internal.fence import Fence, stores
+
+        permit, runs = self.permit, self.runs
+        if not permit.fenced:
+            return None
+        here = runs.where == "here"
+        skills = [str(one.at) for one in self._loads]
+        reads = (runs.given, runs.skills, *skills) if here else ()
+        writes = (runs.kept, *((runs.home, runs.unpacked) if here else ()))
+        fence = Fence.of(
+            rules=permit.rules if here else (),
+            online=permit.online,
+            workdir=runs.cwd,
+            home="",
+            read=[one for one in reads if one],
+            write=[one for one in writes if one],
+        )
+        if fence.open:
+            return None
+        return replace(fence, deny=(*fence.deny, *stores()))
+
+    def permits(self, *, write: bool) -> Callable[[str], bool]:
+        """What of the machine its CLI runs on its :attr:`permit` lets it read, or write.
+
+        For what this process does or answers in the place of its CLI, outside what holds that:
+        judged as :func:`_within` judges a fence, links followed; or, on another machine, whose
+        links are not seen from here, by name alone.
+        """
+        permit, runs = self.permit, self.runs
+        if runs.where != "here":
+            return permit.writes if write else permit.reads
+        return _within(self.permitted(), write=write)
+
+    def _thinks(self, effort: str | None) -> str | None:
+        """Validate a persistent setting or turn request against the harness ladder."""
+        return checked_effort(self.backend, effort)
+
+    def _turn_effort(self, effort: str | None) -> str | None:
+        """Check a per-turn effort request against this backend's capabilities."""
+        return self._thinks(effort)
+
+    def _fixed_effort(self) -> str:
+        """The rung the model ID itself requires, if any."""
+        return ""
+
+    def _check_model(self, model: str, effort: str) -> None:
+        """Check a turn against the account's current catalogue, where known."""
+        from hmz.drivers._internal.model.accounts import SWARM
+        from hmz.harnessdrivers._engine import backends, models
+        from hmz.harnessdrivers.profile import UNSAID
+
+        profile = backends.named(self.backend)
+        if profile is not None and profile.efforts == (UNSAID,):
+            raise Unserved(f"{self.backend} cannot pass a named effort")
+        for item in models.offered(self.backend, self.config.provider):
+            if item.name != model or item.efforts == (UNSAID,):
+                continue
+            rung = effort.removeprefix(SWARM)
+            if (rung != effort and not item.swarms) or (
+                rung
+                and rung != AUTO
+                and not self._takes_rung(model, rung, item.efforts)
+            ):
+                raise Unserved(f"{self.backend} does not run {model} at {effort!r}")
+            return
+
+    def _takes_rung(self, model: str, rung: str, offered: tuple[str, ...]) -> bool:
+        """Whether a listed model can take a turn asking for this rung."""
+        del model
+        return rung in offered
+
+    def _tellable(self) -> bool:
+        """Whether this backend can be told whether its agents may search the web.
+
+        Read off the backend rather than written down on the class, so that the one place
+        that says what a CLI is is the one place this is said too.
+
+        Returns:
+          True where it can be told, and False for a backend nothing here knows -- a
+          stand-in written for a test, a CLI somebody added by hand -- which is the answer
+          that refuses rather than the one that pretends.
+        """
+        from hmz.harnessdrivers._engine.backends import named
+
+        profile = named(self.backend)
+        return profile is not None and profile.searches
+
+    def loads(self, skills: Iterable[Loaded]) -> None:
+        """Says which skills every session this agent opens is to be given.
+
+        Told to the agent rather than configured on it, because they are the flow's: the
+        agent is what the flow was handed, and the same agent under another flow carries what
+        that flow works by instead.
+
+        Args:
+          skills: The skills, already fetched to somewhere they can be copied from.
+        """
+        self._loads = tuple(skills)
+
+    @property
+    def loaded(self) -> tuple[Loaded, ...]:
+        """The skills lodged for every session this agent opens, which are the flow's."""
+        return self._loads
+
+    @property
+    def hooks(self) -> Hooks:
+        """What is hung on this agent's moments, to be hung on and taken from as it runs.
+
+        On the agent rather than on a session, so that a hook covers every conversation the
+        agent holds -- and so that a flow which has already started can hang one, which is
+        the whole reason these are callables rather than a table in a settings file::
+
+            with agents.builder.hooks.on(Moment.STOP, keep_going):
+                agents.builder(task)
+        """
+        return self._hooks
+
+    @property
+    def stopped(self) -> bool:
+        """Whether this agent has been told to take no further turn.
+
+        Which is not the same as the turn it was taking having failed, though that is how it
+        looks from inside one: a process killed under a turn is a turn that could not finish.
+        """
+        return self._stopped
+
+    @property
+    def goals_enabled(self) -> bool:
+        """Whether this agent may be run under a backend goal.
+
+        This is a per-agent runtime policy, distinct from :attr:`pursues`, which says whether
+        the backend has a goal feature at all.
+        """
+        return self._config.goals
+
+    def disable_goals(self) -> None:
+        """Prevents this agent and its sessions from starting backend goals.
+
+        Ordinary turns are unaffected. Backends that expose goals outside ``pursue`` may
+        override this to disable the corresponding runtime feature as well.
+        """
+        from dataclasses import replace
+
+        self._config = replace(self._config, goals=False)
+
+    @property
+    def backend(self) -> str:
+        """The coding agent this drives, named as a command line names it.
+
+        Asked of the harness drivers, which say which class drives which backend, so that
+        the answer is a name the rest of Humanize can look up -- it is what this agent's
+        accounts, its skills and its cost are all kept under: the id of the driver whose
+        agent this is. A class is never spelled like the command it drives by luck:
+        `CursorAgent` drives `cursor-agent`, and the class keeps the product's own name while
+        the backend is called what it is installed as.
+
+        Falling back on the class's own name for an agent no driver names -- one somebody is
+        writing, a stand-in a test drives -- since that is the only thing there is to go on
+        and a made-up name would be worse than a guessable one.
+        """
+        from hmz.harnessdrivers._engine import harnessed
+        from hmz.harnessdrivers._engine.backends import named
+
+        for id_ in harnessed.described():
+            packaged = harnessed.capable(id_, harnessed.HarnessDriver)
+            if packaged is not None and packaged.agent is type(self):
+                return id_
+        said = (
+            type(self)
+            .__name__.removesuffix("Agent")
+            .removesuffix("CLI")
+            .removesuffix("Code")
+            .lower()
+        )
+        profile = named(said)
+        return profile.name if profile is not None else said
+
+    @property
+    def opened(self) -> list[str]:
+        """The backend's id for every session this agent has opened, oldest first.
+
+        What :attr:`sessions` cannot say: a flow that drops a session per turn keeps none of
+        them, but the backend logged them all, and a trace of the run has to know whose they
+        were. Ids rather than sessions, so remembering a day of turns costs a list of strings.
+        """
+        with self._holding:
+            return list(self._opened)
+
+    @property
+    def config(self) -> AgentConfig:
+        """The model and effort every session of this agent was configured with.
+
+        What it was configured with rather than what it is running at: the config is frozen,
+        because a session resumes under the settings it opened with, and :attr:`effort` is
+        the one of them a flow may move while the agent runs.
+        """
+        return self._config
+
+    def spent(self) -> Usage:
+        """What this agent has cost so far, by the kind of token it went on.
+
+        Every session it has opened, the ones nobody holds any more included: a flow that
+        drops a session a turn has still spent what those turns spent.
+
+        Returns:
+          Every kind its backend counts, `input` and `output` among them.
+        """
+        return self._meter.spent()
+
+    @property
+    def attributes(self) -> bool:
+        """Whether every token this agent's turns spend is reported at the model that served it.
+
+        What a cap in dollars is worth rests on it: a token reported against another model is
+        priced at that model's rates, and one reported nowhere is not priced at all. False here,
+        the engine's own answer, for an agent whose CLI can spend on models of its own choosing
+        -- its own subagents, a model it hands requests to -- without reporting what each of them
+        spent, and for one nobody has checked. True only where its driver reports every request
+        at the model that served it (:meth:`SessionBase._spends`), as it lands or in what the
+        attempt ends on. Asked of the agent rather than its class, so that a driver whose CLI
+        delegates only when configured to can answer for the configuration.
+        """
+        return False
+
+    @property
+    def counting(self) -> Counting:
+        """How well what this agent's turns spend can be known, before any turn is taken.
+
+        :attr:`~hmz.model.budget.Counting.EXACT` where the agent :attr:`attributes` every
+        token, and :attr:`~hmz.model.budget.Counting.UNKNOWN` otherwise -- the engine's own
+        answer. A driver that counts its turns from its backend's own per-response records,
+        under controls it verifies as each session opens, answers
+        :attr:`~hmz.model.budget.Counting.ACCOUNTED` for a configuration that can be: the
+        session then says each attempt is (:meth:`Attempt.accounted`), or refuses where the
+        verification fails. Asked of the agent, as :attr:`attributes` is.
+        """
+        return Counting.EXACT if self.attributes else Counting.UNKNOWN
+
+    @property
+    def uncounted(self) -> str:
+        """Why the run's strictness cannot take what this agent's turns spend, or "".
+
+        In the words a run's admission says it in, after the route: a driver whose turns can
+        be accounted (:attr:`counting`) says here what keeps this agent's from being -- the
+        way its account was made, a setting of its own -- where the run takes what is
+        accounted (:attr:`strictness`). "" where it has nothing to add, the engine's own
+        answer: the admission then says only that the route cannot say what each model it
+        runs spends.
+        """
+        return ""
+
+    @property
+    def effort(self) -> str:
+        """How hard this agent's turns are to think, from the next one on.
+
+        What it was configured with until a flow says otherwise. Setting it moves every
+        session of this agent that has not been told something of its own -- a flow watching
+        what a loop is costing turns the whole agent down, and one nursing a single
+        conversation through a hard patch turns that session up.
+        """
+        rung = self._effort or self._config.effort
+        # As on a session: the word becomes the absence it names, here rather than in the
+        # setter, where "" is already spoken for by going back to the configured rung.
+        return "" if rung == AUTO else rung
+
+    @effort.setter
+    def effort(self, effort: str) -> None:
+        """Has this agent's turns think at something other than what it was configured with.
+
+        Args:
+          effort: The backend's own word for it, or "" to go back to the configured one.
+
+        Raises:
+          ValueError: If the backend has no word for that rung. Refused here as surely as at
+            construction, because this is the setting a flow moves while the run is going: a
+            loop that turned its agent down to a word the CLI has never heard of would go on
+            taking turns until one of them needed the command line.
+        """
+        self._effort = self._thinks(effort)
+
+    @property
+    def provider(self) -> Provider | None:
+        """Which account this agent's turns run as, or None while they run as the CLI does.
+
+        None is the account this machine is already signed into: an agent nobody gave one
+        runs the CLI exactly as whoever is at this machine runs it, with nothing added to its
+        environment, nothing taken out of it and no path answered by another. Which is why
+        this answers None for that rather than the account :meth:`node` holds -- everything
+        that asks whether a turn is run under an account is asking whether any of that is to
+        happen, and for the machine's own the answer is no.
+
+        Raises:
+          ValueError: If this agent was configured with a provider there is no such thing as.
+            Said the first time a turn needs one rather than swallowed: an agent that cannot
+            find the account it was told to run as must not quietly run as the one whoever
+            started it happens to be signed in as.
+        """
+        held = self.node()
+        return held if held.name else None
+
+    def node(self) -> Provider:
+        """The account this agent is on now, whether or not it is one anybody made.
+
+        The one it was configured with, or the one this machine is signed into for an agent
+        given none. Read once and kept, for the reason :attr:`provider` is.
+
+        Returns:
+          The account. Never None: an agent that was given none is on the account this
+          machine is already signed into, which is an account of every backend there is.
+
+        Raises:
+          ValueError: If this agent was configured with a provider there is no such thing as.
+        """
+        from hmz.harnessdrivers._engine import providers
+
+        with self._starting:
+            if self._at is None:
+                found = providers.find(self.backend, self._config.provider)
+                if found is None and not self._config.provider:
+                    # A backend `backends` has never heard of -- a CLI somebody is
+                    # writing, a stand-in a test drives -- still takes its turns as whoever
+                    # is at this machine. That is an account with nothing written down about
+                    # it, since there is nowhere to write it, rather than no account at all.
+                    found = Provider(self.backend, providers.LOCAL, way="")
+                if found is None:
+                    raise ValueError(
+                        f"{self._id}: no {self.backend} provider called "
+                        f"{self._config.provider!r}"
+                    )
+                self._at = found
+            return self._at
+
+    @property
+    def spec(self) -> str:
+        """The concrete nous this agent runs at: `HARNESS[@ACCOUNT]/MODEL[:EFFORT]`.
+
+        The account it was configured with, as it was configured -- an agent given none is at
+        the nous with no account in it -- and the effort only where it says one.
+        """
+        from hmz.drivers._internal.model.nous import spec
+
+        return spec(
+            self.backend, self._config.model, self._config.provider, self._config.effort
+        )
+
+    @property
+    def nous(self) -> str:
+        """The nous this agent's turns are walked through (`hmz.harnessdrivers._engine.nous`).
+
+        A virtual one it was configured at, or else its own concrete nous.
+        """
+        return self._config.nous or self.spec
+
+    def stand_in(self, nous: str) -> AgentBase | None:
+        """The agent that takes this one's turns at another concrete nous.
+
+        This agent itself at its own nous, and at one that is its own without an effort.
+        Elsewhere an agent configured as this one -- effort, grant, skills, reflective tools --
+        at that nous's harness, account and model, and at its effort where it names one.
+        Made at most once and kept, since a stand-in made afresh every turn would be a new
+        conversation and a new set of skills lodged every turn; held only for as long as this
+        agent is.
+
+        Args:
+          nous: The concrete nous.
+
+        Returns:
+          The agent, or None for a nous that names none that could take a turn of this one's
+          -- a harness nobody installed here, a setting it cannot be told.
+        """
+        from hmz.harnessdrivers._engine import nous as nous_
+
+        said = nous_.reads(nous) or nous
+        if self._owns(said):
+            return self
+        with self._starting:
+            cached = self._stand_ins.get(said)
+            made = _built(said, self, cached)
+            if made is None:
+                return None
+            if not made.config.effort:
+                made._effort = self._level(said) or None
+            if cached is None:
+                self._stand_ins[said] = made
+                made.loads(self._loads)
+                made.epic = self.epic
+                # Priced, and held, as this agent is: a turn taken by a stand-in is this run's
+                # turn.
+                made.prices = self.prices
+                made._keeps, made._said = self._keeps, self._said
+                # And what the flow hangs on this agent, whenever it hangs it: a turn taken
+                # by a stand-in is this agent's turn, and a hook that fired only where the
+                # turn was not moved would be a gate a failed account walks round. What a
+                # turn there stops to ask is put to whoever answers for this agent.
+                made._hooks = self._hooks.carried(type(made).moments)
+                if self._by_owner is not None:
+                    made.owned = self._by_owner
+                made._stands_for = weakref.ref(self)
+                # Watched where this agent is, by nothing of its own: what it says comes back
+                # through this agent's turn and is shown as this agent's. A stand-in that
+                # believed nobody was watching would put its words and its answer on the
+                # terminal itself as well, and the run would say everything twice.
+                if self.watched:
+                    made.watch(_unheard)
+            return made
+
+    def _owns(self, at: str) -> bool:
+        """Whether this step runs in the entry conversation."""
+        from hmz.drivers._internal.model.nous import spec
+
+        own = spec(self.backend, self.config.model, self.config.provider)
+        if self._config.nous:
+            from hmz.drivers._internal.model.nous import bare
+            from hmz.harnessdrivers._engine import nous
+
+            return (bare(at) or at) == own and at == nous.entry(
+                self.nous, self.nous_rules
+            )
+        return at in (self.spec, own)
+
+    def _level(
+        self, at: str, session: str | None = None, requested: str | None = None
+    ) -> str:
+        """Resolve the rung before constructing an agent for this step."""
+        from hmz.drivers._internal.model.agents import parted
+        from hmz.harnessdrivers._engine import backends, nous
+
+        backend, _, rest = at.partition("/")
+        pin = parted(rest)[1]
+        role = "" if self._config.nous else self.effort
+        # A concrete root spells its own default in its route. Every virtual
+        # node, including the entry, names a pin in the destination ladder.
+        if not self._config.nous and at == self.spec:
+            pin = ""
+        return nous.routed(
+            backends.named(self.backend),
+            backends.named(backend.partition("@")[0]),
+            pin,
+            role,
+            session=session,
+            requested=requested,
+        )
+
+    def _for_step(
+        self,
+        at: str,
+        requested: str | None,
+        *,
+        session: SessionBase | None = None,
+        goal: bool = False,
+        probe: bool = False,
+    ) -> tuple[AgentBase, str] | None:
+        """Choose a route by identity. Only a named turn consults the model list."""
+        setting = session._effort if session else None
+        if not requested and session is not None:
+            setting = setting or session._native_effort
+        level = self._level(at, setting, requested)
+        try:
+            agent = self.at(at) if probe else self.stand_in(at)
+        except ValueError:
+            return None  # The harness driver could not load.
+        if agent is None:
+            return None
+        if goal and agent is not self and not (agent.pursues and agent.goals_enabled):
+            return None
+        level = agent._fixed_effort() or level
+        if requested and requested != AUTO:
+            try:
+                agent._turn_effort(level)
+                model = getattr(session, "model", None) if agent is self else None
+                agent._check_model(model or agent.config.model, level)
+            except Unserved:
+                return None
+        return agent, level
+
+    def at(self, nous: str) -> AgentBase | None:
+        """The agent that takes this one's turns at a concrete nous, to be asked about them.
+
+        This agent at its own nous, and at that nous without its effort; elsewhere the agent
+        :meth:`stand_in` would make there, made as it would be, held as strictly as this one,
+        but kept nowhere and with nothing installed for its harness: what a check that starts
+        nothing asks how well a turn there can be counted (:attr:`counting`,
+        :attr:`uncounted`).
+
+        Args:
+          nous: The concrete nous.
+
+        Returns:
+          That agent, or None for a nous that names no agent that could take a turn of this
+          one's, where no turn is taken.
+
+        Raises:
+          ValueError: For a harness driver there that will not load, or whose dependencies
+            are not installed, which asking does not install.
+        """
+        from hmz.harnessdrivers._engine import nous as nous_
+
+        said = nous_.reads(nous) or nous
+        if self._owns(said):
+            return self
+        return _built(said, self, prepare=False, name=self._id)
+
+    @property
+    def keeps(self) -> Path | None:
+        """Where this agent's sessions are kept, a directory per backend inside it.
+
+        The run's own for an agent a run is driving; None for one no run drives, whose sessions
+        stay where its CLI keeps them.
+        """
+        if self._said:
+            return self._keeps
+        return None if self.epic is None else self.epic.keeps
+
+    @keeps.setter
+    def keeps(self, at: Path | None) -> None:
+        """Says where they are kept, a directory per backend inside it, or None for its CLI's."""
+        self._keeps, self._said = at, True
+
+    def kept(self) -> Path | None:
+        """The directory this agent's sessions are under, laid out as its CLI lays out its home.
+
+        What reads a session back asks this rather than the CLI's home: it is where the owner
+        says they are, which copies there what a CLI on another machine logs. None where it says
+        nowhere.
+        """
+        from pathlib import Path
+
+        return None if self.runs.kept is None else Path(self.runs.kept)
+
+    def housed(self, edits: Edits | None = None) -> Housed | None:
+        """A home for one process of this agent's CLI, built by the owner, or None for none.
+
+        Args:
+          edits: What is asked of it, or None for nothing beyond what the CLI's profile says --
+            and no home, for a CLI whose profile asks for none of its own.
+
+        Raises:
+          Refused: If it could not be built, or the CLI has no home that could be asked `edits` of.
+        """
+        from hmz.harnessdrivers._engine.owned import Edits, Refused
+
+        if edits is None and not self._moves():
+            return None
+        try:
+            return self.owned.houses(edits or Edits())
+        except Refused as why:
+            if edits is None and why.kind == "UnsupportedOperation":
+                return None
+            raise
+
+    def _moves(self) -> bool:
+        """Whether a process of its CLI is started in a home of its own, whoever asks nothing of it.
+
+        One that rewrites its own configuration as it runs, or takes the flow's skills at its user
+        level (:attr:`~hmz.harnessdrivers.profile.Profile.rewrites`,
+        :attr:`~hmz.harnessdrivers.profile.Profile.lodges`), and can be told of a home outright: not
+        one whose variable names a parent of it.
+        """
+        from hmz.harnessdrivers._engine.backends import named
+
+        profile = named(self.backend)
+        return (
+            profile is not None
+            and bool(profile.rewrites or profile.lodges)
+            and bool(profile.home_var or profile.home_flag)
+            and not profile.home_in
+        )
+
+    def given(self) -> Path:
+        """A directory of this session's own for what is written for its CLI to load.
+
+        An extension, a configuration: what a driver writes for a process of the CLI to read
+        and no program of the agent's to change. The owner has it, and takes it away with the
+        session.
+
+        Raises:
+          NotImplementedError: If the owner runs its CLI on another machine, which reads none here.
+        """
+        from pathlib import Path
+
+        if self.runs.given is None:
+            raise NotImplementedError(
+                f"{self.backend} is given files only where it runs on this machine"
+            )
+        return Path(self.runs.given)
+
+    def give(self, source: str | os.PathLike[str], into: Path) -> None:
+        """Copies the directory `source` to `into`, for this agent's CLI to load (:meth:`given`).
+
+        Only what its :attr:`permit` lets it read, judged where `source` leads now, and copied
+        through no link (:func:`~hmz.drivers._internal.beneath.copied`): so the copy holds nothing
+        the agent could not read itself, however the paths in it change while it is copied.
+
+        Args:
+          source: The directory, a relative one taken from this process's directory.
+          into: Where the copy goes, which is not there yet, among what is given the CLI.
+
+        Raises:
+          PermissionError: Where the agent may not read `source`.
+          OSError: Where it could not be copied.
+        """
+        from hmz.drivers._internal import beneath
+
+        reads = self.permits(write=False)
+        real = os.path.realpath(source)
+        if not reads(real):
+            raise PermissionError(errno.EACCES, "it may not be read", str(source))
+        beneath.copied(real, into, reads)
+
+    def unpacked(self) -> Path:
+        """A directory of this session's own for what a runtime of its CLI unpacks to load.
+
+        Beside :meth:`given`, and let be written by every process of this session's alone: a
+        runtime that copies a native module out of itself before loading it loads only a
+        copy this agent made. As the CLI's machine names it.
+
+        Raises:
+          NotImplementedError: If the owner has none for it.
+        """
+        from pathlib import Path
+
+        if self.runs.unpacked is None:
+            raise NotImplementedError(f"{self.backend} has nowhere to unpack into")
+        return Path(self.runs.unpacked)
+
+    def environment(self) -> Mapping[str, str]:
+        """What this agent's turns are run with, on top of the environment they inherit.
+
+        Which is what a provider that is a key, an endpoint or an account on somebody's cloud
+        comes to: every one of these CLIs reads such a thing out of a variable of its own.
+
+        Returns:
+          The variables to add, which is nothing at all for an agent running as its CLI does.
+        """
+        from hmz.harnessdrivers._engine import providers
+
+        said = {**providers.environ(self.provider), **self.env_vars}
+        return {name: value for name, value in said.items() if value is not None}
+
+    def hushed(self) -> frozenset[str]:
+        """The variables a turn of this agent is run without, whoever left them lying about.
+
+        A provider is which account the agent is, and these CLIs will take an account from an
+        environment variable in preference to the credentials they were signed in with: an
+        `ANTHROPIC_API_KEY` exported in somebody's shell profile outranks the file a provider
+        holds, and the turn would run -- and bill -- as that key with nothing about it looking
+        wrong. So a turn under a provider is run without every variable its backend would read
+        an account from, except the ones that provider set itself.
+
+        Returns:
+          The variables to take away, which is nothing at all for an agent running as its CLI
+          already runs: an agent with no provider is left exactly as it was found.
+        """
+        from hmz.harnessdrivers._engine import providers
+        from hmz.harnessdrivers._engine.backends import named
+
+        unset = {name for name, value in self.env_vars.items() if value is None}
+        hushed = providers.hushed(self.provider, named(self.backend))
+        return (hushed - self.env_vars.keys()) | unset
+
+    def _environ(self) -> dict[str, str] | None:
+        """The whole environment one of this agent's processes is started with.
+
+        Args:
+          None.
+
+        Returns:
+          This process's own, less what a provider hushes and plus what it sets, or None
+          where there is nothing to change -- which is inheritance, as it always was.
+        """
+        added, hushed = self.environment(), self.hushed()
+        if not added and not hushed:
+            return None
+        return {
+            name: value for name, value in os.environ.items() if name not in hushed
+        } | dict(added)
+
+    def spawned(
+        self, argv: list[str], home: Housed | None = None, **over: Any
+    ) -> Launch:
+        """One process of this agent's CLI, as what the owner is asked to start.
+
+        Every backend renders its own call and then comes here. The owner adds what its account
+        adds to the command line, and the whole of what it is put under.
+
+        Args:
+          argv: The backend's own command for this turn.
+          home: The home the process is started in (:meth:`housed`), or None for the user's own.
+          **over: What else it is started with (:meth:`SessionBase._starts`), as a
+            :class:`~hmz.harnessdrivers._engine.owned.Start` says it.
+
+        Raises:
+          RuntimeError: If no owner has opened a session for this agent.
+        """
+        from hmz.harnessdrivers._engine.launch import Launch
+
+        owned = self.owned
+        if home is not None:
+            over["home"] = home.id
+        settled = dict(self.provider.env) if self.provider is not None else {}
+        over.setdefault("placed", self.env_vars)
+        return Launch(argv, owned=owned.start(settled, **over))
+
+    @property
+    def sessions(self) -> list[SessionBase]:
+        """The sessions opened on this agent and still held by someone, oldest first.
+
+        Held weakly, so a flow that opens a session per turn -- a Ralph loop runs for days --
+        does not grow an agent by one session a turn for as long as it runs.
+        """
+        with self._holding:
+            held = list(self._sessions.values())
+        return [session for ref in held if (session := ref()) is not None]
+
+    def stop(self) -> None:
+        """Has this agent take no further turn, and ends the one it is taking.
+
+        A turn is where a flow spends its time -- a model can think for minutes -- so a stop
+        that waited for one would not read as a stop. What the turn was doing is left where
+        it got to; what ends is the agent's part in it.
+
+        And whatever is standing in for it, since a turn of this agent's may be being taken
+        there: an agent stopped whose stand-in went on thinking would be a run ended by hand
+        that did not end.
+        """
+        self._stopped = True
+        for session in self.sessions:
+            session._waking.set()
+            session.close()
+        with self._starting:
+            stood_in = list(self._stand_ins.values())
+        for one in stood_in:
+            one.stop()
+        self._toolbox.close()
+        self._shelf.close()
+
+    def watch(
+        self, listener: Callable[[AgentBase, SessionBase | None, Event], None]
+    ) -> None:
+        """Has everything this agent's turns say reach `listener` as they say it.
+
+        Args:
+          listener: What to tell, as this agent, the conversation that said it, and the thing
+            said. The conversation is None for something the agent said rather than one of
+            them -- a question put by a server that serves every session of it at once.
+        """
+        with self._holding:
+            self._watchers.append(listener)
+
+    def _errors(self) -> Callable[[IO[str]], Iterator[str]]:
+        """How the stderr of a process it starts now is read, by one that holds it.
+
+        Bound to nothing of the agent's but who is told: what reads it lasts as long as the
+        process, which is no reason for the agent to.
+        """
+        return functools.partial(stderr.read, told=self.errors_to)
+
+    @property
+    def watched(self) -> bool:
+        """Whether anything is being told what this agent's turns say.
+
+        Whatever is watching owns the screen -- it is already drawing this agent's own lines
+        onto it -- so a line of Humanize's own goes on the terminal only where nothing is.
+        The drivers ask this of themselves when they step a rung down mid-turn; asked here
+        as well so that whoever settled a flow onto this agent can ask it without reaching
+        through the class to the list.
+
+        Returns:
+          Whether anybody is listening.
+        """
+        with self._holding:
+            return bool(self._watchers)
+
+    def _hold(self, session: SessionBase) -> None:
+        """Files a session as this agent's, weakly, as the session opens.
+
+        Weakly, so that a flow which drops a session per turn does not grow the agent by one
+        a turn; filed under a number of its own, so that dropping one of ten thousand costs
+        the same as dropping one of two.
+
+        Args:
+          session: The session, which has just been made for this agent.
+        """
+        with self._holding:
+            self._holds += 1
+            at = self._holds
+            self._sessions[at] = weakref.ref(session, lambda _gone: self._forget(at))
+
+    def _forget(self, at: int) -> None:
+        """Drops a session that has been collected, whoever else has dropped it already.
+
+        Called from wherever the collector happens to be -- a turn's own thread as a flow
+        lets a session go, or the interpreter on its way out, or a line of this class that
+        was itself holding the lock, which is why the lock is re-entrant. A place that no
+        longer holds it is a place with nothing to do here, and raising out of a finalizer
+        only puts an `Exception ignored in:` on the terminal a flow is being watched from.
+
+        Args:
+          at: What the session was filed under.
+        """
+        with self._holding:
+            self._sessions.pop(at, None)
+
+    def _opens(self, session: str) -> None:
+        """Writes down a session this agent has just opened, from the turn that opened it.
+
+        Args:
+          session: The backend's id for it.
+        """
+        with self._holding:
+            self._opened.append(session)
+
+    def _heard(self, event: Event, session: SessionBase | None = None) -> None:
+        """Tells everyone watching what a turn of this agent just said.
+
+        A watcher that raises is a watcher's own problem: a flow must not fail because
+        something looking at it did. Told from a copy of the list rather than from the list,
+        since a turn saying something is a turn on some other thread than the one hanging a
+        watcher on the agent.
+
+        Swallowed and reported, not swallowed alone. One draw that raised is one thing the
+        agent said that nobody will ever see, and an interface whose tool rows all went that
+        way reads as a turn sitting there doing nothing -- which is a hang to whoever is
+        watching it and leaves no trace at all to whoever is asked about it afterwards. Once
+        per kind per agent, since a watcher that fails on one event fails on every one of
+        them and a report per event would be the same fault a thousand times. What is said is
+        which kind was lost and what failed, never what was said: the failure is ours to hear
+        about and the turn's words are not.
+
+        Args:
+          event: What was said.
+          session: Which conversation said it, or None for something the agent said rather
+            than one of them.
+        """
+        if not self._watchers:
+            return
+        with self._holding:
+            watching = tuple(self._watchers)
+        for listener in watching:
+            try:
+                listener(self, session, event)
+            except Exception:  # noqa: BLE001, S112 -- a watcher fails on its own account
+                continue
+
+    def _answering(self) -> AgentBase:
+        """The agent whose `ask` answers what a turn of this one stops to ask.
+
+        Returns:
+          The agent this one takes turns for, for a stand-in whose agent is still held, and
+          otherwise this one. Asked each time rather than kept, since `ask` is set on that
+          agent whenever its flow sets it, which may be after a stand-in was made.
+        """
+        return (self._stands_for() if self._stands_for is not None else None) or self
+
+    def asked(self, question: Question) -> str | None:
+        """Puts something a turn stopped to ask to whoever is driving this agent.
+
+        Called from the turn's own thread, which waits here: an agent that has asked has
+        stopped working until it is answered.
+
+        Args:
+          question: What the agent wants to know.
+
+        Returns:
+          The answer, or None when there is nobody to ask -- a flow run from the command
+          line, or an interface told its user is away. The backend is then told that nobody
+          answered rather than left waiting, since a turn waiting on an answer that is not
+          coming is a flow that has stopped.
+        """
+        stood_for = self._answering()
+        if stood_for is not self:
+            # A stand-in's turn is that agent's turn, so the question is that agent's: heard
+            # as its own, told to its hooks and put to whoever answers for it now. The clocks
+            # stopped here are this agent's, since it is this one's CLI that is kept waiting.
+            with held(self):
+                return stood_for.asked(question)
+        self._heard(Event(kind="asks", text=question.text))
+        # An agent that has stopped to ask is an agent that wants a person, which is the one
+        # thing a flow running unattended has to be able to hear about.
+        self._hooks.fire(
+            Occasion(moment=Moment.NOTIFICATION, agent=self._id, said=question.text)
+        )
+        if self.ask is None:
+            return None
+        # And every clock of this agent stops while the person thinks. A turn that has asked
+        # is a turn its backend owes nothing: the CLI is sitting there with nothing being
+        # asked of it, and counting that as silence would have a watchdog kill a healthy
+        # agent for the time somebody took over a permission prompt.
+        try:
+            with held(self):
+                return self.ask(question)
+        except Exception:  # noqa: BLE001 -- whatever was asked failed, and the turn goes on
+            return None
+
+    @overload
+    def __call__(
+        self,
+        prompt: str,
+        *,
+        suppress: bool = False,
+        cwd: str | os.PathLike[str] | None = None,
+    ) -> str: ...
+
+    @overload
+    def __call__[T: BaseModel](
+        self,
+        prompt: str,
+        *,
+        suppress: bool = False,
+        schema: type[T],
+        cwd: str | os.PathLike[str] | None = None,
+    ) -> T | None: ...
+
+    def __call__[T: BaseModel](
+        self,
+        prompt: str,
+        *,
+        suppress: bool = False,
+        schema: type[T] | None = None,
+        cwd: str | os.PathLike[str] | None = None,
+    ) -> str | T | None:
+        """Runs one turn in a session of its own, and keeps nothing.
+
+        Which is the shape a Ralph loop is made of: the agent starts from the task and the
+        repository, every turn, with none of the last one in context. A flow whose turns are
+        to remember each other holds the session :meth:`new` gives it instead.
+
+        Args:
+          prompt: The input prompt for the turn.
+          suppress: Whether a turn that fails answers with nothing, as for
+            :meth:`SessionBase.__call__`.
+          schema: The shape to answer in, as for :meth:`SessionBase.__call__` -- which is
+            what a flow asking one agent a question rather than setting it to work wants:
+            `agents.reviewer(asked, schema=Review).done` is the review read as a decision.
+          cwd: Where the turn works, or None for wherever the flow is. One agent given a
+            directory apiece is one agent working in several places at once, which is what a
+            flow with a worktree per task is doing.
+
+        Returns:
+          What the agent answered, stripped, or the model it was asked for.
+        """
+        opened = self.new(cwd)
+        if schema is None:
+            return opened(prompt, suppress=suppress)
+        return opened(prompt, suppress=suppress, schema=schema)
+
+    def pursue(
+        self,
+        objective: str,
+        *,
+        suppress: bool = False,
+        cwd: str | os.PathLike[str] | None = None,
+    ) -> str:
+        """Runs a goal in a session of its own, and keeps nothing.
+
+        Args:
+          objective: What the agent is to have achieved before it stops.
+          suppress: Whether a goal that fails answers with nothing, as for
+            :meth:`SessionBase.pursue`.
+          cwd: Where it works, as for :meth:`__call__`.
+
+        Returns:
+          What the agent answered once it stopped, stripped.
+        """
+        return self.new(cwd).pursue(objective, suppress=suppress)
+
+    def recall(
+        self,
+        session_id: str,
+        kept: str | os.PathLike[str],
+        cwd: str | os.PathLike[str] | None = None,
+    ) -> SessionBase:
+        """A conversation kept somewhere else, as a session of this agent to be forked.
+
+        Somewhere else being an earlier run's `sessions/<cli>/`, or a copy of one: a
+        conversation outlives the run that held it, and :meth:`SessionBase.fork` of what this
+        answers carries it on here. Its files are copied into :meth:`kept`, where they sit
+        in `kept`, as that fork takes its first turn -- once the run driving this agent has
+        settled where that is -- and the ones they were copied from are left as they were.
+        That turn refuses it, with RuntimeError and before anything is copied, where another
+        copy of one of them is kept there already: nothing kept there is ever replaced.
+
+        Args:
+          session_id: What the CLI calls the conversation.
+          kept: Where it is kept, laid out as the CLI lays out its home.
+          cwd: The directory a fork of it is to work in, or None for the one the flow is
+            running in.
+
+        Returns:
+          A session holding the conversation, which takes no turn of its own.
+
+        Raises:
+          NotImplementedError: If this backend has no fork to carry a conversation on with.
+          RuntimeError: If nothing under `kept` is the conversation, or `kept` is a link.
+        """
+        from pathlib import Path
+
+        held = self.new(cwd)
+        if not held.forks:
+            held.close()
+            raise NotImplementedError(
+                f"{self.backend} has no way of carrying a conversation into a second one"
+            )
+        source = Path(kept)
+        if source.is_symlink():
+            # Never followed: what it leads to is walked for the conversation's files, and a
+            # link an agent of an earlier run left there is no different from one the user made.
+            held.close()
+            raise RuntimeError(
+                f"{self.backend}: conversation {session_id} is kept at {source}, "
+                "which is a link"
+            )
+        if not _naming(source, session_id):
+            held.close()
+            raise RuntimeError(
+                f"{self.backend}: no conversation {session_id} under {source}"
+            )
+        held._id = session_id
+        held._recalled_from = source
+        return held
+
+    def resume(
+        self,
+        session_id: str,
+        cwd: str | os.PathLike[str] | None = None,
+    ) -> SessionBase:
+        """A conversation this agent's run had in a process that is gone, taken up in place.
+
+        Kept where this agent keeps its own, on whichever machine that is, and driven by
+        nothing else any more: its next turn resumes it by its id, as every turn after the
+        first does. What another run kept is :meth:`recall`'s.
+
+        Args:
+          session_id: What the CLI calls the conversation, which the run has written down.
+          cwd: The directory it works in, or None for the one the flow is running in.
+
+        Returns:
+          A session of the conversation.
+
+        Raises:
+          RuntimeError: If this agent's CLI is known to keep its sessions on this machine and
+            it is not among them. Of any other only the CLI can say.
+        """
+        from hmz.harnessdrivers._engine.backends import named
+
+        profile = named(self.backend)
+        there = self.runs.where != "here"
+        if profile is not None and profile.sessions and not there:
+            at = self.kept()
+            if at is not None and not self.has(at, session_id):
+                raise RuntimeError(
+                    f"{self.backend}: no conversation {session_id} under {at}"
+                )
+        held = self.new(cwd)
+        held._id = session_id
+        held._taken_up = True
+        return held
+
+    @classmethod
+    def has(cls, at: Path, session_id: str) -> bool:
+        """Whether a CLI's kept sessions hold a conversation, which most name a file for.
+
+        Args:
+          at: Where they are, laid out as the CLI lays out its home.
+          session_id: What the CLI calls the conversation.
+        """
+        return bool(_naming(at, session_id))
+
+    @abstractmethod
+    def new(self, cwd: str | os.PathLike[str] | None = None) -> SessionBase:
+        """Opens a new session, which stays unopened with the backend until its first turn.
+
+        Args:
+          cwd: The directory the conversation works in, or None for the one the flow is
+            running in. It is a session's setting rather than a turn's because that is what
+            it is to these backends: a conversation is rooted at a directory. Which is what
+            makes a session per directory the way to work in several at once::
+
+                held = [agent.new(worktree) for worktree in worktrees]
+                await asyncio.gather(*(one.aturn(task) for one in held))
+
+        Returns:
+          A session with no history yet.
+        """

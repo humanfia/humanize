@@ -14,12 +14,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import (
-    AgentBase,
-    AgentConfig,
-    Failed,
-    ReflectiveTool,
-)
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine.event import Failed
 from hmz.harnessdrivers._shared.opencode import opencode_agent
 from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgent,
@@ -39,6 +35,9 @@ from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from hmz.harnessdrivers._engine.base import AgentBase
+    from hmz.harnessdrivers._engine.config import AgentConfig
 
 from tests.support.daemon.agents_helpers import OPENCODE
 

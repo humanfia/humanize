@@ -11,11 +11,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.prices import published
-from hmz.coganchor.types import Strictness
+from hmz.drivers._internal.model.budget import Strictness
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.harnessdriving import configuring, params, placing
 from hmz.drivers.manifest import HarnessDriver, read
+from hmz.harnessdrivers._engine.prices import published
 from tests.support.doubles_agents import standins
 from tests.support.homes import setting
 
@@ -36,8 +36,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from hmz.coganchor.agents import AgentBase, SessionBase
     from hmz.drivers.harnessdriving.session import Session
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
 
 #: Claude Code, asking its user one question: denied by itself unless told to route it.
 CLAUDE = r"""
@@ -567,7 +567,7 @@ def test_a_harness_is_offered_a_flow_s_tools_only_as_it_takes_them(
 def test_a_tool_reached_for_between_turns_is_answered_with_why(
     host: Host, tmp_path: Path
 ) -> None:
-    from hmz.coganchor.agents import ToolFailed
+    from hmz.harnessdrivers._engine.tools import ToolFailed
 
     takes: dict[str, Any] = {"type": "object"}
     session = host.opens(

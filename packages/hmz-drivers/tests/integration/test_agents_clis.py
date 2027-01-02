@@ -15,10 +15,7 @@ from cursor_agent_driver.agent import (
     CursorAgent,
     CursorAgentConfig,
 )
-from hmz.coganchor.agents import (
-    ReflectiveCommand,
-    ReflectiveTool,
-)
+from hmz.drivers._internal.model.reflective import ReflectiveCommand, ReflectiveTool
 from tests.support.doubles_agents import standins
 
 if TYPE_CHECKING:

@@ -70,7 +70,7 @@ _PATIENCE = 30.0
 #: held to a flow's permission, a table of :data:`CLI_KEYS`: its `command`, that list; its
 #: `hosts`, what it cannot take a turn without reaching while the flow grants no network; and
 #: its `state`, where it keeps what it writes as it runs. The protocol says neither, so they
-#: are the person's to write down (:func:`hmz.coganchor.backends.declared`).
+#: are the person's to write down.
 CLIS = "clis"
 
 #: The keys the table of an added CLI may have.

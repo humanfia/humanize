@@ -10,9 +10,9 @@ from codex_driver.config import CodexAgentConfig
 from mcode_driver.mcode_agent import (
     MiniMaxCodeAgentConfig,
 )
-from tests.support.coganchor.doubles_u4 import Process, Spawner
-from tests.support.coganchor.doubles_u5 import Process as ScriptedProcess
-from tests.support.coganchor.doubles_u5 import Script, line, option
+from tests.support.harness.doubles_u4 import Process, Spawner
+from tests.support.harness.doubles_u5 import Process as ScriptedProcess
+from tests.support.harness.doubles_u5 import Script, line, option
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable

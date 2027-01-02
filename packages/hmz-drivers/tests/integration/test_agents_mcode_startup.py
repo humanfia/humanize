@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor.agents import ReflectiveTool
+from hmz.drivers._internal.model.reflective import ReflectiveTool
 from hmz.harnessdrivers.engine import Failed, Unrecoverable
 from mcode_driver.mcode_agent import MiniMaxCodeAgent
 from tests.support.daemon.agents_helpers import MCODE, MCODE_CONFIG

@@ -23,11 +23,13 @@ from .waiting import waited
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from hmz.coganchor.agents import AgentBase, AgentConfig, Event, SessionBase, Usage
-    from hmz.coganchor.owned import Owned, Owner
-    from hmz.coganchor.prices import Listing
-    from hmz.coganchor.types import Billing, Counting
+    from hmz.drivers._internal.model.budget import Billing, Counting
     from hmz.drivers._internal.peer import Cancelled, Peer
+    from hmz.harnessdrivers._engine.base import AgentBase, SessionBase
+    from hmz.harnessdrivers._engine.config import AgentConfig
+    from hmz.harnessdrivers._engine.event import Event, Usage
+    from hmz.harnessdrivers._engine.owned import Owned, Owner
+    from hmz.harnessdrivers._engine.prices import Listing
 
     from . import params
     from .configuring import Agent
@@ -231,7 +233,7 @@ class Session:
         origin: Origin | None,
         kept: params.Kept | None,
     ) -> tuple[AgentBase, SessionBase]:
-        from hmz.coganchor.agents.skills import Loaded
+        from hmz.harnessdrivers._engine.skills import Loaded
 
         cwd = owned.runs.cwd
         engine = self.agent.builds(
@@ -478,7 +480,7 @@ class Session:
           Fault: UnsupportedOperation, where it cannot be kept here; SessionError, where there
             is nothing to keep.
         """
-        from hmz.coganchor.agents.base import KEPT
+        from hmz.harnessdrivers._engine.base import KEPT
 
         harness = self.agent.harness
         if self.owned.runs.where != "here":

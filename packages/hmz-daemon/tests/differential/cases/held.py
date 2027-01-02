@@ -183,7 +183,7 @@ def agent_on_another_machine(on: Side) -> None:
     """An agent whose turn is on another machine: where it is said to be, and why it fails.
 
     The other machine is this one, where neither side makes the CLI a home held to its fence: what
-    one that has its home there does is held by the tests of `hmz.coganchor`.
+    one that has its home there does is held by the tests of `coganchor`.
     """
     on.fences()
     on.program("claude", standin())

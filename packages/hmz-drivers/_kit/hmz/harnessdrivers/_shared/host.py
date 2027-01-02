@@ -9,11 +9,11 @@ refuses to do.
 
 from __future__ import annotations
 
-from hmz.coganchor.owned import Refused
-from hmz.coganchor.types import ReflectiveToolProtocol
 from hmz.drivers._internal import places
 from hmz.drivers._internal.model.figures import lasting
+from hmz.drivers._internal.model.reflective import ReflectiveToolProtocol
 from hmz.drivers._internal.steering import NotOpenError
+from hmz.harnessdrivers._engine.owned import Refused
 
 __all__ = [
     "NotOpenError",

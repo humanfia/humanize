@@ -15,16 +15,11 @@ import pytest
 
 from codex_driver.agent import CodexAgent
 from codex_driver.config import CodexAgentConfig
-from hmz.coganchor import prices
-from hmz.coganchor.agents import (
-    AgentBase,
-    AgentConfig,
-    Event,
-    Failed,
-    StreamSessionBase,
-    Usage,
-)
 from hmz.drivers._internal.model.budget import Billing, Counting
+from hmz.harnessdrivers._engine import prices
+from hmz.harnessdrivers._engine.base import AgentBase, StreamSessionBase
+from hmz.harnessdrivers._engine.config import AgentConfig
+from hmz.harnessdrivers._engine.event import Event, Failed, Usage
 from tests.support.doubles_agents import standins
 
 if TYPE_CHECKING:
@@ -32,7 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
     from pathlib import Path
 
-    from hmz.coganchor.agents.metering import Charge
+    from hmz.harnessdrivers._engine.metering import Charge
 
 
 def _priced(dollars: float) -> list[dict[str, object]]:

@@ -15,7 +15,7 @@ import json
 from contextlib import closing
 from typing import TYPE_CHECKING
 
-from hmz.coganchor.types import Found
+from hmz.drivers._internal.model.agents import Found
 from hmz.harnessdrivers.engine import mapping, reached
 
 from .opencode_rows import (

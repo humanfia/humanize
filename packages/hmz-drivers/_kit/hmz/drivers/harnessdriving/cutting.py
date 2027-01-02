@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Final
 from .faults import session_error, unsupported
 
 if TYPE_CHECKING:
-    from hmz.coganchor.agents import SessionBase
+    from hmz.harnessdrivers._engine.base import SessionBase
 
     from .configuring import Agent
     from .placing import Placement

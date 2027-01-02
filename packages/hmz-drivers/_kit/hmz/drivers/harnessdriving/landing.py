@@ -9,8 +9,8 @@ from .faults import told, unsupported
 from .placing import HERE, spelled
 
 if TYPE_CHECKING:
-    from hmz.coganchor.agents import AgentConfig
     from hmz.drivers._internal.wire import Fault
+    from hmz.harnessdrivers._engine.config import AgentConfig
 
     from .configuring import Agent
     from .placing import Placement

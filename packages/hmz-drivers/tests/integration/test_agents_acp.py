@@ -17,20 +17,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor import backends, models
-from hmz.coganchor.agents import (
-    AcpAgent,
-    AcpAgentConfig,
-    Failed,
-    Moment,
-    ReflectiveTool,
-    Unhooked,
-    Unserved,
-    driver,
-)
-from hmz.coganchor.agents.acp import AcpConnection
-from hmz.coganchor.agents.watchdog import WATCHDOG
-from hmz.coganchor.beneath import Resolved
+from hmz.drivers._internal.beneath import Resolved
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine import backends, models
+from hmz.harnessdrivers._engine.acp import AcpAgent, AcpAgentConfig, AcpConnection
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.event import Failed
+from hmz.harnessdrivers._engine.harnessed import driver
+from hmz.harnessdrivers._engine.hooks import Moment, Unhooked
+from hmz.harnessdrivers._engine.watchdog import WATCHDOG
 from tests.support.doubles_agents import MCP, Standins, kinds, standins
 from tests.support.homes import setting
 
@@ -44,7 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from hmz.coganchor.agents import AcpSession
+    from hmz.harnessdrivers._engine.acp import AcpSession
 
 ACP = r"""
 asking = [9000]

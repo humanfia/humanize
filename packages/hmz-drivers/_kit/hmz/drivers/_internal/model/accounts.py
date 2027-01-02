@@ -33,7 +33,7 @@ class Model:
     """One model a backend runs, and the efforts it runs at.
 
     What a backend answered when it was asked what it runs, rather than anything written down
-    here: :mod:`hmz.coganchor.models` is what asks and what keeps the answer.
+    here: :mod:`hmz.harnessdrivers._engine.models` is what asks and what keeps the answer.
 
     Attributes:
       name: What to ask the backend for. The id it answers to, never an alias it also takes:
@@ -146,7 +146,7 @@ class Provider:
     an agent is configured with a name, and a turn of it runs with this account's variables
     and reads its credentials out of this account's own directory rather than the CLI's. The
     record alone: where it is kept and what a turn under it is run as are
-    :mod:`hmz.coganchor.providers`'.
+    :mod:`hmz.harnessdrivers._engine.providers`'.
 
     Attributes:
       cli: The backend this is for, under the name that backend is called here.
@@ -159,7 +159,7 @@ class Provider:
 
     Where a turn goes when an account fails is not written here: that is a thing about the
     place a turn runs at -- the CLI, the account and the model together -- rather than about
-    the credentials it runs with, and `hmz.coganchor.nous` is where it is said.
+    the credentials it runs with, and `hmz.harnessdrivers._engine.nous` is where it is said.
     """
 
     cli: str

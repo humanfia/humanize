@@ -22,7 +22,8 @@ import psutil
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import Failed, Question, ReflectiveTool, Unrecoverable
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine.event import Failed, Question, Unrecoverable
 from kimi_driver.kimi_agent import (
     KimiCodeCLIAgent,
     KimiCodeCLIAgentConfig,

@@ -12,8 +12,8 @@ from .placing import placed
 from .session import Session
 
 if TYPE_CHECKING:
-    from hmz.coganchor.owned import Owner
     from hmz.drivers._internal.peer import Cancelled, Peer
+    from hmz.harnessdrivers._engine.owned import Owner
 
     from . import params
     from .cutting import Origin
@@ -43,7 +43,7 @@ def opened(
     Raises:
       Fault: What refuses it, which leaves nothing of it.
     """
-    from hmz.coganchor import prices
+    from hmz.harnessdrivers._engine import prices
 
     agent = configuring.configured(served, asked.agent, cancelled)
     if asked.fork_of is not None:

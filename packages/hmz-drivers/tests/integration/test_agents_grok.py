@@ -23,15 +23,10 @@ from grok_driver.agent import (
     GrokBuildAgent,
     GrokBuildAgentConfig,
 )
-from hmz.coganchor.agents import (
-    Failed,
-    Moment,
-    ReflectiveTool,
-    Unhooked,
-    Unrecoverable,
-    Unserved,
-    Verdict,
-)
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
+from hmz.harnessdrivers._engine.hooks import Moment, Unhooked, Verdict
 from tests.support.doubles_agents import (
     MCP,
     Standins,

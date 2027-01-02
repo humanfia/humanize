@@ -214,9 +214,8 @@ def test_a_driver_only_asked_what_it_is_imports_nothing_it_drives_with(
     assert "hmz.drivers.harnessdriving.serving" in imported
     heavy = re.compile(
         r"pydantic|asyncio|ssl|psutil|http\.client|urllib\.request|tomlkit|multiprocessing"
-        r"|hmz\.coganchor\.(anchor|fence|homes|launch|machines|models|prices)"
-        r"|hmz\.coganchor\.providers\.store"
-        r"|hmz\.coganchor\.agents\.(?!event$)"
+        r"|hmz\.drivers\._internal\.fence"
+        r"|hmz\.harnessdrivers\._engine\.(?!(backends|event|harnessed|providers)$)"
         r"|hmz\.drivers\.harnessdriving\.(opening|session|turn|accounts|adopting)"
         r"|\w+_driver\.(\w+_)?agent$"
         # What only another call reads, and what only an install runs.

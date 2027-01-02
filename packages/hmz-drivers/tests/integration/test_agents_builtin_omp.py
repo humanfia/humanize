@@ -18,28 +18,29 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import yaml
 
-from hmz.coganchor.agents import Failed, driver
+from hmz.harnessdrivers._engine.event import Failed
+from hmz.harnessdrivers._engine.harnessed import driver
 from omp_driver.agent import (
     OhMyPiAgent,
     OhMyPiAgentConfig,
     OhMyPiSession,
 )
 from tests.support import standing
-from tests.support.coganchor.doubles_u5 import (
+from tests.support.daemon.agents_helpers import thinking_rpc
+from tests.support.harness.doubles_u5 import (
     configured,
     heard,
     line,
     option,
     spawning,
 )
-from tests.support.daemon.agents_helpers import thinking_rpc
 
 from ..support.owner_scripted import Held, Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-    from hmz.coganchor.agents.event import Event, Question
+    from hmz.harnessdrivers._engine.event import Event, Question
 
 
 @pytest.fixture(autouse=True)

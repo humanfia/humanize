@@ -15,16 +15,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from hmz.coganchor.agents import (
-    BetweenTurns,
-    Failed,
-    Moment,
-    ReflectiveTool,
-    Verdict,
-    driver,
-)
-from hmz.coganchor.agents.native import NativeCommand
-from hmz.coganchor.owned import Refused
+from hmz.drivers._internal.model.reflective import ReflectiveTool
+from hmz.harnessdrivers._engine.event import BetweenTurns, Failed
+from hmz.harnessdrivers._engine.harnessed import driver
+from hmz.harnessdrivers._engine.hooks import Moment, Verdict
+from hmz.harnessdrivers._engine.native import NativeCommand
+from hmz.harnessdrivers._engine.owned import Refused
 from hmz.harnessdrivers._shared.pi import agent as pi_agent
 from hmz.harnessdrivers._shared.pi.agent import (
     PiAgent,
@@ -34,7 +30,8 @@ from hmz.harnessdrivers._shared.pi.agent import (
     spelled,
 )
 from tests.support import standing
-from tests.support.coganchor.doubles_u5 import (
+from tests.support.daemon.agents_helpers import thinking_rpc
+from tests.support.harness.doubles_u5 import (
     Process,
     Script,
     configured,
@@ -43,7 +40,6 @@ from tests.support.coganchor.doubles_u5 import (
     option,
     spawning,
 )
-from tests.support.daemon.agents_helpers import thinking_rpc
 
 from ..support import book
 from ..support.owner_scripted import Held, Scripted
@@ -51,8 +47,8 @@ from ..support.owner_scripted import Held, Scripted
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
-    from hmz.coganchor.agents import Occasion
-    from hmz.coganchor.agents.event import Event, Question
+    from hmz.harnessdrivers._engine.event import Event, Question
+    from hmz.harnessdrivers._engine.hooks import Occasion
 
 
 @pytest.fixture(autouse=True)

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from .finding import builtin
 
 if TYPE_CHECKING:
-    from hmz.coganchor.harnessed import HarnessDriver
+    from hmz.harnessdrivers._engine.harnessed import HarnessDriver
 
 __all__ = ["reported"]
 

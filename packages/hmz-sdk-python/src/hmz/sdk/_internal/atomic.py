@@ -10,8 +10,7 @@ refuses.
 
 Either by its path, or by its name in a directory held open (`dir_fd`): then it is written,
 moved and linked there, and nothing on its way is looked up again -- how Humanize writes
-outside an agent's fence where its directory was reached through no link
-(:mod:`hmz.coganchor.beneath`).
+outside an agent's fence where its directory was reached through no link.
 """
 
 from __future__ import annotations

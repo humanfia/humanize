@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, cast
 import litellm
 import pytest
 
-from hmz.coganchor.agents import Failed
+from hmz.harnessdrivers._engine.event import Failed
 from hmz.harnessdrivers.engine import litellm_params
 from litellm_driver.litellm_agent import (
     LiteLLMAgent,

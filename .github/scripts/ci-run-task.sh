@@ -182,11 +182,9 @@ task_pkg_connector() {
 }
 
 task_pkg_coganchor() {
-  local run_rust="${RUN_RUST:-true}"
-  local run_unit="${RUN_UNIT:-true}"
   local run_musl_release="${RUN_MUSL_RELEASE:-false}"
-  # Every test runs in a container of its executable's own, or of its run of pytest's. What AppArmor
-  # allows there is the runner's to say: it is one kernel.
+  # Every test runs in a container of its executable's own. What AppArmor allows there is the runner's
+  # to say: it is one kernel.
   local clean=packages/coganchor/ci/in-container.sh
   local -a contained=(--config "target.\"cfg(unix)\".runner = \"$clean\"")
   local -a contained_as_root=(--config "target.\"cfg(unix)\".runner = \"$clean --root\"")
@@ -211,44 +209,35 @@ task_pkg_coganchor() {
     sudo apparmor_parser -r "$profile"
   fi
 
-  if [[ "$run_rust" == true ]]; then
-    cargo fmt --check -p coganchor
-    cargo clippy --locked -p coganchor --all-targets -- -D warnings
+  cargo fmt --check -p coganchor
+  cargo clippy --locked -p coganchor --all-targets -- -D warnings
 
-    # Everything while AppArmor holds user namespaces back: Landlock's fences have no devpts of
-    # their own, and bubblewrap's go up under Ubuntu's profile for it.
-    if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
-      sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_COGANCHOR_ORIG_USERNS" >/dev/null 2>&1 || true
-    fi
-    HMZ_LANDLOCK_TERMINALS=withheld HMZ_BUBBLEWRAP_REQUIRED=1 \
-      cargo test --locked -p coganchor "${contained[@]}"
-
-    # What puts up a fence again where an ordinary user may make namespaces (devpts of its own).
-    ensure_linux_userns_open
-    HMZ_LANDLOCK_TERMINALS=own HMZ_BUBBLEWRAP_REQUIRED=1 \
-      cargo test --locked -p coganchor "${contained[@]}" --test unit04_fence \
-      --test fence_landlock --test fence_bubblewrap --test fence_paths --test native_turns \
-      --test controller_door --test exec_targets --test plain_cog
-    cargo test --locked -p coganchor "${contained[@]}" --test flow_worker -- --include-ignored --skip of_root
-    cargo test --locked -p coganchor "${contained_as_root[@]}" --test flow_worker of_root -- --include-ignored
-    HMZ_LANDLOCK_TERMINALS=own cargo test --locked -p coganchor "${contained[@]}" --test shared_cog -- --exact a_fenced_turn_is_answered_nothing_from_beyond_its_fence
-
-    if [[ "$run_musl_release" == true ]]; then
-      if ! command -v musl-gcc >/dev/null 2>&1; then
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq --no-install-recommends musl-tools
-      fi
-      rustup target add x86_64-unknown-linux-musl
-      cargo build --locked --release -p coganchor --target x86_64-unknown-linux-musl
-      grep -Eq 'static(ally|-pie) linked' < <(file target/x86_64-unknown-linux-musl/release/coganchor)
-    fi
+  # Everything while AppArmor holds user namespaces back: Landlock's fences have no devpts of
+  # their own, and bubblewrap's go up under Ubuntu's profile for it.
+  if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
+    sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_COGANCHOR_ORIG_USERNS" >/dev/null 2>&1 || true
   fi
+  HMZ_LANDLOCK_TERMINALS=withheld HMZ_BUBBLEWRAP_REQUIRED=1 \
+    cargo test --locked -p coganchor "${contained[@]}"
 
-  export PYTEST_XDIST_AUTO_NUM_WORKERS
-  PYTEST_XDIST_AUTO_NUM_WORKERS="$(pytest_workers)"
+  # What puts up a fence again where an ordinary user may make namespaces (devpts of its own).
+  ensure_linux_userns_open
+  HMZ_LANDLOCK_TERMINALS=own HMZ_BUBBLEWRAP_REQUIRED=1 \
+    cargo test --locked -p coganchor "${contained[@]}" --test unit04_fence \
+    --test fence_landlock --test fence_bubblewrap --test fence_paths --test native_turns \
+    --test controller_door --test exec_targets --test plain_cog
+  cargo test --locked -p coganchor "${contained[@]}" --test flow_worker -- --include-ignored --skip of_root
+  cargo test --locked -p coganchor "${contained_as_root[@]}" --test flow_worker of_root -- --include-ignored
+  HMZ_LANDLOCK_TERMINALS=own cargo test --locked -p coganchor "${contained[@]}" --test shared_cog -- --exact a_fenced_turn_is_answered_nothing_from_beyond_its_fence
 
-  if [[ "$run_unit" == true ]]; then
-    "$clean" --unfenced uv run --frozen --all-extras pytest packages/hmz-drivers/tests/unit/coganchor --durations=10
+  if [[ "$run_musl_release" == true ]]; then
+    if ! command -v musl-gcc >/dev/null 2>&1; then
+      sudo apt-get update -qq
+      sudo apt-get install -y -qq --no-install-recommends musl-tools
+    fi
+    rustup target add x86_64-unknown-linux-musl
+    cargo build --locked --release -p coganchor --target x86_64-unknown-linux-musl
+    grep -Eq 'static(ally|-pie) linked' < <(file target/x86_64-unknown-linux-musl/release/coganchor)
   fi
 }
 
@@ -395,7 +384,6 @@ goes_on_with_a_full_disk() {
   fi
 }
 
-# Every test but the unit tests of `hmz.coganchor`, which `coganchor` runs, on clean machines.
 task_pkg_drivers() {
   local run_unit="${RUN_UNIT:-true}"
   local run_int="${RUN_INT:-true}"
@@ -403,8 +391,7 @@ task_pkg_drivers() {
   PYTEST_XDIST_AUTO_NUM_WORKERS="$(pytest_workers)"
 
   if [[ "$run_unit" == true ]]; then
-    uv run --frozen --all-extras pytest packages/hmz-drivers/tests/unit \
-      --ignore=packages/hmz-drivers/tests/unit/coganchor --durations=10
+    uv run --frozen --all-extras pytest packages/hmz-drivers/tests/unit --durations=10
   fi
   if [[ "$run_int" == true ]]; then
     test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
@@ -644,7 +631,6 @@ dispatch_task() {
     hmz-sdk-javascript) task_pkg_sdk_javascript ;;
     hmz-connector) task_pkg_connector ;;
     coganchor) task_pkg_coganchor ;;
-    coganchor-py) RUN_RUST=false RUN_UNIT=true task_pkg_coganchor ;;
     hmz-daemon) task_pkg_daemon ;;
     hmz-daemon/alone) task_daemon_alone ;;
     hmz-daemon/differential) task_daemon_differential ;;

@@ -8,7 +8,14 @@ from concurrent.futures import Future
 from itertools import count
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.coganchor.owned import Missing, Owned, Owner, Permit, Refused, Runs
+from hmz.harnessdrivers._engine.owned import (
+    Missing,
+    Owned,
+    Owner,
+    Permit,
+    Refused,
+    Runs,
+)
 
 from .harness_programs import Programs
 
@@ -18,7 +25,8 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from hmz.coganchor.agents import AgentBase, AgentConfig
+    from hmz.harnessdrivers._engine.base import AgentBase
+    from hmz.harnessdrivers._engine.config import AgentConfig
 
 
 class Here:
@@ -123,7 +131,7 @@ def owning(
     """
     here = Here(tmp_path, harness)
     here.programs.keeps.of_user(tmp_path / "home").mkdir(parents=True, exist_ok=True)
-    monkeypatch.setattr("hmz.coganchor.owned._bound", here.owner)
+    monkeypatch.setattr("hmz.harnessdrivers._engine.owned._bound", here.owner)
     names, makes = count(1), made.__init__
 
     def owned(self: AgentBase, config: AgentConfig, *rest: Any, **over: Any) -> None:

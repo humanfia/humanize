@@ -997,7 +997,7 @@ fn a_fenced_program_connects_beneath_the_machine_directory_to_its_callback_alone
     // The machine directory as the temporary directory names it -- `/var/...` on a Mac -- and
     // as it resolves, in a directory the fence writes, as a Mac's temporary directory holds
     // it where `XDG_RUNTIME_DIR` is unset; two turns' directories in it, as `cog/callbacks.rs`
-    // makes them; the turn's own virtual home and another agent's, as `homes.py` makes them; a
+    // makes them; the turn's own virtual home and another agent's, as `cog/homes.rs` makes them; a
     // directory of ssh masters; links to the machine directory and to a socket in it.
     let dir = tempfile::tempdir().unwrap();
     let top = dir.path().to_str().unwrap().to_owned();

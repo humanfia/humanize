@@ -7,8 +7,8 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from hmz.coganchor import harnessed
-from hmz.coganchor.types import Strictness
+from hmz.drivers._internal.model.budget import Strictness
+from hmz.harnessdrivers._engine import harnessed
 
 from . import accounts, fencing
 from .faults import invalid, told, unrecoverable, unsupported
@@ -17,13 +17,14 @@ from .waiting import waited
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from hmz.coganchor.agents import AgentBase, AgentConfig
-    from hmz.coganchor.fence import Fence
-    from hmz.coganchor.harnessed import Flowing, HarnessDriver
-    from hmz.coganchor.owned import Owned
-    from hmz.coganchor.prices import Listing
-    from hmz.coganchor.profile import Profile
+    from hmz.drivers._internal.fence import Fence
     from hmz.drivers._internal.peer import Cancelled
+    from hmz.harnessdrivers._engine.base import AgentBase
+    from hmz.harnessdrivers._engine.config import AgentConfig
+    from hmz.harnessdrivers._engine.harnessed import Flowing, HarnessDriver
+    from hmz.harnessdrivers._engine.owned import Owned
+    from hmz.harnessdrivers._engine.prices import Listing
+    from hmz.harnessdrivers.profile import Profile
 
     from . import params
     from .placing import Placement
@@ -87,7 +88,7 @@ class Agent:
     @property
     def program(self) -> str:
         """The program the CLI is run as."""
-        from hmz.coganchor import backends
+        from hmz.harnessdrivers._engine import backends
 
         command = self.named
         # An added CLI runs the command it was added with, which may be a path PATH does not
@@ -105,7 +106,7 @@ class Agent:
         """
         import importlib.util
 
-        from hmz.coganchor import backends
+        from hmz.harnessdrivers._engine import backends
 
         driver = self.served.driver()
         if isinstance(driver, harnessed.CanInstall):
@@ -119,7 +120,7 @@ class Agent:
         return self._uninstalled()
 
     def _uninstalled(self) -> str:
-        from hmz.coganchor import backends
+        from hmz.harnessdrivers._engine import backends
 
         how = backends.installing(self.said.harness)
         return f"{self.named} is not installed here: {how}"
@@ -196,7 +197,7 @@ class Agent:
 
     def _environ(self, env_vars: Mapping[str, str | None]) -> Mapping[str, str]:
         """The environment its turns run under, its account's variables included."""
-        from hmz.coganchor import providers
+        from hmz.harnessdrivers._engine import providers
 
         base: Mapping[str, str] = (
             os.environ
@@ -233,7 +234,7 @@ class Agent:
           Fault: HarnessSandboxed, where nothing holds it to its fence; HarnessUnrecoverable
             where it cannot be built so.
         """
-        from hmz.coganchor.agents import Unfenced
+        from hmz.harnessdrivers._engine.config import Unfenced
 
         try:
             made = self.kind(config, name=self.said.name or None)
@@ -301,8 +302,8 @@ def _spelled(said: params.Agent) -> str:
 
 def _configured(served: Served, driver: HarnessDriver, said: params.Agent) -> Agent:
     """The same, of the driver loaded."""
-    from hmz.coganchor import backends
-    from hmz.coganchor.agents.base import identifying
+    from hmz.harnessdrivers._engine import backends
+    from hmz.harnessdrivers._engine.base import identifying
 
     profile = backends.named(said.harness)
     known = profile.name if profile is not None else said.harness

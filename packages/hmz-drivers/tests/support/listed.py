@@ -5,10 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hmz.coganchor import harnessed
+from hmz.harnessdrivers._engine import harnessed
 
 if TYPE_CHECKING:
-    from hmz.coganchor.agents.skills import Skill
+    from hmz.harnessdrivers._engine.skills import Skill
 
 
 def skills(harness: str, workspace: Path | None = None) -> list[Skill]:

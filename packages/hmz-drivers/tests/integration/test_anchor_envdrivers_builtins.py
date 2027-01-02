@@ -920,10 +920,10 @@ sys.meta_path.insert(0, Says())
 
 
 def _no_controller(owner: Owner) -> None:
-    """Holds a driver's process to having started none, nor had what does."""
+    """Holds a driver's process to having started none, nor had the engine of a harness driver."""
     said = [one.partition("imports: ")[2] for one in owner.log().splitlines()]
     assert "hmz.envdrivers" in said
-    assert [one for one in said if one.startswith("hmz.coganchor")] == []
+    assert [one for one in said if one.startswith("hmz.harnessdrivers")] == []
     places = Path(os.environ["XDG_RUNTIME_DIR"]), Path(os.environ["TMPDIR"])
     for place in places:
         assert [*place.rglob("coganchor*.sock")] == []

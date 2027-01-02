@@ -30,11 +30,11 @@ The owner of a driver's process starts its CLIs, over the calls of `protocol/har
 itself.
 
 Everything here is the very object Humanize's own drivers use, re-exported: a package
-importing it from here rather than from `hmz.coganchor` keeps working when the engine's
+importing it from here keeps working when the engine's
 modules move. The modules a driver reaches for whole -- the facts of every CLI
-(:mod:`~hmz.coganchor.backends`), the models (:mod:`~hmz.coganchor.models`), prices, settings
-and a litellm account as litellm's own parameters
-(:mod:`~hmz.harnessdrivers._shared.litellm_params`) -- are here as modules.
+(:mod:`~hmz.harnessdrivers._engine.backends`), the models
+(:mod:`~hmz.harnessdrivers._engine.models`), prices, settings and a litellm account as litellm's own
+parameters (:mod:`~hmz.harnessdrivers._shared.litellm_params`) -- are here as modules.
 """
 
 from __future__ import annotations
@@ -43,42 +43,60 @@ import json
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
-    from hmz.coganchor import backends, models, prices
-    from hmz.coganchor.agents import ReflectiveCommand, ReflectiveTool
-    from hmz.coganchor.agents._inputs import snapshot
-    from hmz.coganchor.agents.acp import (
+    from hmz.drivers._internal import settings
+    from hmz.drivers._internal.beneath import opened, reached
+    from hmz.drivers._internal.model.accounts import Model, Way
+    from hmz.drivers._internal.model.budget import Counting, Strictness
+    from hmz.drivers._internal.model.reflective import ReflectiveCommand, ReflectiveTool
+    from hmz.drivers.tracing.readers import _wire as wire
+    from hmz.drivers.tracing.session import (
+        Action,
+        Session,
+        label,
+        mapping,
+        records,
+        summarize,
+        text_of,
+        title_of,
+        truncate,
+        wanted,
+    )
+    from hmz.harnessdrivers._engine import backends, models, prices
+    from hmz.harnessdrivers._engine._inputs import snapshot
+    from hmz.harnessdrivers._engine.acp import (
         _ALWAYS as ACP_ALWAYS,  # pyright: ignore[reportPrivateUsage] -- grok's ACP mode
     )
-    from hmz.coganchor.agents.acp import (
+    from hmz.harnessdrivers._engine.acp import (
         _ANSWERED as ACP_ANSWERED,  # pyright: ignore[reportPrivateUsage]
     )
-    from hmz.coganchor.agents.acp import (
+    from hmz.harnessdrivers._engine.acp import (
         _CAPABILITIES as ACP_CAPABILITIES,  # pyright: ignore[reportPrivateUsage]
     )
-    from hmz.coganchor.agents.acp import (
+    from hmz.harnessdrivers._engine.acp import (
         _GRANTS as ACP_GRANTS,  # pyright: ignore[reportPrivateUsage]
     )
-    from hmz.coganchor.agents.acp import (
+    from hmz.harnessdrivers._engine.acp import (
         _SAYS as ACP_SAYS,  # pyright: ignore[reportPrivateUsage]
     )
-    from hmz.coganchor.agents.acp import (
+    from hmz.harnessdrivers._engine.acp import (
         _VERSION as ACP_VERSION,  # pyright: ignore[reportPrivateUsage]
     )
-    from hmz.coganchor.agents.acp import (
+    from hmz.harnessdrivers._engine.acp import (
         AcpAgent,
         AcpAgentConfig,
         AcpSession,
         McpServer,
     )
-    from hmz.coganchor.agents.acp import (
+    from hmz.harnessdrivers._engine.acp import (
         _bridged as acp_bridged,  # pyright: ignore[reportPrivateUsage]
     )
-    from hmz.coganchor.agents.background import (
+    from hmz.harnessdrivers._engine.backends import named, program
+    from hmz.harnessdrivers._engine.background import (
         BACKGROUND_CLEANUP,
         BACKGROUND_WAIT,
         BackgroundWait,
     )
-    from hmz.coganchor.agents.base import (
+    from hmz.harnessdrivers._engine.base import (
         DRAIN_SECONDS,
         KEEPING,
         WINDOW,
@@ -89,7 +107,7 @@ if TYPE_CHECKING:
         StreamSessionBase,
         identifying,
     )
-    from hmz.coganchor.agents.config import (
+    from hmz.harnessdrivers._engine.config import (
         CUTOFFS,
         OUTCOMES,
         SERVICE_TIERS,
@@ -98,7 +116,7 @@ if TYPE_CHECKING:
         Unfenced,
         Unserved,
     )
-    from hmz.coganchor.agents.event import (
+    from hmz.harnessdrivers._engine.event import (
         KINDS,
         Event,
         Failed,
@@ -109,7 +127,7 @@ if TYPE_CHECKING:
         Usage,
         say,
     )
-    from hmz.coganchor.agents.hooks import (
+    from hmz.harnessdrivers._engine.hooks import (
         EVERYWHERE,
         SUBAGENTS,
         WAITING,
@@ -125,41 +143,23 @@ if TYPE_CHECKING:
         answers,
         arriving,
     )
-    from hmz.coganchor.agents.metering import Attempt
-    from hmz.coganchor.agents.native import NativeCommand
-    from hmz.coganchor.agents.schemas import strict
-    from hmz.coganchor.agents.session import (
+    from hmz.harnessdrivers._engine.launch import popen, run, signalled
+    from hmz.harnessdrivers._engine.metering import Attempt
+    from hmz.harnessdrivers._engine.native import NativeCommand
+    from hmz.harnessdrivers._engine.owned import Edits, Permit, Process, Runs, work_file
+    from hmz.harnessdrivers._engine.relaying import relayed
+    from hmz.harnessdrivers._engine.schemas import strict
+    from hmz.harnessdrivers._engine.session import (
         _IN_SHAPE as IN_SHAPE,  # pyright: ignore[reportPrivateUsage] -- litellm's structured answer
     )
-    from hmz.coganchor.agents.session import (
+    from hmz.harnessdrivers._engine.session import (
         _ended as ended,  # pyright: ignore[reportPrivateUsage]
     )
-    from hmz.coganchor.agents.skills import SKILLS, Loaded, Skill
-    from hmz.coganchor.agents.skills import shortened as shortened_skill
-    from hmz.coganchor.agents.tools import Toolbox, serve
-    from hmz.coganchor.agents.watchdog import Watchdog
-    from hmz.coganchor.backends import named, program
-    from hmz.coganchor.beneath import opened, reached
-    from hmz.coganchor.launch import popen, run, signalled
-    from hmz.coganchor.owned import Edits, Permit, Process, Runs, work_file
-    from hmz.coganchor.relaying import relayed
-    from hmz.coganchor.statepaths import programs
-    from hmz.coganchor.types import Model, Way
-    from hmz.drivers._internal import settings
-    from hmz.drivers._internal.model.budget import Counting, Strictness
-    from hmz.drivers.tracing.readers import _wire as wire
-    from hmz.drivers.tracing.session import (
-        Action,
-        Session,
-        label,
-        mapping,
-        records,
-        summarize,
-        text_of,
-        title_of,
-        truncate,
-        wanted,
-    )
+    from hmz.harnessdrivers._engine.skills import SKILLS, Loaded, Skill
+    from hmz.harnessdrivers._engine.skills import shortened as shortened_skill
+    from hmz.harnessdrivers._engine.statepaths import programs
+    from hmz.harnessdrivers._engine.tools import Toolbox, serve
+    from hmz.harnessdrivers._engine.watchdog import Watchdog
     from hmz.harnessdrivers._shared import litellm_params
     from hmz.harnessdrivers.profile import Profile
 
@@ -273,110 +273,110 @@ __all__ = [
 #: Which module each of them is written in, imported the first time it is named: a driver that is
 #: only asked what it is needs next to none of them.
 _WRITTEN = {
-    "ACP_ALWAYS": "hmz.coganchor.agents.acp",
-    "ACP_ANSWERED": "hmz.coganchor.agents.acp",
-    "ACP_CAPABILITIES": "hmz.coganchor.agents.acp",
-    "ACP_GRANTS": "hmz.coganchor.agents.acp",
-    "ACP_SAYS": "hmz.coganchor.agents.acp",
-    "ACP_VERSION": "hmz.coganchor.agents.acp",
-    "AcpAgent": "hmz.coganchor.agents.acp",
-    "AcpAgentConfig": "hmz.coganchor.agents.acp",
-    "AcpSession": "hmz.coganchor.agents.acp",
+    "ACP_ALWAYS": "hmz.harnessdrivers._engine.acp",
+    "ACP_ANSWERED": "hmz.harnessdrivers._engine.acp",
+    "ACP_CAPABILITIES": "hmz.harnessdrivers._engine.acp",
+    "ACP_GRANTS": "hmz.harnessdrivers._engine.acp",
+    "ACP_SAYS": "hmz.harnessdrivers._engine.acp",
+    "ACP_VERSION": "hmz.harnessdrivers._engine.acp",
+    "AcpAgent": "hmz.harnessdrivers._engine.acp",
+    "AcpAgentConfig": "hmz.harnessdrivers._engine.acp",
+    "AcpSession": "hmz.harnessdrivers._engine.acp",
     "Action": "hmz.drivers.tracing.session",
-    "AgentBase": "hmz.coganchor.agents.base",
-    "AgentConfig": "hmz.coganchor.agents.config",
-    "Attempt": "hmz.coganchor.agents.metering",
-    "BACKGROUND_CLEANUP": "hmz.coganchor.agents.background",
-    "BACKGROUND_WAIT": "hmz.coganchor.agents.background",
-    "BackgroundWait": "hmz.coganchor.agents.background",
-    "Budget": "hmz.coganchor.agents.config",
-    "CUTOFFS": "hmz.coganchor.agents.config",
-    "CommandSessionBase": "hmz.coganchor.agents.base",
+    "AgentBase": "hmz.harnessdrivers._engine.base",
+    "AgentConfig": "hmz.harnessdrivers._engine.config",
+    "Attempt": "hmz.harnessdrivers._engine.metering",
+    "BACKGROUND_CLEANUP": "hmz.harnessdrivers._engine.background",
+    "BACKGROUND_WAIT": "hmz.harnessdrivers._engine.background",
+    "BackgroundWait": "hmz.harnessdrivers._engine.background",
+    "Budget": "hmz.harnessdrivers._engine.config",
+    "CUTOFFS": "hmz.harnessdrivers._engine.config",
+    "CommandSessionBase": "hmz.harnessdrivers._engine.base",
     "Counting": "hmz.drivers._internal.model.budget",
-    "DRAIN_SECONDS": "hmz.coganchor.agents.base",
-    "EVERYWHERE": "hmz.coganchor.agents.hooks",
-    "Edits": "hmz.coganchor.owned",
-    "Event": "hmz.coganchor.agents.event",
-    "Failed": "hmz.coganchor.agents.event",
-    "Gate": "hmz.coganchor.agents.hooks",
-    "Hook": "hmz.coganchor.agents.hooks",
-    "Hooks": "hmz.coganchor.agents.hooks",
-    "Hung": "hmz.coganchor.agents.hooks",
-    "IN_SHAPE": "hmz.coganchor.agents.session",
-    "KEEPING": "hmz.coganchor.agents.base",
-    "KINDS": "hmz.coganchor.agents.event",
-    "Loaded": "hmz.coganchor.agents.skills",
-    "McpServer": "hmz.coganchor.agents.acp",
-    "Meter": "hmz.coganchor.agents.base",
-    "Model": "hmz.coganchor.types",
-    "Moment": "hmz.coganchor.agents.hooks",
-    "NativeCommand": "hmz.coganchor.agents.native",
-    "OUTCOMES": "hmz.coganchor.agents.config",
-    "Occasion": "hmz.coganchor.agents.hooks",
-    "Permit": "hmz.coganchor.owned",
-    "Process": "hmz.coganchor.owned",
-    "Question": "hmz.coganchor.agents.event",
-    "ReflectiveCommand": "hmz.coganchor.agents",
-    "ReflectiveTool": "hmz.coganchor.agents",
+    "DRAIN_SECONDS": "hmz.harnessdrivers._engine.base",
+    "EVERYWHERE": "hmz.harnessdrivers._engine.hooks",
+    "Edits": "hmz.harnessdrivers._engine.owned",
+    "Event": "hmz.harnessdrivers._engine.event",
+    "Failed": "hmz.harnessdrivers._engine.event",
+    "Gate": "hmz.harnessdrivers._engine.hooks",
+    "Hook": "hmz.harnessdrivers._engine.hooks",
+    "Hooks": "hmz.harnessdrivers._engine.hooks",
+    "Hung": "hmz.harnessdrivers._engine.hooks",
+    "IN_SHAPE": "hmz.harnessdrivers._engine.session",
+    "KEEPING": "hmz.harnessdrivers._engine.base",
+    "KINDS": "hmz.harnessdrivers._engine.event",
+    "Loaded": "hmz.harnessdrivers._engine.skills",
+    "McpServer": "hmz.harnessdrivers._engine.acp",
+    "Meter": "hmz.harnessdrivers._engine.base",
+    "Model": "hmz.drivers._internal.model.accounts",
+    "Moment": "hmz.harnessdrivers._engine.hooks",
+    "NativeCommand": "hmz.harnessdrivers._engine.native",
+    "OUTCOMES": "hmz.harnessdrivers._engine.config",
+    "Occasion": "hmz.harnessdrivers._engine.hooks",
+    "Permit": "hmz.harnessdrivers._engine.owned",
+    "Process": "hmz.harnessdrivers._engine.owned",
+    "Question": "hmz.harnessdrivers._engine.event",
+    "ReflectiveCommand": "hmz.drivers._internal.model.reflective",
+    "ReflectiveTool": "hmz.drivers._internal.model.reflective",
     # Not offered: a driver written for an earlier release may import it by name.
-    "ReflectiveToolProtocol": "hmz.coganchor.types",
-    "Runs": "hmz.coganchor.owned",
-    "SERVICE_TIERS": "hmz.coganchor.agents.config",
-    "SKILLS": "hmz.coganchor.agents.skills",
-    "SUBAGENTS": "hmz.coganchor.agents.hooks",
-    "Saying": "hmz.coganchor.agents.event",
+    "ReflectiveToolProtocol": "hmz.drivers._internal.model.reflective",
+    "Runs": "hmz.harnessdrivers._engine.owned",
+    "SERVICE_TIERS": "hmz.harnessdrivers._engine.config",
+    "SKILLS": "hmz.harnessdrivers._engine.skills",
+    "SUBAGENTS": "hmz.harnessdrivers._engine.hooks",
+    "Saying": "hmz.harnessdrivers._engine.event",
     "Session": "hmz.drivers.tracing.session",
-    "SessionBase": "hmz.coganchor.agents.base",
-    "Skill": "hmz.coganchor.agents.skills",
-    "Stopped": "hmz.coganchor.agents.event",
-    "StreamSessionBase": "hmz.coganchor.agents.base",
+    "SessionBase": "hmz.harnessdrivers._engine.base",
+    "Skill": "hmz.harnessdrivers._engine.skills",
+    "Stopped": "hmz.harnessdrivers._engine.event",
+    "StreamSessionBase": "hmz.harnessdrivers._engine.base",
     "Strictness": "hmz.drivers._internal.model.budget",
-    "Toolbox": "hmz.coganchor.agents.tools",
-    "Unfenced": "hmz.coganchor.agents.config",
-    "Unhooked": "hmz.coganchor.agents.hooks",
-    "Unrecoverable": "hmz.coganchor.agents.event",
-    "Unserved": "hmz.coganchor.agents.config",
-    "Usage": "hmz.coganchor.agents.event",
-    "Verdict": "hmz.coganchor.agents.hooks",
-    "WAITING": "hmz.coganchor.agents.hooks",
-    "WINDOW": "hmz.coganchor.agents.base",
-    "Watchdog": "hmz.coganchor.agents.watchdog",
-    "Way": "hmz.coganchor.types",
-    "about": "hmz.coganchor.agents.hooks",
-    "acp_bridged": "hmz.coganchor.agents.acp",
-    "answers": "hmz.coganchor.agents.hooks",
-    "arriving": "hmz.coganchor.agents.hooks",
-    "backends": "hmz.coganchor.backends",
-    "ended": "hmz.coganchor.agents.session",
-    "identifying": "hmz.coganchor.agents.base",
+    "Toolbox": "hmz.harnessdrivers._engine.tools",
+    "Unfenced": "hmz.harnessdrivers._engine.config",
+    "Unhooked": "hmz.harnessdrivers._engine.hooks",
+    "Unrecoverable": "hmz.harnessdrivers._engine.event",
+    "Unserved": "hmz.harnessdrivers._engine.config",
+    "Usage": "hmz.harnessdrivers._engine.event",
+    "Verdict": "hmz.harnessdrivers._engine.hooks",
+    "WAITING": "hmz.harnessdrivers._engine.hooks",
+    "WINDOW": "hmz.harnessdrivers._engine.base",
+    "Watchdog": "hmz.harnessdrivers._engine.watchdog",
+    "Way": "hmz.drivers._internal.model.accounts",
+    "about": "hmz.harnessdrivers._engine.hooks",
+    "acp_bridged": "hmz.harnessdrivers._engine.acp",
+    "answers": "hmz.harnessdrivers._engine.hooks",
+    "arriving": "hmz.harnessdrivers._engine.hooks",
+    "backends": "hmz.harnessdrivers._engine.backends",
+    "ended": "hmz.harnessdrivers._engine.session",
+    "identifying": "hmz.harnessdrivers._engine.base",
     "label": "hmz.drivers.tracing.session",
     "litellm_params": "hmz.harnessdrivers._shared.litellm_params",
     "mapping": "hmz.drivers.tracing.session",
-    "models": "hmz.coganchor.models",
-    "named": "hmz.coganchor.backends",
-    "opened": "hmz.coganchor.beneath",
-    "popen": "hmz.coganchor.launch",
-    "prices": "hmz.coganchor.prices",
-    "program": "hmz.coganchor.backends",
-    "programs": "hmz.coganchor.statepaths",
-    "reached": "hmz.coganchor.beneath",
+    "models": "hmz.harnessdrivers._engine.models",
+    "named": "hmz.harnessdrivers._engine.backends",
+    "opened": "hmz.drivers._internal.beneath",
+    "popen": "hmz.harnessdrivers._engine.launch",
+    "prices": "hmz.harnessdrivers._engine.prices",
+    "program": "hmz.harnessdrivers._engine.backends",
+    "programs": "hmz.harnessdrivers._engine.statepaths",
+    "reached": "hmz.drivers._internal.beneath",
     "records": "hmz.drivers.tracing.session",
-    "relayed": "hmz.coganchor.relaying",
-    "run": "hmz.coganchor.launch",
-    "say": "hmz.coganchor.agents.event",
-    "serve": "hmz.coganchor.agents.tools",
+    "relayed": "hmz.harnessdrivers._engine.relaying",
+    "run": "hmz.harnessdrivers._engine.launch",
+    "say": "hmz.harnessdrivers._engine.event",
+    "serve": "hmz.harnessdrivers._engine.tools",
     "settings": "hmz.drivers._internal.settings",
-    "shortened_skill": "hmz.coganchor.agents.skills",
-    "signalled": "hmz.coganchor.launch",
-    "snapshot": "hmz.coganchor.agents._inputs",
-    "strict": "hmz.coganchor.agents.schemas",
+    "shortened_skill": "hmz.harnessdrivers._engine.skills",
+    "signalled": "hmz.harnessdrivers._engine.launch",
+    "snapshot": "hmz.harnessdrivers._engine._inputs",
+    "strict": "hmz.harnessdrivers._engine.schemas",
     "summarize": "hmz.drivers.tracing.session",
     "text_of": "hmz.drivers.tracing.session",
     "title_of": "hmz.drivers.tracing.session",
     "truncate": "hmz.drivers.tracing.session",
     "wanted": "hmz.drivers.tracing.session",
     "wire": "hmz.drivers.tracing.readers._wire",
-    "work_file": "hmz.coganchor.owned",
+    "work_file": "hmz.harnessdrivers._engine.owned",
 }
 
 #: What each is called there where that is not its name here, or "" for the module itself.

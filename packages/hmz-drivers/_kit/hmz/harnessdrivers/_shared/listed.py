@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from hmz.coganchor.types import Found
+from hmz.drivers._internal.model.agents import Found
 
 __all__ = ["Found"]

@@ -27,16 +27,16 @@ every matched item 1-to-1, each a check of the name below:
 | `hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
 | `hmz-sdk-javascript` | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/`, `protocol/sdk-js/**` or `protocol/daemon/openrpc.json` |
 | `hmz-connector` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-connector` | `packages/hmz-connector/`, `Cargo.toml`/`Cargo.lock`, or `protocol/connector/**` |
-| `coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals, bubblewrap required), and the unit tests of the Python package `hmz.coganchor`, every test in a clean container | `packages/coganchor/`, `packages/hmz-drivers/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
+| `coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals, bubblewrap required), every test in a clean container | `packages/coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
 | `hmz-daemon` | the tests of `hmz-daemon` but for those next, several test executables at once | `packages/hmz-daemon/`, `packages/hmz-flowrt/src/`, `Cargo.toml`/`Cargo.lock`, `protocol/{daemon,envdriver,flow,harnessdriver}/**`, or a double of `tests/support/` that the differential reads |
 | `hmz-daemon/differential` | the golden records and the requests by chance of `packages/hmz-daemon/tests/differential`, asked of the static musl debug `hmz-daemon` | the same as `hmz-daemon` |
 | `hmz-daemon/alone` | `cargo fmt` and `clippy` for `hmz-daemon`, and then the test executables of the daemon that are run with nothing beside them; on a runner also the golden records that want the machine changed for them, without ripgrep and on a full disk | the same as `hmz-daemon` |
-| `hmz-drivers` | `hmz-drivers` unit and package-integration tests, but for the unit tests of `hmz.coganchor` | `packages/hmz-drivers/`, its runtime dependencies, or the daemon's crates |
+| `hmz-drivers` | `hmz-drivers` unit and package-integration tests | `packages/hmz-drivers/`, its runtime dependencies, or the daemon's crates |
 | `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
 `coganchor` lints and builds on the runner, and tests in Docker containers alone, by
-`packages/coganchor/ci/in-container.sh`: each Rust test executable, which cargo hands it as its
-runner, and each run of pytest has a new one, of the image that `packages/coganchor/ci/Dockerfile`
+`packages/coganchor/ci/in-container.sh`: each test executable, which cargo hands it as its
+runner, has a new one, of the image that `packages/coganchor/ci/Dockerfile`
 makes. Each begins with `preflight.py`, which fails where a program or a feature of the kernel is missing
 that a test would be skipped for, or pass without. The image is built once in a run, in about 40 seconds. What AppArmor lets an ordinary user do is said to
 the kernel, which the containers share with the runner: the task sets it on the runner, and puts it back.

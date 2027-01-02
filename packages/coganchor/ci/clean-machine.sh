@@ -2,7 +2,7 @@
 # What a container of in-container.sh runs: a command, once the machine is seen to have what the tests
 # want of it.
 #
-#   clean-machine.sh [--unfenced] -- COMMAND [ARGUMENT...]
+#   clean-machine.sh -- COMMAND [ARGUMENT...]
 set -eu
 
 # Ends with whoever waits for it, whose end is that of the input. Not a child of the command, which
@@ -20,11 +20,6 @@ export XDG_RUNTIME_DIR="$HOME/.cache/r"
 mkdir -p "$HOME/.cache"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 
-checks=
-if [ "$1" = --unfenced ]; then
-  checks=--unfenced
-  shift
-fi
 shift
-/usr/bin/python3 "$(dirname "$0")/preflight.py" $checks
+/usr/bin/python3 "$(dirname "$0")/preflight.py"
 exec "$@"

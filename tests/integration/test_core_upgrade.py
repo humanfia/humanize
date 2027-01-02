@@ -394,22 +394,30 @@ def test_uv_loses_nothing_of_the_one_distribution_there_was(
     assert machine.runs("hmz").stdout == f"hmz {NEW}\n"
 
 
-@pytest.mark.parametrize(
-    "left", [["hmz-daemon", "hmz-core"], ["hmz-coganchor"]], ids=["daemon", "coganchor"]
-)
 def test_what_is_left_behind_takes_the_drivers_along_where_it_is_uninstalled(
-    left: list[str], machine: Machine
+    machine: Machine,
 ) -> None:
     """It still counts their files its own, so they are to be put back once it is gone."""
     machine.installs("hmz==0.5.0b1")
     machine.installs("--upgrade", f"hmz=={NEW}")
-    machine.uninstalls(*left)
+    machine.uninstalls("hmz-daemon", "hmz-core")
     asks = "from hmz.__main__ import lost; print(lost())"
     said = machine.runs("python", "-c", asks).stdout
     assert "hmz-drivers==" in said
     again = "--force-reinstall" if machine.by == "pip" else "--reinstall"
     for one in said.strip("[]\n").split(", "):
         machine.installs(again, "--no-deps", one.strip("'"))
+    assert _lost(machine.environment) == set()
+    assert machine.runs("hmz").stdout == f"hmz {NEW}\n"
+
+
+def test_the_coganchor_that_is_left_behind_takes_nothing_along(
+    machine: Machine,
+) -> None:
+    """No distribution has files of its package any more."""
+    machine.installs("hmz==0.5.0b1")
+    machine.installs("--upgrade", f"hmz=={NEW}")
+    machine.uninstalls("hmz-coganchor")
     assert _lost(machine.environment) == set()
     assert machine.runs("hmz").stdout == f"hmz {NEW}\n"
 

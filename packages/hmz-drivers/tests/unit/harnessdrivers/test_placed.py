@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor.agents import Unserved
-from hmz.coganchor.agents.hooks import UNTABLED
-from hmz.coganchor.fence import Fence
-from hmz.coganchor.owned import Permit
+from hmz.drivers._internal.fence import Fence
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.hooks import UNTABLED
+from hmz.harnessdrivers._engine.owned import Permit
 from hmz.harnessdrivers._shared.placed import (
     Grant,
     goes_back,
@@ -48,7 +48,7 @@ def _names(monkeypatch: pytest.MonkeyPatch, *harnesses: str) -> None:
     def named() -> frozenset[str]:
         return frozenset(harnesses)
 
-    monkeypatch.setattr("hmz.coganchor.fence.natives", named)
+    monkeypatch.setattr("hmz.drivers._internal.fence.natives", named)
 
 
 def _permit(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from hmz.coganchor import backends
+from hmz.harnessdrivers._engine import backends
 
 _PAGE = Path(__file__).parents[2] / "docs" / "reference" / "environment.md"
 

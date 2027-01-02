@@ -10,7 +10,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Final
 
-from hmz.coganchor.types import Strictness
+from hmz.drivers._internal.model.budget import Strictness
 from hmz.drivers._internal.steering import NotOpenError
 from hmz.drivers._internal.wire import Fault
 
@@ -180,7 +180,7 @@ class Turn:
             self._stirred.set()
 
     def _attempts(self, asked: params.TurnStart) -> dict[str, Any]:
-        from hmz.coganchor.agents import Unfenced, Unserved
+        from hmz.harnessdrivers._engine.config import Unfenced, Unserved
 
         session = self._session
         self._allows(asked)
@@ -252,7 +252,7 @@ class Turn:
         Raises:
           Fault: SessionError, where it was not taken.
         """
-        from hmz.coganchor.agents import BetweenTurns
+        from hmz.harnessdrivers._engine.event import BetweenTurns
 
         with self._session.steering:
             if not self._running or self._cancelled:

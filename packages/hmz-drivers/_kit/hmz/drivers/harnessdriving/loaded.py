@@ -41,7 +41,6 @@ import sys
 import threading
 from typing import TYPE_CHECKING, cast
 
-from hmz.coganchor.harnessed import HarnessDriver
 from hmz.drivers.envdriving.importing import (
     forget_modules,
     imported,
@@ -50,6 +49,7 @@ from hmz.drivers.envdriving.importing import (
 from hmz.drivers.envdriving.sites import prepared
 from hmz.drivers.envdriving.sites import site as where_installed
 from hmz.drivers.manifest import FILE, shown
+from hmz.harnessdrivers._engine.harnessed import HarnessDriver
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

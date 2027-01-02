@@ -96,7 +96,7 @@ def test_update_says_of_a_daemon_holding_no_host_that_it_runs_the_old_release(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from hmz.cli import update
-    from hmz.coganchor import __version__
+    from hmz.drivers._internal.version import version
 
     monkeypatch.setattr(update, "_how", lambda: ("pip", [sys.executable, "-c", "pass"]))
     monkeypatch.setattr(update, "_installed", lambda: ("999.0.0", ""))
@@ -108,7 +108,7 @@ def test_update_says_of_a_daemon_holding_no_host_that_it_runs_the_old_release(
     assert cli.main(["update"]) == 0
 
     assert (
-        f"Runs active on this machine keep hmz {__version__} until they end; "
+        f"Runs active on this machine keep hmz {version()} until they end; "
         f"the controller (pid {where.held(where.at())['pid']}) moves to hmz 999.0.0 "
         "once it restarts"
     ) in capsys.readouterr().out

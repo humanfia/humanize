@@ -10,8 +10,8 @@ from hmz.drivers._internal.wire import Fault
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from hmz.coganchor.agents import AgentBase
     from hmz.drivers._internal.peer import Peer
+    from hmz.harnessdrivers._engine.base import AgentBase
 
 __all__ = ["Record"]
 

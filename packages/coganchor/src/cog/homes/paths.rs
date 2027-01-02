@@ -1,4 +1,4 @@
-//! The path functions of Python's that `homes.py` leans on, as they behave there:
+//! The path functions of Python's that the homes of turns are made by, as they behave there:
 //! `os.path.realpath` (not strict), `os.path.relpath`, `pathlib`'s spelling of a path,
 //! `fnmatch.fnmatchcase`, `Path.glob`, `shutil.copy2` and `shutil.move`.
 

@@ -1,4 +1,4 @@
-//! `hmz/tests/unit/coganchor/test_policy.py`'s `Layout` and `Router` cases, ported.
+//! Where a path of a turn lies (`Layout`), and who serves it (`Router`).
 
 use coganchor::cog::router::{Layout, Place, Router, RouterConfig};
 

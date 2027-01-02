@@ -30,7 +30,6 @@ PLACES = {
         "hmz.harnessdrivers.engine",
         "hmz.harnessdrivers.profile",
         "hmz.harnessdrivers._shared",
-        "hmz.coganchor.types",
     ),
     "env-driver": (
         "hmz.envdrivers",

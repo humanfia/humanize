@@ -34,6 +34,7 @@ from hmz.harnessdrivers import (
     Tallying,
     alike,
     engine,
+    profile,
 )
 
 #: What every one of the capabilities is asked by, and the protocol it is told apart by.
@@ -125,7 +126,7 @@ def test_a_profile_says_what_a_cli_is() -> None:
 
 
 def test_the_interface_and_the_engine_hand_out_what_they_name() -> None:
-    for module in (harnessdrivers, engine):
+    for module in (harnessdrivers, engine, profile):
         missing = [one for one in module.__all__ if not hasattr(module, one)]
         assert not missing, missing
     assert issubclass(engine.CommandSessionBase, engine.SessionBase)

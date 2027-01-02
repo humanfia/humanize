@@ -2,6 +2,8 @@
 # restated: engine.pyi names each of them and what it is for, and states the module as one
 # whose every name is the engine's.
 hmz\.harnessdrivers\.engine\..*
+# The engine itself, of which a driver is handed what `hmz.harnessdrivers.engine` offers.
+hmz\.harnessdrivers\._engine(\..*)?
 # What more than one of humanize's own drivers uses is private to them: no other driver is
 # handed it, and no interface of it is stated.
 hmz\.harnessdrivers\._shared(\..*)?

@@ -15,8 +15,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.coganchor import harnessed, providers
-from hmz.coganchor.owned import Owner, Refused
 from hmz.drivers._internal.hello import Plugin
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers._internal.wire import Fault
@@ -24,6 +22,8 @@ from hmz.drivers.harnessdriving import params, placing
 from hmz.drivers.harnessdriving.opening import opened
 from hmz.drivers.harnessdriving.served import Served
 from hmz.drivers.harnessdriving.turn import Turn
+from hmz.harnessdrivers._engine import harnessed, providers
+from hmz.harnessdrivers._engine.owned import Owner, Refused
 
 from ...support.harness_owner import SCRIPTED, unchanged
 from ...support.harness_talk import opening
@@ -215,7 +215,7 @@ class Host:
 
 @contextlib.contextmanager
 def serving(root: Path, id_: str = "scripted") -> Generator[Host]:
-    """A host of one package, coganchor's registry and store put back after."""
+    """A host of one package, the engine's registry and store put back after."""
     before = harnessed.register(None)
     providers.begins()
     try:

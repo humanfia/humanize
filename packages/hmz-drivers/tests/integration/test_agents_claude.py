@@ -24,17 +24,11 @@ from claude_driver.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
-from hmz.coganchor import prices
-from hmz.coganchor.agents import (
-    Budget,
-    Event,
-    Failed,
-    Moment,
-    Occasion,
-    Unrecoverable,
-    Verdict,
-)
 from hmz.drivers._internal.model.budget import Billing, Counting
+from hmz.harnessdrivers._engine import prices
+from hmz.harnessdrivers._engine.config import Budget
+from hmz.harnessdrivers._engine.event import Event, Failed, Unrecoverable
+from hmz.harnessdrivers._engine.hooks import Moment, Occasion, Verdict
 from tests.support.daemon.agents_helpers import CLAUDE
 from tests.support.doubles_agents import Standins, kinds, standins
 from tests.support.homes import setting
@@ -50,7 +44,7 @@ if TYPE_CHECKING:
     from claude_driver.claude_agent import (
         ClaudeCodeSession,
     )
-    from hmz.coganchor.agents import Usage
+    from hmz.harnessdrivers._engine.event import Usage
 
 CONFIG = ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")
 

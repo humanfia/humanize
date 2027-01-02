@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from hmz.coganchor import backends
+from hmz.harnessdrivers._engine import backends
 
 _CLAUDE = (".claude/settings.json", ".claude/settings.local.json")
 

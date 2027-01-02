@@ -29,27 +29,24 @@ from cursor_agent_driver.agent import (
     grok_backed,
     spelled,
 )
-from hmz.coganchor import models
-from hmz.coganchor.agents import (
-    KEEPING,
-    Failed,
-    ReflectiveTool,
-    Unrecoverable,
-    Unserved,
-)
-from hmz.coganchor.fence import Fence
+from hmz.drivers._internal.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
+from hmz.drivers._internal.model.reflective import ReflectiveTool
 from hmz.harnessdrivers import CanAdopt, CanReadTraces, CanTally, HarnessDriver
+from hmz.harnessdrivers._engine import models
+from hmz.harnessdrivers._engine.base import KEEPING
+from hmz.harnessdrivers._engine.config import Unserved
+from hmz.harnessdrivers._engine.event import Failed, Unrecoverable
 from tests.support import standing
-from tests.support.coganchor.doubles_core import Run
-from tests.support.coganchor.doubles_u4 import Spawner, offering
+from tests.support.harness.doubles_core import Run
+from tests.support.harness.doubles_u4 import Spawner, offering
 from tests.support.homes import setting
 
 from ..support import book
 from ..support.owner_scripted import Held
 
 if TYPE_CHECKING:
-    from tests.support.coganchor.doubles_u4 import Process
+    from tests.support.harness.doubles_u4 import Process
 
     from ..support.owner_scripted import Scripted
 
