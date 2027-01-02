@@ -463,9 +463,10 @@ fn req_daemon_142_a_directory_that_leads_out_is_refused() {
 }
 
 /// REQ-DAEMON-123 and REQ-DAEMON-141: a host that asks for a sign-in git has not is refused,
-/// naming the machine, the repository and why; no askpass program is asked, by the environment or
-/// by the user's settings, and GitHub's token is told no other host. A host out of reach is
-/// refused so too, and a port out of range before any host is asked.
+/// naming the machine, the repository and why, and GitHub's token is told no other host. Where no
+/// helper has a password for it, or none at all, it is refused so too, and no askpass program is
+/// asked, of the environment or of the user's settings. A host out of reach is refused saying so,
+/// and a port out of range before any host is asked.
 #[test]
 fn req_daemon_123_a_repository_that_cannot_be_asked_is_refused_saying_why() {
     let mut ids = Ids::with(|home| {
@@ -498,7 +499,16 @@ fn req_daemon_123_a_repository_that_cannot_be_asked_is_refused_saying_why() {
         !heard.contains(&"Basic eDp0b2tlbg==".to_owned()),
         "{heard:?}"
     );
-    assert!(!asked.exists(), "a program was asked for a password");
+    for helper in ["echo username=x\n", "true\n"] {
+        script(&ids.home.at("helper"), helper);
+        let error = ids.refused(&mut client, &format!("{REPOSITORY}//goal@v1"));
+        let why = error["message"].as_str().unwrap();
+        assert!(why.contains("asks for a sign-in"), "{helper}: {why}");
+        assert!(
+            !asked.exists(),
+            "{helper}: a program was asked for a password"
+        );
+    }
 
     let error = ids.refused(&mut client, "gone.example/team/flows//goal@v1");
     assert_eq!(error["code"], 400, "{error}");

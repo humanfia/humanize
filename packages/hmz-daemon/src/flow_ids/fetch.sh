@@ -194,7 +194,7 @@ unasked() {
   case $said in
     *"could not read Username"* | *"could not read Password"* | *"Authentication failed"* | \
       *"terminal prompts disabled"* | *"Permission denied (publickey"* | *"returned error: 401"* | \
-      *"returned error: 403"*)
+      *"returned error: 403"* | *"unable to get password"* | *"unable to get username"*)
       refused sign-in "$said" ;;
     *"not found"* | *"does not appear to be a git repository"* | *"does not exist"* | \
       *"returned error: 404"*)
