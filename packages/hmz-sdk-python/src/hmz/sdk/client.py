@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from .families.files import Files
     from .families.flows import Flows
     from .families.flowverses import Flowverses
+    from .families.folders import Folders
     from .families.harnessdrivers import HarnessDrivers
     from .families.harnesses import Harnesses
     from .families.hosts import Hosts
@@ -249,6 +250,13 @@ class Client(Session):
         from .families.flowverses import Flowverses
 
         return Flowverses(self)
+
+    @functools.cached_property
+    def folders(self) -> Folders:
+        """Trusting the project settings of a folder (`folders.*`)."""
+        from .families.folders import Folders
+
+        return Folders(self)
 
     @functools.cached_property
     def envdrivers(self) -> EnvDrivers:

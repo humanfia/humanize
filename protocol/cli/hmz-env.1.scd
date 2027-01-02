@@ -36,9 +36,14 @@ hmz-env - work in the environments of a chat or an epic: their files, git and te
 
 *hmz env term* *list* | *close* _TERM_
 
-Every form also takes *-w*/*--workspace* _DIR_, *--slot* _SLOT_, *--chat* _ID_,
-*-t*/*--target* _NAME_, *--json*, *--no-color*, *-q*/*--quiet* and
-*-v*/*--verbose*; every form but *list* and *exec* takes *--env* _ENV_.
+*hmz env trust* [*--env* _ENV_] _PATH_
+
+*hmz env distrust* [*--env* _ENV_] _PATH_
+
+Every form also takes *-t*/*--target* _NAME_, *--json*, *--no-color*,
+*-q*/*--quiet* and *-v*/*--verbose*; every form but *trust* and *distrust* takes
+*-w*/*--workspace* _DIR_, *--slot* _SLOT_ and *--chat* _ID_; every form but *list*
+and *exec* takes *--env* _ENV_.
 
 # DESCRIPTION
 
@@ -76,13 +81,21 @@ available and open environment.
 	under *--json*); *~.* after a newline or *SIGINT* detaches leaving the
 	terminal running. *list* lists terminals; *close* closes one.
 
+*trust*, *distrust*
+	Trust the project settings of the repository _PATH_ is in as they are now,
+	or forget that. A session whose project holds settings its harness would
+	act on is refused until they are trusted, and again after they change.
+	_PATH_ is of the machine of *--env* (this one by default); one not beginning
+	*/* or *~* is resolved against the current directory on this machine.
+
 # OPTIONS
 
 *-w*, *--workspace* _DIR_, *--slot* _SLOT_, *--chat* _ID_
 	Select the target host.
 
 *--env* _ENV_
-	Environment by id, chain or role (*exec*: role).
+	Environment by id, chain or role (*exec*: role; *trust*, *distrust*: the
+	machine, _DRIVER_[*@*_PROVIDER_] as *-e* of *hmz-run*(1) writes it).
 
 *--offset* _N_, *--length* _N_
 	*read*: byte offset and maximum length (up to 1048576).
@@ -148,4 +161,5 @@ hmz env ls src --chat 3f2a
 hmz env exec --chat 3f2a -- pytest -q
 hmz env git diff --staged
 printf 'hello\n' | hmz env write notes.txt --if-match ''
+hmz env trust ~/project
 ```

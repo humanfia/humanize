@@ -1169,6 +1169,106 @@
    "wants": "exit code 5 of `hmz env exec`: the command ran and exited with a status other than 0, or was stopped at its time limit",
    "where": "meaning of an exit code, lower case start, no full stop",
    "text": "the command ran and exited with a status other than 0, or was stopped at its time limit"
+  },
+  {
+   "wants": "the --env ENV option of `hmz env trust` and `hmz env distrust`: the machine the folder is on, as -e of hmz run writes it; this machine when not given",
+   "where": "argument or option description, lower case start, no full stop",
+   "text": "the machine the folder is on, as `-e` of `hmz run` writes it (`DRIVER[@PROVIDER]`); this machine when not given"
+  },
+  {
+   "wants": "summary of `hmz env trust`",
+   "where": "command summary in a --help listing",
+   "text": "trust the project settings of a folder as they are now"
+  },
+  {
+   "wants": "summary of `hmz env distrust`",
+   "where": "command summary in a --help listing",
+   "text": "forget the trust of a folder's project settings"
+  },
+  {
+   "wants": "what `hmz env trust` does",
+   "where": "paragraph of --help, three sentences at most, up to 60 words",
+   "text": "Trusts the project settings of the repository the folder is in, from the folder up to the repository's root, as they are now: the files a CLI would act on there. A chat or an epic whose project holds such settings is refused until they are trusted, and again once they change."
+  },
+  {
+   "wants": "what `hmz env distrust` does",
+   "where": "paragraph of --help, three sentences at most, up to 60 words",
+   "text": "Forgets every trust of the repository the folder is in: a chat or an epic whose project holds settings a CLI would act on is refused there again."
+  },
+  {
+   "wants": "the PATH argument of `hmz env trust`",
+   "where": "argument or option description, lower case start, no full stop",
+   "text": "the folder, on the machine `--env` names; one not beginning `/` or `~` is taken from the current directory"
+  },
+  {
+   "wants": "the PATH argument of `hmz env distrust`",
+   "where": "argument or option description, lower case start, no full stop",
+   "text": "the folder, on the machine `--env` names, which need not exist any more; one not beginning `/` or `~` is taken from the current directory"
+  },
+  {
+   "wants": "example `hmz env trust ~/project`",
+   "where": "what an example line does, lower case start, no full stop",
+   "text": "trust the project settings of a repository on this machine"
+  },
+  {
+   "wants": "example `hmz env trust --env ssh@box /srv/app`",
+   "where": "what an example line does, lower case start, no full stop",
+   "text": "trust those of a repository on another machine"
+  },
+  {
+   "wants": "example `hmz env distrust ~/project`",
+   "where": "what an example line does, lower case start, no full stop",
+   "text": "forget the trust of a repository on this machine"
+  },
+  {
+   "wants": "what `hmz env trust` prints",
+   "where": "sentence in the Output section of --help",
+   "text": "`Trusted` and the root of the repository, then each file and setting trusted on a line of its own; or `Nothing to trust in` and the root, where there was none."
+  },
+  {
+   "wants": "what `hmz env distrust` prints",
+   "where": "sentence in the Output section of --help",
+   "text": "The root of the repository, and that it is no longer trusted."
+  },
+  {
+   "wants": "field `env` of `hmz env trust` and `hmz env distrust`",
+   "where": "description of one field of the JSON output, lower case start, no full stop",
+   "text": "the machine, as `--env` gave it; empty for this machine"
+  },
+  {
+   "wants": "field `root` of `hmz env trust` and `hmz env distrust`",
+   "where": "description of one field of the JSON output, lower case start, no full stop",
+   "text": "the root of the repository the folder is in, or the folder itself outside one"
+  },
+  {
+   "wants": "field `digest` of `hmz env trust`",
+   "where": "description of one field of the JSON output, lower case start, no full stop",
+   "text": "the SHA-256 of every file trusted, in hex"
+  },
+  {
+   "wants": "field `found` of `hmz env trust`",
+   "where": "description of one field of the JSON output, lower case start, no full stop",
+   "text": "each file and setting trusted; empty where there was nothing to trust"
+  },
+  {
+   "wants": "a folder of another machine: {root} is its path, {env} the machine as -e of hmz run writes it",
+   "where": "part of a message printed to the terminal",
+   "text": "{root} on {env}"
+  },
+  {
+   "wants": "`hmz env trust` trusted the project settings of {where}, a folder",
+   "where": "message printed to the terminal, a sentence",
+   "text": "Trusted {where}"
+  },
+  {
+   "wants": "`hmz env trust` found no project settings to trust in {where}, a folder",
+   "where": "message printed to the terminal, a sentence",
+   "text": "Nothing to trust in {where}"
+  },
+  {
+   "wants": "`hmz env distrust` forgot the trust of {where}, a folder",
+   "where": "message printed to the terminal, a sentence",
+   "text": "{where} is no longer trusted"
   }
  ]
 }

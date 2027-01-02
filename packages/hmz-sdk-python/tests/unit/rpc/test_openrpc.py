@@ -155,3 +155,12 @@ def test_a_slot_of_any_host_may_be_one_of_ai_chan(document: dict[str, Any]) -> N
             if takes("chat:01") and takes("exec:01"):
                 assert takes("ai:01"), method["name"]
                 assert takes(""), method["name"]
+
+
+def test_the_sdk_says_the_protocol_the_document_states(
+    document: dict[str, Any],
+) -> None:
+    """A client greets a daemon with the version `rpc.discover` answers as `info.version`."""
+    from hmz.sdk._internal.rpc import PROTOCOL
+
+    assert document["info"]["version"] == PROTOCOL

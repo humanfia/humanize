@@ -248,6 +248,13 @@ def _written(workspace: Path) -> dict[str, Any]:
             ("apple-container", {"image": "python:3.12"}),
         ):
             hmz.machines.set(driver, "r1", fields)
+        # And the project settings of a folder, trusted as they are now.
+        hooks = {"Stop": [{"hooks": [{"type": "command", "command": "true"}]}]}
+        (workspace / ".claude").mkdir(exist_ok=True)
+        (workspace / ".claude" / "settings.json").write_text(
+            json.dumps({"hooks": hooks})
+        )
+        hmz.folders.trust(at)
     # An added harness that declared what it needs is kept as a mapping by the next write.
     kept.changes(
         lambda held: held.update(

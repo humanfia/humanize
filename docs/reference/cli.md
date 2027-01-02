@@ -2956,6 +2956,8 @@ hmz env git rewind REF [options]
 hmz env term open [options]
 hmz env term list [options]
 hmz env term close TERM [options]
+hmz env trust PATH [options]
+hmz env distrust PATH [options]
 ```
 
 ### hmz env list
@@ -3693,6 +3695,57 @@ Prints `Closed.`.
 | `--json` field | Type | What it holds |
 | --- | --- | --- |
 | `term` | `string` | The id of the terminal that was closed. |
+
+### hmz env trust
+
+Trusts the project settings of the repository the folder is in, from the folder up to the repository's root, as they are now: the files a CLI would act on there. A chat or an epic whose project holds such settings is refused until they are trusted, and again once they change.
+
+```text
+hmz env trust PATH [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PATH` | The folder, on the machine `--env` names; one not beginning `/` or `~` is taken from the current directory. |
+| `--env ENV` | The machine the folder is on, as `-e` of `hmz run` writes it (`DRIVER[@PROVIDER]`); this machine when not given. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz env trust ~/project` | Trust the project settings of a repository on this machine. |
+| `hmz env trust --env ssh@box /srv/app` | Trust those of a repository on another machine. |
+
+`Trusted` and the root of the repository, then each file and setting trusted on a line of its own; or `Nothing to trust in` and the root, where there was none.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `env` | `string` | The machine, as `--env` gave it; empty for this machine. |
+| `root` | `string` | The root of the repository the folder is in, or the folder itself outside one. |
+| `digest` | `string` | The SHA-256 of every file trusted, in hex. |
+| `found` | `list` | Each file and setting trusted; empty where there was nothing to trust. |
+
+### hmz env distrust
+
+Forgets every trust of the repository the folder is in: a chat or an epic whose project holds settings a CLI would act on is refused there again.
+
+```text
+hmz env distrust PATH [options]
+```
+
+| Argument or option | What it is |
+| --- | --- |
+| `PATH` | The folder, on the machine `--env` names, which need not exist any more; one not beginning `/` or `~` is taken from the current directory. |
+| `--env ENV` | The machine the folder is on, as `-e` of `hmz run` writes it (`DRIVER[@PROVIDER]`); this machine when not given. |
+
+| Example | What it does |
+| --- | --- |
+| `hmz env distrust ~/project` | Forget the trust of a repository on this machine. |
+
+The root of the repository, and that it is no longer trusted.
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `env` | `string` | The machine, as `--env` gave it; empty for this machine. |
+| `root` | `string` | The root of the repository the folder is in, or the folder itself outside one. |
 
 ## hmz flow
 

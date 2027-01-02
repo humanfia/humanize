@@ -45,6 +45,7 @@ SAID_THROUGH_T = (
     "packages/hmz/src/hmz/tui/chats.py",
     "packages/hmz/src/hmz/tui/complete.py",
     "packages/hmz/src/hmz/tui/asking.py",
+    "packages/hmz/src/hmz/tui/trusting.py",
     "packages/hmz/src/hmz/tui/epic.py",
     "packages/hmz/src/hmz/tui/app.py",
     "packages/hmz/src/hmz/tui/interface",

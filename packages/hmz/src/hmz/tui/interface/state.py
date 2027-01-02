@@ -45,6 +45,7 @@ from hmz.tui.pick.flowsetup import budget_from, declaration, declared_of, params
 from hmz.tui.pick.runtimes import opened_in
 from hmz.tui.selecting import Transcript
 from hmz.tui.shell import Shell
+from hmz.tui.trusting import Trusting
 from hmz.tui.words import speak, t
 
 from .requests import Asked, Requests
@@ -577,6 +578,8 @@ class _State(Stage[None]):
         self._quitting = False
         #: The question whether to install hmz on a daemon's machine, while one is asked.
         self._installing: Installs | None = None
+        #: What asks whether to trust a folder a session was refused for, once a folder.
+        self._trusting = Trusting(self, self.show)
         #: Whose epics `/epics` lists: this machine's daemon until another is turned to.
         self._daemon = LOCAL_DAEMON
         #: The daemon of another machine and the workspace there whose host this follows,

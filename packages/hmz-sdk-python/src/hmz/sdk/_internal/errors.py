@@ -50,6 +50,7 @@ __all__ = [
     "FlowNotFound",
     "FlowRefError",
     "FlowRuntimeError",
+    "FolderUntrusted",
     "HarnessContended",
     "HarnessDropped",
     "HarnessError",
@@ -231,6 +232,10 @@ class HarnessMissing(HarnessError):
 
 class HarnessSandboxed(HarnessError):
     """The CLI could not set up the sandbox it confines its own tools with on this machine."""
+
+
+class FolderUntrusted(HarnessError):
+    """The project settings the CLI would act on are not trusted as they are now."""
 
 
 class HarnessKilled(HarnessError):

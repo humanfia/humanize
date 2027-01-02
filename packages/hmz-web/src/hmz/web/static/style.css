@@ -6833,8 +6833,8 @@ body:has(> .overlay > .dialog-workspace) {
   gap: var(--space-8);
 }
 
-/* What is asked over Settings, and of a machine with no hmz over whatever is shown: a small
-   dialog of the browser's own, drawn as the page's are. */
+/* What is asked over Settings, and of a machine with no hmz or a folder not trusted over
+   whatever is shown: a small dialog of the browser's own, drawn as the page's are. */
 .batch-dialog,
 .install-dialog {
   width: min(calc(100vw - 32px), var(--dialog-sm));
@@ -6852,7 +6852,8 @@ body:has(> .overlay > .dialog-workspace) {
   background: var(--scrim);
 }
 
-.batch-dialog h3 {
+.batch-dialog h3,
+.trust-dialog h3 {
   margin: 0 0 var(--space-4);
   font: 600 var(--text-lg)/22px var(--sans);
 }
