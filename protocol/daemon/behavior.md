@@ -292,6 +292,34 @@ WHEN it makes the Python environment of drivers, the daemon SHALL install only a
 - **WHEN** the environment is made
 - **THEN** making it fails naming that package, and no environment of that digest is there
 
+### Requirement: REQ-DAEMON-123 A repository that cannot be asked
+
+IF a host has to be asked for an id and `git` is missing, the host is out of reach or it asks for a sign-in, THEN the daemon SHALL refuse the flow, naming the machine, the repository and which of these it was, and use no earlier checkout and no other machine in its place.
+
+#### Scenario: A branch, with the host out of reach
+- **GIVEN** a checkout of the branch `main` of a repository on this machine, and its host out of reach
+- **WHEN** `flows.check` names `<id>@main`
+- **THEN** it is refused naming this machine, the repository and that it could not be reached
+
+#### Scenario: A tag, with the host out of reach
+- **GIVEN** a checkout of the tag `v1` of a repository on this machine, and its host out of reach
+- **WHEN** `epic.start` names `<id>@v1`
+- **THEN** the epic runs at the commit of that checkout, as no host has to be asked
+
+### Requirement: REQ-DAEMON-125 What a version is
+
+WHEN it looks for a version, the daemon SHALL take a whole commit id as that commit, else the tag of that name, else the branch of that name, and otherwise refuse it, listing the tags of that repository that end in it, but for those the grammar refuses.
+
+#### Scenario: A tag and a branch of one name
+- **GIVEN** a repository with a tag `v2` and a branch `v2` at another commit
+- **WHEN** `flows.check` names `<id>@v2`
+- **THEN** `fetched` names the commit of the tag
+
+#### Scenario: A version that is none
+- **GIVEN** a repository with the tags `v1`, `v2`, `goal-v2` and `-2`, and no branch `2`
+- **WHEN** `flows.check` names `<id>@2`
+- **THEN** it is refused naming `v2` and `goal-v2`, and not `v1` or `-2`, which the grammar refuses
+
 ### Requirement: REQ-DAEMON-135 Copies of a line
 
 The daemon SHALL give an epic only those temporary copies and scratch directories that epics of its own line made, and remove no other line's.
@@ -306,6 +334,38 @@ The daemon SHALL give an epic only those temporary copies and scratch directorie
 - **AND** a later epic of the same directory, resumed from none, that made and removed both ids
 - **WHEN** the first epic is resumed and derives both ids
 - **THEN** it is given what the first epic left in them
+
+### Requirement: REQ-DAEMON-140 A commit of the repository's own
+
+IF a version is a commit id that no branch or tag of that repository reaches, THEN the daemon SHALL refuse it, saying so.
+
+#### Scenario: A commit that only a fork has
+- **GIVEN** a commit that only `refs/pull/1/head` of the repository reaches
+- **WHEN** `flows.check` names an id at that commit
+- **THEN** it is refused saying that no branch or tag reaches it, and no checkout of it is made
+
+### Requirement: REQ-DAEMON-141 `git` for an id, on any machine
+
+The daemon SHALL have a `git` that fetches what an id names run no hook and no file watcher, ask for a password by no prompt and no askpass program, leave credential helpers as they are, follow no server that sends it on, and send a token to no large-file store of another host.
+
+#### Scenario: Settings that would run something
+- **GIVEN** user settings of `git` that name a hooks directory, a file watcher and a filter, and a repository whose `.gitattributes` asks for that filter and that holds a submodule
+- **WHEN** `flows.check` names an id of it
+- **THEN** none of these ran, and the directory of the submodule is empty
+
+#### Scenario: A server that sends git on
+- **GIVEN** a host that answers for the repository of an id with a redirect to the same over plain `http`
+- **WHEN** `flows.check` names that id
+- **THEN** it is refused, and nothing is asked over `http`
+
+### Requirement: REQ-DAEMON-142 A directory that leads out
+
+IF the directory an id names, or its `hmz.toml`, leads out of its checkout, links followed, THEN the daemon SHALL refuse it.
+
+#### Scenario: A link to the parent
+- **GIVEN** a repository whose `out` is a link to `..`
+- **WHEN** `flows.check` names `<host>/<repository>//out`
+- **THEN** it is refused saying that `out` leads out of the checkout
 
 ## Invariants
 

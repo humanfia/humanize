@@ -4,8 +4,8 @@
 
 The ports it serves https, http and git on are said on one line. Each sign-in it is sent is kept
 on a line of the last file, and whatever it is asked for as `asked <scheme> <path>`. What is asked
-of it under `/moved/` is sent on to where the same is over http. Over the first two it lets in the
-password `token` alone.
+of it under `/moved/` is sent on to where the same is over http, and under `/sent/` to where it is
+over https. Over the first two it lets in the password `token` alone.
 """
 
 import os
@@ -53,6 +53,9 @@ class Asked(BaseHTTPRequestHandler):
         keeps(f"asked {'http' if self.server is plain else 'https'} {self.path}")
         if self.path.startswith("/moved/"):
             to = f"http://127.0.0.1:{plain.server_port}{self.path[len('/moved') :]}"
+            return self.answers(302, {"Location": to})
+        if self.path.startswith("/sent/"):
+            to = f"https://127.0.0.1:{secure.server_port}{self.path[len('/sent') :]}"
             return self.answers(302, {"Location": to})
         for name in ("Authorization", "X-Token"):
             if said := self.headers.get(name):

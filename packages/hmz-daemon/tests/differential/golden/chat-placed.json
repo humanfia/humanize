@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.0.0"
+    "protocol": "5.1.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.0.0",
+    "protocol": "5.1.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -298,7 +298,7 @@
      }
     ],
     "pid": "<int>",
-    "protocol": "5.0.0",
+    "protocol": "5.1.0",
     "run": 1,
     "slot": "chat:0a1b",
     "started": "<time>",
@@ -606,7 +606,7 @@
      }
     ],
     "pid": "<int>",
-    "protocol": "5.0.0",
+    "protocol": "5.1.0",
     "run": 1,
     "slot": "chat:<hex 2>",
     "started": "<time>",
@@ -910,7 +910,7 @@
      }
     ],
     "pid": "<int>",
-    "protocol": "5.0.0",
+    "protocol": "5.1.0",
     "run": 1,
     "slot": "chat:<hex 5>",
     "started": "<time>",
@@ -1245,7 +1245,7 @@
      }
     ],
     "pid": "<int>",
-    "protocol": "5.0.0",
+    "protocol": "5.1.0",
     "run": 1,
     "slot": "chat:<hex 8>",
     "started": "<time>",
@@ -1552,7 +1552,7 @@
      }
     ],
     "pid": "<int>",
-    "protocol": "5.0.0",
+    "protocol": "5.1.0",
     "run": 1,
     "slot": "chat:<hex 9>",
     "started": "<time>",
@@ -1987,7 +1987,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.0.0",
+     "protocol": "5.1.0",
      "slot": "chat:0a1b",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -2330,7 +2330,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.0.0",
+     "protocol": "5.1.0",
      "slot": "chat:<hex 2>",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -2673,7 +2673,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.0.0",
+     "protocol": "5.1.0",
      "slot": "chat:<hex 5>",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -3016,7 +3016,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.0.0",
+     "protocol": "5.1.0",
      "slot": "chat:<hex 8>",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -3339,7 +3339,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.0.0",
+     "protocol": "5.1.0",
      "slot": "chat:<hex 9>",
      "type": "welcome",
      "workspace": "<root>/project"

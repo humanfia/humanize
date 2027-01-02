@@ -15,12 +15,18 @@ use super::refs::Ref;
 use crate::catalog::Catalog;
 use crate::catalog::archive::opened;
 use crate::catalog::git::Named;
+use crate::catalog::manifest::{self, Manifest};
 use crate::catalog::scan::Skipped;
 use crate::catalog::source::{archived, expanded, is_within, name_of};
 use crate::catalog::verses::Flowverse;
+use crate::flow_ids::fetching::{self, Machine};
+use crate::flow_ids::{self, Address, FlowId, Pinned, escaped};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::flow::{Flows, Found, NamedBy};
+
+/// The entry of a flow named by an id that names none.
+const MAIN: &str = "main";
 
 /// One entry point of a flow there is to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -311,6 +317,7 @@ impl Place<'_> {
             format: flow.format,
             exec: flow.exec,
             dependencies: flow.dependencies,
+            pinned: None,
         })
     }
 }
@@ -361,9 +368,69 @@ impl Finding {
     }
 }
 
+impl Finding {
+    /// The flow of an id, fetched on this machine, at a commit where one is given; and set up there
+    /// where it says how and the user named it, as a flow that calls it is set up where its worker
+    /// is. Its entry is `main` where none is named.
+    async fn fetched(
+        &self,
+        workspace: &Path,
+        (id, entry): (FlowId, Option<String>),
+        by: NamedBy<'_>,
+        commit: Option<&str>,
+    ) -> Result<Found, Failure> {
+        let mut fetched = fetching::fetch(&Machine::Here, &id, commit).await?;
+        let at = PathBuf::from(&fetched.at);
+        let read = spawn_blocking(move || manifest::read(&at)).await;
+        let read = read.map_err(|why| Failure::new("FlowDefinitionError", why.to_string()))?;
+        let read = read.map_err(|why| Failure::new("FlowDefinitionError", why))?;
+        let setup = match read {
+            Manifest::Package(one) if one.kind == "flow" => {
+                let is_built = one.format == "1";
+                one.exec.and_then(|one| one.setup).filter(|_| is_built)
+            }
+            other => return Err(not_a_flow(Path::new(&fetched.at), other.kind())),
+        };
+        let setup = setup.filter(|one| !one.is_empty());
+        if let (Some(argv), NamedBy::User) = (&setup, by) {
+            fetched = fetching::set_up(&Machine::Here, &fetched, argv).await?;
+        }
+        let written = escaped(&id.written());
+        let key = entry.unwrap_or_else(|| MAIN.to_owned());
+        let at = PathBuf::from(&fetched.at);
+        let found = self
+            .asks(workspace, move |place| {
+                place.picked(&at, None, &key, &written)
+            })
+            .await?;
+        Ok(Found {
+            named: id.written(),
+            pinned: Some(Pinned { fetched, setup }),
+            ..found
+        })
+    }
+}
+
 #[async_trait]
 impl Flows for Finding {
+    async fn find_at(
+        &self,
+        workspace: &Path,
+        named: &str,
+        by: NamedBy<'_>,
+        commit: Option<&str>,
+    ) -> Result<Found, Failure> {
+        match flow_ids::read(named) {
+            Some(Ok(read)) => self.fetched(workspace, read, by, commit).await,
+            _ => self.find(workspace, named, by).await,
+        }
+    }
+
     async fn find(&self, workspace: &Path, named: &str, by: NamedBy<'_>) -> Result<Found, Failure> {
+        if let Some(read) = flow_ids::read(named) {
+            let read = read.map_err(|why| Failure::new("FlowRefError", why))?;
+            return self.fetched(workspace, read, by, None).await;
+        }
         let from = by.from();
         // As it is said to whoever asks: what is signed into a URL is nobody's to read.
         let written = plain(named);

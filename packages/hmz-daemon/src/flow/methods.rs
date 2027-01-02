@@ -78,7 +78,11 @@ impl Epic {
         match method {
             method::FLOW_RESOLVE => {
                 let said: FlowResolveParams = read(said)?;
-                written(self.installed.resolves(&said).await.map_err(fault)?)
+                let resolved = self.installed.resolves(&said).await;
+                for one in self.installed.fetched_there() {
+                    self.notices(&one.notice());
+                }
+                written(resolved.map_err(fault)?)
             }
             method::DRIVER_GET => {
                 let said: DriverGetParams = read(said)?;

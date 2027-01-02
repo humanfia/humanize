@@ -10,7 +10,8 @@ At `works` it is told `wait` instead, which leaves its turn open, and at `do ...
 whose answer it returns. At `dies` its process ends with
 status 3 once that is over. It fails with what its agent cannot be opened or asked for.
 
-Every call it takes is kept in `heard.jsonl`, and each time it starts its pid in `workers`.
+Every call it takes is kept in `heard.jsonl`, and each time it starts its pid in `workers`: beside
+it, or in the directory `FLOW_NOTES` names where nothing may be written beside it.
 Where these are there, as when its flow is imported or once it is told to stop:
 
 - `starts`: it starts a program that stays, whose pid is kept in `children`.
@@ -42,6 +43,7 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).parent
+NOTES = Path(os.environ.get("FLOW_NOTES") or HERE)
 
 CROWDS = """
 import os, time
@@ -102,7 +104,7 @@ def was_taken(method: str) -> None:
 
 
 def keeps(name: str, pid: int) -> None:
-    with (HERE / name).open("a") as kept:
+    with (NOTES / name).open("a") as kept:
         kept.write(f"{pid}\n")
 
 
@@ -254,7 +256,7 @@ def main() -> None:
     running = None
     while not (took := asks("worker.take", {"protocol": "1"}))["stop"]:
         for one in took["calls"]:
-            with (HERE / "heard.jsonl").open("a") as heard:
+            with (NOTES / "heard.jsonl").open("a") as heard:
                 heard.write(json.dumps(one) + "\n")
             if one["method"] == "flow.run":
                 whose = running = one["id"]

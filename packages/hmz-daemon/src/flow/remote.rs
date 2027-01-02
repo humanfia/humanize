@@ -21,6 +21,8 @@ use super::talk::{Dispatch, Talk};
 use super::there::Start;
 use super::worker::{PYTHON, Prints, Worker, command, unstarted};
 use super::workers::Workers;
+use crate::flow_ids::fetching::{self, Fetched, Machine};
+use crate::flow_ids::{Address, Pinned};
 use crate::seam::Failure;
 use crate::seam::env::{Command, EnvDriver};
 use crate::seam::flow::Found;
@@ -52,6 +54,8 @@ pub struct Far {
     root: OnceCell<String>,
     /// Where each directory put there is.
     put: Mutex<HashMap<PathBuf, String>>,
+    /// Where each flow named by an id is there, by its place and commit.
+    fetched: Mutex<HashMap<(String, String), String>>,
 }
 
 /// A directory something is being put together in there, taken away where this is dropped before it
@@ -130,7 +134,37 @@ impl Far {
             stopping,
             root: OnceCell::new(),
             put: Mutex::default(),
+            fetched: Mutex::default(),
         })
+    }
+
+    /// Where a flow named by an id is there, fetched at the commit it was here and set up there
+    /// where it says how; and what was fetched for that, the first time it is asked for.
+    pub async fn fetches(&self, pinned: &Pinned) -> Result<(String, Option<Fetched>), Failure> {
+        let here = &pinned.fetched;
+        let key = (here.id.written(), here.commit.clone());
+        let mut fetched = self.fetched.lock().await;
+        if let Some(at) = fetched.get(&key) {
+            return Ok((at.clone(), None));
+        }
+        let machine = Machine::There(self.env.clone());
+        let fetching = async {
+            let there = fetching::fetch(&machine, &here.id, Some(&here.commit)).await?;
+            match &pinned.setup {
+                Some(argv) => fetching::set_up(&machine, &there, argv).await,
+                None => Ok(there),
+            }
+        };
+        let there = tokio::select! {
+            biased;
+            () = self.stopping.cancelled() => Err(failure(
+                ErrorKind::FlowCancelled,
+                "The run was told to stop.",
+            )),
+            there = fetching => there,
+        }?;
+        fetched.insert(key, there.at.clone());
+        Ok((there.at.clone(), Some(there)))
     }
 
     /// Runs a script there, given up where the epic is told to stop.

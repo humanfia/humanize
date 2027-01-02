@@ -2371,6 +2371,8 @@ def load(ref: str) -> Flow:
       redirect to find the name.
     - `~` alone is no path; `/`, `./` and `~/` are. A path may hold characters of Cf: names in
       Persian and in Indian scripts do.
+    - The repository is asked for at `https://<host>/<repository>`, through the user's own
+      `insteadOf` where there is one.
 
     Raises:
         FlowRefError: `ref` is malformed, or `:KEY` with no calling flow.

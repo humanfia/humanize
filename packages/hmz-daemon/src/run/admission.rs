@@ -446,6 +446,7 @@ impl Admission {
             "profile_environment": flagged("profile_environment"),
             "backup": self.backup,
             "resume": resume,
+            "fetched": self.found.pinned.iter().map(|one| one.fetched.said()).collect::<Vec<_>>(),
         });
         let spelled = |one: &dyn Fn(&super::specs::AgentSpec) -> String| {
             let all = self.agents.iter();

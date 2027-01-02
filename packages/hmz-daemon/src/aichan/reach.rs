@@ -11,6 +11,7 @@ use super::{READ_ONLY, kept};
 use crate::api::DaemonApp;
 use crate::api::workspace::{absolute, resolved};
 use crate::chat::shelf::{Shelf, ran_in};
+use crate::flow_ids;
 use crate::flow_names::naming::{LOCAL, is_path, split};
 use crate::flow_names::refs::Ref;
 use crate::hosts::Hosted;
@@ -72,8 +73,12 @@ fn whole(named: &str) -> String {
 }
 
 /// Whether what a call names a flow with has this daemon import code that is not of a flowverse
-/// fetched: a repository's, a path's, or a flow of the workspace itself.
+/// fetched: a repository's, an id's, a path's, or a flow of the workspace itself.
 fn imports(flow: &str) -> bool {
+    // An id is fetched, and what it sets up is run, as it is read.
+    if flow_ids::read(flow).is_some() {
+        return true;
+    }
     // As what loads it reads it, or it could be read as another. One that is none is refused.
     let Ok(read) = Ref::read(flow) else {
         return false;
@@ -349,6 +354,9 @@ mod tests {
             "\u{1c}/a/b",
             "\u{1f}@local/x",
             "\u{1d}git+https://example.com/x",
+            "github.com/someone/flows/goal@main",
+            "git.example/team/flows//goal:main",
+            "git.example:99999/a/b",
         ] {
             assert!(imports(flow), "{flow}");
         }

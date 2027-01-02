@@ -16,6 +16,7 @@
 # {env:promisor}: the server a partial clone names, for what it left out
 # {flow:dir}, {flow:repository}: the directory of a flow, and the repository it comes from
 # {flow:dependency}: what an entry of a flow's `dependencies` names by a URL
+# {flow:id}: the host and repository of a flow named by an id
 # {flowverse:url}: the url of a flowverse's hmz.toml, or of a ref to a flowverse
 # {ref:url}: the url of a ref (`type = "ref"`) to a flow, an env driver or a harness driver
 # {env-driver:source}, {harness-driver:source}: what `envdrivers.install`, `harnessdrivers.install` name
@@ -141,6 +142,7 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/archives/**
     - ${XDG_CACHE_HOME}/hmz/envdrivers/.downloads/**
     - ${XDG_CACHE_HOME}/hmz/flow-workers/**  # on the machine of the worker
+    - ${XDG_CACHE_HOME}/hmz/flows/**  # checkouts and what a setup built, on the machine of a flow_env
     - ${XDG_CACHE_HOME}/hmz/files/hmz.*/*
     # By `uv`:
     - ${XDG_CACHE_HOME}/uv/**
@@ -190,6 +192,7 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/archives/.*/**  # what was half unpacked
     - ${XDG_CACHE_HOME}/hmz/envdrivers/.downloads/**
     - ${XDG_CACHE_HOME}/hmz/flow-workers/**  # on the machine of the worker
+    - ${XDG_CACHE_HOME}/hmz/flows/**  # checkouts and what a setup built, on the machine of a flow_env
     - ${XDG_CACHE_HOME}/hmz/files/hmz.*/
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`, pruning its own cache
     - ${XDG_STATE_HOME}/hmz/**
@@ -228,6 +231,7 @@ network:
     - "https://{ref:url}"
     - "git+https://{flow:repository}"
     - "git+ssh://{flow:repository}"
+    - "git+https://{flow:id}"  # from the machine of the flow_env, or this one: whatever host an id names, given by the user, or by a flow that runs
     - "git+https://{env-driver:source}"
     - "git+ssh://{env-driver:source}"
     - "https://{env-driver:source}"
@@ -393,14 +397,14 @@ subprocess:
     - "{python:flows}"  # a flow worker, through the coganchor controller, on its machine
     - "{python:base}"  # to make the environment of the driver hosts
     - "{plugin:exec}"  # an env driver, a harness driver or a flow of format 1
-    - "{plugin:setup}"  # as such a package is installed, in the copy that is installed
+    - "{plugin:setup}"  # as such a package is installed, in the copy that is installed; and of a flow named by an id, on the machine its worker is started on, once for that flow at a commit
     - "{env:argv}"  # by a flow or a person
     - coganchor  # the controller; it reads a CLI's conversation elsewhere through no symbolic link below the CLI's home
     - "{harness:program}"  # `--version` alone
     - "{harness:argv}"  # through the controller
     - env  # the login shell's exports, and, by a script, where a directory leads
     - getent  # Linux: a user /etc/passwd does not have
-    - git
+    - git  # and, through coganchor, on the machine of a `flow_env`: `ls-remote`, `init`, `clone`, `fetch`, `for-each-ref`, `checkout` of a flow named by an id; sent there no sign-in, token or git setting of this machine, it has that account's own git configuration, credential helpers, keyring, ssh keys (behind an insteadOf alone) and environment, less what REQ-DAEMON-053 withholds here; an account several people share signs in as that account
     - ssh  # by git
     - "{git:helper}"  # by git; for a backup, never one held in the tree that is backed up
     - uv  # for a flow worker, on its machine, and for the drivers, here

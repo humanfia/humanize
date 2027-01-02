@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.0.0"
+    "protocol": "5.1.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.0.0",
+    "protocol": "5.1.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -167,7 +167,7 @@
    "result": {
     "kind": "host",
     "pid": "<int>",
-    "protocol": "5.0.0",
+    "protocol": "5.1.0",
     "slot": "exec:0a",
     "started": "<time>",
     "workspace": "<root>/project"
@@ -197,7 +197,7 @@
     "kind": "host",
     "pending": [],
     "pid": "<int>",
-    "protocol": "5.0.0",
+    "protocol": "5.1.0",
     "run": 0,
     "slot": "exec:0a",
     "started": "<time>",
@@ -293,7 +293,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.0.0",
+     "protocol": "5.1.0",
      "slot": "exec:0a",
      "type": "welcome",
      "workspace": "<root>/project"
@@ -383,7 +383,7 @@
      "kind": "cli",
      "name": "test",
      "pid": "<int>",
-     "protocol": "5.0.0",
+     "protocol": "5.1.0",
      "slot": "exec:0b",
      "type": "welcome",
      "workspace": "<root>/project"

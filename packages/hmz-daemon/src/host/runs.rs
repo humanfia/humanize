@@ -272,6 +272,8 @@ impl Host {
             why.into()
         })?;
         let mut all = run.about();
+        // What was fetched is the caller's to be told, not the started run's.
+        let fetched = all.shift_remove("fetched").filter(|one| one != &json!([]));
         all.extend(members(json!({
             "run": number, "kind": run.kind(), "flow": flow, "task": task, "by": by.name,
             "client": by.client, "budget": run.budget(), "began": mono(), "at": wall(),
@@ -283,7 +285,11 @@ impl Host {
         started.extend(all);
         let attempt = started.get("attempt").cloned().unwrap_or(Value::Null);
         self.begins(starting, number, Driven::Flow(run), started)?;
-        Ok(members(json!({"run": number, "attempt": attempt})))
+        let mut answer = members(json!({"run": number, "attempt": attempt}));
+        if let Some(fetched) = fetched {
+            answer.insert("fetched".into(), fetched);
+        }
+        Ok(answer)
     }
 
     /// Takes on a run made to start, and drives it; 409 where this has closed meanwhile.

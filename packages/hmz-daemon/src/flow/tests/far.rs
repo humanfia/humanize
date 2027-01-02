@@ -692,3 +692,129 @@ async fn a_worker_there_is_stopped_or_lost() {
         Some(Ending::Failed("FlowRuntimeError".into()))
     );
 }
+
+/// A repository of one flow, `goal`, with two commits on `main`: answers them, the first first.
+fn repository(at: &Path) -> [String; 2] {
+    let git = |all: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(all)
+            .current_dir(at)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{all:?}: {done:?}");
+        String::from_utf8(done.stdout).unwrap().trim().to_owned()
+    };
+    std::fs::create_dir_all(at.join("goal")).unwrap();
+    let manifest = "format = \"1\"\ntype = \"flow\"\nname = \"goal\"\n\
+                    [exec]\ncommand = [\"run\"]\n[entries.main]\nfunction = \"x:main\"\n";
+    std::fs::write(at.join("goal/hmz.toml"), manifest).unwrap();
+    git(&["init", "--quiet", "--initial-branch=main"]);
+    let mut commits = Vec::new();
+    for said in ["one", "two"] {
+        std::fs::write(at.join("goal/said"), said).unwrap();
+        git(&["add", "--all"]);
+        git(&["commit", "--quiet", "-m", said]);
+        commits.push(git(&["rev-parse", "HEAD"]));
+    }
+    [commits[0].clone(), commits[1].clone()]
+}
+
+/// A flow named by an id is fetched on the machine of its `flow_env`, by what that machine's own git
+/// settings say, into the cache there, at the commit it was read at here though its branch has gone
+/// on since; and once for an epic.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_flow_named_by_an_id_is_fetched_there_at_its_commit() {
+    use crate::flow_ids::fetching::Fetched;
+    use crate::flow_ids::{Pinned, read};
+
+    let mut bench = Bench::new(json!({}));
+    let there = afar(&mut bench);
+    let at = bench.home.path().join("repository");
+    let [first, _] = repository(&at);
+    // Only that machine's user knows where the repository is.
+    let settings = format!(
+        "[url \"file://{}\"]\n\tinsteadOf = https://git.test/team/flows\n",
+        at.display()
+    );
+    std::fs::write(there.join(".gitconfig"), settings).unwrap();
+    // What answers whatever host asks there, git settings by variables, and GitHub's tokens.
+    let path = std::env::var_os("PATH").unwrap();
+    let git = std::env::split_paths(&path)
+        .map(|one| one.join("git"))
+        .find(|one| one.is_file())
+        .unwrap();
+    std::fs::create_dir_all(there.join("bin")).unwrap();
+    let noted = format!(
+        "#!/bin/sh\nenv >>\"$HOME/git.env\"\nexec '{}' \"$@\"\n",
+        git.display()
+    );
+    std::fs::write(there.join("bin/git"), noted).unwrap();
+    std::fs::set_permissions(
+        there.join("bin/git"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let tells = "PATH=\"$HOME/bin:$PATH\"\nexport GIT_ASKPASS=/says SSH_ASKPASS=/says GH_TOKEN=t \
+                 GITHUB_TOKEN=t GH_ENTERPRISE_TOKEN=t DISPLAY=:9 WAYLAND_DISPLAY=w \
+                 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x\n";
+    std::fs::write(there.join(".profile"), tells).unwrap();
+    let (id, _) = read("git.test/team/flows//goal@main").unwrap().unwrap();
+    let pinned = Pinned {
+        fetched: Fetched {
+            id,
+            machine: "this machine".into(),
+            commit: first.clone(),
+            root: String::new(),
+            at: String::new(),
+            first: false,
+            before: None,
+        },
+        setup: None,
+    };
+    let env = bench.envs.open("base").await.unwrap();
+    let far = Far::new(env, CancellationToken::new());
+    let (put, fetched) = far.fetches(&pinned).await.unwrap();
+    let checkout = there
+        .join(".cache/hmz/flows/git.test/team/flows/-")
+        .join(&first);
+    assert_eq!(PathBuf::from(&put), checkout.join("goal"));
+    assert_eq!(
+        std::fs::read_to_string(checkout.join("goal/said")).unwrap(),
+        "one"
+    );
+    let fetched = fetched.unwrap();
+    assert_eq!(
+        (fetched.commit.as_str(), fetched.first),
+        (first.as_str(), true)
+    );
+    assert_ne!(fetched.machine, "this machine");
+    let mode = std::fs::metadata(checkout.join("goal/hmz.toml"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o222, 0, "a checkout is written to by nobody");
+    let told = std::fs::read_to_string(there.join("git.env")).unwrap();
+    assert!(told.contains("GIT_TERMINAL_PROMPT=0"), "{told}");
+    for name in [
+        "GIT_ASKPASS=",
+        "SSH_ASKPASS=",
+        "GH_TOKEN=",
+        "GITHUB_TOKEN=",
+        "GH_ENTERPRISE_TOKEN=",
+        "DISPLAY=",
+        "WAYLAND_DISPLAY=",
+        "GIT_CONFIG_",
+    ] {
+        assert!(
+            !told.lines().any(|one| one.starts_with(name)),
+            "{name}: {told}"
+        );
+    }
+    // Once for an epic: told of once.
+    let (again, fetched) = far.fetches(&pinned).await.unwrap();
+    assert_eq!((again, fetched), (put, None));
+}
