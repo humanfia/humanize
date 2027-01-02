@@ -50,6 +50,7 @@ from tests.support.doubles_tui import (
     SIZE,
     Chats,
     claude_logged,
+    ended,
     heard,
     install_codex,
     leaves,
@@ -536,7 +537,7 @@ async def test_clear_starts_another_chat_and_the_first_goes_on_to_go_back_to(
         assert "stopping" not in screen(app)
 
         await typed(pilot, "again")
-        await shows(pilot, "heard again")
+        await shows(pilot, "heard again", "◉ Done")
         assert len(started(workspace)) == 2  # a conversation of its own
 
         # Both going, each a chat of its own and neither an epic.
@@ -569,7 +570,7 @@ async def test_an_ai_chan_conversation_is_not_among_the_chats_to_resume(
             )
         await until(pilot, lambda: len(chats(workspace)) == 1, "her chat")
         await typed(pilot, "again")
-        await shows(pilot, "heard again")
+        await shows(pilot, "heard again", "◉ Done")
         await until(pilot, lambda: len(chats(workspace)) == 2, "the chat")
         # The first is hers, kept; and stays hers once her conversation is forgotten.
         _, second = chats(workspace)
@@ -1388,7 +1389,8 @@ async def test_a_chat_gone_back_to_is_drawn_with_every_line_said_in_it(
     async with app.run_test(size=SIZE) as pilot:
         await chatting(pilot, "one")
         await typed(pilot, "two")
-        await shows(pilot, "heard two", "◉ Done")
+        await shows(pilot, "heard two")
+        await ended(pilot, 2)
         with looked_at(workspace):
             await typed(pilot, "/clear")
             await chatting(pilot, "other")

@@ -595,6 +595,25 @@ async def until(pilot: Pilot[None], ready: Callable[[], bool], what: str) -> Non
         await asyncio.sleep(0.02)
 
 
+async def ended(pilot: Pilot[None], turns: int) -> None:
+    """Waits until so many turns of the conversation on the screen have ended.
+
+    By the line each closes with. What the agent said is drawn before that, and the status
+    line, drawn anew every half a second, may not have left the `◉ Done` of the turn before:
+    it says that a turn is over only of the first one of a conversation.
+
+    Args:
+      pilot: What drives the interface.
+      turns: How many, all of them on the screen.
+    """
+    app = _app(pilot)
+    await until(
+        pilot,
+        lambda: screen(app).count(" Worked for ") >= turns,
+        f"{turns} turns to end",
+    )
+
+
 async def worked(pilot: Pilot[None], group: str) -> None:
     """Pumps the interface until no worker of one group is left going: what it reads, read.
 
