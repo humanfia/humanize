@@ -85,13 +85,7 @@ class FlowRef:
 
     def __str__(self) -> str:
         """The reference as it is written: what `parse` reads as this one."""
-        place = (
-            self.path
-            if self.kind == "path"
-            else str(self.id)
-            if self.kind == "id"
-            else ""
-        )
+        place = str(self.id) if self.id is not None else self.path or ""
         return place if self.entry is None else f"{place}:{self.entry}"
 
 

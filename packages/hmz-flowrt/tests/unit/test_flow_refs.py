@@ -105,7 +105,7 @@ def test_a_text_no_utf_8_can_hold_is_refused() -> None:
 @pytest.mark.parametrize("text", [None, 1, b"./x"])
 def test_what_is_no_text_is_refused(text: object) -> None:
     with pytest.raises(FlowRefError):
-        parse(text)  # type: ignore[arg-type]
+        parse(text)  # pyright: ignore[reportArgumentType]
 
 
 # What the grammar writes, drawn at random.
