@@ -2,7 +2,7 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Humanize daemon",
-    "version": "5.1.0",
+    "version": "5.2.0",
     "description": "The methods an hmz daemon serves over a JSON-RPC 2.0 session, as protocol/daemon/openrpc.json states them; the session transport (carriers, connectors, TLS-PSK, NDJSON framing, session.hello) is protocol/daemon/asyncapi.yaml. rpc.discover answers this document, info.version being the daemon's protocol version; a method not listed here is not served (-32601). Parameters are by name: a parameter not listed is refused -32602 `<method> takes no <names>.`, one of another type `<method> takes <name> as <type>.`, a required one absent `<method> needs <name>.`; a parameter not sent takes its default. A method taking `idem` is a write: a write carrying `idem` (1-64 chars, fresh per intended write) is answered, per device, with the kept answer (result or error) when repeated within 600 s (latest 1024 kept), without being carried out again; the same `idem` used for another method is refused 409 `That idem key was used for another method.` x-hmz-reach states what a method acts on: `scope` (any, daemon, workspace, epic, never) and, for each of workspace, slot, epic and sub it acts on, the parameter carrying it; x-hmz-writes is true for a method that changes daemon, host, epic, workspace or settings state. A session carrying an Ai-chan reach is refused 403 for scope `never`, for an `ai:` slot, outside its reach and, under preset read-only, for every x-hmz-writes method. For this check, flows.get, flows.check and flows.params count as writes for `@local/` flows, paths and repository refs. flows.parse takes no flow and loads none. List answers (hosts.list, hosts.running, workspaces.list, runs.list, chat.list, notices.*) are cut to its reach, counts included. A field marked deprecated MUST NOT be sent or read by a client. A client MUST ignore unknown notifications and unknown fields. Server-to-client notifications are listed under x-notifications. A method naming an epic or a chat whose record is there but cannot be read now is refused 503 `The record of <epic|chat> <name> cannot be read: <why>.` with data {unreadable: true}, never 404. A call carried to a host whose link closes before the host answers is answered 409 `this host has closed` with data {lost: true}: what was asked may have been carried out, and its answer is lost; a call that finds the host's link closed before it is carried is refused 409 `this host has closed` without it. `workspace` is an absolute path (`~` expanded) of the daemon's machine; a relative one is refused 400, one naming no directory 404 unless the method says otherwise. `slot` names a host of a workspace: `` (its own), `chat:<hex>`, `ai:<hex>`, `exec:<hex>` (1-32 lowercase hex digits); `chat:`/`exec:` alone, where allowed, makes a new one.",
     "license": {
       "name": "Apache-2.0"
@@ -7149,6 +7149,177 @@
       "x-hmz-reach": {
         "scope": "workspace",
         "workspace": "workspace"
+      },
+      "x-hmz-writes": true
+    },
+    {
+      "name": "folders.trust",
+      "summary": "Trust the project settings of a repository.",
+      "description": "Trusts, for the root of the repository `path` is in (`path` itself outside one), the project settings that the launchers of every harness name from `path` up to that root, as they are now. A session there whose files differ from those trusted is refused FolderUntrusted. Answers {env, root, digest, found}: env as given, `` for this machine; digest the SHA-256 of all of them; found each file and setting, [] for none. A folder that is not there is 404; a machine that cannot be reached 503.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "description": "A folder of the machine env names, absolute or ~ expanded there."
+          }
+        },
+        {
+          "name": "env",
+          "schema": {
+            "type": "string",
+            "description": "The machine, as -e of hmz run writes it; this one where left out or empty."
+          }
+        },
+        {
+          "name": "idem",
+          "schema": {
+            "$ref": "#/components/schemas/Idem"
+          }
+        }
+      ],
+      "result": {
+        "name": "trust",
+        "schema": {
+          "type": "object",
+          "required": [
+            "env",
+            "root",
+            "digest",
+            "found"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "env": {
+              "type": "string"
+            },
+            "root": {
+              "type": "string"
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "found": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/NotFound"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "never"
+      },
+      "x-hmz-writes": true
+    },
+    {
+      "name": "folders.distrust",
+      "summary": "Forget the trust of a repository.",
+      "description": "Forgets every trust of the root of the repository `path` is in (`path` itself outside one, or as a trust names it where it is not there). Answers {env, root}.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "description": "A folder of the machine env names, absolute or ~ expanded there."
+          }
+        },
+        {
+          "name": "env",
+          "schema": {
+            "type": "string",
+            "description": "The machine, as -e of hmz run writes it; this one where left out or empty."
+          }
+        },
+        {
+          "name": "idem",
+          "schema": {
+            "$ref": "#/components/schemas/Idem"
+          }
+        }
+      ],
+      "result": {
+        "name": "distrust",
+        "schema": {
+          "type": "object",
+          "required": [
+            "env",
+            "root"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "env": {
+              "type": "string"
+            },
+            "root": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "$ref": "#/components/errors/InvalidRequest"
+        },
+        {
+          "$ref": "#/components/errors/InvalidParams"
+        },
+        {
+          "$ref": "#/components/errors/InternalError"
+        },
+        {
+          "$ref": "#/components/errors/Cancelled"
+        },
+        {
+          "$ref": "#/components/errors/TooLarge"
+        },
+        {
+          "$ref": "#/components/errors/Forbidden"
+        },
+        {
+          "$ref": "#/components/errors/Refused"
+        },
+        {
+          "$ref": "#/components/errors/Unavailable"
+        }
+      ],
+      "x-hmz-reach": {
+        "scope": "never"
       },
       "x-hmz-writes": true
     },

@@ -367,6 +367,20 @@ IF the directory an id names, or its `hmz.toml`, leads out of its checkout, link
 - **WHEN** `flows.check` names `<host>/<repository>//out`
 - **THEN** it is refused saying that `out` leads out of the checkout
 
+### Requirement: REQ-DAEMON-168 Project settings of a folder not trusted
+
+IF a session's project holds, from its directory up to its repository's root, a setting its harness lists as a launcher, and the user has not trusted those files as they are now, THEN the daemon SHALL refuse the session `FolderUntrusted` naming each file and setting, and start no program of it.
+
+#### Scenario: A hook in a repository not trusted
+- **GIVEN** a repository whose `.claude/settings.json` gives `claude` a hook
+- **WHEN** a session of `claude` is opened there
+- **THEN** it is refused `FolderUntrusted` naming that file and `hooks.*.*.hooks.*`, and no `claude` is started
+
+#### Scenario: Changed after it was trusted
+- **GIVEN** that repository trusted by `folders.trust`, and the file changed afterwards
+- **WHEN** a session is opened there
+- **THEN** it is refused `FolderUntrusted` again
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-007 No code of a flow or a driver in the daemon

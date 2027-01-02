@@ -386,6 +386,11 @@ fn a_conversation_is_held_to_its_workspace() {
         "Ai-chan cannot call secrets.list.",
     );
     refuses("aichan.list", json!({}), "Ai-chan cannot call aichan.list.");
+    // Nor does she trust the project settings of a folder, nor forget that trust.
+    for method in ["folders.trust", "folders.distrust"] {
+        let why = format!("Ai-chan cannot call {method}.");
+        refuses(method, json!({"path": mine}), &why);
+    }
     let to = json!({"workspace": other, "slot": slot});
     refuses(
         "hosts.stop",

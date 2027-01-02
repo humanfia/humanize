@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "5.1.0"
+    "protocol": "5.2.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "5.1.0",
+    "protocol": "5.2.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -805,6 +805,56 @@
      "workspace: null": "-32602 flowverses.uninstall takes workspace as string.",
      "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
      "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "folders.distrust": {
+     "env: another type": "-32602 folders.distrust takes env as string.",
+     "env: empty": "400 gone.txt is not an absolute path.",
+     "env: null": "-32602 folders.distrust takes env as string.",
+     "env: odd": "400 gone.txt is not an absolute path.",
+     "idem: another method's": "409 That idem key was used for another method.",
+     "idem: another type": "-32602 folders.distrust takes idem as string.",
+     "idem: empty": "-32602 folders.distrust takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 folders.distrust takes idem as 1 to 64 characters.",
+     "idem: null": "-32602 folders.distrust takes idem as string.",
+     "idem: odd": "400 gone.txt is not an absolute path.",
+     "nobody": "400 gone.txt is not an absolute path.",
+     "nothing": "-32602 folders.distrust needs path.",
+     "path: another type": "-32602 folders.distrust takes path as string.",
+     "path: empty": "400  is not an absolute path.",
+     "path: gone": {
+      "answered": [
+       "env",
+       "root"
+      ]
+     },
+     "path: gone, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "path: null": "-32602 folders.distrust takes path as string.",
+     "path: odd": "400 no such/\n is not an absolute path.",
+     "path: relative": "400 some/where is not an absolute path.",
+     "unexpected": "-32602 folders.distrust takes no unexpected."
+    },
+    "folders.trust": {
+     "env: another type": "-32602 folders.trust takes env as string.",
+     "env: empty": "400 gone.txt is not an absolute path.",
+     "env: null": "-32602 folders.trust takes env as string.",
+     "env: odd": "400 gone.txt is not an absolute path.",
+     "idem: another method's": "409 That idem key was used for another method.",
+     "idem: another type": "-32602 folders.trust takes idem as string.",
+     "idem: empty": "-32602 folders.trust takes idem as 1 to 64 characters.",
+     "idem: long": "-32602 folders.trust takes idem as 1 to 64 characters.",
+     "idem: null": "-32602 folders.trust takes idem as string.",
+     "idem: odd": "400 gone.txt is not an absolute path.",
+     "nobody": "400 gone.txt is not an absolute path.",
+     "nothing": "-32602 folders.trust needs path.",
+     "path: another type": "-32602 folders.trust takes path as string.",
+     "path: empty": "400  is not an absolute path.",
+     "path: gone": "404 There is no folder /nowhere/at/all.",
+     "path: null": "-32602 folders.trust takes path as string.",
+     "path: odd": "400 no such/\n is not an absolute path.",
+     "path: relative": "400 some/where is not an absolute path.",
+     "unexpected": "-32602 folders.trust takes no unexpected."
     },
     "harnesses.skills": {
      "nobody": {

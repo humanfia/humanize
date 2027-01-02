@@ -170,7 +170,7 @@ async fn read(anchor: &Anchor, at: &str) -> Result<Option<Vec<u8>>, Failure> {
 }
 
 /// What a file of settings says, read as its kind is; None where it is none of that kind.
-fn parsed(path: &str, content: Vec<u8>) -> Option<Value> {
+pub(super) fn parsed(path: &str, content: Vec<u8>) -> Option<Value> {
     let text = String::from_utf8(content).ok()?;
     let is = |ends: &[&str]| ends.iter().any(|one| path.ends_with(one));
     if is(&[".toml"]) {
@@ -220,7 +220,14 @@ fn folded(name: &str) -> String {
 
 /// Whether a document says anything at a path of keys, `*` being each value of a table and each
 /// item of a list. A name counts whatever its case: some CLIs read theirs so.
-fn holds(parsed: &Value, key: &str) -> bool {
+pub(super) fn holds(parsed: &Value, key: &str) -> bool {
+    let turns_on = |value: &Value| TURNS_ON.contains(&key) && value.is_object();
+    let level = picked(parsed, key);
+    level.into_iter().any(|one| says(one) || turns_on(one))
+}
+
+/// What a document has at a path of keys, as [`holds`] reads it.
+pub(super) fn picked<'a>(parsed: &'a Value, key: &str) -> Vec<&'a Value> {
     let mut level = vec![parsed];
     for part in key.split('.') {
         let name = folded(part);
@@ -237,8 +244,7 @@ fn holds(parsed: &Value, key: &str) -> bool {
             })
             .collect();
     }
-    let turns_on = |value: &Value| TURNS_ON.contains(&key) && value.is_object();
-    level.into_iter().any(|one| says(one) || turns_on(one))
+    level
 }
 
 /// Whether a setting says anything: not null or false, nor an empty text, list or table.

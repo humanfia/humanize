@@ -22,7 +22,7 @@ use super::process::{Afar, Offers, Route, Turning};
 use super::programs::HeldBy;
 use super::session::Talk;
 use super::turn::{Flight, Running};
-use super::{crossing, driver, fence, hooks, keeping, said, tools, walk};
+use super::{crossing, driver, fence, hooks, keeping, said, tools, trusting, walk};
 use crate::plugins::drivers::Using;
 use crate::seam::Failure;
 use crate::seam::agent::Admission;
@@ -749,16 +749,21 @@ impl Seat {
         self.crosses(&composer).await
     }
 
+    /// Refuses a session whose project has settings that would act on another machine than the
+    /// project's, or that the user has not trusted as they are now.
     async fn crosses(&self, composer: &Composer) -> Result<(), Failure> {
         let runs = &composer.runs;
-        if runs.whither == Whither::There {
-            return Ok(());
-        }
         let talk = self.talk()?;
         let launchers = composer.profile.launchers.as_deref().unwrap_or_default();
-        let controller = talk.who.harnesses.controller();
+        let harnesses = &talk.who.harnesses;
+        let controller = harnesses.controller();
         let at = (&composer.placement, runs);
-        crossing::crosses(controller, &self.plan.harness, launchers, at).await
+        let harness = &self.plan.harness;
+        if runs.whither != Whither::There {
+            crossing::crosses(controller, harness, launchers, at).await?;
+        }
+        let settings = harnesses.places.settings_toml();
+        trusting::refuses(controller, harness, launchers, at, &settings).await
     }
 
     /// Whether a driver turned down the conversation it was to carry on, rather than failed at it.

@@ -251,6 +251,7 @@ kinds! {
     OutworlderAway = code::CONFLICT,
     HarnessContended = code::CONFLICT,
     HarnessSandboxed = code::CONFLICT,
+    FolderUntrusted = code::CONFLICT,
     SessionError = code::CONFLICT,
     UnsupportedOperation = code::CONFLICT,
     WorktreeError = code::CONFLICT,

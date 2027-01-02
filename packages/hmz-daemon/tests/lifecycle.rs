@@ -187,7 +187,7 @@ fn daemon_detaches_and_says_it_listens() {
     let at = OffsetDateTime::parse(at, &Rfc3339).unwrap();
     assert!((since..=OffsetDateTime::now_utc()).contains(&at), "{at}");
     let whole =
-        json!({"pid": daemon.pid, "started": started, "kind": "daemon", "protocol": "5.1.0"});
+        json!({"pid": daemon.pid, "started": started, "kind": "daemon", "protocol": "5.2.0"});
     assert_eq!(text, serde_json::to_string_pretty(&whole).unwrap() + "\n");
     for one in [env.sock(), env.ingress_sock(), env.daemon_json()] {
         let mode = std::fs::metadata(&one).unwrap().permissions().mode();
@@ -1099,6 +1099,6 @@ fn usage_errors_touch_nothing() {
         .next()
         .unwrap()
         .unwrap();
-    assert_eq!(version, "hmz-daemon 0.0.0 (protocol 5.1.0)");
+    assert_eq!(version, "hmz-daemon 0.0.0 (protocol 5.2.0)");
     assert_eq!(env.cmd().arg("--help").status().unwrap().code(), Some(0));
 }

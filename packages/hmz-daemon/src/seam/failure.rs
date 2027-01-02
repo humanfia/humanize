@@ -88,6 +88,7 @@ impl Failure {
                 | "ModelUnavailable"
                 | "HarnessMissing"
                 | "HarnessSandboxed"
+                | "FolderUntrusted"
                 | "HarnessKilled"
                 | "HarnessDropped"
                 | "HarnessUnrecoverable"

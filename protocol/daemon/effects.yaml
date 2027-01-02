@@ -43,6 +43,8 @@
 # {import:archive}: a .hmzepic that a client uploads
 # {route:tmpdir}: TMPDIR or /tmp on the destination of an ssh or WSL stdio carrier
 # {sdk:original-tmpdir}: the temporary directory of a program that runs an SDK's private daemon
+# {repository}: each directory from a session's, or a folder folders.trust names, up to its repository's root
+# {launcher}: a file or directory that a harness's profile names among its launchers
 version: 1
 unit: daemon
 
@@ -79,6 +81,9 @@ filesystem:
     - "{harness:home}/**"  # the sessions of an epic, for a bundle or a backup; what a harness driver asks to read
     - "{harness:runtime}"
     - "{workspace}/**"
+    - "{repository}/{launcher}"  # whether its project settings are trusted
+    - "{repository}/{launcher}/**"  # the same
+    - "{repository}/.git"  # and the files of a worktree that name its repository
     - "{flow:dir}/**"
     - "{env:path}"  # out of the workspace too, links followed: named by a flow, or by a person in its panels
     - "{flowverse:url}/**"  # a directory or an archive, by its path

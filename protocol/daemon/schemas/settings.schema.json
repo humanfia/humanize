@@ -260,6 +260,30 @@
         "$ref": "#/$defs/workspace"
       }
     },
+    "trusted_folders": {
+      "description": "The repositories whose project settings the user trusted (folders.trust, folders.distrust): one item for each file that the launchers of a harness name, or each setting of one that they name, by the machine (env, as -e of hmz run writes it; left out for this machine), the root of the repository, and the SHA-256, in lowercase hex, of the file's path within that root and what it held or said then.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": ["root", "digest"],
+        "additionalProperties": false,
+        "properties": {
+          "env": {
+            "type": "string",
+            "minLength": 1
+          },
+          "root": {
+            "type": "string",
+            "minLength": 1
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
     "nous": {
       "description": "By the name of a nous, how a turn at it is retried, what a virtual one is, and where a turn goes once its retries are spent. An entry that is invalid, concrete with a graph, virtual without one, or concrete with tries 0 and no then is ignored. A flow run reads it once, as it starts, and keeps that reading for every turn until it ends; a resumed run reads it again, and a chat reads it at each turn.",
       "type": "object",

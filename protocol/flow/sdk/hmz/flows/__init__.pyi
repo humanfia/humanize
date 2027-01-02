@@ -123,6 +123,7 @@ __all__ = [
     "FlowRefError",
     "FlowRuntimeError",
     "FlowState",
+    "FolderUntrusted",
     "ForkAgentMixin",
     "ForkInPlaceAgentMixin",
     "GPUEnvMixin",
@@ -697,6 +698,8 @@ class Agent(Protocol):
             HarnessMissing: No eligible model for a named effort request.
             HarnessNotInstalled: A harness CLI absent from the chosen `harness_env` machine.
             HarnessSandboxed: The session cannot be held to its permission.
+            FolderUntrusted: Its project has settings its harness's launchers name, in a
+                folder not trusted as it is now.
             OutputSchemaError: No candidate validates as `output_schema`.
             HarnessError: The subclass the harness's failure maps to.
             FlowCancelled: The caller or the epic has ended.
@@ -2486,6 +2489,12 @@ class HarnessMissing(HarnessError):
 
 class HarnessSandboxed(HarnessError):
     """The session cannot be held to its permission there."""
+
+class FolderUntrusted(HarnessError):
+    """The project settings the CLI would act on are not trusted as they are now.
+
+    Its harness's launchers name them, in a folder the user has not trusted so: `hmz env trust`.
+    """
 
 class HarnessKilled(HarnessError):
     """The harness died mid-turn, by a signal or out of memory."""

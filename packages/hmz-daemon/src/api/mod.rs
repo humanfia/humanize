@@ -40,6 +40,7 @@ mod epic;
 mod files;
 mod flows;
 mod flowverses;
+mod folders;
 mod harnessdrivers;
 pub mod harnesses;
 mod hosts;
@@ -118,6 +119,7 @@ const FAMILIES: &[&[(&str, Handler)]] = &[
     files::METHODS,
     flows::METHODS,
     flowverses::METHODS,
+    folders::METHODS,
     harnessdrivers::METHODS,
     harnesses::METHODS,
     hosts::METHODS,

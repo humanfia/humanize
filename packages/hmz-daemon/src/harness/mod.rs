@@ -27,6 +27,7 @@ pub mod spec;
 #[cfg(test)]
 mod tests;
 mod tools;
+pub(crate) mod trusting;
 mod turn;
 mod walk;
 
