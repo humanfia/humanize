@@ -351,6 +351,12 @@ _CACHE_/envdrivers/, _CACHE_/harnessdrivers/
 	of its flow workers, kept for the next one with the same digest, and beside
 	it, on another machine, the files of the flows they run.
 
+_CACHE_/flows/_HOST_/_REPOSITORY_/_COMMIT_/
+	On the machine of a _flow_env_, this one or another: the checkout of a flow
+	named by an id at one commit, and beside it a copy of it that an
+	*[exec].setup* ran in. Nobody writes one once it is there; one whose files are
+	not those put there is fetched again.
+
 # EXAMPLES
 
 Run the daemon in the foreground:

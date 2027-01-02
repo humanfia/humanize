@@ -28,6 +28,9 @@ pub struct Found {
     pub exec: Option<Vec<String>>,
     /// The PEP 508 requirements of what it imports beside `hmz.flows`, as its package writes them.
     pub dependencies: Vec<String>,
+    /// Where it was named by an id: the commit fetched, which a worker on another machine is
+    /// fetched at too.
+    pub pinned: Option<crate::flow_ids::Pinned>,
 }
 
 /// Who names a flow.

@@ -1,7 +1,7 @@
 //! What a worker asks of what is installed: flows by a ref, and what a driver states.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::wire::flow::{
@@ -18,6 +18,7 @@ use super::remote::Far;
 use crate::catalog::manifest::FILE;
 use crate::catalog::manifest::requirement::shown;
 use crate::catalog::names::{plain, tilded};
+use crate::flow_ids::fetching::Fetched;
 use crate::places::Places;
 use crate::plugins::{Kind, PluginManifest, Serves, find_plugin, is_of_a_machine};
 use crate::seam::Failure;
@@ -44,6 +45,8 @@ pub struct Installed {
     resolved: Mutex<HashMap<(String, Option<String>), Resolved>>,
     /// What of a machine each env driver serves, read once; None for one that is not there.
     serves: Mutex<HashMap<String, Option<Arc<Serves>>>>,
+    /// What was fetched for a flow named by an id and not told of yet.
+    fetched: Mutex<Vec<Fetched>>,
 }
 
 impl Installed {
@@ -58,6 +61,7 @@ impl Installed {
             homes: Mutex::default(),
             resolved: Mutex::default(),
             serves: Mutex::default(),
+            fetched: Mutex::default(),
         }
     }
 
@@ -78,7 +82,11 @@ impl Installed {
                     .find(&self.workspace, &said.r#ref, NamedBy::Flow(from.as_deref()));
             let found = found.await?;
             self.lists(&found)?;
-            let at = self.puts(&found.at).await?;
+            let at = self.puts(&found).await?;
+            // What a flow it calls was fetched as here is told as what was fetched there is.
+            if let Some(pinned) = &found.pinned {
+                lock(&self.fetched).push(pinned.fetched.clone());
+            }
             Ok::<_, Failure>(FlowResolveResult {
                 at,
                 entry: found.entry,
@@ -105,14 +113,29 @@ impl Installed {
         Err(failure(ErrorKind::FlowDefinitionError, why))
     }
 
-    /// Where a flow's directory is on the worker's machine, put there where that is another.
-    pub async fn puts(&self, home: &Path) -> Result<String, Failure> {
+    /// Where a flow's directory is on the worker's machine, put there where that is another: one
+    /// named by an id is fetched there at the commit it was fetched at here.
+    pub async fn puts(&self, found: &Found) -> Result<String, Failure> {
+        let home = &found.at;
         let Some(far) = self.far.get() else {
             return Ok(home.to_string_lossy().into_owned());
         };
-        let at = far.puts(home).await?;
+        let at = match &found.pinned {
+            Some(pinned) => {
+                let (at, fresh) = far.fetches(pinned).await?;
+                lock(&self.fetched).extend(fresh);
+                at
+            }
+            None => far.puts(home).await?,
+        };
         lock(&self.homes).insert(at.clone(), home.to_owned());
         Ok(at)
+    }
+
+    /// What was fetched for a flow named by an id since this was last asked: on the worker's
+    /// machine, and here for a flow a worker called.
+    pub fn fetched_there(&self) -> Vec<Fetched> {
+        std::mem::take(&mut *lock(&self.fetched))
     }
 
     /// What of a machine an env driver serves, as its package said when it was first asked after:

@@ -312,6 +312,17 @@ fn signs_github(url: &str) -> bool {
     url.starts_with("https://") && (host == "github.com" || host.ends_with(".ghe.com"))
 }
 
+/// Gives a program that starts git for a flow named by an id what such a git is told of this
+/// process's environment, whoever named it (REQ-DAEMON-053): GitHub's tokens only where GitHub has
+/// the repository, and nothing that answers whatever host asks.
+pub fn told_for_an_id(command: &mut Command, is_githubs: bool) -> &mut Command {
+    let mut names = TOLD.to_vec();
+    if is_githubs {
+        names.extend(GITHUB);
+    }
+    told(command, &names).env("GIT_TERMINAL_PROMPT", "0")
+}
+
 /// A `git` for a repository the user named, or for one here, told no more of this process's
 /// environment than it may be.
 pub fn git_told() -> Command {

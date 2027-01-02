@@ -4,6 +4,8 @@
 mod common;
 #[path = "repositories/depends.rs"]
 mod depends;
+#[path = "repositories/ids.rs"]
+mod ids;
 #[path = "repositories/mirrors.rs"]
 mod mirrors;
 #[path = "repositories/others.rs"]

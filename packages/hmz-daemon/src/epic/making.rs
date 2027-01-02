@@ -428,6 +428,9 @@ fn began(begins: &EpicBegins, workspace: &str, from: Option<&Taking>) -> Map<Str
     if !begins.backup.is_empty() {
         say("backup", json!(begins.backup));
     }
+    if !begins.commits.is_empty() {
+        say("commits", json!(begins.commits));
+    }
     if begins.ai {
         say("ai", json!(true));
     }

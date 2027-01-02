@@ -52,6 +52,10 @@ static SIGNED: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Text without the user and password signed into a URL of it.
 pub fn plain(url: &str) -> String {
+    // What follows the `//` of an id is a directory, and what follows its `@` a version.
+    if crate::flow_ids::FlowId::read(url).is_some_and(|read| read.is_ok()) {
+        return url.to_owned();
+    }
     SIGNED.replace_all(url, "//***@").into_owned()
 }
 

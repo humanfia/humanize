@@ -27,6 +27,7 @@ use super::sessions::Line;
 use super::talk::Dispatch;
 use super::worker::{Prints, Worker, unstarted};
 use crate::epic::origin;
+use crate::flow_ids::fetching::Fetched;
 use crate::harness::spec::Spec;
 use crate::seam::Failure;
 use crate::seam::record::EpicBegins;
@@ -45,6 +46,9 @@ impl Flowing {
             }
         });
         let dispatch: Arc<dyn Dispatch> = epic.clone();
+        if let Some(pinned) = &flow.pinned {
+            epic.notices(&pinned.fetched.notice());
+        }
         let here = || flow.at.to_string_lossy().into_owned();
         let ready = epic.launch.admitted.ready.as_ref();
         if let Some(ready) = ready.filter(|_| epic.launch.flow_env.is_none())
@@ -87,7 +91,10 @@ impl Flowing {
         })?;
         let far = Far::new(env.clone(), epic.stopping.clone());
         let _ = epic.installed.far.set(far.clone());
-        let at = epic.installed.puts(&flow.at).await.map_err(unstarted)?;
+        let at = epic.installed.puts(flow).await.map_err(unstarted)?;
+        for one in epic.installed.fetched_there() {
+            epic.notices(&one.notice());
+        }
         let by = (controller, clock);
         let worker = Worker::far(&far, (flow, &at), by, with, prints, workers).await?;
         Ok((worker, at))
@@ -163,6 +170,12 @@ impl Flowing {
             ai: admitted.ai,
             resumes: launch.resume.clone(),
             cap: launch.admitted.cap.clone(),
+            commits: launch
+                .flow
+                .pinned
+                .iter()
+                .map(|one| committed(&one.fetched))
+                .collect(),
         }
     }
 
@@ -312,4 +325,14 @@ pub fn labeled(role: &str, at: usize, many: bool) -> String {
     } else {
         role.to_owned()
     }
+}
+
+/// What the record of an epic says of a repository it fetched a flow of.
+fn committed(fetched: &Fetched) -> Value {
+    let id = &fetched.id;
+    json!({
+        "repository": format!("{}/{}", id.host, id.repository),
+        "version": id.version,
+        "commit": fetched.commit,
+    })
 }

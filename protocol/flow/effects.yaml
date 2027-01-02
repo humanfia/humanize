@@ -11,7 +11,7 @@ unit: flow
 
 filesystem:
   read:
-    - "{flow:dir}/**"  # the flow's own files
+    - "{flow:dir}/**"  # the flow's own files, or a checkout under ${XDG_CACHE_HOME}/hmz/flows/
     - ${XDG_CACHE_HOME}/hmz/flow-workers/*/**  # the Python environment it runs in
     - "{workspace}/.hmz/flows/**"  # script: the project's flows
     - ${XDG_DATA_HOME}/hmz/flows/**  # script: the user's own flows, and refs to flowverses

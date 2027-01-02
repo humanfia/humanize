@@ -107,6 +107,8 @@ pub struct EpicBegins {
     pub resumes: Option<PathBuf>,
     /// What it may spend over the line of that one, looked at again as it is picked up.
     pub cap: Cap,
+    /// The commit of each repository it fetched a flow of: `repository`, `version` and `commit`.
+    pub commits: Vec<Value>,
 }
 
 /// Where records are made.
