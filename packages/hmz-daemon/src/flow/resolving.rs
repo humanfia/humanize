@@ -18,7 +18,8 @@ use super::remote::Far;
 use crate::catalog::manifest::FILE;
 use crate::catalog::manifest::requirement::shown;
 use crate::catalog::names::{plain, tilded};
-use crate::flow_ids::fetching::Fetched;
+use crate::flow_ids::fetching::{Fetched, Machine, set_up};
+use crate::flow_ids::{self, FlowId};
 use crate::places::Places;
 use crate::plugins::{Kind, PluginManifest, Serves, find_plugin, is_of_a_machine};
 use crate::seam::Failure;
@@ -47,6 +48,17 @@ pub struct Installed {
     serves: Mutex<HashMap<String, Option<Arc<Serves>>>>,
     /// What was fetched for a flow named by an id and not told of yet.
     fetched: Mutex<Vec<Fetched>>,
+    /// The commit each repository at each version is at in the epic, for a flow named by an id.
+    commits: Mutex<HashMap<Version, String>>,
+}
+
+/// A repository at a version: its host, its path there and the version, or none for its default
+/// branch.
+type Version = (String, String, Option<String>);
+
+/// What a repository at a version is told apart by, in an epic.
+fn version_of(id: &FlowId) -> Version {
+    (id.host.clone(), id.repository.clone(), id.version.clone())
 }
 
 impl Installed {
@@ -62,6 +74,13 @@ impl Installed {
             resolved: Mutex::default(),
             serves: Mutex::default(),
             fetched: Mutex::default(),
+            commits: Mutex::new(
+                caller
+                    .pinned
+                    .iter()
+                    .map(|one| (version_of(&one.fetched.id), one.fetched.commit.clone()))
+                    .collect(),
+            ),
         }
     }
 
@@ -77,11 +96,26 @@ impl Installed {
         let resolved = lock(&self.resolved).entry(key).or_default().clone();
         let resolving = resolved.get_or_try_init(|| async {
             let from = said.from.as_deref().map(|from| self.home(from));
-            let found =
-                self.flows
-                    .find(&self.workspace, &said.r#ref, NamedBy::Flow(from.as_deref()));
-            let found = found.await?;
+            // A repository at a version is at the one commit in an epic.
+            let commit = match flow_ids::read(&said.r#ref) {
+                Some(Ok((id, _))) => lock(&self.commits).get(&version_of(&id)).cloned(),
+                _ => None,
+            };
+            let by = NamedBy::Flow(from.as_deref());
+            let found = self
+                .flows
+                .find_at(&self.workspace, &said.r#ref, by, commit.as_deref());
+            let mut found = found.await?;
             self.lists(&found)?;
+            if let Some(pinned) = &mut found.pinned {
+                let id = version_of(&pinned.fetched.id);
+                lock(&self.commits).insert(id, pinned.fetched.commit.clone());
+                // Set up where its worker is: here, or there as it is put there.
+                if let (Some(argv), None) = (&pinned.setup, self.far.get()) {
+                    pinned.fetched = set_up(&Machine::Here, &pinned.fetched, argv).await?;
+                    found.at = PathBuf::from(&pinned.fetched.at);
+                }
+            }
             let at = self.puts(&found).await?;
             // What a flow it calls was fetched as here is told as what was fetched there is.
             if let Some(pinned) = &found.pinned {

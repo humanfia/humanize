@@ -57,6 +57,18 @@ pub trait Flows: Send + Sync {
     /// Finds a flow, fetching what is not here yet: `FlowNotFound` where there is none, saying what
     /// may have been meant.
     async fn find(&self, workspace: &Path, named: &str, by: NamedBy<'_>) -> Result<Found, Failure>;
+    /// The same, for a flow named by an id whose repository an epic already has at a commit for
+    /// that version: at that commit, with no host asked where its checkout is there.
+    async fn find_at(
+        &self,
+        workspace: &Path,
+        named: &str,
+        by: NamedBy<'_>,
+        commit: Option<&str>,
+    ) -> Result<Found, Failure> {
+        let _ = commit;
+        self.find(workspace, named, by).await
+    }
     /// The flows a workspace offers by a bare name, each with what it is about.
     async fn offered(&self, workspace: &Path) -> Vec<(String, String)>;
 }

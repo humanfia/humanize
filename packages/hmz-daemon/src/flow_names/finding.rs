@@ -369,15 +369,17 @@ impl Finding {
 }
 
 impl Finding {
-    /// The flow of an id, fetched on this machine, and set up there where it says how. Its entry
-    /// is `main` where none is named.
+    /// The flow of an id, fetched on this machine, at a commit where one is given; and set up there
+    /// where it says how and the user named it, as a flow that calls it is set up where its worker
+    /// is. Its entry is `main` where none is named.
     async fn fetched(
         &self,
         workspace: &Path,
-        id: FlowId,
-        entry: Option<String>,
+        (id, entry): (FlowId, Option<String>),
+        by: NamedBy<'_>,
+        commit: Option<&str>,
     ) -> Result<Found, Failure> {
-        let mut fetched = fetching::fetch(&Machine::Here, &id, None).await?;
+        let mut fetched = fetching::fetch(&Machine::Here, &id, commit).await?;
         let at = PathBuf::from(&fetched.at);
         let read = spawn_blocking(move || manifest::read(&at)).await;
         let read = read.map_err(|why| Failure::new("FlowDefinitionError", why.to_string()))?;
@@ -390,7 +392,7 @@ impl Finding {
             other => return Err(not_a_flow(Path::new(&fetched.at), other.kind())),
         };
         let setup = setup.filter(|one| !one.is_empty());
-        if let Some(argv) = &setup {
+        if let (Some(argv), NamedBy::User) = (&setup, by) {
             fetched = fetching::set_up(&Machine::Here, &fetched, argv).await?;
         }
         let written = escaped(&id.written());
@@ -411,10 +413,23 @@ impl Finding {
 
 #[async_trait]
 impl Flows for Finding {
+    async fn find_at(
+        &self,
+        workspace: &Path,
+        named: &str,
+        by: NamedBy<'_>,
+        commit: Option<&str>,
+    ) -> Result<Found, Failure> {
+        match flow_ids::read(named) {
+            Some(Ok(read)) => self.fetched(workspace, read, by, commit).await,
+            _ => self.find(workspace, named, by).await,
+        }
+    }
+
     async fn find(&self, workspace: &Path, named: &str, by: NamedBy<'_>) -> Result<Found, Failure> {
         if let Some(read) = flow_ids::read(named) {
-            let (id, entry) = read.map_err(|why| Failure::new("FlowRefError", why))?;
-            return self.fetched(workspace, id, entry).await;
+            let read = read.map_err(|why| Failure::new("FlowRefError", why))?;
+            return self.fetched(workspace, read, by, None).await;
         }
         let from = by.from();
         // As it is said to whoever asks: what is signed into a URL is nobody's to read.

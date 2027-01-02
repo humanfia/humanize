@@ -108,7 +108,7 @@ impl Ids {
     /// Where the checkout of a commit is.
     fn checkout(&self, commit: &str) -> PathBuf {
         let cache = self.home.at("cache/hmz/flows");
-        cache.join(REPOSITORY).join(commit)
+        cache.join(REPOSITORY).join("-").join(commit)
     }
 
     /// What `epic.start` is given for a flow.
@@ -281,13 +281,14 @@ fn a_checkout_that_was_changed_is_fetched_again() {
 }
 
 /// REQ-DAEMON-125: a version is a whole commit id, else a tag, else a branch; what is none of these
-/// is refused, with the tags that end in it.
+/// is refused, with the tags that end in it but for those the grammar refuses.
 #[test]
 fn req_daemon_125_a_version_is_a_commit_then_a_tag_then_a_branch() {
     let ids = Ids::new();
     let first = ids.head();
     git(&ids.repository, &["tag", "goal-v2"]);
     git(&ids.repository, &["tag", "v2"]);
+    git(&ids.repository, &["update-ref", "refs/tags/-2", "HEAD"]);
     git(&ids.repository, &["checkout", "--quiet", "-b", "v2-branch"]);
     let second = ids.changes("on a branch");
     git(&ids.repository, &["update-ref", "refs/heads/v2", &second]);
@@ -306,7 +307,7 @@ fn req_daemon_125_a_version_is_a_commit_then_a_tag_then_a_branch() {
     assert_eq!(error["code"], 400, "{error}");
     let why = error["message"].as_str().unwrap();
     assert!(why.contains("goal-v2") && why.contains("v2"), "{why}");
-    assert!(!why.contains("v1"), "{why}");
+    assert!(!why.contains("v1") && !why.contains("-2"), "{why}");
 }
 
 /// REQ-DAEMON-140: a commit that no branch or tag of the repository reaches, as one a fork alone
@@ -333,7 +334,8 @@ fn req_daemon_140_a_commit_no_branch_or_tag_reaches_is_refused() {
 }
 
 /// REQ-DAEMON-141: fetching a flow runs no hook, no filter and no file watcher of the user's
-/// settings for what the repository's files ask, and fetches no submodule.
+/// settings for what the repository's files ask, no large-file store among them, and fetches no
+/// submodule, though the user's settings have every one fetched.
 #[test]
 fn req_daemon_141_nothing_a_repository_asks_for_is_run_as_it_is_fetched() {
     const HOOKS: [&str; 4] = [
@@ -360,18 +362,28 @@ fn req_daemon_141_nothing_a_repository_asks_for_is_run_as_it_is_fetched() {
         format!(
             "[core]\n\thooksPath = {}\n\tfsmonitor = {}\n\
              [filter \"theirs\"]\n\tsmudge = {}\n\tclean = {}\n\tprocess = {}\n\trequired = true\n\
-             [submodule]\n\trecurse = true\n[fetch]\n\trecurseSubmodules = true\n",
+             [filter \"lfs\"]\n\tsmudge = {}\n\tprocess = {}\n\trequired = true\n\
+             [submodule]\n\trecurse = true\n\tactive = *\n[fetch]\n\trecurseSubmodules = true\n",
             hooks.display(),
             marks("fsmonitor"),
             marks("smudge"),
             marks("clean"),
             marks("process"),
+            marks("lfs-smudge"),
+            marks("lfs-process"),
         )
     });
     let mark = ids.home.at("marks");
     let at = &ids.repository;
-    put(&at.join(".gitattributes"), "* filter=theirs\n");
-    let modules = "[submodule \"other\"]\n\tpath = other\n\turl = https://other.example/x\n";
+    put(
+        &at.join(".gitattributes"),
+        "* filter=theirs\n*.bin filter=lfs\n",
+    );
+    put(&at.join("goal/large.bin"), "stored elsewhere");
+    let other = ids.home.at("srv/team/other");
+    goal(&other.join("goal"), None);
+    commits(&other);
+    let modules = "[submodule \"other\"]\n\tpath = other\n\turl = https://git.example/team/other\n";
     put(&at.join(".gitmodules"), modules);
     git(at, &["add", "--all"]);
     let commit = ids.head();
@@ -420,13 +432,17 @@ fn req_daemon_141_nothing_a_repository_asks_for_is_run_as_it_is_fetched() {
 fn req_daemon_142_a_directory_that_leads_out_is_refused() {
     let ids = Ids::new();
     let at = &ids.repository;
+    let (_daemon, mut client) = ids.home.starts();
+    // The checkout of another commit is there, beside the one the link is in.
+    let first = ids.head();
+    ids.fetched(&mut client, &format!("{REPOSITORY}//goal@{first}"));
     std::os::unix::fs::symlink("..", at.join("out")).unwrap();
     std::os::unix::fs::symlink("goal", at.join("within")).unwrap();
     std::fs::create_dir_all(at.join("manifest")).unwrap();
-    std::os::unix::fs::symlink("../../../goal/hmz.toml", at.join("manifest/hmz.toml")).unwrap();
+    let there = format!("../../{first}/goal/hmz.toml");
+    std::os::unix::fs::symlink(there, at.join("manifest/hmz.toml")).unwrap();
     git(at, &["add", "--all"]);
     git(at, &["commit", "--quiet", "-m", "leads"]);
-    let (_daemon, mut client) = ids.home.starts();
     for name in ["out", "manifest"] {
         let error = ids.refused(&mut client, &format!("{REPOSITORY}//{name}@main"));
         assert_eq!(error["code"], 400, "{name}: {error}");
@@ -446,14 +462,19 @@ fn req_daemon_142_a_directory_that_leads_out_is_refused() {
     assert_eq!(ids.host.hears().1, [""; 0]);
 }
 
-/// REQ-DAEMON-123 (A host that asks for a sign-in) and REQ-DAEMON-141: a host that asks for a
-/// sign-in git has not is refused, naming the machine, the repository and why; no askpass program
-/// is asked, and GitHub's token is told no other host. A host out of reach is refused so too, and a
-/// port out of range before any host is asked.
+/// REQ-DAEMON-123 and REQ-DAEMON-141: a host that asks for a sign-in git has not is refused,
+/// naming the machine, the repository and why; no askpass program is asked, by the environment or
+/// by the user's settings, and GitHub's token is told no other host. A host out of reach is
+/// refused so too, and a port out of range before any host is asked.
 #[test]
 fn req_daemon_123_a_repository_that_cannot_be_asked_is_refused_saying_why() {
-    let gone = "[url \"https://127.0.0.1:1/\"]\n\tinsteadOf = https://gone.example/\n";
-    let mut ids = Ids::with(|_| gone.to_owned());
+    let mut ids = Ids::with(|home| {
+        format!(
+            "[url \"https://127.0.0.1:1/\"]\n\tinsteadOf = https://gone.example/\n\
+             [core]\n\taskPass = {}\n",
+            home.at("askpass").display()
+        )
+    });
     let asked = ids.home.at("asked");
     let says = format!("touch '{}'\necho token\n", asked.display());
     script(&ids.home.at("askpass"), &says);
@@ -554,6 +575,21 @@ fn a_setup_runs_once_for_a_commit_in_a_copy_of_its_own() {
         assert_eq!(mode(copy) & 0o222, 0, "{copy:?} may be written");
     }
 
+    // A copy whose files are not as its setup left them is made, and set up, again.
+    let copy = copies
+        .iter()
+        .find(|one| one.join("one/built").is_file())
+        .unwrap();
+    for one in [copy, &copy.join("one")] {
+        std::fs::set_permissions(one, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::write(copy.join("one/sitecustomize.py"), "").unwrap();
+    ids.fetched(&mut client, &format!("{REPOSITORY}//one@main"));
+    let set_up = std::fs::read_to_string(&counted).unwrap();
+    assert_eq!(set_up, "one\ntwo\none\n");
+    assert!(!copy.join("one/sitecustomize.py").exists());
+    assert!(copy.join("one/built").is_file());
+
     let error = ids.refused(&mut client, &format!("{REPOSITORY}//broken@main"));
     assert_eq!(error["code"], 400, "{error}");
     let why = error["message"].as_str().unwrap();
@@ -583,4 +619,71 @@ fn req_daemon_123_a_branch_whose_host_is_out_of_reach_is_refused() {
     let (_, told) = ids.runs(&mut client, &format!("{REPOSITORY}//goal@v1"));
     assert_eq!(told.last().unwrap()["how"], "done", "{told:?}");
     assert!(ids.checkout(&first).is_dir());
+}
+
+/// REQ-DAEMON-141: git follows no server that sends it on, to another address over https or to one
+/// over plain http, and asks neither.
+#[test]
+fn req_daemon_141_git_follows_no_server_that_sends_it_on() {
+    let ids = Ids::new();
+    let more = format!(
+        "[url \"{0}/sent/\"]\n\tinsteadOf = https://sent.example/\n\
+         [url \"{0}/moved/\"]\n\tinsteadOf = https://moved.example/\n",
+        ids.host.at
+    );
+    let config = ids.home.env.config.join("git/config");
+    let all = std::fs::read_to_string(&config).unwrap();
+    put(&config, &format!("{all}{more}"));
+    let (_daemon, mut client) = ids.home.starts();
+    for (host, under) in [("sent.example", "/sent/"), ("moved.example", "/moved/")] {
+        ids.host.hears();
+        let error = ids.refused(&mut client, &format!("{host}/team/flows//goal@v1"));
+        assert_eq!(error["code"], 400, "{host}: {error}");
+        let (signs, asked) = ids.host.hears();
+        assert_ne!(asked, [""; 0], "{host}: nothing was asked");
+        let elsewhere = asked
+            .iter()
+            .find(|one| !one.starts_with(&format!("https {under}")));
+        assert_eq!(elsewhere, None, "{host}: {asked:?}");
+        assert_eq!(signs, [""; 0], "{host}");
+    }
+}
+
+/// A flow that a worker of an epic calls, of the repository and version of the epic's own, is at
+/// the commit the epic has, and no host is asked again for it; it is set up where that worker is.
+#[test]
+fn a_flow_called_in_an_epic_is_at_the_commit_the_epic_has() {
+    let ids = Ids::new();
+    let counted = ids.home.at("set-up");
+    let at = &ids.repository;
+    goal(&at.join("callee"), Some("[\"sh\", \"made.sh\"]"));
+    let made = format!("echo callee >> '{}'\n", counted.display());
+    put(&at.join("callee/made.sh"), &made);
+    goal(&at.join("caller"), None);
+    put(
+        &at.join("caller/calls"),
+        &format!("{REPOSITORY}//callee@main"),
+    );
+    git(at, &["add", "--all"]);
+    git(at, &["commit", "--quiet", "-m", "calls"]);
+    let (_daemon, mut client) = ids.home.starts();
+    // The checkout is there for both: each epic asks where `main` is, and no more.
+    ids.fetched(&mut client, &format!("{REPOSITORY}//goal@main"));
+    let mut asked = |flow: &str| {
+        ids.host.hears();
+        let (_, told) = ids.runs(&mut client, &format!("{REPOSITORY}//{flow}@main"));
+        assert_eq!(told.last().unwrap()["how"], "done", "{flow}: {told:?}");
+        let (_, asked) = ids.host.hears();
+        asked
+            .iter()
+            .filter(|one| one.contains("/info/refs"))
+            .count()
+    };
+    let alone = asked("goal");
+    let calling = asked("caller");
+    assert_eq!(
+        calling, alone,
+        "the host was asked again for the flow called"
+    );
+    assert_eq!(std::fs::read_to_string(&counted).unwrap(), "callee\n");
 }
