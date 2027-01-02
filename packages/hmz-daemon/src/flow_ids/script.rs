@@ -328,6 +328,42 @@ fn id(what: &str) -> String {
     String::from_utf8(said.stdout).unwrap().trim().to_owned()
 }
 
+/// What holds the cache, where its group may write it, is taken where that group is the user's own
+/// and holds nobody else; where it holds another, or is named otherwise, it is refused.
+#[test]
+fn a_group_that_may_write_what_holds_the_cache_holds_this_user_alone() {
+    use std::os::unix::fs::MetadataExt;
+    let user = User::new();
+    user.repository("a");
+    let holds = user.home().join(".cache");
+    std::fs::create_dir_all(&holds).unwrap();
+    let (name, gid) = (id("-un"), id("-g"));
+    if std::fs::metadata(&holds).unwrap().gid().to_string() != gid {
+        return; // Made with a group the directory above passes on: not the user's own.
+    }
+    let answer = user.at("group");
+    let stand_ins = user.stand_ins(&[("getent", &format!("cat '{}'", answer.display()))]);
+    for (mode, group, taken) in [
+        (0o770, format!("{name}:x:{gid}:{name},another"), false),
+        (0o775, format!("{name}:x:{gid}:another"), false),
+        (0o770, format!("staff:x:{gid}:"), false),
+        (0o770, format!("{name}:x:{gid}:"), true),
+        (0o775, format!("{name}:x:{gid}:{name}"), true),
+    ] {
+        set_mode(&holds, mode);
+        std::fs::write(&answer, format!("{group}\n")).unwrap();
+        let done = user.fetches_with(&stand_ins, "a");
+        if taken {
+            answered(&done);
+            continue;
+        }
+        let why = refused(&done);
+        assert!(why.contains("hmz-refused not-private"), "{group}: {why}");
+        let named = format!("{}\n", holds.display());
+        assert!(why.contains(&named), "{group}: {why}");
+    }
+}
+
 /// What holds the cache, or the cache, where `ls` marks an access list on it, is refused, whatever
 /// the list says; where it marks none, it is taken.
 #[test]
