@@ -77,28 +77,46 @@ alone() {
   [ -z "${group##*:}" ] || [ "${group##*:}" = "${group%%:*}" ]
 }
 
+# Whether a directory, a link to one followed, has an access list, as `ls` marks one: whom it lets
+# write it, or passes on to what is made in it, is not read, and any is taken for one that may.
+listed() {
+  case $(ls -ld -- "$1/" 2>/dev/null | awk '{ print $1 }') in *+) return 0 ;; esac
+  return 1
+}
+
 # Whether another user may rename what is in a directory, a link to one followed: anybody, or its
-# group where that holds another, but in a sticky directory.
+# group where that holds another, but in a sticky directory; or one its access list names.
 shared() {
+  ! listed "$1" || return 0
   [ -z "$(find -H "$1" -prune -perm -002 ! -perm -1000 2>/dev/null)" ] || return 0
   [ -n "$(find -H "$1" -prune -perm -020 ! -perm -1000 2>/dev/null)" ] || return 1
   ! alone "$1"
 }
 
+# A directory, and what holds it, made where they are not there: that no other user may write,
+# whatever the umask is.
+dir() {
+  [ -d "$1" ] && return 0
+  dir "$(dirname -- "$1")"
+  mkdir "$1" 2>/dev/null || [ -d "$1" ] || mkdir "$1"
+  chmod go-w "$1" 2>/dev/null || :
+}
+
 # The cache is this user's alone: a directory another may write is a way to hand one a checkout.
 private() {
-  mkdir -p "$cache"
+  dir "$cache"
   chmod 700 "$cache" 2>/dev/null || :
-  if [ ! -O "$cache" ] || [ -n "$(find -H "$cache" -prune \( -perm -020 -o -perm -002 \) 2>/dev/null)" ]; then
-    refused not-private "$cache"
-  fi
   # Nor may another put one of its own in its place: what holds it is this user's, or the
   # system's, and no other user may rename what is in it.
-  for one in "${cache%/*}" "${cache%/*/*}"; do
+  for one in "${cache%/*/*}" "${cache%/*}"; do
     [ -O "$one" ] || [ -n "$(find -H "$one" -prune -user 0 2>/dev/null)" ] || refused not-private "$one"
     ! shared "$one" || refused not-private "$one"
   done
-  mkdir -p "$base"
+  if [ ! -O "$cache" ] || [ -n "$(find -H "$cache" -prune \( -perm -020 -o -perm -002 \) 2>/dev/null)" ] ||
+    listed "$cache"; then
+    refused not-private "$cache"
+  fi
+  dir "$base"
   # What a fetch or a check that was cut short left, as none goes on for so long.
   for one in "$base"/-new.* "$base"/-check.* "$base"/-gone.*; do
     [ -e "$one" ] && [ -n "$(find "$one" -prune -mmin +30 2>/dev/null)" ] || continue

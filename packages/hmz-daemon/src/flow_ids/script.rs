@@ -62,9 +62,14 @@ impl User {
 
     /// The script, started in a directory, as a command.
     fn script(&self, within: &Path, args: &[&str]) -> Command {
+        self.after("", within, args)
+    }
+
+    /// The same, after what a shell is told first.
+    fn after(&self, first: &str, within: &Path, args: &[&str]) -> Command {
         let mut command = Command::new("/bin/sh");
         command
-            .args(["-c", &format!("set -eu\n{SCRIPT}"), "sh", ""])
+            .args(["-c", &format!("{first}set -eu\n{SCRIPT}"), "sh", ""])
             .args(args)
             .current_dir(within)
             .env_clear()
@@ -82,6 +87,37 @@ impl User {
     fn fetches(&self, repository: &str, version: &str) -> Output {
         let args = ["fetch", "git.test", repository, "goal", version, ""];
         self.runs(Path::new("/"), &args)
+    }
+
+    /// The same, where the programs of `stand_ins` are found before those of the system.
+    fn fetches_with(&self, stand_ins: &Path, repository: &str) -> Output {
+        let args = ["fetch", "git.test", repository, "goal", "main", ""];
+        let mut path = std::ffi::OsString::from(stand_ins);
+        path.push(":");
+        path.push(std::env::var_os("PATH").unwrap());
+        let mut command = self.script(Path::new("/"), &args);
+        command.env("PATH", path).output().unwrap()
+    }
+
+    /// A directory of programs that stand in for those of the system, each a script. Each is
+    /// copied there by another process: one that a test beside this one starts holds what this
+    /// process has open, and a program open for writing is not run.
+    fn stand_ins(&self, all: &[(&str, &str)]) -> PathBuf {
+        let at = self.at("stand-ins");
+        std::fs::create_dir_all(&at).unwrap();
+        for (name, script) in all {
+            let text = self.at(&format!("{name}.text"));
+            std::fs::write(&text, format!("#!/bin/sh\n{script}\n")).unwrap();
+            set_mode(&text, 0o755);
+            let copied = Command::new("cp")
+                .arg("-p")
+                .arg(&text)
+                .arg(at.join(name))
+                .status();
+            assert!(copied.unwrap().success());
+            std::fs::remove_file(text).unwrap();
+        }
+        at
     }
 }
 
@@ -285,4 +321,105 @@ fn the_repository_it_is_started_in_tells_git_nothing() {
     assert_eq!(said["commit"], commit);
     let ran: Vec<_> = std::fs::read_dir(&marks).unwrap().flatten().collect();
     assert!(ran.is_empty(), "{ran:?}");
+}
+
+fn id(what: &str) -> String {
+    let said = Command::new("id").arg(what).output().unwrap();
+    String::from_utf8(said.stdout).unwrap().trim().to_owned()
+}
+
+/// What holds the cache, or the cache, where `ls` marks an access list on it, is refused, whatever
+/// the list says; where it marks none, it is taken.
+#[test]
+fn an_access_list_on_what_holds_the_cache_is_refused() {
+    let user = User::new();
+    user.repository("a");
+    let holds = user.home().join(".cache");
+    std::fs::create_dir_all(&holds).unwrap();
+    set_mode(&holds, 0o700);
+    let marked = user.at("marked");
+    let marks = format!(
+        "for last; do :; done\n\
+         case $last in \"$(cat '{}')\") /bin/ls \"$@\" | sed '1s/^\\([^ ]*\\)/\\1+/' ;; *) exec /bin/ls \"$@\" ;; esac",
+        marked.display()
+    );
+    let stand_ins = user.stand_ins(&[("ls", &marks)]);
+    let cache = holds.join("hmz/flows");
+    for at in [&holds, &holds.join("hmz"), &cache] {
+        std::fs::write(&marked, format!("{}/", at.display())).unwrap();
+        let why = refused(&user.fetches_with(&stand_ins, "a"));
+        assert!(why.contains("hmz-refused not-private"), "{why}");
+        let named = format!("{}\n", at.display());
+        assert!(why.contains(&named), "{why}");
+    }
+    std::fs::write(&marked, "nowhere").unwrap();
+    answered(&user.fetches_with(&stand_ins, "a"));
+}
+
+/// An access list of the file system's own, where it keeps one, passed on from what holds the
+/// cache: refused, and taken once it is gone.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_access_list_passed_on_from_what_holds_the_cache_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+    let user = User::new();
+    user.repository("a");
+    let holds = user.home().join(".cache");
+    std::fs::create_dir_all(&holds).unwrap();
+    set_mode(&holds, 0o700);
+    // What is made in it, a group of another's may write: as it is kept, in little-endian words.
+    let other: u32 = id("-g").parse::<u32>().unwrap() + 1;
+    let undefined = u32::MAX;
+    let mut list = 2u32.to_le_bytes().to_vec();
+    for (tag, may, whose) in [
+        (0x01u16, 7u16, undefined),
+        (0x04, 5, undefined),
+        (0x08, 7, other),
+        (0x10, 7, undefined),
+        (0x20, 0, undefined),
+    ] {
+        list.extend(tag.to_le_bytes());
+        list.extend(may.to_le_bytes());
+        list.extend(whose.to_le_bytes());
+    }
+    let at = std::ffi::CString::new(holds.as_os_str().as_bytes()).unwrap();
+    let name = c"system.posix_acl_default";
+    // SAFETY: both names end in a nul, and the value is read for as long as it is.
+    let kept = unsafe {
+        libc::setxattr(
+            at.as_ptr(),
+            name.as_ptr(),
+            list.as_ptr().cast(),
+            list.len(),
+            0,
+        )
+    };
+    if kept != 0 {
+        return; // A file system that keeps no access list.
+    }
+    let why = refused(&user.fetches("a", "main"));
+    assert!(why.contains("hmz-refused not-private"), "{why}");
+    let named = format!("{}\n", holds.display());
+    assert!(why.contains(&named), "{why}");
+    // SAFETY: as above.
+    let gone = unsafe { libc::removexattr(at.as_ptr(), name.as_ptr()) };
+    assert_eq!(gone, 0);
+    std::fs::remove_dir_all(holds.join("hmz")).unwrap();
+    answered(&user.fetches("a", "main"));
+}
+
+/// What the script makes to hold the cache, and in it, no other user may write, whatever the umask.
+#[test]
+fn what_it_makes_no_other_user_may_write() {
+    let user = User::new();
+    user.repository("team/flows");
+    let args = ["fetch", "git.test", "team/flows", "goal", "main", ""];
+    let done = user.after("umask 000\n", Path::new("/"), &args).output();
+    answered(&done.unwrap());
+    let mut at = user.home().join(".cache");
+    for name in ["hmz", "flows", "git.test", "team", "flows", "-", ""] {
+        let mode = std::fs::metadata(&at).unwrap().permissions().mode();
+        assert_eq!(mode & 0o022, 0, "{}: {mode:o}", at.display());
+        at.push(name);
+    }
 }
